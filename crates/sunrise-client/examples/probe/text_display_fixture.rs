@@ -1,6 +1,6 @@
 use mod_api::{__private::entity_types as vt, EntityId};
 use std::{error::Error, io::Write};
-use sunrise_client::text_display::TextDisplayData;
+use sunrise_client::display_render::TextDisplayData;
 use sunrise_core::{
     LevelKey,
     geometry::{Aabb, Vec3},

@@ -16,7 +16,7 @@ impl ServerGame<'_> {
             return false;
         };
         let id = base.id.get();
-        if !m.alive() || Some(id) == lp.common.pl.riding {
+        if !m.alive() || Some(id) == self.server_acting_vehicle_id(lp) {
             return false;
         }
         if m.is_baby() {

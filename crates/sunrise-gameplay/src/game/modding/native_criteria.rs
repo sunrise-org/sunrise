@@ -203,18 +203,11 @@ fn match_criteria(
         None => &tables.items,
     };
     let mut unreached = RandomSequences::default();
-    let mut operands = loot_operands_with(
-        &game.common,
-        tables.tag_generation(),
-        items,
-        &mut unreached,
-        lp,
-    );
-    let (tags, scores) = (operands.tags, operands.scores());
+    let mut operands = loot_operands_with(&game.common, tables, items, &mut unreached, lp);
     let Some(subject) = game.loot_subject(lp, Target::Player) else {
         return Matched::refused(TriggerCriterionError::PlayerUnavailable);
     };
-    let Some(this) = subject.reads(lp, tags, scores) else {
+    let Some(this) = subject.reads(operands.entity_scope()) else {
         return Matched::refused(TriggerCriterionError::PlayerUnavailable);
     };
     let [x, y, z] = pass.player.origin;
@@ -233,6 +226,10 @@ fn match_criteria(
         explosion_radius: None,
         block: None,
         enchantment_level: None,
+        target: None,
+        tool_extra: None,
+        enchantment_active: None,
+        container: None,
         luck: 0.0,
     };
     let (reads, _pool, mut effects, caps) = operands.split();

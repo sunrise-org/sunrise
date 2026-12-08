@@ -6,7 +6,7 @@ use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_core::{geometry::Vec3, position::ChunkPos, random::RandomSource};
 use sunrise_gameplay::game::game_tests::tests::server_game;
 use sunrise_gameplay_common::game::{
-    boats_common::Boat, chat_common::ChatCommonGameExt1 as _,
+    boats_common::Boat, chat_common::ChatCommonGameExt1 as _, commands_common::Target,
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
     native_server::NativeServerGameExt1,
 };
@@ -121,18 +121,7 @@ fn server_move_by_refuses_self_on_client_driven_boat_and_accepts_piston_and_unri
 
             // Once a player drives the boat, the client is authoritative: SelfMovement is refused,
             // while non-Self causes (Piston) still move it.
-            let driver = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .player;
-            let driver_body = game.server.players.get_mut(driver).unwrap().body_parts();
-            *driver_body.vehicle = Some(boat_id);
-            driver_body.presence.vehicle_order = 1;
+            assert!(game.start_riding_target(lp, Target::Guest(12), Target::Boat(boat_id), true));
             let before = lp.common.lv.store.base(boat_key).unwrap().position();
             assert_eq!(
                 boat.move_by(

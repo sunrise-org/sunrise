@@ -1,3 +1,4 @@
+use crate::game::remote::tests::spawn_menu_test;
 use crate::game::server_side::native_entity_refs::tests::with_client_game;
 use serde_json::json;
 use std::sync::Arc;
@@ -48,6 +49,7 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 game.with_here(|game, lp| {
                 let (client, _server) = Pipe::pair();
                 game.connect_local(lp, client, "CartAudioTest").unwrap();
+                spawn_menu_test(game, lp);
                 game.client.remote.as_mut().unwrap().features =
                     Arc::from(["minecraft:minecart_improvements".to_owned()]);
 
@@ -68,7 +70,7 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 // f32 epsilon, while a rail in y=64 can still match the fallback.
                 let position = |x| Vec3::new(x, 64.100005, 1.5);
                 let cart_key = admit_cart(game, lp, 42, position(0.5), Vec3::new(0.4, 0.0, 0.0));
-                lp.common.pl.riding = Some(42);
+                game.seat_local_on(42);
                 let ctx = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn| {
                     let (vehicle, carts) = game.start_cart_sounds(lp);
                     TickContext {
@@ -105,7 +107,7 @@ fn minecart_loops_gate_both_gains_on_live_interpolated_rails() {
                 game.client.remote.as_mut().unwrap().features = Arc::from([]);
                 game.remove_remote_object(lp, 42);
                 admit_cart(game, lp, 43, position(2.5), Vec3::new(0.4, 0.0, 0.0));
-                lp.common.pl.riding = Some(43);
+                game.seat_local_on(43);
                 let inputs = ctx(game, lp);
                 let old_cart = &inputs.carts[0];
                 assert!(!old_cart.new_behavior && !old_cart.on_rails);

@@ -470,7 +470,10 @@ pub(crate) mod tests {
                         lp2.common.lv.bodies.mobs.get_mut(key).unwrap().rider = None;
                     }
                     assert_eq!(
-                        equine::moved_by_client(lp2.common.lv.bodies.mobs.get(key).unwrap()),
+                        {
+                            let mount = lp2.common.lv.bodies.mobs.get(key).unwrap();
+                            mount.rider.is_some_and(|r| r.client) && equine::controlled(mount)
+                        },
                         !row["server_simulates"].as_bool().unwrap(),
                         "{row}"
                     );
@@ -696,7 +699,7 @@ mod plugin_seat_tests {
             .unwrap();
             game.tick_remote_level(lp).unwrap();
             assert!(!game.remote_riding());
-            assert_eq!(lp.common.pl.riding, None);
+            assert_eq!(game.local_vehicle(), None);
         });
     }
 }

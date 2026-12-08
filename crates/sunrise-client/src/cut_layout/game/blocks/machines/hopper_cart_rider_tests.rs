@@ -9,6 +9,7 @@ use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::minecarts::cart_key;
 use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart};
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::store::{
@@ -114,7 +115,7 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
             "`/ride` mounts a player on a hopper minecart"
         );
         assert_eq!(
-            lp.common.pl.riding,
+            game.side_player_vehicle(lp),
             Some(1),
             "the rider is in the first cart"
         );
@@ -129,7 +130,11 @@ fn a_ridden_hopper_cart_takes_one_item_a_tick() {
             assert!(game.tick_cart_riding(lp, sunrise_sim::sprint::Keys::default()));
             game.tick_cart_body(lp, empty).unwrap();
         }
-        assert_eq!(lp.common.pl.riding, Some(1), "the rider keeps its cart");
+        assert_eq!(
+            game.side_player_vehicle(lp),
+            Some(1),
+            "the rider keeps its cart"
+        );
         let (ridden_chest, ridden_cart) = counts(&*game, lp, 8, 1);
         let (empty_chest, empty_cart) = counts(&*game, lp, 12, 2);
         assert_eq!((empty_cart, empty_chest), (20, 27 * 64 - 20));

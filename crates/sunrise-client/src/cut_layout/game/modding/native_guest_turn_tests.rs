@@ -1528,26 +1528,13 @@ fn another_guests_live_merchant_session_is_visible_during_a_turn() {
 #[test]
 #[ignore = "daily"]
 fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
+    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
     with_resident_guests(|game| {
         game.with_turn(|game, lp| {
-            let key13 = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(13)
-                .unwrap()
-                .player;
-            *game
-                .server
-                .players
-                .get_mut(key13)
-                .unwrap()
-                .body_parts()
-                .vehicle = Some(42);
             let horse = game.res.mob_types().get("minecraft:horse").unwrap().clone();
             admit_mob(game, lp, 42, horse, Vec3::new(3.0, 64.0, 5.0));
+            assert!(game.start_riding_target(lp, Target::Guest(13), Target::Mob(42), true));
             // Boarding publishes the seat back to the hub after positioning the body.
             game.guest_boarded(lp, 13, None);
             let vehicle = NativeEntityRefsCommonGameExt1::entity(game, lp, 42).unwrap();
@@ -1582,7 +1569,7 @@ fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
                     }),
                     Some(after)
                 );
-                assert_eq!(resting_body(game, 13).vehicle, Some(42));
+                assert_eq!(game.side_guest_vehicle(lp, 13), Some(42));
             })
             .unwrap();
         });
@@ -1592,7 +1579,9 @@ fn another_guest_follows_a_vehicle_teleported_during_a_turn() {
 #[test]
 #[ignore = "daily"]
 fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
+    use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_gameplay_common::game::server_side::native_sound_refs::tests::packets;
+    use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
     use sunrise_protocol::packets::play::{Clientbound as C, relative};
 
     with_guests(|game| {
@@ -1607,22 +1596,19 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
                 (Some(42), true, [3.0, 64.84375, 5.0]),
                 (None, true, [10.0, 70.0, -4.0]),
             ] {
-                let key13 = game
-                    .server
-                    .lan
-                    .as_ref()
-                    .unwrap()
-                    .hub
-                    .guest(13)
-                    .unwrap()
-                    .player;
-                *game
-                    .server
-                    .players
-                    .get_mut(key13)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = vehicle;
+                if game.side_guest_vehicle(lp, 13) != vehicle {
+                    match vehicle {
+                        Some(id) => assert!(game.start_riding_target(
+                            lp,
+                            Target::Guest(13),
+                            Target::Mob(id),
+                            true
+                        )),
+                        None => game
+                            .as_player(lp, 13, |game, lp| game.stop_riding(lp))
+                            .unwrap(),
+                    }
+                }
                 if vehicle.is_some() {
                     game.guest_boarded(lp, 13, None);
                 }
@@ -1648,7 +1634,7 @@ fn a_mounted_guests_turn_publishes_its_teleport_without_dismounting() {
                 })
                 .unwrap();
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(13).unwrap();
-                assert_eq!(resting_body(game, 13).vehicle, vehicle);
+                assert_eq!(game.side_guest_vehicle(lp, 13), vehicle);
                 let mut positions = Vec::new();
                 for packet in packets(&rx) {
                     match packet {
@@ -3157,6 +3143,7 @@ use sunrise_gameplay_common::game::native_server::NativeServerGameExt1;
 #[test]
 #[ignore = "daily"]
 fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
+    use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_protocol::packets::play::Clientbound as C;
     use sunrise_sim::lan::Out;
     fn heard(rx: &std::sync::mpsc::Receiver<Out>, boat: u32) -> Vec<Vec<i32>> {
@@ -3183,47 +3170,35 @@ fn a_guest_leaving_a_vehicle_hears_who_still_rides_it() {
             let (tx12, rx12) = std::sync::mpsc::channel();
             let (tx13, rx13) = std::sync::mpsc::channel();
             for (conn, tx) in [(12, tx12), (13, tx13)] {
-                let key = game
-                    .server
+                game.server
                     .lan
                     .as_mut()
                     .unwrap()
                     .hub
-                    .update_guest(conn, |g| {
-                        g.sender = PlayerSender::new(tx, Arc::default());
-                        g.player
-                    })
+                    .update_guest(conn, |g| g.sender = PlayerSender::new(tx, Arc::default()))
                     .unwrap();
-                let body = game.server.players.get_mut(key).unwrap().body_parts();
-                *body.vehicle = Some(boat);
-                body.presence.vehicle_order = i64::from(conn);
                 game.as_player(lp, conn, |_, _lp| {}).unwrap();
             }
-            lp.common.pl.riding = Some(boat);
+            // Seat order is the order of riding: the host, then guest 12, then guest 13.
+            assert!(game.start_riding_target(lp, Target::Player, Target::Stand(boat), true));
+            for conn in [12, 13] {
+                assert!(game.start_riding_target(
+                    lp,
+                    Target::Guest(conn),
+                    Target::Stand(boat),
+                    true
+                ));
+            }
             let _ = (heard(&rx12, boat), heard(&rx13, boat));
             // The host stays aboard while guest 12 gets out in its own turn.
-            game.as_player(lp, 12, |_game, lp| lp.common.pl.riding = None)
+            game.as_player(lp, 12, |game, lp| game.stop_riding(lp))
                 .unwrap();
             let alone = heard(&rx12, boat);
             // Both guests aboard, 12 acting and 13 getting out in its turn nested in 12's.
-            let key12 = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .player;
-            *game
-                .server
-                .players
-                .get_mut(key12)
-                .unwrap()
-                .body_parts()
-                .vehicle = Some(boat);
+            assert!(game.start_riding_target(lp, Target::Guest(12), Target::Stand(boat), true));
+            let _ = heard(&rx13, boat);
             game.as_player(lp, 12, |game, lp| {
-                game.as_player(lp, 13, |_game, lp| lp.common.pl.riding = None)
+                game.as_player(lp, 13, |game, lp| game.stop_riding(lp))
                     .unwrap();
             })
             .unwrap();

@@ -1827,10 +1827,8 @@ impl crate::game::ServerGame<'_> {
         let subject = this.and_then(|target| self.loot_subject(lp, target));
         let mut ops = crate::game::loot_facts::loot_operands(self, lp)
             .ok_or_else(|| "the world's loot tables are not loaded".to_owned())?;
-        let (tags, scores) = (ops.tags, ops.scores());
-        let this = subject
-            .as_ref()
-            .and_then(|subject| subject.reads(lp, tags, scores));
+        let scope = ops.entity_scope();
+        let this = subject.as_ref().and_then(|subject| subject.reads(scope));
         let mut facts = command_facts(origin, None, None);
         if let Some(this) = &this {
             facts.set = facts.set.with(LootParam::ThisEntity);

@@ -731,6 +731,13 @@ impl TreeState {
         self.handoffs.get(&gen_)
     }
 
+    /// Every handoff, oldest first.
+    pub fn handoffs(&self) -> impl DoubleEndedIterator<Item = (HandoffGen, &HandoffRecord)> + '_ {
+        self.handoffs
+            .iter()
+            .map(|(&handoff, record)| (handoff, record))
+    }
+
     pub fn lineage_of(&self, occ: &OccurrenceRef) -> Option<&LineageState> {
         self.lineage.get(occ)
     }

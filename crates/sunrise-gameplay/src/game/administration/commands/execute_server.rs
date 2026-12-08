@@ -152,7 +152,8 @@ impl crate::game::ServerGame<'_> {
             Target::Mob(id) | Target::Boat(id) | Target::Cart(id) => id,
             _ => return Vec::new(),
         };
-        let in_place = lp.common.pl.player.is_some() && lp.common.pl.riding == Some(id);
+        let in_place =
+            lp.common.pl.player.is_some() && self.server_acting_vehicle_id(lp) == Some(id);
         let players = crate::game::server_side::players::ServerPlayersRef::new(
             &self.server.players,
             &lp.common.pl,
@@ -168,7 +169,7 @@ impl crate::game::ServerGame<'_> {
                     g.placed
                         && Some(g.conn) != self.server.players.actor_conn()
                         && host.hub.here(level, g)
-                        && g.body.vehicle == Some(id)
+                        && self.server_player_vehicle_id(lp, g.row.player) == Some(id)
                 })
                 .map(|g| Target::Guest(g.conn))
         });

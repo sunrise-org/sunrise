@@ -11,7 +11,9 @@ use sunrise_core::{
     nbt::{self, Tag},
 };
 use sunrise_gameplay_common::game::GameGameExt1;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::lan_common::LanSettings;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::packets::play;
 use sunrise_protocol::packets::play::Clientbound as C;
@@ -412,7 +414,7 @@ fn interact(
         );
         rows.insert(
             format!("143/boat_{shift}"),
-            json!(read(game, conn).body.vehicle == Some(boat)),
+            json!(game.side_guest_vehicle(lp, conn) == Some(boat)),
         );
         if !shift {
             rows.insert(
@@ -463,7 +465,7 @@ fn spectate(
             assert!(read(game, VIEWER).body.presence.watching);
         }
         place(game, VIEWER, START);
-        *parts(game, VIEWER).vehicle = Some(boat);
+        assert!(game.start_riding_target(lp, Target::Guest(VIEWER), Target::Boat(boat), true));
         game.as_player(lp, VIEWER, |_g, lp| {
             let body = lp.common.pl.player.as_mut().unwrap();
             body.fall_distance = 7.25;
@@ -495,7 +497,7 @@ fn spectate(
             &format!("144/same_level_{active}"),
             json!([
                 packets,
-                viewer.body.vehicle.is_none(),
+                game.side_guest_vehicle(lp, VIEWER).is_none(),
                 !viewer.body.presence.watching
                     && !game.server.cmds.0.guest_cameras.contains_key(&VIEWER),
                 body.fall_distance.to_bits() as i64,

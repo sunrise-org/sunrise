@@ -22,6 +22,9 @@ use sunrise_sim::store::{
 };
 use sunrise_world::level::Ticks;
 
+/// Top-level keys a lightning bolt owns on load beyond `BASE_KNOWN_KEYS`.
+const LIGHTNING_BOLT_KEYS: &[&str] = &["Tags", "data", "Team"];
+
 /// The box `LightningBolt.tick` collects the `LightningStrikeTrigger` bystanders from: 15 blocks
 /// around the bolt, 15 down and `6 + 15` up.
 pub(in crate::game) fn in_viewer_box(bolt: [f64; 3], p: [f64; 3]) -> bool {
@@ -728,7 +731,7 @@ impl crate::game::ServerGame<'_> {
         if lp.common.lv.store.by_uuid(uuid_to_u128(uuid)).is_some() {
             return None;
         }
-        super::entity_io::capture_unknown_on_load(&tag, &[], &mut cold);
+        super::entity_io::capture_unknown_on_load(&tag, LIGHTNING_BOLT_KEYS, &mut cold);
         let mut kept = Compound::new();
         if let Some(tags @ Tag::List(_)) = tag.get("Tags") {
             kept.insert("Tags".into(), tags.clone());

@@ -8,7 +8,6 @@ use sunrise_gameplay_common::game::container_loot_level::{
     FillRoll, LootTarget, OwnedEntityFacts, mixed_state_dropped, place_fill, roll_fill,
     take_block_pending,
 };
-use sunrise_items::loot_caps::ItemCaps;
 use sunrise_level::containers::BlockEntity;
 use sunrise_level::loot_caps::LevelLootEffects;
 use sunrise_level::world::loan::RandomLoan;
@@ -81,7 +80,7 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<OwnedEntityFacts> {
-        let (key, _) = self.acting_record(lp);
+        let (key, _) = self.acting_record(lp)?;
         let view = self.view_player(lp, key).ok()?;
         let tags = self.server.world_tables.0.as_ref()?.tag_generation();
         let name = self.acting_player_name(lp);
@@ -250,6 +249,7 @@ impl ServerGame<'_> {
                 registries,
                 items,
                 generation,
+                modifiers,
                 ..
             } = &mut operands;
             let level = LevelFacts {
@@ -262,7 +262,12 @@ impl ServerGame<'_> {
                 structures: &mut effects.structures,
                 maps: &mut effects.maps,
             };
-            let caps = ItemCaps::new(*items, &*registries);
+            let caps = sunrise_gameplay_common::game::global_loot_modifiers::root_caps_with(
+                *items,
+                &*registries,
+                &*generation,
+                &*modifiers,
+            );
             let set = [
                 (true, LootParam::Origin),
                 (this.is_some(), LootParam::ThisEntity),
@@ -283,6 +288,10 @@ impl ServerGame<'_> {
                 explosion_radius: None,
                 block: None,
                 enchantment_level: None,
+                target: None,
+                tool_extra: None,
+                enchantment_active: None,
+                container: None,
                 luck,
             };
             Some(roll_fill(

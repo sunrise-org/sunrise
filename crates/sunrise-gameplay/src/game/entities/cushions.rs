@@ -14,7 +14,7 @@ use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt 
 use sunrise_items::items::ItemStack;
 use sunrise_sim::cushion::blocks_in;
 use sunrise_sim::entities::{Cushion, dye_index};
-use sunrise_sim::store::{base::RemovalReason, key::EntityKey};
+use sunrise_sim::store::{base::RemovalReason, key::EntityKey, riding::RideRefusal};
 
 pub(in crate::game::server_side) fn overlaps(a: Aabb, b: Aabb) -> bool {
     a.intersects(b)
@@ -325,10 +325,11 @@ impl crate::game::ServerGame<'_> {
         };
         let (id, p) = (base.id.get(), base.position());
         let at = c.dismount_at(p);
-        if lp.common.pl.riding == Some(id) && !self.native_may_leave(lp, id) {
+        if self.server_acting_vehicle_id(lp) == Some(id)
+            && self.stop_acting_riding(lp, false) == Err(RideRefusal::Vetoed)
+        {
             return;
         }
-        lp.common.pl.riding = None;
         if let Some(player) = lp.common.pl.player.as_mut() {
             self.common.previous_position = player.position;
             player.position = at;
@@ -370,13 +371,13 @@ impl crate::game::ServerGame<'_> {
             &lp.common.pl,
             &lp.pl,
         );
-        let occupied = lp.common.pl.riding == Some(id)
+        let occupied = self.server_acting_vehicle_id(lp) == Some(id)
             || self.server.lan.as_ref().is_some_and(|h| {
                 h.hub
                     .guests
                     .iter()
                     .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-                    .any(|g| g.body.vehicle == Some(id))
+                    .any(|g| self.server_player_vehicle_id(lp, g.row.player) == Some(id))
             });
         // `Cushion.interact`: an occupied cushion (`isVehicle`) passes.
         if occupied {
@@ -395,7 +396,7 @@ impl crate::game::ServerGame<'_> {
         self.stop_riding(lp);
         // startRiding stops when stopRiding left the passenger seated (a mod
         // canceled the dismount).
-        if lp.common.pl.riding.is_some() {
+        if self.server_acting_vehicle_id(lp).is_some() {
             return true;
         }
         let Some(key) = self.cushion_key(lp, id) else {
@@ -557,7 +558,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         keys: Keys,
     ) -> bool {
-        let Some(key) = lp.common.pl.riding.and_then(|id| self.cushion_key(lp, id)) else {
+        let Some(key) = self
+            .server_acting_vehicle_id(lp)
+            .and_then(|id| self.cushion_key(lp, id))
+        else {
             return false;
         };
         if keys.shift {

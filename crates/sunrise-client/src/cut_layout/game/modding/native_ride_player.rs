@@ -8,6 +8,7 @@ mod tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::server_side::ServerTurn;
     use sunrise_gameplay_common::game::SideGame;
+    use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::test_fixtures::{
         collect_entity_visit, fixture_resident_column,
@@ -344,25 +345,14 @@ mod tests {
                 assert_eq!(game.entity_vehicle(lp, first), Some(player));
 
                 // The player riding the second pig: that pig can't ride the player.
-                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                *game
-                    .server
-                    .players
-                    .get_mut(key)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = Some(81);
+                let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+                assert!(game.start_riding_target(lp, Target::Guest(conn), Target::Mob(81), true));
                 assert_eq!(
                     game.entity_ride_player(lp, second, player, true),
                     Err(Refusal::Cycle)
                 );
-                *game
-                    .server
-                    .players
-                    .get_mut(key)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = None;
+                game.as_player(lp, conn, |game, lp| game.stop_riding(lp))
+                    .unwrap();
                 game.server
                     .lan
                     .as_mut()

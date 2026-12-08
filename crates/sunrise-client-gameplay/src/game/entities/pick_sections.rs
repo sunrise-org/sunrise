@@ -11,6 +11,7 @@ use sunrise_gameplay_common::game::pick_entity_common::knot_bounds;
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::store::column::SlotColumn;
 use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 pub(in crate::game) use sunrise_gameplay_common::game::pick_entity_common::PickKind;
 
@@ -668,12 +669,14 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(remote) = &self.client.remote {
             for (&id, row) in &remote.general.rows {
-                if self
-                    .client
-                    .replicas
-                    .key_by_wire_i32(id)
-                    .is_some_and(|key| self.client.riding.vehicle_of(key).is_some())
-                {
+                if self.client.replicas.key_by_wire_i32(id).is_some_and(|key| {
+                    self.client
+                        .replica_store
+                        .view()
+                        .riding()
+                        .vehicle_of(ClientOccupant(key))
+                        .is_some()
+                }) {
                     storage.move_id(id as u32, row.position);
                 }
             }

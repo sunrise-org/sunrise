@@ -47,7 +47,12 @@ fn a_bound_boat_keeps_its_registration_through_ticks_until_discard() {
 fn a_bound_ridden_boat_commits_the_server_leash_tick() {
     bound_boat_server_case(|game, step| {
         game.with_turn(|game, lp| {
-            lp.common.pl.riding = Some(71);
+            assert!(game.start_riding_target(
+                lp,
+                sunrise_gameplay_common::game::commands_common::Target::Player,
+                sunrise_gameplay_common::game::commands_common::Target::Boat(71),
+                true
+            ));
             let boat_key = entity_key(lp, 71).unwrap();
             game.tick_boat_body(lp, boat_key).unwrap();
             let boat = lp.common.lv.bodies.boats.get(boat_key).unwrap();

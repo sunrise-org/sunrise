@@ -95,11 +95,14 @@ impl crate::game::ClientGame<'_> {
         let (local, _) = self.client.replicas.local()?;
         let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
         self.client
-            .riding
-            .direct_controlled_vehicle(local, &facts)
+            .replica_store
+            .view()
+            .riding()
+            .direct_controlled_vehicle(ClientOccupant(local), &facts)
+            .map(ClientOccupant::key)
             .filter(|&vehicle| self.controls_vehicle(vehicle))
     }
-    /// `handleMoveVehicle`'s `getInterpolation().cancel()` for the mount this client drives.
+    /// `handleMoveVehicle`'s `getInterpolation().cancel()` for the mount this client steers.
     pub(in crate::game::client_side) fn cancel_driven_mount_interpolation(&mut self, id: u32) {
         if let Some(key) = self.client.replicas.key_by_wire_i32(id as i32)
             && let Some(handler) = self
@@ -111,7 +114,7 @@ impl crate::game::ClientGame<'_> {
             handler.cancel();
         }
     }
-    /// `Entity.getClientPositionAndRotation` of the mount this client drives: while an interpolation runs, where it is going.
+    /// `Entity.getClientPositionAndRotation` of the mount this client steers: while an interpolation runs, where it is going.
     pub(in crate::game::client_side) fn driven_mount_heading(
         &self,
         key: EntityKey,
@@ -132,16 +135,16 @@ impl crate::game::ClientGame<'_> {
         key: EntityKey,
         happy_ghast: bool,
     ) -> Vec<Aabb> {
-        let riding = &self.client.riding;
-        let stack = riding.root_of(key);
+        let riding = self.client.replica_store.view().riding();
+        let stack = riding.root_of(ClientOccupant(key));
         let wire = self
             .client
             .replicas
             .wire_of_key(key)
             .map_or(0, EntityId::get);
         let mount = riding
-            .vehicle_of(key)
-            .and_then(|vehicle| self.client.replicas.wire_of_key(vehicle))
+            .vehicle_of(ClientOccupant(key))
+            .and_then(|vehicle| self.client.replicas.wire_of_key(vehicle.key()))
             .map(EntityId::get);
         let solids = Solids::new(
             SolidRule::Mob {
@@ -157,13 +160,15 @@ impl crate::game::ClientGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter(|&(other, m)| riding.root_of(other) != stack && solids.takes(m.solid_kind()))
+            .filter(|&(other, m)| {
+                riding.root_of(ClientOccupant(other)) != stack && solids.takes(m.solid_kind())
+            })
             .filter_map(|(other, m)| Some(m.solid_candidate(view.base(other)?)))
             .filter(|candidate| solids.accepts(candidate, || None))
             .map(|candidate| candidate.bounds)
             .collect()
     }
-    /// `Entity.commonTick` for the mount this client drives: an interpolation it had going runs on, its target carried along by the mount's own moves where the mount fits (`noCollision` with the mount's own context, rider exclusions and the border); returns the pose before the step, which `drive_mount` puts back as the old pose.
+    /// `Entity.commonTick` for the mount this client steers: an interpolation it had going runs on, its target carried along by the mount's own moves where the mount fits (`noCollision` with the mount's own context, rider exclusions and the border); returns the pose before the step, which `drive_mount` puts back as the old pose.
     pub(in crate::game::client_side) fn interpolate_driven_mount(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -214,7 +219,7 @@ impl crate::game::ClientGame<'_> {
         }
         Some(before)
     }
-    /// The mount this client drives teleported to `at` (`moveOrInterpolateTo`): it eases there over its type's update interval.
+    /// The mount this client steers teleported to `at` (`moveOrInterpolateTo`): it eases there over its type's update interval.
     pub(in crate::game::client_side) fn interpolate_driven_mount_to(
         &mut self,
         lp: &mut crate::game::ClientTurn,

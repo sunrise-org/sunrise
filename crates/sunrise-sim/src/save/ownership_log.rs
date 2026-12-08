@@ -1,10 +1,10 @@
 //! The durable ownership log (`sunrise/ownership.log`), its crash replay, and the publication and reconciliation protocol over `OwnershipAuthority`.
 use super::handoff::{DecidedEffects, ForwardRefusal, ObligationRefusal, SubmitRefusal};
 use super::ownership::{
-    AssignmentToken, CommitId, Decision, FenceRefusal, Generation, HandoffGen, HeldOccurrence,
-    Location, LogEntry, Obligations, OccPath, OccurrenceRef, OwnershipAuthority, PhysicalSaveFile,
-    PreservedPath, PublishIntent, Receipt, RecordGen, RegionFolder, Retirement, SaveFile, Selected,
-    Uuid, WriteOutcome,
+    AssignmentToken, CommitId, Decision, FenceRefusal, Generation, HandoffGen, HandoffPhase,
+    HeldOccurrence, LineageState, Location, LogEntry, Obligations, OccPath, OccurrenceRef,
+    OwnershipAuthority, PhysicalSaveFile, PreservedPath, PublishIntent, Receipt, RecordGen,
+    RegionFolder, Retirement, SaveFile, Selected, Uuid, WriteOutcome,
 };
 use crate::lan::playerdata;
 use smallvec::SmallVec;
@@ -1190,6 +1190,15 @@ pub enum RegionChange<'a> {
     Clear { timestamp: u32 },
 }
 
+/// Handoff obligations touching one logical `SaveFile` at its current durable generation.
+#[derive(Clone, Debug, Default)]
+pub struct FileObligations {
+    pub source_holds: Vec<(HandoffGen, AssignmentToken, OccurrenceRef, bool)>,
+    pub source_retires: Vec<(HandoffGen, AssignmentToken, OccurrenceRef)>,
+    pub dest_receives: Vec<(HandoffGen, AssignmentToken, Uuid)>,
+    pub dest_holds: Vec<(HandoffGen, AssignmentToken, OccurrenceRef)>,
+}
+
 /// One publication's result: the outcome, the lineage effects of its durable decision, and obligations the authority refused.
 #[derive(Debug)]
 pub struct Published {
@@ -1220,6 +1229,7 @@ struct Request<'a> {
     target: RecordGen,
     old: Generation,
     prepared: Generation,
+    occurrences: OccurrenceIndex,
     obligations: Obligations,
     canonical: Canonical,
     cached: Option<&'a mut RegionFile>,
@@ -1335,6 +1345,55 @@ impl WorldOwnership {
             }
         }
         Ok(())
+    }
+
+    /// Active holds, retirements and incoming receipts touching `file`.
+    pub fn file_obligations(&self, file: &SaveFile) -> FileObligations {
+        let mut out = FileObligations::default();
+        let trees = &self.authority.trees;
+        for (&handoff, record) in &trees.handoffs {
+            if record.source.r#gen.file == *file {
+                match &record.phase {
+                    HandoffPhase::Open | HandoffPhase::Cancelled => {
+                        if trees.lineage.get(&record.source)
+                            == Some(&LineageState::Durable { handoff })
+                        {
+                            out.source_holds.push((
+                                handoff,
+                                record.active,
+                                record.source.clone(),
+                                record.phase == HandoffPhase::Open,
+                            ));
+                        }
+                    }
+                    HandoffPhase::Received(receipt) => {
+                        out.source_retires
+                            .push((handoff, receipt.assign, record.source.clone()));
+                    }
+                    HandoffPhase::Retired => {}
+                }
+            }
+            if record.dest == *file && record.source.r#gen.file != *file {
+                match &record.phase {
+                    HandoffPhase::Open => {
+                        out.dest_receives
+                            .push((handoff, record.active, record.origin.root_uuid));
+                    }
+                    HandoffPhase::Received(_) | HandoffPhase::Retired => {
+                        if let Some(dest_occ) = &record.dest_occ
+                            && dest_occ.r#gen.file == *file
+                            && trees.lineage.get(dest_occ)
+                                == Some(&LineageState::Durable { handoff })
+                        {
+                            out.dest_holds
+                                .push((handoff, record.active, dest_occ.clone()));
+                        }
+                    }
+                    HandoffPhase::Cancelled => {}
+                }
+            }
+        }
+        out
     }
 
     /// Save-all compaction of the log; true when entries were dropped.
@@ -1530,7 +1589,9 @@ impl WorldOwnership {
         let Some(target) = self.candidate_target(file, candidate.as_ref()) else {
             return self.rolled_back(file, io::ErrorKind::InvalidInput);
         };
-        let obligations = candidate.map(|c| c.obligations).unwrap_or_default();
+        let (occurrences, obligations) = candidate
+            .map(|c| (c.occurrences, c.obligations))
+            .unwrap_or_default();
         let old_raw = match region.raw_slot(chunk) {
             Ok(raw) => raw,
             Err(e) => return self.rolled_back(file, e.kind()),
@@ -1644,6 +1705,7 @@ impl WorldOwnership {
             target,
             old,
             prepared,
+            occurrences,
             obligations,
             canonical,
             cached: Some(region),
@@ -1673,7 +1735,9 @@ impl WorldOwnership {
         let Some(target) = self.candidate_target(file, candidate.as_ref()) else {
             return self.rolled_back(file, io::ErrorKind::InvalidInput);
         };
-        let obligations = candidate.map(|c| c.obligations).unwrap_or_default();
+        let (occurrences, obligations) = candidate
+            .map(|c| (c.occurrences, c.obligations))
+            .unwrap_or_default();
         let staged = (|| -> io::Result<(Generation, Generation)> {
             if let Some(parent) = path.parent() {
                 fs::create_dir_all(parent)?;
@@ -1740,11 +1804,53 @@ impl WorldOwnership {
             target,
             old,
             prepared,
+            occurrences,
             obligations,
             canonical,
             cached: None,
             staged: None,
         })
+    }
+
+    /// Carries every durable tree copy of the overwritten generation that no hold names and the snapshot still holds, at its exact index path.
+    fn hold_unheld_roots(&self, occurrences: &OccurrenceIndex, intent: &mut PublishIntent) {
+        let file = &intent.target.file;
+        let Some(seq) = self.authority.publications().last_decided_seq(file) else {
+            return;
+        };
+        let overwritten = RecordGen {
+            file: file.clone(),
+            seq,
+        };
+        let from = OccurrenceRef {
+            r#gen: overwritten.clone(),
+            path: OccPath::new(),
+            root_uuid: [i32::MIN; 4],
+        };
+        let trees = &self.authority.trees;
+        for (occ, state) in trees.lineage.range(from..) {
+            if occ.r#gen != overwritten {
+                break;
+            }
+            let LineageState::Durable { handoff } = state else {
+                continue;
+            };
+            if intent.holds.iter().any(|held| held.previous == *occ) {
+                continue;
+            }
+            let (Some(record), Some((occurrence, _))) = (
+                trees.handoffs.get(handoff),
+                occurrences.occurrence(&intent.target, &occ.root_uuid),
+            ) else {
+                continue;
+            };
+            intent.holds.push(HeldOccurrence {
+                handoff: *handoff,
+                assign: record.active,
+                previous: occ.clone(),
+                occurrence,
+            });
+        }
     }
 
     fn abandon(&mut self, request: &mut Request<'_>) {
@@ -1772,6 +1878,7 @@ impl WorldOwnership {
             holds: SmallVec::new(),
         };
         request.obligations.clone().install(&mut intent);
+        self.hold_unheld_roots(&request.occurrences, &mut intent);
         // `submit` checks obligations before the file fence, so this unfenced probe registers nothing.
         if let Err(SubmitRefusal::Obligation(why)) = self.authority.submit(intent.clone()) {
             self.abandon(&mut request);

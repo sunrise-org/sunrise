@@ -97,7 +97,6 @@ impl crate::game::ServerGame<'_> {
         }
         #[cfg(feature = "state-digest")]
         let dim = lp.common.lv.dim();
-        crate::game::record_turn!(dim, id, "minecraft:eye_of_ender", None);
         let Some(eye) = lp
             .common
             .lv

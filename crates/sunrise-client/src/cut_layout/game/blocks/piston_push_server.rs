@@ -517,6 +517,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
     use sunrise_gameplay_common::game::GameGameExt1;
     use sunrise_gameplay_common::game::move_gate::MoveWho;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+    use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
     use sunrise_level::chunk::Chunk;
     use sunrise_sim::motion::PlayerMotion;
     use sunrise_sim::store::key::EntityKey;
@@ -950,7 +951,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
                     )));
                 assert!(game.run_command(lp, "ride @s mount 000000ff-0000-0001-0000-000000000014"));
                 let id = lp.common.lv.store.base(i).unwrap().id.get();
-                assert_eq!(lp.common.pl.riding, Some(id));
+                assert_eq!(game.side_player_vehicle(lp), Some(id));
                 added_push(game, lp, i, Vec3::new(0.51, 0.0, 0.0));
                 assert!(
                     lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground,
@@ -985,7 +986,7 @@ pub(crate) mod h255_mob_piston_ground_tests {
                 );
                 assert!(!lp.common.lv.bodies.mobs.get(i).unwrap().sync_position);
                 assert!(game.run_command(lp, "ride @s dismount"));
-                assert!(lp.common.pl.riding.is_none());
+                assert!(game.side_player_vehicle(lp).is_none());
                 assert!(lp.common.lv.bodies.mobs.get(i).unwrap().rider.is_none());
                 assert!(
                     lp.common
@@ -1483,7 +1484,14 @@ pub(crate) mod lid_push_tests {
                 let boat = lp.common.lv.store.base(boat_key).unwrap().id.get();
                 let i = entity_key(lp, shulker).unwrap();
                 lp.common.lv.bodies.mobs.get_mut(i).unwrap().extra.mount = Some(boat);
-                lp.common.pl.riding = Some(boat);
+                use sunrise_gameplay_common::game::commands_common::Target;
+                assert!(game.start_riding_target(
+                    lp,
+                    Target::Mob(shulker),
+                    Target::Boat(boat),
+                    true
+                ));
+                assert!(game.start_riding_target(lp, Target::Player, Target::Boat(boat), true));
                 let (around, lift) = (area(1.0, 1.0, 4.0, 8.0), Vec3::new(0.0, 0.25, 0.0));
                 game.lid_push(lp, Lid::Shulker(shulker), around, lift);
                 assert_eq!(

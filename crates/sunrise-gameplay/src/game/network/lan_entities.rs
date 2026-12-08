@@ -5,7 +5,7 @@ use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 use sunrise_sim::{
     lan::{
         entity::{EntityState, Riding, States},
-        track::{entity_pairing_snapshot, pack_entity_dirty},
+        track::{entity_has_dirty_data, entity_pairing_snapshot, pack_entity_dirty},
     },
     store::{
         base::{BaseFlags, EntityBase},
@@ -87,8 +87,11 @@ fn pack_synced(
     tracked: bool,
     e: &mut EntityState,
 ) {
-    pack_entity_dirty(store, key, &mut e.dirty_meta);
-    if !tracked || !e.dirty_meta.is_empty() {
+    let dirty = entity_has_dirty_data(store, key);
+    if dirty {
+        pack_entity_dirty(store, key, &mut e.dirty_meta);
+    }
+    if !tracked || dirty {
         e.pairing_meta = Some(entity_pairing_snapshot(store, key));
     }
 }
@@ -450,6 +453,50 @@ impl ServerGame<'_> {
         }
         for (_, t) in lv.bodies.tridents.iter_mut() {
             t.needs_sync = false;
+        }
+        let drained = self.server.lan.as_mut().map(|host| {
+            let ids = host.hub.take_drained_dirty(lp.lv.hub_level());
+            let players: Vec<sunrise_sim::lan::PlayerKey> = ids
+                .iter()
+                .filter_map(|&id| {
+                    host.hub
+                        .guests
+                        .as_slice()
+                        .iter()
+                        .find(|g| g.entity_id == id)
+                        .map(|g| g.player)
+                })
+                .collect();
+            (ids, players)
+        });
+        let Some((ids, players)) = drained.filter(|(ids, _)| !ids.is_empty()) else {
+            return;
+        };
+        let Some(rest) = lp.common.lv.store.level_at_rest() else {
+            return;
+        };
+        for id in ids {
+            if let Some(eid) = EntityId::new(id as u32)
+                && let Some(occupant) = lp.common.lv.store.by_id(eid)
+            {
+                lp.common
+                    .lv
+                    .store
+                    .clear_synced_dirty_at_rest(occupant, &rest);
+            }
+        }
+        for key in players {
+            if let Ok(mut view) = self.view_player_mut(lp, key)
+                && let Some(mut parts) = view.body_mut()
+            {
+                parts.body.clear_synced_dirty_at_rest(&rest);
+            }
+            if let Some(body) = self.server.players.player_body_of(key) {
+                lp.common
+                    .lv
+                    .store
+                    .clear_synced_dirty_at_rest(ServerOccupant::Player(body), &rest);
+            }
         }
     }
 

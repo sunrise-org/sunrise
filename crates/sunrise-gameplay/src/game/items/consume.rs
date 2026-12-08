@@ -520,7 +520,7 @@ impl crate::game::ServerGame<'_> {
     }
     /// `LivingEntity.stopRiding`.
     pub fn stop_riding(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let Some(id) = lp.common.pl.riding else {
+        let Some(id) = self.server_acting_vehicle_id(lp) else {
             return;
         };
         let vehicle = entity_key_of(lp, id);
@@ -560,7 +560,9 @@ impl crate::game::ServerGame<'_> {
         vehicle: u32,
         y: f64,
     ) {
-        if self.native_may_leave(lp, vehicle) && lp.common.pl.riding == Some(vehicle) {
+        if self.native_may_leave(lp, vehicle) && self.server_acting_vehicle_id(lp) == Some(vehicle)
+        {
+            let _ = self.stop_acting_riding(lp, true);
             self.common.dismount_removed_vehicle(&mut lp.common, y);
         }
     }
@@ -747,7 +749,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(self.0.server.level_shapes.get(level.id()).logical_height)
     }
     fn is_passenger(&mut self) -> Result<bool, Infallible> {
-        Ok(self.2.common.pl.riding.is_some())
+        Ok(self.0.server_acting_vehicle_id(self.2).is_some())
     }
     fn stop_riding(&mut self) -> Result<(), Infallible> {
         self.0.stop_riding(self.2);
@@ -787,7 +789,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
                 .as_ref()
                 .is_none_or(|p| p.position != from || p.health.dead_or_dying())
             || self.2.common.pl.sleeping.is_some()
-            || self.2.common.pl.riding.is_some()
+            || self.0.server_acting_vehicle_id(self.2).is_some()
             || self.0.native_acting_player(self.2) != Some(player)
         {
             return Ok(false);

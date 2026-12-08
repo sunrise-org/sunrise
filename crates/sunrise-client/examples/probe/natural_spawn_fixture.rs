@@ -219,14 +219,18 @@ impl<'a> Rolls<'a> {
             origin: None,
             this: None,
             interacting: None,
+            target: None,
             attacker: None,
             direct_attacker: None,
             last_damage_player: None,
             damage: None,
             tool: None,
+            tool_extra: None,
             explosion_radius: None,
             block: None,
             enchantment_level: None,
+            enchantment_active: None,
+            container: None,
             luck: 0.0,
         };
         let mut effects = ProofEffects::default();

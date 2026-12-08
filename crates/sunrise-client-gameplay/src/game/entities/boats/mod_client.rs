@@ -99,6 +99,16 @@ impl crate::game::ClientGame<'_> {
         self.set_boat_motion(key, pos, vel);
     }
 
+    /// The fixture's local player rides `boat` while this client owns it, and nothing otherwise.
+    fn fixture_owns_boat(&mut self, boat: EntityKey, owned: bool) -> sunrise_game_data::Result<()> {
+        if !owned {
+            self.unseat_local();
+        } else if !self.seat_local(boat) {
+            return Err("the boat authority fixture's local player cannot take the boat".into());
+        }
+        Ok(())
+    }
+
     pub(in crate::game) fn record_boat_lid_movement(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -398,7 +408,7 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_tick_boat_leash(&mut self, _b: &mut Boat) {}
 
-    /// Client-side `AbstractBoat.canAddPassenger` from the riding graph + local rider.
+    /// Client-side `AbstractBoat.canAddPassenger` from the riding graph, the local rider included.
     pub(in crate::game) fn client_boat_has_room(
         &self,
         lp: &crate::game::ClientTurn,
@@ -411,25 +421,14 @@ impl crate::game::ClientGame<'_> {
             .boats
             .get(key)
             .expect("boat key is live");
-        if b.under_water() {
-            return false;
-        }
-        let wire = self
-            .client
-            .replica_store
-            .view()
-            .base(key)
-            .expect("boat key is a live replica")
-            .id
-            .get();
-        let passengers = self.client.riding.passengers_of(key);
-        let local_seated = self
-            .client
-            .replicas
-            .local()
-            .is_some_and(|(local, _)| passengers.contains(&local));
-        let local_riding = lp.common.pl.riding == Some(wire) && !local_seated;
-        passengers.len() + usize::from(local_riding) < b.max_passengers()
+        !b.under_water()
+            && self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .seat_count(ClientOccupant(key))
+                < b.max_passengers()
     }
 
     /// Client-side `player_boat_seat` from the riding graph + local rider.
@@ -452,12 +451,17 @@ impl crate::game::ClientGame<'_> {
             .base(key)
             .expect("boat key is a live replica")
             .position();
-        let passengers = self.client.riding.passengers_of(key);
+        let passengers = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .passengers_of(ClientOccupant(key));
         let (index, count) = match self
             .client
             .replicas
             .local()
-            .and_then(|(local, _)| passengers.iter().position(|&p| p == local))
+            .and_then(|(local, _)| passengers.iter().position(|&p| p.key() == local))
         {
             Some(index) => (index, passengers.len().max(1)),
             None => (0, passengers.len() + 1),
@@ -525,6 +529,9 @@ impl crate::game::ClientGame<'_> {
             .replicas
             .key_by_wire_i32(1)
             .expect("boat replica spawned above");
+        let player = mod_api::EntityId::from_wire(2).expect("2 is an entity id");
+        self.bind_local_replica(player, 0, true)
+            .ok_or("the boat authority fixture admits no local player")?;
         for (index, case) in cases.into_iter().enumerate() {
             if case.attack.is_some() {
                 continue;
@@ -543,13 +550,13 @@ impl crate::game::ClientGame<'_> {
             lp.common.lv.bodies.boats.insert(boat_key, boat);
             let mut steps = Vec::new();
             if let Some(paddles) = case.paddles {
-                lp.common.pl.riding = None;
+                self.unseat_local();
                 fixture_boat(lp, boat_key).paddles = paddles.initial;
                 for step in paddles.steps {
                     let boat = fixture_boat(lp, boat_key);
                     boat.paddling = step.flags;
                     boat.paddle_controller = step.occupied && step.first_player;
-                    lp.common.pl.riding = step.owned.then_some(1);
+                    self.fixture_owns_boat(boat_key, step.owned)?;
                     if step.owned {
                         fixture_boat(lp, boat_key).input = [
                             step.flags[1] && !step.flags[0],
@@ -573,7 +580,7 @@ impl crate::game::ClientGame<'_> {
                 continue;
             }
             for owned in case.owned {
-                lp.common.pl.riding = owned.then_some(1);
+                self.fixture_owns_boat(boat_key, owned)?;
                 if owned {
                     self.tick_fixture_boat(lp, boat_key);
                 }

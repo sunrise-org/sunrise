@@ -197,7 +197,7 @@ impl crate::game::ServerGame<'_> {
         }
         let on_block = matches!(guest, Some(GuestUse::OnBlock { .. }));
         if !on_block
-            && lp.common.pl.riding.is_some()
+            && self.server_acting_vehicle_id(lp).is_some()
             && let Some(item) = self.common.held(&lp.common).map(|s| s.item.clone())
             && self.use_steering_stick(lp, &item)
         {

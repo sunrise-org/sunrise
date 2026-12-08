@@ -1,5 +1,6 @@
 use super::*;
 use sunrise_level::profile_lookup::TabPlayer;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 /// The live entity a bound sound names; absence means that object was removed.
 pub fn entity_sound_state(
@@ -165,11 +166,14 @@ impl crate::game::ClientGame<'_> {
             &self.client,
             &lp.common.lv,
         );
-        let local_vehicle = self
-            .client
-            .replicas
-            .local()
-            .and_then(|(local, _)| self.client.riding.vehicle_of(local));
+        let local_vehicle = self.client.replicas.local().and_then(|(local, _)| {
+            self.client
+                .replica_store
+                .view()
+                .riding()
+                .vehicle_of(ClientOccupant(local))
+                .map(ClientOccupant::key)
+        });
         for (key, m) in lp.common.lv.bodies.mobs.iter() {
             let (Some(wire), Some(base)) = (
                 self.client.replicas.wire_of_key(key).map(|wire| wire.get()),
@@ -184,8 +188,16 @@ impl crate::game::ClientGame<'_> {
             // box test comes before the lookups that far mobs never need (#14053).
             if !m.alive()
                 || m.species() == sunrise_sim::mobs::Species::Bat
-                || local_vehicle
-                    .is_some_and(|v| v == key || self.client.riding.vehicle_of(key) == Some(v))
+                || local_vehicle.is_some_and(|v| {
+                    v == key
+                        || self
+                            .client
+                            .replica_store
+                            .view()
+                            .riding()
+                            .vehicle_of(ClientOccupant(key))
+                            == Some(ClientOccupant(v))
+                })
                 || !view.bounds(key).is_some_and(|b| b.intersects(bounds))
             {
                 continue;

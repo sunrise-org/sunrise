@@ -24,7 +24,7 @@ use sunrise_level::world::loan::RandomLoan;
 use sunrise_world::loot::access::{
     LootError, LootFacts, LootNbtRead, LootOps, LootParam, LootStreams, ParamSet,
 };
-use sunrise_world::loot::{LootToolAccess, eval};
+use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
 use sunrise_world::registry::BlockStateId;
 
 /// The table a server roll draws and what its context holds beyond the block.
@@ -226,14 +226,18 @@ impl crate::game::ServerGame<'_> {
                     )),
                     this: None,
                     interacting: interacting.map(OwnedEntityFacts::as_facts),
+                    target: None,
                     attacker: None,
                     direct_attacker: None,
                     last_damage_player: None,
                     damage: None,
                     tool: tool.map(|tool| tool as &dyn LootToolAccess),
+                    tool_extra: tool.map(|tool| tool as &dyn LootAbilityTool),
                     explosion_radius: roll.explosion,
                     block,
                     enchantment_level: None,
+                    enchantment_active: None,
+                    container: None,
                     luck: 0.0,
                 };
                 let mut dynamic = SliceDynamicDrops {
@@ -381,14 +385,18 @@ impl crate::game::ServerGame<'_> {
                     origin: Some(target.pos),
                     this: Some(target.as_facts()),
                     interacting: interacting.as_ref().map(OwnedEntityFacts::as_facts),
+                    target: None,
                     attacker: None,
                     direct_attacker: None,
                     last_damage_player: None,
                     damage: None,
                     tool: held.map(|tool| tool as &dyn LootToolAccess),
+                    tool_extra: held.map(|tool| tool as &dyn LootAbilityTool),
                     explosion_radius: None,
                     block: None,
                     enchantment_level: None,
+                    enchantment_active: None,
+                    container: None,
                     luck: 0.0,
                 };
                 let rolled = eval::roll_root(

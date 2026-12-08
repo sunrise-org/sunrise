@@ -99,7 +99,7 @@ impl crate::game::ClientGame<'_> {
             .rev()
             .flatten()
             .any(|s| gold_tag.is_some_and(|t| t.contains(&*s.item)));
-        let vehicle = lp.common.pl.riding.and_then(|id| {
+        let vehicle = self.local_vehicle().and_then(|id| {
             let key = self.client.replicas.key_by_wire_i32(id as i32)?;
             let base = self.client.replica_store.base(key)?;
             if lp.common.lv.bodies.boats.contains(key) {
@@ -152,7 +152,7 @@ impl crate::game::ClientGame<'_> {
             velocity: p.velocity,
             yaw: lp.common.pl.yaw,
             sprinting: p.sprinting,
-            riding: lp.common.pl.riding.is_some(),
+            riding: self.remote_riding(),
             hero: lp
                 .common
                 .pl
@@ -172,8 +172,8 @@ impl crate::game::ClientGame<'_> {
             remote: true,
             sleeping: lp.common.pl.sleeping.is_some(),
             sleep_timer: lp.common.pl.sleep_timer,
-            passenger: lp.common.pl.riding.is_some(),
-            riding_vehicle: lp.common.pl.riding,
+            passenger: self.remote_riding(),
+            riding_vehicle: self.local_vehicle(),
             vehicle,
         })
     }
@@ -220,6 +220,7 @@ impl crate::game::ClientGame<'_> {
                 attributes: self.common.motion.attributes(),
                 player_effects: &lp.common.pl.potion_effects,
                 player_uuid: None,
+                player_incarnation: self.local_player_incarnation(),
                 player_attachments: Some(&*lp.pl.attachments),
                 entity_attachments: &self.common.entity_attachments,
             },

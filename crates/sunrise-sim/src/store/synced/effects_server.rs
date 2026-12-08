@@ -1,5 +1,25 @@
+use super::super::base::EntityPose;
 use super::super::classes_generated::{EffectId, SlotSpec};
 use super::super::key::Occupant;
+use std::f32::consts::PI;
+use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::{Aabb, Vec3};
+
+pub const EFFECT_LATCH_ARMADILLO_STATE: u32 = 1 << 3;
+pub const EFFECT_LATCH_CAMEL_DASH: u32 = 1 << 4;
+pub const EFFECT_LATCH_NAUTILUS_DASH: u32 = 1 << 5;
+pub const EFFECT_LATCH_FROG_POSE: u32 = 1 << 6;
+pub const EFFECT_LATCH_SNIFFER_STATE: u32 = 1 << 7;
+pub const EFFECT_LATCH_ARMOR_STAND_FLAGS: u32 = 1 << 8;
+pub const EFFECT_LATCH_ITEM_FRAME_ITEM: u32 = 1 << 9;
+pub const EFFECT_LATCH_GUARDIAN_TARGET: u32 = 1 << 10;
+pub const EFFECT_LATCH_SULFUR_FUSE: u32 = 1 << 11;
+pub const EFFECT_LATCH_WARDEN_POSE: u32 = 1 << 12;
+pub const EFFECT_LATCH_HOOK_ENTITY: u32 = 1 << 13;
+pub const EFFECT_LATCH_HOOK_BITING: u32 = 1 << 14;
+pub const EFFECT_LATCH_ARROW_SHAKE: u32 = 1 << 15;
+pub const EFFECT_LATCH_CMD_CART_OUTPUT: u32 = 1 << 16;
+pub const EFFECT_LATCH_CMD_CART_CMD: u32 = 1 << 17;
 
 /// Side marker for the dispatcher that runs `on_set` effects inside a server `Edit`.
 pub enum Server {}
@@ -92,6 +112,157 @@ pub fn run_on_set<O: Occupant, H: SyncedEffects<Server, O> + ?Sized>(
 ) {
     for &effect in slot.on_set {
         host.run_effect(at, effect);
+    }
+}
+
+fn direction_step(direction_id: i32) -> [f64; 3] {
+    match direction_id {
+        0 => [0.0, -1.0, 0.0],
+        1 => [0.0, 1.0, 0.0],
+        2 => [0.0, 0.0, -1.0],
+        3 => [0.0, 0.0, 1.0],
+        4 => [-1.0, 0.0, 0.0],
+        _ => [1.0, 0.0, 0.0],
+    }
+}
+
+fn direction_ccw_horizontal(direction_id: i32) -> [f64; 3] {
+    match direction_id {
+        2 => [-1.0, 0.0, 0.0],
+        4 => [0.0, 0.0, 1.0],
+        5 => [0.0, 0.0, -1.0],
+        _ => [1.0, 0.0, 0.0],
+    }
+}
+
+pub fn centered_aabb(pos: Vec3, width: f32, height: f32) -> Aabb {
+    let half = f64::from(width / 2.0);
+    Aabb::new(
+        Vec3::new(pos.x - half, pos.y, pos.z - half),
+        Vec3::new(pos.x + half, pos.y + f64::from(height), pos.z + half),
+    )
+}
+
+pub fn armor_stand_dimensions(client_flags: i8) -> (f32, f32) {
+    if (client_flags & 16) != 0 {
+        (0.0, 0.0)
+    } else if (client_flags & 1) != 0 {
+        (0.25, 0.9875)
+    } else {
+        (0.5, 1.975)
+    }
+}
+
+pub fn cube_mob_dimensions(size: i32) -> (f32, f32) {
+    let side = 0.52 * size.clamp(1, 127) as f32;
+    (side, side)
+}
+
+pub fn phantom_dimensions(size: i32) -> (f32, f32) {
+    let scale = 1.0 + 0.15 * size.max(0) as f32;
+    (0.9 * scale, 0.5 * scale)
+}
+
+pub fn pufferfish_dimensions(puff_state: i32) -> (f32, f32) {
+    let scale = match puff_state {
+        0 => 0.5,
+        1 => 0.7,
+        _ => 1.0,
+    };
+    let side = 0.7 * scale;
+    (side, side)
+}
+
+pub fn salmon_dimensions(variant: i32) -> (f32, f32) {
+    let scale = match variant {
+        0 => 0.5,
+        2 => 1.5,
+        _ => 1.0,
+    };
+    (0.7 * scale, 0.4 * scale)
+}
+
+pub fn shulker_aabb(pos: Vec3, attach_face_id: i32, peek_raw: i8) -> Aabb {
+    let open_dir = attach_face_id.clamp(0, 5) ^ 1;
+    let step = direction_step(open_dir);
+    let peek_amount = (f32::from(peek_raw.max(0)) * 0.01).clamp(0.0, 1.0);
+    let phys_peek = 0.5 - ((0.5 + peek_amount) * PI).msin() * 0.5;
+    let lift = f64::from(phys_peek);
+    let max_move = lift.max(-1.0);
+    let min_move = lift.min(-1.0);
+    Aabb::new(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 1.0, 0.5))
+        .expand_towards(Vec3::new(
+            step[0] * max_move,
+            step[1] * max_move,
+            step[2] * max_move,
+        ))
+        .contract(Vec3::new(
+            -step[0] * (1.0 + min_move),
+            -step[1] * (1.0 + min_move),
+            -step[2] * (1.0 + min_move),
+        ))
+        .move_by(pos)
+}
+
+pub fn item_frame_aabb(pos: Vec3, direction_id: i32) -> Aabb {
+    let dir = direction_id.clamp(0, 5);
+    let step = direction_step(dir);
+    let center = Vec3::new(
+        pos.x.floor() + 0.5 - step[0] * 0.46875,
+        pos.y.floor() + 0.5 - step[1] * 0.46875,
+        pos.z.floor() + 0.5 - step[2] * 0.46875,
+    );
+    let size = match dir {
+        0 | 1 => Vec3::new(0.75, 0.0625, 0.75),
+        2 | 3 => Vec3::new(0.75, 0.75, 0.0625),
+        _ => Vec3::new(0.0625, 0.75, 0.75),
+    };
+    Aabb::of_size(center, size)
+}
+
+pub fn painting_aabb(pos: Vec3, direction_id: i32, width_blocks: i32, height_blocks: i32) -> Aabb {
+    let dir = match direction_id {
+        2..=5 => direction_id,
+        _ => 3,
+    };
+    let step = direction_step(dir);
+    let left = direction_ccw_horizontal(dir);
+    let w = width_blocks.max(1);
+    let h = height_blocks.max(1);
+    let h_off = if w % 2 == 0 { 0.5 } else { 0.0 };
+    let v_off = if h % 2 == 0 { 0.5 } else { 0.0 };
+    let center = Vec3::new(
+        pos.x.floor() + 0.5 - step[0] * 0.46875 + left[0] * h_off,
+        pos.y.floor() + 0.5 + v_off,
+        pos.z.floor() + 0.5 - step[2] * 0.46875 + left[2] * h_off,
+    );
+    let wf = f64::from(w);
+    let hf = f64::from(h);
+    let size = match dir {
+        4 | 5 => Vec3::new(0.0625, hf, wf),
+        _ => Vec3::new(wf, hf, 0.0625),
+    };
+    Aabb::of_size(center, size)
+}
+
+pub fn scale_aabb_for_pose(current: Aabb, pos: Vec3, pose: EntityPose) -> Aabb {
+    match pose {
+        EntityPose::Sleeping => centered_aabb(pos, 0.2, 0.2),
+        EntityPose::Swimming | EntityPose::FallFlying | EntityPose::SpinAttack => {
+            centered_aabb(pos, 0.6, 0.6)
+        }
+        EntityPose::Crouching => {
+            let size = current.size();
+            let width = (size.x as f32).max(0.0);
+            let height = (size.y as f32).max(0.0);
+            centered_aabb(pos, width, (height * 5.0) / 6.0)
+        }
+        _ => {
+            let size = current.size();
+            let width = (size.x as f32).max(0.0);
+            let height = (size.y as f32).max(0.0);
+            centered_aabb(pos, width, height)
+        }
     }
 }
 

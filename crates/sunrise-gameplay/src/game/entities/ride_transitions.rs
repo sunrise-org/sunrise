@@ -402,6 +402,13 @@ pub(in crate::game) trait RideTransitionHost {
         power: u8,
     ) -> bool;
     fn edit_take_jump(&mut self, level: LevelInstance, vehicle: ServerOccupant) -> Option<u8>;
+    /// K11.O §7.5: a committed start or stop between `rider` and `vehicle` may move the persisted owner of the trees they are in now.
+    fn persisted_owner_changed(
+        &mut self,
+        level: LevelInstance,
+        vehicle: ServerOccupant,
+        rider: ServerOccupant,
+    );
     fn queue_notice(&mut self, notice: RideNotice);
 }
 
@@ -459,6 +466,7 @@ pub(in crate::game) fn ride_start<H: RideTransitionHost + ?Sized>(
         (r, v)
     };
     let seat = host.edit_start_riding(r.level, r.at, v.at, force)?;
+    host.persisted_owner_changed(r.level, v.at, r.at);
     host.queue_notice(RideNotice::Started {
         level: r.level,
         rider,
@@ -492,9 +500,10 @@ pub(in crate::game) fn ride_stop<H: RideTransitionHost + ?Sized>(
     {
         return Ok(false);
     }
-    let Some((_, seat)) = host.edit_stop_riding(r.level, r.at) else {
+    let Some((left, seat)) = host.edit_stop_riding(r.level, r.at) else {
         return Ok(false);
     };
+    host.persisted_owner_changed(r.level, left, r.at);
     host.queue_notice(RideNotice::Stopped {
         level: r.level,
         rider,

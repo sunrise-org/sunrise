@@ -8,11 +8,23 @@ impl SideOps for crate::game::server_side::ServerState {
             &lp.common.pl,
             &lp.pl,
         );
+        let store = &lp.common.lv.store;
+        let Some(vehicle) = mod_api::EntityId::new(vehicle).and_then(|id| store.by_id(id)) else {
+            return false;
+        };
         self.lan.as_ref().is_some_and(|h| {
             h.hub.guests.iter().any(|g| {
-                players
+                let Some(guard) = players
                     .body_view(g.player)
-                    .is_some_and(|b| b.vehicle == Some(vehicle))
+                    .and_then(|b| b.body.current_guard())
+                else {
+                    return false;
+                };
+                let rider = ServerOccupant::Player(PlayerBody {
+                    key: g.player,
+                    guard,
+                });
+                store.riding().vehicle_of(rider) == Some(vehicle)
             })
         })
     }
@@ -31,3 +43,5 @@ impl SideOps for crate::game::server_side::ServerState {
 use sunrise_gameplay_common::game::side_ops::lan::SideOps;
 use sunrise_sim::lan::PlayerBodies as _;
 use sunrise_sim::lan::guest::Guest;
+use sunrise_sim::lan::player_record::PlayerBody;
+use sunrise_sim::store::occupant::ServerOccupant;

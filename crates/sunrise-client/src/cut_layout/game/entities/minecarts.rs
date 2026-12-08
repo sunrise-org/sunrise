@@ -773,6 +773,7 @@ pub(crate) mod rejected_passenger_tests {
     use {
         sunrise_gameplay::game::native_entity_refs::tests::with_game,
         sunrise_gameplay_common::game::commands_common::Target,
+        sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _,
     };
 
     fn pig(uuid: i32, children: Vec<Tag>) -> Tag {
@@ -841,7 +842,7 @@ pub(crate) mod rejected_passenger_tests {
                         location: [0.0; 3]
                     })
                 ));
-                assert_eq!(lp.common.pl.riding, None);
+                assert_eq!(game.side_player_vehicle(lp), None);
                 let mut camel = pig(4, vec![]);
                 if let Tag::Compound(c) = &mut camel {
                     c.insert("id".into(), Tag::String("minecraft:camel".into()));
@@ -915,6 +916,7 @@ pub(crate) mod rejected_passenger_tests {
 #[cfg(test)]
 pub(crate) mod hook_mutation_regressions {
     use std::sync::{Arc, Mutex};
+    use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_sim::mobs::Mob;
     use sunrise_sim::store::cold::ColdBase;
     use {
@@ -977,13 +979,20 @@ pub(crate) mod hook_mutation_regressions {
                     for id in [72, 73, 74] {
                         let mut mob = Mob::new(kind.clone(), 0.0);
                         mob.extra.mount = (id != 74).then_some(71);
-                        mob.extra.vehicle_order = i64::from(id);
                         game.admit_new_mob(
                             lp,
                             base_at(id, kind.type_key, Vec3::ZERO, Vec3::ZERO),
                             ColdBase::new(),
                             mob,
                         );
+                    }
+                    for id in [72, 73] {
+                        assert!(game.start_riding_target(
+                            lp,
+                            Target::Mob(id),
+                            Target::Cart(71),
+                            true
+                        ));
                     }
                     let cart = entity_key(lp, 71).unwrap();
                     let mut active = lp.common.lv.bodies.carts.get(cart).unwrap().clone();

@@ -2112,6 +2112,7 @@ pub(crate) mod tests {
             atomic::{AtomicI32, AtomicUsize},
         };
         use sunrise_gameplay::game::server_side::lan::LanSettings;
+        use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
         use sunrise_items::items::ItemStack;
         use sunrise_protocol::packets::configuration::ClientInformation;
         use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
@@ -2632,15 +2633,9 @@ pub(crate) mod tests {
                 let guest = game.entity(lp, 12).unwrap();
                 let vehicle = game.entity(lp, 21).unwrap();
                 assert!(game.entity_start_riding(lp, guest, vehicle, true).is_ok());
-                assert_eq!(
-                    game.server.players.get(key12).unwrap().body_view().vehicle,
-                    Some(21)
-                );
+                assert_eq!(game.side_guest_vehicle(lp, 12), Some(21));
                 assert!(game.entity_stop_riding(lp, guest));
-                assert_eq!(
-                    game.server.players.get(key12).unwrap().body_view().vehicle,
-                    None
-                );
+                assert_eq!(game.side_guest_vehicle(lp, 12), None);
                 game.server
                     .lan
                     .as_mut()
@@ -2868,9 +2863,7 @@ pub(crate) mod tests {
                 assert!(fake.loaded && fake.client_loaded(fake_view));
                 assert!(!fake.participates_online() && !fake.participates_in_player_simulation());
                 assert_eq!((fake_mode.0, fake_mode.1, fake.input), (0, 0, 0));
-                assert!(
-                    fake_view.vehicle.is_none() && fake_mode.2.is_none() && fake.menu.is_none()
-                );
+                assert!(fake_mode.2.is_none() && fake.menu.is_none());
                 let (tx, rx) = std::sync::mpsc::channel();
                 let real_key = game
                     .server

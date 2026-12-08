@@ -28,7 +28,11 @@ impl crate::game::ClientGame<'_> {
             frozen,
         );
         let facts = ReplicaFacts::new(&self.client.replicas, &source);
-        client_tick(&self.client.riding, key, &facts)
+        client_tick(
+            self.client.replica_store.view().riding(),
+            ClientOccupant(key),
+            &facts,
+        )
     }
     /// The replica store's base row of `key`, copied.
     fn replica_base(&self, key: EntityKey) -> Option<EntityBase> {
@@ -39,7 +43,13 @@ impl crate::game::ClientGame<'_> {
         self.client
             .replicas
             .key_by_wire_i32(id as i32)
-            .is_some_and(|key| self.client.riding.is_passenger(key))
+            .is_some_and(|key| {
+                self.client
+                    .replica_store
+                    .view()
+                    .riding()
+                    .is_passenger(ClientOccupant(key))
+            })
     }
     /// `Entity.commonTick`'s tickCount for an entity of the client level at its own visit.
     pub(in crate::game) fn count_client_tick(&mut self, id: u32) {
@@ -310,10 +320,8 @@ impl crate::game::ClientGame<'_> {
         // from where it sat before (`rider_tick`, in the riding branch below, once its
         // look and the vehicle's fluid shelter are this tick's); positionRider then puts
         // it on the new seat and changes nothing else.
-        let old_seat = lp
-            .common
-            .pl
-            .riding
+        let old_seat = self
+            .local_vehicle()
             .filter(|_| self.client.screen != Screen::Dead)
             .and_then(|_| lp.common.pl.player.as_ref().map(|p| p.position));
         let riding = !matches!(self.client.screen, Screen::Dead) && self.remote_riding();
@@ -324,12 +332,12 @@ impl crate::game::ClientGame<'_> {
             p.shift_key_down = keys.shift;
         }
         if riding {
-            self.remote_charge_jump(lp, keys);
+            self.remote_ride(lp, keys);
         }
         // The server sends no passenger's position: they sit where their vehicles are now.
         self.client_position_riders(lp);
         // A boat afloat shelters its passenger's eyes (AbstractBoat.modifyPassengerFluidInteractionBox).
-        let boat = lp.common.pl.riding.and_then(|id| {
+        let boat = self.local_vehicle().and_then(|id| {
             let key = self.client.replicas.key_by_wire_i32(id as i32)?;
             let boat = lp.common.lv.bodies.boats.get(key)?;
             let bounds = self.client.replica_store.view().bounds(key)?;
@@ -660,12 +668,13 @@ impl crate::game::ClientGame<'_> {
         self.seat_own_stands(lp);
         // Other players on this player (possibly through a plugin seat) follow this tick too;
         // the full pass only when something rides this player.
-        if self
-            .client
-            .replicas
-            .local()
-            .is_some_and(|(key, _)| self.client.riding.has_passengers(key))
-        {
+        if self.client.replicas.local().is_some_and(|(key, _)| {
+            self.client
+                .replica_store
+                .view()
+                .riding()
+                .has_passengers(ClientOccupant(key))
+        }) {
             self.client_position_riders(lp);
         }
         // The server owns health and hunger.
@@ -874,14 +883,19 @@ impl crate::game::ClientGame<'_> {
         }
         // EntityTickEvent.Pre and .Post bracket each mob and remote player right around its own turn below.
         let mut round = self.native_tick_round(lp);
-        // The mount this client drives ticks in `remote_riding` instead, as its authoritative side.
+        // The mount this client steers ticks in `remote_ride`, as its authoritative side.
         let driven = self
             .client
             .replicas
             .local()
             .and_then(|(local, _)| {
                 let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
-                self.client.riding.direct_controlled_vehicle(local, &facts)
+                self.client
+                    .replica_store
+                    .view()
+                    .riding()
+                    .direct_controlled_vehicle(ClientOccupant(local), &facts)
+                    .map(ClientOccupant::key)
             })
             .filter(|&vehicle| self.controls_vehicle(vehicle));
         let told = round.told_listening();
@@ -1124,11 +1138,6 @@ impl crate::game::ClientGame<'_> {
                 TickEligibility::Passenger if ticks_frozen => true,
                 TickEligibility::Passenger => continue,
             };
-            // The mount this client drives ticks in `remote_riding`, told nothing: its visit.
-            if driven == Some(key) {
-                self.count_client_tick(id);
-                continue;
-            }
             // A passenger's ride visit counts it before its own Pre is told, whatever it answers.
             if passenger {
                 self.count_client_tick(id);
@@ -1166,6 +1175,21 @@ impl crate::game::ClientGame<'_> {
             // A root's own visit, once its Pre let it through.
             if !passenger {
                 self.count_client_tick(id);
+            }
+            // The mount this client steers already ran its own tick and pose in `remote_ride`: only its effects and Post are left.
+            if driven == Some(key) {
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    super::super::potions::client_tick_effects(
+                        &mut m.extra.client_effects,
+                        &mut m.extra.darkness_blend,
+                    );
+                }
+                if let Some(kind) = &kind
+                    && round.post()
+                {
+                    self.native_tick_post_one(lp, &round, id, kind.id());
+                }
+                continue;
             }
             let animation =
                 if player && lp.common.lv.bodies.mobs.get(key).unwrap().extra.using_item > 0 {
@@ -1899,7 +1923,7 @@ impl crate::game::ClientGame<'_> {
             .map(|r| r.entity_id as u32);
         let mut round = TickRound::with_told(self.native_tick_told());
         let ticks = own.is_none_or(|id| {
-            let passenger = lp.common.pl.riding.is_some();
+            let passenger = self.remote_riding();
             if passenger {
                 self.count_own_tick();
             }

@@ -26,6 +26,7 @@ fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> 
 pub(crate) mod tests {
 
     use sunrise_core::random::RandomSource;
+    use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_gameplay_common::game::server_side::mounts::tests::sparkle_draws;
 
     use sunrise_gameplay::game::server_side::mounts::tests::equip;
@@ -58,7 +59,7 @@ pub(crate) mod tests {
                     DEFAULT_MAX_AIR,
                 );
                 game.admit_new_mob(lp, base, ColdBase::new(), mob);
-                lp.common.pl.riding = Some(21);
+                assert!(game.start_riding_target(lp, Target::Player, Target::Mob(21), true));
                 let mut stick = ItemStack::new("minecraft:carrot_on_a_stick", 1);
                 let max = game.items().get(&stick.item).unwrap().max_damage;
                 stick.data_mut().custom_name =

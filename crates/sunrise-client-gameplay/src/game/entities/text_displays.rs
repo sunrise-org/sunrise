@@ -2,20 +2,22 @@
 use crate::game::ClientGame;
 use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::{
+    display_render::{self, CachedQuads, TextDisplayData},
     gfx::{
         TEXT_POLYGON_OFFSET_OVERLAY, TEXT_POLYGON_OFFSET_SOLID_OVERLAY, TRANSLUCENT_DRAW_FLIP,
         TRANSLUCENT_GLINT_ITEM_OVERLAY, TRANSLUCENT_ITEM_OVERLAY,
     },
     mesher::Vertex,
-    text_display::{self, CachedQuads, TextDisplayData},
 };
 use sunrise_core::nbt::{Tag, clone_tag};
 use sunrise_game_data::text::Text;
 use sunrise_items::items::{ItemStack, Items};
 use sunrise_sim::store::{
     base::EntityBase,
+    classes_generated::DisplaySlots,
     cold::ColdBase,
     entity_store::{DisplayBody, FamilyBody},
+    occupant::ClientOccupant,
 };
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 
@@ -336,11 +338,11 @@ impl RemoteTextDisplay {
     /// `Display.updateCulling`: refreshes `no_culling` and `culling_box` from current position, width and height.
     pub(in crate::game::client_side) fn update_culling(&mut self) {
         let (w, h) = (self.data.width, self.data.height);
-        self.no_culling = text_display::no_culling(w, h);
+        self.no_culling = display_render::no_culling(w, h);
         self.culling_box = if self.no_culling {
             (self.position, self.position)
         } else {
-            text_display::culling_box(self.position, w, h)
+            display_render::culling_box(self.position, w, h)
         };
     }
     /// `Entity.setPos(Vec3)` -> `setPosRaw` + `updateCulling`.
@@ -532,6 +534,20 @@ impl RemoteTextDisplay {
         self.interp_length = body.display().data_pos_rot_interpolation_duration_id;
         if self.dirty || self.start_dirty || self.duration_dirty {
             self.data = TextDisplayData::from_slots(body.display(), body.text());
+            self.update_culling();
+        } else {
+            self.read_unlatched(body.display());
+        }
+    }
+    /// Slots 17, 20, 21 and 22 take effect at once without a latch: they are read live, never interpolated.
+    fn read_unlatched(&mut self, slots: &DisplaySlots) {
+        let resized = slots.data_width_id.to_bits() != self.data.width.to_bits()
+            || slots.data_height_id.to_bits() != self.data.height.to_bits();
+        self.data.view_range = slots.data_view_range_id;
+        self.data.glow_color = slots.data_glow_color_override_id;
+        self.data.width = slots.data_width_id;
+        self.data.height = slots.data_height_id;
+        if resized {
             self.update_culling();
         }
     }
@@ -898,7 +914,7 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
     ) {
         self.client_position_riders(lp);
-        if let Some(id) = lp.common.pl.riding {
+        if let Some(id) = self.local_vehicle() {
             let index = std::collections::HashMap::new();
             if let Some(at) = self.client_passenger_riding_position(lp, id, None, None, &index)
                 && let Some(p) = lp.common.pl.player.as_mut()
@@ -929,7 +945,13 @@ impl ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn client_entity_vehicle(&self, id: u32) -> Option<u32> {
         let key = self.client.replicas.key_by_wire_i32(id as i32)?;
-        let vehicle = self.client.riding.vehicle_of(key)?;
+        let vehicle = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(ClientOccupant(key))?
+            .key();
         self.client
             .replicas
             .wire_of_key(vehicle)
@@ -1001,7 +1023,7 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         id: u32,
     ) -> bool {
-        let Some(first) = lp.common.pl.riding else {
+        let Some(first) = self.local_vehicle() else {
             return false;
         };
         if first == id {
@@ -1546,7 +1568,7 @@ impl ClientGame<'_> {
                     } else {
                         TEXT_POLYGON_OFFSET_OVERLAY
                     };
-                    for i in text_display::CORNERS {
+                    for i in display_render::CORNERS {
                         let v = quad[i];
                         let pos = pose.transform_position([v.pos[0], v.pos[1], v.depth]);
                         out.push(Vertex {
@@ -1643,7 +1665,7 @@ pub(in crate::game) mod tests {
         };
         let cache = CachedQuads::new(&atlas, &d, 0);
         let mut fresh = sunrise_client::hud::HudBatch::scratch([1, 1]);
-        text_display::draw(&mut fresh, &atlas, &d, &cache.lines, 0);
+        display_render::draw(&mut fresh, &atlas, &d, &cache.lines, 0);
         let vertices = |b: &sunrise_client::hud::HudBatch| {
             b.vertices
                 .iter()

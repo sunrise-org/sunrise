@@ -1285,8 +1285,6 @@ pub struct ClientState {
         sunrise_sim::store::entity_store::EntityStore<sunrise_sim::store::occupant::ClientOccupant>,
     /// Per-replica facts the endpoint learned from the server (control, movement, ticking).
     pub endpoint_facts: replica_facts::EndpointFactTable,
-    /// Which replica rides which.
-    pub riding: sunrise_sim::store::riding::RidingGraph<sunrise_sim::store::key::EntityKey>,
     /// Single player's server while it loads its world (`Minecraft.doWorldLoad`).
     pub integrated_starting: Option<integrated_client::Starting>,
     pub(in crate::game::client_side) station_loom: loom::LoomState,
@@ -2124,7 +2122,6 @@ impl ClientState {
                     .open(sunrise_core::LevelKey::OVERWORLD),
             ),
             endpoint_facts: replica_facts::EndpointFactTable::new(),
-            riding: sunrise_sim::store::riding::RidingGraph::new(),
             integrated_starting: None,
             station_loom: Default::default(),
             client_inside: Default::default(),

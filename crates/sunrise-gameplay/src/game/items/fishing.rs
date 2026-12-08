@@ -37,7 +37,7 @@ use sunrise_sim::store::{
     synced::write::slot_value,
 };
 use sunrise_world::loot::access::{LootFacts, LootOps, LootParam, LootStreams, ParamSet};
-use sunrise_world::loot::{LootToolAccess, eval};
+use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
 use {
     sunrise_items::blocks::Fluid, sunrise_items::items::ItemStack,
     sunrise_level::collisions::SceneCollisions, sunrise_level::particle_options::ParticleType,
@@ -202,19 +202,16 @@ fn roll_fishing(
     roll: &FishingRoll<'_>,
 ) -> Result<Vec<ItemStack>, RollFailure> {
     let mut operands = loot_operands(game, lp).ok_or(RollFailure::NoTables)?;
-    let (items, tags, scores) = (operands.items, operands.tags, operands.scores());
+    let (items, scope) = (operands.items, operands.entity_scope());
     let generation = items.loot_generation();
     let table = Identifier::parse(roll.table)
         .ok()
         .and_then(|id| generation.table_id(&id))
         .ok_or(RollFailure::UnknownTable)?;
-    let this = roll
-        .this
-        .reads(lp, tags, scores)
-        .ok_or(RollFailure::Subject)?;
+    let this = roll.this.reads(scope).ok_or(RollFailure::Subject)?;
     let attacker = roll
         .attacker
-        .map(|subject| subject.reads(lp, tags, scores).ok_or(RollFailure::Subject))
+        .map(|subject| subject.reads(scope).ok_or(RollFailure::Subject))
         .transpose()?;
     let set = ParamSet::default()
         .with(LootParam::Origin)
@@ -230,14 +227,18 @@ fn roll_fishing(
         origin: Some(roll.origin),
         this: Some(this.facts()),
         interacting: None,
+        target: None,
         attacker: attacker.as_ref().map(|reads| reads.facts()),
         direct_attacker: None,
         last_damage_player: None,
         damage: None,
         tool: Some(roll.rod as &dyn LootToolAccess),
+        tool_extra: Some(roll.rod as &dyn LootAbilityTool),
         explosion_radius: None,
         block: None,
         enchantment_level: None,
+        enchantment_active: None,
+        container: None,
         luck: roll.luck,
     };
     let (reads, mut pool, mut effects, caps) = operands.split();

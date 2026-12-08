@@ -873,7 +873,9 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let body = self.acting_record(lp);
+        let Some(body) = self.acting_record(lp) else {
+            return;
+        };
         let Some(frame) = self.common.transactions.last_mut() else {
             return;
         };
@@ -2317,7 +2319,10 @@ impl crate::game::ServerGame<'_> {
             if self.record_body(key) != Some(guard) {
                 continue;
             }
-            let target = if self.acting_record(lp).0 == key {
+            let target = if self
+                .acting_record(lp)
+                .is_some_and(|(acting, _)| acting == key)
+            {
                 Some(Target::Player)
             } else {
                 (self.server.players.identity(key)).map(|id| Target::Guest(id.conn))
@@ -2396,7 +2401,7 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
     ) -> Option<(PlayerKey, BodyGuard)> {
         if self.server.players.actor_uuid() == Some(uuid) {
-            return Some(self.acting_record(lp));
+            return self.acting_record(lp);
         }
         let conn = self.attachment_player_connection(lp, uuid)?;
         self.record_of_conn(conn)

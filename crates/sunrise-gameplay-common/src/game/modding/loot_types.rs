@@ -656,6 +656,10 @@ mod registered_facts_tests {
                 block: None,
                 enchantment_level: None,
                 luck: 1.5,
+                target: None,
+                tool_extra: None,
+                enchantment_active: None,
+                container: None,
             }
         }
     }

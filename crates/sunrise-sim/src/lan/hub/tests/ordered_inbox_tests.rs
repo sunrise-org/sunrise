@@ -1,6 +1,7 @@
 //! Ordered Hub/action-stream tests. No prepared resources or game process.
 use super::pending_move_tests::with_input_context_in;
 use super::*;
+use crate::store::riding::RidingGraph;
 
 fn publish_packet(hub: &Hub, packet: S) {
     let guest = &hub.guests[0];
@@ -25,7 +26,7 @@ fn provider_credit_survives_poll_inbox_and_derived_action_segment() {
         hub.begin_ingress();
         assert_eq!(provider.stats().queued_items, 0);
         assert_eq!(provider.stats().reserved_bytes, reserved);
-        let events = hub.drain_packets(ctx, &mut slab);
+        let events = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
         assert!(events.iter().any(
             |e| matches!(e, HostEvent::Packet(_, packet) if matches!(&**packet, S::Punch(_)))
         ));
@@ -69,7 +70,7 @@ fn derived_action_replies_wait_for_the_next_frozen_receiving_turn() {
     with_input_context_in(level, |ctx| {
         drop(hub.poll(ctx, &mut slab));
         hub.begin_ingress();
-        let events = hub.drain_packets(ctx, &mut slab);
+        let events = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
         for event in events {
             if matches!(event, HostEvent::Packet(_, _)) {
                 publish_packet(&hub, S::Punch(sunrise_protocol::packets::Empty));
@@ -77,11 +78,11 @@ fn derived_action_replies_wait_for_the_next_frozen_receiving_turn() {
         }
         assert_eq!(provider.stats().queued_items, 1);
         assert!(hub.guests[0].inbox.is_empty());
-        drop(hub.drain_packets(ctx, &mut slab)); // No new receiving turn, no feedback drain.
+        drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new())); // No new receiving turn, no feedback drain.
         assert_eq!(provider.stats().queued_items, 1);
         drop(hub.poll(ctx, &mut slab));
         hub.begin_ingress();
-        drop(hub.drain_packets(ctx, &mut slab));
+        drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
         assert_eq!(provider.stats().reserved_bytes, 0);
     });
 }
@@ -137,7 +138,7 @@ fn raw_boundary_orders_earlier_actions_callback_effect_and_later_movement() {
             drop(hub.poll(ctx, &mut slab));
             hub.begin_ingress();
             let tick = hub.ticks;
-            let events = hub.drain_packets(ctx, &mut slab);
+            let events = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
             assert!(hub.packets_paused());
             assert_eq!(
                 view_of(&hub, &slab, 0).yaw,
@@ -172,14 +173,14 @@ fn raw_boundary_orders_earlier_actions_callback_effect_and_later_movement() {
                 }
             }
             assert_eq!(trace, ["earlier action", "raw boundary", "callback effect"]);
-            drop(hub.drain_packets(ctx, &mut slab));
+            drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
             assert!(!hub.packets_paused());
             assert_eq!(view_of(&hub, &slab, 0).yaw, 30.0);
             assert_eq!(hub.ticks, tick, "resume must not poll or run maintenance");
             assert_eq!(provider.stats().queued_items, 1);
             drop(hub.poll(ctx, &mut slab));
             hub.begin_ingress();
-            drop(hub.drain_packets(ctx, &mut slab));
+            drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
             assert_eq!(view_of(&hub, &slab, 0).yaw, 99.0);
             assert_eq!(provider.stats().reserved_bytes, 0);
         });
@@ -202,7 +203,7 @@ fn raw_resume_initializes_guest_and_ticks_floating_only_once() {
             drop(hub.poll(ctx, &mut slab));
             hub.begin_ingress();
             for expected_paused in [true, true, false] {
-                drop(hub.drain_packets(ctx, &mut slab));
+                drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
                 assert_eq!(hub.packets_paused(), expected_paused);
                 assert_eq!(hub.guests[0].load_timeout, 6);
                 assert_eq!(
@@ -230,7 +231,7 @@ fn frozen_movement_does_not_discard_registered_raw_or_consume_later_movement() {
             let before = view_of(&hub, &slab, 0).yaw;
             drop(hub.poll(ctx, &mut slab));
             hub.begin_ingress();
-            let events = hub.drain_packets(ctx, &mut slab);
+            let events = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
             assert!(events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             assert_eq!(view_of(&hub, &slab, 0).yaw, before);
             assert_eq!(
@@ -239,7 +240,7 @@ fn frozen_movement_does_not_discard_registered_raw_or_consume_later_movement() {
                 "filter must not cross raw boundary"
             );
             drop(events);
-            drop(hub.drain_packets(ctx, &mut slab));
+            drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
             assert!(hub.guests[0].inbox.is_empty());
             assert_eq!(view_of(&hub, &slab, 0).yaw, before);
         });
@@ -257,7 +258,7 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
         with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
             hub.begin_ingress();
-            let events = hub.drain_packets(ctx, &mut slab);
+            let events = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
             assert!(!events.iter().any(|e| matches!(e, HostEvent::RawPayload(_))));
             drop(events);
             assert_eq!(provider.stats().reserved_bytes, 0);
@@ -278,7 +279,7 @@ fn cancelled_epoch_and_left_physical_connection_never_yield_raw_callbacks() {
             drop(events);
             assert_eq!(provider.stats().reserved_bytes, 0);
             hub.begin_ingress();
-            drop(hub.drain_packets(ctx, &mut slab));
+            drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
             assert!(!hub.packets_paused());
         });
     });
@@ -301,7 +302,7 @@ fn large_private_raw_and_thousands_of_tiny_records_use_byte_credit_not_wire_caps
             hub.begin_ingress();
             assert_eq!(provider.stats().reserved_bytes, reserved);
             assert_eq!(hub.guests[0].inbox.len(), 2001);
-            let first = hub.drain_packets(ctx, &mut slab);
+            let first = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
             assert_eq!(
                 provider.stats().reserved_bytes,
                 reserved,
@@ -318,7 +319,7 @@ fn large_private_raw_and_thousands_of_tiny_records_use_byte_credit_not_wire_caps
             drop(first);
             let mut callbacks = 1;
             while hub.packets_paused() {
-                let events = hub.drain_packets(ctx, &mut slab);
+                let events = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
                 callbacks += events
                     .iter()
                     .filter(|e| matches!(e, HostEvent::RawPayload(_)))
@@ -349,7 +350,7 @@ fn raw_disconnect_rejects_later_input_before_left_notification_is_polled() {
         with_input_context_in(level, |ctx| {
             drop(hub.poll(ctx, &mut slab));
             hub.begin_ingress();
-            let first = hub.drain_packets(ctx, &mut slab);
+            let first = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
             assert!(hub.packets_paused());
             assert_eq!(view_of(&hub, &slab, 0).yaw, 10.0);
             let mut disconnected = false;
@@ -370,7 +371,7 @@ fn raw_disconnect_rejects_later_input_before_left_notification_is_polled() {
             );
             assert_eq!(hub.guests[0].inbox.len(), 2);
             assert!(provider.stats().reserved_bytes > 0);
-            let resumed = hub.drain_packets(ctx, &mut slab);
+            let resumed = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
             assert!(
                 !resumed.iter().any(|event| matches!(
                     event,
@@ -412,7 +413,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
             with_input_context_in(level, |ctx| {
                 drop(hub.poll(ctx, &mut slab));
                 hub.begin_ingress();
-                let first = hub.drain_packets(ctx, &mut slab);
+                let first = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
                 assert_eq!(
                     view_of(&hub, &slab, 0).yaw,
                     0.0,
@@ -431,7 +432,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
                 drop(first);
                 if raw_before_move {
                     assert!(hub.packets_paused());
-                    drop(hub.drain_packets(ctx, &mut slab));
+                    drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
                     assert_eq!(
                         view_of(&hub, &slab, 0).yaw,
                         0.0,
@@ -443,7 +444,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
                 // Only the next receiving/tick turn may apply the deferred move.
                 drop(hub.poll(ctx, &mut slab));
                 hub.begin_ingress();
-                let second = hub.drain_packets(ctx, &mut slab);
+                let second = hub.drain_packets(ctx, &mut slab, &RidingGraph::new());
                 assert_eq!(view_of(&hub, &slab, 0).yaw, 10.0);
                 assert_eq!(
                     second
@@ -454,7 +455,7 @@ fn raw_never_overtakes_deferred_movement_and_cannot_reset_its_next_tick_deferral
                 );
                 drop(second);
                 if hub.packets_paused() {
-                    drop(hub.drain_packets(ctx, &mut slab));
+                    drop(hub.drain_packets(ctx, &mut slab, &RidingGraph::new()));
                 }
                 assert!(!hub.packets_paused());
                 assert!(hub.guests[0].inbox.is_empty());

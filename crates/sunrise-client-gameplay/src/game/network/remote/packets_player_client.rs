@@ -246,7 +246,6 @@ impl crate::game::ClientGame<'_> {
         if self.client.remote.as_ref().is_none_or(|r| !r.logged_in) {
             self.client.post_effects.clear();
         }
-        lp.common.pl.riding = None;
         if let Some(player) = lp.common.pl.player.as_mut() {
             player.entity_id = p.player_id;
         }
@@ -492,6 +491,9 @@ impl crate::game::ClientGame<'_> {
     }
     /// `C::PlayerInfoRemove`: its arms of `apply_packet`, guard and order kept.
     pub(in crate::game) fn apply_player_info_remove_packet(&mut self, p: play::PlayerInfoRemove) {
+        for u in &p.uuids {
+            self.client.replicas.retire_player_record(*u);
+        }
         if let Some(r) = self.client.remote.as_mut() {
             for u in p.uuids {
                 r.players.remove(&u);
@@ -512,7 +514,9 @@ impl crate::game::ClientGame<'_> {
         p: play::PlayerInfoUpdate,
     ) {
         for e in &p.entries {
-            self.client.replicas.ensure_player_record(e.uuid);
+            self.client
+                .replicas
+                .ensure_player_record(&mut self.client.replica_serials, e.uuid);
         }
         if let Some(r) = self.client.remote.as_mut() {
             // handlePlayerInfoUpdate: new entries first, then every

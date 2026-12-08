@@ -11,8 +11,9 @@
 //! never enters the server's state. A report that fits no age in the window is corrected to
 //! where the server last had the player on the collider, placed under the collider's transform
 //! now. A correction is counted, and never counts toward the floating kick.
-use super::{Hub, TickCtx};
+use super::{Hub, TickCtx, moves::guest_is_riding};
 use crate::lan::{PlayerBodies, player_parts::NO_RECORD};
+use crate::store::{occupant::ServerOccupant, riding::RidingGraph};
 use std::sync::atomic::Ordering;
 use sunrise_core::geometry::{
     Aabb, Vec3,
@@ -42,11 +43,12 @@ impl Hub {
         i: usize,
         to: [f64; 3],
         players: &impl PlayerBodies,
+        riding: &RidingGraph<ServerOccupant>,
     ) -> Option<Plan> {
         let g = &self.guests[i];
         let body = players.body_view(g.player).expect(NO_RECORD);
         let mode = players.mode_view(g.player).expect(NO_RECORD);
-        if body.vehicle.is_some() || mode.spectator() || mode.is_sleeping() {
+        if guest_is_riding(g, players, riding) || mode.spectator() || mode.is_sleeping() {
             return None;
         }
         let dimensions = g.dimensions(body, mode);

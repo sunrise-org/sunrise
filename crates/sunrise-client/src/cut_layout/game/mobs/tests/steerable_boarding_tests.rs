@@ -3,6 +3,7 @@
 use serde_json::json;
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::{
@@ -81,6 +82,7 @@ fn scene(
             DEFAULT_MAX_AIR,
         );
         game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
+        assert!(game.start_riding_target(lp, Target::Mob(MOB_RIDER), Target::Mob(VEHICLE), true));
     }
 
     let (sender, _packets) = mpsc::channel();
@@ -166,13 +168,16 @@ fn scene(
         .unwrap();
         let mut body = server.players.get_mut(rider.player).unwrap().body_parts();
         body.seed([at.x, at.y, at.z]);
-        *body.vehicle = Some(VEHICLE);
     }
+    let rider_conn = guest_rider.as_ref().map(|rider| rider.conn);
     let guests = &mut server.lan.as_mut().unwrap().hub.guests;
     guests.remove_where(&mut server.players, |_| false);
     guests.push(guest, &mut server.players);
     if let Some(rider) = guest_rider {
         guests.push(rider, &mut server.players);
+    }
+    if let Some(conn) = rider_conn {
+        assert!(game.start_riding_target(lp, Target::Guest(conn), Target::Mob(VEHICLE), true));
     }
     assert_eq!(
         game.has_seated_passengers(lp, VEHICLE),
@@ -194,11 +199,12 @@ fn scene(
         })
         .collect::<Vec<_>>();
     seats.sort_unstable();
+    let riding = game.side_guest_vehicle(&*lp, guest.conn) == Some(VEHICLE);
     let record = game.server.players.get(guest.player).unwrap();
     let held = record.common.inventory[record.common.selected]
         .as_ref()
         .map_or(0, |stack| stack.count);
-    json!({"seats": seats, "riding": record.body_view().vehicle == Some(VEHICLE),
+    json!({"seats": seats, "riding": riding,
            "held": held,
            "saddled": game.mob_object(lp, VEHICLE).unwrap().saddle_item().is_some()})
 }
@@ -319,3 +325,4 @@ pub(crate) fn run_interact_with_a_pig_or_strider() {
 }
 
 use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1 as _;
+use sunrise_gameplay_common::game::commands_common::Target;

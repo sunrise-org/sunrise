@@ -1,5 +1,12 @@
 //! Save visibility while authoritative rows are lent out.
 use super::*;
+use sunrise_sim::{
+    save::{
+        handoff::OccurrenceOwner,
+        ownership::{OccPath, OccurrenceRef, RecordGen, RegionFolder, SaveFile},
+    },
+    store::codec::{Provenance, RecordOrigin, SectionLedger},
+};
 
 /// A load tree after feature-disabled branches have been removed.
 pub struct StagedEntityTree(Tag);
@@ -66,25 +73,146 @@ impl crate::game::ServerGame<'_> {
         for (key, tags) in loaded {
             let owns_disk_section = lp.common.lv.persist.hidden_entity_sections.contains(&key);
             let count = tags.len();
-            let mut skipped = 0;
+            let mut skipped = 0usize;
+            let mut disk_rank = 0usize;
+            let mut ordinary_rank = 0usize;
+            let mut roots = Vec::with_capacity(tags.len());
+            let mut reasons = Vec::with_capacity(tags.len());
+            let mut check_ranks = Vec::with_capacity(tags.len());
             for pending in tags {
                 let (tag, reason) = pending.into_parts();
-                // The worker's snapshot of this record can predate a move or
-                // removal. A save that took ownership already admitted it.
-                if reason == sunrise_level::world::EntityLoadReason::DiskSection
-                    && owns_disk_section
-                {
-                    skipped += 1;
-                    continue;
+                if reason == sunrise_level::world::EntityLoadReason::DiskSection {
+                    let rank = disk_rank;
+                    disk_rank += 1;
+                    // Skip worker snapshots once a save already admitted this disk section.
+                    if owns_disk_section {
+                        skipped += 1;
+                        continue;
+                    }
+                    check_ranks.push(Some(rank));
+                } else if reason == sunrise_level::world::EntityLoadReason::Ordinary {
+                    let rank = ordinary_rank;
+                    ordinary_rank += 1;
+                    let check = tag.get(FRESH_ADD).is_none()
+                        && tag.get(SAME_LEVEL_MOVE).is_none()
+                        && !entity_nbt::uuid(&tag)
+                            .is_some_and(|u| lp.common.lv.persist.restored.contains(&u));
+                    check_ranks.push(check.then_some(rank));
+                } else {
+                    check_ranks.push(None);
                 }
-                self.spawn_loaded_entity_reason(lp, key, tag, reason);
+                roots.push(tag);
+                reasons.push(reason);
+            }
+            let chunk = ChunkPos::new(key.0, key.1);
+            let chunk_file = SaveFile::Region {
+                dimension: lp.common.lv.dim().id().into(),
+                folder: RegionFolder::Entities,
+                chunk_x: key.0,
+                chunk_z: key.1,
+            };
+            let (revision, stale_flags): (u64, Vec<bool>) = match self
+                .server
+                .session
+                .0
+                .root()
+                .ok()
+                .and_then(|r| r.ownership())
+            {
+                Some(ownership) => match ownership.lock() {
+                    Ok(world) => {
+                        let auth = world.authority();
+                        let seq = auth
+                            .publications()
+                            .last_decided_seq(&chunk_file)
+                            .unwrap_or(0);
+                        let flags = roots
+                            .iter()
+                            .zip(&check_ranks)
+                            .map(|(tag, check_rank)| {
+                                let Some(rank) = *check_rank else {
+                                    return false;
+                                };
+                                let Some(uuid) = entity_nbt::uuid(tag) else {
+                                    return false;
+                                };
+                                let occ = OccurrenceRef {
+                                    r#gen: RecordGen {
+                                        file: chunk_file.clone(),
+                                        seq,
+                                    },
+                                    path: OccPath::from_slice(&[
+                                        u16::try_from(rank).unwrap_or(u16::MAX)
+                                    ]),
+                                    root_uuid: uuid,
+                                };
+                                let owner = auth.owner_of_occurrence(&occ);
+                                matches!(owner, OccurrenceOwner::Stale)
+                                    || (rank != 0
+                                        && matches!(owner, OccurrenceOwner::Unmanaged)
+                                        && matches!(
+                                            auth.owner_of_occurrence(&OccurrenceRef {
+                                                path: OccPath::from_slice(&[0]),
+                                                ..occ
+                                            }),
+                                            OccurrenceOwner::Stale
+                                        ))
+                            })
+                            .collect();
+                        (seq, flags)
+                    }
+                    Err(_) => (0, vec![false; roots.len()]),
+                },
+                None => (0, vec![false; roots.len()]),
+            };
+            let has_disk_section = reasons
+                .iter()
+                .any(|r| *r == sunrise_level::world::EntityLoadReason::DiskSection);
+            let source = Provenance {
+                origin: if has_disk_section || owns_disk_section {
+                    RecordOrigin::Region {
+                        chunk,
+                        rev: revision,
+                    }
+                } else {
+                    RecordOrigin::Pending { rev: revision }
+                },
+                path: OccPath::new(),
+            };
+            let mut ledger = SectionLedger::<mod_api::EntityId>::new();
+            let mut stale_dropped = 0usize;
+            let _plan = entity_io::load_entity_tree(
+                self,
+                lp,
+                chunk,
+                source,
+                revision,
+                roots,
+                &mut ledger,
+                |game, lp, idx, tag| {
+                    if stale_flags[idx] {
+                        stale_dropped += 1;
+                        return entity_io::RootLoad::Dropped;
+                    }
+                    let Some(tree) = game.stage_entity_tree(tag) else {
+                        return entity_io::RootLoad::Dropped;
+                    };
+                    game.publish_entity_tree_outcome(lp, key, tree, reasons[idx], true)
+                },
+            );
+            let retained = ledger.drain_chunk(chunk);
+            if !retained.is_empty() {
+                let unknown = lp.common.lv.persist.unknown.entry(key).or_default();
+                for branch in retained {
+                    unknown.push(Tag::Compound(branch.tag));
+                }
             }
             if skipped == 0 || skipped < count {
                 self.native_entities_load(
                     lp,
                     lp.common.lv.dim().id(),
                     [key.0, key.1],
-                    count - skipped,
+                    count - skipped - stale_dropped,
                 );
             }
         }
@@ -122,15 +250,33 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: ChunkKey,
-        StagedEntityTree(mut tag): StagedEntityTree,
+        tree: StagedEntityTree,
         reason: sunrise_level::world::EntityLoadReason,
-        // A fresh bolt is a command's: `lightning_strike` with cause `command`.
         command: bool,
     ) {
+        if let entity_io::RootLoad::Refused(tag) | entity_io::RootLoad::Opaque(tag) =
+            self.publish_entity_tree_outcome(lp, key, tree, reason, command)
+        {
+            lp.common
+                .lv
+                .persist
+                .unknown
+                .entry(key)
+                .or_default()
+                .push(tag);
+        }
+    }
+
+    fn publish_entity_tree_outcome(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: ChunkKey,
+        StagedEntityTree(mut tag): StagedEntityTree,
+        reason: sunrise_level::world::EntityLoadReason,
+        command: bool,
+    ) -> entity_io::RootLoad {
         let player_uuid = self.common.level.player_uuid;
-        // A world older builds named by the offline profile names the player that
-        // way in its entities too: migrate them as they load, so the next save of
-        // the chunk keeps the account's UUID (`playerdata::migrate_owner`).
+        // Migrate legacy offline-profile owner UUIDs on load so the next chunk save keeps the account UUID.
         if let Some((old, new)) = self.server.owner_migration {
             entity_nbt::migrate_player_uuid(
                 &mut tag,
@@ -151,23 +297,14 @@ impl crate::game::ServerGame<'_> {
             && entity_nbt::position(&tag).is_none()
             && !lp.common.lv.world.chunks.contains_key(&(0, 0))
         {
-            // The decoder defaults Pos to zero, but that destination has
-            // not been read. Keep the source record rather than admitting
-            // an entity no resident chunk can save (or overwriting origin).
-            // Admission is irreversible: a duplicate is rejected now,
-            // not retried after its current owner has left the level.
+            // Keep non-duplicate origin-less disk mobs until chunk (0, 0) loads rather than admitting at zero.
             let duplicate = entity_nbt::uuid(&tag)
                 .is_some_and(|uuid| self.target_with_uuid(lp, uuid).is_some());
-            if !duplicate {
-                lp.common
-                    .lv
-                    .persist
-                    .unknown
-                    .entry(key)
-                    .or_default()
-                    .push(tag);
-            }
-            return;
+            return if duplicate {
+                entity_io::RootLoad::Dropped
+            } else {
+                entity_io::RootLoad::Refused(tag)
+            };
         }
         if !sunrise_gameplay_common::game::general::quarantined_kind(&kind) {
             drop_unleashable_leash(&mut tag, &kind, is_mob);
@@ -202,8 +339,9 @@ impl crate::game::ServerGame<'_> {
                 .insert(key.clone(), (at, tag.clone()));
             self.common.journal_anon(&mut lp.common, (key, was));
         }
-        // Kinds outside `entity_lists!` first, then the listed kinds
-        // (`Entity::load_nbt`), then whatever else is a compound.
+        let next_before = self.server.next_entity;
+        let unknown_before = lp.common.lv.persist.unknown.get(&key).map_or(0, Vec::len);
+        // Dispatch unlisted kinds first, then listed kinds, then any unclaimed compound.
         let unloaded = if kind == "minecraft:lightning_bolt" && !is_mob {
             let _ = self.load_bolt(lp, tag, !from_disk && command);
             Ok(())
@@ -220,14 +358,16 @@ impl crate::game::ServerGame<'_> {
             self.load_unlisted(lp, key, &kind, uuid, tag)
                 .or_else(|tag| self.load_listed(lp, &kind, uuid, player_uuid, tag))
         };
+        let mut retained = None;
         if let Err(tag) = unloaded {
             if !kind.is_empty() && entity_nbt::position(&tag).is_some() {
-                // A record no listed family claimed: the missing-mod gate
-                // decides whether the unknown-kind path may keep it.
+                // Ask the missing-mod gate before keeping an unclaimed record on the unknown-kind path.
                 let at = entity_nbt::position(&tag).unwrap();
                 if self.general_quarantine_admits(lp, &tag, &kind, at) {
                     self.load_other(lp, tag, &kind);
                 }
+            } else if matches!(tag, Tag::Compound(_)) {
+                retained = Some(entity_io::RootLoad::Opaque(tag));
             } else {
                 lp.common
                     .lv
@@ -238,13 +378,31 @@ impl crate::game::ServerGame<'_> {
                     .push(tag);
             }
         }
-        // PersistentEntitySectionManager.addEntity: every kind that
-        // just joined tells the mods; a moved one does not join.
+        // Every newly joined kind notifies mods; a moved entity does not join again.
         if moved {
             self.native_joins_skip(lp);
         } else {
             self.native_joins_flush(lp, from_disk, 0);
         }
+        if let Some(outcome) = retained {
+            return outcome;
+        }
+        if let Some(list) = lp.common.lv.persist.unknown.get_mut(&key)
+            && list.len() > unknown_before
+            && let Some(kept) = list.pop()
+        {
+            if matches!(kept, Tag::Compound(_)) {
+                return entity_io::RootLoad::Refused(kept);
+            }
+            list.push(kept);
+        }
+        if self.server.next_entity != next_before
+            && let Some(id) = mod_api::EntityId::new(candidate_entity_id(next_before))
+            && lp.common.lv.store.by_id(id).is_some()
+        {
+            return entity_io::RootLoad::Accepted(id);
+        }
+        entity_io::RootLoad::Dropped
     }
 }
 

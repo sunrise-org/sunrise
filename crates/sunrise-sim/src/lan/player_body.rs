@@ -9,17 +9,26 @@ use crate::{
     motion::PlayerMotion,
     pose::{Dimensions, Pose},
     store::{
-        base::{DEFAULT_MAX_AIR, EntityBase, SyncedBase},
-        classes_generated::PlayerSyncedSlots,
+        base::{
+            BASE_SLOT_AIR_SUPPLY, BASE_SLOT_POSE, BASE_SLOT_SHARED_FLAGS, BASE_SLOT_TICKS_FROZEN,
+            DEFAULT_MAX_AIR, EntityBase, EntityPose, SHARED_FLAG_FALL_FLYING, SHARED_FLAG_GLOWING,
+            SHARED_FLAG_INVISIBLE, SHARED_FLAG_ON_FIRE, SHARED_FLAG_SHIFT_KEY_DOWN,
+            SHARED_FLAG_SPRINTING, SHARED_FLAG_SWIMMING, SyncedBase,
+        },
+        classes_generated::{AvatarSlots, LivingSlots, PlayerSlots, PlayerSyncedSlots},
         cold::ColdBase,
         entity_store::{
             BoundPlayerBody, cold_restore_tags, cold_tags_mut, default_player_synced_slots,
+        },
+        synced::types::{
+            Identified, SlotHumanoidArm, SlotParticle, SlotParticles, SlotValue, SyncedHeader,
         },
         tags::{BodyUndoTags, LiveTagsMut, TagAuthority, TagSet, TagUndoSlot},
     },
 };
 use mod_api::{__private::entity_types as vt, EntityId, EntityTags};
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_protocol::entity_data::Particles;
 use sunrise_world::{collision_exclusions::CollisionExclusions, native_load_context::LoopContext};
 
 /// What a record keeps of its body's values while it has no body, or while a new body waits for them.
@@ -145,8 +154,6 @@ pub struct PlayerPresence {
     pub shoulders: [Option<i32>; 2],
     /// `ServerPlayer.getCamera() != this`.
     pub watching: bool,
-    /// The player's place in its vehicle's `getPassengers`: the lowest goes first.
-    pub vehicle_order: i64,
 }
 
 /// What a body hands to the next one, and what its file says of the first.
@@ -220,6 +227,10 @@ impl PlayerEntity {
         &self.cold
     }
 
+    pub(crate) fn synced_base_and_cold_mut(&mut self) -> (&mut SyncedBase, &mut ColdBase) {
+        (self.base.synced_mut(), &mut self.cold)
+    }
+
     /// The one write borrow of this body's tags, outside any journal frame.
     pub fn tag_authority(&mut self) -> LiveTagsMut<'_> {
         cold_tags_mut(&mut self.cold, None)
@@ -237,6 +248,170 @@ impl PlayerEntity {
     pub(crate) fn restore_tags(&mut self, undo: BodyUndoTags) {
         cold_restore_tags(&mut self.cold, undo);
     }
+
+    /// The level is at rest: the tracker has read this body's dirty slots.
+    pub fn clear_synced_dirty_at_rest(&mut self, _rest: &crate::lan::track::LevelAtRest) {
+        self.base.synced_mut().clear_dirty();
+        self.synced.header.dirty = 0;
+    }
+
+    /// Writes every live synced slot of the player, marking a slot's dirty bit only when its value changed.
+    pub fn sync_live_metadata(&mut self, input: &LivePlayerSyncedInput<'_>) {
+        let motion = &self.motion;
+        let base = self.base.synced_mut();
+        let flags = [
+            (motion.is_on_fire(), SHARED_FLAG_ON_FIRE),
+            (input.sneaking, SHARED_FLAG_SHIFT_KEY_DOWN),
+            (motion.sprinting, SHARED_FLAG_SPRINTING),
+            (motion.swimming, SHARED_FLAG_SWIMMING),
+            (input.invisible, SHARED_FLAG_INVISIBLE),
+            (input.glowing, SHARED_FLAG_GLOWING),
+            (motion.fall_flying, SHARED_FLAG_FALL_FLYING),
+        ]
+        .into_iter()
+        .filter(|&(on, _)| on)
+        .fold(0, |bits, (_, mask)| bits | mask);
+        if base.shared_flags != flags {
+            base.shared_flags = flags;
+            base.mark_dirty(BASE_SLOT_SHARED_FLAGS);
+        }
+        if base.air != motion.air {
+            base.air = motion.air;
+            base.mark_dirty(BASE_SLOT_AIR_SUPPLY);
+        }
+        let pose = EntityPose::from_id(input.pose.id());
+        if base.pose != pose {
+            base.pose = pose;
+            base.mark_dirty(BASE_SLOT_POSE);
+        }
+        if base.ticks_frozen != motion.ticks_frozen {
+            base.ticks_frozen = motion.ticks_frozen;
+            base.mark_dirty(BASE_SLOT_TICKS_FROZEN);
+        }
+        let SyncedSlotsMut {
+            header,
+            living,
+            avatar,
+            player,
+        } = SyncedSlotsMut::of(&mut self.synced);
+        let living_flags = input.living_flags;
+        store_slot(
+            &mut living.data_living_entity_flags,
+            living_flags,
+            header,
+            8,
+        );
+        store_slot(
+            &mut living.data_health_id,
+            motion.health.health(),
+            header,
+            9,
+        );
+        store_particles(living, input.effect_particles, header);
+        store_slot(
+            &mut living.data_effect_ambience_id,
+            input.ambient,
+            header,
+            11,
+        );
+        store_slot(&mut living.data_arrow_count_id, input.stuck.0, header, 12);
+        store_slot(&mut living.data_stinger_count_id, input.stuck.1, header, 13);
+        store_slot(&mut living.sleeping_pos_id, input.sleeping, header, 14);
+        let main_hand = SlotHumanoidArm(input.main_hand);
+        store_slot(&mut avatar.data_player_main_hand, main_hand, header, 15);
+        let skin_parts = input.skin_parts as i8;
+        store_slot(
+            &mut avatar.data_player_mode_customisation,
+            skin_parts,
+            header,
+            16,
+        );
+        let absorption = motion.health.absorption();
+        store_slot(
+            &mut player.data_player_absorption_id,
+            absorption,
+            header,
+            17,
+        );
+        store_slot(&mut player.data_score_id, input.score, header, 18);
+        let [left, right] = input.shoulders.map(|variant| variant.map(|v| v as u32));
+        store_slot(&mut player.data_shoulder_parrot_left, left, header, 19);
+        store_slot(&mut player.data_shoulder_parrot_right, right, header, 20);
+    }
+}
+
+/// What a player's synced slots say beyond what its own body holds: the input of `PlayerEntity::sync_live_metadata`.
+#[derive(Clone, Copy, Debug)]
+pub struct LivePlayerSyncedInput<'a> {
+    /// `Entity.isShiftKeyDown`.
+    pub sneaking: bool,
+    pub invisible: bool,
+    pub glowing: bool,
+    pub pose: Pose,
+    pub living_flags: i8,
+    /// The visible effects' particles in order, as `DATA_EFFECT_PARTICLES` carries them.
+    pub effect_particles: &'a Particles,
+    pub ambient: bool,
+    /// `DATA_ARROW_COUNT_ID` and `DATA_STINGER_COUNT_ID`.
+    pub stuck: (i32, i32),
+    pub sleeping: Option<[i32; 3]>,
+    /// `HumanoidArm` id.
+    pub main_hand: i32,
+    /// `PlayerModelPart` bits.
+    pub skin_parts: u8,
+    pub score: i32,
+    pub shoulders: [Option<i32>; 2],
+}
+
+/// The class slots of a player's synced storage, borrowed apart.
+struct SyncedSlotsMut<'a> {
+    header: &'a mut SyncedHeader,
+    living: &'a mut LivingSlots,
+    avatar: &'a mut AvatarSlots,
+    player: &'a mut PlayerSlots,
+}
+
+impl<'a> SyncedSlotsMut<'a> {
+    fn of(slots: &'a mut PlayerSyncedSlots) -> Self {
+        Self {
+            header: &mut slots.header,
+            living: &mut slots.living,
+            avatar: &mut slots.avatar,
+            player: &mut slots.player,
+        }
+    }
+}
+
+/// Stores `new` when it differs by the slot type's Java equality and marks its header bit.
+fn store_slot<T: SlotValue>(slot: &mut T, new: T, header: &mut SyncedHeader, index: u8) {
+    if !T::java_eq(slot, &new) {
+        *slot = new;
+        header.mark_dirty(SyncedHeader::bit_of(index));
+    }
+}
+
+/// A new list is a new object only when the effects' particles changed, as vanilla recomputes them only then.
+fn store_particles(living: &mut LivingSlots, particles: &Particles, header: &mut SyncedHeader) {
+    let held = &living.data_effect_particles.value().0;
+    let same = held.len() == particles.len()
+        && held
+            .iter()
+            .zip(particles.iter())
+            .all(|(held, new)| held.value().0 == *new);
+    if same {
+        return;
+    }
+    living.data_effect_particles = if particles.is_empty() {
+        Identified::canonical()
+    } else {
+        Identified::fresh(SlotParticles(
+            particles
+                .iter()
+                .map(|p| Identified::fresh(SlotParticle(p.into_owned())))
+                .collect(),
+        ))
+    };
+    header.mark_dirty(SyncedHeader::bit_of(10));
 }
 
 enum BodyStateInner {
@@ -438,6 +613,13 @@ impl BodyState {
         match &mut self.inner {
             BodyStateInner::Live { entity, .. } => Some(&mut **entity),
             _ => None,
+        }
+    }
+
+    /// Clears the settled body's dirty synced slots once the tracker has read them.
+    pub fn clear_synced_dirty_at_rest(&mut self, rest: &crate::lan::track::LevelAtRest) {
+        if let Some(entity) = self.entity_mut() {
+            entity.clear_synced_dirty_at_rest(rest);
         }
     }
 
@@ -683,6 +865,15 @@ impl<'a> BodyCell<'a> {
 
     pub fn motion_mut(&mut self) -> Option<&mut PlayerMotion> {
         self.state.entity_mut().map(|entity| &mut entity.motion)
+    }
+
+    /// The settled body's entity: the one live player whose synced slots the tracker reads.
+    pub fn entity_mut(&mut self) -> Option<&mut PlayerEntity> {
+        self.state.entity_mut()
+    }
+
+    pub fn clear_synced_dirty_at_rest(&mut self, rest: &crate::lan::track::LevelAtRest) {
+        self.state.clear_synced_dirty_at_rest(rest);
     }
 
     /// The settled body for as long as the borrow of the record lasts.
@@ -1052,9 +1243,14 @@ impl<'a> BodyRef<'a> {
 
     /// The effective tags: the held set until `settle`, else the body's cold set.
     pub fn tags(&self) -> EntityTags<'a> {
+        TagAuthority::view(self.tags_set())
+    }
+
+    /// The one tag set of this player: the body's cold set when live, else the held set.
+    pub fn tags_set(&self) -> &'a TagSet {
         match &self.state.inner {
-            BodyStateInner::Live { entity, .. } => TagAuthority::view(entity.cold.tags()),
-            _ => TagAuthority::view(&self.state.held().expect("not live").tags),
+            BodyStateInner::Live { entity, .. } => entity.cold.tags(),
+            _ => &self.state.held().expect("not live").tags,
         }
     }
 }
@@ -1064,7 +1260,6 @@ pub struct BodyParts<'a> {
     pub body: BodyCell<'a>,
     pub yaw: &'a mut f32,
     pub pitch: &'a mut f32,
-    pub vehicle: &'a mut Option<u32>,
     pub known_movement: &'a mut Vec3,
     pub presence: &'a mut PlayerPresence,
     pub carry: &'a mut BodyCarry,
@@ -1076,7 +1271,6 @@ pub struct BodyPartsRef<'a> {
     pub body: BodyRef<'a>,
     pub yaw: f32,
     pub pitch: f32,
-    pub vehicle: Option<u32>,
     pub known_movement: Vec3,
     pub presence: &'a PlayerPresence,
     pub carry: &'a BodyCarry,
@@ -1089,7 +1283,6 @@ impl<'a> BodyParts<'a> {
             body: self.body.reborrow(),
             yaw: &mut *self.yaw,
             pitch: &mut *self.pitch,
-            vehicle: &mut *self.vehicle,
             known_movement: &mut *self.known_movement,
             presence: &mut *self.presence,
             carry: &mut *self.carry,
@@ -1102,7 +1295,6 @@ impl<'a> BodyParts<'a> {
             body: self.body.view(),
             yaw: *self.yaw,
             pitch: *self.pitch,
-            vehicle: *self.vehicle,
             known_movement: *self.known_movement,
             presence: &*self.presence,
             carry: &*self.carry,

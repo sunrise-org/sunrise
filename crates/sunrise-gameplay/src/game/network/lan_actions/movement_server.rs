@@ -2,9 +2,7 @@ use super::*;
 use crate::game::server_side::players::ServerPlayers;
 use sunrise_core::position::BlockPos;
 use sunrise_sim::lan::PlayerBodies as _;
-use sunrise_sim::store::{
-    base::SHARED_FLAG_FALL_FLYING, classes_generated::EntityC, occupant::ServerOccupant,
-};
+use sunrise_sim::store::{base::SHARED_FLAG_FALL_FLYING, classes_generated::EntityC};
 
 impl crate::game::ServerGame<'_> {
     /// `Player.canGlide`: not flying, airborne, not riding, no levitation, and
@@ -15,7 +13,10 @@ impl crate::game::ServerGame<'_> {
         conn: u32,
     ) -> Option<bool> {
         let g = self.command_guest_read(lp, conn)?;
-        if g.mode.abilities.flying || g.body.body.on_ground() || g.body.vehicle.is_some() {
+        if g.mode.abilities.flying
+            || g.body.body.on_ground()
+            || self.server_player_vehicle_id(lp, g.row.player).is_some()
+        {
             return Some(false);
         }
         self.as_player(lp, conn, |game, lp| {
@@ -196,18 +197,34 @@ impl crate::game::ServerGame<'_> {
                 }
             });
         }
-        if let Some(body) = stopped.and_then(|key| self.server.players.player_body_of(key)) {
-            // `Player.stopFallFlying` sets then clears the flag, so the unchanged value is still sent.
-            let mut edit = self.edit_server(lp);
-            if let Some(mut synced) = edit.synced(ServerOccupant::Player(body))
-                && let Some(mut view) = synced.view::<EntityC>()
-            {
-                let flag = SHARED_FLAG_FALL_FLYING as i8;
-                let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
-                let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared | flag);
-                let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared & !flag);
+        if let Some(key) = stopped
+            && let Some(body) = self.server.players.player_body_of(key)
+            && let Some(pin) = self
+                .server
+                .levels
+                .0
+                .pin_lifetime(lp.common.lv.store.lifetime())
+                .ok()
+        {
+            let mut players =
+                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+            if let Some(mut bound) = players.bind_player_body(body) {
+                let mut edit = lp
+                    .common
+                    .lv
+                    .store
+                    .edit_server_direct(self.server.levels.0.directory_mut(), pin);
+                // `Player.stopFallFlying` sets then clears the flag, so the unchanged value is still sent.
+                edit.with_synced_bound_player(&mut bound, |mut synced| {
+                    if let Some(mut view) = synced.view::<EntityC>() {
+                        let flag = SHARED_FLAG_FALL_FLYING as i8;
+                        let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                        let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared | flag);
+                        let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared & !flag);
+                    }
+                });
+                edit.commit();
             }
-            edit.commit();
         }
         if let Some((uuid, name, gliding)) = changed {
             self.native_entity_toggle_glide(lp, uuid, &name, gliding);

@@ -28,14 +28,18 @@ pub enum Target {
 
 impl crate::game::CommonGame<'_> {
     /// The keyed boxes of the mobs a spear can hit: alive, not the vehicle ridden (`PiercingWeapon.canHitEntity`).
-    pub fn hittable_mob_boxes(&self, lp: &crate::game::CommonTurn) -> Vec<(EntityKey, Aabb)> {
+    pub fn hittable_mob_boxes(
+        &self,
+        lp: &crate::game::CommonTurn,
+        vehicle: Option<u32>,
+    ) -> Vec<(EntityKey, Aabb)> {
         lp.lv
             .bodies
             .mobs
             .iter()
             .filter_map(|(key, m)| {
                 let base = lp.lv.store.base(key)?;
-                (m.alive() && !base.is_removed() && lp.pl.riding != Some(base.id.get()))
+                (m.alive() && !base.is_removed() && vehicle != Some(base.id.get()))
                     .then(|| (key, m.bounds(base)))
             })
             .collect()

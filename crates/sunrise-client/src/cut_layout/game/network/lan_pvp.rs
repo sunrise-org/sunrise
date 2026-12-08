@@ -531,7 +531,7 @@ mod tests {
         ) == Some(true);
         let arrow = game.can_arrow_harm_player(lp, Who::Mob(12), None, Who::Mob(13));
         let projectile = game.guest_may_harm(lp, Some(12), 13);
-        let spear = game.stab_players_for(12).iter().any(|p| p.conn == 13);
+        let spear = game.stab_players_for(lp, 12).iter().any(|p| p.conn == 13);
         let attacker_team = game.score.board.players_team("guest12").cloned();
         let mut blow = Strike::test_blow(12);
         blow.team = attacker_team.clone();

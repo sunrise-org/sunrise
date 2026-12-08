@@ -95,10 +95,7 @@ impl ClientGame<'_> {
             unobstructed_block_count(&level, [pos.0, pos.1 + 1, pos.2], water_blocks)
         };
         let area = launch_area(pos, height);
-        let (spectator, riding) = (
-            self.common.spectator(&lp.common),
-            lp.common.pl.riding.is_some(),
-        );
+        let (spectator, riding) = (self.common.spectator(&lp.common), self.remote_riding());
         let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };

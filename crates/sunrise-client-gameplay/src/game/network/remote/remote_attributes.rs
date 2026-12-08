@@ -134,9 +134,8 @@ impl ClientGame<'_> {
             if let Some(speed) = speed {
                 m.attrs.speed = speed;
             }
-        } else if sunrise_sim::mobs::equine::moved_by_rider(m.species()) {
-            // A horse its rider's client moves goes at its own speed and jumps
-            // its own height (`getSpeed`, `getCustomJump`).
+        } else {
+            // `handleUpdateAttributes`: apply synced speed and jump (`getSpeed`, `getCustomJump`).
             if let Some(speed) = speed {
                 sunrise_sim::mobs::finalize::set_base(
                     m,

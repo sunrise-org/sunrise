@@ -82,6 +82,9 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     game.with_here(|game, lp| {
                     let (client, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, client, "swim-client").unwrap();
+                    let remote = game.client.remote.as_mut().unwrap();
+                    remote.entity_id = 42;
+                    remote.profile = 42;
                     game.enter_remote_dimension(
                         lp, &play::SpawnInfo {
                             dimension_type: 0,
@@ -101,8 +104,6 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     let remote = game.client.remote.as_mut().unwrap();
                     remote.logged_in = true;
                     remote.loaded_sent = true;
-                    remote.entity_id = 42;
-                    remote.profile = 42;
                     remote.level_load.finish();
                     game.client
                         .streaming
@@ -191,7 +192,7 @@ fn local_swim_eligibility_replaces_entry_and_the_shallow_sprint_query() {
                     let key =
                         game.admit_object_replica(lp, 71, kind, at, [0.0, 0.0], boat.bounds_at(at));
                     lp.common.lv.bodies.boats.insert(key, boat);
-                    lp.common.pl.riding = Some(71);
+                    game.seat_local_on(71);
                     tick(game, lp);
                     let p = lp.common.pl.player.as_ref().unwrap();
                     assert!(!p.swimming && !p.sprinting);

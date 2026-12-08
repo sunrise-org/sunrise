@@ -83,7 +83,9 @@ impl crate::game::ServerGame<'_> {
         };
         let riptide = stack.enchantment_level("minecraft:riptide");
         // `releaseUsing` checks the wet/passenger conditions, then nextDamageWillBreak again.
-        if riptide > 0 && (!self.in_water_or_rain(lp) || lp.common.pl.riding.is_some()) {
+        if riptide > 0
+            && (!self.in_water_or_rain(lp) || self.server_acting_vehicle_id(lp).is_some())
+        {
             return;
         }
         if stack.damage >= self.trident_max_damage(&stack).saturating_sub(1) {

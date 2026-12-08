@@ -18,6 +18,7 @@ use sunrise_command::{Arg, ArgType, Context};
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
+use sunrise_gameplay_common::game::native_entity_refs_common::server_occupant_incarnation;
 use sunrise_gameplay_common::game::native_server::Acting;
 use sunrise_gameplay_common::game::native_server::BaseTree;
 use sunrise_gameplay_common::game::native_server::LevelTickListeners;
@@ -38,7 +39,9 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::{ActorIdentity, GuestRead, PlayerKey, PlayerPartsRef};
-use sunrise_sim::store::{entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant};
+use sunrise_sim::store::{
+    entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
+};
 use sunrise_sim::{
     lan::{
         abilities::PlayerAbilities, data::component_nbt, guest::Guest, scoreboard::SidebarContents,
@@ -91,19 +94,31 @@ impl crate::game::ServerGame<'_> {
         Some(player_ref(epoch, record, identity.uuid))
     }
 
+    /// The guard serial of `key`'s exact current body; the acting body is read from the turn.
+    fn server_player_current_guard(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) -> Option<sunrise_sim::lan::player_record::BodyGuard> {
+        if self.player_in_turn(key) {
+            self.server_acting_body(lp)
+                .filter(|body| body.key == key)
+                .map(|body| body.guard)
+        } else {
+            self.server
+                .players
+                .player_body_of(key)
+                .map(|body| body.guard)
+        }
+    }
+
     /// The wire id and incarnation of the exact current body of `key`; the acting body is the turn's.
     fn server_player_body_identity(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         key: PlayerKey,
     ) -> Option<(EntityId, Incarnation)> {
-        let guard = if self.player_in_turn(key) {
-            self.server_acting_body(lp)
-                .filter(|body| body.key == key)?
-                .guard
-        } else {
-            self.server.players.player_body_of(key)?.guard
-        };
+        let guard = self.server_player_current_guard(lp, key)?;
         let id = EntityId::new(self.server.players.header(key)?.identity.entity_id as u32)?;
         Some((id, guard_incarnation(guard)?))
     }
@@ -116,10 +131,29 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityRef> {
         let epoch = self.common.native_lifecycle.epoch()?;
         let id = EntityId::new(wire)?;
-        let inc = match lp.common.lv.store.by_id(id)? {
-            ServerOccupant::Entity(_) => Incarnation::ENTITY,
-            ServerOccupant::Player(body) => guard_incarnation(body.guard)?,
-        };
+        let inc = match self.server.levels.0.directory().resolve(id) {
+            Some(ServerTarget::Entity(entry)) => match entry.occupant {
+                ServerOccupant::Entity(_) => server_occupant_incarnation(entry.occupant),
+                ServerOccupant::Player(body) => self
+                    .server_player_current_guard(lp, body.key)
+                    .filter(|&guard| guard == body.guard)
+                    .and_then(|_| server_occupant_incarnation(entry.occupant)),
+            },
+            Some(ServerTarget::Part(alias)) => server_occupant_incarnation(alias.dragon_occupant),
+            None => None,
+        }
+        .or_else(|| {
+            let conn = self
+                .common
+                .player_state
+                .cloning_players
+                .iter()
+                .rev()
+                .find(|player| player.entity == Some(wire))?
+                .conn;
+            let key = self.command_guest(conn)?.player;
+            guard_incarnation(self.server_player_current_guard(lp, key)?)
+        })?;
         Some(entity_ref(epoch, id, inc))
     }
 
@@ -2718,7 +2752,7 @@ fn orb_key(
     bodies.orbs.contains(key).then_some(key)
 }
 
-/// What stays the fake's own while a scoped action runs on its temporary record: its body state, ender chest, presence, ride, death, carry, known movement, experience, score, advancements, data, permission, sleep and respawn fields.
+/// What stays the fake's own while a scoped action runs on its temporary record: its body state, ender chest, presence, death, carry, known movement, experience, score, advancements, data, permission, sleep and respawn fields.
 fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
     std::mem::swap(&mut a.common.player, &mut b.common.player);
     std::mem::swap(&mut a.server.permission, &mut b.server.permission);
@@ -2738,7 +2772,6 @@ fn swap_kept(a: &mut PlayerRecord, b: &mut PlayerRecord) {
     std::mem::swap(&mut a.server.death, &mut b.server.death);
     std::mem::swap(&mut a.server.carry, &mut b.server.carry);
     std::mem::swap(&mut a.server.known_movement, &mut b.server.known_movement);
-    std::mem::swap(&mut a.common.riding, &mut b.common.riding);
 }
 
 #[cfg(test)]
@@ -2753,15 +2786,13 @@ pub(in crate::game) mod fake_action_tests {
     use sunrise_gameplay_common::game::native_server::fake_action_tests::ChargeWatcher;
     use sunrise_items::items::ItemStack;
 
-    /// What a fake has on its record (presence, ride, death, carry, known movement) is the scoped action's own too, and comes back after it.
+    /// What a fake has on its record (death, carry, known movement) is the scoped action's own too, and comes back after it.
     #[test]
     fn a_scoped_fake_acts_with_its_own_presence_and_gets_it_back() {
         use crate::game::server_side::PlayerRecord;
         let mut fake = PlayerRecord::for_guest();
-        fake.server.presence.vehicle_order = 7;
         fake.server.death.dead = true;
         fake.server.known_movement = sunrise_core::geometry::Vec3::new(1.0, 2.0, 3.0);
-        fake.common.riding = Some(9);
         fake.common.experience.level = 3;
         fake.server.data.xp_seed = 5;
         let mut play = std::mem::take(&mut fake);
@@ -2769,16 +2800,14 @@ pub(in crate::game) mod fake_action_tests {
         assert_eq!(fake.common.experience.level, 3);
         assert_eq!(fake.server.data.xp_seed, 5);
         assert_eq!(play.common.experience.level, 0);
-        assert_eq!(fake.server.presence.vehicle_order, 7);
         assert!(fake.server.death.dead);
         assert_eq!(
             fake.server.known_movement,
             sunrise_core::geometry::Vec3::new(1.0, 2.0, 3.0)
         );
-        assert_eq!(fake.common.riding, Some(9));
         assert!(!play.server.death.dead);
         super::swap_kept(&mut play, &mut fake);
-        assert_eq!(play.common.riding, Some(9));
+        assert!(play.server.death.dead);
         assert!(!fake.server.death.dead);
     }
 

@@ -8,8 +8,8 @@ use crate::game::{
 use core::ops::ControlFlow;
 use mod_api::{
     BlockFace, ClipBlock, ClipError, ClipFluid, ClipHit, ClipOutcome, CollisionContext,
-    DimensionKey, EntityRayHit, EntityReadError, EntityRef, EntityTypeKey, LevelReadError,
-    LevelRef, MobRef, PushReaction,
+    DimensionKey, EntityRayHit, EntityReadError, EntityRef, EntityTypeKey, Incarnation,
+    LevelReadError, LevelRef, MobRef, PushReaction,
 };
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
@@ -51,6 +51,19 @@ pub enum ClipRay {
     Reached(ClipHit),
     /// The first cell the ray entered inside a column that is not loaded.
     Unloaded([i32; 3]),
+}
+
+/// The handle incarnation for a server occupant (`ENTITY` for non-players, `BodyGuard` for players).
+pub fn server_occupant_incarnation(occupant: ServerOccupant) -> Option<Incarnation> {
+    match occupant {
+        ServerOccupant::Entity(_) => Some(Incarnation::ENTITY),
+        ServerOccupant::Player(body) => Incarnation::new(body.guard.get()),
+    }
+}
+
+/// Whether `entity`'s incarnation matches the exact server occupant holding its wire id.
+pub fn server_occupant_matches_incarnation(occupant: ServerOccupant, entity: EntityRef) -> bool {
+    server_occupant_incarnation(occupant) == Some(entity.incarnation())
 }
 
 /// Whether a world position sits in a loaded chunk column of `chunks`.
@@ -690,8 +703,8 @@ pub trait NativeEntityRefsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     /// The id of the entity `t` rides, if it rides one.
     fn native_vehicle_id(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Option<u32> {
         match t {
-            Target::Player => lp.common.pl.riding,
-            Target::Guest(conn) => self.command_guest_read(lp, conn)?.body.vehicle,
+            Target::Player => self.side_player_vehicle(lp),
+            Target::Guest(conn) => self.side_guest_vehicle(lp, conn),
             Target::Mob(id) => {
                 let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
                 self.side_entity_base(lp, key)
@@ -733,7 +746,9 @@ pub trait NativeEntityRefsCommonGameExt3<'__sg>: crate::game::SideGame<'__sg> {
                 .side_native_client_tracked(entity)
                 .map(|(kind, _)| kind)
                 .or_else(|| {
-                    (self.native_lifecycle.epoch() == Some(entity.epoch())).then_some(())?;
+                    (self.native_lifecycle.epoch() == Some(entity.epoch())
+                        && entity.incarnation() == Incarnation::ENTITY)
+                        .then_some(())?;
                     self.mob_in_other_level(lp, entity.id().get())
                         .map(|(_, mob)| mob.kind.id.as_str())
                 }),
@@ -910,6 +925,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         }
         if target.is_none()
             && self.native_lifecycle.epoch() == Some(entity.epoch())
+            && entity.incarnation() == Incarnation::ENTITY
             && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id().get())
         {
             return Ok(Some(api_push_reaction(mob.get_piston_push_reaction())));
@@ -1025,6 +1041,9 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 .find(|player| player.entity == Some(entity.id().get()))
                 .ok_or(EntityReadError::Stale)?
                 .conn;
+            if self.side_mint_entity(lp, entity.id().get()) != Some(entity) {
+                return Err(EntityReadError::Stale);
+            }
             return if crate::game::Side::actor_conn(self.side_state()) == Some(conn) {
                 Ok((Target::Player, None))
             } else if crate::game::Side::conn_in_action(self.side_state(), conn) {
@@ -1033,9 +1052,7 @@ pub trait NativeEntityRefsCommonGameExt5<'__sg>: crate::game::SideGame<'__sg> {
                 Ok((Target::Guest(conn), None))
             };
         };
-        if let ServerOccupant::Entity(key) = resident.occupant
-            && self.side_entity_key(lp, entity) != Some(key)
-        {
+        if !server_occupant_matches_incarnation(resident.occupant, entity) {
             return Err(EntityReadError::Stale);
         }
         // Players are server-wide records; body operations keep the current-level domain.

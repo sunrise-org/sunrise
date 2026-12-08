@@ -6,6 +6,7 @@ use sunrise_gameplay_common::game::native_collider_state::{
 };
 use sunrise_protocol::collider_sync::{self, Message};
 use sunrise_sim::colliders::ColliderState;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 impl ClientGame<'_> {
     /// A client forgets the collider of an entity the server stopped showing it.
@@ -49,11 +50,14 @@ impl ClientGame<'_> {
         else {
             return vec![id];
         };
-        stack_in_graph(&self.client.riding, key)
-            .into_iter()
-            .filter_map(|member| self.client.replicas.wire_of_key(member))
-            .map(EntityId::get)
-            .collect()
+        stack_in_graph(
+            self.client.replica_store.view().riding(),
+            ClientOccupant(key),
+        )
+        .into_iter()
+        .filter_map(|member| self.client.replicas.wire_of_key(member.key()))
+        .map(EntityId::get)
+        .collect()
     }
 
     /// The frame the collider of entity `id` has now on the client.
@@ -84,7 +88,8 @@ impl ClientGame<'_> {
         else {
             return true;
         };
-        let riding = &self.client.riding;
+        let riding = self.client.replica_store.view().riding();
+        let key = ClientOccupant(key);
         riding.vehicle_of(key).is_none() && !riding.has_passengers(key)
     }
 

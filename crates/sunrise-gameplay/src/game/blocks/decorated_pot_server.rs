@@ -8,13 +8,14 @@ use sunrise_gameplay_common::game::container_loot_level::{
 };
 use sunrise_gameplay_common::game::decorated_pot::WOBBLE_NEGATIVE;
 use sunrise_gameplay_common::game::decorated_pot::WOBBLE_POSITIVE;
+use sunrise_gameplay_common::game::global_loot_modifiers::root_caps_with;
 use sunrise_gameplay_common::game::spill_common as spill;
-use sunrise_items::loot_caps::ItemCaps;
 use sunrise_level::loot_caps::LevelLootEffects;
 use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::save::PendingContainerLoot;
 use sunrise_world::loot::LootToolAccess;
 use sunrise_world::loot::access::{LevelFacts, LootFacts, LootOps, LootParam, ParamSet};
+use sunrise_world::loot::query::LootAbilityTool;
 use {
     sunrise_items::items::ItemStack, sunrise_level::particle_options::ParticleType,
     sunrise_sim::mobs::Who, sunrise_sim::save,
@@ -122,6 +123,7 @@ impl ServerGame<'_> {
                     registries,
                     items,
                     generation,
+                    modifiers,
                     ..
                 } = &mut operands;
                 let level = LevelFacts {
@@ -134,7 +136,7 @@ impl ServerGame<'_> {
                     structures: &mut effects.structures,
                     maps: &mut effects.maps,
                 };
-                let caps = ItemCaps::new(*items, &*registries);
+                let caps = root_caps_with(*items, &*registries, &*generation, &*modifiers);
                 let set = [
                     (true, LootParam::Origin),
                     (this.is_some(), LootParam::ThisEntity),
@@ -148,14 +150,18 @@ impl ServerGame<'_> {
                     origin: Some(Vec3::new(origin[0], origin[1], origin[2])),
                     this: this.as_ref().map(OwnedEntityFacts::as_facts),
                     interacting: None,
+                    target: None,
                     attacker: None,
                     direct_attacker: None,
                     last_damage_player: None,
                     damage: None,
                     tool: tool.as_ref().map(|tool| tool as &dyn LootToolAccess),
+                    tool_extra: tool.as_ref().map(|tool| tool as &dyn LootAbilityTool),
                     explosion_radius: None,
                     block: None,
                     enchantment_level: None,
+                    enchantment_active: None,
+                    container: None,
                     luck,
                 };
                 roll_fill(

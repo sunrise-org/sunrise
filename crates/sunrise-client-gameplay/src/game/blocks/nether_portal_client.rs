@@ -19,7 +19,8 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
-        if !self.common.player_can_use_portal(&lp.common) {
+        let riding = self.remote_riding();
+        if !self.common.player_can_use_portal(&lp.common, riding) {
             return;
         }
         if lp.common.pl.portal_player.cooldown > 0 {

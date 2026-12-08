@@ -4,7 +4,9 @@ use crate::game::minecarts::tick_all_carts;
 use std::sync::Arc;
 use std::sync::Mutex;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart, cart_key};
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_mod_runtime::attachments::{
     Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,
 };
@@ -253,7 +255,12 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                         super::super::native_entity_refs::tests::bind_local_player(
                             game, lp, 70, 70,
                         );
-                        lp.common.pl.riding = Some(71);
+                        assert!(game.start_riding_target(
+                            lp,
+                            Target::Player,
+                            Target::Cart(71),
+                            true
+                        ));
                         assert!(game.tick_cart_riding(lp, Keys::default()));
                     } else {
                         tick_all_carts(game, lp);
@@ -263,7 +270,7 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                         assert_eq!(lp.common.lv.bodies.carts.iter().len(), 0);
                         assert_vehicle_residency_retired(lp, 71);
                         if ridden {
-                            assert_eq!(lp.common.pl.riding, None);
+                            assert_eq!(game.side_player_vehicle(lp), None);
                         }
                     } else {
                         assert_eq!(lp.common.lv.bodies.carts.iter().len(), 1);
@@ -271,7 +278,7 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                         assert_ne!(entity_base(lp, 71).position(), start);
                         assert_eq!(cart(lp, 71).fall_distance.to_bits(), 0.0_f64.to_bits());
                         if ridden {
-                            assert_eq!(lp.common.pl.riding, Some(71));
+                            assert_eq!(game.side_player_vehicle(lp), Some(71));
                             assert!(game.tick_cart_riding(lp, Keys::default()));
                         } else {
                             tick_all_carts(game, lp);

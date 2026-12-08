@@ -3,6 +3,7 @@
 //! as any move; the position packet that accepts the crossing; and a refusal. The game finds
 //! the passage, asks the mods and works out where the player comes out, in between.
 use super::*;
+use crate::store::{occupant::ServerOccupant, riding::RidingGraph};
 use mod_api::PassageCrossRefusal as Refusal;
 use sunrise_protocol::packets::configuration::CustomPayload;
 use sunrise_protocol::passage_sync::{self, Message};
@@ -62,6 +63,7 @@ impl Hub {
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
         players: &mut impl PlayerProgress,
+        riding: &RidingGraph<ServerOccupant>,
     ) -> bool {
         let conn = self.guests[i].conn;
         let cross = match passage_sync::decode_cross(&payload.data) {
@@ -71,7 +73,7 @@ impl Hub {
                 return false;
             }
         };
-        if let Some(why) = self.passage_refusal(i, players) {
+        if let Some(why) = self.passage_refusal(i, players, riding) {
             self.refuse_passage(i, cross.id, why, players);
             return false;
         }
@@ -80,7 +82,7 @@ impl Hub {
         let flags = u8::from(body.body.on_ground());
         let rot = (body.yaw, body.pitch);
         // The caller reads the position at once, so the report is committed in place, never held.
-        self.position_change(
+        self.position_change_with_riding(
             i,
             cross.from,
             rot,
@@ -89,6 +91,7 @@ impl Hub {
             ctx,
             events,
             players,
+            riding,
         );
         let g = &self.guests[i];
         let at = self.body_of(i, players).body.position();
@@ -108,7 +111,12 @@ impl Hub {
 
     /// Why guest `i` may not cross a passage now, whatever the passage: the checks before
     /// the move to where it crossed from, which the game makes again after the mods' veto.
-    pub fn passage_refusal(&self, i: usize, players: &impl PlayerBodies) -> Option<Refusal> {
+    pub fn passage_refusal(
+        &self,
+        i: usize,
+        players: &impl PlayerBodies,
+        riding: &RidingGraph<ServerOccupant>,
+    ) -> Option<Refusal> {
         let g = &self.guests[i];
         let body = self.body_of(i, players);
         if body.death.dead {
@@ -117,7 +125,7 @@ impl Hub {
             Some(Refusal::NotLoaded)
         } else if g.awaiting_teleport.is_some() {
             Some(Refusal::Pending)
-        } else if body.vehicle.is_some() {
+        } else if super::moves::guest_is_riding(g, players, riding) {
             Some(Refusal::Riding)
         } else if players.mode_view(g.player).expect(NO_RECORD).is_sleeping() {
             Some(Refusal::Sleeping)
@@ -184,9 +192,8 @@ impl Hub {
         }
         let leave_ticket = (self.guests[i].placed && !self.guests[i].is_fake())
             .then(|| (self.guests[i].dimension.clone(), self.guests[i].uuid));
-        let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         let id = self.guests.update(i, |g| {
-            g.stop_riding(&mut body);
+            g.stop_riding();
             g.placed = false;
             g.respawning = true;
             g.pending_move = None;

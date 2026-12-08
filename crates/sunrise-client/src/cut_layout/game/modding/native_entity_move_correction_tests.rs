@@ -181,10 +181,7 @@ fn hosted_guest_starting<R>(
             let mut seat = server.players.get_mut(key).unwrap().body_parts();
             seat.seed(at);
             if boat {
-                // Seated as the driver (the first seat, `vehicle_order` 1), its
-                // client the one that drives the boat.
-                *seat.vehicle = Some(lp.common.lv.store.base(boat_key(lp)).unwrap().id.get());
-                seat.presence.vehicle_order = 1;
+                // Seated as the driver, the first seat; its client drives the boat.
                 guest.vehicle_good = Some(at);
             }
             server
@@ -194,6 +191,16 @@ fn hosted_guest_starting<R>(
                 .hub
                 .guests
                 .push(guest, &mut server.players);
+            if boat {
+                let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+                let boat_id = lp.common.lv.store.base(boat_key(lp)).unwrap().id.get();
+                assert!(game.start_riding_target(
+                    lp,
+                    sunrise_gameplay_common::game::commands_common::Target::Guest(conn),
+                    sunrise_gameplay_common::game::commands_common::Target::Boat(boat_id),
+                    true
+                ));
+            }
             game.server
                 .players
                 .get_mut(key)

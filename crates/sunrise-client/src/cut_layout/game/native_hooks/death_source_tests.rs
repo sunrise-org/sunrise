@@ -7,6 +7,8 @@ use std::sync::{Arc, Mutex};
 use sunrise_core::{geometry::Vec3, nbt::Tag, position::ChunkPos};
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
+use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::{
@@ -506,10 +508,12 @@ pub(crate) fn cancelled_player(heal: bool) {
             let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
             game.server.players.get_mut(key).unwrap().common.inventory[0] =
                 Some(ItemStack::new("minecraft:diamond", 3));
+            mob(game, lp, 99, "minecraft:pig", Vec3::new(3.0, 64.0, 5.0));
+            let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+            assert!(game.start_riding_target(lp, Target::Guest(conn), Target::Mob(99), true));
             {
                 let mut body = parts(game, 0);
                 body.body.set_health(0.0);
-                *body.vehicle = Some(99);
             }
             game.server
                 .lan
@@ -557,7 +561,7 @@ pub(crate) fn cancelled_player(heal: bool) {
             if !heal {
                 assert_eq!(guest.body.death.death_time, 20);
                 assert!(
-                    guest.body.vehicle.is_none(),
+                    game.side_guest_vehicle(&*lp, conn).is_none(),
                     "tickDeath removed the unhealed body from its vehicle"
                 );
                 let host: &dyn mod_api::Host =

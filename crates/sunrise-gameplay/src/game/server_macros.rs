@@ -49,6 +49,10 @@ macro_rules! server_game_side {
         let session_lock = $s.server.session.0.locked();
         let meta = sunrise_gameplay_common::game::native_surface::SideMeta {
             player_uuid: $s.server.players.actor_uuid(),
+            player_incarnation: crate::game::server_side::world_ops_server::acting_player_incarnation(
+                &$s.server.players,
+                &$s.server.levels.0,
+            ),
             level,
             session_lock,
             actor_attachments: sunrise_gameplay_common::game::native_surface::ActorAttachments(

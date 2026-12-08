@@ -426,10 +426,8 @@ impl crate::game::ClientGame<'_> {
                 _ => None,
             })
         });
-        let vehicle = lp
-            .common
-            .pl
-            .riding
+        let vehicle = self
+            .local_vehicle()
             .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32));
         let mount = vehicle
             .and_then(|key| lp.common.lv.bodies.mobs.get(key))
@@ -581,7 +579,7 @@ impl crate::game::ClientGame<'_> {
         let main = lp.common.pl.inventory[lp.common.pl.selected].clone();
         let off = lp.common.pl.offhand.as_ref().map(|s| s.item.clone());
         let armor = lp.common.pl.armor.clone();
-        let riding = lp.common.pl.riding.is_some();
+        let riding = self.remote_riding();
         let hurt = p.health.hurt_animation_time;
         let avatar = self.client.avatar;
         let previous_position = self.common.previous_position;
@@ -593,10 +591,8 @@ impl crate::game::ClientGame<'_> {
             .sleeping
             .map_or(0, |head| self.common.bed_facing(&lp.common, head));
         let spectator = self.own_player_is_spectator(lp);
-        let boat_yaw = lp
-            .common
-            .pl
-            .riding
+        let boat_yaw = self
+            .local_vehicle()
             .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
             .and_then(|key| lp.common.lv.bodies.boats.get(key))
             .map(|b| b.yaw);
@@ -809,10 +805,8 @@ impl crate::game::ClientGame<'_> {
         // Entity.turn ends in AbstractBoat.onPassengerTurned: clampRotation
         // keeps the view within 105 degrees of the boat at every turn, not
         // only at the tick, so it never swings past and back.
-        if let Some(b) = lp
-            .common
-            .pl
-            .riding
+        if let Some(b) = self
+            .local_vehicle()
             .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
             .and_then(|key| lp.common.lv.bodies.boats.get(key))
         {
@@ -895,7 +889,7 @@ impl crate::game::ClientGame<'_> {
         if self.client.player_model.is_none() {
             return;
         }
-        let vehicle_body = lp.common.pl.riding.and_then(|id| {
+        let vehicle_body = self.local_vehicle().and_then(|id| {
             let key = self.client.replicas.key_by_wire_i32(id as i32)?;
             let present = self
                 .client
@@ -908,8 +902,9 @@ impl crate::game::ClientGame<'_> {
             let stand = lp.common.lv.bodies.armor_stands.get(key)?;
             Some((id, stand.previous_body_yaw, stand.body_yaw))
         });
+        let mount = self.local_vehicle();
         if let Some(model) = self.client.player_model.as_mut() {
-            model.extra.mount = lp.common.pl.riding;
+            model.extra.mount = mount;
             model.extra.vehicle_body = vehicle_body;
         }
     }

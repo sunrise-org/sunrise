@@ -23,6 +23,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
     use sunrise_core::geometry::Vec3;
     use sunrise_protocol::packets::play::{self, Clientbound as C};
     use sunrise_sim::motion::PlayerMotion;
+    use sunrise_sim::store::occupant::ClientOccupant;
     use {
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
         sunrise_gameplay_common::game::execution_role::ExecutionRole,
@@ -131,11 +132,15 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
         close(replica_position(game, 41), 12.0, 68.2, -4.0);
         // Removing the carrier detaches passengers even without a final empty packet.
         game.remove_entity(lp, 40);
-        assert_eq!(lp.common.pl.riding, None);
+        assert_eq!(game.local_vehicle(), None);
         assert_eq!(
             game.client
-                .riding
-                .vehicle_of(game.client.replicas.key_by_wire_i32(41).unwrap()),
+                .replica_store
+                .view()
+                .riding()
+                .vehicle_of(ClientOccupant(
+                    game.client.replicas.key_by_wire_i32(41).unwrap()
+                )),
             None
         );
     });

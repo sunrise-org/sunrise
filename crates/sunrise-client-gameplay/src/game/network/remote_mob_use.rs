@@ -14,6 +14,7 @@ use sunrise_sim::first_person_sim::Hand;
 use sunrise_sim::mobs::{Mob, Species, armadillo, equine, llama, nautilus, panda, villager};
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 /// `Mob.checkAndHandleImportantInteractions`: a lead, a named name tag, a spawn egg of the
 /// mob's own kind.
@@ -119,7 +120,14 @@ impl ClientGame<'_> {
             // Pig / Strider.mobInteract: a saddled one nobody rides is ridden
             // (`!isVehicle()`).
             Species::Pig | Species::Strider => {
-                m.extra.saddled() && !sneaking && !self.client.riding.has_passengers(key)
+                m.extra.saddled()
+                    && !sneaking
+                    && !self
+                        .client
+                        .replica_store
+                        .view()
+                        .riding()
+                        .has_passengers(ClientOccupant(key))
             }
             // HappyGhast.mobInteract: a harnessed adult is ridden.
             Species::HappyGhast => !baby && m.extra.body_id().is_some(),

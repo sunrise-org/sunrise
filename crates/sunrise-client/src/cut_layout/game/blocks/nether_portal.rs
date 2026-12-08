@@ -25,7 +25,9 @@ pub(crate) mod tests {
         prepare_entity_ticking_neighborhood, with_resident_game,
     };
     use sunrise_gameplay::game::server_side::ServerTurn;
+    use sunrise_gameplay::game::server_side::actors::ActorRef;
     use sunrise_gameplay::game::server_side::nether_portal::Plan;
+    use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_sim::nether_portal::ENTITY_DELAY;
     use sunrise_sim::store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
@@ -331,7 +333,7 @@ pub(crate) mod tests {
                 game.admit_new_cart(lp, cart_base, ColdBase::new(), cart);
                 let cow_kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                 let pig_kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let cow_key = admit_mob(
+                admit_mob(
                     game,
                     lp,
                     102,
@@ -363,37 +365,39 @@ pub(crate) mod tests {
                     .unwrap();
                 assert_eq!(game.dimension_changing_delay(lp, projectile_id), 2);
                 let entry = BlockPos::new(0, 64, 0);
-                // Boats and minecarts (`VehicleEntity`) are 10 whoever rides them;
-                // a mob vehicle follows its first passenger. Riders: none, mob
-                // only, player first, player then mob, then mob first.
+                // Boats and minecarts (`VehicleEntity`) are 10 whoever rides them; a mob vehicle follows its first passenger (the mob seats first, a player boards ahead of it).
+                let cow_id = mod_api::EntityId::new(102).unwrap();
                 for (vehicle, by_class) in [(101, true), (103, true), (104, false)] {
-                    for (player, mob_order, by_rider) in [
-                        (false, None, 300),
-                        (false, Some(20), 300),
-                        (true, None, 10),
-                        (true, Some(20), 10),
-                        (true, Some(-10), 300),
+                    let target = match vehicle {
+                        101 => Target::Boat(vehicle),
+                        103 => Target::Cart(vehicle),
+                        _ => Target::Mob(vehicle),
+                    };
+                    for (player, mob, by_rider) in [
+                        (false, false, 300),
+                        (false, true, 300),
+                        (true, false, 10),
+                        (true, true, 10),
                     ] {
+                        // A minecart seats one passenger, so a player and a mob together cannot be reached.
+                        if vehicle == 103 && player && mob {
+                            continue;
+                        }
                         let expected = if by_class { 10 } else { by_rider };
-                        let key = game
-                            .server
-                            .lan
-                            .as_ref()
-                            .unwrap()
-                            .hub
-                            .guest(12)
-                            .unwrap()
-                            .player;
-                        let body = game.server.players.get_mut(key).unwrap().body_parts();
-                        *body.vehicle = player.then_some(vehicle);
-                        body.presence.vehicle_order = 0;
-                        let cow = lp.common.lv.bodies.mobs.get_mut(cow_key).unwrap();
-                        cow.extra.mount = mob_order.map(|_| vehicle);
-                        cow.extra.vehicle_order = mob_order.unwrap_or_default();
+                        game.for_player(lp, Target::Guest(12), |game, lp| game.stop_riding(lp))
+                            .unwrap();
+                        game.stop_riding_actor(lp, ActorRef::Entity(cow_id), true)
+                            .unwrap();
+                        if mob {
+                            assert!(game.start_riding_target(lp, Target::Mob(102), target, true));
+                        }
+                        if player {
+                            assert!(game.start_riding_target(lp, Target::Guest(12), target, true));
+                        }
                         assert_eq!(
                             game.dimension_changing_delay(lp, vehicle),
                             expected,
-                            "vehicle {vehicle}, player {player}, mob {mob_order:?}"
+                            "vehicle {vehicle}, player {player}, mob {mob}"
                         );
                         portal_cooldown_keeps_the_process(game, lp, vehicle, entry, expected);
                     }

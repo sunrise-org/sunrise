@@ -1,5 +1,5 @@
 use crate::game::ServerGame;
-use crate::game::loot_facts::StoreEntityReads;
+use crate::game::loot_facts::{EntityReadScope, StoreEntityReads};
 use sunrise_gameplay_common::game::container_loot_level::OwnedEntityFacts;
 use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, ability};
 use sunrise_sim::mobs::{Species, Who};
@@ -81,7 +81,13 @@ impl ServerGame<'_> {
         let lv = &lp.common.lv;
         let baby = lv.bodies.mobs.get(key)?.is_baby();
         let tags = self.server.world_tables.0.as_ref()?.tag_generation();
-        let reads = StoreEntityReads::new(lv.store.view(), key, tags, &self.common.score, baby)?;
+        let scope = EntityReadScope {
+            level: lv,
+            tags,
+            scores: &self.common.score,
+            variants: self.world_variants(),
+        };
+        let reads = StoreEntityReads::new(scope, key, baby)?;
         let facts = reads.facts();
         Some(OwnedEntityFacts {
             row: facts.row,

@@ -377,11 +377,8 @@ impl crate::game::ServerGame<'_> {
         };
         match c.kind {
             CartKind::Rideable if powered => {
-                if lp.common.pl.riding == Some(id)
-                    && self.native_may_leave(lp, id)
-                    && lp.common.pl.riding == Some(id)
-                {
-                    lp.common.pl.riding = None;
+                if self.server_acting_vehicle_id(lp) == Some(id) {
+                    let _ = self.stop_acting_riding(lp, false);
                 }
                 for (_, rider, player) in self.seated_passengers(lp, id) {
                     if !player && live_key_of_wire(lp, rider).is_some() {
@@ -741,7 +738,10 @@ impl crate::game::ServerGame<'_> {
         let held = self.common.held(&lp.common).cloned();
         match kind {
             CartKind::Rideable => {
-                if sneaking || lp.common.pl.riding.is_some() || self.has_seated_passengers(lp, id) {
+                if sneaking
+                    || self.server_acting_vehicle_id(lp).is_some()
+                    || self.has_seated_passengers(lp, id)
+                {
                     return false;
                 }
                 self.start_riding_target(
@@ -1475,7 +1475,7 @@ impl crate::game::ServerGame<'_> {
         let mut scratch = std::mem::take(&mut self.server.cart_push_scratch);
         scratch.pushers.clear();
         scratch.near.clear();
-        if lp.common.pl.riding.is_none()
+        if self.server_acting_vehicle_id(lp).is_none()
             && let Some(p) = lp.common.pl.player.as_ref()
         {
             scratch.pushers.push((p.position, p.bounds()));
@@ -1497,7 +1497,7 @@ impl crate::game::ServerGame<'_> {
                         && g.loaded
                         && !g.body.death.dead
                         && !g.spectator()
-                        && g.body.vehicle.is_none()
+                        && self.server_player_vehicle_id(lp, g.row.player).is_none()
                 })
             {
                 let [x, y, z] = g.position();
@@ -1965,12 +1965,8 @@ impl crate::game::ServerGame<'_> {
     }
     /// The rider's tick: the cart moves with the rider's input as its push.
     pub fn tick_cart_riding(&mut self, lp: &mut ServerTurn, keys: Keys) -> bool {
-        let Some(key) = lp
-            .common
-            .pl
-            .riding
-            .and_then(|wire| cart_key_of_wire(lp, wire))
-        else {
+        let vehicle = self.server_acting_vehicle_id(lp);
+        let Some(key) = vehicle.and_then(|wire| cart_key_of_wire(lp, wire)) else {
             return false;
         };
         if keys.shift {
@@ -1998,7 +1994,10 @@ impl crate::game::ServerGame<'_> {
         };
         section_steps::tell(lp, self, id, cart_step);
         section_steps::tell_player(lp, self, player_step);
-        if alive && lp.common.pl.riding.is_none() && lp.common.lv.bodies.carts.contains(key) {
+        if alive
+            && self.server_acting_vehicle_id(lp).is_none()
+            && lp.common.lv.bodies.carts.contains(key)
+        {
             self.dismount_cart(lp, key);
         }
         true
@@ -2015,7 +2014,7 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return Ok(());
         };
-        let ridden = lp.common.pl.riding == Some(id)
+        let ridden = self.server_acting_vehicle_id(lp) == Some(id)
             || lp
                 .common
                 .lv

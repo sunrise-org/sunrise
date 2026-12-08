@@ -178,11 +178,18 @@ pub(crate) mod tests {
         admit_other_display(game, lp, id, AT);
     }
 
-    /// A resident pig seated on `vehicle`, as a mod's `ride_player` leaves one.
+    /// What a fixture pig rides: a non-player entity, or the local player by id.
+    #[derive(Clone, Copy)]
+    enum Vehicle {
+        Other(u32),
+        Player(u32),
+    }
+
+    /// A resident pig seated on `vehicle` through the riding graph, as a mod's `ride_player` leaves one.
     fn load_pig_on(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-        vehicle: u32,
+        vehicle: Vehicle,
     ) -> u32 {
         let id = game
             .load_mob(
@@ -197,10 +204,28 @@ pub(crate) mod tests {
                 None,
             )
             .unwrap();
+        let vehicle_id = match vehicle {
+            Vehicle::Other(vehicle) => {
+                assert!(game.start_riding_target(
+                    lp,
+                    Target::Mob(id),
+                    Target::Other(vehicle),
+                    true
+                ));
+                vehicle
+            }
+            Vehicle::Player(player) => {
+                let (pig, player_ref) = (
+                    game.entity(lp, id).unwrap(),
+                    game.entity(lp, player).unwrap(),
+                );
+                assert_eq!(game.entity_ride_player(lp, pig, player_ref, true), Ok(()));
+                player
+            }
+        };
         let key = entity_key(lp, id).unwrap();
         let pig = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-        pig.extra.mount = Some(vehicle);
-        pig.extra.vehicle_order = 0;
+        pig.extra.mount = Some(vehicle_id);
         id
     }
 
@@ -227,7 +252,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 push_display(game, lp, DISPLAY);
-                load_pig_on(game, lp, DISPLAY);
+                load_pig_on(game, lp, Vehicle::Other(DISPLAY));
                 let tag = game.command_target_nbt(lp, Target::Other(DISPLAY)).unwrap();
                 let passengers = passengers(&tag);
                 assert_eq!(passengers.len(), 1);
@@ -260,7 +285,7 @@ pub(crate) mod tests {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 push_display(game, lp, DISPLAY);
-                load_pig_on(game, lp, DISPLAY);
+                load_pig_on(game, lp, Vehicle::Other(DISPLAY));
                 let ctx = sunrise_command::Context {
                     root: 0,
                     nodes: vec![],
@@ -332,7 +357,7 @@ pub(crate) mod tests {
                         Vec3::new(AT[0], AT[1], AT[2]),
                     ));
                 bind_local_player(game, lp, 77, 0x6772);
-                load_pig_on(game, lp, 77);
+                load_pig_on(game, lp, Vehicle::Player(77));
                 let tag = game.command_target_nbt(lp, Target::Player).unwrap();
                 let passengers = passengers(&tag);
                 assert_eq!(passengers.len(), 1);
@@ -372,7 +397,7 @@ pub(crate) mod tests {
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
                 push_display(game, lp, DISPLAY);
-                let pig = load_pig_on(game, lp, DISPLAY);
+                let pig = load_pig_on(game, lp, Vehicle::Other(DISPLAY));
                 let entry = sunrise_core::position::BlockPos::new(8, 70, 8);
                 let portal = game
                     .pack

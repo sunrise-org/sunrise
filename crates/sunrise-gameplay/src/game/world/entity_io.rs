@@ -1,5 +1,5 @@
 //! Entity save routes (K11): one traversal per `SavePurpose`, store admission of loaded bodies, and the retained-branch tree loader.
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use mod_api::EntityId;
 use smallvec::SmallVec;
@@ -11,7 +11,20 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::{
     entity_nbt,
-    save::ownership::{AssignmentToken, HandoffGen, OccurrenceRef, OwnershipAuthority, SaveFile},
+    lan::{PlayerKey, player_record::PlayerBody, playerdata::subtree_digest},
+    save::{
+        SaveDir,
+        handoff::{OccurrenceOwner, RetargetRefusal},
+        ownership::{
+            AssignmentToken, HandoffGen, HandoffPhase, HandoffRecord, HeldOccurrence, Obligations,
+            OccPath, OccurrenceRef, OwnershipAuthority, Receipt, RecordGen, RegionFolder, SaveFile,
+            TreeState, Uuid,
+        },
+        ownership_log::{
+            IndexedOccurrence, OccurrenceIndex, PublicationCandidate, SharedOwnership,
+            WorldOwnership,
+        },
+    },
     store::{
         base::EntityBase,
         classes_generated::kind_spec,
@@ -45,7 +58,6 @@ pub(in crate::game) struct StructureCapturedRow {
 pub(in crate::game) struct RootVehicleSave {
     pub attach_uuid: [i32; 4],
     pub entity: Option<Tag>,
-    pub handoff: Option<(HandoffGen, AssignmentToken)>,
 }
 
 /// Spawns a loaded body into the level's store and files its family body under the minted key.
@@ -215,19 +227,266 @@ pub(in crate::game) fn save_root_vehicle_for_logout(
     Some(RootVehicleSave {
         attach_uuid,
         entity,
-        handoff: None,
     })
 }
 
-/// K11.O: opens the handoff that moves a logged-out root vehicle's tree from its chunk record to the player's file.
-pub(in crate::game) fn begin_root_vehicle_handoff(
-    authority: &mut OwnershipAuthority,
-    source: OccurrenceRef,
-    nodes: SmallVec<[sunrise_sim::save::ownership::Uuid; 4]>,
-    player_uuid: u128,
-) -> Result<(HandoffGen, AssignmentToken), sunrise_sim::save::handoff::RetargetRefusal> {
-    let player = sunrise_sim::lan::playerdata::uuid_ints(player_uuid);
-    authority.begin(source, nodes, SaveFile::Player(player))
+/// Where a tree's root lives now: its level's save folder and the entity chunk that holds it.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct ChunkSource<'a> {
+    pub save: &'a SaveDir,
+    pub chunk: ChunkKey,
+}
+
+/// Who holds a tree's persisted copy after its newest handoff.
+enum TreeOwner {
+    /// The chunk that holds the root saves it; no durable copy is managed.
+    Chunk,
+    Moving {
+        handoff: HandoffGen,
+        source: SaveFile,
+        dest: SaveFile,
+    },
+    /// A player file holds the durable copy at this occurrence.
+    PlayerFile(OccurrenceRef),
+}
+
+impl TreeOwner {
+    fn of(handoff: HandoffGen, record: &HandoffRecord) -> Self {
+        let source = &record.source.r#gen.file;
+        match &record.phase {
+            HandoffPhase::Open => Self::Moving {
+                handoff,
+                source: source.clone(),
+                dest: record.dest.clone(),
+            },
+            HandoffPhase::Cancelled if is_player_file(source) => {
+                Self::PlayerFile(record.source.clone())
+            }
+            HandoffPhase::Received(_) | HandoffPhase::Retired if is_player_file(&record.dest) => {
+                record
+                    .dest_occ
+                    .clone()
+                    .map_or(Self::Chunk, Self::PlayerFile)
+            }
+            HandoffPhase::Cancelled | HandoffPhase::Received(_) | HandoffPhase::Retired => {
+                Self::Chunk
+            }
+        }
+    }
+
+    /// No chunk writes the live tree: a player file owns it, or an open handoff moves it to or from one.
+    fn excludes_live_chunk_copy(&self) -> bool {
+        match self {
+            Self::Chunk => false,
+            Self::Moving { source, dest, .. } => is_player_file(source) || is_player_file(dest),
+            Self::PlayerFile(_) => true,
+        }
+    }
+}
+
+fn is_player_file(file: &SaveFile) -> bool {
+    matches!(file, SaveFile::Player(_))
+}
+
+/// The entity chunk record `key` of `dimension`.
+fn entity_chunk_file(dimension: &str, key: ChunkKey) -> SaveFile {
+    SaveFile::Region {
+        dimension: dimension.into(),
+        folder: RegionFolder::Entities,
+        chunk_x: key.0,
+        chunk_z: key.1,
+    }
+}
+
+/// Whether a handoff names a player file or an entity chunk of `dimension`.
+fn handoff_in_scope(record: &HandoffRecord, dimension: &str) -> bool {
+    let in_scope = |file: &SaveFile| match file {
+        SaveFile::Player(_) => true,
+        SaveFile::Region {
+            dimension: named,
+            folder: RegionFolder::Entities,
+            ..
+        } => &**named == dimension,
+        SaveFile::Region { .. } | SaveFile::Data(_) => false,
+    };
+    in_scope(&record.source.r#gen.file) || in_scope(&record.dest)
+}
+
+/// The newest in-scope handoff of the tree rooted at `root_uuid`.
+fn newest_handoff<'t>(
+    trees: &'t TreeState,
+    dimension: &str,
+    root_uuid: Uuid,
+) -> Option<(HandoffGen, &'t HandoffRecord)> {
+    trees.handoffs().rev().find(|(_, record)| {
+        record.source.root_uuid == root_uuid && handoff_in_scope(record, dimension)
+    })
+}
+
+/// The newest in-scope handoff of every tree root, in one pass over the table.
+fn newest_handoffs(trees: &TreeState, dimension: &str) -> HashMap<Uuid, HandoffGen> {
+    trees
+        .handoffs()
+        .filter(|(_, record)| handoff_in_scope(record, dimension))
+        .map(|(handoff, record)| (record.source.root_uuid, handoff))
+        .collect()
+}
+
+/// The root's exact rank in its chunk's durable entity record; `None` when that record does not hold it.
+fn durable_rank(chunk_source: ChunkSource<'_>, root_uuid: Uuid) -> Option<u16> {
+    let (x, z) = chunk_source.chunk;
+    let stored = chunk_source.save.load_entities(x, z).ok()?;
+    let rank = stored
+        .iter()
+        .position(|tag| entity_nbt::uuid(tag) == Some(root_uuid))?;
+    u16::try_from(rank).ok()
+}
+
+/// Appends one owner change to the log; a refusal or a failed append keeps the current owner and warns.
+fn log_owner_change(
+    world: &mut WorldOwnership,
+    root_uuid: Uuid,
+    change: impl FnOnce(
+        &mut OwnershipAuthority,
+    ) -> Result<(HandoffGen, AssignmentToken), RetargetRefusal>,
+) -> Option<(HandoffGen, AssignmentToken)> {
+    match world.update(change) {
+        Ok(Ok(moved)) => Some(moved),
+        Ok(Err(refused)) => {
+            log::warn!("Sunrise: owner change of vehicle {root_uuid:?} refused: {refused:?}");
+            None
+        }
+        Err(error) => {
+            log::warn!("Sunrise: owner change of vehicle {root_uuid:?} was not logged: {error}");
+            None
+        }
+    }
+}
+
+/// K11.O §7.5: moves the persisted owner of the tree rooted at `root_uuid` toward `to`; the handoff now carrying it, `None` when nothing was appended.
+pub(in crate::game) fn move_vehicle_owner(
+    world: &SharedOwnership,
+    dimension: &str,
+    root_uuid: Uuid,
+    nodes: SmallVec<[Uuid; 4]>,
+    to: SaveFile,
+    chunk_source: ChunkSource<'_>,
+) -> Option<(HandoffGen, AssignmentToken)> {
+    let Ok(mut held) = world.lock() else {
+        log::warn!("Sunrise: ownership log poisoned; vehicle {root_uuid:?} keeps its owner");
+        return None;
+    };
+    let owner = newest_handoff(held.authority().trees(), dimension, root_uuid)
+        .map_or(TreeOwner::Chunk, |(handoff, record)| {
+            TreeOwner::of(handoff, record)
+        });
+    let source = match owner {
+        TreeOwner::Moving { dest, .. } if dest == to => return None,
+        TreeOwner::Moving { handoff, .. } => {
+            return log_owner_change(&mut held, root_uuid, |authority| {
+                authority
+                    .retarget(handoff, to)
+                    .map(|(assign, _)| (handoff, assign))
+            });
+        }
+        TreeOwner::PlayerFile(occurrence) if occurrence.r#gen.file == to => return None,
+        TreeOwner::PlayerFile(occurrence) => occurrence,
+        TreeOwner::Chunk if !is_player_file(&to) => return None,
+        TreeOwner::Chunk => {
+            drop(held);
+            let rank = durable_rank(chunk_source, root_uuid)?;
+            let Ok(relocked) = world.lock() else {
+                log::warn!(
+                    "Sunrise: ownership log poisoned; vehicle {root_uuid:?} keeps its owner"
+                );
+                return None;
+            };
+            held = relocked;
+            let file = entity_chunk_file(dimension, chunk_source.chunk);
+            let seq = held
+                .authority()
+                .publications()
+                .last_decided_seq(&file)
+                .unwrap_or(0);
+            OccurrenceRef {
+                r#gen: RecordGen { file, seq },
+                path: OccPath::from_slice(&[rank]),
+                root_uuid,
+            }
+        }
+    };
+    log_owner_change(&mut held, root_uuid, |authority| {
+        authority.begin(source, nodes, to)
+    })
+}
+
+/// The player file a body's record saves to: the guest's UUID, or the level's player UUID for the owner.
+fn player_file_uuid(game: &mut ServerGame<'_>, body: PlayerBody) -> Option<Uuid> {
+    if body.key == PlayerKey::CONSOLE {
+        return Some(game.common.level.ensure_player_uuid());
+    }
+    game.server
+        .players
+        .identity(body.key)
+        .map(|identity| sunrise_sim::lan::playerdata::uuid_ints(identity.uuid))
+}
+
+/// §7.5 desired owner of the tree holding `occupant`: the sole rider's player file when `root != player && count_player_passengers(root) == 1`, else the root's chunk.
+pub(in crate::game) fn settle_vehicle_owner(
+    game: &mut ServerGame<'_>,
+    lp: &ServerTurn,
+    occupant: ServerOccupant,
+) {
+    if !lp.lv.save.0.is_ownership_bound() {
+        return;
+    }
+    let store = &lp.common.lv.store;
+    let riding = store.riding();
+    let root = riding.root_of(occupant);
+    let Some(base) = root.entity_key().and_then(|key| store.base(key)) else {
+        return;
+    };
+    let root_uuid = base.uuid;
+    let at = base.position();
+    let chunk = ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4);
+    let mut nodes: SmallVec<[Uuid; 4]> = SmallVec::new();
+    nodes.push(root_uuid);
+    let mut players = SmallVec::<[PlayerBody; 2]>::new();
+    for rider in riding.all_passengers_preorder(root) {
+        match rider {
+            ServerOccupant::Player(body) => players.push(body),
+            ServerOccupant::Entity(key) => nodes.extend(store.base(key).map(|b| b.uuid)),
+        }
+    }
+    let dimension = lp.common.lv.dim().id();
+    let to = match players.as_slice() {
+        [sole] => match player_file_uuid(game, *sole) {
+            Some(uuid) => SaveFile::Player(uuid),
+            None => return,
+        },
+        _ => entity_chunk_file(dimension, chunk),
+    };
+    let Some(ownership) = game
+        .server
+        .session
+        .0
+        .root()
+        .ok()
+        .and_then(|root| root.ownership().cloned())
+    else {
+        return;
+    };
+    move_vehicle_owner(
+        &ownership,
+        dimension,
+        root_uuid,
+        nodes,
+        to,
+        ChunkSource {
+            save: &lp.lv.save.0,
+            chunk,
+        },
+    );
 }
 
 /// Steps 2-3 of every route: the top encode, unknown keys, tags, then passengers (live seats merged with retained branches) as `SaveAsPassenger`; `None` is a refusal.
@@ -326,7 +585,308 @@ pub(in crate::game) fn passenger_rows(
     rows
 }
 
-/// K11 root loader: each root is accepted, refused or opaque; refused and opaque roots stay in the ledger at their rank.
+/// Result of loading one root entity tag into the level: accepted, retained as refused/opaque, or dropped.
+pub(in crate::game) enum RootLoad {
+    Accepted(EntityId),
+    Refused(Tag),
+    Opaque(Tag),
+    Dropped,
+}
+
+/// Roots of this level whose tree carries exactly one player passenger (`Entity.hasExactlyOnePlayerPassenger`): the player file saves them, not a chunk.
+pub(in crate::game) fn player_ridden_roots(lp: &ServerTurn) -> HashSet<Uuid> {
+    let store = &lp.common.lv.store;
+    let riding = store.riding();
+    store
+        .iter_live_bases()
+        .filter(|&(key, _)| {
+            let me = ServerOccupant::Entity(key);
+            riding.has_passengers(me)
+                && !riding.is_passenger(me)
+                && riding.count_player_passengers(me, |o| o.player().is_some()) == 1
+        })
+        .map(|(_, base)| base.uuid)
+        .collect()
+}
+
+/// (d) of §7.5: an open handoff whose destination is another chunk follows its root to the chunk whose snapshot holds it now.
+fn retarget_moved_roots(
+    world: &mut WorldOwnership,
+    dimension: &str,
+    save: &SaveDir,
+    chunks: &[(ChunkKey, Vec<Tag>)],
+) {
+    let newest = newest_handoffs(world.authority().trees(), dimension);
+    let mut moves: Vec<(HandoffGen, SaveFile)> = Vec::new();
+    for (key, tags) in chunks {
+        if save.is_entity_read_failed(key.0, key.1) {
+            continue;
+        }
+        let here = entity_chunk_file(dimension, *key);
+        for uuid in tags.iter().filter_map(entity_nbt::uuid) {
+            let Some(&handoff) = newest.get(&uuid) else {
+                continue;
+            };
+            let moved = world
+                .authority()
+                .trees()
+                .handoff(handoff)
+                .is_some_and(|record| {
+                    record.phase == HandoffPhase::Open
+                        && matches!(record.dest, SaveFile::Region { .. })
+                        && record.dest != here
+                });
+            if moved && !moves.iter().any(|(taken, _)| *taken == handoff) {
+                moves.push((handoff, here.clone()));
+            }
+        }
+    }
+    if moves.is_empty() {
+        return;
+    }
+    let refused = world.update(|authority| {
+        moves
+            .into_iter()
+            .filter_map(|(handoff, to)| {
+                authority
+                    .retarget(handoff, to)
+                    .err()
+                    .map(|why| (handoff, why))
+            })
+            .collect::<Vec<_>>()
+    });
+    match refused {
+        Ok(refused) => {
+            for (handoff, why) in refused {
+                log::warn!(
+                    "Sunrise: moved vehicle handoff {handoff:?} kept its destination: {why:?}"
+                );
+            }
+        }
+        Err(error) => log::warn!("Sunrise: moved vehicle handoffs were not logged: {error}"),
+    }
+}
+
+/// K11.O for entity chunk snapshots: moved roots receipt where they are, an open handoff's source writes its durable copy, trees a player file owns or a sole player rides (`ridden`) stay out; then the `PublicationCandidate`s.
+pub(in crate::game) fn prepare_chunk_publications(
+    dimension: &str,
+    save: &SaveDir,
+    ownership: &SharedOwnership,
+    ridden: &HashSet<Uuid>,
+    chunks: &mut [(ChunkKey, Vec<Tag>)],
+) -> Vec<(ChunkKey, PublicationCandidate)> {
+    let open_sources: Vec<(usize, ChunkKey, Vec<OccurrenceRef>)> = {
+        let Ok(mut world) = ownership.lock() else {
+            return Vec::new();
+        };
+        retarget_moved_roots(&mut world, dimension, save, chunks);
+        let mut open_sources = Vec::new();
+        for (idx, (key, _)) in chunks.iter().enumerate() {
+            if save.is_entity_read_failed(key.0, key.1) {
+                continue;
+            }
+            let sources: Vec<OccurrenceRef> = world
+                .file_obligations(&entity_chunk_file(dimension, *key))
+                .source_holds
+                .into_iter()
+                .filter_map(|(_, _, source, is_open)| is_open.then_some(source))
+                .collect();
+            if !sources.is_empty() {
+                open_sources.push((idx, *key, sources));
+            }
+        }
+        open_sources
+    };
+    for (idx, key, sources) in open_sources {
+        let Ok(stored) = save.load_entities(key.0, key.1) else {
+            continue;
+        };
+        let tags = &mut chunks[idx].1;
+        for source in sources {
+            let by_rank = source
+                .path
+                .first()
+                .and_then(|&rank| stored.get(usize::from(rank)))
+                .filter(|t| entity_nbt::uuid(t) == Some(source.root_uuid));
+            let Some(durable) = by_rank
+                .or_else(|| {
+                    stored
+                        .iter()
+                        .find(|t| entity_nbt::uuid(t) == Some(source.root_uuid))
+                })
+                .cloned()
+            else {
+                log::warn!(
+                    "Sunrise: entity chunk [{}, {}] lacks the durable copy of handoff source {:?}",
+                    key.0,
+                    key.1,
+                    source.root_uuid
+                );
+                continue;
+            };
+            match tags
+                .iter_mut()
+                .find(|t| entity_nbt::uuid(t) == Some(source.root_uuid))
+            {
+                Some(live) => *live = durable,
+                None => tags.push(durable),
+            }
+        }
+    }
+    let Ok(mut world) = ownership.lock() else {
+        return Vec::new();
+    };
+    let newest = newest_handoffs(world.authority().trees(), dimension);
+    let mut candidates = Vec::with_capacity(chunks.len());
+    for (key, tags) in chunks.iter_mut() {
+        if save.is_entity_read_failed(key.0, key.1) {
+            continue;
+        }
+        let file = entity_chunk_file(dimension, *key);
+        let obs = world.file_obligations(&file);
+        let current_seq = world
+            .authority()
+            .publications()
+            .last_decided_seq(&file)
+            .unwrap_or(0);
+        let kept_uuids: HashSet<Uuid> = obs
+            .dest_receives
+            .iter()
+            .map(|(_, _, u)| *u)
+            .chain(obs.source_holds.iter().map(|(_, _, occ, _)| occ.root_uuid))
+            .chain(obs.dest_holds.iter().map(|(_, _, occ)| occ.root_uuid))
+            .collect();
+        let retired_uuids: HashSet<Uuid> = obs
+            .source_retires
+            .iter()
+            .map(|(_, _, occ)| occ.root_uuid)
+            .collect();
+        let mut rank = 0usize;
+        tags.retain(|tag| {
+            let cur_rank = rank;
+            rank += 1;
+            let Some(uuid) = entity_nbt::uuid(tag) else {
+                return true;
+            };
+            if kept_uuids.contains(&uuid) {
+                return true;
+            }
+            if retired_uuids.contains(&uuid) || ridden.contains(&uuid) {
+                return false;
+            }
+            let owned_elsewhere = newest.get(&uuid).is_some_and(|&handoff| {
+                world
+                    .authority()
+                    .trees()
+                    .handoff(handoff)
+                    .is_some_and(|record| TreeOwner::of(handoff, record).excludes_live_chunk_copy())
+            });
+            if owned_elsewhere {
+                return false;
+            }
+            let occ = OccurrenceRef {
+                r#gen: RecordGen {
+                    file: file.clone(),
+                    seq: current_seq,
+                },
+                path: OccPath::from_slice(&[u16::try_from(cur_rank).unwrap_or(u16::MAX)]),
+                root_uuid: uuid,
+            };
+            let owner = world.authority().owner_of_occurrence(&occ);
+            let stale = matches!(owner, OccurrenceOwner::Stale)
+                || (cur_rank != 0
+                    && matches!(owner, OccurrenceOwner::Unmanaged)
+                    && matches!(
+                        world.authority().owner_of_occurrence(&OccurrenceRef {
+                            path: OccPath::from_slice(&[0]),
+                            ..occ
+                        }),
+                        OccurrenceOwner::Stale
+                    ));
+            !stale
+        });
+        let target = world.reserve_target(&file);
+        let mut seen = HashSet::new();
+        let mut indexed_roots = Vec::with_capacity(tags.len());
+        let mut by_uuid: HashMap<Uuid, (OccPath, [u8; 16])> = HashMap::with_capacity(tags.len());
+        for (i, tag) in tags.iter().enumerate() {
+            let Some(uuid) = entity_nbt::uuid(tag) else {
+                continue;
+            };
+            if !seen.insert(uuid) {
+                continue;
+            }
+            let path = OccPath::from_slice(&[u16::try_from(i).unwrap_or(u16::MAX)]);
+            let subtree = subtree_digest(tag);
+            by_uuid.insert(uuid, (path.clone(), subtree));
+            indexed_roots.push((uuid, IndexedOccurrence { path, subtree }));
+        }
+        let occurrences = OccurrenceIndex::new(indexed_roots).unwrap_or_default();
+        let mut obligations = Obligations::default();
+        for (handoff, assign, source) in obs.source_retires {
+            obligations.retires.push((handoff, assign, source));
+        }
+        for (handoff, assign, previous, _) in obs.source_holds {
+            if let Some((path, _)) = by_uuid.get(&previous.root_uuid) {
+                let root_uuid = previous.root_uuid;
+                obligations.holds.push(HeldOccurrence {
+                    handoff,
+                    assign,
+                    previous,
+                    occurrence: OccurrenceRef {
+                        r#gen: target.clone(),
+                        path: path.clone(),
+                        root_uuid,
+                    },
+                });
+            }
+        }
+        for (handoff, assign, previous) in obs.dest_holds {
+            if let Some((path, _)) = by_uuid.get(&previous.root_uuid) {
+                let root_uuid = previous.root_uuid;
+                obligations.holds.push(HeldOccurrence {
+                    handoff,
+                    assign,
+                    previous,
+                    occurrence: OccurrenceRef {
+                        r#gen: target.clone(),
+                        path: path.clone(),
+                        root_uuid,
+                    },
+                });
+            }
+        }
+        for (handoff, assign, root_uuid) in obs.dest_receives {
+            if let Some((path, subtree)) = by_uuid.get(&root_uuid) {
+                obligations.receives.push(Receipt {
+                    handoff,
+                    assign,
+                    dest_occurrence: OccurrenceRef {
+                        r#gen: target.clone(),
+                        path: path.clone(),
+                        root_uuid,
+                    },
+                    subtree: *subtree,
+                });
+            }
+        }
+        match PublicationCandidate::new(target.clone(), occurrences, obligations) {
+            Ok(candidate) => candidates.push((*key, candidate)),
+            Err(why) => {
+                log::warn!(
+                    "Sunrise: entity chunk [{}, {}] candidate refused: {why:?}",
+                    key.0,
+                    key.1
+                );
+                candidates.push((*key, PublicationCandidate::plain(target)));
+            }
+        }
+    }
+    candidates
+}
+
+/// K11 root loader: accepted roots record their id, refused and opaque roots stay in the ledger at their rank, dropped roots are skipped.
+#[allow(clippy::too_many_arguments)]
 pub(in crate::game) fn load_entity_tree(
     game: &mut ServerGame<'_>,
     lp: &mut ServerTurn,
@@ -335,21 +895,21 @@ pub(in crate::game) fn load_entity_tree(
     revision: u64,
     roots: Vec<Tag>,
     ledger: &mut SectionLedger<EntityId>,
-    mut load: impl FnMut(&mut ServerGame<'_>, &mut ServerTurn, Tag) -> Result<Option<EntityId>, Tag>,
+    mut load: impl FnMut(&mut ServerGame<'_>, &mut ServerTurn, usize, Tag) -> RootLoad,
 ) -> RecordPlan<EntityId> {
     let mut plan = Vec::with_capacity(roots.len());
     for (rank, tag) in roots.into_iter().enumerate() {
         let uuid = entity_nbt::uuid(&tag).unwrap_or_default();
-        let kept = tag.clone();
-        let outcome = match load(game, lp, tag) {
-            Ok(Some(id)) => NodeOutcome::Accepted(id),
-            Ok(None) => NodeOutcome::Refused {
+        let outcome = match load(game, lp, rank, tag) {
+            RootLoad::Accepted(id) => NodeOutcome::Accepted(id),
+            RootLoad::Refused(kept) => NodeOutcome::Refused {
                 why: (),
                 branch: retain_root(ledger, chunk, rank, &source, kept),
             },
-            Err(opaque) => NodeOutcome::Opaque {
+            RootLoad::Opaque(opaque) => NodeOutcome::Opaque {
                 branch: retain_root(ledger, chunk, rank, &source, opaque),
             },
+            RootLoad::Dropped => continue,
         };
         plan.push(PlanRoot { uuid, outcome });
     }

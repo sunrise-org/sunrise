@@ -2850,6 +2850,7 @@ pub(crate) mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_guest_answers_the_one_portal_rule() {
+        use super::super::native_mob_refs::tests::add_mob;
         use mod_api::Host;
         super::super::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
@@ -2879,23 +2880,12 @@ pub(crate) mod tests {
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(living.can_use_portal(host), Some(true));
-                *game
-                    .server
-                    .players
-                    .get_mut(key)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = Some(99);
+                add_mob(game, lp, 99, "minecraft:cow");
+                assert!(game.start_riding_target(lp, Target::Guest(12), Target::Mob(99), true));
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(living.can_use_portal(host), Some(false));
-                *game
-                    .server
-                    .players
-                    .get_mut(key)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = None;
+                game.as_player(lp, 12, |game, lp| game.stop_riding(lp));
                 // Asleep: the rule's sleep half answers, over their body.
                 game.server.players.get_mut(key).unwrap().common.sleeping = Some([0, 64, 0]);
                 let host: &dyn Host =
@@ -2904,13 +2894,8 @@ pub(crate) mod tests {
                 // A passenger crosses with its vehicle, not as its own
                 // traveller: the rule's riding half answers false.
                 game.server.players.get_mut(key).unwrap().common.sleeping = None;
-                *game
-                    .server
-                    .players
-                    .get_mut(key)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = Some(60);
+                add_mob(game, lp, 60, "minecraft:cow");
+                assert!(game.start_riding_target(lp, Target::Guest(12), Target::Mob(60), true));
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                 assert_eq!(living.can_use_portal(host), Some(false));

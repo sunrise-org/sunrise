@@ -50,7 +50,7 @@ impl ServerGame<'_> {
         if !sunrise_sim::mobs::tame::owned_by(parrot.extra.owner, self.acting_uuid(lp)) {
             return;
         }
-        if lp.common.pl.riding.is_some()
+        if self.server_acting_vehicle_id(lp).is_some()
             || !p.ground.on_ground
             || p.fluids.was_touching_water
             || p.in_powder_snow

@@ -78,7 +78,7 @@ impl WorldTextLayout {
             } else {
                 0.0
             };
-            let corners = sunrise_client::text_display::CORNERS.map(|c| quad[c]);
+            let corners = sunrise_client::display_render::CORNERS.map(|c| quad[c]);
             let submitted = corners.map(|v| Vertex {
                 pos: pose
                     .transform_point3(Vec3::new(v.pos[0], v.pos[1], v.depth + lift))

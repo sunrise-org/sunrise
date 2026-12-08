@@ -5,7 +5,7 @@ use super::ride_transitions::{
     VanillaRidePolicy, ride_eject, ride_input, ride_start, ride_stop, ride_take_jump,
 };
 use crate::game::ServerGame;
-use crate::game::server_side::ServerAtRef;
+use crate::game::server_side::{ServerAtRef, entity_io};
 use mod_api::{EntityId, PlayerRecord};
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::lan::{PlayerBodies as _, PlayerKey, player_record::PlayerBody};
@@ -227,6 +227,28 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
         self.with_ride_edit(level, |edit| edit.stop_riding(rider))
             .ok()
             .flatten()
+    }
+
+    fn persisted_owner_changed(
+        &mut self,
+        level: LevelInstance,
+        vehicle: ServerOccupant,
+        rider: ServerOccupant,
+    ) {
+        if level != self.lp.common.lv.store.instance() {
+            return;
+        }
+        let riding = self.lp.common.lv.store.riding();
+        let carries_player = rider.player().is_some()
+            || riding.count_player_passengers(rider, |o| o.player().is_some()) > 0;
+        if !carries_player {
+            return;
+        }
+        let (vehicle_root, rider_root) = (riding.root_of(vehicle), riding.root_of(rider));
+        entity_io::settle_vehicle_owner(self.game, self.lp, vehicle_root);
+        if rider_root != vehicle_root {
+            entity_io::settle_vehicle_owner(self.game, self.lp, rider_root);
+        }
     }
 
     fn edit_latch_jump(
@@ -512,6 +534,51 @@ impl ServerGame<'_> {
     ) -> Result<bool, RideRefusal> {
         let mut host = ServerGameRideHost { game: self, lp };
         ride_stop(&mut host, rider, force)
+    }
+
+    /// The wire id of what player record `key` rides in `lp`'s level, whether parked or acting.
+    pub(in crate::game) fn server_player_vehicle_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) -> Option<u32> {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let body = players.current_player_body(key)?;
+        self.server_vehicle_id_of(lp, body)
+    }
+
+    /// `Entity.stopRiding` for the acting player through the riding transition layer.
+    pub(in crate::game) fn stop_acting_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        force: bool,
+    ) -> Result<bool, RideRefusal> {
+        let Some(body) = self.server_acting_body(lp) else {
+            return Ok(false);
+        };
+        self.stop_riding_actor(lp, ActorRef::Player(body), force)
+    }
+
+    /// `Entity.stopRiding` for player record `key` through the riding transition layer, whether parked or acting.
+    pub(in crate::game) fn stop_player_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+        force: bool,
+    ) -> Result<bool, RideRefusal> {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let Some(body) = players.current_player_body(key) else {
+            return Ok(false);
+        };
+        self.stop_riding_actor(lp, ActorRef::Player(body), force)
     }
 
     /// `Entity.ejectPassengers`: how many left, the last seat first.
@@ -801,6 +868,14 @@ mod tests {
         ) -> Option<(ServerOccupant, u16)> {
             let undo = self.graph.stop_riding(rider)?;
             undo.was
+        }
+
+        fn persisted_owner_changed(
+            &mut self,
+            _level: LevelInstance,
+            _vehicle: ServerOccupant,
+            _rider: ServerOccupant,
+        ) {
         }
 
         fn edit_latch_jump(

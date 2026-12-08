@@ -582,7 +582,13 @@ impl crate::game::ClientGame<'_> {
             return id;
         };
         for _ in 0..16 {
-            key = self.client.riding.root_of(key);
+            key = self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .root_of(ClientOccupant(key))
+                .key();
             let Some(mount) = lp
                 .common
                 .lv
@@ -632,7 +638,9 @@ impl crate::game::ClientGame<'_> {
 
     fn client_push_root(&self, lp: &crate::game::ClientTurn, target: MoveWho) -> Option<u32> {
         match target {
-            MoveWho::Player => lp.common.pl.riding.map(|v| self.client_vehicle_root(lp, v)),
+            MoveWho::Player => self
+                .local_vehicle()
+                .map(|v| self.client_vehicle_root(lp, v)),
             MoveWho::Entity(key) => self
                 .client
                 .replicas
@@ -789,7 +797,15 @@ impl crate::game::ClientGame<'_> {
             self.record_boat_lid_movement(lp, key, moved);
         }
         let authoritative = self.controls_boat(key);
-        if authoritative && self.client.riding.vehicle_of(key).is_none() {
+        if authoritative
+            && self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .vehicle_of(ClientOccupant(key))
+                .is_none()
+        {
             let Some(boat) = lp.common.lv.bodies.boats.get(key) else {
                 return;
             };
@@ -826,7 +842,7 @@ impl crate::game::ClientGame<'_> {
         let carrier = (!start.is_empty())
             .then(|| {
                 let p = lp.common.pl.player.as_ref()?;
-                if p.spectator || !p.ground.on_ground || lp.common.pl.riding.is_some() {
+                if p.spectator || !p.ground.on_ground || self.remote_riding() {
                     return None;
                 }
                 support_of(start, p.bounds(), p.entity_id as u32)
@@ -859,7 +875,7 @@ impl crate::game::ClientGame<'_> {
             })
         {
             let mut carried_support = None;
-            if lp.common.pl.riding.is_none()
+            if !self.remote_riding()
                 && let Some((player_id, bounds)) = lp
                     .common
                     .pl
@@ -1002,7 +1018,7 @@ impl crate::game::ClientGame<'_> {
         let mut current = end.clone();
         let mut shoved = false;
         for (after, kind, swept) in sweeps {
-            if lp.common.pl.riding.is_some() {
+            if self.remote_riding() {
                 break;
             }
             let Some((player_id, before_pos, bounds)) = lp

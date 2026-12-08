@@ -2,14 +2,14 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::super::access::{LootCx, LootError, LootItems};
 use super::super::bind::LootGeneration;
-use super::super::providers::eval_int;
+use super::super::providers::{eval_float, eval_int};
 use super::super::schema::FunctionBody;
 use super::super::visit::VisitStack;
+use super::components::is_empty;
+use crate::rows::{ItemRow, RowRegistry};
 
-/// A function whose vanilla step reads a fact `LootItems` does not expose yet: it fails loudly instead of guessing.
-pub(super) fn unsupported(function: &str, capability: &str) -> LootError {
-    LootError::Effect(format!("{function} needs the {capability} capability"))
-}
+const SUSPICIOUS_STEW: &str = "minecraft:suspicious_stew";
+const POTION_REGISTRY: &str = "minecraft:potion";
 
 pub(super) fn apply<I: LootItems>(
     gen_: &LootGeneration,
@@ -29,11 +29,50 @@ pub(super) fn apply<I: LootItems>(
             })?;
             items.edit(&mut stack).set_item_id(id.as_str());
         }
-        FunctionBody::SetDamage { .. } => {
-            return Err(unsupported("set_damage", "item max damage"));
+        FunctionBody::SetDamage { damage, add } => {
+            if let Some(max) = items.max_damage(&stack).filter(|max| *max > 0) {
+                let base = if *add {
+                    1.0_f32 - items.edit(&mut stack).damage() as f32 / max as f32
+                } else {
+                    0.0_f32
+                };
+                let drawn = eval_float(gen_, *damage, cx, visit)?;
+                let pct = 1.0_f32 - (drawn + base).clamp(0.0_f32, 1.0_f32);
+                items
+                    .edit(&mut stack)
+                    .set_damage((pct * max as f32).floor() as i32);
+            }
         }
-        FunctionBody::FurnaceSmelt { .. } => {
-            return Err(unsupported("furnace_smelt", "smelting recipe"));
+        FunctionBody::FurnaceSmelt { use_input_count } => {
+            let input = items.edit(&mut stack);
+            if !is_empty(input.as_view()) {
+                let input_count = input.count();
+                if let Some((result_id, result_count)) =
+                    cx.ops.reads.smelting_result(input.as_view())?
+                {
+                    if result_count > 0 {
+                        let row = items
+                            .registries()
+                            .row(RowRegistry::ITEM, &result_id)
+                            .ok_or_else(|| {
+                                LootError::Effect(format!(
+                                    "furnace_smelt: smelting result {result_id} is not an item"
+                                ))
+                            })?;
+                        let target = if *use_input_count {
+                            input_count.wrapping_mul(result_count)
+                        } else {
+                            result_count
+                        };
+                        let mut out = items.candidate(ItemRow(row), target);
+                        let max = items.max_stack(&out);
+                        if target > max {
+                            items.edit(&mut out).set_count(max);
+                        }
+                        stack = out;
+                    }
+                }
+            }
         }
         FunctionBody::SetPotion { id } => {
             items
@@ -41,29 +80,50 @@ pub(super) fn apply<I: LootItems>(
                 .set_potion_id(Some(id.as_str().to_owned()));
         }
         FunctionBody::SetRandomPotion { options } => {
-            let Some(set) = options else {
-                return Err(unsupported("set_random_potion", "potion registry listing"));
+            let mut list = match options {
+                Some(set) => {
+                    let node = gen_.holder_set(*set);
+                    match &node.tag {
+                        Some(tag) => items.tag_members(POTION_REGISTRY, tag).unwrap_or_default(),
+                        None => node.ids.iter().map(|id| id.as_str().to_owned()).collect(),
+                    }
+                }
+                None => items.registry_ids(POTION_REGISTRY).unwrap_or_default(),
             };
-            let node = gen_.holder_set(*set);
-            if node.tag.is_some() {
-                return Err(unsupported("set_random_potion", "holder set tag listing"));
-            }
-            if !node.ids.is_empty() {
-                let size = i32::try_from(node.ids.len()).map_err(|_| {
+            if !list.is_empty() {
+                let size = i32::try_from(list.len()).map_err(|_| {
                     LootError::Effect("set_random_potion: option list exceeds i32".into())
                 })?;
                 let pick = cx.stream.next_int_bound(size)?;
-                let potion = &node.ids[pick as usize];
-                items
-                    .edit(&mut stack)
-                    .set_potion_id(Some(potion.as_str().to_owned()));
+                let potion = list.swap_remove(pick as usize);
+                items.edit(&mut stack).set_potion_id(Some(potion));
             }
         }
-        FunctionBody::SetStewEffect { .. } => {
-            return Err(unsupported(
-                "set_stew_effect",
-                "mob effect instantaneous flag",
-            ));
+        FunctionBody::SetStewEffect { effects } => {
+            if items.edit(&mut stack).item_id() == SUSPICIOUS_STEW && !effects.is_empty() {
+                let size = i32::try_from(effects.len())
+                    .map_err(|_| LootError::Effect("set_stew_effect: effects exceed i32".into()))?;
+                let entry = &effects[cx.stream.next_int_bound(size)? as usize];
+                let duration = eval_int(gen_, entry.duration, cx, visit)?;
+                let instant = items
+                    .effect_instantaneous(&entry.r#type)
+                    .unwrap_or_else(|| {
+                        matches!(
+                            entry.r#type.as_str(),
+                            "minecraft:saturation"
+                                | "minecraft:instant_health"
+                                | "minecraft:instant_damage"
+                        )
+                    });
+                let ticks = if instant {
+                    duration
+                } else {
+                    duration.wrapping_mul(20)
+                };
+                items
+                    .edit(&mut stack)
+                    .push_stew_effect(entry.r#type.as_str().to_owned(), ticks);
+            }
         }
         FunctionBody::SetOminousBottleAmplifier { amplifier } => {
             let value = eval_int(gen_, *amplifier, cx, visit)?.clamp(0, 4);

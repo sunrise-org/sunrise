@@ -90,6 +90,16 @@ pub trait PlayerSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     fn side_own_entity_id(&self, lp: &crate::game::Turn<Self::TurnSide>) -> i32 {
         <Self::State as SideOps>::side_own_entity_id(lp, self)
     }
+    /// The wire id of the vehicle this side's player rides directly: the acting player's on a server, the local one's on a client.
+    #[inline(always)]
+    fn side_player_vehicle(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u32> {
+        <Self::State as SideOps>::side_player_vehicle(lp, self)
+    }
+    /// The wire id of the vehicle the guest `conn` rides directly; a client has no guests.
+    #[inline(always)]
+    fn side_guest_vehicle(&self, lp: &crate::game::Turn<Self::TurnSide>, conn: u32) -> Option<u32> {
+        <Self::State as SideOps>::side_guest_vehicle(lp, self, conn)
+    }
     #[inline(always)]
     fn side_own_profile_uuid(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Option<u128> {
         <Self::State as SideOps>::side_own_profile_uuid(lp, self)
@@ -352,6 +362,15 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         player: PlayerRef,
     ) -> Option<PlayerAbilities>;
     fn side_own_entity_id(lp: &crate::game::Turn<Self::TurnSide>, game: &Self::Game<'_>) -> i32;
+    fn side_player_vehicle(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+    ) -> Option<u32>;
+    fn side_guest_vehicle(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        conn: u32,
+    ) -> Option<u32>;
     fn side_own_profile_uuid(
         lp: &crate::game::Turn<Self::TurnSide>,
         game: &Self::Game<'_>,

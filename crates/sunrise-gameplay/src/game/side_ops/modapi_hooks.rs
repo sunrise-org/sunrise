@@ -102,7 +102,7 @@ impl crate::game::ServerGame<'_> {
         uuid: u128,
     ) -> Option<PlayerCapture> {
         let player = self.record_of_uuid(lp, uuid)?;
-        let (acting, acting_body) = self.acting_record(lp);
+        let (acting, acting_body) = self.acting_record(lp)?;
         let (body, target) = if player == acting {
             (acting_body, Target::Player)
         } else {

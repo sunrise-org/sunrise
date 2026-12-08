@@ -1613,6 +1613,47 @@ impl crate::game::ServerGame<'_> {
         self.write_level_dat_clocks(lp);
     }
 
+    /// Writes the singleplayer owner's own file from `level`; a bound world publishes it through the K11.O `RootVehicle` builder.
+    pub(in crate::game) fn write_owner_player_with_root_vehicle_handoff(
+        &mut self,
+    ) -> std::result::Result<(), String> {
+        let root = self
+            .server
+            .session
+            .0
+            .root()
+            .map_err(|closed| closed.to_string())?;
+        sunrise_sim::lan::playerdata::write_owner(
+            root,
+            &mut self.common.level,
+            self.common.res.items(),
+        )
+        .map_err(|error| error.to_string())
+    }
+
+    /// `ServerPlayer.saveParentVehicle` of `body`'s sole-player ride in this level: `Attach` always, `Entity` unless the root is transient.
+    pub(in crate::game) fn ride_root_vehicle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        body: sunrise_sim::lan::player_record::PlayerBody,
+    ) -> Option<(sunrise_core::nbt::Tag, [i32; 4])> {
+        let mut saved =
+            crate::game::server_side::entity_io::save_root_vehicle_for_logout(self, lp, body)?;
+        let store = &lp.common.lv.store;
+        let root_transient = store
+            .riding()
+            .root_of(sunrise_sim::store::occupant::ServerOccupant::Player(body))
+            .entity_key()
+            .and_then(|key| store.base(key))
+            .is_some_and(|base| lp.common.lv.persist.transient.contains(&base.id.get()));
+        if root_transient {
+            saved.entity = None;
+        }
+        let attach = saved.attach_uuid;
+        let tag = sunrise_sim::lan::playerdata::build_root_vehicle_tag(attach, saved.entity);
+        Some((tag, attach))
+    }
+
     /// Projects live Fire as the low 16 bits in a signed short, as in `Entity.saveWithoutId`.
     pub fn sync_level(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         self.sync_world_level_data(lp);
@@ -1627,13 +1668,10 @@ impl crate::game::ServerGame<'_> {
         self.common.level.selected_slot = lp.common.pl.selected as i32;
         let mode = self.common.mode_id(&lp.common);
         // The vehicle the player rides (`ServerPlayer.saveParentVehicle`).
-        let others = self
-            .server
-            .lan
-            .as_ref()
-            .map(|h| self.ridden_by_others(lp, &h.hub.guests, lp.common.lv.dim().id(), None, false))
-            .unwrap_or_default();
-        let vehicle = self.parent_vehicle_tag(lp, lp.common.pl.riding, &others);
+        let vehicle = self
+            .server_acting_vehicle_id(lp)
+            .and_then(|_| self.server_acting_body(lp))
+            .and_then(|body| self.ride_root_vehicle(lp, body));
         // In-frame singleplayer is gone; server players save through guest records.
         let level = &mut self.common.level;
         level.creative = lp.common.pl.creative;
@@ -1657,10 +1695,10 @@ impl crate::game::ServerGame<'_> {
         level.player_score = lp.common.pl.player_score;
         level.root_vehicle = vehicle
             .as_ref()
-            .map(|v| v.2)
+            .map(|(_, attach)| *attach)
             .or(self.server.pending_vehicle);
         // The ride's tree, or none once the file's own came back.
-        if let Some((tag, ..)) = vehicle {
+        if let Some((tag, _)) = vehicle {
             let extra = level
                 .player_extra
                 .get_or_insert_with(|| sunrise_core::nbt::Tag::Compound(Default::default()));
@@ -2854,6 +2892,9 @@ impl crate::game::ServerGame<'_> {
             let tag_items = tags_ready.then_some(items);
             let level_dim = lp.common.lv.dim();
             let day_time = self.common.day_time(&lp.common.lv);
+            let native_player_incarnation = self
+                .server_acting_body(lp)
+                .and_then(|body| mod_api::Incarnation::new(body.guard.get()));
             let mut level = GameLevel {
                 cake_probe: false,
                 cake_requested: std::cell::Cell::new(false),
@@ -2948,6 +2989,7 @@ impl crate::game::ServerGame<'_> {
                 native_authoritative,
                 native_player: self.server.players.actor_uuid(),
                 native_player_entity: self.server.players.actor_entity().map(|id| id as i32),
+                native_player_incarnation,
                 liquid_transaction_open,
                 debug: self.server.world_debug,
                 native_sounds: &mut self.server.pending_native_sounds,

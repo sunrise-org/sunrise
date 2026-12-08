@@ -273,6 +273,10 @@ impl<'a> ReplicaFacts<'a> {
             .is_some_and(|witness| self.check_admitted(o, witness))
     }
 
+    pub fn is_admitted_occupant(&self, o: ClientOccupant) -> bool {
+        self.is_admitted(o.key())
+    }
+
     fn fact(&self, o: EntityKey) -> Option<EndpointFact> {
         let witness = self.source.witness(o)?;
         if !self.check_admitted(o, witness) {
@@ -362,5 +366,75 @@ impl TickFacts<EntityKey> for ReplicaFacts<'_> {
 
     fn frozen(&self, o: EntityKey) -> bool {
         self.flag(o, |f| f.frozen)
+    }
+}
+
+impl ControlFacts<ClientOccupant> for ReplicaFacts<'_> {
+    fn kind(&self, o: ClientOccupant) -> EntityTypeKey {
+        ControlFacts::<EntityKey>::kind(self, o.key())
+    }
+
+    fn is_player(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::is_player(self, o.key())
+    }
+
+    fn is_local_player(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::is_local_player(self, o.key())
+    }
+
+    fn is_mob(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::is_mob(self, o.key())
+    }
+
+    fn saddled(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::saddled(self, o.key())
+    }
+
+    fn no_ai(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::no_ai(self, o.key())
+    }
+
+    fn can_control_vehicle(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::can_control_vehicle(self, o.key())
+    }
+
+    fn holding_carrot_on_a_stick(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::holding_carrot_on_a_stick(self, o.key())
+    }
+
+    fn holding_warped_fungus_on_a_stick(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::holding_warped_fungus_on_a_stick(self, o.key())
+    }
+
+    fn wearing_body_armor(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::wearing_body_armor(self, o.key())
+    }
+
+    fn on_still_timeout(&self, o: ClientOccupant) -> bool {
+        ControlFacts::<EntityKey>::on_still_timeout(self, o.key())
+    }
+}
+
+impl MoveFacts<ClientOccupant> for ReplicaFacts<'_> {
+    fn dead_or_dying(&self, o: ClientOccupant) -> bool {
+        MoveFacts::<EntityKey>::dead_or_dying(self, o.key())
+    }
+}
+
+impl TickFacts<ClientOccupant> for ReplicaFacts<'_> {
+    fn membership(&self, o: ClientOccupant) -> Membership {
+        TickFacts::<EntityKey>::membership(self, o.key())
+    }
+
+    fn body(&self, o: ClientOccupant) -> BodyAvailability {
+        TickFacts::<EntityKey>::body(self, o.key())
+    }
+
+    fn removed(&self, o: ClientOccupant) -> bool {
+        TickFacts::<EntityKey>::removed(self, o.key())
+    }
+
+    fn frozen(&self, o: ClientOccupant) -> bool {
+        TickFacts::<EntityKey>::frozen(self, o.key())
     }
 }

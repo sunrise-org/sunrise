@@ -1,12 +1,12 @@
 use crate::game::ClientGame;
 use sunrise_client::hud::HudBatch;
 use sunrise_sim::mobs::Species;
-use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant};
 
 impl ClientGame<'_> {
     /// The mount the local player rides: its wire id and replica key.
     fn riding_mount(&self, lp: &crate::game::ClientTurn) -> Option<(u32, EntityKey)> {
-        let wire = lp.common.pl.riding?;
+        let wire = self.local_vehicle()?;
         let key = self.client.replicas.key_by_wire_i32(wire as i32)?;
         Some((wire, key))
     }
@@ -15,7 +15,8 @@ impl ClientGame<'_> {
     pub(in crate::game) fn jumpable_mount(&self, lp: &crate::game::ClientTurn) -> Option<u32> {
         let (wire, key) = self.riding_mount(lp)?;
         let (local, _) = self.client.replicas.local()?;
-        if self.client.riding.first_passenger(key) != Some(local) {
+        let riding = self.client.replica_store.view().riding();
+        if riding.first_passenger(ClientOccupant(key)) != Some(ClientOccupant(local)) {
             return None;
         }
         let mount = lp.common.lv.bodies.mobs.get(key)?;
@@ -63,10 +64,12 @@ impl ClientGame<'_> {
             return 0;
         };
         self.client
-            .riding
-            .passengers_of(vehicle)
+            .replica_store
+            .view()
+            .riding()
+            .passengers_of(ClientOccupant(vehicle))
             .iter()
-            .position(|&key| key == local)
+            .position(|&occupant| occupant.key() == local)
             .unwrap_or(0)
     }
 }

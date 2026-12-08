@@ -953,9 +953,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &players))
                 .any(|guest| {
-                    guest
-                        .body
-                        .vehicle
+                    self.server_player_vehicle_id(lp, guest.row.player)
                         .is_some_and(|mount| self.vehicle_tree_contains_mount(lp, id, mount))
                 })
         });
@@ -1203,7 +1201,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
     ) -> bool {
         // The window's player is moved by its own trip, not by the vehicle's.
-        if lp.common.pl.riding == Some(id) {
+        if self.server_acting_vehicle_id(lp) == Some(id) {
             return false;
         }
         // Mob riders always go along; server players only on a server.

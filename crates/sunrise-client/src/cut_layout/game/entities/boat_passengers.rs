@@ -313,8 +313,15 @@ mod boat_callback_review_tests {
                     for id in [72, 73, 74] {
                         let mut mob = Mob::new(kind.clone(), 0.0);
                         mob.extra.mount = (id != 74).then_some(71);
-                        mob.extra.vehicle_order = i64::from(id);
                         admit_mob(game, lp, id, mob, Vec3::ZERO);
+                    }
+                    for id in [72, 73] {
+                        assert!(game.start_riding_target(
+                            lp,
+                            sunrise_gameplay_common::game::commands_common::Target::Mob(id),
+                            sunrise_gameplay_common::game::commands_common::Target::Boat(71),
+                            true
+                        ));
                     }
                     assert!(game.kill_vehicle_object(
                         lp,

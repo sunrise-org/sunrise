@@ -555,7 +555,7 @@ mod tests {
             auth.publications().fence_state(&file(1)),
             FileFenceState::Free
         );
-        assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Durable);
+        assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Unmanaged);
         assert_eq!(auth.owner_of_occurrence(&source), OccurrenceOwner::Stale);
     }
 
@@ -601,7 +601,7 @@ mod tests {
                 FileFenceState::Free
             );
             assert_eq!(owner.publications().decision(id), Some(&durable));
-            assert_eq!(owner.owner_of_occurrence(&dest), OccurrenceOwner::Durable);
+            assert_eq!(owner.owner_of_occurrence(&dest), OccurrenceOwner::Unmanaged);
             assert_eq!(owner.owner_of_occurrence(&source), OccurrenceOwner::Stale);
         }
         let mut conflicted = replayed(&log);
@@ -645,7 +645,10 @@ mod tests {
         for owner in [&auth, &replayed(&log)] {
             assert_eq!(owner.owner_of_occurrence(&a_occ), OccurrenceOwner::Stale);
             assert_eq!(owner.owner_of_occurrence(&source), OccurrenceOwner::Stale);
-            assert_eq!(owner.owner_of_occurrence(&c_occ), OccurrenceOwner::Durable);
+            assert_eq!(
+                owner.owner_of_occurrence(&c_occ),
+                OccurrenceOwner::Unmanaged
+            );
         }
     }
 
@@ -706,12 +709,12 @@ mod tests {
                 auth.owner_of_occurrence(occ)
             );
         }
-        assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Durable);
+        assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Unmanaged);
         assert_eq!(auth.owner_of_occurrence(&source), OccurrenceOwner::Stale);
     }
 
     #[test]
-    fn a_source_rewrite_cancelled_back_to_the_source_lands_durable_on_its_exact_predecessor() {
+    fn a_source_rewrite_cancelled_back_to_a_chunk_lands_unmanaged_on_its_exact_predecessor() {
         let mut auth = OwnershipAuthority::new();
         let mut log = Vec::new();
         let (a0, handoff, to_b) = open_handoff(&mut auth, file(1));
@@ -731,7 +734,7 @@ mod tests {
         assert_eq!(why, HoldRefusal::SourceMismatch);
         log.extend(auth.take_log());
         for owner in [&auth, &replayed(&log)] {
-            assert_eq!(owner.owner_of_occurrence(&a1), OccurrenceOwner::Durable);
+            assert_eq!(owner.owner_of_occurrence(&a1), OccurrenceOwner::Unmanaged);
             assert_eq!(owner.owner_of_occurrence(&a0), OccurrenceOwner::Stale);
             assert_eq!(owner.trees().handoff(handoff).unwrap().source, a1);
         }
@@ -767,7 +770,7 @@ mod tests {
         let effects = settle(&mut auth, id, Decision::Durable(target));
         assert_eq!(effects.received.len(), 1);
         assert_eq!(auth.owner_of_occurrence(&source), OccurrenceOwner::Stale);
-        assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Durable);
+        assert_eq!(auth.owner_of_occurrence(&dest), OccurrenceOwner::Unmanaged);
         let again = stage(&mut auth, &file(1), receive(handoff, second_b, &[1]));
         assert!(matches!(
             again,
@@ -802,7 +805,10 @@ mod tests {
         log.extend(auth.take_log());
         for owner in [&auth, &replayed(&log)] {
             assert_eq!(owner.owner_of_occurrence(&b_occ), OccurrenceOwner::Stale);
-            assert_eq!(owner.owner_of_occurrence(&c_occ), OccurrenceOwner::Durable);
+            assert_eq!(
+                owner.owner_of_occurrence(&c_occ),
+                OccurrenceOwner::Unmanaged
+            );
             assert_eq!(owner.owner_of_occurrence(&source), OccurrenceOwner::Stale);
         }
     }
@@ -856,7 +862,10 @@ mod tests {
                 owner.trees().handoff(handoff).unwrap().dest_occ,
                 Some(third.clone())
             );
-            assert_eq!(owner.owner_of_occurrence(&third), OccurrenceOwner::Durable);
+            assert_eq!(
+                owner.owner_of_occurrence(&third),
+                OccurrenceOwner::Unmanaged
+            );
             assert_eq!(owner.owner_of_occurrence(&second), OccurrenceOwner::Stale);
             assert_eq!(owner.owner_of_occurrence(&first), OccurrenceOwner::Stale);
             assert_eq!(owner.owner_of_occurrence(&source), OccurrenceOwner::Stale);

@@ -11,6 +11,7 @@ use sunrise_gameplay_common::game::dragon_common::{
 };
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_protocol::entity_data::Value;
+use sunrise_sim::store::classes_generated::{EnderDragonC, LivingEntityC, MobC};
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
 
@@ -1066,11 +1067,15 @@ impl ClientGame<'_> {
             return;
         };
         for (index, _, value) in values {
-            match (index, value) {
-                (9, Value::Float(health)) => d.health = *health,
-                (16, Value::Int(phase)) => d.set_phase(Phase::from_id(*phase)),
+            match value {
+                Value::Float(health) if *index == LivingEntityC::DATA_HEALTH_ID.index() => {
+                    d.health = *health;
+                }
+                Value::Int(phase) if *index == EnderDragonC::DATA_PHASE.index() => {
+                    d.set_phase(Phase::from_id(*phase));
+                }
                 // Mob.DATA_MOB_FLAGS_ID: isNoAi and isLeftHanded.
-                (15, Value::Byte(flags)) => {
+                Value::Byte(flags) if *index == MobC::DATA_MOB_FLAGS_ID.index() => {
                     sunrise_gameplay_common::game::dragon_common::apply_mob_flags(d, *flags);
                 }
                 _ => {}

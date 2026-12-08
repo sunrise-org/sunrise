@@ -496,7 +496,7 @@ pub(crate) mod client_screen_tests {
                     horse.bounds_at(at),
                 );
                 lp.common.lv.bodies.mobs.insert(key, horse);
-                lp.common.pl.riding = Some(42);
+                game.seat_local_on(42);
                 // An overlay counts as an open screen even when a mount would otherwise
                 // make open_inventory report that its command was queued.
                 let at = (3, 64, -2);

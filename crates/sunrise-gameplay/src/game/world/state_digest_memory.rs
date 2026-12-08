@@ -1,21 +1,18 @@
 use super::{
-    EntityGroups, Group, hash_guest, optional_tag, player_body, portal_values, random_words,
-    respawn, rotation, stack, tag, vec_bits, vec3,
+    EntityGroups, Group, hash_guest, optional_tag, player_body, portal_values, respawn, rotation,
+    tag, vec_bits, vec3,
 };
 use crate::game::{
     ServerGame,
     lan_crafting::NO_RECORD,
     server_side::{
-        nether_portal::{Plan, TransferredArrivalState},
+        nether_portal::Plan,
         players::{Member, ServerPlayersRef},
     },
 };
 use std::hash::{DefaultHasher, Hash};
-use sunrise_core::{geometry::Vec3, nbt::Tag, random::LegacyRandom};
-use sunrise_gameplay_common::game::{
-    end_state::{Arriving, GatewayJob},
-    entity::Entity,
-};
+use sunrise_core::{geometry::Vec3, nbt::Tag};
+use sunrise_gameplay_common::game::end_state::GatewayJob;
 use sunrise_items::items::Items;
 use sunrise_sim::lan::PlayerProgress as _;
 
@@ -44,13 +41,6 @@ pub(super) fn level(
         portal_values(state).hash(portals.row(id));
     }
     portals.append(out, "entity_portals");
-}
-
-fn entity(h: &mut DefaultHasher, e: &impl Entity, random: &LegacyRandom) {
-    e.native_type().hash(h);
-    vec3(h, e.position());
-    vec3(h, e.velocity());
-    (rotation(e.rotation()), e.is_removed(), random_words(random)).hash(h);
 }
 
 fn saved(
@@ -132,7 +122,7 @@ pub(super) fn server(
         return;
     }
     cross_level_entities(game, lp).append(out, "server_entity_state");
-    travel(game, lp, items).append(out, "server_portal_travel");
+    travel(game).append(out, "server_portal_travel");
     player_transit(game, lp, items).append(out, "server_player_transit");
 }
 
@@ -199,54 +189,17 @@ fn gateway_job(h: &mut DefaultHasher, job: GatewayJob) {
     }
 }
 
-fn travel(
-    game: &ServerGame<'_>,
-    lp: &crate::game::server_side::ServerTurn,
-    items: &Items,
-) -> Group {
+fn travel(game: &ServerGame<'_>) -> Group {
     let portals = &game.server.portals;
     let end = &game.common.end;
     let mut group = Group::default();
     let h = &mut group.hash;
-    portals.arrivals.len().hash(h);
-    for arrival in &portals.arrivals {
-        plan(h, &arrival.plan);
-        tag(h, &arrival.tag);
-        arrival.tnt_used_portal.hash(h);
-        match &arrival.transferred {
-            None => 0u8.hash(h),
-            Some(TransferredArrivalState::Entity(row)) => {
-                1u8.hash(h);
-                (row.initialized, row.died, row.transient, row.source).hash(h);
-                row.attachments.is_some().hash(h);
-                if let Some(data) = &row.attachments {
-                    tag(
-                        h,
-                        &Tag::Compound(
-                            data.try_to_nbt(game.server_attachment_codec_context(lp).as_ref())
-                                .expect("staged attachments encode"),
-                        ),
-                    );
-                }
-                row.accepted_hit.is_some().hash(h);
-                if let Some(hit) = &row.accepted_hit {
-                    let source = hit.source();
-                    (
-                        source.damage_type,
-                        source.causing,
-                        source.direct,
-                        source.direct_type,
-                        source.position.map(vec_bits),
-                    )
-                        .hash(h);
-                    stack(h, hit.weapon.as_ref(), items);
-                }
-            }
-            Some(TransferredArrivalState::VehicleTree(tree)) => {
-                (2u8, &tree.name, tree.is_transient()).hash(h);
-            }
-        }
+    portals.pending.len().hash(h);
+    for pending in &portals.pending {
+        (pending.root, pending.cause.id()).hash(h);
+        plan(h, &pending.plan);
     }
+    sorted(portals.present.iter()).hash(h);
     portals.carrying.len().hash(h);
     for (dim, id, entry) in &portals.carrying {
         (dim.id(), id, entry).hash(h);
@@ -266,15 +219,7 @@ fn travel(
     for arrival in &end.arrivals {
         gateway_job(h, arrival.job);
         vec3(h, arrival.target);
-        std::mem::discriminant(&arrival.traveller).hash(h);
-        match &arrival.traveller {
-            Arriving::Live(id) => id.hash(h),
-            Arriving::Pearl(pearl) => {
-                pearl.core.id.hash(h);
-                entity(h, pearl.as_ref(), &pearl.random.0);
-                (pearl.owner_uuid, pearl.uuid).hash(h);
-            }
-        }
+        arrival.traveller.hash(h);
     }
     (end.gateway_cooldown, &end.areas, &end.tickets).hash(h);
 
@@ -299,15 +244,17 @@ fn travel(
     teleports.len().hash(h);
     for teleport in teleports {
         (
-            teleport.conn,
-            teleport.dim.id(),
+            teleport.actor.key,
+            teleport.actor.body,
+            teleport.source.key,
+            teleport.dest.key,
             vec_bits(teleport.at),
             teleport.rotation.map(rotation),
             teleport.vehicle,
         )
             .hash(h);
     }
-    group.count = portals.arrivals.len() + end.arrivals.len() + trips.len() + teleports.len();
+    group.count = portals.pending.len() + end.arrivals.len() + trips.len() + teleports.len();
     group
 }
 
@@ -360,7 +307,7 @@ fn player_transit(
             suspension.level.id(),
             boxes.server.action.input.sneak,
             boxes.common.selected,
-            boxes.common.riding,
+            game.suspended_vehicle_id(lp, suspension),
             rotation([boxes.common.yaw, boxes.common.pitch]),
             boxes.common.experience.level,
             boxes.common.experience.progress.to_bits(),

@@ -1186,7 +1186,7 @@ impl ServerGame<'_> {
                 let position = p.position.components();
                 let actor = p.entity_id as u32;
                 let applies = if id.as_ref() == "minecraft:lunge" {
-                    lp.common.pl.riding.is_none()
+                    self.server_acting_vehicle_id(lp).is_none()
                         && !p.fall_flying
                         && !p.fluids.was_touching_water
                         && (lp.common.pl.creative || p.health.food.food >= 7)
@@ -1605,6 +1605,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
         const ID: &str = "minecraft:soul_speed";
+        let riding = self.server_acting_vehicle_id(lp).is_some();
         let Some(player) = lp.common.pl.player.as_mut() else {
             return;
         };
@@ -1627,7 +1628,6 @@ impl ServerGame<'_> {
         let mut active = was_active > 0 && !equipped;
         let mut wear = false;
         if level > 0 && (changed_block || landed || equipped) {
-            let riding = lp.common.pl.riding.is_some();
             let wanted = !riding && !flying && (on_soul || (active && !on_ground));
             active = wanted;
             // `random_chance` is the first term of the wear's `all_of`: it
@@ -1922,7 +1922,7 @@ impl ServerGame<'_> {
         if !moved && !changed.iter().any(|c| *c) {
             return;
         }
-        let riding = lp.common.pl.riding.is_some();
+        let riding = self.server_acting_vehicle_id(lp).is_some();
         let slots = ["head", "chest", "legs", "feet"];
         let mut disks = Vec::new();
         for i in 0..4 {

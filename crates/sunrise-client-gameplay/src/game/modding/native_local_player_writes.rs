@@ -23,7 +23,7 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> bool {
-        lp.common.pl.riding.is_none()
+        !self.remote_riding()
             && lp.common.pl.sleeping.is_none()
             && self.client.screen != super::Screen::Dead
     }

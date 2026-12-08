@@ -5586,7 +5586,7 @@ impl crate::game::ServerGame<'_> {
                 remote: false,
                 sleeping: lp.common.pl.sleeping.is_some(),
                 sleep_timer: lp.common.pl.sleep_timer,
-                vehicle_id: lp.common.pl.riding,
+                vehicle_id: self.server_acting_vehicle_id(lp),
                 vehicle_view: |id| self.mob_player_vehicle(lp, id),
             ),
         )

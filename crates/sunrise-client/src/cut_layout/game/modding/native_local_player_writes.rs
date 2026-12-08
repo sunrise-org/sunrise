@@ -312,7 +312,7 @@ mod tests {
                             385.0,
                         ),
                     );
-                    lp.common.pl.riding = Some(44);
+                    game.seat_local_on(44);
                     game.tick_player_model(lp);
                     assert_eq!(
                         {
@@ -1059,7 +1059,8 @@ mod tests {
                 assert_eq!(lp.common.pl.player.as_ref().unwrap().position, before);
                 // Non-vanilla caps and riding/sleeping/dead gates are removed: vanilla Entity.move
                 // accepts finite deltas without refusing those states.
-                lp.common.pl.riding = Some(43);
+                game.spawn_entity(lp, 43, "minecraft:pig", [0.5, 64.0, 0.5], [0.0; 3]);
+                game.seat_local_on(43);
                 assert_eq!(
                     game.entity_move_by(
                         lp,
@@ -1069,7 +1070,7 @@ mod tests {
                     ),
                     Ok([1.0, 0.0, 0.0])
                 );
-                lp.common.pl.riding = None;
+                game.unseat_local();
                 lp.common.pl.sleeping = Some([0, 64, 0]);
                 assert_eq!(
                     game.entity_move_by(

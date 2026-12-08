@@ -15,6 +15,7 @@ use super::native_mob_refs::{mob_body, mob_key};
 use crate::game::server_side::lan_entities::candidate_entity_id;
 use mod_api::{EntityRef, LevelWriteError, RemovalReason};
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::native_entity_refs_common::server_occupant_matches_incarnation;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemEntity;
 use sunrise_sim::store::{
@@ -93,7 +94,10 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(LevelWriteError::Stale);
         }
-        let Some(resident) = self.side_server_resident_entity(lp, entity.id().get()) else {
+        let Some(resident) = self
+            .side_server_resident_entity(lp, entity.id().get())
+            .filter(|resident| server_occupant_matches_incarnation(resident.occupant, entity))
+        else {
             return Err(LevelWriteError::Stale);
         };
         let value = resident.target;

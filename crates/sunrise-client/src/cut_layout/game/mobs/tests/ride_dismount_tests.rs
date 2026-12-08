@@ -8,6 +8,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::server_side::mounts::{
     DISMOUNT_POSES, DismountWorld, Mount, Rider, dismount_location,
 };
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_sim::mobs::{Mob, Species};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::pose::Pose;
@@ -202,7 +203,7 @@ fn a_ride_mount_keeps_the_players_view() {
         let id = ghast(game, lp);
         lp.common.pl.yaw = 90.0;
         assert!(game.run_command(lp, &format!("ride @s mount {GHAST}")));
-        assert_eq!(lp.common.pl.riding, Some(id));
+        assert_eq!(game.side_player_vehicle(lp), Some(id));
         assert_eq!(
             lp.common.pl.yaw, 90.0,
             "the mount's yaw is not the player's"
@@ -228,7 +229,7 @@ fn a_click_on_a_harnessed_ghast_keeps_the_players_view() {
             .set_body(Some("minecraft:white_harness".into()));
         lp.common.pl.yaw = 90.0;
         assert!(game.interact_mount(lp, key, "minecraft:air"));
-        assert_eq!(lp.common.pl.riding, Some(id));
+        assert_eq!(game.side_player_vehicle(lp), Some(id));
         assert_eq!(
             lp.common.pl.yaw, 90.0,
             "the ghast's yaw is not the player's"
@@ -317,7 +318,11 @@ fn a_click_on_a_full_happy_ghast_seats_no_fifth_rider() {
             "/ride is not capped"
         );
         assert!(game.interact_mount(lp, key, "minecraft:air"));
-        assert_eq!(lp.common.pl.riding, None, "the fifth rider is refused");
+        assert_eq!(
+            game.side_player_vehicle(lp),
+            None,
+            "the fifth rider is refused"
+        );
         assert_eq!(game.seated_passengers(lp, id).len(), 4);
     });
 }

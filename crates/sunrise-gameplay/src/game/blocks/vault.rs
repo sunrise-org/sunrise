@@ -323,7 +323,6 @@ impl ServerGame<'_> {
         let Some(tables) = self.server.world_tables.0.as_ref() else {
             return Vec::new();
         };
-        let tags = tables.tag_generation();
         let items = world_items!(self);
         let generation = items.loot_generation();
         let Some(table_id) = Identifier::parse(roll.table)
@@ -361,8 +360,12 @@ impl ServerGame<'_> {
             block: None,
             enchantment_level: None,
             luck: roll.reward.map_or(0.0, |reward| reward.luck),
+            target: None,
+            tool_extra: None,
+            enchantment_active: None,
+            container: None,
         };
-        let mut operands = loot_operands_with(&self.common, tags, items, sequences, lp);
+        let mut operands = loot_operands_with(&self.common, tables, items, sequences, lp);
         let (reads, mut pool, mut effects, caps) = operands.split();
         let streams = if roll.sequence {
             LootStreams::Level {

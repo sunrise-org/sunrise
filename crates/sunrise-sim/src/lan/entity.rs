@@ -336,6 +336,7 @@ struct ServerEntity {
     ticks_since_step: i32,
     /// trackedDataValues: the non-default entity data a client pairing now is given.
     pairing: PairingSnapshot,
+    pending_attributes: Vec<AttributeSnapshot>,
     equipment: Vec<(u8, Option<Stack>)>,
     was_on_ground: bool,
     teleport_delay: u32,
@@ -431,7 +432,7 @@ fn full_precision_required(e: &EntityState, delta: [i64; 3]) -> bool {
 #[derive(Default)]
 struct Staged {
     packets: Vec<play::Clientbound>,
-    vanilla: Vec<(usize, play::Clientbound)>,
+    vanilla: Vec<(usize, Option<play::Clientbound>)>,
 }
 
 impl Staged {
@@ -451,12 +452,13 @@ impl Staged {
     /// A `SetEntityData` of `entries`, projected for Sunrise clients and, when a mod's particle is among them, for vanilla ones.
     fn push_data(&mut self, id: i32, entries: &[DataEntry]) {
         if data_needs_split(entries) {
+            let values = project_data_entries(entries, ViewerCaps::VANILLA);
             self.vanilla.push((
                 self.packets.len(),
-                play::Clientbound::SetEntityData(SetEntityData {
+                (!values.is_empty()).then_some(play::Clientbound::SetEntityData(SetEntityData {
                     id,
-                    values: project_data_entries(entries, ViewerCaps::VANILLA),
-                }),
+                    values,
+                })),
             ));
         }
         self.packets
@@ -512,6 +514,7 @@ impl ServerEntity {
             tracked_steps: Vec::new(),
             ticks_since_step: -1,
             pairing: e.pairing_meta.clone().unwrap_or_default(),
+            pending_attributes: Vec::new(),
             equipment: e.equipment.clone(),
             was_on_ground: e.on_ground,
             teleport_delay: 0,
@@ -616,18 +619,41 @@ impl ServerEntity {
     /// full position sync every 400 or when the entity lands or leaves the
     /// ground), velocity for types that track it, changed data at once; then
     /// the motion of an entity marked hurt (`Entity.syncVelocity`).
-    fn send_changes(&mut self, e: &EntityState, riding: &Riding, out: &mut Staged) {
-        self.send_update(e, riding, out);
+    fn send_changes(
+        &mut self,
+        e: &EntityState,
+        riding: &Riding,
+        out: &mut Staged,
+        self_out: Option<&mut Staged>,
+    ) -> bool {
+        let drained = self.send_update(e, riding, out, self_out);
         if e.sync_velocity {
             out.push(play::Clientbound::SetEntityMotion(SetEntityMotion {
                 id: e.id,
                 velocity: e.velocity,
             }));
         }
+        drained
     }
 
     /// `ServerEntity.sendChanges` up to its `tickCount++`: see [`Self::send_changes`].
-    fn send_update(&mut self, e: &EntityState, riding: &Riding, out: &mut Staged) {
+    fn send_update(
+        &mut self,
+        e: &EntityState,
+        riding: &Riding,
+        out: &mut Staged,
+        mut self_out: Option<&mut Staged>,
+    ) -> bool {
+        for value in &e.dirty_attributes {
+            match self
+                .pending_attributes
+                .iter_mut()
+                .find(|kept| kept.attribute == value.attribute)
+            {
+                Some(kept) => kept.clone_from(value),
+                None => self.pending_attributes.push(value.clone()),
+            }
+        }
         if let Some(steps) = &e.minecart_steps {
             self.minecart_steps.extend_from_slice(steps);
         } else {
@@ -643,8 +669,9 @@ impl ServerEntity {
         // ServerEntity.sendChanges: an item frame sends its dirty data every 10 ticks.
         let flushed = self.clock.tick_count.is_multiple_of(10)
             && (e.kind == entity_types::ITEM_FRAME || e.kind == entity_types::GLOW_ITEM_FRAME);
+        let mut drained = false;
         if flushed {
-            self.send_dirty(e, out);
+            drained = self.send_dirty(e, out, self_out.as_deref_mut());
         }
         // SteppedInterpolationTracker.updateTracking: a tick more and a step where the entity bounced.
         if e.stepped {
@@ -684,22 +711,22 @@ impl ServerEntity {
                 self.base = e.position;
                 self.was_riding = true;
                 if !flushed {
-                    self.send_dirty(e, out);
+                    drained = self.send_dirty(e, out, self_out);
                 }
                 self.send_head(e, out);
                 self.clock.step_tick();
                 self.send_equipment(e, out);
-                return;
+                return drained;
             }
             if e.minecart_steps.is_some() {
                 if !flushed {
-                    self.send_dirty(e, out);
+                    drained = self.send_dirty(e, out, self_out);
                 }
                 self.send_minecart(e, rotation, rotate, out);
                 self.send_head(e, out);
                 self.clock.step_tick();
                 self.send_equipment(e, out);
-                return;
+                return drained;
             }
             self.teleport_delay += 1;
             let d: f64 = (0..3).map(|k| (e.position[k] - self.base[k]).powi(2)).sum();
@@ -809,12 +836,13 @@ impl ServerEntity {
                 }
             }
             if !flushed {
-                self.send_dirty(e, out);
+                drained = self.send_dirty(e, out, self_out);
             }
             self.send_head(e, out);
         }
         self.clock.step_tick();
         self.send_equipment(e, out);
+        drained
     }
 
     /// Leashable.setLeashedTo / dropLeash: sendToTrackingPlayers at once.
@@ -872,19 +900,37 @@ impl ServerEntity {
     }
 
     /// ServerEntity.sendDirtyEntityData: the dirty data (refreshing the pairing snapshot), then independently the dirty attributes.
-    fn send_dirty(&mut self, e: &EntityState, out: &mut Staged) {
+    fn send_dirty(
+        &mut self,
+        e: &EntityState,
+        out: &mut Staged,
+        mut self_out: Option<&mut Staged>,
+    ) -> bool {
+        let mut drained = false;
         if !e.dirty_meta.is_empty() {
             if let Some(snapshot) = &e.pairing_meta {
                 self.pairing.clone_from(snapshot);
             }
             out.push_data(e.id, &e.dirty_meta);
+            if let Some(self_out) = self_out.as_deref_mut() {
+                self_out.push_data(e.id, &e.dirty_meta);
+            }
+            drained = true;
         }
-        if !e.dirty_attributes.is_empty() {
+        if !self.pending_attributes.is_empty() {
+            let values = std::mem::take(&mut self.pending_attributes);
+            if let Some(self_out) = self_out {
+                self_out.push(play::Clientbound::UpdateAttributes(UpdateAttributes {
+                    id: e.id,
+                    values: values.clone(),
+                }));
+            }
             out.push(play::Clientbound::UpdateAttributes(UpdateAttributes {
                 id: e.id,
-                values: e.dirty_attributes.clone(),
+                values,
             }));
         }
+        drained
     }
 
     fn send_head(&mut self, e: &EntityState, out: &mut Staged) {
@@ -1171,6 +1217,9 @@ pub struct Entities {
     /// One entity's packets and their bodies, kept between entities.
     packets: Staged,
     bodies: Bodies,
+    self_packets: Staged,
+    self_bodies: Bodies,
+    drained_dirty: Vec<i32>,
     /// Tests: force the send strategy.
     #[cfg(test)]
     send_apart_always: Option<bool>,
@@ -1208,7 +1257,11 @@ impl Bodies {
                 .packets
                 .iter()
                 .enumerate()
-                .map(|(at, p)| super::Body::shared(replacement(at).map_or(p, |(_, v)| v).encode()))
+                .filter_map(|(at, p)| match replacement(at) {
+                    Some((_, Some(v))) => Some(super::Body::shared(v.encode())),
+                    Some((_, None)) => None,
+                    None => Some(super::Body::shared(p.encode())),
+                })
                 .collect()
         });
     }
@@ -1576,6 +1629,14 @@ impl Entities {
         self.states.contains_key(id as u32)
     }
 
+    pub fn drained_dirty(&self) -> &[i32] {
+        &self.drained_dirty
+    }
+
+    pub fn take_drained_dirty(&mut self) -> Vec<i32> {
+        std::mem::take(&mut self.drained_dirty)
+    }
+
     #[cfg(test)]
     pub(in crate::lan) fn active_capacity(&self) -> usize {
         self.active.capacity()
@@ -1644,6 +1705,7 @@ impl Entities {
         self.moved.clear();
         self.is_moved.clear();
         self.quiet.clear();
+        self.drained_dirty.clear();
         // The states stamped this tick: when that is all of them, none left.
         let mut stamped = 0;
         for (input, e) in rows.iter().enumerate() {
@@ -1988,6 +2050,7 @@ impl Entities {
                 .get_mut(e.id as u32)
                 .expect("an active row is tracked");
             self.packets.clear();
+            self.self_packets.clear();
             // Paired as it joined, then its first changes go to everyone
             // tracking it, those just paired with it included. Arrows wait for the
             // next tick's send_changes so impact updates (e.g. IN_GROUND) arrive after
@@ -2005,15 +2068,20 @@ impl Entities {
                 if e.idle && !self.is_moved[index] && !e.needs_sync && !e.sync_velocity {
                     s.send_leash(e, &mut self.packets);
                 } else {
-                    s.send_changes(e, riding, &mut self.packets);
+                    let self_out =
+                        (e.kind == entity_types::PLAYER).then_some(&mut self.self_packets);
+                    if s.send_changes(e, riding, &mut self.packets, self_out) {
+                        self.drained_dirty.push(e.id);
+                    }
                 }
             }
             s.added = false;
             // Nothing to send: no changes, and nobody starts tracking it.
-            if self.packets.is_empty() && !self.pairs[index] {
+            if self.packets.is_empty() && self.self_packets.is_empty() && !self.pairs[index] {
                 continue;
             }
             let mut encoded = false;
+            let mut self_encoded = false;
             let mut pairing: Option<Option<PairingBodies>> = None;
             for (v, flags) in viewers.iter_mut().zip(&self.flags) {
                 let f = flags[index];
@@ -2026,6 +2094,15 @@ impl Entities {
                         encoded = true;
                     }
                     v.out.extend(self.bodies.to(v).iter().cloned());
+                } else if v.sources.is_none()
+                    && v.entity_id == e.id
+                    && !self.self_packets.is_empty()
+                {
+                    if !self_encoded {
+                        self.self_bodies.encode(&self.self_packets);
+                        self_encoded = true;
+                    }
+                    v.out.extend(self.self_bodies.to(v).iter().cloned());
                 } else if f & SEES != 0
                     && !e.bare
                     && let Some(kind) = s.kind.filter(|&kind| v.pairs_with(kind))
@@ -2089,8 +2166,10 @@ impl Entities {
             index: usize,
             state: &'s mut ServerEntity,
             changes: Bodies,
+            self_changes: Bodies,
             pairing: Option<PairingBodies>,
             synced: bool,
+            drained_dirty: bool,
         }
         let Self {
             states,
@@ -2099,6 +2178,7 @@ impl Entities {
             flags,
             probes,
             quiet,
+            drained_dirty,
             ..
         } = self;
         let mut laps = crate::spans::laps();
@@ -2109,16 +2189,20 @@ impl Entities {
                 index: state.index,
                 state,
                 changes: Bodies::default(),
+                self_changes: Bodies::default(),
                 pairing: None,
                 synced: false,
+                drained_dirty: false,
             })
             .collect();
         let (pairs, is_moved) = (&*pairs, &*is_moved);
         sunrise_threads::par_chunks_mut(&mut made, 64, |part| {
             let mut packets = Staged::default();
+            let mut self_packets = Staged::default();
             for m in part {
                 let (s, e) = (&mut *m.state, rows.get(probes[m.index].input as usize));
                 packets.clear();
+                self_packets.clear();
                 // As in `send_in_order`: paired as it joined, its first changes go out with
                 // the pairing; an idle one sends only its leash.
                 m.synced = s.added
@@ -2131,11 +2215,16 @@ impl Entities {
                     if e.idle && !is_moved[m.index] && !e.needs_sync && !e.sync_velocity {
                         s.send_leash(e, &mut packets);
                     } else {
-                        s.send_changes(e, riding, &mut packets);
+                        let self_out =
+                            (e.kind == entity_types::PLAYER).then_some(&mut self_packets);
+                        m.drained_dirty = s.send_changes(e, riding, &mut packets, self_out);
                     }
                 }
                 s.added = false;
                 m.changes.encode(&packets);
+                if !self_packets.is_empty() {
+                    m.self_changes.encode(&self_packets);
+                }
                 if pairs[m.index]
                     && !e.bare
                     && let Some(kind) = s.kind
@@ -2147,8 +2236,15 @@ impl Entities {
                 }
             }
         });
+        for m in &made {
+            if m.drained_dirty {
+                drained_dirty.push(probes[m.index].id);
+            }
+        }
         // Nothing to send and nobody to pair with.
-        made.retain(|m| !m.changes.all.is_empty() || m.pairing.is_some());
+        made.retain(|m| {
+            !m.changes.all.is_empty() || !m.self_changes.all.is_empty() || m.pairing.is_some()
+        });
         // Only a new, eligible negotiated tracker causes an encode. Mod codecs
         // run on the server owner; parallel packet assembly consumes only bytes.
         if attachments.is_some() && viewers.iter().any(|v| v.attachment_sender.is_some()) {
@@ -2175,6 +2271,11 @@ impl Entities {
                     let f = flags[m.index];
                     if f & TRACKS != 0 {
                         v.out.extend(m.changes.to(v).iter().cloned());
+                    } else if v.sources.is_none()
+                        && v.entity_id == probes[m.index].id
+                        && !m.self_changes.all.is_empty()
+                    {
+                        v.out.extend(m.self_changes.to(v).iter().cloned());
                     } else if f & SEES != 0
                         && let Some(pairing) = &m.pairing
                         && m.state.kind.is_some_and(|kind| v.pairs_with(kind))
@@ -2334,7 +2435,7 @@ mod tests {
 
     fn changes(s: &mut ServerEntity, e: &EntityState) -> Vec<play::Clientbound> {
         let mut out = Staged::default();
-        s.send_changes(e, &Riding::default(), &mut out);
+        s.send_changes(e, &Riding::default(), &mut out, None);
         out.packets
     }
 
@@ -2627,5 +2728,271 @@ mod tests {
             matches!(&events[..], [e] if !e.start && e.entity == 7),
             "{events:?}"
         );
+    }
+
+    fn decode_body(body: &super::super::Body) -> play::Clientbound {
+        let mut r = sunrise_protocol::buf::Reader::new(body);
+        let id = r.varint().unwrap();
+        play::Clientbound::decode(id, r.rest()).unwrap()
+    }
+
+    #[test]
+    fn vanilla_projection_omits_empty_entity_data_packet() {
+        let mod_particle = DataEntry {
+            index: 10,
+            serializer: serializer::PARTICLE,
+            value: Value::Particle(sunrise_protocol::entity_data::Particle {
+                id: sunrise_protocol::entity_data::MOD_PARTICLE_ID,
+                data: Some(sunrise_protocol::entity_data::ParticleData::Mod {
+                    name: "test:spark".into(),
+                    options: Vec::new(),
+                }),
+            }),
+        };
+        let chunks = crate::fast_hash::FxHashSet::default();
+        let mut tracker_s = Tracker::default();
+        let mut tracker_v = Tracker::default();
+        let mut out_s = Vec::new();
+        let mut out_v = Vec::new();
+        let sunrise_viewer = Viewer {
+            entity_id: 1,
+            spectator: false,
+            permission: 0,
+            sunrise: true,
+            general_entity: true,
+            attachment_sender: None,
+            moved: false,
+            position: [0.0, 64.0, 0.0],
+            view_distance: 10,
+            chunks: &chunks,
+            sources: None,
+            far: &[],
+            tracker: &mut tracker_s,
+            out: &mut out_s,
+        };
+        let vanilla_viewer = Viewer {
+            entity_id: 2,
+            spectator: false,
+            permission: 0,
+            sunrise: false,
+            general_entity: false,
+            attachment_sender: None,
+            moved: false,
+            position: [0.0, 64.0, 0.0],
+            view_distance: 10,
+            chunks: &chunks,
+            sources: None,
+            far: &[],
+            tracker: &mut tracker_v,
+            out: &mut out_v,
+        };
+        let mut only_mod = Staged::default();
+        only_mod.push_data(7, std::slice::from_ref(&mod_particle));
+        let bodies = Bodies::of(&only_mod);
+        assert_eq!(bodies.to(&sunrise_viewer).len(), 1);
+        assert!(bodies.to(&vanilla_viewer).is_empty());
+
+        let health = float_entry(9, 12.0);
+        let mut mixed = Staged::default();
+        mixed.push_data(7, &[health.clone(), mod_particle]);
+        let bodies = Bodies::of(&mixed);
+        assert_eq!(bodies.to(&sunrise_viewer).len(), 1);
+        assert_eq!(bodies.to(&vanilla_viewer).len(), 1);
+        assert!(matches!(
+            decode_body(&bodies.to(&vanilla_viewer)[0]),
+            play::Clientbound::SetEntityData(d) if d.id == 7 && d.values == vec![health.to_wire()]
+        ));
+    }
+
+    #[test]
+    fn drained_dirty_tracks_only_entities_that_ran_send_dirty() {
+        for parallel in [false, true] {
+            let mut level = Entities {
+                send_apart_always: Some(parallel),
+                ..Entities::default()
+            };
+            let mut c = Client::new();
+            let mut zombie = state(0.0);
+            zombie.dirty_meta = vec![float_entry(9, 10.0)];
+            c.tick(&mut level, std::slice::from_ref(&zombie));
+            assert!(level.drained_dirty().is_empty());
+
+            zombie.idle = true;
+            zombie.leash = Some(1);
+            c.tick(&mut level, std::slice::from_ref(&zombie));
+            assert!(level.drained_dirty().is_empty());
+
+            zombie.idle = false;
+            c.tick(&mut level, std::slice::from_ref(&zombie));
+            assert_eq!(level.drained_dirty(), &[7]);
+            assert_eq!(level.take_drained_dirty(), vec![7]);
+            assert!(level.drained_dirty().is_empty());
+
+            zombie.dirty_meta.clear();
+            c.tick(&mut level, std::slice::from_ref(&zombie));
+            assert!(level.drained_dirty().is_empty());
+        }
+    }
+
+    #[test]
+    fn player_receives_own_dirty_data_and_buffered_attributes() {
+        let speed = |base| AttributeSnapshot {
+            attribute: 26,
+            base,
+            modifiers: Vec::new(),
+        };
+        for parallel in [false, true] {
+            let mut level = Entities {
+                send_apart_always: Some(parallel),
+                ..Entities::default()
+            };
+            let chunks: crate::fast_hash::FxHashSet<(i32, i32)> =
+                (-4..4).flat_map(|x| (-4..4).map(move |z| (x, z))).collect();
+            let mut own_tracker = Tracker::default();
+            let mut other_tracker = Tracker::default();
+            let mut remote_tracker = Tracker::default();
+            let sources: &[((i32, i32), i32)] = &[((0, 0), 4)];
+            let mut player = EntityState {
+                id: 1,
+                uuid: 1,
+                kind: entity_types::PLAYER,
+                position: [0.0, 64.0, 0.0],
+                on_ground: true,
+                ..EntityState::default()
+            };
+            let mut step = |level: &mut Entities,
+                            p: &EntityState|
+             -> (
+                Vec<play::Clientbound>,
+                Vec<play::Clientbound>,
+                Vec<play::Clientbound>,
+            ) {
+                let mut own_out = Vec::new();
+                let mut other_out = Vec::new();
+                let mut remote_out = Vec::new();
+                let mut viewers = [
+                    Viewer {
+                        entity_id: 1,
+                        spectator: false,
+                        permission: 0,
+                        sunrise: true,
+                        general_entity: true,
+                        attachment_sender: None,
+                        moved: false,
+                        position: [0.0, 64.0, 0.0],
+                        view_distance: 10,
+                        chunks: &chunks,
+                        sources: None,
+                        far: &[],
+                        tracker: &mut own_tracker,
+                        out: &mut own_out,
+                    },
+                    Viewer {
+                        entity_id: 2,
+                        spectator: false,
+                        permission: 0,
+                        sunrise: true,
+                        general_entity: true,
+                        attachment_sender: None,
+                        moved: false,
+                        position: [0.0, 64.0, 0.0],
+                        view_distance: 10,
+                        chunks: &chunks,
+                        sources: None,
+                        far: &[],
+                        tracker: &mut other_tracker,
+                        out: &mut other_out,
+                    },
+                    Viewer {
+                        entity_id: 1,
+                        spectator: false,
+                        permission: 0,
+                        sunrise: true,
+                        general_entity: true,
+                        attachment_sender: None,
+                        moved: false,
+                        position: [0.0, 64.0, 0.0],
+                        view_distance: 10,
+                        chunks: &chunks,
+                        sources: Some(sources),
+                        far: &[],
+                        tracker: &mut remote_tracker,
+                        out: &mut remote_out,
+                    },
+                ];
+                level.tick(
+                    std::slice::from_ref(p),
+                    &Riding::default(),
+                    &mut viewers,
+                    None,
+                    |_, _| Some(100),
+                );
+                (
+                    own_out.iter().map(decode_body).collect(),
+                    other_out.iter().map(decode_body).collect(),
+                    remote_out.iter().map(decode_body).collect(),
+                )
+            };
+
+            let (own, _, remote) = step(&mut level, &player);
+            assert!(own.is_empty());
+            assert!(remote.is_empty());
+
+            player.position[0] = 0.25;
+            player.head_yaw = 45.0;
+            let health = float_entry(9, 15.0);
+            player.dirty_meta = vec![health.clone()];
+            let (own, other, remote) = step(&mut level, &player);
+            assert!(matches!(
+                &own[..],
+                [play::Clientbound::SetEntityData(d)] if d.id == 1 && d.values == vec![health.to_wire()]
+            ));
+            assert!(
+                other
+                    .iter()
+                    .any(|p| matches!(p, play::Clientbound::SetEntityData(d) if d.id == 1))
+            );
+            assert!(
+                other
+                    .iter()
+                    .any(|p| matches!(p, play::Clientbound::MoveEntityPos(_)))
+            );
+            assert!(remote.is_empty());
+            assert_eq!(level.drained_dirty(), &[1]);
+
+            player.dirty_meta.clear();
+            player.dirty_attributes = vec![speed(0.15)];
+            let (own, other, _) = step(&mut level, &player);
+            assert!(own.is_empty());
+            assert!(other.is_empty());
+
+            player.dirty_attributes = vec![speed(0.2)];
+            let (own, other, remote) = step(&mut level, &player);
+            assert!(matches!(
+                &own[..],
+                [play::Clientbound::UpdateAttributes(p)] if p.id == 1 && p.values == vec![speed(0.2)]
+            ));
+            assert!(matches!(
+                &other[..],
+                [play::Clientbound::UpdateAttributes(p)] if p.id == 1 && p.values == vec![speed(0.2)]
+            ));
+            assert!(remote.is_empty());
+
+            player.dirty_attributes = vec![speed(0.25)];
+            let (own, other, _) = step(&mut level, &player);
+            assert!(own.is_empty());
+            assert!(other.is_empty());
+
+            player.dirty_attributes.clear();
+            let (own, other, _) = step(&mut level, &player);
+            assert!(matches!(
+                &own[..],
+                [play::Clientbound::UpdateAttributes(p)] if p.id == 1 && p.values == vec![speed(0.25)]
+            ));
+            assert!(matches!(
+                &other[..],
+                [play::Clientbound::UpdateAttributes(p)] if p.id == 1 && p.values == vec![speed(0.25)]
+            ));
+        }
     }
 }

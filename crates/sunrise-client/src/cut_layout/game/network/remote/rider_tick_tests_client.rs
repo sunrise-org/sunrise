@@ -8,6 +8,7 @@ use sunrise_protocol::packets::play;
 use sunrise_protocol::packets::play::Clientbound as C;
 use sunrise_protocol::packets::play::Serverbound as S;
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::occupant::ClientOccupant;
 use winit::keyboard::KeyCode;
 
 #[test]
@@ -57,8 +58,15 @@ fn a_riders_move_takes_the_look_of_the_tick_and_leaves_it_off_the_ground() {
                 lp.common.lv.bodies.boats.insert(boat_key, boat);
                 game.remote_set_passengers(lp, 71, vec![7]);
                 let local = game.client.replicas.local().unwrap().0;
-                assert_eq!(game.client.riding.first_passenger(boat_key), Some(local));
-                lp.common.pl.riding = Some(71);
+                assert_eq!(
+                    game.client
+                        .replica_store
+                        .view()
+                        .riding()
+                        .first_passenger(ClientOccupant(boat_key)),
+                    Some(ClientOccupant(local))
+                );
+                game.seat_local_on(71);
 
                 let mut collided = Vec::new();
                 for yaw in [0.0, 180.0] {
@@ -129,8 +137,15 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
                 game.remote_set_passengers(lp, 71, vec![72, 7]);
                 let marker = game.client.replicas.key_by_wire_i32(72).unwrap();
                 let local = game.client.replicas.local().unwrap().0;
-                assert_eq!(game.client.riding.first_passenger(boat_key), Some(marker));
-                lp.common.pl.riding = Some(71);
+                assert_eq!(
+                    game.client
+                        .replica_store
+                        .view()
+                        .riding()
+                        .first_passenger(ClientOccupant(boat_key)),
+                    Some(ClientOccupant(marker))
+                );
+                game.seat_local_on(71);
 
                 let mut player = PlayerMotion::new(game.motion, Vec3::new(2.5, 64.0, 2.5));
                 player.client_side = true;
@@ -175,7 +190,14 @@ fn mounted_local_spectator_forces_flight_and_sends_abilities() {
 
                 assert!(lp.common.pl.player.as_ref().unwrap().flying);
                 assert!(game.remote_abilities(lp).unwrap().flying);
-                assert_ne!(game.client.riding.first_passenger(boat_key), Some(local));
+                assert_ne!(
+                    game.client
+                        .replica_store
+                        .view()
+                        .riding()
+                        .first_passenger(ClientOccupant(boat_key)),
+                    Some(ClientOccupant(local))
+                );
 
                 game.send(lp, S::ClientTickEnd(Empty));
                 let mut sent_flying = Vec::new();

@@ -460,7 +460,7 @@ struct ActionBaseline {
 }
 
 impl ActionBaseline {
-    fn of(lp: &ServerTurn, teleports: i32) -> Self {
+    fn of(lp: &ServerTurn, vehicle: Option<u32>, teleports: i32) -> Self {
         let body = turn_body_view(&lp.common.pl, &lp.pl).body;
         Self {
             position: body.position(),
@@ -468,7 +468,7 @@ impl ActionBaseline {
             yaw: lp.common.pl.yaw,
             pitch: lp.common.pl.pitch,
             sprinting: body.sprinting(),
-            vehicle: lp.common.pl.riding,
+            vehicle,
             teleports,
             mode: lp.common.pl.mode,
             abilities: lp.common.pl.abilities,
@@ -717,6 +717,7 @@ impl crate::game::ServerGame<'_> {
             let lp: &mut crate::game::server_side::ServerTurn = lp;
             game.with_source_permission(guest_permission, |sg| {
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let vehicle = sg.server_acting_vehicle_id(lp);
                     let Some(host) = sg.server.lan.as_mut() else {
                         unreachable!("LanHost dropped inside a guest turn; closes are deferred");
                     };
@@ -776,7 +777,7 @@ impl crate::game::ServerGame<'_> {
                         .settle(HealthApply::IfChanged);
                     lp.pl.out.silent_position = None;
                     lp.pl.out.rotation_forced = false;
-                    let base = ActionBaseline::of(lp, host.hub.guests[i].teleport_counter);
+                    let base = ActionBaseline::of(lp, vehicle, host.hub.guests[i].teleport_counter);
                     staging.baseline = Some(base);
                     baseline = Some(base);
                     reach(&mut stage, Setup::OuterOut);
@@ -807,7 +808,7 @@ impl crate::game::ServerGame<'_> {
                         },
                     );
                     // `Entity.isPassenger()` from the guest's vehicle: its body keeps no swim (`Entity.updateSwimming`).
-                    let passenger = lp.common.pl.riding.is_some();
+                    let passenger = sg.server_acting_vehicle_id(lp).is_some();
                     if let Some(p) = lp.common.pl.player.as_mut() {
                         p.is_passenger = passenger;
                     }
@@ -1003,7 +1004,7 @@ impl crate::game::ServerGame<'_> {
             .then_some(guest_table)
             .flatten();
         let opened_station = lp.common.pl.station.take();
-        let guest_vehicle = lp.common.pl.riding;
+        let guest_vehicle = sg.server_acting_vehicle_id(lp);
         let guest_ui = sg.server_replace_pending_guest_ui(lp, Default::default());
         let turn_mode = lp.common.pl.mode;
         let baseline = baseline.expect("a turn that ran its action captured its baseline");
@@ -2082,6 +2083,24 @@ mod tests {
         lp.common.lv.bodies.boats.insert(key, boat);
     }
 
+    fn seat_acting_on(game: &mut crate::game::ServerGame<'_>, lp: &mut ServerTurn, vehicle: u32) {
+        use crate::game::server_side::{actors::ActorRef, ride_transitions::RideCause};
+        let rider = game
+            .server_acting_body(lp)
+            .expect("the acting player has a body");
+        let vehicle = game
+            .mint_wire_actor(lp, vehicle)
+            .expect("the vehicle is admitted");
+        game.start_riding_actor(
+            lp,
+            ActorRef::Player(rider),
+            vehicle,
+            true,
+            RideCause::Command,
+        )
+        .expect("the rider takes a seat");
+    }
+
     fn rest_at(game: &crate::game::ServerGame<'_>, conn: u32) -> [f64; 3] {
         let host = game.server.lan.as_ref().unwrap();
         let key = host.hub.guest(conn).unwrap().player;
@@ -2237,19 +2256,11 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_nested_dismount_tells_the_riders_left_in_their_own_order() {
-        use crate::game::native_guest_turn_tests::{add_fixture_guest_listening, with_guest_body};
+        use crate::game::native_guest_turn_tests::add_fixture_guest_listening;
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 put_boat(game, lp, 700, [3.5, 64.0, 5.5]);
                 let heard = add_fixture_guest_listening(game, 14);
-                for (conn, order) in [(13, 3), (14, 1)] {
-                    with_guest_body(game, conn, |body| {
-                        *body.vehicle = Some(700);
-                        body.presence.vehicle_order = order;
-                    });
-                }
-                lp.common.pl.riding = Some(700);
-                game.server.riding_order = 4;
                 let mut body = sunrise_sim::motion::PlayerMotion::new(
                     game.common.motion,
                     sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5),
@@ -2257,11 +2268,19 @@ mod tests {
                 body.entity_id = 1;
                 let console = body.entity_id;
                 game.hold_console_body(lp, Box::new(body));
+                for conn in [14, 13] {
+                    game.as_player(lp, conn, |game, lp| seat_acting_on(game, lp, 700))
+                        .expect("the guest takes a turn");
+                }
+                seat_acting_on(game, lp, 700);
+                game.as_player(lp, 12, |game, lp| seat_acting_on(game, lp, 700))
+                    .expect("guest 12 takes a turn");
                 game.as_player(lp, 12, |game, lp| {
-                    lp.common.pl.riding = Some(700);
-                    lp.pl.presence.vehicle_order = 5;
-                    game.as_player(lp, 14, |_, lp| lp.common.pl.riding = None)
-                        .expect("guest 14 takes a nested turn");
+                    game.as_player(lp, 14, |game, lp| {
+                        game.stop_acting_riding(lp, true)
+                            .expect("guest 14 leaves its seat");
+                    })
+                    .expect("guest 14 takes a nested turn");
                 })
                 .expect("guest 12 takes a turn");
                 assert_eq!(heard_passengers(heard), (700, vec![13, console, 12]));
@@ -2273,19 +2292,11 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn a_top_level_dismount_keeps_the_console_among_the_riders_left() {
-        use crate::game::native_guest_turn_tests::{add_fixture_guest_listening, with_guest_body};
+        use crate::game::native_guest_turn_tests::add_fixture_guest_listening;
         with_guests(|game| {
             game.with_turn(|game, lp| {
                 put_boat(game, lp, 700, [3.5, 64.0, 5.5]);
                 let heard = add_fixture_guest_listening(game, 14);
-                for (conn, order) in [(13, 3), (14, 1)] {
-                    with_guest_body(game, conn, |body| {
-                        *body.vehicle = Some(700);
-                        body.presence.vehicle_order = order;
-                    });
-                }
-                lp.common.pl.riding = Some(700);
-                game.server.riding_order = 4;
                 let mut body = sunrise_sim::motion::PlayerMotion::new(
                     game.common.motion,
                     sunrise_core::geometry::Vec3::new(3.5, 64.0, 5.5),
@@ -2293,8 +2304,16 @@ mod tests {
                 body.entity_id = 1;
                 let console = body.entity_id;
                 game.hold_console_body(lp, Box::new(body));
-                game.as_player(lp, 14, |_, lp| lp.common.pl.riding = None)
-                    .expect("guest 14 takes a turn");
+                for conn in [14, 13] {
+                    game.as_player(lp, conn, |game, lp| seat_acting_on(game, lp, 700))
+                        .expect("the guest takes a turn");
+                }
+                seat_acting_on(game, lp, 700);
+                game.as_player(lp, 14, |game, lp| {
+                    game.stop_acting_riding(lp, true)
+                        .expect("guest 14 leaves its seat");
+                })
+                .expect("guest 14 takes a turn");
                 assert_eq!(heard_passengers(heard), (700, vec![13, console]));
             });
         });
@@ -2309,7 +2328,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 put_boat(game, lp, 700, [3.5, 64.0, 5.5]);
                 game.as_player(lp, 12, |game, lp| {
-                    lp.common.pl.riding = Some(700);
+                    seat_acting_on(game, lp, 700);
                     assert!(!game.server_boat_can_simulate_movement(lp, 700));
                     assert!(game.guest_rides(lp, 700));
                     assert!(game.server_boat_can_simulate_movement(lp, 701));

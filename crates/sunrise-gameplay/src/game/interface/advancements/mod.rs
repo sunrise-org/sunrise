@@ -597,6 +597,32 @@ impl crate::game::ServerGame<'_> {
         me.player_facts = self.player_facts(lp, asked);
         me
     }
+    /// The wire id of what a suspended player rides, from the installed level's riding graph; `None` in another level.
+    pub(in crate::game) fn suspended_vehicle_id(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        suspended: crate::game::server_side::players::Suspension,
+    ) -> Option<u32> {
+        use crate::game::server_side::players::Member;
+        if suspended.level != lp.common.lv.dim() {
+            return None;
+        }
+        let key = match suspended.member {
+            Member::Console => PlayerKey::CONSOLE,
+            Member::Player(key) => key,
+        };
+        let guard = self
+            .server
+            .players
+            .record(suspended.member)?
+            .common
+            .player
+            .current_guard()?;
+        self.server_vehicle_id_of(
+            lp,
+            sunrise_sim::lan::player_record::PlayerBody { key, guard },
+        )
+    }
     /// `KilledTrigger` takes the actual killer, not the player borrowing the acting slot:
     /// the suspended player a nested turn put aside.
     pub(in crate::game::server_side) fn displaced_player_entity_for(
@@ -623,6 +649,7 @@ impl crate::game::ServerGame<'_> {
         );
         // Vehicle and sight queries below use the installed level's entities.
         let here = suspended.level == lp.common.lv.dim();
+        let riding = self.suspended_vehicle_id(lp, suspended);
         let mut view = self.player_entity_from(
             lp,
             PlayerEntityState {
@@ -636,7 +663,7 @@ impl crate::game::ServerGame<'_> {
                 off_hand,
                 armor,
                 effects,
-                riding: boxes.common.riding.filter(|_| here),
+                riding,
                 look: (here && self.common.adv.tree.may_look(trigger))
                     .then_some((boxes.common.yaw, boxes.common.pitch)),
             },
@@ -711,7 +738,7 @@ impl crate::game::ServerGame<'_> {
                 off_hand: lp.common.pl.offhand.as_ref(),
                 armor: &lp.common.pl.armor,
                 effects: &lp.common.pl.potion_effects,
-                riding: lp.common.pl.riding,
+                riding: self.server_acting_vehicle_id(lp),
                 look: looking.then_some((lp.common.pl.yaw, lp.common.pl.pitch)),
             },
         )
@@ -792,7 +819,7 @@ impl crate::game::ServerGame<'_> {
             .pl
             .player
             .as_ref()
-            .filter(|_| lp.common.pl.riding == Some(id))?;
+            .filter(|_| self.server_acting_vehicle_id(lp) == Some(id))?;
         Some(EntityView {
             kind: "minecraft:player".into(),
             position: [p.position.x, p.position.y, p.position.z],
@@ -911,18 +938,12 @@ impl crate::game::ServerGame<'_> {
         });
         let movement = (m.extra.mount.is_none()
             && m.rider.is_none()
-            && lp.common.pl.riding != Some(id)
+            && self.server_acting_vehicle_id(lp) != Some(id)
             && self.server.lan.as_ref().is_none_or(|host| {
-                let players = crate::game::server_side::players::ServerPlayersRef::new(
-                    &self.server.players,
-                    &lp.common.pl,
-                    &lp.pl,
-                );
-                host.hub.guests.iter().all(|guest| {
-                    players
-                        .body_view(guest.player)
-                        .is_none_or(|body| body.vehicle != Some(id))
-                })
+                host.hub
+                    .guests
+                    .iter()
+                    .all(|guest| self.server_player_vehicle_id(lp, guest.player) != Some(id))
             }))
         .then_some(adv::MovementView {
             per_tick: [base.velocity.x, base.velocity.y, base.velocity.z],
@@ -1806,10 +1827,8 @@ impl crate::game::ServerGame<'_> {
         let at = [p.position.x, p.position.y, p.position.z];
         let falling = p.fall_distance > 0.0;
         let dead = p.health.dead_or_dying();
-        let lava = lp
-            .common
-            .pl
-            .riding
+        let lava = self
+            .server_acting_vehicle_id(lp)
             .and_then(|id| mob_ref(lp, id))
             .is_some_and(|(m, _)| m.fluids.in_lava);
         match (falling, lp.pl.adv_marks.fall) {
@@ -2734,7 +2753,9 @@ impl crate::game::ServerGame<'_> {
             )
             .collect();
         self.for_each_player(lp, |g, lp| {
-            if lp.common.pl.riding.is_some_and(|v| aboard.contains(&v)) {
+            if g.server_acting_vehicle_id(lp)
+                .is_some_and(|v| aboard.contains(&v))
+            {
                 g.trigger_player(lp, "minecraft:started_riding");
             }
         });

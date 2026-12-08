@@ -425,6 +425,7 @@ fn a_harvest_time_check_reads_the_levels_clock() {
 #[ignore = "daily"]
 fn a_harvest_reads_the_vehicle_the_player_rides() {
     use serde_json::json;
+    use sunrise_gameplay_common::game::commands_common::Target;
     let mut resources = None;
     let vehicle = |kind: &str| {
         json!({"type": "minecraft:entity_properties", "entity": "interacting_entity",
@@ -451,7 +452,8 @@ fn a_harvest_reads_the_vehicle_the_player_rides() {
             .map(|(key, _)| key)
             .last()
             .unwrap();
-        lp.common.pl.riding = Some(lp.common.lv.store.base(key).unwrap().id.get());
+        let vehicle = lp.common.lv.store.base(key).unwrap().id.get();
+        assert!(game.start_riding_target(lp, Target::Player, Target::Mob(vehicle), true));
         assert_eq!(harvest(game, lp), ["minecraft:apple"]);
     });
 }

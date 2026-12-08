@@ -85,8 +85,12 @@ impl ServerGame<'_> {
             block: None,
             enchantment_level: None,
             luck: 0.0,
+            target: None,
+            tool_extra: None,
+            enchantment_active: None,
+            container: None,
         };
-        let mut operands = loot_operands_with(&self.common, tags, items, sequences, lp);
+        let mut operands = loot_operands_with(&self.common, tables, items, sequences, lp);
         let (reads, mut pool, mut effects, caps) = operands.split();
         let rolled = eval::roll_root(
             generation,

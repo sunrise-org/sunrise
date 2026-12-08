@@ -3,6 +3,7 @@ use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, 
 use sunrise_gameplay_common::game::powder_snow::FilledResultGameExt as _;
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -310,7 +311,11 @@ impl crate::game::ClientGame<'_> {
                     (
                         c.kind.interact_passes(
                             sneaking,
-                            self.client.riding.has_passengers(key),
+                            self.client
+                                .replica_store
+                                .view()
+                                .riding()
+                                .has_passengers(ClientOccupant(key)),
                             self.common.can_use_game_master_blocks(&lp.common),
                         ),
                         c.kind == sunrise_gameplay_common::game::minecarts::CartKind::Rideable,
@@ -321,7 +326,14 @@ impl crate::game::ClientGame<'_> {
             // something already sits on it, CONSUME (no swing) otherwise.
             let is_cushion = object.is_some_and(|key| bodies.cushions.contains(key));
             let cushion_passes = is_cushion
-                && (sneaking || object.is_some_and(|key| self.client.riding.has_passengers(key)));
+                && (sneaking
+                    || object.is_some_and(|key| {
+                        self.client
+                            .replica_store
+                            .view()
+                            .riding()
+                            .has_passengers(ClientOccupant(key))
+                    }));
             // EndCrystal, EnderDragonPart, PrimedTnt, and FallingBlock keep Entity.interact's PASS.
             let crystal_passes = object.is_some_and(|key| bodies.crystals.contains(key))
                 || bodies.dragons.iter().any(|(dragon, _)| {

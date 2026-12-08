@@ -354,6 +354,7 @@ arenas!(
 pub struct LootGeneration {
     arenas: Arenas,
     names: Arc<NameMaps>,
+    table_names: Arc<[Option<Identifier>]>,
     effects: Arc<HashMap<String, EnchantmentEffects>>,
 }
 
@@ -416,6 +417,10 @@ impl LootGeneration {
         self.named(NamedFamily::Table, id).map(TableId::at)
     }
 
+    pub fn table_name(&self, id: TableId) -> Option<&Identifier> {
+        self.table_names.get(id.index()).and_then(Option::as_ref)
+    }
+
     pub fn predicate_id(&self, id: &Identifier) -> Option<ConditionId> {
         self.named(NamedFamily::Predicate, id).map(ConditionId::at)
     }
@@ -472,9 +477,16 @@ impl LootGeneration {
             effects.insert(id.clone(), bound);
         }
         let Binder { arenas, local, .. } = binder;
+        let mut table_names = vec![None; arenas.tables.len()];
+        for (id, &index) in &local.0[NamedFamily::Table.index()] {
+            if let Some(slot) = table_names.get_mut(index) {
+                *slot = Identifier::parse(id).ok();
+            }
+        }
         Ok(Self {
             arenas: arenas.freeze(),
             names: Arc::new(local),
+            table_names: Arc::from(table_names),
             effects: Arc::new(effects),
         })
     }
@@ -535,6 +547,7 @@ impl LootGeneration {
             generation: LootGeneration {
                 arenas: binder.arenas,
                 names: Arc::clone(&self.names),
+                table_names: Arc::clone(&self.table_names),
                 effects: Arc::clone(&self.effects),
             },
             root,
@@ -606,6 +619,7 @@ impl<'a> Binder<'a> {
         LootGeneration {
             arenas: arenas.freeze(),
             names: Arc::new(local),
+            table_names: Arc::from([]),
             effects: Arc::default(),
         }
     }

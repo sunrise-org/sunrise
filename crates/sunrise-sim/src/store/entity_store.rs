@@ -12,10 +12,10 @@ use super::{
     barrier::{BarrierActive, StoreBarrier},
     base::{BaseFlags, EntityBase, RemovalReason, SyncedBase},
     classes_generated::{
-        AreaEffectCloudSlots, AreaEffectCloudSyncedSlots, AvatarSlots, ClassId, DisplaySlots,
-        DragonSyncedSlots, EnderDragonSlots, ItemEntitySlots, ItemEntitySyncedSlots, LivingSlots,
-        MobBaseSyncedSlots, MobSlots, PlayerSlots, PlayerSyncedSlots, SlotSpec, TextDisplaySlots,
-        kind_spec,
+        AreaEffectCloudSlots, AreaEffectCloudSyncedSlots, BlockDisplaySlots, ClassId, DisplaySlots,
+        DragonSyncedSlots, EnderDragonSlots, ItemDisplaySlots, ItemEntitySlots,
+        ItemEntitySyncedSlots, LivingSlots, MobBaseSyncedSlots, MobSlots, PlayerSlots,
+        PlayerSyncedSlots, SlotSpec, TextDisplaySlots, kind_spec,
     },
     cold::ColdBase,
     column::{OccupantKey, SlotColumn},
@@ -36,10 +36,23 @@ use super::{
     riding::{RideRefusal, RideRules, RideUndo, RidingGraph},
     section_index::{SectionIndex, SectionSeat, section_for_position},
     synced::{
-        effects_server::{self, ServerEffectBodies},
-        identity::{IdentifiedSlotMut, IdentifiedSlotRef},
+        effects_server::{
+            self, EFFECT_LATCH_ARMADILLO_STATE, EFFECT_LATCH_ARMOR_STAND_FLAGS,
+            EFFECT_LATCH_ARROW_SHAKE, EFFECT_LATCH_CAMEL_DASH, EFFECT_LATCH_CMD_CART_CMD,
+            EFFECT_LATCH_CMD_CART_OUTPUT, EFFECT_LATCH_FROG_POSE, EFFECT_LATCH_GUARDIAN_TARGET,
+            EFFECT_LATCH_HOOK_BITING, EFFECT_LATCH_HOOK_ENTITY, EFFECT_LATCH_ITEM_FRAME_ITEM,
+            EFFECT_LATCH_NAUTILUS_DASH, EFFECT_LATCH_SNIFFER_STATE, EFFECT_LATCH_SULFUR_FUSE,
+            EFFECT_LATCH_WARDEN_POSE, ServerEffectBodies, armor_stand_dimensions, centered_aabb,
+            cube_mob_dimensions, item_frame_aabb, painting_aabb, phantom_dimensions,
+            pufferfish_dimensions, salmon_dimensions, scale_aabb_for_pose, shulker_aabb,
+        },
+        family_slots::{
+            default_avatar_slots, default_living_slots, read_avatar_plain, read_living_for_pack,
+            read_living_plain, write_avatar_plain, write_living_plain,
+        },
+        identity::{IdentifiedSlotMut, IdentifiedSlotRef, IdentitySlotValue},
         receive::SyncedWireValue,
-        types::{Identified, SlotComponent, SlotHumanoidArm, SlotItemStack, SyncedHeader},
+        types::{Identified, SlotItemStack, SlotParticle, SlotParticles, SlotValue, SyncedHeader},
         write::{
             SyncedHost, SyncedJournalSink, SyncedMut, SyncedSnapshotValue, read_base_slot,
             read_plain_slot, restore_synced_slot, write_base_slot, write_plain_slot,
@@ -56,31 +69,37 @@ use crate::{
         track::{LevelAtRest, TrackOrder, TrackOutput, TrackerUndo, TrackingView},
     },
 };
+use sunrise_items::items::ItemStack;
+use sunrise_protocol::entity_data::{PaintingHolder, Value};
+
+pub use super::synced::family_slots::{
+    ArmorStandBody, ArrowBody, BoatBody, CushionBody, DisplayKindSlots, EndCrystalBody,
+    ExperienceOrbBody, EyeOfEnderBody, FallingBlockBody, FireworkBody, HookBody, InteractionBody,
+    ItemFrameBody, MannequinBody, MinecartBody, MinecartExtraSlots, MobSpeciesSlots,
+    OminousSpawnerBody, PaintingBody, ProjectileBody, ProjectileSlots, TntBody, TridentBody,
+};
 
 pub const DISPLAY_LATCH_START_TICK: u32 = 1 << 0;
 pub const DISPLAY_LATCH_INTERP_DURATION: u32 = 1 << 1;
 pub const DISPLAY_LATCH_RENDER_STATE: u32 = 1 << 2;
 
+const DISPLAY_KIND_FIRST_INDEX: u8 = DisplaySlots::FIRST_INDEX + DisplaySlots::SLOT_COUNT;
+
 /// Moves a detached working base (a borrowed or not yet admitted entity); live bases move through `ServerEdit::set_position`.
-pub(crate) fn set_working_base_position(base: &mut EntityBase, position: Vec3) {
+pub fn set_working_base_position(base: &mut EntityBase, position: Vec3) {
     base.set_position_raw(position);
+}
+
+impl EntityBase {
+    /// Moves an unpublished or detached base before store admission; live bases move through `ServerEdit::set_position`.
+    pub fn set_unpublished_position(&mut self, position: Vec3) {
+        self.set_position_raw(position);
+    }
 }
 
 fn clear_synced_header(header: &mut SyncedHeader) {
     for bit in 0..SyncedHeader::BITS {
         header.clear_dirty(bit);
-    }
-}
-
-fn default_living_slots() -> LivingSlots {
-    LivingSlots {
-        data_living_entity_flags: 0,
-        data_health_id: 1.0,
-        data_effect_particles: Identified::canonical(),
-        data_effect_ambience_id: false,
-        data_arrow_count_id: 0,
-        data_stinger_count_id: 0,
-        sleeping_pos_id: None,
     }
 }
 
@@ -120,54 +139,11 @@ fn default_display_slots() -> DisplaySlots {
     }
 }
 
-fn default_text_display_slots() -> TextDisplaySlots {
-    TextDisplaySlots {
-        data_text_id: SlotComponent::default(),
-        data_line_width_id: 200,
-        data_background_color_id: 0x4000_0000,
-        data_text_opacity_id: -1,
-        data_style_flags_id: 0,
-    }
-}
-
-fn read_text_display_plain(text: &TextDisplaySlots, index: u8) -> Option<SyncedWireValue> {
-    match index {
-        23 => Some(read_plain_slot(&text.data_text_id)),
-        24 => Some(read_plain_slot(&text.data_line_width_id)),
-        25 => Some(read_plain_slot(&text.data_background_color_id)),
-        26 => Some(read_plain_slot(&text.data_text_opacity_id)),
-        27 => Some(read_plain_slot(&text.data_style_flags_id)),
-        _ => None,
-    }
-}
-
-fn write_text_display_plain(
-    text: &mut TextDisplaySlots,
-    index: u8,
-    value: SyncedWireValue,
-) -> Option<SyncedWireValue> {
-    match index {
-        23 => write_plain_slot(&mut text.data_text_id, value),
-        24 => write_plain_slot(&mut text.data_line_width_id, value),
-        25 => write_plain_slot(&mut text.data_background_color_id, value),
-        26 => write_plain_slot(&mut text.data_text_opacity_id, value),
-        27 => write_plain_slot(&mut text.data_style_flags_id, value),
-        _ => None,
-    }
-}
-
 fn default_cloud_slots() -> AreaEffectCloudSlots {
     AreaEffectCloudSlots {
         data_radius: 3.0,
         data_waiting: false,
         data_particle: Identified::canonical(),
-    }
-}
-
-fn default_avatar_slots() -> AvatarSlots {
-    AvatarSlots {
-        data_player_main_hand: SlotHumanoidArm(1),
-        data_player_mode_customisation: 0,
     }
 }
 
@@ -190,6 +166,55 @@ pub(crate) fn default_player_synced_slots() -> PlayerSyncedSlots {
     }
 }
 
+fn read_player_plain(synced: &PlayerSyncedSlots, index: u8) -> Option<SyncedWireValue> {
+    match index {
+        8..=14 => read_living_plain(&synced.living, index),
+        15 | 16 => read_avatar_plain(&synced.avatar, index),
+        17 => Some(read_plain_slot(&synced.player.data_player_absorption_id)),
+        18 => Some(read_plain_slot(&synced.player.data_score_id)),
+        19 => Some(read_plain_slot(&synced.player.data_shoulder_parrot_left)),
+        20 => Some(read_plain_slot(&synced.player.data_shoulder_parrot_right)),
+        _ => None,
+    }
+}
+
+fn write_player_plain(
+    synced: &mut PlayerSyncedSlots,
+    index: u8,
+    value: SyncedWireValue,
+) -> Option<SyncedWireValue> {
+    match index {
+        8..=14 => write_living_plain(&mut synced.living, index, value),
+        15 | 16 => write_avatar_plain(&mut synced.avatar, index, value),
+        17 => write_plain_slot(&mut synced.player.data_player_absorption_id, value),
+        18 => write_plain_slot(&mut synced.player.data_score_id, value),
+        19 => write_plain_slot(&mut synced.player.data_shoulder_parrot_left, value),
+        20 => write_plain_slot(&mut synced.player.data_shoulder_parrot_right, value),
+        _ => None,
+    }
+}
+
+fn player_particles_mut(
+    synced: &mut PlayerSyncedSlots,
+    index: u8,
+) -> Option<IdentifiedSlotMut<'_>> {
+    match index {
+        10 => Some(IdentifiedSlotMut::Particles(
+            &mut synced.living.data_effect_particles,
+        )),
+        _ => None,
+    }
+}
+
+fn player_particles(synced: &PlayerSyncedSlots, index: u8) -> Option<IdentifiedSlotRef<'_>> {
+    match index {
+        10 => Some(IdentifiedSlotRef::Particles(
+            &synced.living.data_effect_particles,
+        )),
+        _ => None,
+    }
+}
+
 /// The tag write borrow of a record-owned cold body, outside any journal frame unless `undo` names one.
 pub(crate) fn cold_tags_mut<'a>(
     cold: &'a mut ColdBase,
@@ -201,34 +226,6 @@ pub(crate) fn cold_tags_mut<'a>(
 /// Puts an exact pre-frame tag set back on a record-owned cold body.
 pub(crate) fn cold_restore_tags(cold: &mut ColdBase, undo: BodyUndoTags) {
     cold.restore_tags_raw(undo.0);
-}
-
-fn read_living_plain(living: &LivingSlots, index: u8) -> Option<SyncedWireValue> {
-    match index {
-        8 => Some(read_plain_slot(&living.data_living_entity_flags)),
-        9 => Some(read_plain_slot(&living.data_health_id)),
-        11 => Some(read_plain_slot(&living.data_effect_ambience_id)),
-        12 => Some(read_plain_slot(&living.data_arrow_count_id)),
-        13 => Some(read_plain_slot(&living.data_stinger_count_id)),
-        14 => Some(read_plain_slot(&living.sleeping_pos_id)),
-        _ => None,
-    }
-}
-
-fn write_living_plain(
-    living: &mut LivingSlots,
-    index: u8,
-    value: SyncedWireValue,
-) -> Option<SyncedWireValue> {
-    match index {
-        8 => write_plain_slot(&mut living.data_living_entity_flags, value),
-        9 => write_plain_slot(&mut living.data_health_id, value),
-        11 => write_plain_slot(&mut living.data_effect_ambience_id, value),
-        12 => write_plain_slot(&mut living.data_arrow_count_id, value),
-        13 => write_plain_slot(&mut living.data_stinger_count_id, value),
-        14 => write_plain_slot(&mut living.sleeping_pos_id, value),
-        _ => None,
-    }
 }
 
 fn read_display_plain(display: &DisplaySlots, index: u8) -> Option<SyncedWireValue> {
@@ -294,7 +291,9 @@ fn write_display_plain(
 #[derive(Clone, Debug)]
 pub struct MobBody {
     synced: MobBaseSyncedSlots,
+    species: Option<Box<MobSpeciesSlots>>,
     pub ai_cooldown: u32,
+    pub latch_flags: u32,
 }
 
 impl Default for MobBody {
@@ -311,7 +310,17 @@ impl MobBody {
                 living: default_living_slots(),
                 mob: default_mob_slots(),
             },
+            species: None,
             ai_cooldown: 0,
+            latch_flags: 0,
+        }
+    }
+
+    /// The mob body of `kind` with its species slots (index 16 onward) at their vanilla defaults.
+    pub fn for_kind(kind: EntityTypeKey) -> Self {
+        Self {
+            species: MobSpeciesSlots::for_kind(kind).map(Box::new),
+            ..Self::new()
         }
     }
 
@@ -324,12 +333,41 @@ impl MobBody {
     pub fn synced(&self) -> &MobBaseSyncedSlots {
         &self.synced
     }
+
+    pub fn species(&self) -> Option<&MobSpeciesSlots> {
+        self.species.as_deref()
+    }
+
+    fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
+        match index {
+            8..=14 => read_living_plain(&self.synced.living, index),
+            15 => Some(read_plain_slot(&self.synced.mob.data_mob_flags_id)),
+            _ => self.species.as_deref()?.read_plain(index),
+        }
+    }
+
+    fn write_plain(&mut self, index: u8, value: SyncedWireValue) -> Option<SyncedWireValue> {
+        match index {
+            8..=14 => write_living_plain(&mut self.synced.living, index, value),
+            15 => write_plain_slot(&mut self.synced.mob.data_mob_flags_id, value),
+            _ => self.species.as_deref_mut()?.write_plain(index, value),
+        }
+    }
+
+    fn read_for_pack(&self, index: u8) -> Option<Value> {
+        match index {
+            8..=14 => read_living_for_pack(&self.synced.living, index),
+            15 => Some(read_plain_slot(&self.synced.mob.data_mob_flags_id)),
+            _ => self.species.as_deref()?.read_for_pack(index),
+        }
+    }
 }
 
 #[derive(Clone, Debug)]
 pub struct DragonBody {
     synced: DragonSyncedSlots,
     pub ai_cooldown: u32,
+    pub latch_flags: u32,
 }
 
 impl Default for DragonBody {
@@ -348,6 +386,7 @@ impl DragonBody {
                 dragon: default_dragon_slots(),
             },
             ai_cooldown: 0,
+            latch_flags: 0,
         }
     }
 
@@ -404,7 +443,7 @@ impl ItemBody {
 pub struct DisplayBody {
     header: SyncedHeader,
     display: DisplaySlots,
-    text: Option<TextDisplaySlots>,
+    kind: DisplayKindSlots,
     pub latch_flags: u32,
     pub interpolation_ticks: i32,
 }
@@ -417,19 +456,28 @@ impl Default for DisplayBody {
 
 impl DisplayBody {
     pub fn new() -> Self {
-        Self {
-            header: SyncedHeader::default(),
-            display: default_display_slots(),
-            text: None,
-            latch_flags: 0,
-            interpolation_ticks: 0,
-        }
+        Self::with_kind(DisplayKindSlots::None)
+    }
+
+    pub fn with_block() -> Self {
+        Self::with_kind(DisplayKindSlots::new_block())
+    }
+
+    pub fn with_item() -> Self {
+        Self::with_kind(DisplayKindSlots::new_item())
     }
 
     pub fn with_text() -> Self {
+        Self::with_kind(DisplayKindSlots::new_text())
+    }
+
+    fn with_kind(kind: DisplayKindSlots) -> Self {
         Self {
-            text: Some(default_text_display_slots()),
-            ..Self::new()
+            header: SyncedHeader::default(),
+            display: default_display_slots(),
+            kind,
+            latch_flags: 0,
+            interpolation_ticks: 0,
         }
     }
 
@@ -441,26 +489,64 @@ impl DisplayBody {
         &self.display
     }
 
-    /// The `TextDisplay` slots; `None` for block and item displays.
+    pub fn kind_slots(&self) -> &DisplayKindSlots {
+        &self.kind
+    }
+
+    /// The `BlockDisplay` slots; `None` for item, text and bare displays.
+    pub fn block(&self) -> Option<&BlockDisplaySlots> {
+        self.kind.block()
+    }
+
+    /// The `ItemDisplay` slots; `None` for block, text and bare displays.
+    pub fn item(&self) -> Option<&ItemDisplaySlots> {
+        self.kind.item()
+    }
+
+    /// The server-side stack an `ItemDisplay` shows; `None` when empty or not an item display.
+    pub fn item_stack(&self) -> Option<&ItemStack> {
+        self.kind.item_stack()
+    }
+
+    /// Replaces an `ItemDisplay`'s server-side stack; false when this is not an item display.
+    pub fn set_item_stack(&mut self, stack: Option<ItemStack>) -> bool {
+        self.kind.set_item_stack(stack)
+    }
+
+    /// The `TextDisplay` slots; `None` for block, item and bare displays.
     pub fn text(&self) -> Option<&TextDisplaySlots> {
-        self.text.as_ref()
+        self.kind.text()
     }
 
     fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
-        match (index, &self.text) {
-            (..TextDisplaySlots::FIRST_INDEX, _) => read_display_plain(&self.display, index),
-            (_, Some(text)) => read_text_display_plain(text, index),
-            (_, None) => None,
+        if index < DISPLAY_KIND_FIRST_INDEX {
+            read_display_plain(&self.display, index)
+        } else {
+            self.kind.read_plain(index)
         }
     }
 
     fn write_plain(&mut self, index: u8, value: SyncedWireValue) -> Option<SyncedWireValue> {
-        match (index, &mut self.text) {
-            (..TextDisplaySlots::FIRST_INDEX, _) => {
-                write_display_plain(&mut self.display, index, value)
-            }
-            (_, Some(text)) => write_text_display_plain(text, index, value),
-            (_, None) => None,
+        if index < DISPLAY_KIND_FIRST_INDEX {
+            write_display_plain(&mut self.display, index, value)
+        } else {
+            self.kind.write_plain(index, value)
+        }
+    }
+
+    fn identified_slot(&self, index: u8) -> Option<IdentifiedSlotRef<'_>> {
+        self.kind.identified_slot(index)
+    }
+
+    fn identified_slot_mut(&mut self, index: u8) -> Option<IdentifiedSlotMut<'_>> {
+        self.kind.identified_slot_mut(index)
+    }
+
+    fn read_for_pack(&self, index: u8) -> Option<Value> {
+        if index < DISPLAY_KIND_FIRST_INDEX {
+            read_display_plain(&self.display, index)
+        } else {
+            self.kind.read_for_pack(index)
         }
     }
 }
@@ -510,6 +596,34 @@ impl EmptyBody {
     }
 }
 
+/// Dispatches one expression over the 19 non-mob family bodies; `$rest` holds the remaining arms.
+macro_rules! family_extra {
+    ($value:expr, $b:ident => $body:expr, $($rest:tt)*) => {
+        match $value {
+            FamilyBody::ArmorStand($b) => $body,
+            FamilyBody::ItemFrame($b) => $body,
+            FamilyBody::Painting($b) => $body,
+            FamilyBody::FallingBlock($b) => $body,
+            FamilyBody::Tnt($b) => $body,
+            FamilyBody::Boat($b) => $body,
+            FamilyBody::Minecart($b) => $body,
+            FamilyBody::Arrow($b) => $body,
+            FamilyBody::Trident($b) => $body,
+            FamilyBody::Projectile($b) => $body,
+            FamilyBody::Hook($b) => $body,
+            FamilyBody::EndCrystal($b) => $body,
+            FamilyBody::ExperienceOrb($b) => $body,
+            FamilyBody::Firework($b) => $body,
+            FamilyBody::EyeOfEnder($b) => $body,
+            FamilyBody::Cushion($b) => $body,
+            FamilyBody::Interaction($b) => $body,
+            FamilyBody::OminousSpawner($b) => $body,
+            FamilyBody::Mannequin($b) => $body,
+            $($rest)*
+        }
+    };
+}
+
 /// Typed per-family entity body owned by `EntityStore` alongside `EntityBase` and `ColdBase`.
 #[derive(Clone, Debug)]
 pub enum FamilyBody {
@@ -519,6 +633,25 @@ pub enum FamilyBody {
     Display(DisplayBody),
     Cloud(CloudBody),
     Empty(EmptyBody),
+    ArmorStand(Box<ArmorStandBody>),
+    ItemFrame(Box<ItemFrameBody>),
+    Painting(Box<PaintingBody>),
+    FallingBlock(FallingBlockBody),
+    Tnt(TntBody),
+    Boat(BoatBody),
+    Minecart(Box<MinecartBody>),
+    Arrow(ArrowBody),
+    Trident(TridentBody),
+    Projectile(Box<ProjectileBody>),
+    Hook(HookBody),
+    EndCrystal(EndCrystalBody),
+    ExperienceOrb(ExperienceOrbBody),
+    Firework(Box<FireworkBody>),
+    EyeOfEnder(Box<EyeOfEnderBody>),
+    Cushion(CushionBody),
+    Interaction(InteractionBody),
+    OminousSpawner(Box<OminousSpawnerBody>),
+    Mannequin(Box<MannequinBody>),
 }
 
 impl FamilyBody {
@@ -526,50 +659,101 @@ impl FamilyBody {
         let Some(spec) = kind_spec(kind) else {
             return Self::Empty(EmptyBody::new());
         };
-        if spec.has_class(ClassId::EnderDragon) {
+        let has = |class| spec.has_class(class);
+        if has(ClassId::EnderDragon) {
             Self::Dragon(DragonBody::new())
-        } else if spec.has_class(ClassId::Mob) {
-            Self::Mob(MobBody::new())
-        } else if spec.has_class(ClassId::ItemEntity) {
+        } else if has(ClassId::Mob) {
+            Self::Mob(MobBody::for_kind(kind))
+        } else if has(ClassId::ItemEntity) {
             Self::Item(ItemBody::new())
-        } else if spec.has_class(ClassId::TextDisplay) {
+        } else if has(ClassId::BlockDisplay) {
+            Self::Display(DisplayBody::with_block())
+        } else if has(ClassId::ItemDisplay) {
+            Self::Display(DisplayBody::with_item())
+        } else if has(ClassId::TextDisplay) {
             Self::Display(DisplayBody::with_text())
-        } else if spec.has_class(ClassId::Display) {
+        } else if has(ClassId::Display) {
             Self::Display(DisplayBody::new())
-        } else if spec.has_class(ClassId::AreaEffectCloud) {
+        } else if has(ClassId::AreaEffectCloud) {
             Self::Cloud(CloudBody::new())
+        } else if has(ClassId::ArmorStand) {
+            Self::ArmorStand(Box::new(ArmorStandBody::new()))
+        } else if has(ClassId::ItemFrame) {
+            Self::ItemFrame(Box::new(ItemFrameBody::new()))
+        } else if has(ClassId::Painting) {
+            Self::Painting(Box::new(PaintingBody::new()))
+        } else if has(ClassId::FallingBlockEntity) {
+            Self::FallingBlock(FallingBlockBody::new())
+        } else if has(ClassId::PrimedTnt) {
+            Self::Tnt(TntBody::new())
+        } else if has(ClassId::AbstractBoat) {
+            Self::Boat(BoatBody::new())
+        } else if has(ClassId::AbstractMinecart) {
+            Self::Minecart(Box::new(MinecartBody::for_kind(kind)))
+        } else if has(ClassId::ThrownTrident) {
+            Self::Trident(TridentBody::new())
+        } else if has(ClassId::AbstractArrow) {
+            Self::Arrow(ArrowBody::for_kind(kind))
+        } else if has(ClassId::Fireball)
+            || has(ClassId::WitherSkull)
+            || has(ClassId::ThrowableItemProjectile)
+        {
+            ProjectileBody::for_kind(kind)
+                .map(Box::new)
+                .map(Self::Projectile)
+                .unwrap_or_else(|| Self::Empty(EmptyBody::new()))
+        } else if has(ClassId::FishingHook) {
+            Self::Hook(HookBody::new())
+        } else if has(ClassId::EndCrystal) {
+            Self::EndCrystal(EndCrystalBody::new())
+        } else if has(ClassId::ExperienceOrb) {
+            Self::ExperienceOrb(ExperienceOrbBody::new())
+        } else if has(ClassId::FireworkRocketEntity) {
+            Self::Firework(Box::new(FireworkBody::new()))
+        } else if has(ClassId::EyeOfEnder) {
+            Self::EyeOfEnder(Box::new(EyeOfEnderBody::new()))
+        } else if has(ClassId::Cushion) {
+            Self::Cushion(CushionBody::new())
+        } else if has(ClassId::Interaction) {
+            Self::Interaction(InteractionBody::new())
+        } else if has(ClassId::OminousItemSpawner) {
+            Self::OminousSpawner(Box::new(OminousSpawnerBody::new()))
+        } else if has(ClassId::Mannequin) {
+            Self::Mannequin(Box::new(MannequinBody::new()))
         } else {
             Self::Empty(EmptyBody::new())
         }
     }
 
     pub fn header(&self) -> &SyncedHeader {
-        match self {
+        family_extra!(self, b => b.header(),
             Self::Mob(b) => &b.synced.header,
             Self::Dragon(b) => &b.synced.header,
             Self::Item(b) => &b.synced.header,
             Self::Display(b) => &b.header,
             Self::Cloud(b) => &b.synced.header,
             Self::Empty(b) => &b.header,
-        }
+        )
     }
 
     fn header_mut(&mut self) -> &mut SyncedHeader {
-        match self {
+        family_extra!(self, b => b.header_mut(),
             Self::Mob(b) => &mut b.synced.header,
             Self::Dragon(b) => &mut b.synced.header,
             Self::Item(b) => &mut b.synced.header,
             Self::Display(b) => &mut b.header,
             Self::Cloud(b) => &mut b.synced.header,
             Self::Empty(b) => &mut b.header,
-        }
+        )
     }
 
     pub fn living(&self) -> Option<&LivingSlots> {
         match self {
             Self::Mob(b) => Some(&b.synced.living),
             Self::Dragon(b) => Some(&b.synced.living),
-            Self::Item(_) | Self::Display(_) | Self::Cloud(_) | Self::Empty(_) => None,
+            Self::ArmorStand(b) => Some(b.living()),
+            Self::Mannequin(b) => Some(b.living()),
+            _ => None,
         }
     }
 
@@ -577,7 +761,7 @@ impl FamilyBody {
         match self {
             Self::Mob(b) => Some(&b.synced.mob),
             Self::Dragon(b) => Some(&b.synced.mob),
-            Self::Item(_) | Self::Display(_) | Self::Cloud(_) | Self::Empty(_) => None,
+            _ => None,
         }
     }
 
@@ -616,6 +800,13 @@ impl FamilyBody {
         }
     }
 
+    pub fn mob_species(&self) -> Option<&MobSpeciesSlots> {
+        match self {
+            Self::Mob(b) => b.species(),
+            _ => None,
+        }
+    }
+
     pub fn health(&self) -> Option<f32> {
         self.living().map(|living| living.data_health_id)
     }
@@ -629,13 +820,38 @@ impl FamilyBody {
             .is_some_and(|mob| (mob.data_mob_flags_id & 1) != 0)
     }
 
+    /// The server-side `on_set` latches this body has raised since the tracker last consumed them.
+    pub fn latch_flags(&self) -> u32 {
+        self.latch_flags_ref().copied().unwrap_or(0)
+    }
+
+    fn set_latch_flags(&mut self, flags: u32) {
+        if let Some(latch) = self.latch_flags_mut() {
+            *latch = flags;
+        }
+    }
+
+    fn latch_flags_ref(&self) -> Option<&u32> {
+        family_extra!(self, b => Some(&b.latch_flags),
+            Self::Mob(b) => Some(&b.latch_flags),
+            Self::Dragon(b) => Some(&b.latch_flags),
+            Self::Display(b) => Some(&b.latch_flags),
+            Self::Item(_) | Self::Cloud(_) | Self::Empty(_) => None,
+        )
+    }
+
+    fn latch_flags_mut(&mut self) -> Option<&mut u32> {
+        family_extra!(self, b => Some(&mut b.latch_flags),
+            Self::Mob(b) => Some(&mut b.latch_flags),
+            Self::Dragon(b) => Some(&mut b.latch_flags),
+            Self::Display(b) => Some(&mut b.latch_flags),
+            Self::Item(_) | Self::Cloud(_) | Self::Empty(_) => None,
+        )
+    }
+
     fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
-        match self {
-            Self::Mob(b) => match index {
-                8..=14 => read_living_plain(&b.synced.living, index),
-                15 => Some(read_plain_slot(&b.synced.mob.data_mob_flags_id)),
-                _ => None,
-            },
+        family_extra!(self, b => b.read_plain(index),
+            Self::Mob(b) => b.read_plain(index),
             Self::Dragon(b) => match index {
                 8..=14 => read_living_plain(&b.synced.living, index),
                 15 => Some(read_plain_slot(&b.synced.mob.data_mob_flags_id)),
@@ -649,16 +865,12 @@ impl FamilyBody {
                 _ => None,
             },
             Self::Item(_) | Self::Empty(_) => None,
-        }
+        )
     }
 
     fn write_plain(&mut self, index: u8, value: SyncedWireValue) -> Option<SyncedWireValue> {
-        match self {
-            Self::Mob(b) => match index {
-                8..=14 => write_living_plain(&mut b.synced.living, index, value),
-                15 => write_plain_slot(&mut b.synced.mob.data_mob_flags_id, value),
-                _ => None,
-            },
+        family_extra!(self, b => b.write_plain(index, value),
+            Self::Mob(b) => b.write_plain(index, value),
             Self::Dragon(b) => match index {
                 8..=14 => write_living_plain(&mut b.synced.living, index, value),
                 15 => write_plain_slot(&mut b.synced.mob.data_mob_flags_id, value),
@@ -672,23 +884,112 @@ impl FamilyBody {
                 _ => None,
             },
             Self::Item(_) | Self::Empty(_) => None,
-        }
+        )
+    }
+
+    /// The wire value of class slot `index` (8 onward, plain or identity) as the tracker packs it.
+    pub fn read_slot_for_pack(&self, index: u8) -> Option<Value> {
+        family_extra!(self, b => b.read_for_pack(index),
+            Self::Mob(b) => b.read_for_pack(index),
+            Self::Dragon(b) => match index {
+                8..=14 => read_living_for_pack(&b.synced.living, index),
+                _ => self.read_plain(index),
+            },
+            Self::Item(b) => match index {
+                8 => Some(b.synced.item.data_item.value().to_wire()),
+                _ => None,
+            },
+            Self::Display(b) => b.read_for_pack(index),
+            Self::Cloud(b) => match index {
+                10 => Some(b.synced.cloud.data_particle.value().to_wire()),
+                _ => self.read_plain(index),
+            },
+            Self::Empty(_) => None,
+        )
+    }
+
+    /// `Some(true)` iff identity slot `index` still holds its initial default object; `None` for any other slot.
+    pub fn is_default_identified(&self, index: u8) -> Option<bool> {
+        family_extra!(self, b => b.is_default_identified(index),
+            Self::Mob(_) | Self::Dragon(_) => match index {
+                10 => Some(
+                    self.living()?
+                        .data_effect_particles
+                        .is_set_to_default(&SlotParticles::canonical_default()),
+                ),
+                _ => None,
+            },
+            Self::Item(b) => match index {
+                8 => Some(
+                    b.synced
+                        .item
+                        .data_item
+                        .is_set_to_default(&SlotItemStack::canonical_default()),
+                ),
+                _ => None,
+            },
+            Self::Display(b) => b.kind.is_default_identified(index),
+            Self::Cloud(b) => match index {
+                10 => Some(
+                    b.synced
+                        .cloud
+                        .data_particle
+                        .is_set_to_default(&SlotParticle::canonical_default()),
+                ),
+                _ => None,
+            },
+            Self::Empty(_) => None,
+        )
     }
 
     fn identified_slot(&self, index: u8) -> Option<IdentifiedSlotRef<'_>> {
-        match (self, index) {
-            (Self::Mob(b), 10) => Some(IdentifiedSlotRef::Particles(
-                &b.synced.living.data_effect_particles,
-            )),
-            (Self::Dragon(b), 10) => Some(IdentifiedSlotRef::Particles(
-                &b.synced.living.data_effect_particles,
-            )),
-            (Self::Item(b), 8) => Some(IdentifiedSlotRef::ItemStack(&b.synced.item.data_item)),
-            (Self::Cloud(b), 10) => {
-                Some(IdentifiedSlotRef::Particle(&b.synced.cloud.data_particle))
-            }
-            _ => None,
-        }
+        family_extra!(self, b => b.identified_slot(index),
+            Self::Mob(b) => match index {
+                10 => Some(IdentifiedSlotRef::Particles(&b.synced.living.data_effect_particles)),
+                _ => None,
+            },
+            Self::Dragon(b) => match index {
+                10 => Some(IdentifiedSlotRef::Particles(&b.synced.living.data_effect_particles)),
+                _ => None,
+            },
+            Self::Item(b) => match index {
+                8 => Some(IdentifiedSlotRef::ItemStack(&b.synced.item.data_item)),
+                _ => None,
+            },
+            Self::Display(b) => b.identified_slot(index),
+            Self::Cloud(b) => match index {
+                10 => Some(IdentifiedSlotRef::Particle(&b.synced.cloud.data_particle)),
+                _ => None,
+            },
+            Self::Empty(_) => None,
+        )
+    }
+
+    fn identified_slot_mut(&mut self, index: u8) -> Option<IdentifiedSlotMut<'_>> {
+        family_extra!(self, b => b.identified_slot_mut(index),
+            Self::Mob(b) => match index {
+                10 => Some(IdentifiedSlotMut::Particles(
+                    &mut b.synced.living.data_effect_particles,
+                )),
+                _ => None,
+            },
+            Self::Dragon(b) => match index {
+                10 => Some(IdentifiedSlotMut::Particles(
+                    &mut b.synced.living.data_effect_particles,
+                )),
+                _ => None,
+            },
+            Self::Item(b) => match index {
+                8 => Some(IdentifiedSlotMut::ItemStack(&mut b.synced.item.data_item)),
+                _ => None,
+            },
+            Self::Display(b) => b.identified_slot_mut(index),
+            Self::Cloud(b) => match index {
+                10 => Some(IdentifiedSlotMut::Particle(&mut b.synced.cloud.data_particle)),
+                _ => None,
+            },
+            Self::Empty(_) => None,
+        )
     }
 
     fn unsynced_snapshot(&self) -> UnsyncedBodySnapshot {
@@ -708,7 +1009,7 @@ impl FamilyBody {
             Self::Cloud(b) => UnsyncedBodySnapshot::Cloud {
                 wait_time: b.wait_time,
             },
-            Self::Empty(_) => UnsyncedBodySnapshot::Empty,
+            _ => UnsyncedBodySnapshot::Empty,
         }
     }
 
@@ -735,22 +1036,6 @@ impl FamilyBody {
                 b.wait_time = wait_time;
             }
             _ => {}
-        }
-    }
-
-    fn identified_slot_mut(&mut self, index: u8) -> Option<IdentifiedSlotMut<'_>> {
-        match (self, index) {
-            (Self::Mob(b), 10) => Some(IdentifiedSlotMut::Particles(
-                &mut b.synced.living.data_effect_particles,
-            )),
-            (Self::Dragon(b), 10) => Some(IdentifiedSlotMut::Particles(
-                &mut b.synced.living.data_effect_particles,
-            )),
-            (Self::Item(b), 8) => Some(IdentifiedSlotMut::ItemStack(&mut b.synced.item.data_item)),
-            (Self::Cloud(b), 10) => Some(IdentifiedSlotMut::Particle(
-                &mut b.synced.cloud.data_particle,
-            )),
-            _ => None,
         }
     }
 }
@@ -850,49 +1135,15 @@ impl PlayerSyncedBody {
     }
 
     fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
-        match index {
-            8..=14 => read_living_plain(&self.synced.living, index),
-            15 => Some(read_plain_slot(&self.synced.avatar.data_player_main_hand)),
-            16 => Some(read_plain_slot(
-                &self.synced.avatar.data_player_mode_customisation,
-            )),
-            17 => Some(read_plain_slot(
-                &self.synced.player.data_player_absorption_id,
-            )),
-            18 => Some(read_plain_slot(&self.synced.player.data_score_id)),
-            19 => Some(read_plain_slot(
-                &self.synced.player.data_shoulder_parrot_left,
-            )),
-            20 => Some(read_plain_slot(
-                &self.synced.player.data_shoulder_parrot_right,
-            )),
-            _ => None,
-        }
+        read_player_plain(&self.synced, index)
     }
 
     fn write_plain(&mut self, index: u8, value: SyncedWireValue) -> Option<SyncedWireValue> {
-        match index {
-            8..=14 => write_living_plain(&mut self.synced.living, index, value),
-            15 => write_plain_slot(&mut self.synced.avatar.data_player_main_hand, value),
-            16 => write_plain_slot(
-                &mut self.synced.avatar.data_player_mode_customisation,
-                value,
-            ),
-            17 => write_plain_slot(&mut self.synced.player.data_player_absorption_id, value),
-            18 => write_plain_slot(&mut self.synced.player.data_score_id, value),
-            19 => write_plain_slot(&mut self.synced.player.data_shoulder_parrot_left, value),
-            20 => write_plain_slot(&mut self.synced.player.data_shoulder_parrot_right, value),
-            _ => None,
-        }
+        write_player_plain(&mut self.synced, index, value)
     }
 
     fn identified_slot(&self, index: u8) -> Option<IdentifiedSlotRef<'_>> {
-        match index {
-            10 => Some(IdentifiedSlotRef::Particles(
-                &self.synced.living.data_effect_particles,
-            )),
-            _ => None,
-        }
+        player_particles(&self.synced, index)
     }
 
     fn unsynced_snapshot(&self) -> UnsyncedPlayerSnapshot {
@@ -912,12 +1163,7 @@ impl PlayerSyncedBody {
     }
 
     fn identified_slot_mut(&mut self, index: u8) -> Option<IdentifiedSlotMut<'_>> {
-        match index {
-            10 => Some(IdentifiedSlotMut::Particles(
-                &mut self.synced.living.data_effect_particles,
-            )),
-            _ => None,
-        }
+        player_particles_mut(&mut self.synced, index)
     }
 }
 
@@ -1665,6 +1911,18 @@ impl<O: Occupant> LiveBodyMut<'_, O> {
         }
     }
 
+    /// Replaces an `ItemDisplay`'s server-side stack; false when this body is not an item display.
+    pub fn set_display_item_stack(&mut self, stack: Option<ItemStack>) -> bool {
+        if !matches!(&*self.body, FamilyBody::Display(b) if b.item().is_some()) {
+            return false;
+        }
+        self.capture();
+        match self.body {
+            FamilyBody::Display(b) => b.set_item_stack(stack),
+            _ => false,
+        }
+    }
+
     pub fn interpolation_ticks(&self) -> Option<i32> {
         match &*self.body {
             FamilyBody::Display(b) => Some(b.interpolation_ticks),
@@ -1793,6 +2051,153 @@ impl<'a> BoundPlayerBody<'a> {
 
     pub const fn player(&self) -> PlayerBody {
         self.player
+    }
+}
+
+/// The synced host of one bound player: slots live on the record's `PlayerEntity`, mirrored onto the store's table that a store abort restores.
+struct BoundPlayerSyncedHost<'s, 'b, 'e> {
+    store: &'s mut EntityStore<ServerOccupant>,
+    bound: &'b mut BoundPlayerBody<'e>,
+}
+
+impl BoundPlayerSyncedHost<'_, '_, '_> {
+    fn owns(&self, occupant: ServerOccupant) -> bool {
+        occupant == ServerOccupant::Player(self.bound.player)
+    }
+
+    fn mirror(&mut self) -> Option<&mut PlayerSyncedBody> {
+        self.store.players.get_mut(self.bound.player)
+    }
+
+    fn mirror_identified(&mut self, index: u8) {
+        let Some(IdentifiedSlotRef::Particles(src)) =
+            player_particles(&self.bound.entity.synced, index)
+        else {
+            return;
+        };
+        if let Some(player) = self.store.players.get_mut(self.bound.player)
+            && let Some(IdentifiedSlotMut::Particles(dst)) =
+                player_particles_mut(&mut player.synced, index)
+        {
+            dst.restore(src.value().clone(), src.identity());
+        }
+    }
+}
+
+impl SyncedHost<ServerOccupant> for BoundPlayerSyncedHost<'_, '_, '_> {
+    fn has_class(&self, occupant: ServerOccupant, class: ClassId) -> Option<bool> {
+        if !self.owns(occupant) || !self.store.players.contains(self.bound.player) {
+            return None;
+        }
+        Some(kind_spec(vt::PLAYER).is_some_and(|spec| spec.has_class(class)))
+    }
+
+    fn read_plain(&self, occupant: ServerOccupant, index: u8) -> Option<SyncedWireValue> {
+        if !self.owns(occupant) {
+            return None;
+        }
+        let entity = &*self.bound.entity;
+        if index < 8 {
+            read_base_slot(entity.base.synced(), Some(entity.cold()), index)
+        } else {
+            read_player_plain(&entity.synced, index)
+        }
+    }
+
+    fn write_plain(
+        &mut self,
+        occupant: ServerOccupant,
+        index: u8,
+        value: SyncedWireValue,
+    ) -> Option<SyncedWireValue> {
+        if !self.owns(occupant) {
+            return None;
+        }
+        let entity = &mut *self.bound.entity;
+        let prev = if index < 8 {
+            let (base, cold) = entity.synced_base_and_cold_mut();
+            write_base_slot(base, Some(cold), index, value.clone())
+        } else {
+            write_player_plain(&mut entity.synced, index, value.clone())
+        }?;
+        if let Some(player) = self.mirror() {
+            if index < 8 {
+                write_base_slot(&mut player.base, Some(&mut player.cold), index, value);
+            } else {
+                write_player_plain(&mut player.synced, index, value);
+            }
+        }
+        Some(prev)
+    }
+
+    fn identified_slot(
+        &self,
+        occupant: ServerOccupant,
+        index: u8,
+    ) -> Option<IdentifiedSlotRef<'_>> {
+        if !self.owns(occupant) {
+            return None;
+        }
+        player_particles(&self.bound.entity.synced, index)
+    }
+
+    fn identified_slot_mut(
+        &mut self,
+        occupant: ServerOccupant,
+        index: u8,
+    ) -> Option<IdentifiedSlotMut<'_>> {
+        if !self.owns(occupant) {
+            return None;
+        }
+        player_particles_mut(&mut self.bound.entity.synced, index)
+    }
+
+    fn is_dirty(&self, occupant: ServerOccupant, index: u8) -> bool {
+        if !self.owns(occupant) {
+            return false;
+        }
+        let entity = &*self.bound.entity;
+        if index < 8 {
+            entity.base.synced().is_slot_dirty(index)
+        } else {
+            entity.synced.header.is_dirty(SyncedHeader::bit_of(index))
+        }
+    }
+
+    fn set_dirty(&mut self, occupant: ServerOccupant, index: u8, dirty: bool) {
+        if !self.owns(occupant) {
+            return;
+        }
+        let entity = &mut *self.bound.entity;
+        if index < 8 {
+            entity.base.synced_mut().set_slot_dirty(index, dirty);
+        } else {
+            entity
+                .synced
+                .header
+                .set_dirty_bit(SyncedHeader::bit_of(index), dirty);
+        }
+        if let Some(player) = self.mirror() {
+            if index < 8 {
+                player.base.set_slot_dirty(index, dirty);
+            } else {
+                player
+                    .synced
+                    .header
+                    .set_dirty_bit(SyncedHeader::bit_of(index), dirty);
+            }
+        }
+    }
+
+    fn journal(&mut self) -> Option<&mut dyn SyncedJournalSink<ServerOccupant>> {
+        Some(&mut self.store.journal)
+    }
+
+    fn run_on_set(&mut self, occupant: ServerOccupant, index: u8) {
+        self.mirror_identified(index);
+        if let Some(slot) = self.store.slot_spec(occupant, index) {
+            effects_server::run_on_set(&mut StoreEffects(&mut *self.store), occupant, slot);
+        }
     }
 }
 
@@ -2487,9 +2892,9 @@ impl<O: OccupantKey> EntityStore<O> {
                     }
                     DerivedUndo::LatchFlags(was) => {
                         if let Some(key) = at.entity_key()
-                            && let Some(FamilyBody::Display(display)) = self.bodies.get_mut(key)
+                            && let Some(body) = self.bodies.get_mut(key)
                         {
-                            display.latch_flags = was;
+                            body.set_latch_flags(was);
                         }
                     }
                     DerivedUndo::PositionCodecBase(_) => {}
@@ -3010,22 +3415,153 @@ impl<O: OccupantKey> EntityStore<O> {
         kind_spec(kind)?.layout.slots.get(usize::from(index))
     }
 
-    fn latch_display(&mut self, occupant: O, bit: u32) {
+    /// The latches `key`'s body has raised; zero for a gone entity or a body that carries none.
+    pub fn derived_latch_flags(&self, key: EntityKey) -> u32 {
+        self.bodies.get(key).map_or(0, FamilyBody::latch_flags)
+    }
+
+    /// Raises `bit` on the occupant's body latches, journaling the previous flags when a scope is open.
+    fn latch_body(&mut self, occupant: O, bit: u32) {
         let Some(key) = occupant.entity_key() else {
             return;
         };
-        let Some(FamilyBody::Display(display)) = self.bodies.get_mut(key) else {
+        let Some(body) = self.bodies.get_mut(key) else {
             return;
         };
-        let was = display.latch_flags;
+        let Some(latch) = body.latch_flags_mut() else {
+            return;
+        };
+        let was = *latch;
         if (was & bit) != 0 {
             return;
         }
-        display.latch_flags = was | bit;
+        *latch = was | bit;
         if self.journal.is_open() {
             self.journal
                 .record_derived(occupant, DerivedUndo::LatchFlags(was));
         }
+    }
+
+    /// Replaces `key`'s box with one an `on_set` effect derived, journaling the previous box when a scope is open.
+    fn set_derived_bounds(
+        &mut self,
+        occupant: O,
+        key: EntityKey,
+        new_aabb: Aabb,
+        width: f32,
+        height: f32,
+    ) {
+        let prev = self.bounds.insert(key, new_aabb);
+        if self.journal.is_open()
+            && let Some(aabb) = prev
+            && aabb != new_aabb
+        {
+            self.journal.record_derived(
+                occupant,
+                DerivedUndo::Bounds {
+                    width,
+                    height,
+                    eye_height: 0.0,
+                    aabb,
+                },
+            );
+        }
+    }
+
+    /// `Entity.refreshDimensions` for the store-owned bodies whose size follows a synced slot.
+    fn refresh_dimensions(&mut self, occupant: O) {
+        let Some(key) = occupant.entity_key() else {
+            return;
+        };
+        let (Some(base), Some(body)) = (self.bases.get(key), self.bodies.get(key)) else {
+            return;
+        };
+        let pos = base.position();
+        let pose = base.synced().pose;
+        let sized =
+            |(width, height): (f32, f32)| (centered_aabb(pos, width, height), width, height);
+        let species = body.mob_species();
+        let derived = match body {
+            FamilyBody::Cloud(b) => Some(sized((b.synced.cloud.data_radius * 2.0, 0.5))),
+            FamilyBody::Interaction(b) => {
+                let slots = b.interaction();
+                Some(sized((slots.data_width_id, slots.data_height_id)))
+            }
+            FamilyBody::ArmorStand(b) => Some(sized(armor_stand_dimensions(
+                b.armor_stand().data_client_flags,
+            ))),
+            FamilyBody::Mob(_) => species.and_then(|species| {
+                if let Some(state) = species.pufferfish_puff_state() {
+                    Some(sized(pufferfish_dimensions(state)))
+                } else if let Some(variant) = species.salmon_variant() {
+                    Some(sized(salmon_dimensions(variant)))
+                } else if let Some(size) = species.cube_size() {
+                    Some(sized(cube_mob_dimensions(size)))
+                } else if let Some(size) = species.phantom_size() {
+                    Some(sized(phantom_dimensions(size)))
+                } else {
+                    species.shulker_attach_and_peek().map(|(face, peek)| {
+                        let aabb = shulker_aabb(pos, face, peek);
+                        let size = aabb.size();
+                        (aabb, size.x as f32, size.y as f32)
+                    })
+                }
+            }),
+            _ => None,
+        };
+        let derived = derived.or_else(|| {
+            let current = self.bounds.get(key).copied()?;
+            let aabb = scale_aabb_for_pose(current, pos, pose);
+            let size = aabb.size();
+            Some((aabb, size.x as f32, size.y as f32))
+        });
+        if let Some((aabb, width, height)) = derived {
+            self.set_derived_bounds(occupant, key, aabb, width, height);
+        }
+    }
+
+    /// `Shulker.onSyncedDataUpdated` / `AbstractCubeMob.setSize` / `Phantom.updatePhantomSizeInfo`: a box from one mob slot.
+    fn refresh_mob_box(&mut self, occupant: O, pick: fn(&MobSpeciesSlots, Vec3) -> Option<Aabb>) {
+        let Some(key) = occupant.entity_key() else {
+            return;
+        };
+        let Some(pos) = self.bases.get(key).map(EntityBase::position) else {
+            return;
+        };
+        let Some(aabb) = self
+            .bodies
+            .get(key)
+            .and_then(FamilyBody::mob_species)
+            .and_then(|species| pick(species, pos))
+        else {
+            return;
+        };
+        let size = aabb.size();
+        self.set_derived_bounds(occupant, key, aabb, size.x as f32, size.y as f32);
+    }
+
+    /// `HangingEntity.recalculateBoundingBox` for item frames and paintings.
+    fn recalculate_hanging_box(&mut self, occupant: O) {
+        let Some(key) = occupant.entity_key() else {
+            return;
+        };
+        let Some(pos) = self.bases.get(key).map(EntityBase::position) else {
+            return;
+        };
+        let aabb = match self.bodies.get(key) {
+            Some(FamilyBody::ItemFrame(b)) => item_frame_aabb(pos, b.hanging().data_direction.0),
+            Some(FamilyBody::Painting(b)) => {
+                let (width, height) = match &b.painting().data_painting_variant_id.0 {
+                    PaintingHolder::Direct(variant) | PaintingHolder::Reference { variant, .. } => {
+                        (variant.width, variant.height)
+                    }
+                };
+                painting_aabb(pos, b.hanging().data_direction.0, width, height)
+            }
+            _ => return,
+        };
+        let size = aabb.size();
+        self.set_derived_bounds(occupant, key, aabb, size.x as f32, size.y as f32);
     }
 
     /// `Display.updateCulling`: the box spans the display's width and height from its position.
@@ -3050,61 +3586,100 @@ impl<O: OccupantKey> EntityStore<O> {
         } else {
             Aabb::new(pos, pos)
         };
-        let prev = self.bounds.insert(key, new_aabb);
-        if self.journal.is_open()
-            && let Some(aabb) = prev
-        {
-            self.journal.record_derived(
-                occupant,
-                DerivedUndo::Bounds {
-                    width,
-                    height,
-                    eye_height: 0.0,
-                    aabb,
-                },
-            );
-        }
+        self.set_derived_bounds(occupant, key, new_aabb, width, height);
     }
 }
 
-/// The `on_set` bodies whose state the store owns: display latches and display culling.
+/// The server `on_set` bodies, each writing only store-owned derived state through the store's journal.
 struct StoreEffects<'a, O: OccupantKey>(&'a mut EntityStore<O>);
 
 impl<O: OccupantKey> ServerEffectBodies<O> for StoreEffects<'_, O> {
+    fn refresh_dimensions(&mut self, at: O) {
+        self.0.refresh_dimensions(at);
+    }
     fn display_update_culling(&mut self, at: O) {
         self.0.update_display_culling(at);
     }
     fn display_latch_start_tick(&mut self, at: O) {
-        self.0.latch_display(at, DISPLAY_LATCH_START_TICK);
+        self.0.latch_body(at, DISPLAY_LATCH_START_TICK);
     }
     fn display_latch_interpolation_duration(&mut self, at: O) {
-        self.0.latch_display(at, DISPLAY_LATCH_INTERP_DURATION);
+        self.0.latch_body(at, DISPLAY_LATCH_INTERP_DURATION);
     }
     fn display_latch_render_state(&mut self, at: O) {
-        self.0.latch_display(at, DISPLAY_LATCH_RENDER_STATE);
+        self.0.latch_body(at, DISPLAY_LATCH_RENDER_STATE);
     }
-    // These bodies live outside the store, so the host that owns them runs these effects.
-    fn refresh_dimensions(&mut self, _: O) {}
-    fn armadillo_reset_state_ticks(&mut self, _: O) {}
-    fn camel_sync_dash_cooldown(&mut self, _: O) {}
-    fn nautilus_sync_dash_cooldown(&mut self, _: O) {}
-    fn frog_pose_animations(&mut self, _: O) {}
-    fn sniffer_sync_state_and_dimensions(&mut self, _: O) {}
-    fn armor_stand_sync_client_flags(&mut self, _: O) {}
-    fn hanging_set_direction(&mut self, _: O) {}
-    fn item_frame_on_item_changed(&mut self, _: O) {}
-    fn hanging_recalculate_bounding_box(&mut self, _: O) {}
-    fn guardian_reset_attack_target(&mut self, _: O) {}
-    fn phantom_update_size_info(&mut self, _: O) {}
-    fn shulker_rebuild_bounding_box(&mut self, _: O) {}
-    fn cube_mob_sync_size(&mut self, _: O) {}
-    fn sulfur_cube_sync_fuse(&mut self, _: O) {}
-    fn warden_pose_animations(&mut self, _: O) {}
-    fn fishing_hook_sync_hooked_entity(&mut self, _: O) {}
-    fn fishing_hook_sync_biting(&mut self, _: O) {}
-    fn arrow_sync_in_ground_shake(&mut self, _: O) {}
-    fn command_cart_sync_last_output(&mut self, _: O) {}
-    fn command_cart_sync_command(&mut self, _: O) {}
+    fn armadillo_reset_state_ticks(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_ARMADILLO_STATE);
+    }
+    fn camel_sync_dash_cooldown(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_CAMEL_DASH);
+    }
+    fn nautilus_sync_dash_cooldown(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_NAUTILUS_DASH);
+    }
+    fn frog_pose_animations(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_FROG_POSE);
+    }
+    fn sniffer_sync_state_and_dimensions(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_SNIFFER_STATE);
+        self.0.refresh_dimensions(at);
+    }
+    fn armor_stand_sync_client_flags(&mut self, at: O) {
+        self.0.refresh_dimensions(at);
+        self.0.latch_body(at, EFFECT_LATCH_ARMOR_STAND_FLAGS);
+    }
+    fn hanging_set_direction(&mut self, at: O) {
+        self.0.recalculate_hanging_box(at);
+    }
+    fn item_frame_on_item_changed(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_ITEM_FRAME_ITEM);
+    }
+    fn hanging_recalculate_bounding_box(&mut self, at: O) {
+        self.0.recalculate_hanging_box(at);
+    }
+    fn guardian_reset_attack_target(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_GUARDIAN_TARGET);
+    }
+    fn phantom_update_size_info(&mut self, at: O) {
+        self.0.refresh_mob_box(at, |species, pos| {
+            let (width, height) = phantom_dimensions(species.phantom_size()?);
+            Some(centered_aabb(pos, width, height))
+        });
+    }
+    fn shulker_rebuild_bounding_box(&mut self, at: O) {
+        self.0.refresh_mob_box(at, |species, pos| {
+            let (face, peek) = species.shulker_attach_and_peek()?;
+            Some(shulker_aabb(pos, face, peek))
+        });
+    }
+    fn cube_mob_sync_size(&mut self, at: O) {
+        self.0.refresh_mob_box(at, |species, pos| {
+            let (width, height) = cube_mob_dimensions(species.cube_size()?);
+            Some(centered_aabb(pos, width, height))
+        });
+    }
+    fn sulfur_cube_sync_fuse(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_SULFUR_FUSE);
+    }
+    fn warden_pose_animations(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_WARDEN_POSE);
+    }
+    fn fishing_hook_sync_hooked_entity(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_HOOK_ENTITY);
+    }
+    fn fishing_hook_sync_biting(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_HOOK_BITING);
+    }
+    fn arrow_sync_in_ground_shake(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_ARROW_SHAKE);
+    }
+    fn command_cart_sync_last_output(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_CMD_CART_OUTPUT);
+    }
+    fn command_cart_sync_command(&mut self, at: O) {
+        self.0.latch_body(at, EFFECT_LATCH_CMD_CART_CMD);
+    }
 }
 
 #[derive(Debug)]
@@ -3410,7 +3985,13 @@ impl<'a, O: OccupantKey, A: MembershipAuthority<O>> EditCore<'a, O, A> {
         };
         let delta = from_pos.vector_to(to);
         let mut gate = MoveGate::arm(MoverType::SelfMovement, delta);
-        gate.resolve(delta, self.store.bounds.get(key).copied());
+        let moved_bounds = self
+            .store
+            .bounds
+            .get(key)
+            .copied()
+            .map(|aabb| aabb.move_by(delta));
+        gate.resolve(delta, moved_bounds);
         self.apply_entity_move(at, key, from_pos, to, &gate)
     }
 
@@ -4496,6 +5077,20 @@ impl<'a> ServerEdit<'a> {
             entity: &mut *bound.entity,
             tag_snapshot: None,
         })
+    }
+
+    /// Runs `f` on the bound record's synced slots: the record's `PlayerEntity` is the one live writer, the store's table mirrors it; `None` when the body is not admitted.
+    pub fn with_synced_bound_player<R>(
+        &mut self,
+        bound: &mut BoundPlayerBody<'_>,
+        f: impl FnOnce(SyncedMut<'_, ServerOccupant>) -> R,
+    ) -> Option<R> {
+        let store = &mut *self.core.store;
+        store.journal.flush_pending_tag_undo();
+        let at = ServerOccupant::Player(bound.player);
+        let mut host = BoundPlayerSyncedHost { store, bound };
+        let synced = SyncedMut::new(&mut host, at)?;
+        Some(f(synced))
     }
 
     /// Admits one unpublished player body; refuses duplicate identity and journals admission when scoped.

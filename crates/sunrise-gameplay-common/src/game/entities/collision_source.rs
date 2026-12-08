@@ -72,6 +72,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         mover: Mover,
         mut each: impl FnMut(&Candidate, Option<EntityKey>),
     ) {
+        let vehicle = self.side_player_vehicle(lp);
         let (rule, area) = match mover {
             Mover::Player => {
                 let Some(p) = lp.common.pl.player.as_ref() else {
@@ -80,7 +81,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 (
                     Rule::Player {
                         feet_y: p.position.y,
-                        riding: lp.common.pl.riding,
+                        riding: vehicle,
                         side: if self.side_has_remote() {
                             Side::Client
                         } else {
@@ -148,5 +149,7 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> CollisionSourceGameExt1<'__sg> for 
 use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
 
 use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
+
+use crate::game::side_ops::player::PlayerSideGameExt as _;
 
 use crate::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;

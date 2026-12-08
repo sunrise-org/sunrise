@@ -1,4 +1,5 @@
 pub mod effects_server;
+pub mod family_slots;
 pub mod identity;
 pub mod receive;
 pub mod types;

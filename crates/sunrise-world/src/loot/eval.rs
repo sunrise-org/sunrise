@@ -1,7 +1,8 @@
 //! The loot evaluator core: stream selection, nested tables, function application and root completion on one stream.
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::access::{
-    LootCx, LootError, LootItems, LootOps, LootStreams, RootModifierRefusal, apply_root_modifiers,
+    LootCx, LootError, LootItems, LootOps, LootStreams, RootModifierRefusal,
+    apply_root_modifiers_for,
 };
 use super::bind::LootGeneration;
 use super::conditions::test_optional;
@@ -19,13 +20,6 @@ pub(super) type Out<'o, I> = &'o mut dyn FnMut(
     &mut VisitStack,
     <I as LootItems>::Candidate,
 ) -> Result<(), LootError>;
-
-/// A capability the declared loot access traits cannot answer: the evaluator refuses instead of guessing.
-pub(super) fn unsupported(what: &str) -> LootError {
-    LootError::Effect(format!(
-        "{what} is not backed by the declared loot access traits"
-    ))
-}
 
 /// Names the registered rule a callback refusal came from; draw and effect errors pass through unchanged.
 pub(super) fn registered_failure(
@@ -116,7 +110,7 @@ pub fn roll_root<I: LootItems>(
     };
     let mut cx = LootCx { ops, stream };
     let rolled = roll_raw(gen_, id, &mut cx)?;
-    complete_root(rolled, &mut cx)
+    complete_root_for(rolled, &mut cx, gen_.table_name(id).map(Identifier::as_str))
 }
 
 /// `LootTable.getRandomItemsRaw` on `cx.stream`: no completion and no stream reselection, as nested tables see it.
@@ -134,12 +128,11 @@ pub fn roll_raw<I: LootItems>(
     Ok(rolled)
 }
 
-/// Root completion on `cx.stream`: `createStackSplitter` by `max_stack`, then each installed root modifier once.
-pub fn complete_root<I: LootItems>(
+/// Splits over-max stacks as `LootTable.createStackSplitter` does, keeping non-positive limits unsplit.
+pub(super) fn split_candidates<I: LootItems>(
     rolled: Vec<I::Candidate>,
-    cx: &mut LootCx<'_, '_, I>,
-) -> Result<LootRoot<I::Stack>, LootError> {
-    let items = cx.ops.items;
+    items: &I,
+) -> Vec<I::Candidate> {
     let mut generated = Vec::with_capacity(rolled.len());
     for mut rest in rolled {
         let max = items.max_stack(&rest);
@@ -154,7 +147,26 @@ pub fn complete_root<I: LootItems>(
             rest = tail;
         }
     }
-    let refusals = apply_root_modifiers(&mut generated, cx)?;
+    generated
+}
+
+/// Root completion on `cx.stream`: `createStackSplitter` by `max_stack`, then each installed root modifier once.
+pub fn complete_root<I: LootItems>(
+    rolled: Vec<I::Candidate>,
+    cx: &mut LootCx<'_, '_, I>,
+) -> Result<LootRoot<I::Stack>, LootError> {
+    complete_root_for(rolled, cx, None)
+}
+
+/// Root completion carrying the queried table id to root modifiers.
+pub fn complete_root_for<I: LootItems>(
+    rolled: Vec<I::Candidate>,
+    cx: &mut LootCx<'_, '_, I>,
+    queried_table_id: Option<&str>,
+) -> Result<LootRoot<I::Stack>, LootError> {
+    let items = cx.ops.items;
+    let mut generated = split_candidates(rolled, items);
+    let refusals = apply_root_modifiers_for(queried_table_id, &mut generated, cx)?;
     Ok(LootRoot {
         stacks: generated
             .into_iter()

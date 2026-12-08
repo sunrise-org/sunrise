@@ -25,6 +25,9 @@ use mod_api::{
 };
 #[allow(unused_imports)]
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_gameplay_common::game::native_entity_refs_common::{
+    server_occupant_incarnation, server_occupant_matches_incarnation,
+};
 use sunrise_gameplay_common::game::side_ops::world::{ServerResident, SideOps as _};
 #[allow(unused_imports)]
 use sunrise_gameplay_common::game::transactions::After;
@@ -50,31 +53,40 @@ impl crate::game::ServerGame<'_> {
         self.native_level_world(lp, level)?;
         let dimension = level.dimension();
         let store = &self.handle_parts(lp, level).ok()?.common.store;
-        let key = store.by_uuid(uuid.0)?.entity_key()?;
-        let id = store.base(key).filter(|base| !base.is_removed())?.id;
-        let entity = EntityRef::new(level.epoch(), id, Incarnation::ENTITY);
+        let entity = match self
+            .server
+            .levels
+            .0
+            .directory()
+            .by_uuid(store.instance(), uuid.0)?
+        {
+            ServerOccupant::Entity(key) => {
+                let id = store.base(key).filter(|base| !base.is_removed())?.id;
+                EntityRef::new(level.epoch(), id, Incarnation::ENTITY)
+            }
+            ServerOccupant::Player(body) => {
+                let id = EntityId::from_wire(self.server.players.identity(body.key)?.entity_id)?;
+                let inc = server_occupant_incarnation(ServerOccupant::Player(body))?;
+                EntityRef::new(level.epoch(), id, inc)
+            }
+        };
         // The level in place requires an accessible section, as `entity` does; a parked level's sections are not read.
         let (target, _) = self.resolve_server_entity_in(lp, entity, dimension).ok()?;
         (self.resident_source_target_visible(lp, dimension, target)
             && (dimension != lp.common.lv.dim().key() || self.entity_target_accessible(lp, target)))
         .then_some(entity)
     }
-    /// The live entities and dragon parts of the level in place, in store order.
+    /// The live lookup-member entities of the level in place, in store order (excluding dragon parts).
     pub(in crate::game::server_side) fn level_entity_candidates<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         level: LevelRef,
     ) -> impl Iterator<Item = EntityRef> + 'a {
-        let store = &lp.common.lv.store;
-        let bases = store.iter_live_bases().map(|(_, base)| base.id);
-        let parts = store
-            .dragon_parts()
-            .iter()
-            .filter(|part| store.base(part.dragon).is_some_and(|b| !b.is_removed()))
-            .map(|part| part.part_id);
-        bases
-            .chain(parts)
-            .map(move |id| EntityRef::new(level.epoch(), id, Incarnation::ENTITY))
+        lp.common
+            .lv
+            .store
+            .iter_live_bases()
+            .map(move |(_, base)| EntityRef::new(level.epoch(), base.id, Incarnation::ENTITY))
     }
 
     /// Visit lookup members of the active server level, without spatial filtering.
@@ -145,8 +157,8 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Where the exact handle `entity` is resident on the server: players are server-wide, any other occupant must be an entity handle.
-    fn server_resident_of(
+    /// Where the exact handle `entity` is resident on the server, checking its incarnation against the live occupant.
+    pub(in crate::game) fn server_resident_of(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         entity: EntityRef,
@@ -156,8 +168,7 @@ impl crate::game::ServerGame<'_> {
             self,
             entity.id().get(),
         )?;
-        let is_entity = matches!(resident.occupant, ServerOccupant::Entity(_));
-        (!is_entity || entity.incarnation() == Incarnation::ENTITY).then_some(resident)
+        server_occupant_matches_incarnation(resident.occupant, entity).then_some(resident)
     }
 
     /// Visit intersecting, readable entities in `ServerLevel.getEntities` query order.
@@ -867,6 +878,7 @@ impl crate::game::ServerGame<'_> {
             Some(target) => self.native_entity_kind_key(lp, target),
             None => {
                 if self.common.native_lifecycle.epoch() == Some(entity.epoch())
+                    && entity.incarnation() == Incarnation::ENTITY
                     && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id().get())
                 {
                     return Some(mob.kind.type_key);
@@ -914,7 +926,9 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<LevelRef> {
         let key = match self.native_entity_target(lp, entity) {
             Some(t) => self.target_level(lp, t).key(),
-            None if self.common.native_lifecycle.epoch() == Some(entity.epoch()) => {
+            None if self.common.native_lifecycle.epoch() == Some(entity.epoch())
+                && entity.incarnation() == Incarnation::ENTITY =>
+            {
                 self.mob_in_other_level(lp, entity.id().get())?.0.key()
             }
             None => return None,

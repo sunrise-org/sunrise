@@ -1,15 +1,17 @@
 //! Count-shaping loot functions: `set_count`, `limit_count`, `apply_bonus`, `enchanted_count_increase`, `explosion_decay`.
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::super::LootToolAccess;
+use super::super::MAX_LOOT_LEVEL;
 use super::super::access::{LootCx, LootError, LootItems};
 use super::super::bind::LootGeneration;
-use super::super::providers::eval_int;
+use super::super::providers::{eval_float, eval_int};
 use super::super::roll_random::RollRandom;
 use super::super::schema::FunctionBody;
 use super::super::tree::BonusFormula;
 use super::super::visit::VisitStack;
-use super::item::unsupported;
+use super::components::is_empty;
 use sunrise_core::identifier::Identifier;
+use sunrise_core::jmath::round_f32;
 
 /// `ApplyBonusCount.Formula.calculateNewCount`, with Java `int` wrapping.
 fn bonus_count(
@@ -95,11 +97,29 @@ pub(super) fn apply<I: LootItems>(
                 edit.set_count(count);
             }
         }
-        FunctionBody::EnchantedCountIncrease { .. } => {
-            return Err(unsupported(
-                "enchanted_count_increase",
-                "attacker enchantment level",
-            ));
+        FunctionBody::EnchantedCountIncrease {
+            enchantment,
+            count,
+            limit,
+        } => {
+            let attacker = cx
+                .ops
+                .facts
+                .attacker
+                .filter(|attacker| attacker.lazy.kind_facts().living);
+            if let Some(attacker) = attacker {
+                let level = items
+                    .enchantment_level(enchantment, attacker)
+                    .min(MAX_LOOT_LEVEL);
+                if level > 0 {
+                    let addition = level as f32 * eval_float(gen_, *count, cx, visit)?;
+                    let edit = items.edit(&mut stack);
+                    edit.set_count(edit.count().wrapping_add(round_f32(addition)));
+                    if *limit > 0 && !is_empty(edit.as_view()) && edit.count() > *limit {
+                        edit.set_count(*limit);
+                    }
+                }
+            }
         }
         FunctionBody::ExplosionDecay => {
             if let Some(radius) = cx.ops.facts.explosion_radius {

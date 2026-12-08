@@ -140,7 +140,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let swept = p.bounds();
-        let riding = lp.common.pl.riding;
+        let riding = self.server_acting_vehicle_id(lp);
         let lv = &lp.common.lv;
         let targets: Vec<_> = lv
             .bodies
@@ -321,7 +321,7 @@ impl crate::game::ServerGame<'_> {
         let delayed = play.common.use_delay > 0 || play.server.attack_ticks < 100;
         if using || delayed {
             let players = if using {
-                self.stab_players_for(conn)
+                self.stab_players_for(lp, conn)
             } else {
                 Vec::new()
             };
@@ -728,18 +728,17 @@ impl crate::game::ServerGame<'_> {
         };
         let level = lp.lv.hub_level();
         Self::sync_hub_mod_flags(&mut host.hub);
-        let turns: Vec<_> = {
-            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-            host.hub
-                .guests
-                .iter()
-                .filter(|g| host.hub.here(level, g))
-                .map(|g| {
-                    let riding = players.body_view(g.player).expect(NO_RECORD).vehicle;
-                    (g.conn, riding.is_some())
-                })
-                .collect()
-        };
+        let here: Vec<_> = host
+            .hub
+            .guests
+            .iter()
+            .filter(|g| host.hub.here(level, g))
+            .map(|g| (g.conn, g.player))
+            .collect();
+        let turns: Vec<_> = here
+            .into_iter()
+            .map(|(conn, key)| (conn, self.server_player_vehicle_id(lp, key).is_some()))
+            .collect();
         // A passenger's Entity.commonTick precedes its rideTick and cannot
         // be canceled by the ride tick's EntityTickEvent.Pre.
         {
@@ -802,15 +801,11 @@ impl crate::game::ServerGame<'_> {
                     lp.common.lv.dim(),
                     entity_id,
                     sunrise_gameplay_common::game::native_ticks::PLAYER,
-                    {
-                        let players =
-                            ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-                        self.server
-                            .lan
-                            .as_ref()
-                            .and_then(|host| host.hub.guest(conn))
-                            .and_then(|g| players.body_view(g.player)?.vehicle)
-                    }
+                    self.server
+                        .lan
+                        .as_ref()
+                        .and_then(|host| host.hub.guest(conn))
+                        .and_then(|g| self.server_player_vehicle_id(lp, g.player))
                 );
                 if !passenger && !self.on_server_trip(conn) {
                     self.advance_guest_entity_clock(lp, conn);

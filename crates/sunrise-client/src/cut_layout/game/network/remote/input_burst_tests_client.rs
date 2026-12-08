@@ -7,6 +7,7 @@ use winit::keyboard::KeyCode;
 fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
     with_pressing_game(|game, packets, _| {
         game.with_here(|game, lp| {
+            crate::game::remote::tests::spawn_menu_test(game, lp);
             lp.common.pl.selected = 0;
             for key in [
                 KeyCode::KeyQ,
@@ -50,7 +51,7 @@ fn the_inventory_poll_releases_live_queues_only_when_it_opens_a_screen() {
             );
             boat.chest = true;
             lp.common.lv.bodies.boats.insert(boat_key, boat);
-            lp.common.pl.riding = Some(47);
+            game.seat_local_on(47);
             for key in [
                 KeyCode::KeyQ,
                 KeyCode::Digit3,

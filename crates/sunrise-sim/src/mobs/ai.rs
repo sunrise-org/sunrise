@@ -4080,7 +4080,7 @@ fn ai_step_after_server_ai(
     );
     update_fall_flying(m, base, w, events);
     reset_effect_fall_distance(m);
-    if super::equine::moved_by_client(m) {
+    if m.rider.is_some_and(|r| r.client) && super::equine::controlled(m) {
         // LivingEntity.travelRidden: the rider's client moves it
         // (handleMoveVehicle), so the server only stops it.
         base.velocity = Vec3::ZERO;
@@ -4704,7 +4704,7 @@ fn ridden_without_ai(
         f64::from(m.ai.yya),
         f64::from(m.ai.zza),
     );
-    if super::equine::moved_by_client(m) {
+    if m.rider.is_some_and(|r| r.client) {
         base.velocity = Vec3::ZERO;
     } else {
         m.travel_until_pause(base, w, level, input, events, pause_movement)

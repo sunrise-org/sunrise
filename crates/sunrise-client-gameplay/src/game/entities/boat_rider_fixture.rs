@@ -9,6 +9,7 @@ use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::boats_common::Boat;
 use sunrise_protocol::{connection::Pipe, packets::play::Serverbound};
 use sunrise_sim::motion::PlayerMotion;
+use sunrise_sim::store::occupant::ClientOccupant;
 use winit::keyboard::KeyCode;
 
 #[derive(Deserialize)]
@@ -108,11 +109,17 @@ impl crate::game::ClientGame<'_> {
                     .expect("boat base spawned above")
                     .velocity;
                 let controlled = self.client.replicas.local().map(|(local, _)| local)
-                    == self.client.riding.first_passenger(boat_key);
+                    == self
+                        .client
+                        .replica_store
+                        .view()
+                        .riding()
+                        .first_passenger(ClientOccupant(boat_key))
+                        .map(ClientOccupant::key);
                 steps.push(json!({
                     "controlled": controlled,
                     "accepts_server_moves": accepts_server_moves,
-                    "hands_busy": self.hands_busy(lp),
+                    "hands_busy": self.hands_busy(),
                     "moves": packets.iter().filter(|p| matches!(p, Serverbound::MoveVehicle(_))).count(),
                     "paddles": packets.iter().filter(|p| matches!(p, Serverbound::PaddleBoat(_))).count(),
                     "spin": format!("{:08x}", boat.delta_rotation.to_bits()),

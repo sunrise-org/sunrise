@@ -37,7 +37,7 @@ use sunrise_world::loot::access::{
     LootFacts, LootOps, LootParam, LootStreams, ParamSet,
 };
 use sunrise_world::loot::eval;
-use sunrise_world::loot::{LootToolAccess, PackOverlay};
+use sunrise_world::loot::{LootAbilityTool, LootToolAccess, PackOverlay};
 use sunrise_world::proof::k_p1::{ProofEffects, ProofReads};
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 use sunrise_world::rows::{BlockRow, RegistryRows, RowRegistry};
@@ -234,14 +234,18 @@ impl<'a> BlockRolls<'a> {
             origin: Some(Vec3::new(0.5, 0.5, 0.5)),
             this: None,
             interacting: None,
+            target: None,
             attacker: None,
             direct_attacker: None,
             last_damage_player: None,
             damage: None,
             tool: Some(held.unwrap_or(&empty) as &dyn LootToolAccess),
+            tool_extra: Some(held.unwrap_or(&empty) as &dyn LootAbilityTool),
             explosion_radius: None,
             block: Some(block),
             enchantment_level: None,
+            enchantment_active: None,
+            container: None,
             luck: 0.0,
         };
         let registries = ItemRegistries::bind(&self.tags);

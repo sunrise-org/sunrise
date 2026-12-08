@@ -158,10 +158,9 @@ impl SideOps for crate::game::client_side::ClientState {
         entity: EntityRef,
     ) -> Option<std::result::Result<Option<&str>, std::num::TryFromIntError>> {
         let remote = self.remote.as_ref()?;
-        Some(
-            i32::try_from(entity.id().get())
-                .map(|id| remote.level_player(id).and_then(|(_, name)| name)),
-        )
+        Some(Ok(remote
+            .level_player(entity.wire_id())
+            .and_then(|(_, name)| name)))
     }
     fn side_remote_overworld_clock(&self) -> Option<i64> {
         self.remote.as_ref().map(|r| r.overworld_clock_time())

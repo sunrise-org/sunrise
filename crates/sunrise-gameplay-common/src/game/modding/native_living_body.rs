@@ -243,16 +243,14 @@ pub struct BodyReads<'a> {
 /// the one it names.
 impl mod_api::__private::LivingReads for BodyReads<'_> {
     fn living_entity(&self, _: LivingParty) -> Option<mod_api::EntityRef> {
-        let id = match self.body {
-            LivingBody::Mob(_, base) => base.id,
-            LivingBody::Player(_) => return None,
-            LivingBody::Stand(s) | LivingBody::Dragon(s) => mod_api::EntityId::new(s.id)?,
+        let (id, incarnation) = match self.body {
+            LivingBody::Mob(_, base) => (base.id, mod_api::Incarnation::ENTITY),
+            LivingBody::Player(p) => (mod_api::EntityId::from_wire(p.id)?, p.incarnation?),
+            LivingBody::Stand(s) | LivingBody::Dragon(s) => {
+                (mod_api::EntityId::new(s.id)?, mod_api::Incarnation::ENTITY)
+            }
         };
-        Some(mod_api::EntityRef::new(
-            self.reads.epoch,
-            id,
-            mod_api::Incarnation::ENTITY,
-        ))
+        Some(mod_api::EntityRef::new(self.reads.epoch, id, incarnation))
     }
     fn living_kind(&self, _: LivingParty) -> Option<mod_api::EntityTypeKey> {
         body_kind(self.body, self.reads.living_types)
@@ -422,10 +420,17 @@ pub trait NativeLivingBodyGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     {
         Some(match target {
             Target::Player => {
+                let incarnation = lp
+                    .common
+                    .pl
+                    .player
+                    .current_guard()
+                    .and_then(|guard| mod_api::Incarnation::new(guard.get()));
                 let p = lp.common.pl.player.as_ref()?;
                 LivingBody::Player(PlayerBody {
                     id: p.entity_id,
                     uuid: None,
+                    incarnation,
                     health: PlayerHealthRead::Synced(&p.health.data, p.health.ids),
                     attributes: Some(&p.attributes),
                     effects: self.native_living_player_effects(lp, target),

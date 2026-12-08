@@ -91,10 +91,8 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Vec3 {
-        if let Some(speed) = lp
-            .common
-            .pl
-            .riding
+        if let Some(speed) = self
+            .local_vehicle()
             .and_then(|v| entity_key_of(&lp.common.lv.store, v))
             .and_then(|key| self.common.mob_speed(&lp.common, key))
         {
@@ -215,11 +213,11 @@ impl crate::game::ClientGame<'_> {
             .uuid_of_player_record(player.record())?;
         let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
         let wire = if remote.profile() == uuid {
-            u32::try_from(remote.entity_id).ok()?
+            EntityId::from_wire(remote.entity_id)?
         } else {
-            remote.player_entity(uuid)?
+            EntityId::new(remote.player_entity(uuid)?)?
         };
-        let replica = self.client.replicas.mint_by_wire(EntityId::new(wire)?)?;
+        let replica = self.client.replicas.mint_by_wire(wire)?;
         let inc = Incarnation::new(replica.serial.get())?;
         Some(mod_api::__private::game::player_body_ref(
             player,

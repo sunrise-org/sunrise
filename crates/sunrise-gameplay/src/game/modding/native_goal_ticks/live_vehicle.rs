@@ -4,38 +4,6 @@ use crate::game::native_entity_riding::visit_passenger_tree;
 use mod_api::{EntityReadError, EntityRef, LivingRef};
 use std::ops::ControlFlow;
 use sunrise_sim::mobs::{LiveMobs, Mob, part_goals::GoalHost};
-use sunrise_sim::store::base::EntityBase;
-
-/// The rider after `after` in seat order, or the first rider when `after` is None.
-fn next_boarded_rider(
-    after: Option<u32>,
-    mut seats: impl FnMut(&mut dyn FnMut(i64, u32) -> bool),
-) -> Option<u32> {
-    let mut after_key = None;
-    if let Some(after) = after {
-        let mut ordinal = 0usize;
-        seats(&mut |place, rider| {
-            if rider == after {
-                after_key = Some((place, ordinal));
-                return true;
-            }
-            ordinal += 1;
-            false
-        });
-        after_key?;
-    }
-    let mut ordinal = 0usize;
-    let mut next = None;
-    seats(&mut |place, rider| {
-        let key = (place, ordinal);
-        ordinal += 1;
-        if after_key.is_none_or(|after| key > after) && next.is_none_or(|(best, _)| key < best) {
-            next = Some((key, rider));
-        }
-        false
-    });
-    next.map(|(_, rider)| rider)
-}
 
 impl GoalCx<'_, '_> {
     pub(super) fn r_entity_dismount_location(
@@ -102,40 +70,14 @@ impl GoalCx<'_, '_> {
         ))
     }
 
-    fn next_scoped_rider(
-        &self,
-        host: &dyn GoalHost,
-        live: &dyn LiveMobs,
-        vehicle: u32,
-        after: Option<u32>,
-    ) -> Option<u32> {
-        if vehicle != self.base.id.get() && live.find(vehicle).is_none() {
-            return host.next_passenger_seat(vehicle, after);
-        }
-        next_boarded_rider(after, |visit| {
-            if host.visit_player_passenger_seats(vehicle, &mut *visit) {
-                return;
-            }
-            let mut found = false;
-            let mut seat = |mob: &Mob, base: &EntityBase| {
-                if !found && mob.extra.mount == Some(vehicle) && !mob.removed && mob.alive() {
-                    found = visit(mob.extra.vehicle_order, base.id.get());
-                }
-            };
-            seat(&*self.m, &*self.base);
-            live.for_each(&mut seat);
-        })
-    }
-
     fn scoped_passengers<'a>(
         &'a self,
         vehicle: u32,
         host: &'a dyn GoalHost,
-        live: &'a dyn LiveMobs,
     ) -> impl Iterator<Item = EntityRef> + 'a {
         let mut after = None;
         std::iter::from_fn(move || {
-            let id = self.next_scoped_rider(host, live, vehicle, after)?;
+            let id = host.next_passenger_seat(vehicle, after)?;
             after = Some(id);
             Some(id)
         })
@@ -147,9 +89,9 @@ impl GoalCx<'_, '_> {
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let (_, host, live) = self.passenger_loan(entity)?;
+        let (_, host, _) = self.passenger_loan(entity)?;
         Ok(self
-            .scoped_passengers(entity.id().get(), host, live)
+            .scoped_passengers(entity.id().get(), host)
             .try_for_each(visit))
     }
 
@@ -167,7 +109,7 @@ impl GoalCx<'_, '_> {
         let (_, host, live) = self.passenger_loan(entity)?;
         Ok(visit_passenger_tree(
             entity.id().get(),
-            |vehicle, after| self.next_scoped_rider(host, live, vehicle, after),
+            |vehicle, after| host.next_passenger_seat(vehicle, after),
             |rider| {
                 if rider == self.base.id.get() {
                     self.m.extra.mount
@@ -185,10 +127,8 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_entity_controlling_passenger(&self, entity: EntityRef) -> Option<LivingRef> {
-        let (vehicle, host, live) = self.passenger_loan(entity).ok()?;
-        let first = self
-            .scoped_passengers(entity.id().get(), host, live)
-            .next()?;
+        let (vehicle, host, _) = self.passenger_loan(entity).ok()?;
+        let first = self.scoped_passengers(entity.id().get(), host).next()?;
         if let Some(rider) = self.entity_mob(first) {
             let tagged = self.w.entity_tag_bit(
                 &rider.kind,

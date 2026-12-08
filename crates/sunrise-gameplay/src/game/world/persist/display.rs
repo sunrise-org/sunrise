@@ -1,17 +1,24 @@
-use mod_api::{Billboard, TextAlignment};
+use mod_api::{Billboard, ItemDisplayContext, TextAlignment};
 use sunrise_core::nbt::Tag;
 use sunrise_game_data::nbt_path::int_value;
+use sunrise_items::items::{ItemStack, Items};
 use sunrise_sim::{
     entity_nbt,
-    save::{float, number, text},
+    save::{float, item_from_nbt, item_to_nbt, number, text},
     store::{
-        classes_generated::{DisplayC, DisplaySlots, TextDisplayC, TextDisplaySlots},
-        entity_store::DisplayBody,
+        classes_generated::{
+            BlockDisplayC, DisplayC, DisplaySlots, ItemDisplayC, TextDisplayC, TextDisplaySlots,
+        },
+        entity_store::{DisplayBody, DisplayKindSlots},
         key::EntityKey,
         occupant::ServerOccupant,
-        synced::types::SlotComponent,
+        synced::{
+            identity::IdentityAssign,
+            types::{SlotBlockState, SlotComponent, SlotItemStack},
+        },
     },
 };
+use sunrise_world::registry::{BlockRegistry, BlockStateId};
 
 pub(in crate::game) const SHADOW: i8 = 1;
 pub(in crate::game) const SEE_THROUGH: i8 = 2;
@@ -47,11 +54,17 @@ const TEXT_KEYS: [&str; 8] = [
     "alignment",
 ];
 
+/// The keys a block display's own synced slots own in its save.
+const BLOCK_KEYS: [&str; 1] = ["block_state"];
+
+/// The keys an item display's own synced slots and stack own in its save.
+const ITEM_KEYS: [&str; 2] = ["item", "item_display"];
+
 /// `Display.readAdditionalSaveData`'s synced values, decoded before the entity holds them.
 #[derive(Clone, Debug)]
 pub struct DisplayNbt {
     pub display: DisplaySlots,
-    pub text: Option<TextDisplaySlots>,
+    pub kind: DisplayKindSlots,
 }
 
 /// `ExtraCodecs.MATRIX4F` or the decomposed `Transformation` codec: translation, left rotation, scale, right rotation.
@@ -179,20 +192,76 @@ fn read_display_slots(tag: &Tag) -> DisplaySlots {
 pub fn read_text_display_nbt(tag: &Tag) -> DisplayNbt {
     DisplayNbt {
         display: read_display_slots(tag),
-        text: Some(read_text_slots(tag)),
+        kind: DisplayKindSlots::Text(read_text_slots(tag)),
     }
 }
 
+/// `BlockDisplay.readAdditionalSaveData`: `block_state` over the default air state.
+fn read_block_kind(registry: &BlockRegistry, tag: &Tag) -> DisplayKindSlots {
+    let mut slots = DisplayBody::with_block()
+        .block()
+        .cloned()
+        .expect("a block display body holds block slots");
+    if let Some(state) = tag
+        .get("block_state")
+        .and_then(|state| entity_nbt::state_from_nbt(registry, state))
+    {
+        slots.data_block_state_id = SlotBlockState(state.0 as i32);
+    }
+    DisplayKindSlots::Block(slots)
+}
+
+/// `ItemDisplay.readAdditionalSaveData`: `item` (empty when absent) and the `item_display` context.
+fn read_item_kind(tag: &Tag) -> DisplayKindSlots {
+    let mut slots = DisplayBody::with_item()
+        .item()
+        .cloned()
+        .expect("an item display body holds item slots");
+    if let Some(context) = text(tag.get("item_display")).and_then(|name| {
+        ItemDisplayContext::ALL
+            .iter()
+            .position(|c| c.name() == name)
+    }) {
+        slots.data_item_display_id = context as i8;
+    }
+    let stack = tag
+        .get("item")
+        .and_then(item_from_nbt)
+        .filter(|item| item.count != 0 && &*item.item != "minecraft:air");
+    DisplayKindSlots::Item { slots, stack }
+}
+
 impl crate::game::ServerGame<'_> {
-    /// `Display.readAdditionalSaveData` for the three display kinds; block and item contents stay in the raw save.
+    /// `Display.readAdditionalSaveData` for the three display kinds.
     pub fn read_display_nbt(&self, kind: &str, tag: &Tag) -> Option<DisplayNbt> {
-        match kind {
-            "minecraft:text_display" => Some(read_text_display_nbt(tag)),
-            "minecraft:block_display" | "minecraft:item_display" => Some(DisplayNbt {
-                display: read_display_slots(tag),
-                text: None,
-            }),
-            _ => None,
+        let slots = match kind {
+            "minecraft:text_display" => DisplayKindSlots::Text(read_text_slots(tag)),
+            "minecraft:block_display" => read_block_kind(self.common.pack.assets.registry, tag),
+            "minecraft:item_display" => read_item_kind(tag),
+            _ => return None,
+        };
+        Some(DisplayNbt {
+            display: read_display_slots(tag),
+            kind: slots,
+        })
+    }
+
+    /// The `DATA_ITEM_STACK_ID` assignment an item display's stack syncs as: the wire stack, else a placeholder carrying the count.
+    pub(in crate::game) fn display_item_assign(
+        &mut self,
+        stack: &Option<ItemStack>,
+    ) -> IdentityAssign<SlotItemStack> {
+        let Some(item) = stack else {
+            return IdentityAssign::CanonicalDefault;
+        };
+        let wire = self
+            .server
+            .lan
+            .as_mut()
+            .and_then(|host| host.hub.stack(stack));
+        match wire {
+            Some(wire) => IdentityAssign::Distinct(SlotItemStack::from_stack(Some(wire))),
+            None => IdentityAssign::Distinct(SlotItemStack::new(1, item.count as i32)),
         }
     }
 
@@ -203,7 +272,16 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         loaded: &DisplayNbt,
     ) {
+        let item_assign = match &loaded.kind {
+            DisplayKindSlots::Item { stack, .. } => Some(self.display_item_assign(stack)),
+            _ => None,
+        };
         let mut edit = self.edit_server(lp);
+        if let DisplayKindSlots::Item { stack, .. } = &loaded.kind
+            && let Some(mut body) = edit.body_live(key)
+        {
+            body.set_display_item_stack(stack.clone());
+        }
         let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
             return;
         };
@@ -243,23 +321,48 @@ impl crate::game::ServerGame<'_> {
                 d.data_glow_color_override_id,
             );
         }
-        if let Some(t) = &loaded.text
-            && let Some(mut view) = synced.view::<TextDisplayC>()
-        {
-            view.set(TextDisplayC::DATA_TEXT_ID, t.data_text_id.clone());
-            view.set(TextDisplayC::DATA_LINE_WIDTH_ID, t.data_line_width_id);
-            view.set(
-                TextDisplayC::DATA_BACKGROUND_COLOR_ID,
-                t.data_background_color_id,
-            );
-            view.set(TextDisplayC::DATA_TEXT_OPACITY_ID, t.data_text_opacity_id);
-            view.set(TextDisplayC::DATA_STYLE_FLAGS_ID, t.data_style_flags_id);
+        match &loaded.kind {
+            DisplayKindSlots::None => {}
+            DisplayKindSlots::Block(b) => {
+                if let Some(mut view) = synced.view::<BlockDisplayC>() {
+                    view.set(BlockDisplayC::DATA_BLOCK_STATE_ID, b.data_block_state_id);
+                }
+            }
+            DisplayKindSlots::Item { slots, .. } => {
+                if let Some(mut view) = synced.view::<ItemDisplayC>() {
+                    if let Some(assign) = item_assign {
+                        view.assign(ItemDisplayC::DATA_ITEM_STACK_ID, assign);
+                    }
+                    view.set(
+                        ItemDisplayC::DATA_ITEM_DISPLAY_ID,
+                        slots.data_item_display_id,
+                    );
+                }
+            }
+            DisplayKindSlots::Text(t) => {
+                if let Some(mut view) = synced.view::<TextDisplayC>() {
+                    view.set(TextDisplayC::DATA_TEXT_ID, t.data_text_id.clone());
+                    view.set(TextDisplayC::DATA_LINE_WIDTH_ID, t.data_line_width_id);
+                    view.set(
+                        TextDisplayC::DATA_BACKGROUND_COLOR_ID,
+                        t.data_background_color_id,
+                    );
+                    view.set(TextDisplayC::DATA_TEXT_OPACITY_ID, t.data_text_opacity_id);
+                    view.set(TextDisplayC::DATA_STYLE_FLAGS_ID, t.data_style_flags_id);
+                }
+            }
         }
+        edit.commit();
     }
 }
 
 /// `Display.addAdditionalSaveData` from the synced slots: the settings as the codecs read them, defaults included.
-pub(in crate::game) fn write_display_nbt(body: &DisplayBody, tag: &mut Tag) {
+pub(in crate::game) fn write_display_nbt(
+    body: &DisplayBody,
+    registry: &BlockRegistry,
+    items: &Items,
+    tag: &mut Tag,
+) {
     let Tag::Compound(fields) = tag else { return };
     let real = |v: f32| Tag::Float(if v == 0.0 { 0 } else { v.to_bits() });
     let floats = |parts: &[f32]| Tag::List(parts.iter().copied().map(real).collect());
@@ -310,6 +413,24 @@ pub(in crate::game) fn write_display_nbt(body: &DisplayBody, tag: &mut Tag) {
             ]),
         );
     }
+    if let Some(block) = body.block() {
+        let state = BlockStateId(block.data_block_state_id.0 as u32);
+        fields.insert(
+            "block_state".into(),
+            entity_nbt::state_to_nbt(registry, state),
+        );
+    }
+    if let Some(item) = body.item() {
+        match body.item_stack() {
+            Some(stack) => fields.insert("item".into(), item_to_nbt(stack, items)),
+            None => fields.remove(&"item".into()),
+        };
+        let context = ItemDisplayContext::ALL
+            .get(usize::try_from(item.data_item_display_id).unwrap_or_default())
+            .copied()
+            .unwrap_or(ItemDisplayContext::None);
+        fields.insert("item_display".into(), Tag::String(context.name().into()));
+    }
     let Some(t) = body.text() else { return };
     let flags = t.data_style_flags_id;
     let alignment = if flags & ALIGN_LEFT != 0 {
@@ -337,12 +458,13 @@ pub(in crate::game) fn write_display_nbt(body: &DisplayBody, tag: &mut Tag) {
 /// Keep only the fields the display's synced slots do not own.
 pub(in crate::game) fn strip_display_nbt(display: &DisplayNbt, tag: &mut Tag) {
     let Tag::Compound(fields) = tag else { return };
-    let text: &[&str] = if display.text.is_some() {
-        &TEXT_KEYS
-    } else {
-        &[]
+    let own: &[&str] = match display.kind {
+        DisplayKindSlots::None => &[],
+        DisplayKindSlots::Block(_) => &BLOCK_KEYS,
+        DisplayKindSlots::Item { .. } => &ITEM_KEYS,
+        DisplayKindSlots::Text(_) => &TEXT_KEYS,
     };
-    for &key in DISPLAY_KEYS.iter().chain(text) {
+    for &key in DISPLAY_KEYS.iter().chain(own) {
         fields.remove(&key.into());
     }
 }

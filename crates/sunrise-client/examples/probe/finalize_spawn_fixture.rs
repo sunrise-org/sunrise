@@ -38,7 +38,9 @@ use sunrise_sim::store::{
 use sunrise_world::loot::PackOverlay;
 
 fn placed(base: &EntityBase, pos: Vec3) -> EntityBase {
-    EntityBase::new(base.id, base.kind, base.uuid, pos, DEFAULT_MAX_AIR)
+    let mut moved = *base;
+    moved.set_unpublished_position(pos);
+    moved
 }
 
 struct Level<'a> {

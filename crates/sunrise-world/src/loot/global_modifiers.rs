@@ -19,6 +19,9 @@ pub trait ModifierRoll<'f> {
         &'f dyn LootRegistries,
         &'f dyn LootLevelReads,
     );
+    fn queried_table_id(&self) -> Option<&'f str> {
+        None
+    }
     fn next_int(&mut self) -> i32;
     fn next_int_bound(&mut self, bound: i32) -> i32;
     fn next_long(&mut self) -> i64;
@@ -180,9 +183,12 @@ impl GlobalLootModifiers {
             }
             if let Err(error) = instance.decoded.apply.apply(context, generated) {
                 log::warn!(
-                    "loot modifier {} (type {}) refused: {}",
+                    "loot modifier {} (type {}) on table {} refused: {}",
                     instance.id,
                     instance.kind,
+                    context
+                        .queried_table_id()
+                        .unwrap_or(super::query::UNKNOWN_LOOT_TABLE),
                     error
                 );
             }

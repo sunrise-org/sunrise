@@ -8,8 +8,10 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::World;
+use sunrise_sim::lan::player_record::PlayerBody;
 use sunrise_sim::motion::{MotionWorld, PlayerMotion};
 use sunrise_sim::sprint::Keys;
+use sunrise_sim::store::occupant::ServerOccupant;
 
 /// The keys a bot's input presses: the direction flags by sign (sprint and the server's input
 /// packet read them), and the exact move vector when it isn't a key's (a stick's).
@@ -129,9 +131,10 @@ impl crate::game::ServerGame<'_> {
         if self.server.players.actor_uuid() == Some(uuid) {
             self.server.players.actor_conn()?;
             let p = lp.common.pl.player.as_ref()?;
-            let mut body =
-                (p.health.health() > 0.0 && !p.spectator && lp.common.pl.riding.is_none())
-                    .then(|| p.clone())?;
+            let mut body = (p.health.health() > 0.0
+                && !p.spectator
+                && self.server_acting_vehicle_id(lp).is_none())
+            .then(|| p.clone())?;
             body.glider = self.common.glider_worn(&lp.common);
             body.leather_boots = worn_boots::leather_boots(&lp.common.pl.armor);
             let using = lp
@@ -157,7 +160,13 @@ impl crate::game::ServerGame<'_> {
                 && !view.death.dead
                 && g.uuid == uuid
                 && g.dimension == lp.common.lv.dim().id()
-                && view.vehicle.is_none()
+                && view.body.current_guard().is_some_and(|guard| {
+                    let rider = ServerOccupant::Player(PlayerBody {
+                        key: g.player,
+                        guard,
+                    });
+                    !lp.common.lv.store.riding().is_passenger(rider)
+                })
                 && !record.mode_view().spectator())
             .then_some((g, record))
         })?;

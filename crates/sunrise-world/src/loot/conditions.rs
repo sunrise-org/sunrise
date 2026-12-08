@@ -1,21 +1,33 @@
 //! Loot conditions: one exhaustive match over the bound condition bodies, drawing in vanilla order.
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::access::{
-    BlockFacts, BlockPropertyKind, LootCx, LootEntityFacts, LootError, LootFacts, LootItems,
-    LootParam, RegisteredCall,
+    BlockFacts, BlockPropertyKind, DamageFacts, EnvValue, LootCx, LootEntityFacts, LootError,
+    LootFacts, LootItems, LootLevelReads, LootParam, LootRegistries, RegisteredCall,
 };
 use super::bind::LootGeneration;
-use super::eval::{registered_failure, unsupported};
+use super::eval::registered_failure;
+use super::functions::contains_tag;
+use super::item_predicates::{self, ComponentStack};
 use super::kinds::EntityTarget;
-use super::providers::{eval_float, eval_int};
+use super::pool::{empty_stack, slot_range_ids, slot_span};
+use super::providers::{eval_float, eval_int, eval_level_value};
 use super::schema::ConditionBody;
 use super::tree::{
     BlockPredicate, BlockSet, ConditionId, FloatRange, IntRange, StatePropertyMatcher,
     StateValueMatcher,
 };
 use super::visit::VisitStack;
-use crate::rows::{RegistryRows, RowRegistry};
-use sunrise_core::{identifier::Identifier, nbt::compare_nbt, text::parse_java_integer};
+use super::{LootStackAccess, components_match};
+use crate::environment_attributes::{self, Entry as EnvEntry, Value as EnvSetting};
+use crate::rows::RowRegistry;
+use serde_json::Value;
+use sunrise_core::{
+    equipment_slot::EquipmentSlot,
+    geometry::Vec3,
+    identifier::Identifier,
+    nbt::{Compound, compare_nbt},
+    text::parse_java_integer,
+};
 
 /// Tests one bound predicate; a predicate already on the visit stack is false.
 pub fn test_condition<I: LootItems>(
@@ -83,24 +95,34 @@ fn evaluate<I: LootItems>(
         }
         ConditionBody::RandomChanceWithEnchantedBonus {
             unenchanted_chance,
+            enchanted_chance,
             enchantment,
-            ..
         } => {
-            if cx.ops.facts.attacker.is_some() {
-                return Err(unsupported(&format!(
-                    "random_chance_with_enchanted_bonus on {enchantment}: the attacker's enchantment level"
-                )));
-            }
-            Ok(cx.stream.next_float() < *unenchanted_chance)
+            let level = match cx.ops.facts.attacker {
+                Some(attacker) if attacker.lazy.kind_facts().living => cx
+                    .ops
+                    .items
+                    .enchantment_level(enchantment, attacker)
+                    .min(crate::loot::MAX_LOOT_LEVEL),
+                Some(_) | None => 0,
+            };
+            let chance = if level > 0 {
+                eval_level_value(gen_, *enchanted_chance, level, cx, visit)?
+            } else {
+                *unenchanted_chance
+            };
+            Ok(cx.stream.next_float() < chance)
         }
-        ConditionBody::EntityProperties { predicate, .. } => match predicate {
+        ConditionBody::EntityProperties { predicate, entity } => match predicate {
             None => Ok(true),
-            Some(_) => Err(unsupported("entity_properties with a predicate")),
+            Some(predicate) => {
+                EntityMatch::of(cx).matches(predicate, target_facts(cx.ops.facts, *entity))
+            }
         },
         ConditionBody::KilledByPlayer => Ok(cx.ops.facts.set.contains(LootParam::LastDamagePlayer)),
         ConditionBody::EntityScores { scores, entity } => {
             let facts = cx.ops.facts;
-            let Some(target) = target_facts(facts, *entity)? else {
+            let Some(target) = target_facts(facts, *entity) else {
                 return Ok(false);
             };
             for (objective, range) in scores.iter() {
@@ -115,12 +137,25 @@ fn evaluate<I: LootItems>(
         }
         ConditionBody::MatchBlock { predicate } => match cx.ops.facts.block {
             None => Ok(false),
-            Some(block) => block_predicate_holds(predicate, block, cx.ops.items.registries()),
+            Some(block) => block_predicate_holds(predicate, block, cx.ops.items),
         },
         ConditionBody::MatchTool { predicate } => match (cx.ops.facts.tool, predicate) {
             (None, _) => Ok(false),
             (Some(_), None) => Ok(true),
-            (Some(_), Some(_)) => Err(unsupported("match_tool with a predicate")),
+            (Some(tool), Some(predicate)) => {
+                let items = cx.ops.items;
+                let extra = cx.ops.facts.tool_extra;
+                let components = items.tool_components(tool, extra)?;
+                let count = extra
+                    .and_then(|extra| extra.resident_scalars())
+                    .map_or(1, |(count, _)| {
+                        i32::try_from(count.get()).unwrap_or(i32::MAX)
+                    });
+                let stack = ComponentStack::new(tool.item_id(), count, &components);
+                Ok(item_predicates::matches(predicate, &stack, |r, t, i| {
+                    contains_tag(items, r, t, i)
+                }))
+            }
         },
         ConditionBody::TableBonus {
             enchantment,
@@ -153,16 +188,25 @@ fn evaluate<I: LootItems>(
             match (facts.origin, facts.damage, predicate) {
                 (None, _, _) | (_, None, _) => Ok(false),
                 (Some(_), Some(_), None) => Ok(true),
-                (Some(_), Some(_), Some(_)) => {
-                    Err(unsupported("damage_source_properties with a predicate"))
+                (Some(_), Some(damage), Some(predicate)) => {
+                    EntityMatch::of(cx).damage(predicate, damage)
                 }
             }
         }
-        ConditionBody::LocationCheck { predicate, .. } => match (cx.ops.facts.origin, predicate) {
-            (None, _) => Ok(false),
-            (Some(_), None) => Ok(true),
-            (Some(_), Some(_)) => Err(unsupported("location_check with a predicate")),
-        },
+        ConditionBody::LocationCheck { predicate, offset } => {
+            match (cx.ops.facts.origin, predicate) {
+                (None, _) => Ok(false),
+                (Some(_), None) => Ok(true),
+                (Some(origin), Some(predicate)) => {
+                    let at = Vec3::new(
+                        origin.x + f64::from(offset.x),
+                        origin.y + f64::from(offset.y),
+                        origin.z + f64::from(offset.z),
+                    );
+                    cx.ops.reads.location_matches(predicate, at)
+                }
+            }
+        }
         ConditionBody::WeatherCheck {
             raining,
             thundering,
@@ -192,12 +236,12 @@ fn evaluate<I: LootItems>(
                 eval_float(gen_, *value, cx, visit)
             })
         }
-        ConditionBody::EnchantmentActiveCheck { .. } => Err(unsupported(
-            "enchantment_active_check: LootFacts carries no enchantment_active parameter",
-        )),
-        ConditionBody::EnvironmentAttributeCheck { attribute, .. } => Err(unsupported(&format!(
-            "environment_attribute_check on {attribute}: no attribute id resolver"
-        ))),
+        ConditionBody::EnchantmentActiveCheck { active } => {
+            Ok(cx.ops.facts.enchantment_active == Some(*active))
+        }
+        ConditionBody::EnvironmentAttributeCheck { attribute, value } => {
+            environment_holds(cx.ops.reads, cx.ops.facts.origin, attribute, value)
+        }
         ConditionBody::Registered(rule) => {
             let call = RegisteredCall {
                 facts: cx.ops.facts,
@@ -213,11 +257,12 @@ fn evaluate<I: LootItems>(
 }
 
 /// `MatchBlock.test` once `BLOCK_STATE` is present: `matchesState`, then `matchesBlockEntity` on `BLOCK_ENTITY`.
-fn block_predicate_holds(
+fn block_predicate_holds<I: LootItems>(
     predicate: &BlockPredicate,
     block: BlockFacts<'_>,
-    rows: &dyn RegistryRows,
+    items: &I,
 ) -> Result<bool, LootError> {
+    let rows = items.registries();
     if let Some(blocks) = &predicate.blocks {
         let listed = match blocks {
             BlockSet::Tag(tag) => rows.has_tag(RowRegistry::BLOCK, tag, block.block.0),
@@ -236,22 +281,29 @@ fn block_predicate_holds(
         let Some(entity) = block.entity else {
             return Ok(false);
         };
-        let actual = entity.compound();
-        let held = actual.len() >= expected.len()
-            && expected
-                .iter()
-                .all(|(key, value)| compare_nbt(value, actual.get(key)));
-        if !held {
+        if !compound_holds(expected, entity.compound()) {
             return Ok(false);
         }
     }
     match (&predicate.components, block.entity) {
         (None, _) => Ok(true),
         (Some(_), None) => Ok(false),
-        (Some(_), Some(_)) => Err(unsupported(
-            "match_block component matchers: the block entity's components",
-        )),
+        (Some(matchers), Some(entity)) => {
+            let empty = Compound::new();
+            let components = entity.components().unwrap_or(&empty);
+            Ok(components_match(matchers, components, &|r, t, i| {
+                contains_tag(items, r, t, i)
+            }))
+        }
     }
+}
+
+/// `NbtUtils.compareNbt` of a compound pattern against a saved compound.
+fn compound_holds(expected: &Compound, actual: &Compound) -> bool {
+    actual.len() >= expected.len()
+        && expected
+            .iter()
+            .all(|(key, value)| compare_nbt(value, actual.get(key)))
 }
 
 /// `PropertyMatcher.match`: a property the block's definition lacks fails; values compare as their property type.
@@ -313,20 +365,536 @@ fn clock_time(clock: &Identifier, total: i64, period: Option<i64>) -> Result<i64
     }
 }
 
-fn target_facts<'a>(
+/// `LootContext.EntityTarget`: the entity its parameter names, when the roll has one.
+pub(super) fn target_facts<'a>(
     facts: &LootFacts<'a>,
     target: EntityTarget,
-) -> Result<Option<LootEntityFacts<'a>>, LootError> {
+) -> Option<LootEntityFacts<'a>> {
     match target {
-        EntityTarget::This => Ok(facts.this),
-        EntityTarget::Attacker => Ok(facts.attacker),
-        EntityTarget::DirectAttacker => Ok(facts.direct_attacker),
-        EntityTarget::AttackingPlayer => Ok(facts.last_damage_player),
-        EntityTarget::TargetEntity => Err(unsupported("the target_entity loot parameter")),
-        EntityTarget::InteractingEntity => {
-            Err(unsupported("the interacting_entity loot parameter"))
+        EntityTarget::This => facts.this,
+        EntityTarget::Attacker => facts.attacker,
+        EntityTarget::DirectAttacker => facts.direct_attacker,
+        EntityTarget::AttackingPlayer => facts.last_damage_player,
+        EntityTarget::TargetEntity => facts.target,
+        EntityTarget::InteractingEntity => facts.interacting,
+    }
+}
+
+/// `EntityPredicate` and `DamageSourcePredicate` over one roll's items, level and origin; they draw nothing.
+struct EntityMatch<'c, I> {
+    items: &'c I,
+    reads: &'c dyn LootLevelReads,
+    origin: Option<Vec3>,
+}
+
+impl<'c, I: LootItems> EntityMatch<'c, I> {
+    fn of(cx: &LootCx<'c, '_, I>) -> Self {
+        Self {
+            items: cx.ops.items,
+            reads: cx.ops.reads,
+            origin: cx.ops.facts.origin,
         }
     }
+
+    /// `EntityPredicate.matches`: no entity fails, else every sub-predicate holds in `PREDICATE_TYPE_ORDER`.
+    fn matches(
+        &self,
+        predicate: &Value,
+        entity: Option<LootEntityFacts<'_>>,
+    ) -> Result<bool, LootError> {
+        let Some(entity) = entity else {
+            return Ok(false);
+        };
+        let parts = predicate
+            .as_object()
+            .ok_or_else(|| malformed("entity predicate", predicate))?;
+        let mut ordered: Vec<(u8, &str, &Value)> = parts
+            .iter()
+            .map(|(key, part)| {
+                let key = key.strip_prefix("minecraft:").unwrap_or(key);
+                (part_order(key), key, part)
+            })
+            .collect();
+        ordered.sort_by_key(|&(order, ..)| order);
+        for (_, key, part) in ordered {
+            if !self.part(key, part, entity)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn part(
+        &self,
+        key: &str,
+        part: &Value,
+        entity: LootEntityFacts<'_>,
+    ) -> Result<bool, LootError> {
+        let rows = self.items.registries();
+        let kind = entity.lazy.kind_facts();
+        match key {
+            "entity_type" => holder_set_holds(rows, RowRegistry::ENTITY_TYPE, part, entity.row.0),
+            "location" => self.reads.location_matches(part, entity.pos),
+            "distance" => match self.origin {
+                Some(origin) => distance_holds(part, origin, entity.pos),
+                None => Ok(false),
+            },
+            "effects" => self.effects_hold(part, entity),
+            "nbt" => nbt_holds(part, entity),
+            "flags" => flags_hold(part, entity),
+            "equipment" => self.equipment_holds(part, entity),
+            "vehicle" => self.matches(part, entity.lazy.vehicle()),
+            "passenger" => self.matches(part, entity.lazy.passenger()),
+            "targeted_entity" => self.matches(part, entity.lazy.targeted()),
+            "team" => {
+                let team = part.as_str().ok_or_else(|| malformed("team", part))?;
+                Ok(entity.lazy.team() == Some(team))
+            }
+            "slots" => self.slots_hold(part, entity),
+            "components" => components_hold(part, entity),
+            "type_specific/fishing_hook" => match bool_field(part, "in_open_water")? {
+                None => Ok(true),
+                Some(want) => match entity.lazy.fishing_hook_in_open_water() {
+                    Some(open) => Ok(open == want),
+                    None if is_type(rows, entity, "minecraft:fishing_bobber") => {
+                        Err(not_supplied(key, "whether the hook fishes in open water"))
+                    }
+                    None => Ok(false),
+                },
+            },
+            "type_specific/cube_mob" => match kind.cube_size {
+                Some(size) => ints_hold(part.get("size"), size),
+                None => Ok(false),
+            },
+            "type_specific/raider" => match kind.captain {
+                Some(captain) => {
+                    let has_raid = bool_field(part, "has_raid")?.unwrap_or(false);
+                    let is_captain = bool_field(part, "is_captain")?.unwrap_or(false);
+                    // LootEntityReads carries no raid, so a raider counts as outside one, as before the rework.
+                    Ok(!has_raid && captain == is_captain)
+                }
+                None => Ok(false),
+            },
+            "type_specific/sheep" => match kind.sheep {
+                Some((_, sheared)) => {
+                    Ok(bool_field(part, "sheared")?.is_none_or(|want| want == sheared))
+                }
+                None => Ok(false),
+            },
+            "type_specific/player" => {
+                if !is_type(rows, entity, "minecraft:player") {
+                    Ok(false)
+                } else if part.as_object().is_some_and(serde_json::Map::is_empty) {
+                    Ok(true)
+                } else {
+                    Err(not_supplied(
+                        key,
+                        "the player's game mode, stats, recipes and advancements",
+                    ))
+                }
+            }
+            "type_specific/lightning" => {
+                if is_type(rows, entity, "minecraft:lightning_bolt") {
+                    Err(not_supplied(key, "the bolt's struck entities and fires"))
+                } else {
+                    Ok(false)
+                }
+            }
+            "stepping_on" | "movement_affected_by" => Err(not_supplied(
+                key,
+                "whether the entity is on the ground and where",
+            )),
+            "movement" => Err(not_supplied(key, "the entity's movement")),
+            "periodic_tick" => Err(not_supplied(key, "the entity's tick count")),
+            "predicates" => Err(not_supplied(key, "the entity's data components")),
+            "entity_tags" => Err(not_supplied(key, "the entity's command tags")),
+            unknown => Err(LootError::Effect(format!(
+                "entity predicate names an unknown sub-predicate {unknown}"
+            ))),
+        }
+    }
+
+    /// `MobEffectsPredicate.matches`: a living entity with every listed effect inside its bounds.
+    fn effects_hold(&self, part: &Value, entity: LootEntityFacts<'_>) -> Result<bool, LootError> {
+        let wanted = part.as_object().ok_or_else(|| malformed("effects", part))?;
+        if !entity.lazy.kind_facts().living {
+            return Ok(false);
+        }
+        let active = entity.lazy.effects();
+        for (id, want) in wanted {
+            let Some(have) = active.effect(&parse_id(id)?) else {
+                return Ok(false);
+            };
+            let held = ints_hold(want.get("amplifier"), have.amplifier)?
+                && ints_hold(want.get("duration"), have.duration)?
+                && bool_field(want, "ambient")?.is_none_or(|ambient| ambient == have.ambient)
+                && bool_field(want, "visible")?.is_none_or(|visible| visible == have.visible);
+            if !held {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `EntityEquipmentPredicate.matches`: a living entity whose listed slots pass, an empty slot as `ItemStack.EMPTY`.
+    fn equipment_holds(
+        &self,
+        part: &Value,
+        entity: LootEntityFacts<'_>,
+    ) -> Result<bool, LootError> {
+        if !part.is_object() {
+            return Err(malformed("equipment", part));
+        }
+        if !entity.lazy.kind_facts().living {
+            return Ok(false);
+        }
+        let slots = [
+            ("head", EquipmentSlot::Head),
+            ("chest", EquipmentSlot::Chest),
+            ("legs", EquipmentSlot::Legs),
+            ("feet", EquipmentSlot::Feet),
+            ("body", EquipmentSlot::Body),
+            ("mainhand", EquipmentSlot::MainHand),
+            ("offhand", EquipmentSlot::OffHand),
+        ];
+        for (name, slot) in slots {
+            let Some(want) = part.get(name) else {
+                continue;
+            };
+            let held = match entity.lazy.equipment(slot) {
+                Some(stack) => self.item_holds(want, stack),
+                None => self.item_holds(want, &empty_stack()),
+            };
+            if !held {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    /// `SlotsPredicate.matches`: each range has a slot whose stack passes its item predicate.
+    fn slots_hold(&self, part: &Value, entity: LootEntityFacts<'_>) -> Result<bool, LootError> {
+        let ranges = part.as_object().ok_or_else(|| malformed("slots", part))?;
+        for (name, want) in ranges {
+            let ids = slot_range_ids(name).ok_or_else(|| {
+                LootError::Effect(format!(
+                    "slots predicate names an unknown slot range {name}"
+                ))
+            })?;
+            let Some(span) = slot_span(&ids) else {
+                return Ok(false);
+            };
+            let source = entity.lazy.slots(span);
+            let held = ids.iter().any(|&slot| {
+                source
+                    .stack(slot)
+                    .is_some_and(|stack| self.item_holds(want, stack))
+            });
+            if !held {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn item_holds(&self, predicate: &Value, stack: &dyn LootStackAccess) -> bool {
+        let items = self.items;
+        item_predicates::matches(predicate, stack, |r, t, i| contains_tag(items, r, t, i))
+    }
+
+    /// `DamageSourcePredicate.matches`: its type tags, then the direct and causing entities, then `isDirect`.
+    fn damage(&self, predicate: &Value, damage: DamageFacts<'_>) -> Result<bool, LootError> {
+        let rows = self.items.registries();
+        if let Some(tags) = predicate.get("tags") {
+            for tag in tags.as_array().ok_or_else(|| malformed("tags", tags))? {
+                let set = tag
+                    .get("id")
+                    .ok_or_else(|| malformed("tag predicate", tag))?;
+                let expected =
+                    bool_field(tag, "expected")?.ok_or_else(|| malformed("tag predicate", tag))?;
+                if holder_set_holds(rows, RowRegistry::DAMAGE_TYPE, set, damage.row.0)? != expected
+                {
+                    return Ok(false);
+                }
+            }
+        }
+        if let Some(direct) = predicate.get("direct_entity")
+            && !self.matches(direct, damage.direct)?
+        {
+            return Ok(false);
+        }
+        if let Some(source) = predicate.get("source_entity")
+            && !self.matches(source, damage.causing)?
+        {
+            return Ok(false);
+        }
+        let is_direct = match (damage.direct, damage.causing) {
+            (None, None) => true,
+            (Some(direct), Some(causing)) => direct.uuid == causing.uuid,
+            (Some(_), None) | (None, Some(_)) => false,
+        };
+        Ok(bool_field(predicate, "is_direct")?.is_none_or(|want| want == is_direct))
+    }
+}
+
+/// `EntityPredicate.PREDICATE_TYPE_ORDER`: the type first, then the plain parts, the nested entities, the NBT last.
+fn part_order(key: &str) -> u8 {
+    match key {
+        "entity_type" => 0,
+        "vehicle"
+        | "passenger"
+        | "targeted_entity"
+        | "type_specific/lightning"
+        | "type_specific/player" => 2,
+        "nbt" => 3,
+        _ => 1,
+    }
+}
+
+/// `RegistryCodecs.holderSet`: a `#tag`, one id or a list of ids, holding when `row` is a member.
+fn holder_set_holds(
+    rows: &dyn LootRegistries,
+    registry: RowRegistry,
+    set: &Value,
+    row: u32,
+) -> Result<bool, LootError> {
+    let listed = |id: &str| -> Result<bool, LootError> {
+        Ok(rows.row(registry, &parse_id(id)?) == Some(row))
+    };
+    if let Some(text) = set.as_str() {
+        return match text.strip_prefix('#') {
+            Some(tag) => Ok(rows.has_tag(registry, &parse_id(tag)?, row)),
+            None => listed(text),
+        };
+    }
+    for id in set.as_array().ok_or_else(|| malformed("holder set", set))? {
+        if listed(id.as_str().ok_or_else(|| malformed("holder set", set))?)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn is_type(rows: &dyn LootRegistries, entity: LootEntityFacts<'_>, id: &str) -> bool {
+    Identifier::parse(id)
+        .ok()
+        .and_then(|id| rows.row(RowRegistry::ENTITY_TYPE, &id))
+        == Some(entity.row.0)
+}
+
+/// `DistancePredicate.matches`: per-axis float distances, then the squared horizontal and absolute ones.
+fn distance_holds(part: &Value, origin: Vec3, at: Vec3) -> Result<bool, LootError> {
+    let x = (origin.x - at.x) as f32;
+    let y = (origin.y - at.y) as f32;
+    let z = (origin.z - at.z) as f32;
+    Ok(doubles_hold(part.get("x"), f64::from(x.abs()), false)?
+        && doubles_hold(part.get("y"), f64::from(y.abs()), false)?
+        && doubles_hold(part.get("z"), f64::from(z.abs()), false)?
+        && doubles_hold(part.get("horizontal"), f64::from(x * x + z * z), true)?
+        && doubles_hold(part.get("absolute"), f64::from(x * x + y * y + z * z), true)?)
+}
+
+/// `EntityNbtPredicate`: the entity's saved compound holds the pattern.
+fn nbt_holds(part: &Value, entity: LootEntityFacts<'_>) -> Result<bool, LootError> {
+    let Some(sunrise_core::nbt::Tag::Compound(pattern)) = super::nbt_predicate_tag(part) else {
+        return Err(malformed("nbt", part));
+    };
+    let saved = entity
+        .lazy
+        .nbt()
+        .ok_or_else(|| not_supplied("nbt", "the entity's saved NBT"))?;
+    Ok(compound_holds(&pattern, saved.compound()))
+}
+
+/// `EntityFlagsPredicate.matches`, in its field order; a flag the entity facts do not carry is refused.
+fn flags_hold(part: &Value, entity: LootEntityFacts<'_>) -> Result<bool, LootError> {
+    let flags = entity.flags;
+    let living = entity.lazy.kind_facts().living;
+    if bool_field(part, "is_on_ground")?.is_some() {
+        return Err(not_supplied("flags", "whether the entity is on the ground"));
+    }
+    let plain = [
+        ("is_on_fire", flags.on_fire),
+        ("is_sneaking", flags.crouching),
+        ("is_sprinting", flags.sprinting),
+        ("is_swimming", flags.swimming),
+    ];
+    for (name, have) in plain {
+        if bool_field(part, name)?.is_some_and(|want| want != have) {
+            return Ok(false);
+        }
+    }
+    if let Some(want) = bool_field(part, "is_flying")? {
+        if living {
+            return Err(not_supplied("flags", "whether the entity flies"));
+        }
+        if want {
+            return Ok(false);
+        }
+    }
+    if bool_field(part, "is_in_water")?.is_some() {
+        return Err(not_supplied("flags", "whether the entity is in water"));
+    }
+    if living && bool_field(part, "is_fall_flying")?.is_some() {
+        return Err(not_supplied("flags", "whether the entity is fall flying"));
+    }
+    Ok(!(living && bool_field(part, "is_baby")?.is_some_and(|want| want != flags.baby)))
+}
+
+/// `EntityExactDataComponentsPredicate` over the entity's type-specific facts; an entity without the component fails.
+fn components_hold(part: &Value, entity: LootEntityFacts<'_>) -> Result<bool, LootError> {
+    let wanted = part
+        .as_object()
+        .ok_or_else(|| malformed("components", part))?;
+    let kind = entity.lazy.kind_facts();
+    for (id, want) in wanted {
+        let want = want.as_str().ok_or_else(|| malformed(id, want))?;
+        let held = match id.strip_prefix("minecraft:").unwrap_or(id) {
+            "sheep/color" => kind.sheep.is_some_and(|(color, _)| color == want),
+            "frog/variant" => kind.frog_variant.is_some_and(|have| same_id(have, want)),
+            "chicken/variant" => kind.chicken_variant.is_some_and(|have| same_id(have, want)),
+            other => {
+                return Err(not_supplied(
+                    "components",
+                    &format!("the entity's {other} component"),
+                ));
+            }
+        };
+        if !held {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn same_id(a: &str, b: &str) -> bool {
+    a.strip_prefix("minecraft:").unwrap_or(a) == b.strip_prefix("minecraft:").unwrap_or(b)
+}
+
+/// `EnvironmentAttributeCheck.test`: the attribute's value at the origin equals the expected one (`Object.equals`).
+fn environment_holds(
+    reads: &dyn LootLevelReads,
+    origin: Option<Vec3>,
+    attribute: &Identifier,
+    value: &Value,
+) -> Result<bool, LootError> {
+    let declared = environment_attributes::attribute(attribute.as_str()).ok_or_else(|| {
+        LootError::Effect(format!(
+            "environment_attribute_check names an unknown attribute {attribute}"
+        ))
+    })?;
+    let Ok(EnvEntry::Override(expected)) = EnvEntry::parse(declared, value) else {
+        return Err(malformed("environment_attribute_check value", value));
+    };
+    let attr = reads.env_attr_id(attribute).ok_or_else(|| {
+        LootError::Effect(format!(
+            "environment_attribute_check on {attribute}: the level resolves no attribute for it"
+        ))
+    })?;
+    let at = origin.ok_or_else(|| {
+        LootError::Effect(format!(
+            "environment_attribute_check on {attribute}: the roll has no origin to read it at"
+        ))
+    })?;
+    let have = reads.env(attr, at);
+    let same = |have: &[f32], want: &[f32]| {
+        have.iter()
+            .map(|c| c.to_bits())
+            .eq(want.iter().map(|c| c.to_bits()))
+    };
+    let held = match (&expected, have) {
+        (EnvSetting::Bool(want), EnvValue::Bool(have)) => *want == have,
+        (EnvSetting::Float(want), EnvValue::Float(have)) => want.to_bits() == have.to_bits(),
+        (EnvSetting::Rgb(want), EnvValue::Color(have)) => {
+            same(&color_channels(have)[..3], &want[..])
+        }
+        (EnvSetting::Argb(want), EnvValue::Color(have)) => {
+            same(&color_channels(have)[..], &want[..])
+        }
+        (
+            EnvSetting::Bool(_)
+            | EnvSetting::Float(_)
+            | EnvSetting::Rgb(_)
+            | EnvSetting::Argb(_)
+            | EnvSetting::AmbientParticles(_)
+            | EnvSetting::Other(_),
+            EnvValue::Bool(_) | EnvValue::Float(_) | EnvValue::Color(_),
+        ) => {
+            return Err(LootError::Effect(format!(
+                "environment_attribute_check on {attribute}: the level answers {have:?}, not a value of its type"
+            )));
+        }
+    };
+    Ok(held)
+}
+
+/// `ARGB.from8BitChannel` of each byte, in `vector4fFromARGB32` order: red, green, blue, alpha.
+fn color_channels(color: i32) -> [f32; 4] {
+    let c = color as u32;
+    let byte = |shift: u32| (c >> shift & 255) as f32 / 255.0;
+    [byte(16), byte(8), byte(0), byte(24)]
+}
+
+/// `MinMaxBounds.Ints.matches`: an absent bound holds; a number is exact.
+fn ints_hold(bounds: Option<&Value>, value: i32) -> Result<bool, LootError> {
+    let int = |v: &Value| -> Result<i64, LootError> {
+        v.as_number()
+            .map(|n| i64::from(super::number::int_value(n) as i32))
+            .ok_or_else(|| malformed("int bounds", v))
+    };
+    let (min, max) = read_bounds(bounds, int)?;
+    let value = i64::from(value);
+    Ok(min.is_none_or(|min| min <= value) && max.is_none_or(|max| max >= value))
+}
+
+/// `MinMaxBounds.Doubles.matches`, or `matchesSqr` against the squared bounds.
+fn doubles_hold(bounds: Option<&Value>, value: f64, squared: bool) -> Result<bool, LootError> {
+    let double = |v: &Value| v.as_f64().ok_or_else(|| malformed("double bounds", v));
+    let (min, max) = read_bounds(bounds, double)?;
+    let bound = |b: f64| if squared { b * b } else { b };
+    Ok(!min.is_some_and(|min| bound(min) > value) && !max.is_some_and(|max| bound(max) < value))
+}
+
+/// `MinMaxBounds.Bounds.createCodec`: a bare number is both bounds, else an object with optional `min` and `max`.
+fn read_bounds<T: Copy>(
+    bounds: Option<&Value>,
+    read: impl Fn(&Value) -> Result<T, LootError>,
+) -> Result<(Option<T>, Option<T>), LootError> {
+    let Some(bounds) = bounds else {
+        return Ok((None, None));
+    };
+    if bounds.is_number() {
+        let point = read(bounds)?;
+        return Ok((Some(point), Some(point)));
+    }
+    let object = bounds
+        .as_object()
+        .ok_or_else(|| malformed("bounds", bounds))?;
+    let min = object.get("min").map(&read).transpose()?;
+    let max = object.get("max").map(&read).transpose()?;
+    Ok((min, max))
+}
+
+fn bool_field(object: &Value, name: &str) -> Result<Option<bool>, LootError> {
+    object
+        .get(name)
+        .map(|value| value.as_bool().ok_or_else(|| malformed(name, value)))
+        .transpose()
+}
+
+fn parse_id(text: &str) -> Result<Identifier, LootError> {
+    Identifier::parse(text)
+        .map_err(|error| LootError::Effect(format!("invalid id {text}: {error}")))
+}
+
+fn malformed(what: &str, value: &Value) -> LootError {
+    LootError::Effect(format!("malformed {what}: {value}"))
+}
+
+fn not_supplied(what: &str, fact: &str) -> LootError {
+    LootError::Effect(format!(
+        "entity predicate {what} reads {fact}, which LootEntityReads does not supply"
+    ))
 }
 
 /// `IntRangePredicate.test`: a bare line holds without reading the input; a point reads input, then bound.

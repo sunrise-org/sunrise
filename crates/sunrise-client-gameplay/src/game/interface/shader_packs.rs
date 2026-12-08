@@ -15,6 +15,7 @@ use sunrise_shaders::{
     BlockIds, BlockLayers, Macros, Pack, Properties, TagMembers, Tonemap, dimension_folder_named,
     load_post,
 };
+use sunrise_sim::store::occupant::ClientOccupant;
 use sunrise_world::loot::{ItemTagNames, LootTags};
 
 use super::native_shaders::{fingerprint, outcome, refused, remember};
@@ -1622,7 +1623,7 @@ impl crate::game::ClientGame<'_> {
         let spectator = self.common.spectator(&lp.common);
         let survival = !lp.common.pl.creative && !spectator;
         let invisible = self.own_invisible(lp);
-        let riding = lp.common.pl.riding.is_some();
+        let riding = self.remote_riding();
         let (glowing, ridden, wet) = self.pack_player_booleans(lp);
         let Some(p) = lp.common.pl.player.as_mut() else {
             return PlayerStatus::default();
@@ -1673,7 +1674,13 @@ impl crate::game::ClientGame<'_> {
             .client
             .replicas
             .key_by_wire_i32(id as i32)
-            .is_some_and(|key| self.client.riding.has_passengers(key));
+            .is_some_and(|key| {
+                self.client
+                    .replica_store
+                    .view()
+                    .riding()
+                    .has_passengers(ClientOccupant(key))
+            });
         // `Entity.isInWaterOrRain`: `isInWater`, else `isInRain`.
         let wet = lp.common.pl.player.as_ref().is_some_and(|p| {
             let bp = sunrise_core::position::BlockPos::new(

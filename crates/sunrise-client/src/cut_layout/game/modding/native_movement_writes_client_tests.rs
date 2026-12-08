@@ -12,11 +12,7 @@ use sunrise_protocol::{
     item::Stack,
     packets::play::{self, Clientbound as C},
 };
-use sunrise_sim::store::{
-    key::EntityKey,
-    riding::{RideRules, RidingGraph},
-    riding_authority::Side,
-};
+use sunrise_sim::store::key::EntityKey;
 
 fn entity_key(lp: &sunrise_client_gameplay::game::ClientTurn, id: u32) -> Option<EntityKey> {
     lp.common
@@ -24,40 +20,6 @@ fn entity_key(lp: &sunrise_client_gameplay::game::ClientTurn, id: u32) -> Option
         .store
         .by_id(mod_api::EntityId::new(id)?)?
         .entity_key()
-}
-
-/// Riding rules that accept every seat, as a forced `startRiding` asks.
-struct SeatRules;
-
-impl RideRules<EntityKey> for SeatRules {
-    fn side(&self) -> Side {
-        Side::Client
-    }
-
-    fn is_player(&self, _rider: EntityKey) -> bool {
-        true
-    }
-
-    fn same_level(&self, _rider: EntityKey, _vehicle: EntityKey) -> bool {
-        true
-    }
-
-    fn accepts_passengers(&self, _vehicle: EntityKey) -> bool {
-        true
-    }
-
-    fn can_ride(&self, _rider: EntityKey, _vehicle: EntityKey) -> bool {
-        true
-    }
-
-    fn can_add_passenger(
-        &self,
-        _graph: &RidingGraph<EntityKey>,
-        _vehicle: EntityKey,
-        _rider: EntityKey,
-    ) -> bool {
-        true
-    }
 }
 
 /// A client of a server whose local player is loaded, in the air over an empty chunk.
@@ -205,12 +167,7 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
                 Ok([0.5, 0.0, 0.0])
             );
 
-            lp.common.pl.riding = Some(52);
-            let local_key = game.client.replicas.local().unwrap().0;
-            game.client
-                .riding
-                .start_riding(local_key, boat_key, true, &SeatRules)
-                .unwrap();
+            game.seat_local_on(52);
             assert_eq!(
                 boat.move_by(
                     &mut sunrise_client_gameplay::game::client_side::ClientAt { g: game, lp }
@@ -220,7 +177,7 @@ fn client_move_by_enforces_can_simulate_movement_and_other_writes_accept_remote_
                 ),
                 Ok([0.5, 0.0, 0.0])
             );
-            lp.common.pl.riding = None;
+            game.unseat_local();
 
             // `set_pos`, velocity, `push`, `set_on_ground` and `reset_fall_distance` accept remote bodies.
             for target in [remote_player, pig] {

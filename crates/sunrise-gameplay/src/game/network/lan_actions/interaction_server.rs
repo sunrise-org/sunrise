@@ -336,7 +336,10 @@ impl crate::game::ServerGame<'_> {
             let bodies = &lp.common.lv.bodies;
             bodies.mobs.get(key).is_some_and(|m| m.alive()) && !bodies.dragons.contains(key)
         }) {
-            let Some(riding) = self.command_guest_read(lp, conn).map(|g| g.body.vehicle) else {
+            let Some(riding) = self
+                .command_guest_read(lp, conn)
+                .map(|g| self.server_player_vehicle_id(lp, g.row.player))
+            else {
                 return Err(ActionRefused::Stale);
             };
             if riding.is_some() && riding == wire {
@@ -488,11 +491,10 @@ impl crate::game::ServerGame<'_> {
             self.lan_swing_back(conn, used.map(|u| u.0));
             return Ok(used.is_some_and(|u| u.1));
         }
-        let before = self
+        let guest = self
             .command_guest_read(lp, conn)
-            .ok_or(ActionRefused::Stale)?
-            .body
-            .vehicle;
+            .ok_or(ActionRefused::Stale)?;
+        let before = self.server_player_vehicle_id(lp, guest.row.player);
         let host = self.server.lan.as_ref().ok_or(ActionRefused::Stale)?;
         // Packet interactions aim the server's ray at the clicked entity. A fake already
         // supplies its own viewpoint; its explicit target must not change that rotation.
@@ -535,7 +537,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let at = g.position();
-        let players = self.stab_players_for(conn);
+        let players = self.stab_players_for(lp, conn);
         let sound = self
             .guest_hit_by(lp, conn, |g, lp| {
                 if g.cannot_attack_with_item(lp, lp.pl.attack_ticks, 5) {
@@ -628,10 +630,12 @@ impl crate::game::ServerGame<'_> {
                     guest.entity_id,
                     body.body.view().position(),
                     body.death.death_canceled,
+                    guest.player,
                 ))
             })
         });
-        if let Some((entity, position, death_canceled)) = removed {
+        if let Some((entity, position, death_canceled, key)) = removed {
+            let _ = self.stop_player_riding(lp, key, true);
             self.lan_entity_event(lp, entity, 60, position);
             if !death_canceled {
                 self.guest_drop_carried(lp, gi);

@@ -28,7 +28,7 @@ impl SideOps for crate::game::server_side::ServerState {
         game: &Self::Game<'_>,
         id: u32,
     ) -> bool {
-        lp.common.pl.riding == Some(id) || game.ridden_by_guest(lp, id)
+        game.server_acting_vehicle_id(lp) == Some(id) || game.ridden_by_guest(lp, id)
     }
     fn side_remote_general_rotation(&self, id: u32) -> Option<[f32; 2]> {
         None

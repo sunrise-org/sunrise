@@ -89,6 +89,34 @@ impl crate::game::ServerGame<'_> {
         self.save_world_metadata(lp, owner_saved)
     }
 
+    /// The guests an autosave writes, each with its ride's `RootVehicle` read in its own level (`saveParentVehicle` runs on every save).
+    fn guests_to_autosave(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> std::collections::HashMap<u128, Option<sunrise_core::nbt::Tag>> {
+        let Some(host) = self.server.lan.as_ref() else {
+            return Default::default();
+        };
+        let owner = host.owner.as_ref().map(|owner| owner.uuid);
+        let saving: Vec<_> = host
+            .hub
+            .guests
+            .iter()
+            .filter(|g| {
+                g.placed
+                    && g.participates_in_player_simulation()
+                    && !g.released
+                    && Some(g.uuid) != owner
+                    && !self.server.crash_save.excludes(g.conn)
+            })
+            .map(|g| (g.uuid, g.player, g.dimension.clone()))
+            .collect();
+        saving
+            .into_iter()
+            .map(|(uuid, key, dim)| (uuid, self.guest_root_vehicle(lp, key, &dim)))
+            .collect()
+    }
+
     pub(in crate::game) fn save_placed_players(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -111,14 +139,7 @@ impl crate::game::ServerGame<'_> {
                 }
 
                 let _ = self.finish_player_autosaves(lp, true);
-                let items = self.common.res.items();
-                let level = &mut self.common.level;
-                let written = match self.server.session.0.root() {
-                    Ok(root) => sunrise_sim::lan::playerdata::write_owner(root, level, items)
-                        .map_err(|error| error.to_string()),
-                    Err(closed) => Err(closed.to_string()),
-                };
-                match written {
+                match self.write_owner_player_with_root_vehicle_handoff() {
                     Ok(()) => {
                         owner_saved = true;
                         self.save_stats(lp);
@@ -137,19 +158,14 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if self.common.options.execution_role.is_logical_server() {
+            let mut saving = self.guests_to_autosave(lp);
             let encode_context = self.attachment_codec_context(lp);
             let game_time = self.common.level_data.game_time;
             let root = self.server.session.0.root().ok().cloned();
             let owner = if let (Some(host), Some(root)) = (self.server.lan.as_mut(), root) {
                 let owner = host.owner.as_ref().map(|owner| owner.uuid);
-
                 host.hub.guests.update_all(|g| {
-                    if g.placed
-                        && g.participates_in_player_simulation()
-                        && !g.released
-                        && Some(g.uuid) != owner
-                        && !self.server.crash_save.excludes(g.conn)
-                    {
+                    if let Some(vehicle) = saving.remove(&g.uuid) {
                         let records = crate::game::server_side::players::ServerPlayersRef::new(
                             &self.server.players,
                             &lp.common.pl,
@@ -182,7 +198,7 @@ impl crate::game::ServerGame<'_> {
                             return;
                         };
                         let queued = root.with_dir(|world| {
-                            writer.enqueue_with_context(
+                            writer.enqueue_with_vehicle(
                                 g,
                                 player,
                                 body,
@@ -191,6 +207,7 @@ impl crate::game::ServerGame<'_> {
                                 world,
                                 self.common.res.items(),
                                 encode_context.as_ref(),
+                                vehicle,
                             )
                         });
                         if queued.is_err() {

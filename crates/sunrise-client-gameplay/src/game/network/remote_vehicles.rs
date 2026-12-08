@@ -13,6 +13,8 @@ use sunrise_game_data::text::Text;
 #[cfg(feature = "client")]
 use sunrise_gameplay_common::game::{
     boats_common::{BoatStatusGameExt as _, BoatsCommonGameExt1 as _},
+    creatures::ModGameExt1 as _,
+    entity_sections::EntitySectionsGameExt1 as _,
     minecarts::MinecartRailGameExt as _,
     mounts_common::charge_mount_jump_state,
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
@@ -25,7 +27,7 @@ use sunrise_sim::store::base::{BaseFlags, EntityBase};
 use sunrise_sim::store::{
     key::EntityKey,
     occupant::ClientOccupant,
-    riding::{RideRules, RidingGraph},
+    riding::{RideRefusal, RideRules, RidingGraph},
     riding_authority::{
         ControlFacts, Side, accepts_passenger_kind, client_jump_vehicle, client_move_vehicle_root,
         is_boat_kind, is_local_instance_authoritative,
@@ -46,32 +48,33 @@ struct ClientRideRules<'f, 'r> {
 }
 
 #[cfg(feature = "client")]
-impl RideRules<EntityKey> for ClientRideRules<'_, '_> {
+impl RideRules<ClientOccupant> for ClientRideRules<'_, '_> {
     fn side(&self) -> Side {
         Side::Client
     }
 
-    fn is_player(&self, o: EntityKey) -> bool {
-        self.facts.is_player(o)
+    fn is_player(&self, o: ClientOccupant) -> bool {
+        self.facts.is_player(o.key())
     }
 
-    fn same_level(&self, rider: EntityKey, vehicle: EntityKey) -> bool {
-        self.facts.is_admitted(rider) && self.facts.is_admitted(vehicle)
+    fn same_level(&self, rider: ClientOccupant, vehicle: ClientOccupant) -> bool {
+        self.facts.is_admitted(rider.key()) && self.facts.is_admitted(vehicle.key())
     }
 
-    fn accepts_passengers(&self, vehicle: EntityKey) -> bool {
-        self.facts.is_admitted(vehicle) && accepts_passenger_kind(self.facts.kind(vehicle))
+    fn accepts_passengers(&self, vehicle: ClientOccupant) -> bool {
+        self.facts.is_admitted(vehicle.key())
+            && accepts_passenger_kind(self.facts.kind(vehicle.key()))
     }
 
-    fn can_ride(&self, _rider: EntityKey, _vehicle: EntityKey) -> bool {
+    fn can_ride(&self, _rider: ClientOccupant, _vehicle: ClientOccupant) -> bool {
         true
     }
 
     fn can_add_passenger(
         &self,
-        _graph: &RidingGraph<EntityKey>,
-        _vehicle: EntityKey,
-        _rider: EntityKey,
+        _graph: &RidingGraph<ClientOccupant>,
+        _vehicle: ClientOccupant,
+        _rider: ClientOccupant,
     ) -> bool {
         true
     }
@@ -96,14 +99,81 @@ impl crate::game::ClientGame<'_> {
     /// Whether the client's own player rides `vehicle` directly or through any number of vehicles.
     pub fn has_indirect_passenger(&self, vehicle: EntityKey, candidate: EntityKey) -> bool {
         self.client
-            .riding
-            .has_indirect_passenger(vehicle, candidate)
+            .replica_store
+            .view()
+            .riding()
+            .has_indirect_passenger(ClientOccupant(vehicle), ClientOccupant(candidate))
     }
 
     /// Whether the local player rides anything.
     pub fn remote_riding(&self) -> bool {
-        self.local_key()
-            .is_some_and(|local| self.client.riding.vehicle_of(local).is_some())
+        self.local_vehicle_key().is_some()
+    }
+
+    /// The replica the local player rides directly (`LocalPlayer.getVehicle`).
+    pub fn local_vehicle_key(&self) -> Option<EntityKey> {
+        let local = self.local_key()?;
+        self.client
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(ClientOccupant(local))
+            .map(ClientOccupant::key)
+    }
+
+    /// The wire id of the replica the local player rides directly.
+    pub fn local_vehicle(&self) -> Option<u32> {
+        let vehicle = self.local_vehicle_key()?;
+        self.client.replicas.wire_of_key(vehicle).map(EntityId::get)
+    }
+
+    /// `startRiding(vehicle, true)` for the local player alone, without the boarding message: true when it now rides `vehicle`.
+    pub fn seat_local(&mut self, vehicle: EntityKey) -> bool {
+        let Some(local) = self.local_key().map(ClientOccupant) else {
+            return false;
+        };
+        let vehicle = ClientOccupant(vehicle);
+        let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
+        let rules = ClientRideRules { facts: &facts };
+        match self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .preflight_start_riding(local, vehicle, true, &rules)
+        {
+            Ok(()) => {}
+            Err(RideRefusal::AlreadyRiding) => return true,
+            Err(_) => return false,
+        }
+        let mut edit = self.client.replica_store.edit();
+        edit.stop_riding(local);
+        let seated = edit.start_riding(local, vehicle, true, &rules).is_ok();
+        edit.commit();
+        seated
+    }
+
+    /// `stopRiding` for the local player alone: false when it rode nothing.
+    pub fn unseat_local(&mut self) -> bool {
+        let Some(local) = self.local_key() else {
+            return false;
+        };
+        let mut edit = self.client.replica_store.edit();
+        let left = edit.stop_riding(ClientOccupant(local));
+        edit.commit();
+        left
+    }
+
+    /// Seats the local player on the replica with wire id `vehicle`; both replicas must be admitted.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn seat_local_on(&mut self, vehicle: u32) {
+        let key = self
+            .replica_key(vehicle as i32)
+            .expect("the vehicle replica is admitted");
+        assert!(
+            self.seat_local(key),
+            "the local player takes a seat on {vehicle}"
+        );
     }
 
     /// Whether a use starts on an entity (`Minecraft.hitResult` is an `EntityHitResult`).
@@ -213,25 +283,30 @@ impl crate::game::ClientGame<'_> {
             kind
         };
         let was_aboard = local.is_some_and(|me| self.has_indirect_passenger(vehicle_key, me));
-        self.client.riding.eject_passengers(vehicle_key);
         let mut seated = Vec::with_capacity(passengers.len());
         {
             let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
             let rules = ClientRideRules { facts: &facts };
+            let mut edit = self.client.replica_store.edit();
+            edit.eject_passengers(ClientOccupant(vehicle_key));
             for passenger in passengers {
                 let Some(rider) = resolve_wire(&self.client.replicas, passenger) else {
                     continue;
                 };
-                self.client.riding.stop_riding(rider);
-                if self
-                    .client
-                    .riding
-                    .start_riding(rider, vehicle_key, true, &rules)
+                edit.stop_riding(ClientOccupant(rider));
+                if edit
+                    .start_riding(
+                        ClientOccupant(rider),
+                        ClientOccupant(vehicle_key),
+                        true,
+                        &rules,
+                    )
                     .is_ok()
                 {
                     seated.push(passenger);
                 }
             }
+            edit.commit();
         }
         self.sync_passenger_caches(vehicle as u32, &seated);
         if !was_aboard && local.is_some_and(|me| self.has_indirect_passenger(vehicle_key, me)) {
@@ -284,7 +359,9 @@ impl crate::game::ClientGame<'_> {
     /// Removing a vehicle ejects its passengers even without a final packet.
     pub(in crate::game::client_side) fn remote_clear_passengers(&mut self, vehicle: i32) {
         if let Some(vehicle_key) = self.replica_key(vehicle) {
-            self.client.riding.eject_passengers(vehicle_key);
+            let mut edit = self.client.replica_store.edit();
+            edit.eject_passengers(ClientOccupant(vehicle_key));
+            edit.commit();
         }
         self.sync_passenger_caches(vehicle as u32, &[]);
     }
@@ -292,7 +369,10 @@ impl crate::game::ClientGame<'_> {
     /// A death respawn replaces the local entity even if its level and wire id stay; the old body is gone, not dismounting.
     pub(in crate::game::client_side) fn reset_remote_player_riding(&mut self) {
         if let Some(old) = self.local_key() {
-            self.client.riding.detach_all(old);
+            let mut edit = self.client.replica_store.edit();
+            edit.stop_riding(ClientOccupant(old));
+            edit.eject_passengers(ClientOccupant(old));
+            edit.commit();
         }
         if let Some(player) = self.client.remote.as_ref().map(|r| r.entity_id) {
             self.sync_passenger_caches(player as u32, &[]);
@@ -320,8 +400,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             return None;
         };
-        let cart = self.client.riding.vehicle_of(rider)?;
         let view = self.client.replica_store.view();
+        let cart = view.riding().vehicle_of(ClientOccupant(rider))?.key();
         let base = view.base(cart)?;
         if !is_minecart_kind(base.kind) {
             return None;
@@ -341,7 +421,12 @@ impl crate::game::ClientGame<'_> {
     pub fn controls_vehicle(&self, vehicle: EntityKey) -> bool {
         let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
         facts.is_admitted(vehicle)
-            && is_local_instance_authoritative(&self.client.riding, vehicle, Side::Client, &facts)
+            && is_local_instance_authoritative(
+                self.client.replica_store.view().riding(),
+                ClientOccupant(vehicle),
+                Side::Client,
+                &facts,
+            )
     }
 
     /// `AbstractBoat.getControllingPassenger`: `vehicle` is a boat whose first passenger is this client's player.
@@ -359,49 +444,112 @@ impl crate::game::ClientGame<'_> {
     fn driven_root(&self) -> Option<EntityKey> {
         let local = self.local_key()?;
         let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
-        if !facts.is_admitted(self.client.riding.root_of(local)) {
+        let riding = self.client.replica_store.view().riding();
+        if !facts.is_admitted(riding.root_of(ClientOccupant(local)).key()) {
             return None;
         }
-        client_move_vehicle_root(&self.client.riding, local, &facts)
+        client_move_vehicle_root(riding, ClientOccupant(local), &facts).map(ClientOccupant::key)
     }
 
-    /// `LocalPlayer.aiStep`'s jump bar on the directly controlled jumpable mount, never the root: charges, latches and sends `START_RIDING_JUMP`.
-    pub fn remote_charge_jump(&mut self, lp: &mut crate::game::ClientTurn, keys: Keys) {
+    /// `LocalPlayer.aiStep`'s jump bar on the directly controlled jumpable mount, never the root: charges, latches and sends `START_RIDING_JUMP`; returns the released jump.
+    fn charge_jump(&mut self, lp: &mut crate::game::ClientTurn, keys: Keys) -> f32 {
         let Some(local) = self.local_key() else {
-            return;
+            return 0.0;
         };
         let jump_vehicle = {
             let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
-            self.client
-                .riding
-                .vehicle_of(local)
-                .filter(|&vehicle| facts.is_admitted(vehicle))
-                .and_then(|_| client_jump_vehicle(&self.client.riding, local, &facts))
+            let riding = self.client.replica_store.view().riding();
+            riding
+                .vehicle_of(ClientOccupant(local))
+                .filter(|&vehicle| facts.is_admitted(vehicle.key()))
+                .and_then(|_| client_jump_vehicle(riding, ClientOccupant(local), &facts))
+                .map(ClientOccupant::key)
         };
         let jump = charge_mount_jump_state(&mut lp.common.pl.mount, jump_vehicle.is_some(), keys);
         if jump <= 0.0 {
-            return;
+            return jump;
         }
         let scale = lp.common.pl.mount.jump_scale;
         if let Some(vehicle) = jump_vehicle {
-            self.client
-                .riding
-                .latch_jump(vehicle, (scale * 100.0).floor() as u8);
+            let mut edit = self.client.replica_store.edit();
+            edit.latch_jump(ClientOccupant(vehicle), (scale * 100.0).floor() as u8);
+            edit.commit();
         }
         if let Some(id) = self.client.remote.as_ref().map(|r| r.entity_id) {
             self.send(lp, riding_jump(id, scale));
         }
+        jump
+    }
+
+    /// The jump bar alone, without ticking the vehicle.
+    pub fn remote_charge_jump(&mut self, lp: &mut crate::game::ClientTurn, keys: Keys) {
+        self.charge_jump(lp, keys);
+    }
+
+    /// Whether the held item steers `m` (a carrot or a warped fungus on a stick).
+    fn steers_mount(&self, lp: &crate::game::ClientTurn, m: &sunrise_sim::mobs::Mob) -> bool {
+        sunrise_gameplay_common::game::mounts_common::steering_item(
+            m.species(),
+            self.common.held(&lp.common).map(|s| s.item.as_ref()),
+            lp.common.pl.offhand.as_ref().map(|s| s.item.as_ref()),
+        )
+    }
+
+    /// Ticks the vehicle the local player rides before the player tick: false when it rides nothing.
+    pub fn remote_ride(&mut self, lp: &mut crate::game::ClientTurn, keys: Keys) -> bool {
+        let Some(vehicle) = self.local_vehicle_key() else {
+            return false;
+        };
+        let jump = self.charge_jump(lp, keys);
+        if lp.common.lv.bodies.mobs.contains(vehicle) {
+            if self.controls_vehicle(vehicle) {
+                self.drive_mount(lp, vehicle, keys, jump);
+            }
+        } else if lp.common.lv.bodies.boats.contains(vehicle) {
+            self.ride_boat(lp, vehicle, keys);
+        }
+        true
+    }
+
+    fn ride_boat(&mut self, lp: &mut crate::game::ClientTurn, vehicle: EntityKey, keys: Keys) {
+        if !self.controls_boat(vehicle) {
+            let Some(boat) = lp.common.lv.bodies.boats.get(vehicle) else {
+                return;
+            };
+            lp.common.pl.yaw += boat.delta_rotation;
+            lp.common.pl.yaw =
+                sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, boat.yaw).0;
+            return;
+        }
+        let Some(base) = self.client.replica_store.view().base(vehicle).copied() else {
+            return;
+        };
+        let (id, mut pos, mut vel) = (base.id.get(), base.position(), base.velocity);
+        let Some(mut boat) = lp.common.lv.bodies.boats.remove(vehicle) else {
+            return;
+        };
+        self.tick_boat(lp, id, &mut boat, &mut pos, &mut vel, true);
+        boat.input = [keys.left, keys.right, keys.forward, keys.backward];
+        lp.common.pl.yaw += boat.delta_rotation;
+        lp.common.pl.yaw =
+            sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, boat.yaw).0;
+        let (yaw, pitch, on_ground) = (boat.yaw, boat.pitch, boat.ground.on_ground);
+        self.common
+            .store_boat_back(&mut lp.common, vehicle, id, boat);
+        self.write_vehicle_state(
+            vehicle,
+            Some((pos, (yaw, pitch))),
+            Some(vel),
+            Some(on_ground),
+        );
     }
 
     /// `LocalPlayer.tick` for a passenger: its look, then the root vehicle it moves, which is present only when `MoveVehicle` follows (then its sprint).
     pub fn remote_vehicle_packets(&self, lp: &crate::game::ClientTurn) -> Vec<S> {
-        let Some(local) = self.local_key() else {
-            return Vec::new();
-        };
         let Some(p) = lp.common.pl.player.as_ref() else {
             return Vec::new();
         };
-        if self.client.riding.vehicle_of(local).is_none() {
+        if !self.remote_riding() {
             return Vec::new();
         }
         let mut out = vec![S::MovePlayerRot(play::MovePlayerRot {
@@ -563,7 +711,7 @@ impl crate::game::ClientGame<'_> {
         for key in keys {
             let driven = self.controls_vehicle(key);
             if !driven {
-                // The non-authoritative copy keeps no motion for the next time this player drives it.
+                // The non-authoritative copy keeps no motion for the next time this player steers it.
                 self.write_boat_velocity(key, Vec3::ZERO);
                 if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
                     b.delta_rotation = 0.0;
@@ -616,16 +764,135 @@ impl crate::game::ClientGame<'_> {
     ) -> sunrise_game_data::Result<()> {
         let mount = self.local_key().and_then(|local| {
             let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
-            self.client
-                .riding
-                .vehicle_of(local)
-                .filter(|&vehicle| facts.is_admitted(vehicle))
-                .and_then(|_| self.client.riding.direct_controlled_vehicle(local, &facts))
+            let riding = self.client.replica_store.view().riding();
+            riding
+                .vehicle_of(ClientOccupant(local))
+                .filter(|&vehicle| facts.is_admitted(vehicle.key()))
+                .and_then(|_| riding.direct_controlled_vehicle(ClientOccupant(local), &facts))
+                .map(ClientOccupant::key)
                 .filter(|&vehicle| facts.is_mob(vehicle))
                 .map(|vehicle| facts.kind(vehicle))
         });
         let can_sprint = mount.is_some_and(|kind| matches!(kind, vt::CAMEL | vt::CAMEL_HUSK));
         self.player_sprint_tick(lp, keys, window, Some((can_sprint, mount.is_some())))
+    }
+
+    /// `LivingEntity.travelRidden` on the controlling client: the mount moves on what the rider's previous tick latched, then the keys of this tick are latched for the next one.
+    pub fn drive_mount(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: EntityKey,
+        keys: Keys,
+        jump: f32,
+    ) {
+        use sunrise_sim::mobs::equine;
+        let old_pose = self.interpolate_driven_mount(lp, key);
+        let Some(steer) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .map(|m| self.steers_mount(lp, m))
+        else {
+            return;
+        };
+        let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
+        let walked = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map_or([0.0; 2], |p| p.applied_input);
+        let sprint = lp.common.pl.player.as_ref().is_some_and(|p| p.sprinting);
+        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return;
+        };
+        let last = m.rider.unwrap_or(equine::Rider {
+            strafe: walked[0],
+            forward: walked[1],
+            ..Default::default()
+        });
+        m.rider = Some(equine::Rider {
+            yaw,
+            pitch,
+            steer,
+            sprint,
+            client: false,
+            ..last
+        });
+        let Some(mut base) = self.client.replica_store.view().base(key).copied() else {
+            return;
+        };
+        let Some(mut mob) = lp.common.lv.bodies.mobs.remove(key) else {
+            return;
+        };
+        mob.extra.client_side = true;
+        let mut lent = match sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world) {
+            Ok(lent) => lent,
+            Err(refusal) => {
+                log::warn!("Sunrise: driven mount tick skipped, level random is lent: {refusal:?}");
+                lp.common.lv.bodies.mobs.insert(key, mob);
+                return;
+            }
+        };
+        let from = base.position();
+        let mut events = Vec::new();
+        let hooks = self.common.damage_hooks.client_side();
+        {
+            let side = self.client_mob_side(lp);
+            let actors = crate::game::client_side::scoreboard_client::ClientActors::new(
+                &self.client,
+                &lp.common.lv,
+            );
+            let world = self.client_mob_world_base(lp, &[], &side, &actors);
+            let mut level = self.predicting_damage_level(lp, &mut lent, &hooks);
+            let _ = mob.tick(&mut base, &world, &mut level, &mut events);
+        }
+        if let Err(refusal) = lent.give_back(&mut lp.common.lv.world) {
+            log::error!("Sunrise: driven mount could not settle the level random: {refusal:?}");
+        }
+        mob.removed = false;
+        if let Some((position, yaw, pitch)) = old_pose {
+            mob.previous = position;
+            mob.previous_yaw = yaw;
+            mob.previous_head_pitch = pitch;
+        }
+        let on_ground = mob.ground.on_ground;
+        lp.common.lv.bodies.mobs.insert(key, mob);
+        let to = base.position();
+        self.write_vehicle_state(
+            key,
+            Some((to, (base.yaw, base.pitch))),
+            Some(base.velocity),
+            Some(on_ground),
+        );
+        if to != from
+            && let Some(wire) = self.client.replicas.wire_of_key(key)
+        {
+            self.entity_section_step(lp, wire.get(), from.components(), to.components());
+        }
+        let [strafe, forward] =
+            sunrise_game_data::move_input::modify_input(keys.direction(), None, None);
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            if jump > 0.0 && equine::is_equine(m.species()) {
+                equine::on_player_jump(m);
+            }
+            let pending = m.rider.map_or(0.0, |r| r.jump);
+            m.rider = Some(equine::Rider {
+                strafe,
+                forward,
+                yaw,
+                pitch,
+                jump: if jump > 0.0 { jump } else { pending },
+                steer,
+                sprint,
+                jumping: keys.jump,
+                sneak: keys.shift,
+                client: false,
+            });
+        }
+        let _ = self.handle_mob_events(lp, events);
     }
 
     /// The level a mount this client predicts is hurt in, with the client's hooks and the tags its server sent.

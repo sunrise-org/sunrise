@@ -314,14 +314,18 @@ pub fn main() -> sunrise_client::Result<()> {
                         origin: Some(Vec3::new(0.5, 0.5, 0.5)),
                         this: None,
                         interacting: None,
+                        target: None,
                         attacker: None,
                         direct_attacker: None,
                         last_damage_player: None,
                         damage: None,
                         tool: None,
+                        tool_extra: None,
                         explosion_radius: None,
                         block: Some(block),
                         enchantment_level: None,
+                        enchantment_active: None,
+                        container: None,
                         luck: 0.0,
                     };
                     let mut effects = ProofEffects::default();

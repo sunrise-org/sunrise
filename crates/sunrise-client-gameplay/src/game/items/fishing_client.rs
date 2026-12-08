@@ -10,7 +10,9 @@ use sunrise_gameplay_common::game::fishing_common::{
 use sunrise_level::random_source;
 use sunrise_protocol::entity_data::Value;
 use sunrise_sim::pose::Pose;
-use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant, owner::EntityOwner};
+use sunrise_sim::store::{
+    classes_generated::FishingHookC, key::EntityKey, occupant::ClientOccupant, owner::EntityOwner,
+};
 
 impl crate::game::ClientGame<'_> {
     /// FishingHookRenderer: camera-facing half-block quads centred on each bobber.
@@ -175,8 +177,8 @@ impl crate::game::ClientGame<'_> {
                 return;
             };
             for (index, _, value) in values {
-                match (index, value) {
-                    (9, Value::Bool(biting)) => {
+                match value {
+                    Value::Bool(biting) if *index == FishingHookC::DATA_BITING.index() => {
                         if let Some(hook) = lp.common.lv.bodies.hooks.get_mut(key) {
                             hook.nibble = i32::from(*biting);
                         }
@@ -185,7 +187,7 @@ impl crate::game::ClientGame<'_> {
                             self.set_hook_velocity_y(key, impulse);
                         }
                     }
-                    (8, value) => {
+                    value if *index == FishingHookC::DATA_HOOKED_ENTITY.index() => {
                         if let Some(hook) = lp.common.lv.bodies.hooks.get_mut(key) {
                             hook.state = hooked(value);
                         }
@@ -195,13 +197,15 @@ impl crate::game::ClientGame<'_> {
             }
         } else if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == id) {
             for (index, _, value) in values {
-                match (index, value) {
-                    (9, Value::Bool(biting)) => {
+                match value {
+                    Value::Bool(biting) if *index == FishingHookC::DATA_BITING.index() => {
                         if *biting {
                             h.velocity.y = bite_impulse(&mut synchronized_random(h.uuid, time));
                         }
                     }
-                    (8, value) => h.state = hooked(value),
+                    value if *index == FishingHookC::DATA_HOOKED_ENTITY.index() => {
+                        h.state = hooked(value);
+                    }
                     _ => {}
                 }
             }
@@ -532,6 +536,7 @@ impl crate::game::ClientGame<'_> {
                 attributes: self.common.motion.attributes(),
                 player_effects: &lp.common.pl.potion_effects,
                 player_uuid: None,
+                player_incarnation: self.local_player_incarnation(),
                 player_attachments: Some(&*lp.pl.attachments),
                 entity_attachments: &self.common.entity_attachments,
             },

@@ -459,11 +459,11 @@ pub(crate) mod tests {
             portal_cooldown: 0,
             sea_level: 63,
         };
-        game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
         let remote = game.client.remote.as_mut().unwrap();
-        remote.logged_in = true;
         remote.entity_id = 7;
         remote.profile = 42;
+        game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
+        game.client.remote.as_mut().unwrap().logged_in = true;
         spawn
     }
 

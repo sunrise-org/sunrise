@@ -2,6 +2,7 @@
 //! own steps (`tick`, `poll`), the level pass and its chunk map, and the
 //! world synchronization after every level (time, weather, chunk batches).
 use super::*;
+use crate::store::{occupant::ServerOccupant, riding::RidingGraph};
 
 impl Hub {
     // ---- per tick ------------------------------------------------------
@@ -12,6 +13,7 @@ impl Hub {
         &mut self,
         ctx: &mut TickCtx,
         slab: &mut (impl PlayerSlab + PlayerProgress),
+        riding: &RidingGraph<ServerOccupant>,
     ) -> Vec<HostEvent> {
         // A paused pass is resumed as it is; only a fresh tick polls and freezes a new one.
         let mut events = if self.packets_paused() {
@@ -21,7 +23,7 @@ impl Hub {
             self.begin_ingress();
             events
         };
-        events.extend(self.drain_packets(ctx, slab));
+        events.extend(self.drain_packets(ctx, slab, riding));
         // A caller that consumes raw events must resume the inbox before
         // running level/maintenance work. Game uses the split methods.
         if !self.packets_paused() {

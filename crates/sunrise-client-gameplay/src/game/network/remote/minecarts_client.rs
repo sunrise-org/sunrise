@@ -203,8 +203,12 @@ mod tests {
                 game.with_here(|game, lp| {
                     let (client, _server) = Pipe::pair();
                     game.connect_local(lp, client, "CartCameraTest").unwrap();
-                    game.client.remote.as_mut().unwrap().features =
-                        Arc::from(["minecraft:minecart_improvements".to_owned()]);
+                    let remote = game.client.remote.as_mut().unwrap();
+                    remote.features = Arc::from(["minecraft:minecart_improvements".to_owned()]);
+                    remote.entity_id = 7;
+                    let profile = remote.profile;
+                    game.bind_local_replica(mod_api::EntityId::new(7).unwrap(), profile, true)
+                        .expect("the local player is admitted");
                     lp.common
                         .pl
                         .player
@@ -251,10 +255,9 @@ mod tests {
                         .unwrap()
                         .cart_lerps
                         .insert(id as i32, lerp);
-                    lp.common.pl.riding = Some(id);
+                    game.seat_local_on(id);
 
-                    // A quarter of the way from the old cart position to its first queued step,
-                    // plus the seat and the local player's interpolated eye height.
+                    // A quarter of the way to the cart's first queued step, plus the seat and the local eye height.
                     let expected = [
                         18.0,
                         player_cart_seat(Vec3::new(18.0, 65.0, 28.0)).y + 1.0,

@@ -404,7 +404,9 @@ impl ServerGame<'_> {
         };
         let mut players = Vec::new();
         // A command runs with its source player swapped out of the hub.
-        if lp.common.pl.riding.is_some_and(|id| tree.contains(&id))
+        if self
+            .server_acting_vehicle_id(lp)
+            .is_some_and(|id| tree.contains(&id))
             && let (Some(conn), Some(player)) = (
                 self.server.players.actor_conn(),
                 lp.common.pl.player.as_ref(),
@@ -429,7 +431,9 @@ impl ServerGame<'_> {
                 .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
             {
                 if Some(guest.conn) != self.server.players.actor_conn()
-                    && guest.body.vehicle.is_some_and(|id| tree.contains(&id))
+                    && self
+                        .server_player_vehicle_id(lp, guest.row.player)
+                        .is_some_and(|id| tree.contains(&id))
                 {
                     players.push((
                         guest.conn,
@@ -637,8 +641,7 @@ impl ServerGame<'_> {
             .players
             .actor_conn()
             .filter(|_| lp.common.pl.player.is_some());
-        let seated = lp.common.pl.riding;
-        if seated == Some(vehicle)
+        if self.server_acting_vehicle_id(lp) == Some(vehicle)
             && let Some(p) = lp.common.pl.player.as_mut()
         {
             let before = p.position;
@@ -670,6 +673,15 @@ impl ServerGame<'_> {
                 lp.common.pl.pitch = pitch;
             }
         }
+        let Some(host) = self.server.lan.as_ref() else {
+            return;
+        };
+        let seated: Vec<bool> = host
+            .hub
+            .guests
+            .iter()
+            .map(|g| self.server_player_vehicle_id(lp, g.player) == Some(vehicle))
+            .collect();
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -682,12 +694,7 @@ impl ServerGame<'_> {
         for i in 0..host.hub.guests.len() {
             let conn = host.hub.guests[i].conn;
             let key = host.hub.guests[i].player;
-            let rides = if acting == Some(conn) {
-                seated
-            } else {
-                players.body_view(key).and_then(|b| b.vehicle)
-            };
-            if rides != Some(vehicle) {
+            if !seated[i] {
                 continue;
             }
             riding.push(conn);

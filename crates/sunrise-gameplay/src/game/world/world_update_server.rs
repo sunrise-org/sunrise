@@ -61,11 +61,12 @@ impl crate::game::ServerGame<'_> {
             // `SaveDir::entity_records` is the single filter for failed entity
             // reads: capture the unloading snapshots, then remove and notify
             // only for the chunks that were actually queued/saved.
-            let (entities, refused_entities) = self.unloading_entity_snapshots(lp, keys);
+            let (mut entities, refused_entities) = self.unloading_entity_snapshots(lp, keys);
             let mut counts = Vec::new();
             if mod_api::__private::listened(mod_api::HookId::EntitiesUnload) {
                 counts.extend(entities.iter().map(|(key, rows)| (*key, rows.len())));
             }
+            let owned = self.entity_chunk_publications(lp, &mut entities);
             let saved_entities = if wait {
                 let mut saved_entities: HashSet<_> = entities.iter().map(|(key, _)| *key).collect();
                 let refused = lp.lv.save.0.save_eviction(
@@ -73,6 +74,7 @@ impl crate::game::ServerGame<'_> {
                     self.common.pack.assets.registry,
                     world_biomes!(self),
                     entities,
+                    owned,
                 )?;
                 saved_entities.retain(|key| !refused.contains(key));
                 plan.retain_unloading_columns(|key| {
@@ -87,7 +89,7 @@ impl crate::game::ServerGame<'_> {
                         world_biomes!(self),
                     )?;
                 }
-                let saved_entities = lp.lv.save.0.save_entities_later(entities)?;
+                let saved_entities = lp.lv.save.0.save_entities_later_owned(entities, owned)?;
                 plan.retain_unloading_columns(|key| !refused_entities.contains(key));
                 saved_entities
             };
@@ -146,6 +148,37 @@ impl crate::game::ServerGame<'_> {
         }
         sunrise_level::spans::time("sync_tick_chunks", || self.sync_tick_chunks(lp));
         saved.map(|_| ())
+    }
+
+    /// K11.O candidates for this level's entity chunk snapshots after ownership suppression; none for an unbound folder.
+    pub(in crate::game) fn entity_chunk_publications(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        chunks: &mut [((i32, i32), Vec<sunrise_core::nbt::Tag>)],
+    ) -> Vec<(
+        (i32, i32),
+        sunrise_sim::save::ownership_log::PublicationCandidate,
+    )> {
+        if !lp.lv.save.0.is_ownership_bound() {
+            return Vec::new();
+        }
+        let Some(ownership) = self
+            .server
+            .session
+            .0
+            .root()
+            .ok()
+            .and_then(|root| root.ownership())
+        else {
+            return Vec::new();
+        };
+        crate::game::server_side::entity_io::prepare_chunk_publications(
+            lp.common.lv.dim().id(),
+            &lp.lv.save.0,
+            ownership,
+            &crate::game::server_side::entity_io::player_ridden_roots(lp),
+            chunks,
+        )
     }
     #[inline(always)]
     pub(in crate::game::server_side) fn update_world_server(

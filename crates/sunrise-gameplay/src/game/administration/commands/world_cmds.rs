@@ -9,6 +9,7 @@ use sunrise_level::sim_settings::SOUND_SOURCES;
 use sunrise_sim::{
     mobs::{DamageKind, MobEvent, Who, finalize},
     scoreboard_cmd::{Holder, Tracker},
+    store::occupant::ServerOccupant,
 };
 use sunrise_world::attribute_map::ValueKind;
 use sunrise_world::damage_source::Catalog as DamageCatalog;
@@ -1233,22 +1234,23 @@ impl crate::game::ServerGame<'_> {
         if let Some(mob) = self.mob_object_mut(lp, rider) {
             mob.extra.mount = None;
         }
-        let remaining = lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .iter()
-            .filter(|(_, m)| m.extra.mount == Some(v))
-            .filter_map(|(key, m)| {
-                lp.common
-                    .lv
-                    .store
-                    .base(key)
-                    .map(|base| (m.extra.vehicle_order, base.id.get()))
-            })
-            .min()
-            .map(|(_, id)| id);
+        let store = &lp.common.lv.store;
+        let remaining = super::entity_key_of(store, v).and_then(|vehicle| {
+            store
+                .riding()
+                .passengers_of(ServerOccupant::Entity(vehicle))
+                .iter()
+                .filter_map(|o| o.entity_key())
+                .filter(|&key| {
+                    lp.common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get(key)
+                        .is_some_and(|m| m.extra.mount == Some(v))
+                })
+                .find_map(|key| store.base(key).map(|base| base.id.get()))
+        });
         if let Some(vehicle) = self.mob_object_mut(lp, v) {
             vehicle.extra.rider = remaining;
         }

@@ -179,7 +179,11 @@ impl Host {
             streaming: None,
             ticking: None,
         };
-        for event in self.hub.tick(&mut ctx, &mut self.slab) {
+        for event in self.hub.tick(
+            &mut ctx,
+            &mut self.slab,
+            &sunrise_sim::store::riding::RidingGraph::new(),
+        ) {
             if let HostEvent::Joined(conn, _) = event {
                 self.joined.push(conn);
             }

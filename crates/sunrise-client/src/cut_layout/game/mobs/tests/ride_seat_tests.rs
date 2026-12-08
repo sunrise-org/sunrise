@@ -7,6 +7,7 @@ use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay::game::server_side::entity_io::admit_loaded_body;
 use sunrise_gameplay_common::game::commands_common::{OtherEntity, Target};
 use sunrise_gameplay_common::game::server_side::tnt::tests::on_big_stack;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -221,14 +222,18 @@ fn a_marker_takes_no_rider() {
                 failed.key, "commands.ride.mount.failure.generic",
                 "vanilla's `ERROR_MOUNT_FAILED`"
             );
-            assert_eq!(lp.common.pl.riding, None, "the player stays off the marker");
+            assert_eq!(
+                game.side_player_vehicle(lp),
+                None,
+                "the player stays off the marker"
+            );
             lp.common
                 .pl
                 .player
                 .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
             game.ride_mount(lp, Target::Player, Target::Other(10))
                 .expect("a display takes a rider");
-            assert_eq!(lp.common.pl.riding, Some(10));
+            assert_eq!(game.side_player_vehicle(lp), Some(10));
             let p = lp.common.pl.player.as_ref().expect("a player").position;
             assert_eq!(
                 p.y, 63.4,

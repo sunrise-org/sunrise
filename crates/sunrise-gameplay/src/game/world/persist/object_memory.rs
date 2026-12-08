@@ -26,7 +26,15 @@ macro_rules! known_keys {
     };
 }
 
-const ITEM_KEYS: &[&str] = known_keys!("Item", "Age", "PickupDelay", "Health", "Owner", "Thrower");
+const ITEM_KEYS: &[&str] = known_keys!(
+    "Item",
+    "Age",
+    "PickupDelay",
+    "Health",
+    "Owner",
+    "Thrower",
+    "Lifespan"
+);
 const ORB_KEYS: &[&str] = known_keys!("Health", "Age", "Value", "Count");
 const PROJECTILE_KEYS: &[&str] = known_keys!(
     "Owner",
@@ -920,8 +928,6 @@ impl crate::game::ServerGame<'_> {
             && self.common.native_lifecycle.epoch().is_some();
         m.extra.mount = mount;
         m.extra.passenger = mount.is_some();
-        // The object id preserves load order among passengers.
-        m.extra.vehicle_order = i64::from(id);
         let (base, cold, mut m) = if finalize {
             let at = base.position();
             let difficulty = self.common.local_difficulty(&lp.common, [at.x, at.y, at.z]);
@@ -948,6 +954,17 @@ impl crate::game::ServerGame<'_> {
             bodies.mobs.insert(key, m);
         })?;
         self.flush_resident_mob_parts(lp, id);
+        if let Some(vehicle) = mount.and_then(EntityId::new)
+            && let Some(rider) = EntityId::new(id)
+        {
+            let _ = self.start_riding_actor(
+                lp,
+                crate::game::server_side::actors::ActorRef::Entity(rider),
+                crate::game::server_side::actors::ActorRef::Entity(vehicle),
+                true,
+                crate::game::server_side::ride_transitions::RideCause::Load,
+            );
+        }
         if restore_target {
             self.native_restore_loaded_target(lp, id, anger_uuid);
         }
@@ -1002,26 +1019,25 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Vec<EntityKey> {
-        let mut riders: Vec<(i64, u32, EntityKey)> = lp
-            .common
+        let Some(vehicle) = key_of_id(lp, id) else {
+            return Vec::new();
+        };
+        lp.common
             .lv
-            .bodies
-            .mobs
+            .store
+            .riding()
+            .passengers_of(ServerOccupant::Entity(vehicle))
             .iter()
-            .filter(|(_, mob)| mob.extra.mount == Some(id) && !mob.removed)
-            .map(|(key, mob)| (mob.extra.vehicle_order, id_of_key(lp, key), key))
-            .collect();
-        riders.sort_by_key(|&(order, id, _)| (order, id));
-        if let Some(driver) = key_of_id(lp, id)
-            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-            .and_then(|mob| mob.extra.rider)
-            && let Some(position) = riders.iter().position(|&(_, id, _)| id == driver)
-            && position != 0
-        {
-            let driver = riders.remove(position);
-            riders.insert(0, driver);
-        }
-        riders.into_iter().map(|(_, _, key)| key).collect()
+            .filter_map(|o| o.entity_key())
+            .filter(|&key| {
+                lp.common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .is_some_and(|mob| !mob.removed)
+            })
+            .collect()
     }
 
     pub fn mob_passenger_ids(

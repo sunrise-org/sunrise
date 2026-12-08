@@ -15,6 +15,7 @@ use sunrise_gameplay_common::game::general::general_type_catalog;
 use sunrise_gameplay_common::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
 use sunrise_mod_runtime::attachments::{Attachments, Holder};
 use sunrise_protocol::general_entity::{self, Message};
+use sunrise_sim::store::occupant::ClientOccupant;
 
 /// One general row the server shows the window.
 #[derive(Clone, Debug, PartialEq)]
@@ -199,18 +200,19 @@ impl crate::game::ClientGame<'_> {
         let mut riders = std::mem::take(&mut remote.general.riders);
         riders.clear();
         let client = &self.client;
+        let graph = client.replica_store.view().riding();
         let mobs = &lp.common.lv.bodies.mobs;
         if let Some(remote) = client.remote.as_ref() {
             riders.extend(remote.general.rows.keys().filter_map(|&id| {
-                let key = client.replicas.key_by_wire_i32(id)?;
-                let vehicle = client.riding.vehicle_of(key)?;
-                let vehicle_wire = client.replicas.wire_of_key(vehicle)?.get();
-                let seat = client.riding.seat_of(key)?;
+                let key = ClientOccupant(client.replicas.key_by_wire_i32(id)?);
+                let vehicle = graph.vehicle_of(key)?;
+                let vehicle_wire = client.replicas.wire_of_key(vehicle.key())?.get();
+                let seat = graph.seat_of(key)?;
                 let (depth, has_mob_ancestor) =
-                    std::iter::successors(Some(vehicle), |&v| client.riding.vehicle_of(v)).fold(
+                    std::iter::successors(Some(vehicle), |&v| graph.vehicle_of(v)).fold(
                         (0usize, false),
                         |(depth, has_mob), ancestor| {
-                            (depth + 1, has_mob || mobs.contains(ancestor))
+                            (depth + 1, has_mob || mobs.contains(ancestor.key()))
                         },
                     );
                 (has_mob_ancestor == mob_backed).then_some((

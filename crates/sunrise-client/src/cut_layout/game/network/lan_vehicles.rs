@@ -5,6 +5,7 @@ pub(crate) mod controller_tests {
     use std::sync::{Arc, atomic::AtomicI32, mpsc};
     use sunrise_core::position::ChunkPos;
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
+    use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_level::chunk::Chunk;
     use sunrise_protocol::packets::{configuration::ClientInformation, play};
     use sunrise_sim::lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig};
@@ -36,13 +37,24 @@ pub(crate) mod controller_tests {
 
     fn seat(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
-        key: sunrise_sim::lan::PlayerKey,
-        vehicle: Option<u32>,
-        order: i64,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        conn: u32,
+        vehicle: Target,
     ) {
-        let body = game.server.players.get_mut(key).unwrap().body_parts();
-        *body.vehicle = vehicle;
-        body.presence.vehicle_order = order;
+        assert!(game.start_riding_target(lp, Target::Guest(conn), vehicle, true));
+        // The seat teleport boarding sent is accepted: until then the server ignores its vehicle moves.
+        let host = game.server.lan.as_mut().unwrap();
+        let at = host.hub.guests.connection_index(conn).unwrap();
+        host.hub.guests.update(at, |g| g.awaiting_teleport = None);
+    }
+
+    fn unseat(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
+        game.for_player(lp, Target::Guest(conn), |game, lp| game.stop_riding(lp))
+            .unwrap();
     }
 
     fn entity_key(
@@ -209,24 +221,17 @@ pub(crate) mod controller_tests {
             let (passenger_id, driver_id) = (passenger.entity_id, driver.entity_id);
             rekey(game, &mut passenger);
             rekey(game, &mut driver);
-            seat(game, driver.player, Some(boat), 1);
-            seat(game, passenger.player, Some(boat), 2);
             host.hub.guests.push(passenger, &mut game.server.players);
             host.hub.guests.push(driver, &mut game.server.players);
+            game.server.lan = Some(host);
+            seat(game, lp, 3, Target::Boat(boat));
+            seat(game, lp, 2, Target::Boat(boat));
+            let mut host = game.server.lan.take().unwrap();
 
-            let mut seated: Vec<_> = host
-                .hub
-                .guests
-                .iter()
-                .filter_map(|g| {
-                    let body = game.server.players.get(g.player)?.body_view();
-                    Some((body.presence.vehicle_order, body.vehicle?, g.entity_id))
-                })
-                .collect();
-            seated.sort_by_key(|&(order, ..)| order);
-            let guests: Vec<_> = seated
+            let guests: Vec<_> = game
+                .seated_passengers(lp, boat)
                 .into_iter()
-                .map(|(_, vehicle, id)| (vehicle, id))
+                .map(|(_, id, _)| (boat, id as i32))
                 .collect();
             game.lan_riding(lp, &guests, &mut host.hub.riding);
             assert_eq!(
@@ -319,10 +324,10 @@ pub(crate) mod controller_tests {
             // out of place (`LanHost::local_player`), still sees it in every seat lookup. In first,
             // it drives, and a guest that gets in after it (its interact packet) sits behind it.
             let host = game.server.lan.as_ref().unwrap();
-            let keys: Vec<_> = host.hub.guests.iter().map(|g| g.player).collect();
+            let conns: Vec<_> = host.hub.guests.iter().map(|g| g.conn).collect();
             let driver_at = host.hub.guests.iter().position(|g| g.conn == 3).unwrap();
-            for key in keys {
-                seat(game, key, None, 0);
+            for conn in conns {
+                unseat(game, lp, conn);
             }
             let mut me = sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
@@ -436,8 +441,7 @@ pub(crate) mod controller_tests {
             // A chest boat seats one (`ChestBoat.getMaxPassengers`): with this game's player in it,
             // the guest's interact finds it full and doesn't get in.
             game.stop_riding(lp);
-            let key = game.server.lan.as_ref().unwrap().hub.guests[driver_at].player;
-            seat(game, key, None, 0);
+            unseat(game, lp, 3);
             assert!(game.run_command(lp, "summon minecraft:oak_chest_boat 4.5 200 6.5"));
             let chest_key = lp
                 .common
@@ -538,7 +542,6 @@ pub(crate) mod controller_tests {
 
         let (mut rider, packets) = guest_with_packets(2, 21);
         rekey(game, &mut rider);
-        seat(game, rider.player, Some(horse), 1);
         let server = &mut game.server;
         server
             .lan
@@ -547,6 +550,7 @@ pub(crate) mod controller_tests {
             .hub
             .guests
             .push(rider, &mut server.players);
+        seat(game, lp, 2, Target::Mob(horse));
         (horse, packets)
     }
 

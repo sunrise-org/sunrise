@@ -178,7 +178,7 @@ impl WorldRoot {
         self.lifecycle.admit(&self.path)
     }
 
-    /// Publishes `bytes` (`None` deletes) as the record `rel` is, through the bound log.
+    /// Publishes `bytes` (`None` deletes) as the record `rel` is, through the bound log; a player file publishes only from its compound.
     fn publish(
         &self,
         ownership: &SharedOwnership,
@@ -186,20 +186,34 @@ impl WorldRoot {
         bytes: Option<&[u8]>,
     ) -> Result<(), RootWriteError> {
         let key = data_key(rel);
+        if matches!(key, SaveFile::Player(_)) {
+            return Err(io_error(
+                rel,
+                "a player file publishes only from its compound",
+            ));
+        }
+        let mut world = ownership
+            .lock()
+            .map_err(|_| io_error(rel, "the ownership log is poisoned"))?;
+        decided(rel, world.publish_file(&key, bytes, None).outcome)
+    }
+
+    /// Publishes player `uuid`'s compound through [`playerdata::publish_player_record`], its K11.O candidate built under the same lock.
+    fn publish_player(
+        &self,
+        ownership: &SharedOwnership,
+        rel: &RelPath,
+        uuid: [i32; 4],
+        tag: Tag,
+    ) -> Result<(), RootWriteError> {
         self.back_up_player(rel);
         let mut world = ownership
             .lock()
             .map_err(|_| io_error(rel, "the ownership log is poisoned"))?;
-        match world.publish_file(&key, bytes, None).outcome {
-            WriteOutcome::Durable { .. } => Ok(()),
-            WriteOutcome::RolledBack { error, .. } => {
-                Err(io_error(rel, std::io::Error::from(error)))
-            }
-            WriteOutcome::Uncertain { commit, .. } => Err(io_error(
-                rel,
-                format!("publication {} is undecided", commit.0),
-            )),
-        }
+        let outcome =
+            playerdata::publish_player_record(&mut world, playerdata::ints_uuid(uuid), tag)
+                .map_err(|error| io_error(rel, error))?;
+        decided(rel, outcome)
     }
 
     /// `PlayerDataStorage.backup` before a player file is replaced.
@@ -245,14 +259,30 @@ fn io_error(rel: &RelPath, error: impl std::fmt::Display) -> RootWriteError {
     }
 }
 
+/// Only a durable decision succeeds.
+fn decided(rel: &RelPath, outcome: WriteOutcome) -> Result<(), RootWriteError> {
+    match outcome {
+        WriteOutcome::Durable { .. } => Ok(()),
+        WriteOutcome::RolledBack { error, .. } => Err(io_error(rel, std::io::Error::from(error))),
+        WriteOutcome::Uncertain { commit, .. } => Err(io_error(
+            rel,
+            format!("publication {} is undecided", commit.0),
+        )),
+    }
+}
+
 impl RootWrite<'_> {
     /// A bound world publishes the record (`.dat_old` kept after its decision); an unbound one writes it as vanilla does.
     pub fn write_dat(&self, rel: &RelPath, tag: Tag) -> Result<(), RootWriteError> {
         match &self.root.ownership {
-            Some(ownership) => {
-                let bytes = playerdata::encode_dat(tag).map_err(|error| io_error(rel, error))?;
-                self.root.publish(ownership, rel, Some(&bytes))
-            }
+            Some(ownership) => match data_key(rel) {
+                SaveFile::Player(uuid) => self.root.publish_player(ownership, rel, uuid, tag),
+                _ => {
+                    let bytes =
+                        playerdata::encode_dat(tag).map_err(|error| io_error(rel, error))?;
+                    self.root.publish(ownership, rel, Some(&bytes))
+                }
+            },
             None => {
                 self.root.back_up_player(rel);
                 super::write_dat(&self.root.at(rel), tag).map_err(|error| io_error(rel, error))

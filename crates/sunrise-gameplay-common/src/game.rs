@@ -160,6 +160,7 @@ macro_rules! game_side {
                 attributes: $s.motion.attributes(),
                 player_effects: &$lp.pl.potion_effects,
                 player_uuid: meta.player_uuid,
+                player_incarnation: meta.player_incarnation,
                 player_attachments: meta.actor_attachments.0.map(|map| &**map),
                 entity_attachments: &*$s.entity_attachments,
             },
@@ -1038,6 +1039,8 @@ pub struct GameLevel<'w> {
     pub native_player: Option<u128>,
     /// The acting player's entity id, beside `native_player`.
     pub native_player_entity: Option<i32>,
+    /// The incarnation of the acting player's current body, beside `native_player_entity`.
+    pub native_player_incarnation: Option<mod_api::Incarnation>,
     /// Direct liquid part writes may not bypass an open Game transaction.
     pub liquid_transaction_open: bool,
     /// `Level.isDebug`: `setBlock` changes nothing.
@@ -1589,9 +1592,6 @@ pub trait Side:
     fn native_command_filter(&self) -> bool {
         false
     }
-    fn riding_order(&self) -> i64 {
-        0
-    }
     fn actor_name(&self) -> Option<&str> {
         None
     }
@@ -1750,8 +1750,6 @@ pub struct CommonPlayer {
     pub sleeping: Option<[i32; 3]>,
     pub sleep_timer: i32,
     pub portal_player: sunrise_sim::nether_portal::PortalState,
-    /// The boat the player rides.
-    pub riding: Option<u32>,
     /// MultiPlayerGameMode.previousLocalPlayerMode (F3+N goes back to it).
     pub previous_mode: Option<sunrise_command::args::GameMode>,
     /// `Player.entityInteractionRange` and `blockInteractionRange`, refreshed
@@ -1808,7 +1806,6 @@ impl Default for CommonPlayer {
             sleeping: Default::default(),
             sleep_timer: Default::default(),
             portal_player: Default::default(),
-            riding: Default::default(),
             previous_mode: Default::default(),
             entity_reach: Default::default(),
             block_reach: Default::default(),
@@ -2568,7 +2565,6 @@ impl crate::game::CommonGame<'_> {
         lp.lv.store = sunrise_sim::store::entity_store::EntityStore::new(lp.lv.store.lifetime());
         lp.lv.bodies.clear();
         self.end.clear_remote_eyes();
-        lp.pl.riding = None;
         lp.lv.persist = Default::default();
         self.entity_attachments.clear();
     }
@@ -2797,8 +2793,9 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// free, on that side's axis; a later corner overwrites an earlier one.
     /// Suffocating is `LocalPlayer.suffocatesAt` (`closest_space_nudge`).
     fn closest_space_nudge(&self, lp: &crate::game::Turn<Self::TurnSide>) -> [Option<f64>; 2] {
+        let riding = self.side_player_vehicle(lp).is_some();
         match lp.common.pl.player.as_ref() {
-            Some(p) if !p.spectator && lp.common.pl.riding.is_none() => closest_space_nudge(
+            Some(p) if !p.spectator && !riding => closest_space_nudge(
                 p,
                 &lp.common.lv.world,
                 self.collision,
@@ -3809,7 +3806,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             sleeping: None,
             sleep_timer: 0,
             portal_player,
-            riding: None,
             previous_mode: None,
             entity_reach: 3.0,
             block_reach: 4.5,

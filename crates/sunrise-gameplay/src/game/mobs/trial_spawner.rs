@@ -146,7 +146,6 @@ fn roll_reward(
     let Some(tables) = server.world_tables.0.as_ref() else {
         return Vec::new();
     };
-    let tags = tables.tag_generation();
     let items = match &common.server_items {
         Some(items) => items,
         None => &tables.items,
@@ -159,7 +158,7 @@ fn roll_reward(
         log::error!("trial spawner loot table {table} is not loaded");
         return Vec::new();
     };
-    let mut operands = loot_operands_with(common, tags, items, sequences, lp);
+    let mut operands = loot_operands_with(common, tables, items, sequences, lp);
     let (reads, mut pool, mut effects, caps) = operands.split();
     let streams = if by_sequence {
         LootStreams::Level {
@@ -183,6 +182,10 @@ fn roll_reward(
         block: None,
         enchantment_level: None,
         luck: 0.0,
+        target: None,
+        tool_extra: None,
+        enchantment_active: None,
+        container: None,
     };
     let rolled = eval::roll_root(
         generation,

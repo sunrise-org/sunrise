@@ -351,14 +351,13 @@ impl PlayerViewMut<'_> {
 }
 
 impl crate::game::ServerGame<'_> {
-    /// The acting record and body (`players.actor()`, else the console's).
-    pub(in crate::game) fn acting_record(&self, lp: &ServerTurn) -> (PlayerKey, BodyGuard) {
+    /// The acting record and body (`players.actor()`, else the console's); none when no body is settled, as on a headless host outside a guest turn.
+    pub(in crate::game) fn acting_record(&self, lp: &ServerTurn) -> Option<(PlayerKey, BodyGuard)> {
         let key = self.server.players.actor().unwrap_or(PlayerKey::CONSOLE);
         let body = PlayerId::acting(lp, self)
             .map(PlayerId::journal_guard)
-            .or_else(|| self.console_guard())
-            .expect("the console has a settled body");
-        (key, body)
+            .or_else(|| self.console_guard())?;
+        Some((key, body))
     }
 
     fn console_guard(&self) -> Option<BodyGuard> {

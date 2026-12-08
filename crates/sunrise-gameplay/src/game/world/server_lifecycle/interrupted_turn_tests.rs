@@ -152,7 +152,7 @@ fn scenario(interruption: Interruption) {
                     0.0,
                 ),
             );
-            let key = game
+            let conn = game
                 .server
                 .lan
                 .as_ref()
@@ -160,14 +160,13 @@ fn scenario(interruption: Interruption) {
                 .hub
                 .guest(12)
                 .unwrap()
-                .player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .body_parts()
-                .vehicle = Some(boat);
+                .conn;
+            assert!(game.start_riding_target(
+                lp,
+                sunrise_gameplay_common::game::commands_common::Target::Guest(conn),
+                sunrise_gameplay_common::game::commands_common::Target::Boat(boat),
+                true,
+            ));
 
             let panic = catch_unwind(AssertUnwindSafe(|| {
                 if matches!(interruption, Interruption::Nested) {

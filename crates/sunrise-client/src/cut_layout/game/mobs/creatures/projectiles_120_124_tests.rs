@@ -6,6 +6,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_sim::mobs::{Who, leash::Holder};
 use sunrise_sim::projectiles::ProjectileKind;
 use sunrise_sim::store::{base::EntityBase, column::SlotColumn, key::EntityKey};
@@ -312,7 +313,7 @@ pub(crate) fn clear_arena(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     backstop_x: i32,
 ) {
-    if lp.common.pl.riding.is_some() {
+    if game.side_player_vehicle(lp).is_some() {
         game.stop_riding(lp);
     }
     let ids: Vec<u32> = lp

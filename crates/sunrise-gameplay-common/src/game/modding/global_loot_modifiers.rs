@@ -11,14 +11,26 @@ use std::{
     sync::Arc,
 };
 use sunrise_assets::resource_source::ResourceSource;
+use sunrise_items::{
+    LootCandidate,
+    items::Items,
+    loot_caps::{ItemCaps, LootCandidateList},
+};
 use sunrise_world::{
     loot::{
         self,
-        bind::{GenerationSources, InlineKind, InlineNode},
+        access::{
+            LootCx, LootError, LootFacts, LootLevelReads, LootRegistries, LootRootModifier,
+            RootModifierError,
+        },
+        bind::{GenerationSources, InlineKind, InlineNode, InlineRoot, LootGeneration},
+        conditions::test_condition,
+        eval,
         global_modifiers::{
             AddTableModifier, DecodedModifier, GlobalLootModifiers, ModifierApply, ModifierFile,
             ModifierRoll,
         },
+        visit::VisitStack,
     },
     native_load_context::LoadContext,
 };
@@ -160,8 +172,9 @@ impl ModifierApply for Adapter {
         generated: &mut dyn loot::LootListAccess,
     ) -> Result<(), String> {
         let (facts, registries, reads) = roll.facts();
-        let rows =
-            LootParamRows::new(facts, registries, reads).map_err(|error| error.to_string())?;
+        let rows = LootParamRows::new(facts, registries, reads)
+            .map_err(|error| error.to_string())?
+            .with_query(roll.queried_table_id(), None);
         let active = &*generated as &dyn Any;
         let mut context = RollAdapter {
             roll,
@@ -364,31 +377,205 @@ pub fn bind_retained(
     }
 }
 
+/// The root modifier that runs a data generation's global modifiers on the post-split list.
+struct GlobalRoot {
+    generation: Arc<LootGeneration>,
+    modifiers: Arc<GlobalLootModifiers>,
+}
+impl<'i> LootRootModifier<ItemCaps<'i>> for GlobalRoot {
+    fn apply(
+        &self,
+        list: &mut Vec<LootCandidate>,
+        cx: &mut LootCx<'_, '_, ItemCaps<'i>>,
+    ) -> Result<(), RootModifierError> {
+        self.apply_for_table(None, list, cx)
+    }
+    fn apply_for_table(
+        &self,
+        queried_table_id: Option<&str>,
+        list: &mut Vec<LootCandidate>,
+        cx: &mut LootCx<'_, '_, ItemCaps<'i>>,
+    ) -> Result<(), RootModifierError> {
+        if self.modifiers.is_empty() {
+            return Ok(());
+        }
+        let facts = cx.ops.facts;
+        let reads = cx.ops.reads;
+        let registries = cx.ops.items.registries();
+        let mut generated = LootCandidateList(std::mem::take(list));
+        let mut roll = Roll {
+            queried_table_id,
+            generation: &self.generation,
+            cx,
+            facts,
+            registries,
+            reads,
+            fatal: None,
+        };
+        self.modifiers.apply(&mut roll, &mut generated);
+        *list = generated.0;
+        match roll.fatal {
+            Some(error) => Err(RootModifierError::Fatal(error)),
+            None => Ok(()),
+        }
+    }
+}
+
+/// The caps rolling with `loot`'s global modifiers installed, or plain caps when it has none.
+pub fn root_caps<'a>(
+    items: &'a Items,
+    registries: &'a dyn LootRegistries,
+    loot: &loot::LootData,
+) -> ItemCaps<'a> {
+    root_caps_with(
+        items,
+        registries,
+        &loot.generation_arc(),
+        loot.global_modifiers(),
+    )
+}
+
+/// The caps rolling with `modifiers` over `generation`, or plain caps when `modifiers` is empty.
+pub fn root_caps_with<'a>(
+    items: &'a Items,
+    registries: &'a dyn LootRegistries,
+    generation: &Arc<LootGeneration>,
+    modifiers: &Arc<GlobalLootModifiers>,
+) -> ItemCaps<'a> {
+    let caps = ItemCaps::new(items, registries);
+    if modifiers.is_empty() {
+        return caps;
+    }
+    caps.with_root_modifiers(vec![Arc::new(GlobalRoot {
+        generation: Arc::clone(generation),
+        modifiers: Arc::clone(modifiers),
+    })])
+}
+
+/// One root roll lent to the modifiers: draws, conditions and raw rolls all use its stream.
+struct Roll<'f, 'c, 'a, 's, 'i> {
+    queried_table_id: Option<&'f str>,
+    generation: &'f LootGeneration,
+    cx: &'c mut LootCx<'a, 's, ItemCaps<'i>>,
+    facts: &'f LootFacts<'f>,
+    registries: &'f dyn LootRegistries,
+    reads: &'f dyn LootLevelReads,
+    fatal: Option<LootError>,
+}
+impl Roll<'_, '_, '_, '_, '_> {
+    fn raw(&mut self, table: &str) -> Result<Vec<LootCandidate>, String> {
+        let id = Identifier::parse(table).map_err(|error| format!("table: {error}"))?;
+        let id = self
+            .generation
+            .table_id(&id)
+            .ok_or_else(|| format!("table: missing loot table {table}"))?;
+        eval::roll_raw(self.generation, id, &mut *self.cx).map_err(|error| error.to_string())
+    }
+}
+impl<'f> ModifierRoll<'f> for Roll<'f, '_, '_, '_, '_> {
+    fn facts(
+        &self,
+    ) -> (
+        &'f LootFacts<'f>,
+        &'f dyn LootRegistries,
+        &'f dyn LootLevelReads,
+    ) {
+        (self.facts, self.registries, self.reads)
+    }
+    fn queried_table_id(&self) -> Option<&'f str> {
+        self.queried_table_id
+    }
+    fn next_int(&mut self) -> i32 {
+        self.cx.stream.next_int()
+    }
+    fn next_int_bound(&mut self, bound: i32) -> i32 {
+        match self.cx.stream.next_int_bound(bound) {
+            Ok(value) => value,
+            Err(error) => {
+                self.fatal.get_or_insert(error.into());
+                0
+            }
+        }
+    }
+    fn next_long(&mut self) -> i64 {
+        self.cx.stream.next_long()
+    }
+    fn next_float(&mut self) -> f32 {
+        self.cx.stream.next_float()
+    }
+    fn next_double(&mut self) -> f64 {
+        self.cx.stream.next_double()
+    }
+    fn next_boolean(&mut self) -> bool {
+        self.cx.stream.next_boolean()
+    }
+    fn next_gaussian(&mut self) -> f64 {
+        self.cx.stream.next_gaussian()
+    }
+    fn condition(&mut self, condition: &InlineNode) -> bool {
+        let InlineRoot::Condition(id) = condition.root else {
+            let error = LootError::Registered("a modifier condition binds to a condition".into());
+            self.fatal.get_or_insert(error);
+            return false;
+        };
+        match test_condition(
+            &condition.generation,
+            id,
+            &mut *self.cx,
+            &mut VisitStack::default(),
+        ) {
+            Ok(passed) => passed,
+            Err(error) => {
+                self.fatal.get_or_insert(error);
+                false
+            }
+        }
+    }
+    fn roll_raw(
+        &mut self,
+        table: &str,
+        visit: &mut dyn FnMut(&dyn loot::LootStackAccess),
+    ) -> Result<(), String> {
+        for candidate in self.raw(table)? {
+            visit(&candidate);
+        }
+        Ok(())
+    }
+    fn append_raw(
+        &mut self,
+        table: &str,
+        generated: &mut dyn loot::LootListAccess,
+    ) -> Result<(), String> {
+        let target = (generated as &mut dyn Any)
+            .downcast_mut::<LootCandidateList>()
+            .ok_or("foreign loot output list")?;
+        target.0.extend(self.raw(table)?);
+        Ok(())
+    }
+}
+
 #[cfg(test)]
 pub(crate) mod test_kit {
-    use crate::game::api_values::loot_values::candidate_list::CandidateList;
+    use super::root_caps;
     use mod_api::Identifier;
-    use std::{any::Any, sync::Arc};
+    use std::sync::Arc;
     use sunrise_core::random::LegacyRandom;
     use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
     use sunrise_items::{
-        LootCandidate,
         items::{ItemStack, Items},
         loot_caps::{ItemCaps, ItemRegistries},
     };
     use sunrise_world::{
         enchant_values,
         loot::{
-            LootData, LootListAccess,
+            LootData,
             access::{
-                ClockLayout, ClockValues, LootCx, LootError, LootFacts, LootItems, LootLevelReads,
-                LootOps, LootRegistries, LootRootModifier, LootStreams, ParamSet,
-                RootModifierError,
+                ClockLayout, ClockValues, LootCx, LootError, LootFacts, LootOps, LootStreams,
+                ParamSet,
             },
             bind::{GenerationSources, InlineNode, InlineRoot, LootGeneration, LootRegistry},
             conditions::test_condition,
             eval,
-            global_modifiers::{GlobalLootModifiers, ModifierRoll},
             kinds::{EnchantmentTarget, RegistryKind},
             tree::{ConditionId, EnchantmentValueComponent, TableId},
             visit::VisitStack,
@@ -443,122 +630,6 @@ pub(crate) mod test_kit {
         }
     }
 
-    /// The root modifier that runs a data generation's global modifiers on the post-split list.
-    struct GlobalRoot {
-        generation: Arc<LootGeneration>,
-        modifiers: Arc<GlobalLootModifiers>,
-    }
-    impl<'i> LootRootModifier<ItemCaps<'i>> for GlobalRoot {
-        fn apply(
-            &self,
-            list: &mut Vec<LootCandidate>,
-            cx: &mut LootCx<'_, '_, ItemCaps<'i>>,
-        ) -> Result<(), RootModifierError> {
-            if self.modifiers.is_empty() {
-                return Ok(());
-            }
-            let facts = cx.ops.facts;
-            let reads = cx.ops.reads;
-            let items = cx.ops.items;
-            let registries = items.registries();
-            let mut generated = CandidateList(std::mem::take(list));
-            let mut roll = Roll {
-                generation: &self.generation,
-                cx,
-                facts,
-                registries,
-                reads,
-            };
-            self.modifiers.apply(&mut roll, &mut generated);
-            *list = generated.0;
-            Ok(())
-        }
-    }
-
-    /// One root roll lent to the modifiers: draws, conditions and raw rolls all use its stream.
-    struct Roll<'f, 'c, 'a, 's, 'i> {
-        generation: &'f LootGeneration,
-        cx: &'c mut LootCx<'a, 's, ItemCaps<'i>>,
-        facts: &'f LootFacts<'f>,
-        registries: &'f dyn LootRegistries,
-        reads: &'f dyn LootLevelReads,
-    }
-    impl Roll<'_, '_, '_, '_, '_> {
-        fn raw(&mut self, table: &str) -> Result<Vec<LootCandidate>, String> {
-            let id = Identifier::parse(table).map_err(|error| format!("table: {error}"))?;
-            let id = self
-                .generation
-                .table_id(&id)
-                .ok_or_else(|| format!("table: missing loot table {table}"))?;
-            eval::roll_raw(self.generation, id, &mut *self.cx).map_err(|error| error.to_string())
-        }
-    }
-    impl<'f> ModifierRoll<'f> for Roll<'f, '_, '_, '_, '_> {
-        fn facts(
-            &self,
-        ) -> (
-            &'f LootFacts<'f>,
-            &'f dyn LootRegistries,
-            &'f dyn LootLevelReads,
-        ) {
-            (self.facts, self.registries, self.reads)
-        }
-        fn next_int(&mut self) -> i32 {
-            self.cx.stream.next_int()
-        }
-        fn next_int_bound(&mut self, bound: i32) -> i32 {
-            self.cx.stream.next_int_bound(bound).expect("a valid bound")
-        }
-        fn next_long(&mut self) -> i64 {
-            self.cx.stream.next_long()
-        }
-        fn next_float(&mut self) -> f32 {
-            self.cx.stream.next_float()
-        }
-        fn next_double(&mut self) -> f64 {
-            self.cx.stream.next_double()
-        }
-        fn next_boolean(&mut self) -> bool {
-            self.cx.stream.next_boolean()
-        }
-        fn next_gaussian(&mut self) -> f64 {
-            self.cx.stream.next_gaussian()
-        }
-        fn condition(&mut self, condition: &InlineNode) -> bool {
-            let InlineRoot::Condition(id) = condition.root else {
-                panic!("a modifier condition binds to a condition");
-            };
-            test_condition(
-                &condition.generation,
-                id,
-                &mut *self.cx,
-                &mut VisitStack::default(),
-            )
-            .unwrap_or_else(|error| panic!("modifier condition refused: {error}"))
-        }
-        fn roll_raw(
-            &mut self,
-            table: &str,
-            visit: &mut dyn FnMut(&dyn sunrise_world::loot::LootStackAccess),
-        ) -> Result<(), String> {
-            for candidate in self.raw(table)? {
-                visit(&candidate);
-            }
-            Ok(())
-        }
-        fn append_raw(
-            &mut self,
-            table: &str,
-            generated: &mut dyn LootListAccess,
-        ) -> Result<(), String> {
-            let target = (generated as &mut dyn Any)
-                .downcast_mut::<CandidateList>()
-                .ok_or("foreign loot output list")?;
-            target.0.extend(self.raw(table)?);
-            Ok(())
-        }
-    }
-
     /// Item rows, reads and empty facts to roll bound loot over live item stacks.
     pub(crate) struct Rig {
         generation: TagGeneration,
@@ -590,6 +661,10 @@ pub(crate) mod test_kit {
                     block: None,
                     enchantment_level: None,
                     luck: 0.0,
+                    target: None,
+                    tool_extra: None,
+                    enchantment_active: None,
+                    container: None,
                 },
             }
         }
@@ -647,11 +722,7 @@ pub(crate) mod test_kit {
             random: &mut LegacyRandom,
         ) -> Result<Vec<ItemStack>, LootError> {
             let registries = ItemRegistries::bind(&self.generation);
-            let root: Arc<dyn LootRootModifier<ItemCaps<'_>>> = Arc::new(GlobalRoot {
-                generation: data.generation_arc(),
-                modifiers: Arc::clone(data.global_modifiers()),
-            });
-            let caps = ItemCaps::new(&self.items, &registries).with_root_modifiers(vec![root]);
+            let caps = root_caps(&self.items, &registries, data);
             let mut effects = ProofEffects::default();
             eval::roll_root(
                 generation,

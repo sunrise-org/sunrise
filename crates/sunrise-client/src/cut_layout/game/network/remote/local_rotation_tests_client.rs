@@ -34,6 +34,7 @@ fn a_mod_set_look_is_clamped_and_sent_once_by_the_tick() {
                     .pl
                     .player
                     .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+                crate::game::remote::tests::spawn_menu_test(game, lp);
                 // The baseline: the first sync sends the position.
                 game.remote_send_state(lp, 0);
                 sent_moves(game, lp, &mut server);
@@ -69,11 +70,12 @@ fn a_mod_set_look_is_clamped_and_sent_once_by_the_tick() {
                 assert!(sent_moves(game, lp, &mut server).is_empty(), "nothing new");
 
                 // Riding: the passenger's rotation-only packet.
-                lp.common.pl.riding = Some(99);
+                game.spawn_entity(lp, 99, "minecraft:oak_boat", [0.0; 3], [0.0; 3]);
+                game.seat_local_on(99);
                 game.set_local_rotation(lp, 12.0, 3.0).unwrap();
                 game.remote_send_state(lp, 0);
                 assert_eq!(sent_moves(game, lp, &mut server), [("rot", 12.0, 3.0)]);
-                lp.common.pl.riding = None;
+                assert!(game.unseat_local());
 
                 game.client.remote.as_mut().unwrap().logged_in = false;
                 assert_eq!(

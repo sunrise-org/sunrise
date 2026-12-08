@@ -1,3 +1,5 @@
+use crate::game::global_loot_modifiers::root_caps;
+use crate::game::location_world::LevelLocation;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use sunrise_core::biome::BiomeZoom;
@@ -16,10 +18,12 @@ use sunrise_level::biome::Biomes;
 use sunrise_level::containers::BlockEntity;
 use sunrise_level::loot_caps::{
     LevelLootEffects, LevelLootReads, LootBiomeSource, LootBlockSource, LootEnvSource,
-    LootMapSource, LootScoreSource, LootStorageSource, LootStructureSearch,
+    LootLocationSource, LootMapSource, LootScoreSource, LootSmeltingSource, LootStorageSource,
+    LootStructureSearch,
 };
 use sunrise_level::world::World;
 use sunrise_level::world::loan::{OwnedLoan, RandomField};
+use sunrise_sim::crafting::Recipes;
 use sunrise_sim::save::PendingContainerLoot;
 use sunrise_sim::save::ownership::Uuid;
 use sunrise_world::loot::access::{
@@ -34,7 +38,8 @@ use sunrise_world::loot::copy::{BlockSource, StorageData};
 use sunrise_world::loot::eval;
 use sunrise_world::loot::roll_random::{InvalidBound, RollRandom};
 use sunrise_world::loot::tree::TableId;
-use sunrise_world::loot::{LootStackAccess, LootToolAccess};
+use sunrise_world::loot::{LootAbilityTool, LootData, LootStackAccess, LootToolAccess};
+use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 use sunrise_world::rows::{BlockRow, EntityTypeRow, RegistryRows, RowRegistry};
 
@@ -268,11 +273,69 @@ impl LootScoreSource for WorldLootSources<'_> {
     }
 }
 
+/// `LocationPredicate` at a loot roll's position, read from the level's own fields.
+struct LevelLocationSource<'a>(LevelLocation<'a>);
+
+impl LootLocationSource for LevelLocationSource<'_> {
+    fn location_matches(&self, predicate: &serde_json::Value, at: Vec3) -> Result<bool, LootError> {
+        Ok(sunrise_sim::advancements::location(
+            predicate,
+            [at.x, at.y, at.z],
+            &self.0,
+        ))
+    }
+}
+
+/// `furnace_smelt`'s lookup in the level's smelting recipes.
+struct RecipeSmelting<'a> {
+    recipes: &'a Recipes,
+    context: &'a LoopContext,
+}
+
+impl LootSmeltingSource for RecipeSmelting<'_> {
+    fn smelting_result(
+        &self,
+        input: &dyn LootStackAccess,
+    ) -> Result<Option<(Identifier, i32)>, LootError> {
+        let mut stack = ItemStack::new(LootToolAccess::item_id(input), input.count().max(0) as u32);
+        stack.damage = input.damage().max(0) as u32;
+        let Some(recipe) = self
+            .recipes
+            .cook(self.context, "minecraft:smelting", &stack)
+        else {
+            return Ok(None);
+        };
+        let id = Identifier::parse(&recipe.result.item)
+            .map_err(|error| LootError::Effect(format!("smelting recipe result: {error}")))?;
+        Ok(Some((id, recipe.result.count as i32)))
+    }
+}
+
+/// A level's `LevelLocation`, built from field borrows so the roll's mutable streams stay free.
+macro_rules! level_location {
+    ($level:expr) => {
+        LevelLocationSource(LevelLocation {
+            world: &*$level.world,
+            registry: $level.registry,
+            facts: $level.facts,
+            biomes: $level.biomes,
+            items: $level.items,
+            collision: $level.collision,
+            hoppers: &*$level.positions.hoppers,
+            raining: $level.raining,
+            thundering: $level.thundering,
+            refs: $level.location,
+        })
+    };
+}
+
 pub fn level_reads<'a>(
     sources: &'a WorldLootSources<'a>,
     level: LevelFacts<'a>,
     clocks: &'a ClockValues,
     weather: WeatherFacts,
+    smelting: &'a dyn LootSmeltingSource,
+    locations: &'a dyn LootLocationSource,
 ) -> LevelLootReads<'a> {
     LevelLootReads {
         level,
@@ -283,6 +346,8 @@ pub fn level_reads<'a>(
         env: sources,
         storage: sources,
         scores: sources,
+        smelting: Some(smelting),
+        locations: Some(locations),
     }
 }
 
@@ -669,7 +734,10 @@ impl super::GameLevel<'_> {
         let rolled = {
             let level_id = self.level_identifier();
             let registries = ItemRegistries::bind(tags);
-            let caps = ItemCaps::new(items, &registries);
+            let caps = match self.loot.as_deref() {
+                Some(loot) => root_caps(items, &registries, loot),
+                None => ItemCaps::new(items, &registries),
+            };
             let sources = WorldLootSources::new(
                 &*self.world,
                 registry,
@@ -679,6 +747,11 @@ impl super::GameLevel<'_> {
                 None,
                 tags,
             );
+            let locations = level_location!(self);
+            let smelting = RecipeSmelting {
+                recipes: self.recipes,
+                context: self.loop_context,
+            };
             let reads = level_reads(
                 &sources,
                 LevelFacts {
@@ -691,6 +764,8 @@ impl super::GameLevel<'_> {
                     raining: self.raining,
                     thundering: self.thundering,
                 },
+                &smelting,
+                &locations,
             );
             let interacting = match kind {
                 BlockRollKind::Interact => {
@@ -718,14 +793,18 @@ impl super::GameLevel<'_> {
                 )),
                 this: None,
                 interacting,
+                target: None,
                 attacker: None,
                 direct_attacker: None,
                 last_damage_player: None,
                 damage: None,
                 tool: tool.map(|tool| tool as &dyn LootToolAccess),
+                tool_extra: tool.map(|tool| tool as &dyn LootAbilityTool),
                 explosion_radius: roll.explosion,
                 block,
                 enchantment_level: None,
+                enchantment_active: None,
+                container: None,
                 luck: 0.0,
             };
             let mut dynamic = SliceDynamicDrops {
@@ -762,7 +841,7 @@ impl super::GameLevel<'_> {
     /// The roll of `pending` at `origin` on its own stream, the level random lent only while it runs.
     fn roll_container(
         &mut self,
-        generation: &LootGeneration,
+        loot: &LootData,
         pending: &PendingContainerLoot,
         origin: Option<[f64; 3]>,
     ) -> Result<Option<FillRoll>, LootError> {
@@ -775,7 +854,7 @@ impl super::GameLevel<'_> {
         let rolled = {
             let level_id = self.level_identifier();
             let registries = ItemRegistries::bind(tags);
-            let caps = ItemCaps::new(items, &registries);
+            let caps = root_caps(items, &registries, loot);
             let sources = WorldLootSources::new(
                 &*self.world,
                 registry,
@@ -785,6 +864,11 @@ impl super::GameLevel<'_> {
                 None,
                 tags,
             );
+            let locations = level_location!(self);
+            let smelting = RecipeSmelting {
+                recipes: self.recipes,
+                context: self.loop_context,
+            };
             let reads = level_reads(
                 &sources,
                 LevelFacts {
@@ -797,6 +881,8 @@ impl super::GameLevel<'_> {
                     raining: self.raining,
                     thundering: self.thundering,
                 },
+                &smelting,
+                &locations,
             );
             let facts = LootFacts {
                 set: if origin.is_some() {
@@ -807,20 +893,24 @@ impl super::GameLevel<'_> {
                 origin: origin.map(|[x, y, z]| Vec3::new(x, y, z)),
                 this: None,
                 interacting: None,
+                target: None,
                 attacker: None,
                 direct_attacker: None,
                 last_damage_player: None,
                 damage: None,
                 tool: None,
+                tool_extra: None,
                 explosion_radius: None,
                 block: None,
                 enchantment_level: None,
+                enchantment_active: None,
+                container: None,
                 luck: 0.0,
             };
             let mut effects = NoopLootEffects::default();
             let mut effects = noop_effects(&mut effects);
             roll_fill(
-                generation,
+                loot.generation(),
                 pending,
                 LootOps {
                     facts: &facts,
@@ -871,7 +961,7 @@ impl super::GameLevel<'_> {
             return false;
         };
         let table = pending.table_id();
-        match self.roll_container(loot.generation(), pending, Some(origin)) {
+        match self.roll_container(&loot, pending, Some(origin)) {
             Ok(Some(FillRoll { mut stacks, random })) => {
                 self.container_fill_hook(&table, target, origin, player, &mut stacks);
                 self.place_container(random, stacks, slots);
@@ -896,7 +986,7 @@ impl super::GameLevel<'_> {
             return;
         };
         let mut slots = [None];
-        match self.roll_container(loot.generation(), &pending, None) {
+        match self.roll_container(&loot, &pending, None) {
             Ok(Some(FillRoll { stacks, random })) => {
                 self.place_container(random, stacks, &mut slots);
             }

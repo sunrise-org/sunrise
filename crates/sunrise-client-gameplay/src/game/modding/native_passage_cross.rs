@@ -90,7 +90,7 @@ impl ClientGame<'_> {
         if self.common.passages.crossing.is_some() {
             return Err(Error::Pending);
         }
-        if lp.common.pl.riding.is_some() {
+        if self.remote_riding() {
             return Err(Error::Riding);
         }
         let p = *self

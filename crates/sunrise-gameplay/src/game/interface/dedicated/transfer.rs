@@ -474,15 +474,24 @@ impl crate::game::ServerGame<'_> {
         freeze: bool,
     ) -> Value {
         let host = self.server.lan.as_ref().expect("server host is present");
-        let i = match arrivals::check_exportable(
-            &host.hub,
-            uuid,
-            &crate::game::server_side::players::ServerPlayersRef::new(
-                &self.server.players,
-                &lp.common.pl,
-                &lp.pl,
-            ),
-        ) {
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let i = match arrivals::check_exportable(&host.hub, uuid, &players, |g| {
+            use sunrise_sim::lan::PlayerBodies as _;
+            let riding = if g.dimension == lp.common.lv.dim().id() {
+                lp.common.lv.store.riding()
+            } else if let Some(parked) = self.server.levels.0.home_of(&g.dimension) {
+                parked.common.store.riding()
+            } else {
+                return false;
+            };
+            players.current_player_body(g.player).is_some_and(|body| {
+                riding.is_passenger(sunrise_sim::store::occupant::ServerOccupant::Player(body))
+            })
+        }) {
             Ok(i) => i,
             Err(why) => return json!({ "error": why }),
         };

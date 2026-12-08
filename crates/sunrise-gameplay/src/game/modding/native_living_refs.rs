@@ -545,13 +545,16 @@ impl ServerGame<'_> {
         match self.native_living_read_target(lp, living)? {
             // The engine's own gate, the one the client's portal entry runs
             // (`player_can_use_portal`, #943).
-            Target::Player => Some(self.common.player_can_use_portal(&lp.common)),
+            Target::Player => {
+                let riding = self.server_acting_vehicle_id(lp).is_some();
+                Some(self.common.player_can_use_portal(&lp.common, riding))
+            }
             Target::Guest(conn) => {
                 let g = self.command_guest_read(lp, conn)?;
                 let p = g.body.body.motion()?;
                 Some(self.common.can_use_portal_of(
                     p,
-                    g.body.vehicle.is_some(),
+                    self.server_player_vehicle_id(lp, g.row.player).is_some(),
                     g.mode.is_sleeping(),
                 ))
             }

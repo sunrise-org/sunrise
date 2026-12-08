@@ -1,5 +1,6 @@
 //! Ordered raw/ordinary receiving turns and physical input ownership.
 use super::*;
+use crate::store::{occupant::ServerOccupant, riding::RidingGraph};
 
 pub(super) struct PacketDrain {
     // Each connection with the incarnation it had when the pass began: a reused number is skipped.
@@ -36,11 +37,12 @@ impl Hub {
         });
     }
 
-    /// Continues this tick's packet pass in `ctx.level`, pausing for a game turn or when the next connection lives elsewhere ([`Self::packet_resume_dimension`]).
+    /// Continues this tick's packet pass in `ctx.level` against `riding`, the authoritative seat graph, pausing for a game turn or when the next connection lives elsewhere ([`Self::packet_resume_dimension`]).
     pub fn drain_packets(
         &mut self,
         ctx: &mut TickCtx,
         players: &mut impl PlayerProgress,
+        riding: &RidingGraph<ServerOccupant>,
     ) -> Vec<HostEvent> {
         let mut events = Vec::new();
         let level = ctx.level;
@@ -48,8 +50,7 @@ impl Hub {
             return events;
         };
         while let Some(&(conn, incarnation)) = pass.conns.get(pass.next) {
-            // A game turn may close the physical endpoint before its Left event
-            // reaches the next frozen poll. Do not apply input in that incarnation.
+            // A game turn may close the physical endpoint before its Left event reaches the next poll.
             if let Some(i) = self.guests.connection_index(conn)
                 && self.guests[i].incarnation() == incarnation
                 && !self.discard_closed_input(i)
@@ -75,7 +76,7 @@ impl Hub {
                     }
                     // A spectator's teleport is followed through the guest's own level instead.
                     let mut travelled = None;
-                    if self.process_inbox(
+                    if self.process_inbox_with_riding(
                         i,
                         ctx,
                         &mut events,
@@ -83,13 +84,14 @@ impl Hub {
                         &mut pass.movement_held,
                         &mut travelled,
                         players,
+                        riding,
                     ) {
                         pass.started = true;
                         self.packet_drain = Some(pass);
                         return events;
                     }
                     if !frozen && self.here(level, &self.guests[i]) {
-                        self.tick_floating(i, &mut events, players);
+                        self.tick_floating_with_riding(i, &mut events, &*players, riding);
                     }
                 }
             }

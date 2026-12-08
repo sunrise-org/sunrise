@@ -977,10 +977,10 @@ impl mod_api::HitHost for super::native_hooks::HitLevel<'_> {
         volume: f32,
         pitch: f32,
     ) -> bool {
-        let Some(hit) = self.0.hit_effects() else {
+        let Some((id, at, _)) = self.0.lent_entity(entity) else {
             return false;
         };
-        let Some((id, at, _)) = hit.entity(entity) else {
+        let Some(hit) = self.0.hit_effects() else {
             return false;
         };
         super::native_hooks::sound_id(sound)
@@ -988,7 +988,7 @@ impl mod_api::HitHost for super::native_hooks::HitLevel<'_> {
     }
     #[inline]
     fn lend_entity_random(&mut self, entity: mod_api::EntityRef, draw: mod_api::RandomDraw<'_>) {
-        if let Some((_, _, random)) = self.0.hit_effects().and_then(|hit| hit.entity(entity)) {
+        if let Some((_, _, random)) = self.0.lent_entity(entity) {
             super::api_values::with_live_level_random(random, draw);
         }
     }

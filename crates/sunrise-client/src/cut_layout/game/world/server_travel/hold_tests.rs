@@ -266,7 +266,11 @@ fn drain_packets(
     if !host.hub.packets_paused() {
         host.hub.begin_ingress();
     }
-    host.hub.drain_packets(&mut ctx, &mut *players);
+    host.hub.drain_packets(
+        &mut ctx,
+        &mut *players,
+        &sunrise_sim::store::riding::RidingGraph::new(),
+    );
     game.server.lan = Some(host);
 }
 

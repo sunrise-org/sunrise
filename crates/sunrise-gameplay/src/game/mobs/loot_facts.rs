@@ -5,6 +5,7 @@ use crate::game::server_side::ServerTurn;
 use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::player_resolve::PlayerView;
 use mod_api::__private::entity_types as vt;
+use mod_api::EntityId;
 use std::cell::OnceCell;
 use std::sync::{Arc, Mutex, OnceLock};
 use sunrise_core::biome::{BiomeZoom, obfuscate_seed};
@@ -15,22 +16,34 @@ use sunrise_core::identifier::Identifier;
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::tags::TagGeneration;
+use sunrise_gameplay_common::game::advancements_common::TagSources;
+use sunrise_gameplay_common::game::container_loot_level::OwnedNbt;
+use sunrise_gameplay_common::game::global_loot_modifiers::root_caps_with;
+use sunrise_gameplay_common::game::location_world::{LevelLocation, LocationRefs};
 use sunrise_gameplay_common::game::scoreboard_common::ScoreState;
 use sunrise_gameplay_common::game::weather::loot_weather;
-use sunrise_gameplay_common::game::{CommonGame, CommonLevel, Dim};
-use sunrise_items::items::Items;
-use sunrise_items::loot_caps::{ItemCaps, ItemRegistries, SequencePool};
+use sunrise_gameplay_common::game::{CommonGame, CommonLevel, Dim, WorldTables};
+use sunrise_items::LootCandidate;
+use sunrise_items::equipment::{BODY, SADDLE};
+use sunrise_items::items::{ItemStack, Items};
+use sunrise_items::loot_caps::{ItemCaps, ItemRegistries, SequencePool, stack_candidate};
 use sunrise_items::random_sequences::RandomSequences;
 use sunrise_level::biome::Biomes;
+use sunrise_level::dyes::DYE_NAMES;
+use sunrise_level::effects::PlayerEffects;
 use sunrise_level::loot_caps::{
     LevelLootEffects, LevelLootReads, LootBiomeSource, LootBlockSource, LootEnvSource,
-    LootMapSource, LootScoreSource, LootStorageSource, LootStructureSearch,
+    LootLocationSource, LootMapSource, LootScoreSource, LootSmeltingSource, LootStorageSource,
+    LootStructureSearch,
 };
 use sunrise_level::world::World;
+use sunrise_sim::crafting::Recipes;
+use sunrise_sim::mobs::ai::brain_target;
+use sunrise_sim::mobs::variants::VariantTables;
+use sunrise_sim::mobs::{Mob, Species, Who, drops, raider};
 use sunrise_sim::store::base::{
     EntityBase, EntityPose, SHARED_FLAG_SPRINTING, SHARED_FLAG_SWIMMING,
 };
-use sunrise_sim::store::entity_store::StoreView;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ServerOccupant;
 use sunrise_world::loot::access::{
@@ -40,8 +53,10 @@ use sunrise_world::loot::access::{
     SlotRange, WeatherFacts,
 };
 use sunrise_world::loot::bind::{GenerationSources, LootGeneration, LootRegistry};
+use sunrise_world::loot::global_modifiers::GlobalLootModifiers;
 use sunrise_world::loot::kinds::RegistryKind;
-use sunrise_world::loot::{LootStackAccess, copy::StorageData};
+use sunrise_world::loot::{LootStackAccess, LootToolAccess, copy::StorageData};
+use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 use sunrise_world::rows::{BlockRow, EntityTypeRow, RegistryRows, RowRegistry};
 
@@ -263,6 +278,38 @@ pub(in crate::game) struct ServerLootSources<'a> {
     generation: &'a LootGeneration,
     scores: &'a ScoreState,
     stored: OnceCell<FxHashMap<String, StoredCompound>>,
+    location: Option<LevelLocation<'a>>,
+    smelting: Option<ServerSmelting<'a>>,
+}
+
+/// `FurnaceSmeltFunction`'s `RecipeType.SMELTING` lookup over the world's recipes.
+pub(in crate::game) struct ServerSmelting<'a> {
+    pub recipes: &'a Recipes,
+    pub context: &'a LoopContext,
+}
+
+impl LootSmeltingSource for ServerSmelting<'_> {
+    fn smelting_result(
+        &self,
+        input: &dyn LootStackAccess,
+    ) -> Result<Option<(Identifier, i32)>, LootError> {
+        let stack = ItemStack {
+            item: input.item_id().into(),
+            count: 1,
+            damage: 0,
+            extra: None,
+        };
+        let Some(recipe) = self
+            .recipes
+            .cook(self.context, "minecraft:smelting", &stack)
+        else {
+            return Ok(None);
+        };
+        let id = Identifier::parse(&recipe.result.item).map_err(|error| {
+            LootError::Effect(format!("furnace_smelt: smelting result id: {error:?}"))
+        })?;
+        Ok(Some((id, recipe.result.count as i32)))
+    }
 }
 
 impl<'a> ServerLootSources<'a> {
@@ -285,7 +332,21 @@ impl<'a> ServerLootSources<'a> {
             generation,
             scores: &common.score,
             stored: OnceCell::new(),
+            location: None,
+            smelting: None,
         }
+    }
+
+    /// Adds the level's `LocationPredicate` view and the smelting recipes the reads answer from.
+    #[must_use]
+    pub(in crate::game) fn with_level(
+        mut self,
+        location: LevelLocation<'a>,
+        smelting: ServerSmelting<'a>,
+    ) -> Self {
+        self.location = Some(location);
+        self.smelting = Some(smelting);
+        self
     }
 
     /// `LootLevelReads` over these sources, the level's facts and its clocks.
@@ -304,7 +365,28 @@ impl<'a> ServerLootSources<'a> {
             env: self,
             storage: self,
             scores: self,
+            smelting: self
+                .smelting
+                .as_ref()
+                .map(|smelting| smelting as &dyn LootSmeltingSource),
+            locations: self
+                .location
+                .is_some()
+                .then_some(self as &dyn LootLocationSource),
         }
+    }
+}
+
+impl LootLocationSource for ServerLootSources<'_> {
+    fn location_matches(&self, predicate: &serde_json::Value, at: Vec3) -> Result<bool, LootError> {
+        let Some(location) = &self.location else {
+            return Err(LootError::Effect("location_matches is not supplied".into()));
+        };
+        Ok(sunrise_sim::advancements::location(
+            predicate,
+            [at.x, at.y, at.z],
+            location,
+        ))
     }
 }
 
@@ -513,33 +595,206 @@ impl HolderScores<'_> {
     }
 }
 
-/// `LootEntityFacts` of one live store entity, projected from its `EntityBase`; the scoreboard holder is its UUID text.
+/// `SlotRanges` ids of `Player.getSlot`: inventory, hands, armour, body and saddle, ender chest, cursor and crafting grid.
+const PLAYER_SLOT_RANGES: [(i32, usize); 7] = [
+    (0, 36),
+    (98, 2),
+    (100, 4),
+    (105, 2),
+    (200, 27),
+    (499, 1),
+    (500, 4),
+];
+const PLAYER_SLOT_COUNT: usize = 76;
+
+fn player_slot_index(slot: i32) -> Option<usize> {
+    let mut base = 0;
+    for (first, count) in PLAYER_SLOT_RANGES {
+        if let Some(offset) = slot
+            .checked_sub(first)
+            .and_then(|offset| usize::try_from(offset).ok())
+            .filter(|offset| *offset < count)
+        {
+            return Some(base + offset);
+        }
+        base += count;
+    }
+    None
+}
+
+fn player_slot_ids() -> impl Iterator<Item = i32> {
+    PLAYER_SLOT_RANGES
+        .into_iter()
+        .flat_map(|(first, count)| (first..).take(count))
+}
+
+/// `LivingEntity.getSlot`'s id of an equipment slot.
+const fn equipment_slot_id(slot: EquipmentSlot) -> i32 {
+    match slot {
+        EquipmentSlot::MainHand => 98,
+        EquipmentSlot::OffHand => 99,
+        EquipmentSlot::Feet => 100,
+        EquipmentSlot::Legs => 101,
+        EquipmentSlot::Chest => 102,
+        EquipmentSlot::Head => 103,
+        EquipmentSlot::Body => 105,
+        EquipmentSlot::Saddle => 106,
+    }
+}
+
+fn slot_equipment(slot: i32) -> Option<EquipmentSlot> {
+    EquipmentSlot::ALL
+        .into_iter()
+        .find(|equipment| equipment_slot_id(*equipment) == slot)
+}
+
+fn kept_stack(stack: &&ItemStack) -> bool {
+    stack.count > 0 && &*stack.item != "minecraft:air"
+}
+
+/// The stack `Player.getSlot(slot)` reads on the record `player`.
+fn player_slot_stack<'a>(player: &PlayerView<'a>, slot: i32) -> Option<&'a ItemStack> {
+    let parts = player.items();
+    let items = parts.items;
+    let index = |first: i32| usize::try_from(slot - first).ok();
+    match slot {
+        0..=35 => items.inventory.get(index(0)?)?.as_ref(),
+        98 => parts.main_hand(),
+        99 => items.offhand.as_ref(),
+        100..=103 => items.armor[index(100).map(|feet| 3 - feet)?].as_ref(),
+        105 => items.equipment[BODY].as_ref(),
+        106 => items.equipment[SADDLE].as_ref(),
+        200..=226 => parts.ender.get(index(200)?)?.as_ref(),
+        499 => items.carried.as_ref(),
+        500..=503 => parts.craft2[index(500)?].as_ref(),
+        _ => None,
+    }
+    .filter(kept_stack)
+}
+
+/// `MobEffectInstance` of `id` on a player's effects, whose vanilla ids carry no namespace.
+fn player_effect(effects: &PlayerEffects, id: &Identifier) -> Option<EffectFacts> {
+    let key = if id.namespace() == "minecraft" {
+        id.path()
+    } else {
+        id.as_str()
+    };
+    effects.get(key).map(|effect| EffectFacts {
+        amplifier: effect.amplifier,
+        duration: effect.duration,
+        ambient: effect.ambient,
+        visible: effect.visible,
+    })
+}
+
+/// `ResolvableProfile.createResolved(player.getGameProfile())` as the `minecraft:profile` component encodes it.
+fn profile_tag(name: &str, uuid: u128) -> Tag {
+    Tag::compound([
+        ("name", Tag::String(name.into())),
+        (
+            "id",
+            Tag::IntArray(vec![
+                (uuid >> 96) as i32,
+                (uuid >> 64) as i32,
+                (uuid >> 32) as i32,
+                uuid as i32,
+            ]),
+        ),
+        ("properties", Tag::List(Vec::new())),
+    ])
+}
+
+fn player_profile(player: &PlayerView<'_>) -> Option<Tag> {
+    let identity = player.records.identity(player.key())?;
+    Some(profile_tag(&identity.name, identity.uuid))
+}
+
+type SlotCache = OnceCell<Box<[OnceCell<Option<LootCandidate>>]>>;
+
+fn cached_slot(
+    cache: &SlotCache,
+    index: usize,
+    fill: impl FnOnce() -> Option<LootCandidate>,
+) -> Option<&dyn LootStackAccess> {
+    cache.get_or_init(|| (0..PLAYER_SLOT_COUNT).map(|_| OnceCell::new()).collect())[index]
+        .get_or_init(fill)
+        .as_ref()
+        .map(|candidate| candidate as &dyn LootStackAccess)
+}
+
+/// What every store entity projection of one roll reads: the level, the tag rows, the scoreboard and the variant tables.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct EntityReadScope<'a> {
+    pub level: &'a CommonLevel,
+    pub tags: &'a TagGeneration,
+    pub scores: &'a ScoreState,
+    pub variants: &'a VariantTables,
+}
+
+/// `LootEntityFacts` of one live store entity, projected from its `EntityBase` and body; the scoreboard holder is its UUID text.
 pub(in crate::game) struct StoreEntityReads<'a> {
+    scope: EntityReadScope<'a>,
+    key: EntityKey,
     base: &'a EntityBase,
+    mob: Option<&'a Mob>,
     row: EntityTypeRow,
     baby: bool,
     holder: HolderScores<'a>,
+    gear: [OnceCell<Option<LootCandidate>>; EquipmentSlot::ALL.len()],
+    vehicle: OnceCell<Option<Box<StoreEntityReads<'a>>>>,
+    passenger: OnceCell<Option<Box<StoreEntityReads<'a>>>>,
+    targeted: OnceCell<Option<Box<StoreEntityReads<'a>>>>,
+    nbt: Option<OwnedNbt>,
 }
 
 impl<'a> StoreEntityReads<'a> {
     /// `None` when `key` is not a live entity of the store or its type has no row in `tags`.
     pub(in crate::game) fn new(
-        store: StoreView<'a, ServerOccupant>,
+        scope: EntityReadScope<'a>,
         key: EntityKey,
-        tags: &TagGeneration,
-        scores: &'a ScoreState,
         baby: bool,
     ) -> Option<Self> {
-        let base = store.base(key).filter(|base| !base.is_removed())?;
+        let base = scope
+            .level
+            .store
+            .base(key)
+            .filter(|base| !base.is_removed())?;
         Some(Self {
+            scope,
+            key,
             base,
-            row: tags.entity_row(base.kind)?,
+            mob: scope.level.bodies.mobs.get(key),
+            row: scope.tags.entity_row(base.kind)?,
             baby,
             holder: HolderScores {
-                scores,
+                scores: scope.scores,
                 name: sunrise_protocol::crypto::uuid_string(base.uuid_u128()),
             },
+            gear: std::array::from_fn(|_| OnceCell::new()),
+            vehicle: OnceCell::new(),
+            passenger: OnceCell::new(),
+            targeted: OnceCell::new(),
+            nbt: None,
         })
+    }
+
+    /// The entity's `saveWithoutId`, captured by a caller that may encode it before the roll.
+    #[must_use]
+    pub(in crate::game) fn with_nbt(mut self, nbt: Compound) -> Self {
+        self.nbt = Some(OwnedNbt(nbt));
+        self
+    }
+
+    fn related(&self, occupant: Option<ServerOccupant>) -> Option<Box<Self>> {
+        let key = occupant?.entity_key()?;
+        let baby = self
+            .scope
+            .level
+            .bodies
+            .mobs
+            .get(key)
+            .is_some_and(|mob| mob.is_baby());
+        Self::new(self.scope, key, baby).map(Box::new)
     }
 
     pub(in crate::game) fn facts(&self) -> LootEntityFacts<'_> {
@@ -560,8 +815,123 @@ impl<'a> StoreEntityReads<'a> {
     }
 }
 
+impl LootEffectsRead for StoreEntityReads<'_> {
+    fn effect(&self, id: &Identifier) -> Option<EffectFacts> {
+        let extra = &self.mob?.extra;
+        let effect = extra
+            .effects
+            .iter()
+            .find(|effect| effect.id == id.as_str())?;
+        Some(EffectFacts {
+            amplifier: effect.amplifier,
+            duration: effect.duration,
+            ambient: extra.ambient_effects.contains(&effect.id),
+            visible: !extra.hidden_effects.contains(&effect.id),
+        })
+    }
+}
+
+impl LootSlotSource for StoreEntityReads<'_> {
+    fn stack(&self, slot: i32) -> Option<&dyn LootStackAccess> {
+        self.equipment(slot_equipment(slot)?)
+    }
+}
+
 impl LootEntityReads for StoreEntityReads<'_> {
-    quiet_entity_reads!();
+    fn kind_facts(&self) -> EntityKindFacts<'_> {
+        let living = self.mob.is_some()
+            || self.scope.level.bodies.armor_stands.get(self.key).is_some()
+            || self.scope.level.bodies.dragons.get(self.key).is_some();
+        let Some(mob) = self.mob else {
+            return EntityKindFacts {
+                living,
+                ..EntityKindFacts::default()
+            };
+        };
+        let species = mob.species();
+        let variants = self.scope.variants;
+        EntityKindFacts {
+            living,
+            cube_size: matches!(
+                species,
+                Species::Slime | Species::MagmaCube | Species::SulfurCube
+            )
+            .then(|| mob.extra.size.max(1)),
+            sheep: (species == Species::Sheep).then(|| {
+                (
+                    DYE_NAMES[usize::from(mob.extra.color) & 15],
+                    mob.extra.sheared,
+                )
+            }),
+            captain: raider::is_raider(species).then(|| raider::is_captain(mob)),
+            frog_variant: (species == Species::Frog)
+                .then(|| {
+                    mob.frog_variant(&variants.frog)
+                        .and_then(|variant| variants.frog.id(variant))
+                })
+                .flatten(),
+            chicken_variant: (species == Species::Chicken)
+                .then(|| {
+                    mob.chicken_variant(&variants.chicken)
+                        .and_then(|variant| variants.chicken.id(variant))
+                })
+                .flatten(),
+            powered: species == Species::Creeper && mob.extra.charged,
+        }
+    }
+
+    fn equipment(&self, slot: EquipmentSlot) -> Option<&dyn LootStackAccess> {
+        let mob = self.mob?;
+        self.gear[slot as usize]
+            .get_or_init(|| drops::slot_item(mob, drops::SLOTS[slot as usize]).map(stack_candidate))
+            .as_ref()
+            .map(|candidate| candidate as &dyn LootStackAccess)
+    }
+
+    fn effects(&self) -> &dyn LootEffectsRead {
+        self
+    }
+
+    fn vehicle(&self) -> Option<LootEntityFacts<'_>> {
+        self.vehicle
+            .get_or_init(|| {
+                let riding = self.scope.level.store.riding();
+                self.related(riding.vehicle_of(ServerOccupant::Entity(self.key)))
+            })
+            .as_deref()
+            .map(StoreEntityReads::facts)
+    }
+
+    fn passenger(&self) -> Option<LootEntityFacts<'_>> {
+        self.passenger
+            .get_or_init(|| {
+                let riding = self.scope.level.store.riding();
+                self.related(riding.first_passenger(ServerOccupant::Entity(self.key)))
+            })
+            .as_deref()
+            .map(StoreEntityReads::facts)
+    }
+
+    fn targeted(&self) -> Option<LootEntityFacts<'_>> {
+        self.targeted
+            .get_or_init(|| {
+                let mob = self.mob?;
+                let Who::Mob(id) = brain_target(mob, self.base).unwrap_or(mob.ai.target)? else {
+                    return None;
+                };
+                self.related(self.scope.level.store.by_id(EntityId::new(id)?))
+            })
+            .as_deref()
+            .map(StoreEntityReads::facts)
+    }
+
+    fn nbt(&self) -> Option<&dyn LootNbtRead> {
+        self.nbt.as_ref().map(|nbt| nbt as &dyn LootNbtRead)
+    }
+
+    fn slots(&self, _range: SlotRange) -> &dyn LootSlotSource {
+        self
+    }
 
     fn team(&self) -> Option<&str> {
         self.holder.team()
@@ -570,6 +940,15 @@ impl LootEntityReads for StoreEntityReads<'_> {
     fn score(&self, objective: &str) -> Option<i32> {
         self.holder.score(objective)
     }
+
+    fn fishing_hook_in_open_water(&self) -> Option<bool> {
+        self.scope
+            .level
+            .bodies
+            .hooks
+            .get(self.key)
+            .map(|hook| hook.open_water)
+    }
 }
 
 /// `LootEntityFacts` of one resolved player record, projected by its `PlayerView`; the scoreboard holder is the player's name.
@@ -577,6 +956,7 @@ pub(in crate::game) struct PlayerLootReads<'a> {
     player: PlayerView<'a>,
     row: EntityTypeRow,
     holder: HolderScores<'a>,
+    slots: SlotCache,
 }
 
 impl<'a> PlayerLootReads<'a> {
@@ -594,6 +974,7 @@ impl<'a> PlayerLootReads<'a> {
                 scores,
                 name: holder.to_owned(),
             },
+            slots: OnceCell::new(),
         })
     }
 
@@ -602,8 +983,57 @@ impl<'a> PlayerLootReads<'a> {
     }
 }
 
+impl LootEffectsRead for PlayerLootReads<'_> {
+    fn effect(&self, id: &Identifier) -> Option<EffectFacts> {
+        player_effect(&self.player.common().potion_effects, id)
+    }
+}
+
+impl LootSlotSource for PlayerLootReads<'_> {
+    fn stack(&self, slot: i32) -> Option<&dyn LootStackAccess> {
+        cached_slot(&self.slots, player_slot_index(slot)?, || {
+            player_slot_stack(&self.player, slot)
+                .cloned()
+                .map(stack_candidate)
+        })
+    }
+}
+
 impl LootEntityReads for PlayerLootReads<'_> {
-    quiet_entity_reads!();
+    fn kind_facts(&self) -> EntityKindFacts<'_> {
+        EntityKindFacts {
+            living: true,
+            ..EntityKindFacts::default()
+        }
+    }
+
+    fn equipment(&self, slot: EquipmentSlot) -> Option<&dyn LootStackAccess> {
+        self.stack(equipment_slot_id(slot))
+    }
+
+    fn effects(&self) -> &dyn LootEffectsRead {
+        self
+    }
+
+    fn vehicle(&self) -> Option<LootEntityFacts<'_>> {
+        None
+    }
+
+    fn passenger(&self) -> Option<LootEntityFacts<'_>> {
+        None
+    }
+
+    fn targeted(&self) -> Option<LootEntityFacts<'_>> {
+        None
+    }
+
+    fn nbt(&self) -> Option<&dyn LootNbtRead> {
+        None
+    }
+
+    fn slots(&self, _range: SlotRange) -> &dyn LootSlotSource {
+        self
+    }
 
     fn team(&self) -> Option<&str> {
         self.holder.team()
@@ -611,6 +1041,10 @@ impl LootEntityReads for PlayerLootReads<'_> {
 
     fn score(&self, objective: &str) -> Option<i32> {
         self.holder.score(objective)
+    }
+
+    fn game_profile(&self) -> Option<Tag> {
+        player_profile(&self.player)
     }
 }
 
@@ -622,6 +1056,9 @@ pub(in crate::game) struct OwnedPlayerSnapshot {
     pub pos: Vec3,
     pub flags: EntityFlagFacts,
     pub holder: String,
+    effects: Vec<(Identifier, EffectFacts)>,
+    slots: Box<[Option<LootCandidate>]>,
+    profile: Option<Tag>,
 }
 
 impl OwnedPlayerSnapshot {
@@ -632,12 +1069,43 @@ impl OwnedPlayerSnapshot {
     ) -> Option<Self> {
         let row = tags.entity_row(vt::PLAYER)?;
         let facts = player.loot_entity_facts(row, &EmptyEntityReads)?;
+        let effects = player
+            .common()
+            .potion_effects
+            .list
+            .iter()
+            .filter_map(|effect| {
+                let id = if effect.id.contains(':') {
+                    Identifier::parse(effect.id)
+                } else {
+                    Identifier::parse(&format!("minecraft:{}", effect.id))
+                };
+                Some((
+                    id.ok()?,
+                    EffectFacts {
+                        amplifier: effect.amplifier,
+                        duration: effect.duration,
+                        ambient: effect.ambient,
+                        visible: effect.visible,
+                    },
+                ))
+            })
+            .collect();
         Some(Self {
             row: facts.row,
             uuid: facts.uuid,
             pos: facts.pos,
             flags: facts.flags,
             holder: holder.to_owned(),
+            effects,
+            slots: player_slot_ids()
+                .map(|slot| {
+                    player_slot_stack(player, slot)
+                        .cloned()
+                        .map(stack_candidate)
+                })
+                .collect(),
+            profile: player_profile(player),
         })
     }
 
@@ -667,8 +1135,59 @@ impl OwnedPlayerReads<'_> {
     }
 }
 
+impl LootEffectsRead for OwnedPlayerReads<'_> {
+    fn effect(&self, id: &Identifier) -> Option<EffectFacts> {
+        self.snapshot
+            .effects
+            .iter()
+            .find(|(effect, _)| effect == id)
+            .map(|(_, facts)| *facts)
+    }
+}
+
+impl LootSlotSource for OwnedPlayerReads<'_> {
+    fn stack(&self, slot: i32) -> Option<&dyn LootStackAccess> {
+        self.snapshot.slots[player_slot_index(slot)?]
+            .as_ref()
+            .map(|candidate| candidate as &dyn LootStackAccess)
+    }
+}
+
 impl LootEntityReads for OwnedPlayerReads<'_> {
-    quiet_entity_reads!();
+    fn kind_facts(&self) -> EntityKindFacts<'_> {
+        EntityKindFacts {
+            living: true,
+            ..EntityKindFacts::default()
+        }
+    }
+
+    fn equipment(&self, slot: EquipmentSlot) -> Option<&dyn LootStackAccess> {
+        self.stack(equipment_slot_id(slot))
+    }
+
+    fn effects(&self) -> &dyn LootEffectsRead {
+        self
+    }
+
+    fn vehicle(&self) -> Option<LootEntityFacts<'_>> {
+        None
+    }
+
+    fn passenger(&self) -> Option<LootEntityFacts<'_>> {
+        None
+    }
+
+    fn targeted(&self) -> Option<LootEntityFacts<'_>> {
+        None
+    }
+
+    fn nbt(&self) -> Option<&dyn LootNbtRead> {
+        None
+    }
+
+    fn slots(&self, _range: SlotRange) -> &dyn LootSlotSource {
+        self
+    }
 
     fn team(&self) -> Option<&str> {
         self.scores
@@ -683,11 +1202,18 @@ impl LootEntityReads for OwnedPlayerReads<'_> {
             .score(&self.snapshot.holder, objective)
             .map(|score| score.value)
     }
+
+    fn game_profile(&self) -> Option<Tag> {
+        self.snapshot.profile.clone()
+    }
 }
 
 /// Every operand of a server loot roll, as disjoint borrows of the game and the turn's level; `world.random` is never touched.
 pub(in crate::game) struct LootOperands<'a> {
     pub generation: Arc<LootGeneration>,
+    pub modifiers: Arc<GlobalLootModifiers>,
+    pub level: &'a CommonLevel,
+    pub variants: &'a VariantTables,
     pub clocks: ClockValues,
     pub level_id: Identifier,
     pub game_time: i64,
@@ -706,6 +1232,16 @@ pub(in crate::game) struct LootOperands<'a> {
 impl<'a> LootOperands<'a> {
     pub(in crate::game) fn scores(&self) -> &'a ScoreState {
         self.scores
+    }
+
+    /// The level reads a store entity projection of this roll answers from.
+    pub(in crate::game) fn entity_scope(&self) -> EntityReadScope<'a> {
+        EntityReadScope {
+            level: self.level,
+            tags: self.tags,
+            scores: self.scores,
+            variants: self.variants,
+        }
     }
 
     /// The reads, the sequence pool, the effects and the item caps as four independent borrows.
@@ -729,6 +1265,8 @@ impl<'a> LootOperands<'a> {
             seed,
             registries,
             items,
+            generation,
+            modifiers,
             ..
         } = self;
         let level = LevelFacts {
@@ -742,7 +1280,7 @@ impl<'a> LootOperands<'a> {
             structures: &mut effects.structures,
             maps: &mut effects.maps,
         };
-        let caps = ItemCaps::new(*items, &*registries);
+        let caps = root_caps_with(*items, &*registries, &*generation, &*modifiers);
         (reads, pool, effects, caps)
     }
 
@@ -754,21 +1292,53 @@ impl<'a> LootOperands<'a> {
 /// Builds loot operands from already-split borrows so callers can keep `PlayerView` live beside `&mut RandomSequences`.
 pub(in crate::game) fn loot_operands_with<'a>(
     common: &'a CommonGame<'_>,
-    tags: &'a TagGeneration,
+    tables: &'a WorldTables,
     items: &'a Items,
     sequences: &'a mut RandomSequences,
     lp: &'a ServerTurn,
 ) -> LootOperands<'a> {
     let level: &'a CommonLevel = &lp.common.lv;
+    let tags: &'a TagGeneration = tables.tag_generation();
     let generation = items.loot_generation();
+    let weather = level_weather(level);
+    let sources = ServerLootSources::new(common, level, tags, generation);
+    let location = LevelLocation {
+        world: &level.world,
+        registry: common.pack.assets.registry,
+        facts: common.res.facts(),
+        biomes: sources.biomes,
+        items,
+        collision: common.collision,
+        hoppers: &lp.lv.hoppers,
+        raining: weather.raining,
+        thundering: weather.thundering,
+        refs: LocationRefs {
+            dimension: level.dim().id(),
+            end: &level.end,
+            tags: TagSources {
+                pack_tags: Some(&*tables.pack_tags),
+                items,
+                mob_data: common.res.mob_data(),
+                damage: &common.health_resources.damage,
+                resources: &common.options.resources,
+            },
+        },
+    };
+    let smelting = ServerSmelting {
+        recipes: &tables.recipes,
+        context: &common.loop_context,
+    };
     LootOperands {
         generation: items.loot_generation_arc(),
+        modifiers: Arc::clone(tables.loot.global_modifiers()),
+        level,
+        variants: &tables.variants,
         clocks: common.ui.clocks.loot_values(),
         level_id: Identifier::parse(level.dim().id()).expect("a dimension id is an identifier"),
         game_time: common.level_data.game_time,
         day_time: common.day_time(level),
-        weather: level_weather(level),
-        sources: ServerLootSources::new(common, level, tags, generation),
+        weather,
+        sources: sources.with_level(location, smelting),
         effects: ServerLootEffects::new(),
         sequences,
         seed: common.level.seed,
@@ -786,14 +1356,13 @@ pub(in crate::game) fn loot_operands<'a>(
 ) -> Option<LootOperands<'a>> {
     let ServerGame { common, server } = game;
     let tables = server.world_tables.0.as_ref()?;
-    let tags: &'a TagGeneration = tables.tag_generation();
     let items: &'a Items = match &common.server_items {
         Some(items) => items,
         None => &tables.items,
     };
     Some(loot_operands_with(
         common,
-        tags,
+        tables,
         items,
         &mut server.rand_sequences,
         lp,

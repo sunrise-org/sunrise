@@ -101,6 +101,16 @@ impl SideOps for crate::game::client_side::ClientState {
     fn side_own_entity_id(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> i32 {
         game.client_own_entity_id(lp)
     }
+    fn side_player_vehicle(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<u32> {
+        game.local_vehicle()
+    }
+    fn side_guest_vehicle(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        conn: u32,
+    ) -> Option<u32> {
+        None
+    }
     fn side_own_profile_uuid(lp: &crate::game::ClientTurn, game: &Self::Game<'_>) -> Option<u128> {
         game.client_own_profile_uuid()
     }

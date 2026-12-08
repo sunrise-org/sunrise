@@ -83,7 +83,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let Some(id) = lp.common.pl.riding else {
+        let Some(id) = self.server_acting_vehicle_id(lp) else {
             return;
         };
         let cart = mod_api::EntityId::new(id)
@@ -95,7 +95,7 @@ impl crate::game::ServerGame<'_> {
         } else if let Some(key) = cart {
             self.dismount_cart(lp, key);
         } else {
-            lp.common.pl.riding = None;
+            let _ = self.stop_acting_riding(lp, true);
         }
     }
 }

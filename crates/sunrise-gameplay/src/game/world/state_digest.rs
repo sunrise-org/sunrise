@@ -56,10 +56,13 @@ fn random_words(r: &LegacyRandom) -> (u64, Option<u64>) {
 
 /// Health, own random and kind fields the `Entity` trait does not expose.
 trait DigestParts {
+    /// Whether the entity's own random lives in its `ColdBase`.
+    const COLD_RANDOM: bool = false;
     fn health_bits(&self) -> Option<u64> {
         None
     }
-    fn own_random(&self) -> Option<&LegacyRandom> {
+    /// The random held on the body itself (mobs only).
+    fn body_random(&self) -> Option<&LegacyRandom> {
         None
     }
     fn extra(&self) -> i64 {
@@ -71,40 +74,32 @@ impl DigestParts for sunrise_sim::mobs::Mob {
     fn health_bits(&self) -> Option<u64> {
         Some(u64::from(self.health.to_bits()))
     }
-    fn own_random(&self) -> Option<&LegacyRandom> {
+    fn body_random(&self) -> Option<&LegacyRandom> {
         Some(&self.random)
     }
 }
 impl DigestParts for sunrise_sim::entities::ItemEntity {
+    const COLD_RANDOM: bool = true;
     fn health_bits(&self) -> Option<u64> {
         Some(self.health as u64)
-    }
-    fn own_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random)
     }
     fn extra(&self) -> i64 {
         (i64::from(self.stack.count) << 32) | i64::from(self.age as u32)
     }
 }
 impl DigestParts for Boat {
-    fn own_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random)
-    }
+    const COLD_RANDOM: bool = true;
 }
 impl DigestParts for minecarts::Minecart {
+    const COLD_RANDOM: bool = true;
     fn health_bits(&self) -> Option<u64> {
         Some(u64::from(self.damage.to_bits()))
     }
-    fn own_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random)
-    }
 }
 impl DigestParts for sunrise_sim::entities::ArmorStand {
+    const COLD_RANDOM: bool = true;
     fn health_bits(&self) -> Option<u64> {
         Some(u64::from(self.health.to_bits()))
-    }
-    fn own_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random)
     }
 }
 impl DigestParts for PrimedTnt {
@@ -122,20 +117,14 @@ impl DigestParts for sunrise_sim::entities::ExperienceOrb {
     }
 }
 impl DigestParts for sunrise_sim::projectiles::Projectile {
-    fn own_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random.0)
-    }
+    const COLD_RANDOM: bool = true;
 }
 impl DigestParts for fireworks::Rocket {
-    fn own_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random)
-    }
+    const COLD_RANDOM: bool = true;
 }
 impl DigestParts for general::GeneralRow {}
 impl DigestParts for ThrownTrident {
-    fn own_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random)
-    }
+    const COLD_RANDOM: bool = true;
 }
 
 struct Walk<'a, 'g> {
@@ -169,7 +158,7 @@ impl Walk<'_, '_> {
         };
         let id = base.id.get();
         let kind = u32::from(&base.kind);
-        groups::typed_shared(self.game, self.lp, &mut self.shared, e);
+        groups::typed_shared(self.game, self.lp, &mut self.shared, base, e);
         let mut one = hasher();
         family.hash(&mut one);
         kind.hash(&mut one);
@@ -184,7 +173,13 @@ impl Walk<'_, '_> {
         e.hash_body(&mut one, self.game.common.res.items());
         one.finish().hash(&mut self.entities);
         self.count += 1;
-        let random = e.own_random().map(random_words);
+        let random = e.body_random().map(random_words).or_else(|| {
+            let cold = self.lp.common.lv.store.cold(key)?;
+            cold.random
+                .as_ref()
+                .filter(|_| E::COLD_RANDOM)
+                .map(|random| random_words(random))
+        });
         if let Some(words) = random {
             id.hash(&mut self.randoms);
             words.hash(&mut self.randoms);

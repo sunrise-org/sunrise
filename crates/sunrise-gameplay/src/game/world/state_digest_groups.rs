@@ -1,6 +1,6 @@
 use super::{random_words, vec3};
 use crate::game::ServerGame;
-use crate::game::network::lan_crafting::NO_RECORD;
+use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::ServerPlayersRef;
 use std::{
     collections::BTreeSet,
@@ -8,7 +8,10 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     mem::discriminant,
 };
-use sunrise_core::nbt::{JavaString, Tag, numeric_int};
+use sunrise_core::{
+    geometry::Vec3,
+    nbt::{JavaString, Tag, numeric_int},
+};
 use sunrise_gameplay_common::game::{
     FallingBlock, boats_common::Boat, commands_common::Target, dragon_common::dragon_part_id,
     entity::Entity, fireworks::Rocket, fishing_common::State, general::GeneralRow,
@@ -28,8 +31,15 @@ use sunrise_sim::{
     nether_portal::PortalState,
     pose::SizeAnswer,
     projectiles::{Projectile, ProjectileKind},
-    store::{column::SlotColumn, occupant::ServerOccupant},
-    text_display_data::resident::{DisplayContents, DisplayState},
+    store::{
+        base::{
+            BaseFlags, EntityBase as StoreBase, SHARED_FLAG_GLOWING, SHARED_FLAG_INVISIBLE,
+            SHARED_FLAG_ON_FIRE,
+        },
+        column::SlotColumn,
+        entity_store::DisplayBody,
+        occupant::ServerOccupant,
+    },
     thrown_trident::ThrownTrident,
 };
 
@@ -89,6 +99,10 @@ fn vec_bits<const N: usize>(v: [f64; N]) -> [u64; N] {
     v.map(f64::to_bits)
 }
 
+fn vec3_bits(v: Vec3) -> [u64; 3] {
+    vec_bits([v.x, v.y, v.z])
+}
+
 fn rotation(v: [f32; 2]) -> [u32; 2] {
     v.map(f32::to_bits)
 }
@@ -118,21 +132,61 @@ pub(super) struct Shared<'a> {
     literal_name: Option<&'a str>,
 }
 
+impl<'a> Shared<'a> {
+    fn of_store(lp: &'a crate::game::server_side::ServerTurn, base: &StoreBase) -> Self {
+        let synced = base.synced();
+        let flag = |flag| base.flags.contains(flag);
+        Self {
+            uuid: Some(base.uuid),
+            fire: Some(base.fire_ticks),
+            air: Some(synced.air),
+            portal: Some(base.portal_cooldown),
+            base: Some(EntityBase {
+                fire_ticks: base.fire_ticks,
+                invulnerable: flag(BaseFlags::INVULNERABLE),
+                no_gravity: synced.no_gravity(),
+                silent: synced.silent(),
+                glowing: synced.shared_flag(SHARED_FLAG_GLOWING),
+            }),
+            no_physics: Some(flag(BaseFlags::NO_PHYSICS)),
+            invisible: Some(synced.shared_flag(SHARED_FLAG_INVISIBLE)),
+            name_visible: Some(synced.custom_name_visible()),
+            visual_fire: Some(flag(BaseFlags::HAS_VISUAL_FIRE)),
+            ticks_frozen: Some(synced.ticks_frozen),
+            fall_distance: Some(base.fall_distance),
+            ground: Some(flag(BaseFlags::ON_GROUND)),
+            collisions: [
+                Some(flag(BaseFlags::HORIZONTAL_COLLISION)),
+                Some(flag(BaseFlags::VERTICAL_COLLISION)),
+                Some(flag(BaseFlags::VERTICAL_COLLISION_BELOW)),
+                Some(flag(BaseFlags::MINOR_HORIZONTAL_COLLISION)),
+            ],
+            name: lp
+                .common
+                .lv
+                .store
+                .cold(base.key())
+                .and_then(|cold| cold.custom_name()),
+            ..Self::default()
+        }
+    }
+}
+
 pub(super) trait SharedParts: Entity {
-    fn target(&self) -> Target;
-    fn shared(&self, _game: &ServerGame<'_>) -> Shared<'_> {
+    fn target(&self, base: &StoreBase) -> Target;
+    fn shared(&self, _game: &ServerGame<'_>, _base: &StoreBase) -> Shared<'_> {
         Shared::default()
     }
 }
 
 macro_rules! shared_parts {
-    ($ty:ty, $kind:ident $(, |$e:ident, $game:ident| $shared:expr)?) => {
+    ($ty:ty, $kind:ident $(, |$e:ident, $game:ident, $base:ident| $shared:expr)?) => {
         impl SharedParts for $ty {
-            fn target(&self) -> Target {
-                Target::$kind(self.core.id)
+            fn target(&self, base: &StoreBase) -> Target {
+                Target::$kind(base.id.get())
             }
             $(
-                fn shared(&self, $game: &ServerGame<'_>) -> Shared<'_> {
+                fn shared(&self, $game: &ServerGame<'_>, $base: &StoreBase) -> Shared<'_> {
                     let $e = self;
                     $shared
                 }
@@ -141,7 +195,7 @@ macro_rules! shared_parts {
     };
 }
 
-shared_parts!(Mob, Mob, |e, _game| Shared {
+shared_parts!(Mob, Mob, |e, _game, _base| Shared {
     fire: Some(e.fire_ticks),
     air: Some(e.air),
     base: Some(EntityBase {
@@ -160,22 +214,24 @@ shared_parts!(Mob, Mob, |e, _game| Shared {
     literal_name: e.custom_name.as_deref(),
     ..Shared::default()
 });
-shared_parts!(ItemEntity, Item, |e, _game| Shared {
-    fire: Some(e.fire_ticks),
+shared_parts!(ItemEntity, Item, |e, _game, base| Shared {
+    fire: Some(base.fire_ticks),
+    fall_distance: Some(base.fall_distance),
     collisions: [None, Some(e.vertical_collision), None, None],
     ..Shared::default()
 });
-shared_parts!(Boat, Boat, |e, _game| Shared {
+shared_parts!(Boat, Boat, |e, _game, _base| Shared {
     fire: Some(e.fire_ticks),
     ticks_frozen: Some(e.ticks_frozen),
     ..Shared::default()
 });
-shared_parts!(Minecart, Cart, |e, _game| Shared {
+shared_parts!(Minecart, Cart, |e, _game, _base| Shared {
     ticks_frozen: Some(e.ticks_frozen),
     ..Shared::default()
 });
-shared_parts!(ArmorStand, Stand, |e, _game| Shared {
-    fire: Some(e.fire_ticks),
+shared_parts!(ArmorStand, Stand, |e, _game, base| Shared {
+    fire: Some(base.fire_ticks),
+    fall_distance: Some(base.fall_distance),
     air: Some(e.air),
     text: e.custom_name.as_ref(),
     invisible: Some(e.invisible),
@@ -183,35 +239,36 @@ shared_parts!(ArmorStand, Stand, |e, _game| Shared {
     ..Shared::default()
 });
 shared_parts!(PrimedTnt, Tnt);
-shared_parts!(FallingBlock, Falling, |e, _game| Shared {
+shared_parts!(FallingBlock, Falling, |e, _game, _base| Shared {
     uuid: e.saved.as_ref().map(|s| s.0),
     fire: Some(e.fire_ticks),
     active_portal: Some(e.portal),
     ..Shared::default()
 });
-shared_parts!(ExperienceOrb, Orb, |e, _game| Shared {
-    fire: Some(e.fire_ticks),
+shared_parts!(ExperienceOrb, Orb, |e, _game, base| Shared {
+    fire: Some(base.fire_ticks),
+    fall_distance: Some(base.fall_distance),
     air: Some(e.air),
     ..Shared::default()
 });
-shared_parts!(Projectile, Projectile, |e, game| Shared {
-    uuid: e.uuid,
+shared_parts!(Projectile, Projectile, |e, game, base| Shared {
+    uuid: Some(base.uuid),
     fire: Some(e.arrow.as_ref().map_or(e.fire_ticks, |a| a.fire_ticks)),
     air: Some(e.air_supply),
     visual_fire: Some(e.has_visual_fire),
     portal: matches!(e.kind, ProjectileKind::EnderPearl)
-        .then(|| game.pearl_portal_cooldown(e.core.id)),
+        .then(|| game.pearl_portal_cooldown(base.id.get())),
     ..Shared::default()
 });
-shared_parts!(Rocket, Rocket, |e, _game| Shared {
+shared_parts!(Rocket, Rocket, |e, _game, _base| Shared {
     silent: Some(e.silent),
     ..Shared::default()
 });
-shared_parts!(ThrownTrident, Trident, |e, _game| Shared {
+shared_parts!(ThrownTrident, Trident, |e, _game, _base| Shared {
     fire: Some(e.fire_ticks),
     ..Shared::default()
 });
-shared_parts!(GeneralRow, General, |e, _game| Shared {
+shared_parts!(GeneralRow, General, |e, _game, _base| Shared {
     uuid: Some(e.uuid),
     fire: Some(e.base.fire_ticks),
     base: Some(e.base),
@@ -231,21 +288,23 @@ pub(super) fn typed_shared(
     game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
     groups: &mut EntityGroups,
+    base: &StoreBase,
     e: &impl SharedParts,
 ) {
-    let mut live = e.shared(game);
+    let id = base.id.get();
+    let mut live = e.shared(game, base);
     let ground = e.ground_state();
     live.ground = live.ground.or_else(|| ground.map(|g| g.on_ground));
     live.collisions[0] = live.collisions[0].or_else(|| ground.map(|g| g.horizontal_collision));
-    live.fall_distance = Some(e.fall_distance());
+    live.fall_distance = live.fall_distance.or(Some(e.body_fall_distance()));
     live.size = e.size_answer();
     live.no_gravity = Some(
         live.base
-            .map_or_else(|| e.is_no_gravity(), |b| b.no_gravity),
+            .map_or_else(|| e.is_no_gravity(), |owned| owned.no_gravity),
     );
-    live.no_physics = Some(e.no_physics(lp.common.lv.persist.no_physics.get(&e.id()).copied()));
+    live.no_physics = Some(e.no_physics(lp.common.lv.persist.no_physics.get(&id).copied()));
     hash_support(&mut groups.shared, ground);
-    entity_shared(game, lp, groups, e.id(), Some(e.target()), live);
+    entity_shared(game, lp, groups, id, Some(e.target(base)), live);
 }
 
 fn entity_shared(
@@ -404,10 +463,26 @@ impl Group {
 fn rows<'a, T>(
     lp: &'a crate::game::server_side::ServerTurn,
     column: &'a SlotColumn<T>,
-) -> impl Iterator<Item = (u32, &'a T)> {
-    column
-        .iter()
-        .filter_map(|(key, e)| Some((lp.common.lv.store.base(key)?.id.get(), e)))
+) -> impl Iterator<Item = (u32, &'a StoreBase, &'a T)> {
+    column.iter().filter_map(|(key, e)| {
+        let base = lp.common.lv.store.base(key)?;
+        Some((base.id.get(), base, e))
+    })
+}
+
+fn cold_random(
+    lp: &crate::game::server_side::ServerTurn,
+    base: &StoreBase,
+) -> Option<(u64, Option<u64>)> {
+    let cold = lp.common.lv.store.cold(base.key())?;
+    cold.random.as_ref().map(|random| random_words(random))
+}
+
+fn display_of<'a>(
+    lp: &'a crate::game::server_side::ServerTurn,
+    base: &StoreBase,
+) -> Option<&'a DisplayBody> {
+    lp.common.lv.store.body(base.key())?.display_body()
 }
 
 pub(super) fn level(
@@ -419,7 +494,7 @@ pub(super) fn level(
     let mut out = String::new();
     let items = game.common.res.items();
     hangings(game, lp, shared, items).append(&mut out, "hangings");
-    decorations(game, lp, shared, items, &mut out);
+    decorations(game, lp, shared, &mut out);
     transient(game, lp, shared, items, &mut out);
     end_entities(game, lp, shared, items, &mut out);
     server_projectiles(lp, &mut out);
@@ -438,7 +513,7 @@ fn hangings(
     items: &Items,
 ) -> Group {
     let mut group = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.paintings) {
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.paintings) {
         let h = group.row(id);
         "painting".hash(h);
         (
@@ -461,7 +536,7 @@ fn hangings(
             Shared::default(),
         );
     }
-    for (id, e) in rows(lp, &lp.common.lv.bodies.item_frames) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.item_frames) {
         let h = group.row(id);
         "item_frame".hash(h);
         (
@@ -474,7 +549,7 @@ fn hangings(
             e.invisible,
             e.check_interval,
             e.ticks,
-            random_words(&e.random),
+            cold_random(lp, base),
         )
             .hash(h);
         stack(h, e.item.as_ref(), items);
@@ -498,13 +573,12 @@ fn decorations(
     game: &ServerGame<'_>,
     lp: &crate::game::server_side::ServerTurn,
     shared: &mut EntityGroups,
-    items: &Items,
     out: &mut String,
 ) {
     let mut cushions = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.cushions) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.cushions) {
         let h = cushions.row(id);
-        vec3(h, e.position);
+        vec3(h, base.position());
         (e.pos, e.yaw.to_bits(), e.color, e.check_interval).hash(h);
         entity_shared(
             game,
@@ -521,7 +595,7 @@ fn decorations(
     cushions.append(out, "cushions");
 
     let mut others = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.others) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.others) {
         let h = others.row(id);
         e.kind.hash(h);
         vec3(h, e.position);
@@ -540,9 +614,10 @@ fn decorations(
         } else {
             0usize.hash(h);
         }
-        e.display.is_some().hash(h);
-        if let Some(display) = e.display.as_deref() {
-            hash_display(h, display, items);
+        let display = display_of(lp, base);
+        display.is_some().hash(h);
+        if let Some(display) = display {
+            hash_display(h, display);
         }
         e.interaction
             .map(|i| {
@@ -577,9 +652,17 @@ fn decorations(
     others.append(out, "other_entities");
 
     let mut knots = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.knots) {
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.knots) {
         let h = knots.row(id);
-        (e.fence, e.invulnerable, e.no_gravity, e.silent, e.glowing).hash(h);
+        (
+            e.fence,
+            e.check_interval,
+            e.invulnerable,
+            e.no_gravity,
+            e.silent,
+            e.glowing,
+        )
+            .hash(h);
         entity_shared(
             game,
             lp,
@@ -592,14 +675,14 @@ fn decorations(
             },
         );
     }
-    for (id, e) in rows(lp, &lp.common.lv.bodies.mobs)
-        .filter(|(_, e)| e.extra.leash.is_some() || e.extra.leash_pending.is_some())
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.mobs)
+        .filter(|(_, _, e)| e.extra.leash.is_some() || e.extra.leash_pending.is_some())
     {
         (0u8, id, e.extra.leash_player, e.extra.leash_knot_id).hash(&mut knots.hash);
         hash_leash(&mut knots.hash, e.extra.leash, e.extra.leash_pending);
     }
-    for (id, e) in rows(lp, &lp.common.lv.bodies.boats)
-        .filter(|(_, e)| e.leash.is_some() || e.leash_pending.is_some())
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.boats)
+        .filter(|(_, _, e)| e.leash.is_some() || e.leash_pending.is_some())
     {
         (1u8, id, e.leash_player, e.leash_knot_id).hash(&mut knots.hash);
         hash_leash(&mut knots.hash, e.leash, e.leash_pending);
@@ -648,58 +731,47 @@ fn hash_leash(
     }
 }
 
-fn hash_display(h: &mut DefaultHasher, d: &DisplayState, items: &Items) {
-    let t = d.transformation;
+fn hash_display(h: &mut DefaultHasher, body: &DisplayBody) {
+    let d = body.display();
     for vector in [
-        t.translation.as_slice(),
-        &t.left_rotation,
-        &t.scale,
-        &t.right_rotation,
+        d.data_translation_id.as_slice(),
+        &d.data_left_rotation_id,
+        &d.data_scale_id,
+        &d.data_right_rotation_id,
     ] {
         for value in vector {
             value.to_bits().hash(h);
         }
     }
     (
-        d.billboard.name(),
-        d.brightness,
+        d.data_billboard_render_constraints_id,
+        d.data_brightness_override_id,
         [
-            d.view_range,
-            d.shadow_radius,
-            d.shadow_strength,
-            d.width,
-            d.height,
+            d.data_view_range_id,
+            d.data_shadow_radius_id,
+            d.data_shadow_strength_id,
+            d.data_width_id,
+            d.data_height_id,
         ]
         .map(f32::to_bits),
-        d.glow_color_override,
-        d.interpolation_duration,
-        d.start_interpolation,
-        d.teleport_duration,
+        d.data_glow_color_override_id,
+        d.data_transformation_interpolation_duration_id,
+        d.data_transformation_interpolation_start_delta_ticks_id,
+        d.data_pos_rot_interpolation_duration_id,
+        body.latch_flags,
+        body.interpolation_ticks,
     )
         .hash(h);
-    discriminant(&d.contents).hash(h);
-    match &d.contents {
-        DisplayContents::Block(state) => state.0.hash(h),
-        DisplayContents::Item {
-            stack: item,
-            context,
-        } => {
-            context.name().hash(h);
-            stack(h, item.as_deref(), items);
-        }
-        DisplayContents::Text(text) => {
-            tag(h, &text.component.to_nbt());
-            (
-                text.line_width,
-                text.background,
-                text.opacity,
-                text.shadow,
-                text.see_through,
-                text.default_background,
-                text.alignment.name(),
-            )
-                .hash(h);
-        }
+    body.text().is_some().hash(h);
+    if let Some(text) = body.text() {
+        tag(h, &text.data_text_id.0);
+        (
+            text.data_line_width_id,
+            text.data_background_color_id,
+            text.data_text_opacity_id,
+            text.data_style_flags_id,
+        )
+            .hash(h);
     }
 }
 
@@ -711,21 +783,22 @@ fn transient(
     out: &mut String,
 ) {
     let mut fangs = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.fangs) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.fangs) {
         let h = fangs.row(id);
+        let visual_fire = base.flags.contains(BaseFlags::HAS_VISUAL_FIRE);
         (
-            vec_bits(e.pos),
-            e.yaw.to_bits(),
+            vec3_bits(base.position()),
+            base.yaw.to_bits(),
             e.warmup,
             e.life,
             e.owner,
             e.started,
-            e.synced_fire,
-            e.has_visual_fire,
-            random_words(&e.random),
+            base.synced().shared_flag(SHARED_FLAG_ON_FIRE),
+            visual_fire,
+            cold_random(lp, base),
         )
             .hash(h);
-        vec3(h, e.motion);
+        vec3(h, base.velocity);
         entity_shared(
             game,
             lp,
@@ -733,8 +806,8 @@ fn transient(
             id,
             Some(Target::Fangs(id)),
             Shared {
-                fire: Some(e.fire_ticks),
-                visual_fire: Some(e.has_visual_fire),
+                fire: Some(base.fire_ticks),
+                visual_fire: Some(visual_fire),
                 ..Shared::default()
             },
         );
@@ -742,22 +815,22 @@ fn transient(
     fangs.append(out, "fangs");
 
     let mut lightning = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.bolts) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.bolts) {
         let h = lightning.row(id);
         (
-            vec_bits(e.at),
-            rotation(e.rotation),
-            e.fall_distance.to_bits(),
+            vec3_bits(base.position()),
+            rotation([base.yaw, base.pitch]),
+            base.fall_distance.to_bits(),
             e.life,
             e.flashes,
             e.seed,
             e.visual_only,
             e.fires,
             e.cause,
-            random_words(&e.random),
+            cold_random(lp, base),
         )
             .hash(h);
-        vec3(h, e.velocity);
+        vec3(h, base.velocity);
         (
             &e.strike.converted,
             &e.strike.hit,
@@ -771,39 +844,21 @@ fn transient(
             shared,
             id,
             Some(Target::Bolt(id)),
-            Shared {
-                fire: Some(e.fire_ticks),
-                portal: Some(e.portal_cooldown),
-                air: Some(e.air),
-                ground: Some(e.on_ground),
-                name: e.custom_name.as_ref(),
-                base: Some(EntityBase {
-                    fire_ticks: e.fire_ticks,
-                    invulnerable: e.invulnerable,
-                    no_gravity: e.no_gravity,
-                    silent: e.silent,
-                    glowing: e.glowing,
-                }),
-                invulnerable_time: Some(e.invulnerable_time),
-                visual_fire: Some(e.has_visual_fire),
-                name_visible: Some(e.custom_name_visible),
-                ticks_frozen: Some(e.ticks_frozen),
-                fall_distance: Some(e.fall_distance),
-                ..Shared::default()
-            },
+            Shared::of_store(lp, base),
         );
     }
     lightning.append(out, "lightning");
 
     let mut spawners = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.ominous_spawners) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.ominous_spawners) {
         let h = spawners.row(id);
+        let visual_fire = base.flags.contains(BaseFlags::HAS_VISUAL_FIRE);
         (
-            vec_bits(e.position),
+            vec3_bits(base.position()),
             e.spawn_item_after,
             e.tick_count,
-            e.synced_fire,
-            e.has_visual_fire,
+            base.synced().shared_flag(SHARED_FLAG_ON_FIRE),
+            visual_fire,
         )
             .hash(h);
         stack(h, Some(&e.item), items);
@@ -815,8 +870,8 @@ fn transient(
             Some(Target::Spawner(id)),
             Shared {
                 uuid: Some(e.uuid),
-                fire: Some(e.fire_ticks),
-                visual_fire: Some(e.has_visual_fire),
+                fire: Some(base.fire_ticks),
+                visual_fire: Some(visual_fire),
                 ..Shared::default()
             },
         );
@@ -825,18 +880,18 @@ fn transient(
 
     let mut hooks = Group::default();
     let mut entries: Vec<_> = rows(lp, &lp.common.lv.bodies.hooks).collect();
-    entries.sort_unstable_by_key(|&(id, _)| id);
-    for (id, e) in entries {
+    entries.sort_unstable_by_key(|&(id, _, _)| id);
+    for (id, base, e) in entries {
         let h = hooks.row(id);
-        vec3(h, e.position);
-        vec3(h, e.velocity);
+        vec3(h, base.position());
+        vec3(h, base.velocity);
         hash_support(h, Some(&e.ground));
         discriminant(&e.state).hash(h);
         if let State::Hooked(id) = e.state {
             id.hash(h);
         }
         (
-            e.caster,
+            e.owner_ref,
             e.hooked_in,
             e.left_owner,
             rotation([e.yaw, e.pitch]),
@@ -850,7 +905,7 @@ fn transient(
             e.open_water,
         )
             .hash(h);
-        (e.luck, e.lure, e.last_deflected_by, random_words(&e.random)).hash(h);
+        (e.luck, e.lure, e.last_deflected_by, cold_random(lp, base)).hash(h);
         e.medium
             .as_ref()
             .map(|medium| (medium.mod_id, &medium.loot_table, medium.lure_ticks))
@@ -862,7 +917,7 @@ fn transient(
             id,
             Some(Target::Hook(id)),
             Shared {
-                uuid: Some(e.uuid),
+                uuid: Some(base.uuid),
                 fire: Some(e.base.fire_ticks),
                 base: Some(e.base),
                 ground: Some(e.ground.on_ground),
@@ -877,7 +932,7 @@ fn server_projectiles(lp: &crate::game::server_side::ServerTurn, out: &mut Strin
     let potions = Group::default();
     potions.append(out, "server_thrown_potions");
     let mut eyes = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.eyes) {
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.eyes) {
         let h = eyes.row(id);
         (
             vec_bits(e.position.to_array()),
@@ -899,7 +954,7 @@ fn end_entities(
     out: &mut String,
 ) {
     let mut crystals = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.crystals) {
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.crystals) {
         let h = crystals.row(id);
         vec3(h, e.position);
         (
@@ -929,7 +984,7 @@ fn end_entities(
     crystals.append(out, "end_crystals");
 
     let mut dragon = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.dragons) {
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.dragons) {
         let h = dragon.row(id);
         vec3(h, e.position);
         vec3(h, e.velocity);
@@ -1010,7 +1065,7 @@ fn end_entities(
     dragon.append(out, "dragon");
 
     let mut clouds = Group::default();
-    for (id, e) in rows(lp, &lp.common.lv.bodies.clouds) {
+    for (id, _, e) in rows(lp, &lp.common.lv.bodies.clouds) {
         let h = clouds.row(id);
         (
             vec_bits(e.at),
@@ -1488,9 +1543,16 @@ fn hash_guest(
     );
     row.value(
         "experience",
-        (p.xp_level, p.xp_progress.to_bits(), p.xp_total),
+        (
+            read.progress.experience.level,
+            read.progress.experience.progress.to_bits(),
+            read.progress.experience.total,
+        ),
     );
-    row.value("selected_and_mode", (p.selected, p.game_mode));
+    row.value(
+        "selected_and_mode",
+        (read.player.selected, read.mode.game_mode()),
+    );
     row.value("vehicle", guest_vehicle(game, lp, p));
     row.value(
         "motion",
@@ -1527,9 +1589,12 @@ fn hash_guest(
     row.component("craft_result", |h| {
         stack(h, held.craft2_result.as_ref(), items)
     });
-    row.value("score_seed", (p.score, p.xp_seed));
-    row.value("sleep", (p.sleeping, p.bed, p.sleep_timer));
-    row.value("spawn", p.spawn.map(vec_bits));
+    row.value(
+        "score_seed",
+        (read.progress.score, read.progress.data.xp_seed),
+    );
+    row.value("sleep", (read.mode.sleeping, read.mode.sleep_timer));
+    row.value("spawn", read.mode.spawn.map(|v| vec_bits([v.x, v.y, v.z])));
     row.value(
         "movement_flags",
         (
@@ -1542,11 +1607,11 @@ fn hash_guest(
     );
     row.value(
         "respawn",
-        p.respawn_elsewhere
-            .as_ref()
+        read.mode
+            .respawn_saved
             .map(|(dim, at, yaw, pitch, forced)| (dim, at, rotation([*yaw, *pitch]), forced)),
     );
-    let a = p.abilities;
+    let a = read.mode.abilities;
     row.value(
         "abilities",
         (
@@ -1558,7 +1623,7 @@ fn hash_guest(
             rotation([a.flying_speed, a.walking_speed]),
         ),
     );
-    effects(&mut row, &p.effects);
+    effects(&mut row, read.progress.effects);
     let motion = body.body.motion();
     row.component("body", |h| {
         if let Some(motion) = motion {

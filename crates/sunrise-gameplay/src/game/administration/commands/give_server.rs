@@ -24,7 +24,9 @@ impl crate::game::ServerGame<'_> {
             return left.then_some(stack);
         };
         let level = sunrise_gameplay_common::game::transactions::LevelKey { dim, instance };
-        let (player, body) = self.acting_record(lp);
+        let Some((player, body)) = self.acting_record(lp) else {
+            return left.then_some(stack);
+        };
         if left {
             let eye = self.give_eye(lp);
             self.after_commit(

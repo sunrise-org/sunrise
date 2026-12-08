@@ -86,7 +86,11 @@ impl crate::game::ServerGame<'_> {
     /// alive and no spectators (`canBeHitByProjectile`), allowed by
     /// `canHarmPlayer` (the `pvp` game rule and the victim's team), and not
     /// on the attacker's vehicle.
-    pub fn stab_players_for(&self, actor: u32) -> Vec<StabPlayer> {
+    pub fn stab_players_for(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        actor: u32,
+    ) -> Vec<StabPlayer> {
         let Some(host) = self.server.lan.as_ref() else {
             return Vec::new();
         };
@@ -100,9 +104,7 @@ impl crate::game::ServerGame<'_> {
             .expect("a listed guest stands in a registered hub level");
         let own_team = board.players_team(&attacker.name);
         let players = &self.server.players;
-        let Some(own_vehicle) = players.body_view(attacker.player).map(|b| b.vehicle) else {
-            return Vec::new();
-        };
+        let own_vehicle = self.server_player_vehicle_id(lp, attacker.player);
         host.hub
             .guests
             .iter()
@@ -114,7 +116,8 @@ impl crate::game::ServerGame<'_> {
                     && g.loaded
                     && !g.body.death.dead
                     && !g.spectator()
-                    && (own_vehicle.is_none() || g.body.vehicle != own_vehicle)
+                    && (own_vehicle.is_none()
+                        || self.server_player_vehicle_id(lp, g.row.player) != own_vehicle)
                     && self.player_may_harm(
                         attacker.entity_id,
                         g.entity_id,
@@ -326,7 +329,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 // `Player.stabAttack`: a type in `cannot_be_dismounted_by_item_usage` stays seated.
                 let dismounted = s.dismounts
-                    && lp.common.pl.riding.is_some()
+                    && g.server_acting_vehicle_id(lp).is_some()
                     && !g.items().entity_type_tags.has_flag(
                         "minecraft:player",
                         sunrise_items::items::EntityTypeTags::CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE,

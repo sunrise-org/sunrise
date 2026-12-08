@@ -930,7 +930,7 @@ impl ClientGame<'_> {
             }
             // The local player's synthetic mob carries no `mount`.
             let mount = mob.extra.mount.or(if local_player {
-                lp.common.pl.riding
+                self.local_vehicle()
             } else {
                 None
             });

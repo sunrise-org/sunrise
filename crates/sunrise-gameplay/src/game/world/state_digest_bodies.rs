@@ -255,7 +255,7 @@ impl BodyDigest for Rocket {
             self.angled,
             self.owner,
             self.guest,
-            self.owner_uuid,
+            self.owner_ref,
             self.left_owner,
             self.last_deflected_by,
         )
@@ -279,7 +279,7 @@ impl BodyDigest for ThrownTrident {
             self.returning,
             discriminant(&self.pickup),
             self.owner,
-            self.owner_uuid,
+            self.owner_ref,
             self.guest,
             self.dealt_damage,
             self.in_ground_time,

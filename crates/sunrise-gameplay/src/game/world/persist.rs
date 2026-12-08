@@ -339,6 +339,132 @@ fn pair_box((lo, hi): ([f64; 3], [f64; 3])) -> Aabb {
     )
 }
 
+const FANGS_KEYS: &[&str] = &["Warmup", "Owner", "invulnerable_time", "Team"];
+const ARMOR_STAND_KEYS: &[&str] = &[
+    "NoAI",
+    "PersistenceRequired",
+    "Health",
+    "HurtTime",
+    "DeathTime",
+    "AbsorptionAmount",
+    "current_impulse_context_reset_grace_time",
+    "current_explosion_impact_pos",
+    "attributes",
+    "active_effects",
+    "FallFlying",
+    "sleeping_pos",
+    "Brain",
+    "last_hurt_by_player",
+    "last_hurt_by_player_memory_time",
+    "last_hurt_by_mob",
+    "ticks_since_last_hurt_by_mob",
+    "equipment",
+    "locator_bar_icon",
+    "Invisible",
+    "Small",
+    "ShowArms",
+    "DisabledSlots",
+    "NoBasePlate",
+    "Marker",
+    "Pose",
+    "invulnerable_time",
+    "Team",
+];
+const DRAGON_KEYS: &[&str] = &[
+    "Health",
+    "DragonPhase",
+    "DragonDeathTime",
+    "PersistenceRequired",
+    "NoAI",
+    "LeftHanded",
+    "sitting_damage_received",
+    "equipment",
+    "attributes",
+    "invulnerable_time",
+    "Team",
+];
+const CRYSTAL_KEYS: &[&str] = &["ShowBottom", "beam_target", "invulnerable_time", "Team"];
+const ITEM_FRAME_KEYS: &[&str] = &[
+    "Facing",
+    "block_pos",
+    "ItemRotation",
+    "ItemDropChance",
+    "Invisible",
+    "Fixed",
+    "Item",
+    "invulnerable_time",
+    "Team",
+];
+const CUSHION_KEYS: &[&str] = &["block_pos", "color", "invulnerable_time", "Team"];
+const PAINTING_KEYS: &[&str] = &[
+    "facing",
+    "block_pos",
+    "variant",
+    "invulnerable_time",
+    "Team",
+];
+const DISPLAY_KEYS: &[&str] = &[
+    "transformation",
+    "billboard",
+    "brightness",
+    "start_interpolation",
+    "interpolation_duration",
+    "teleport_duration",
+    "view_range",
+    "shadow_radius",
+    "shadow_strength",
+    "width",
+    "height",
+    "glow_color_override",
+    "invulnerable_time",
+    "Team",
+];
+const TEXT_DISPLAY_KEYS: &[&str] = &[
+    "transformation",
+    "billboard",
+    "brightness",
+    "start_interpolation",
+    "interpolation_duration",
+    "teleport_duration",
+    "view_range",
+    "shadow_radius",
+    "shadow_strength",
+    "width",
+    "height",
+    "glow_color_override",
+    "text",
+    "line_width",
+    "background",
+    "text_opacity",
+    "shadow",
+    "see_through",
+    "default_background",
+    "alignment",
+    "invulnerable_time",
+    "Team",
+];
+const INTERACTION_KEYS: &[&str] = &[
+    "width",
+    "height",
+    "attack",
+    "interaction",
+    "response",
+    "invulnerable_time",
+    "Team",
+];
+const EYE_OF_ENDER_KEYS: &[&str] = &["Item", "invulnerable_time", "Team"];
+const OTHER_KEYS: &[&str] = &["invulnerable_time", "Team"];
+
+fn other_known_keys(kind: &str) -> &'static [&'static str] {
+    match kind {
+        "minecraft:text_display" => TEXT_DISPLAY_KEYS,
+        "minecraft:block_display" | "minecraft:item_display" => DISPLAY_KEYS,
+        "minecraft:interaction" | "interaction" => INTERACTION_KEYS,
+        "minecraft:eye_of_ender" => EYE_OF_ENDER_KEYS,
+        _ => OTHER_KEYS,
+    }
+}
+
 /// Forgets what `level` kept of entity `id`, which left it.
 pub(in crate::game) fn forget_entity_in_level(
     level: &mut sunrise_gameplay_common::game::CommonLevel,
@@ -686,6 +812,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         tag: &Tag,
+        known_keys: &[&str],
         id: u32,
         kind: &str,
         uuid: Option<[i32; 4]>,
@@ -712,7 +839,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(uuid) = uuid {
             base.uuid = uuid;
         }
-        entity_io::capture_unknown_on_load(tag, &[], &mut cold);
+        entity_io::capture_unknown_on_load(tag, known_keys, &mut cold);
         entity_io::admit_loaded_body(
             self,
             lp,
@@ -748,6 +875,7 @@ impl crate::game::ServerGame<'_> {
             .admit_loaded(
                 lp,
                 &tag,
+                FANGS_KEYS,
                 id,
                 "minecraft:evoker_fangs",
                 uuid,
@@ -799,6 +927,7 @@ impl crate::game::ServerGame<'_> {
         let admitted = self.admit_loaded(
             lp,
             &tag,
+            ARMOR_STAND_KEYS,
             id,
             "minecraft:armor_stand",
             uuid,
@@ -875,6 +1004,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
+            DRAGON_KEYS,
             id,
             "minecraft:ender_dragon",
             uuid,
@@ -912,6 +1042,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
+            CRYSTAL_KEYS,
             id,
             "minecraft:end_crystal",
             uuid,
@@ -949,6 +1080,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
+            ITEM_FRAME_KEYS,
             id,
             &kind,
             uuid,
@@ -978,6 +1110,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
+            CUSHION_KEYS,
             id,
             "minecraft:cushion",
             uuid,
@@ -1036,6 +1169,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
+            PAINTING_KEYS,
             id,
             "minecraft:painting",
             uuid,
@@ -1280,6 +1414,7 @@ impl crate::game::ServerGame<'_> {
         let key = self.admit_loaded(
             lp,
             &tag,
+            other_known_keys(kind),
             id,
             kind,
             uuid,
@@ -1373,7 +1508,12 @@ impl crate::game::ServerGame<'_> {
             write_static_entity_fields(&mut tag);
         }
         if let Some(display) = display {
-            display::write_display_nbt(display, &mut tag);
+            display::write_display_nbt(
+                display,
+                self.common.pack.assets.registry,
+                self.common.res.items(),
+                &mut tag,
+            );
         }
         if let Some(eye) = o.eye
             && let Tag::Compound(c) = &mut tag
@@ -1435,6 +1575,15 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Tag> {
         let key = object_memory::key_of_id(lp, root)?;
         entity_io::encode_entity_with_children(self, lp, key, TopEncode::Save, None)
+    }
+    /// Live entity tree encoded via `SavePurpose::Clone` (`Entity.saveWithoutId`, mounted or not).
+    pub fn entity_nbt_for_clone(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<Tag> {
+        let key = object_memory::key_of_id(lp, id)?;
+        entity_io::copy_entity_nbt(self, lp, key)
     }
     /// `ServerPlayer.saveParentVehicle`: a player riding `vehicle` saves
     /// RootVehicle {Attach: that mount's UUID, Entity: the root vehicle with
@@ -1642,6 +1791,64 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.persist.restored.insert(uuid);
         self.vehicle_by_uuid(lp, uuid)
     }
+    /// The UUID of the tree root a player compound's `RootVehicle.Entity` carries.
+    fn saved_root_uuid(raw: Option<&Tag>) -> Option<[i32; 4]> {
+        entity_nbt::uuid(raw?.get("RootVehicle")?.get("Entity")?)
+    }
+    /// K11.O: the `RootVehicle` at `[0]` of `player`'s file is `Stale`, so its tree lives elsewhere and must not be remounted.
+    pub(in crate::game::server_side) fn saved_vehicle_stale(
+        &self,
+        player: [i32; 4],
+        raw: Option<&Tag>,
+    ) -> bool {
+        let Some(root_uuid) = Self::saved_root_uuid(raw) else {
+            return false;
+        };
+        let Some(ownership) = self
+            .server
+            .session
+            .0
+            .root()
+            .ok()
+            .and_then(|root| root.ownership())
+        else {
+            return false;
+        };
+        let Ok(mut world) = ownership.lock() else {
+            log::warn!("Sunrise: ownership log poisoned; vehicle {root_uuid:?} restores unchecked");
+            return false;
+        };
+        let file = sunrise_sim::save::ownership::SaveFile::Player(player);
+        if let Err(error) = world.settle_readers(&file) {
+            log::warn!("Sunrise: {file:?} stays undecided before vehicle restore: {error}");
+        }
+        let Some(seq) = world.authority().publications().last_decided_seq(&file) else {
+            return false;
+        };
+        let slot = sunrise_sim::save::ownership::OccurrenceRef {
+            r#gen: sunrise_sim::save::ownership::RecordGen { file, seq },
+            path: sunrise_sim::save::ownership::OccPath::from_slice(&[0]),
+            root_uuid,
+        };
+        world.authority().owner_of_occurrence(&slot)
+            == sunrise_sim::save::handoff::OccurrenceOwner::Stale
+    }
+    /// K11.O §7.5: after a restore attempt the saved tree's persisted owner follows who rides it now.
+    pub(in crate::game::server_side) fn settle_saved_vehicle_owner(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+        raw: Option<&Tag>,
+    ) {
+        let Some(root) = Self::saved_root_uuid(raw).and_then(|uuid| {
+            lp.common
+                .lv
+                .store
+                .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid))
+        }) else {
+            return;
+        };
+        entity_io::settle_vehicle_owner(self, lp, root);
+    }
     /// `ServerPlayer.loadAndSpawnParentVehicle`: the ride the player's file
     /// names, once the vehicle is in the world.
     pub(in crate::game::server_side) fn restore_root_vehicle(
@@ -1650,7 +1857,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         if self.server.serving.is_some()
             || self.common.options.dedicated.is_some()
-            || lp.common.pl.riding.is_some()
+            || self.server_acting_vehicle_id(lp).is_some()
             || lp.common.pl.player.is_none()
         {
             return;
@@ -1659,16 +1866,25 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let raw = lp.pl.data.persistent.clone();
-        let Some(id) = self.restore_saved_vehicle(lp, uuid, raw.as_ref()) else {
-            return;
+        let player = self.common.level.ensure_player_uuid();
+        let stale = self.saved_vehicle_stale(player, raw.as_ref());
+        let restored = if stale {
+            None
+        } else {
+            self.restore_saved_vehicle(lp, uuid, raw.as_ref())
         };
-        if let Some(Tag::Compound(p)) = &mut lp.pl.data.persistent {
-            p.remove(&"RootVehicle".into());
+        if stale || restored.is_some() {
+            if let Some(Tag::Compound(p)) = &mut lp.pl.data.persistent {
+                p.remove(&"RootVehicle".into());
+            }
+            self.server.pending_vehicle = None;
         }
-        self.server.pending_vehicle = None;
-        lp.common.pl.riding = Some(id);
+        if stale {
+            return;
+        }
         // `PlayerList.placeNewPlayer` boards the saved vehicle through `startRiding`, so `addPassenger` places it.
-        if let Some(rider) = self.acting_player_actor(lp)
+        if let Some(id) = restored
+            && let Some(rider) = self.acting_player_actor(lp)
             && let Some(vehicle) = mod_api::EntityId::new(id)
         {
             let _ = self.start_riding_actor(
@@ -1679,6 +1895,7 @@ impl crate::game::ServerGame<'_> {
                 super::ride_transitions::RideCause::Load,
             );
         }
+        self.settle_saved_vehicle_owner(lp, raw.as_ref());
     }
     /// A mob's entity tag with the mobs riding it under `Passengers`.
     pub fn mob_tree_nbt(
@@ -1694,13 +1911,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) -> Option<Tag> {
-        entity_io::encode_entity_with_children(
-            self,
-            lp,
-            key,
-            TopEncode::SaveWithoutId { with_id: false },
-            None,
-        )
+        entity_io::inspect_entity_nbt(self, lp, key, false)
     }
     /// A hive stores just its entering bee, not its riding tree.
     pub(in crate::game::server_side) fn mob_own_nbt(
@@ -2367,13 +2578,14 @@ impl crate::game::ServerGame<'_> {
         wait: bool,
     ) -> Result<()> {
         let keys = self.prepare_entity_save(lp);
-        let chunks = self.entity_chunks(lp, &keys, false);
+        let mut chunks = self.entity_chunks(lp, &keys, false);
         self.save_entity_metadata(lp)?;
         self.prune_entity_memory(lp);
+        let owned = self.entity_chunk_publications(lp, &mut chunks);
         if wait {
-            lp.lv.save.0.save_entities(chunks)?;
+            lp.lv.save.0.save_entities_owned(chunks, owned)?;
         } else {
-            lp.lv.save.0.save_entities_later(chunks)?;
+            lp.lv.save.0.save_entities_later_owned(chunks, owned)?;
         }
         self.entity_save_complete(lp)
     }

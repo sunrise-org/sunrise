@@ -12,10 +12,15 @@ use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_protocol::entity_data::{PaintingHolder, Value};
 use sunrise_sim::entities::{ArmorStand, Cushion, ItemFrame, Painting};
 use sunrise_sim::mobs::leash::Holder;
+use sunrise_sim::store::classes_generated::{ArmorStandC, EntityC, LivingEntityC};
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
-    classes_generated::kind_spec,
+    classes_generated::{
+        AbstractBoatC, AbstractMinecartC, BlockDisplayC, CushionC, HangingEntityC, ItemDisplayC,
+        ItemFrameC, MinecartCommandBlockC, MinecartFurnaceC, OminousItemSpawnerC, PaintingC,
+        VehicleEntityC, kind_spec,
+    },
     cold::ColdBase,
     family::Family,
     key::EntityKey,
@@ -23,25 +28,43 @@ use sunrise_sim::store::{
 };
 
 pub(in crate::game) fn apply_stand_data(a: &mut ArmorStand, index: u8, value: &Value) {
-    match (index, value) {
-        (0, Value::Byte(flags)) => a.invisible = flags & 0x20 != 0,
-        (1, Value::Int(air)) => a.air = *air,
+    const POSES: [u8; 6] = [
+        ArmorStandC::DATA_HEAD_POSE.index(),
+        ArmorStandC::DATA_BODY_POSE.index(),
+        ArmorStandC::DATA_LEFT_ARM_POSE.index(),
+        ArmorStandC::DATA_RIGHT_ARM_POSE.index(),
+        ArmorStandC::DATA_LEFT_LEG_POSE.index(),
+        ArmorStandC::DATA_RIGHT_LEG_POSE.index(),
+    ];
+    match value {
+        Value::Byte(flags) if index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
+            a.invisible = flags & 0x20 != 0;
+        }
+        Value::Int(air) if index == EntityC::DATA_AIR_SUPPLY_ID.index() => a.air = *air,
         // Entity.DATA_CUSTOM_NAME and DATA_CUSTOM_NAME_VISIBLE.
-        (2, Value::OptText(name)) => {
+        Value::OptText(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
             a.custom_name = name.as_ref().map(sunrise_sim::entity_nbt::name_text);
         }
-        (2, Value::Text(name)) => {
+        Value::Text(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
             a.custom_name = Some(sunrise_sim::entity_nbt::name_text(name));
         }
-        (3, Value::Bool(visible)) => a.name_visible = *visible,
-        (5, Value::Bool(no_gravity)) => a.no_gravity = *no_gravity,
-        (9, Value::Float(health)) => a.health = *health,
+        Value::Bool(visible) if index == EntityC::DATA_CUSTOM_NAME_VISIBLE.index() => {
+            a.name_visible = *visible;
+        }
+        Value::Bool(no_gravity) if index == EntityC::DATA_NO_GRAVITY.index() => {
+            a.no_gravity = *no_gravity;
+        }
+        Value::Float(health) if index == LivingEntityC::DATA_HEALTH_ID.index() => {
+            a.health = *health;
+        }
         // ArmorStand.DATA_HEAD_POSE to DATA_RIGHT_LEG_POSE.
-        (16..=21, Value::Floats(r)) if r.len() == 3 => {
-            a.pose[usize::from(index - 16)] = [r[0], r[1], r[2]];
+        Value::Floats(r) if r.len() == 3 => {
+            if let Some(part) = POSES.iter().position(|&pose| pose == index) {
+                a.pose[part] = [r[0], r[1], r[2]];
+            }
         }
         // ArmorStand.DATA_CLIENT_FLAGS.
-        (15, Value::Byte(flags)) => {
+        Value::Byte(flags) if index == ArmorStandC::DATA_CLIENT_FLAGS.index() => {
             a.small = flags & 1 != 0;
             a.show_arms = flags & 4 != 0;
             a.no_base_plate = flags & 8 != 0;
@@ -136,7 +159,13 @@ impl ClientGame<'_> {
     /// The boat the player drives, which moves here and not where the server says.
     fn driven_boat_key(&self) -> Option<EntityKey> {
         let (local, _) = self.client.replicas.local()?;
-        let vehicle = self.client.riding.vehicle_of(local)?;
+        let vehicle = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(ClientOccupant(local))
+            .map(ClientOccupant::key)?;
         self.controls_boat(vehicle).then_some(vehicle)
     }
 
@@ -388,21 +417,25 @@ impl ClientGame<'_> {
     ) {
         if self.client.text_displays.0.contains_key(&id) {
             // ItemDisplay.DATA_ITEM_STACK, read with the server's registries.
-            let item = values
-                .iter()
-                .find_map(|(index, _, value)| match (index, value) {
-                    (23, Value::Item(stack)) => Some(self.to_stack(stack)),
-                    _ => None,
-                });
+            let item = values.iter().find_map(|(index, _, value)| match value {
+                Value::Item(stack) if *index == ItemDisplayC::DATA_ITEM_STACK_ID.index() => {
+                    Some(self.to_stack(stack))
+                }
+                _ => None,
+            });
             if let Some(display) = self.client.text_displays.0.get_mut(&id) {
                 for (index, _, value) in values {
-                    match (display.shows, index, value) {
-                        (super::text_displays::Shows::Block, 23, Value::Id(state)) => {
+                    match (display.shows, value) {
+                        (super::text_displays::Shows::Block, Value::Id(state))
+                            if *index == BlockDisplayC::DATA_BLOCK_STATE_ID.index() =>
+                        {
                             display.pending_block = Some(sunrise_world::registry::BlockStateId(
                                 u32::try_from(*state).unwrap_or(0),
                             ));
                         }
-                        (super::text_displays::Shows::Item, 24, Value::Byte(context)) => {
+                        (super::text_displays::Shows::Item, Value::Byte(context))
+                            if *index == ItemDisplayC::DATA_ITEM_DISPLAY_ID.index() =>
+                        {
                             display.pending_item_display = *context as u8;
                         }
                         _ => {}
@@ -423,7 +456,8 @@ impl ClientGame<'_> {
             return;
         };
         for (index, _, value) in values {
-            if let (8, Value::Item(stack)) = (index, value)
+            if let Value::Item(stack) = value
+                && *index == OminousItemSpawnerC::DATA_ITEM.index()
                 && lp.common.lv.bodies.ominous_spawners.contains(key)
             {
                 // OminousItemSpawner.DATA_ITEM.
@@ -435,32 +469,42 @@ impl ClientGame<'_> {
                 }
             } else if lp.common.lv.bodies.item_frames.contains(key) {
                 // HangingEntity.DATA_DIRECTION, ItemFrame.DATA_ITEM and DATA_ROTATION.
-                let item = match (index, value) {
-                    (9, Value::Item(stack)) => Some(self.to_stack(stack)),
+                let item = match value {
+                    Value::Item(stack) if *index == ItemFrameC::DATA_ITEM.index() => {
+                        Some(self.to_stack(stack))
+                    }
                     _ => None,
                 };
                 let Some(f) = lp.common.lv.bodies.item_frames.get_mut(key) else {
                     continue;
                 };
-                match (index, value) {
-                    (0, Value::Byte(flags)) => f.invisible = (*flags as u8 & 0x20) != 0,
-                    (8, Value::Id(d)) => f.facing = (*d).clamp(0, 5) as u8,
-                    (10, Value::Int(r)) => f.rotation = r.rem_euclid(8) as i8,
+                match value {
+                    Value::Byte(flags) if *index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
+                        f.invisible = (*flags as u8 & 0x20) != 0;
+                    }
+                    Value::Id(d) if *index == HangingEntityC::DATA_DIRECTION.index() => {
+                        f.facing = (*d).clamp(0, 5) as u8;
+                    }
+                    Value::Int(r) if *index == ItemFrameC::DATA_ROTATION.index() => {
+                        f.rotation = r.rem_euclid(8) as i8;
+                    }
                     _ => {}
                 }
                 if let Some(item) = item {
                     f.item = item;
                 }
             } else if let Some(p) = lp.common.lv.bodies.paintings.get_mut(key) {
-                match (index, value) {
+                match value {
                     // HangingEntity.DATA_DIRECTION, kept as the painting's 2D value.
-                    (8, Value::Id(direction)) => {
+                    Value::Id(direction) if *index == HangingEntityC::DATA_DIRECTION.index() => {
                         if let Some(facing) = painting_facing(*direction) {
                             p.facing = facing;
                         }
                     }
                     // Painting.DATA_PAINTING_VARIANT_ID: the packet decoder resolved the holder.
-                    (9, Value::PaintingVariant(holder)) => {
+                    Value::PaintingVariant(holder)
+                        if *index == PaintingC::DATA_PAINTING_VARIANT_ID.index() =>
+                    {
                         let (name, v) = match holder {
                             PaintingHolder::Reference { name, variant, .. } => {
                                 (Some(Arc::from(name.as_str())), variant)
@@ -479,32 +523,62 @@ impl ClientGame<'_> {
                 apply_stand_data(a, *index, value);
             } else if let Some(c) = lp.common.lv.bodies.cushions.get_mut(key) {
                 // Cushion.DATA_COLOR (DyeColor, a byte-backed id).
-                if let (8, Value::Id(color)) = (index, value) {
+                if let Value::Id(color) = value
+                    && *index == CushionC::DATA_COLOR.index()
+                {
                     c.color = (*color).clamp(0, 15) as u8;
                 }
             } else if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
                 // VehicleEntity's hurt, direction and damage; the paddles and the bubble time.
-                match (index, value) {
-                    (5, Value::Bool(v)) => b.no_gravity = *v,
-                    (7, Value::Int(v)) => b.ticks_frozen = *v,
-                    (8, Value::Int(v)) => b.hurt_time = *v,
-                    (9, Value::Int(v)) => b.hurt_dir = *v,
-                    (10, Value::Float(v)) => b.damage = *v,
-                    (11, Value::Bool(v)) => b.paddling[0] = *v,
-                    (12, Value::Bool(v)) => b.paddling[1] = *v,
+                match value {
+                    Value::Bool(v) if *index == EntityC::DATA_NO_GRAVITY.index() => {
+                        b.no_gravity = *v;
+                    }
+                    Value::Int(v) if *index == EntityC::DATA_TICKS_FROZEN.index() => {
+                        b.ticks_frozen = *v;
+                    }
+                    Value::Int(v) if *index == VehicleEntityC::DATA_ID_HURT.index() => {
+                        b.hurt_time = *v;
+                    }
+                    Value::Int(v) if *index == VehicleEntityC::DATA_ID_HURTDIR.index() => {
+                        b.hurt_dir = *v;
+                    }
+                    Value::Float(v) if *index == VehicleEntityC::DATA_ID_DAMAGE.index() => {
+                        b.damage = *v;
+                    }
+                    Value::Bool(v) if *index == AbstractBoatC::DATA_ID_PADDLE_LEFT.index() => {
+                        b.paddling[0] = *v;
+                    }
+                    Value::Bool(v) if *index == AbstractBoatC::DATA_ID_PADDLE_RIGHT.index() => {
+                        b.paddling[1] = *v;
+                    }
                     // AbstractBoat.DATA_ID_BUBBLE_TIME.
-                    (13, Value::Int(v)) => b.bubble_time = *v,
+                    Value::Int(v) if *index == AbstractBoatC::DATA_ID_BUBBLE_TIME.index() => {
+                        b.bubble_time = *v;
+                    }
                     _ => {}
                 }
             } else if let Some(c) = lp.common.lv.bodies.carts.get_mut(key) {
-                match (index, value) {
-                    (5, Value::Bool(v)) => c.no_gravity = *v,
-                    (7, Value::Int(v)) => c.ticks_frozen = *v,
-                    (8, Value::Int(v)) => c.hurt_time = *v,
-                    (9, Value::Int(v)) => c.hurt_dir = *v,
-                    (10, Value::Float(v)) => c.damage = *v,
+                match value {
+                    Value::Bool(v) if *index == EntityC::DATA_NO_GRAVITY.index() => {
+                        c.no_gravity = *v;
+                    }
+                    Value::Int(v) if *index == EntityC::DATA_TICKS_FROZEN.index() => {
+                        c.ticks_frozen = *v;
+                    }
+                    Value::Int(v) if *index == VehicleEntityC::DATA_ID_HURT.index() => {
+                        c.hurt_time = *v;
+                    }
+                    Value::Int(v) if *index == VehicleEntityC::DATA_ID_HURTDIR.index() => {
+                        c.hurt_dir = *v;
+                    }
+                    Value::Float(v) if *index == VehicleEntityC::DATA_ID_DAMAGE.index() => {
+                        c.damage = *v;
+                    }
                     // AbstractMinecart.DATA_ID_CUSTOM_DISPLAY_BLOCK (0 for none) and DATA_ID_DISPLAY_OFFSET.
-                    (11, Value::Id(state)) => {
+                    Value::Id(state)
+                        if *index == AbstractMinecartC::DATA_ID_CUSTOM_DISPLAY_BLOCK.index() =>
+                    {
                         c.custom_display = (*state > 0).then(|| {
                             sunrise_sim::entity_nbt::state_to_nbt(
                                 self.common.pack.assets.registry,
@@ -512,18 +586,27 @@ impl ClientGame<'_> {
                             )
                         });
                     }
-                    (12, Value::Int(offset)) => c.custom_offset = Some(*offset),
-                    (13, Value::Bool(lit)) if c.kind == super::minecarts::CartKind::Furnace => {
+                    Value::Int(offset)
+                        if *index == AbstractMinecartC::DATA_ID_DISPLAY_OFFSET.index() =>
+                    {
+                        c.custom_offset = Some(*offset);
+                    }
+                    Value::Bool(lit)
+                        if *index == MinecartFurnaceC::DATA_ID_FUEL.index()
+                            && c.kind == super::minecarts::CartKind::Furnace =>
+                    {
                         c.fuel = i32::from(*lit);
                     }
                     // MinecartCommandBlock.onSyncedDataUpdated: setCommand (resets the success count) and setLastOutput.
-                    (13, Value::String(command))
-                        if c.kind == super::minecarts::CartKind::CommandBlock =>
+                    Value::String(command)
+                        if *index == MinecartCommandBlockC::DATA_ID_COMMAND_NAME.index()
+                            && c.kind == super::minecarts::CartKind::CommandBlock =>
                     {
                         c.command.set_command(command);
                     }
-                    (14, Value::Text(output))
-                        if c.kind == super::minecarts::CartKind::CommandBlock =>
+                    Value::Text(output)
+                        if *index == MinecartCommandBlockC::DATA_ID_LAST_OUTPUT.index()
+                            && c.kind == super::minecarts::CartKind::CommandBlock =>
                     {
                         c.command.last_output = Some(sunrise_game_data::scoreboard::comp_text(
                             &sunrise_game_data::scoreboard::tag_to_json(output),
@@ -821,11 +904,14 @@ impl ClientGame<'_> {
                 .is_some_and(|spec| is_object_family(spec.family))
         {
             // `Entity.setRemoved`: the cushion's rider gets off where it sat, not inside the block below.
-            let rides = self
-                .client
-                .replicas
-                .local()
-                .is_some_and(|(local, _)| self.client.riding.vehicle_of(local) == Some(key));
+            let rides = self.client.replicas.local().is_some_and(|(local, _)| {
+                self.client
+                    .replica_store
+                    .view()
+                    .riding()
+                    .vehicle_of(ClientOccupant(local))
+                    == Some(ClientOccupant(key))
+            });
             if rides
                 && lp.common.lv.bodies.cushions.contains(key)
                 && let Some((at, ..)) = self.object_pose(key)

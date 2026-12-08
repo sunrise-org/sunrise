@@ -25,7 +25,10 @@ use sunrise_sim::{
         finalize::{self, Attr},
         villager,
     },
-    store::{base::EntityBase, classes_generated::kind_spec, family::Family, key::EntityKey},
+    store::{
+        base::EntityBase, classes_generated::kind_spec, family::Family, key::EntityKey,
+        occupant::ClientOccupant,
+    },
 };
 use sunrise_world::collision_context::EntityContextKind;
 
@@ -766,7 +769,14 @@ impl ClientGame<'_> {
         let local = self.client.replicas.local().map(|(key, _)| key);
         let mount = local.and_then(|key| self.living_vehicle_values(lp, key));
         let ride_turn = local
-            .and_then(|key| self.client.riding.vehicle_of(key))
+            .and_then(|key| {
+                self.client
+                    .replica_store
+                    .view()
+                    .riding()
+                    .vehicle_of(ClientOccupant(key))
+                    .map(ClientOccupant::key)
+            })
             .and_then(|vehicle| {
                 let bodies = &lp.common.lv.bodies;
                 bodies
@@ -833,7 +843,13 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         rider: EntityKey,
     ) -> Option<(f32, f64)> {
-        let vehicle = self.client.riding.vehicle_of(rider)?;
+        let vehicle = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(ClientOccupant(rider))?
+            .key();
         let wire = self.client.replicas.wire_of_key(vehicle)?.wire();
         if self
             .client
@@ -882,16 +898,15 @@ impl ClientGame<'_> {
         let Some(vehicle) = self.client.replicas.key_by_wire_i32(target as i32) else {
             return false;
         };
-        let riding = &self.client.riding;
+        let riding = self.client.replica_store.view().riding();
+        let vehicle = ClientOccupant(vehicle);
         if !riding.has_passengers(vehicle) {
             return false;
         }
         if lp.common.pl.player.is_some()
-            && self
-                .client
-                .replicas
-                .local()
-                .is_some_and(|(local, _)| riding.has_indirect_passenger(vehicle, local))
+            && self.client.replicas.local().is_some_and(|(local, _)| {
+                riding.has_indirect_passenger(vehicle, ClientOccupant(local))
+            })
         {
             return true;
         }
@@ -899,7 +914,9 @@ impl ClientGame<'_> {
             self.client
                 .replicas
                 .key_by_wire_i32(pid)
-                .is_some_and(|player| riding.has_indirect_passenger(vehicle, player))
+                .is_some_and(|player| {
+                    riding.has_indirect_passenger(vehicle, ClientOccupant(player))
+                })
         })
     }
 
@@ -922,7 +939,13 @@ impl ClientGame<'_> {
         let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
             return false;
         };
-        let root = self.client.riding.root_of(key);
+        let root = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .root_of(ClientOccupant(key))
+            .key();
         if root == key {
             return false;
         }

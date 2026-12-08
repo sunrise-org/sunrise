@@ -7,6 +7,7 @@ use crate::game::server_side::native_entity_refs::tests::with_client_game;
 use mod_api::{PassageCrossError, PassageCrossRefusal, PassageId};
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::boats_common::Boat;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::connection::{ConnReader, ConnWriter};
 use sunrise_protocol::packets::play::{self, Clientbound as C, Serverbound as S};
@@ -110,12 +111,23 @@ fn a_window_refuses_what_it_cannot_cross_and_keeps_the_servers_refusal() {
                 game.cross_passage(lp, PassageId::from_raw(9)),
                 Err(PassageCrossError::UnknownPassage)
             );
-            lp.common.pl.riding = Some(5);
+            let boat_at = Vec3::new(0.5, 65.0, 8.25);
+            let boat = Boat::new("oak".into(), boat_at, 0.0);
+            let boat_key = game.admit_object_replica(
+                lp,
+                5,
+                boat.kind(),
+                boat_at,
+                [0.0; 2],
+                boat.bounds_at(boat_at),
+            );
+            lp.common.lv.bodies.boats.insert(boat_key, boat);
+            game.seat_local_on(5);
             assert_eq!(
                 game.cross_passage(lp, PassageId::from_raw(1)),
                 Err(PassageCrossError::Riding)
             );
-            lp.common.pl.riding = None;
+            game.unseat_local();
             let player = lp.common.pl.player.as_ref().unwrap();
             assert_eq!(player.position, Vec3::new(0.5, 65.0, 8.25));
             assert!(sent(&mut reader).is_empty());

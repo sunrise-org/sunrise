@@ -356,6 +356,7 @@ fn publish_region_batch(
     let mut outcome = RegionWriteOutcome::default();
     for ((job, source), prepared) in resolved.iter().zip(compressed) {
         let key = job.key;
+        let candidate = outstanding.take_candidate(folder, key, job.seq);
         let write = match prepared {
             Ok(write) => write,
             Err(error) => {
@@ -363,11 +364,14 @@ fn publish_region_batch(
                 continue;
             }
         };
-        let candidate = outstanding.take_candidate(folder, key, job.seq);
         let file = binding.record(folder, key);
         let region_key = (key.0 >> 5, key.1 >> 5);
+        let create = write.is_some()
+            || candidate
+                .as_ref()
+                .is_some_and(|c| !c.obligations().is_empty());
         let published = (|| -> std::io::Result<Option<Published>> {
-            let Some(region) = storage.open_cached(region_key, write.is_some())? else {
+            let Some(region) = storage.open_cached(region_key, create)? else {
                 return Ok(None);
             };
             let _publishing = PublishStamp::new(storage.cache, region_key);
@@ -391,19 +395,30 @@ fn publish_region_batch(
         })();
         let failure = match published {
             Ok(None) => None,
-            Ok(Some(published)) => match published.outcome {
-                WriteOutcome::Durable { .. } => {
-                    if write.as_ref().is_some_and(|write| write.primary) {
-                        source.accept_block_entity_edits();
-                    }
-                    None
+            Ok(Some(published)) => {
+                if !published.refused.is_empty() {
+                    log::warn!(
+                        "Sunrise: the ownership authority refused {} record [{}, {}]'s tree obligations: {:?}",
+                        folder.name(),
+                        key.0,
+                        key.1,
+                        published.refused
+                    );
                 }
-                WriteOutcome::RolledBack { error, .. } => Some(std::io::Error::from(error)),
-                WriteOutcome::Uncertain { commit, .. } => Some(std::io::Error::other(format!(
-                    "publication {} is undecided",
-                    commit.0
-                ))),
-            },
+                match published.outcome {
+                    WriteOutcome::Durable { .. } => {
+                        if write.as_ref().is_some_and(|write| write.primary) {
+                            source.accept_block_entity_edits();
+                        }
+                        None
+                    }
+                    WriteOutcome::RolledBack { error, .. } => Some(std::io::Error::from(error)),
+                    WriteOutcome::Uncertain { commit, .. } => Some(std::io::Error::other(format!(
+                        "publication {} is undecided",
+                        commit.0
+                    ))),
+                }
+            }
             Err(error) => Some(error),
         };
         if let Some(error) = failure {
@@ -722,6 +737,22 @@ impl SaveDir {
         let records = self.capture_records(folder, records);
         self.queue_with(&self.admit()?, folder, records, wait)
     }
+    /// `queue` carrying per-record K11.O publication candidates under one write admission.
+    pub(super) fn queue_owned(
+        &self,
+        folder: Folder,
+        records: Vec<((i32, i32), Record)>,
+        owned: Vec<((i32, i32), PublicationCandidate)>,
+        wait: bool,
+    ) -> Result<()> {
+        let records = self.capture_records(folder, records);
+        let ticket = self.admit()?;
+        self.enqueue_owned(&ticket, folder, records, None, owned)?;
+        if wait {
+            self.flush_with_ticket(&ticket)?;
+        }
+        Ok(())
+    }
     /// Run snapshot callbacks and persistence codecs on the caller, before any write admission.
     pub(super) fn capture_records(
         &self,
@@ -819,6 +850,25 @@ impl SaveDir {
             let writer = writer.get_or_insert_with(|| {
                 self.start_writer(fs::File::sync_data, RegionFile::sync_all)
             });
+            let binding = self.outstanding.binding();
+            if folder == Folder::Entities
+                && let Some(binding) = &binding
+            {
+                let missing: Vec<(i32, i32)> = records
+                    .iter()
+                    .map(|(key, _)| *key)
+                    .filter(|key| !owned.iter().any(|(owned_key, _)| owned_key == key))
+                    .collect();
+                if !missing.is_empty()
+                    && let Ok(mut world) = binding.world.lock()
+                {
+                    for key in missing {
+                        let file = binding.record(folder, key);
+                        let target = world.reserve_target(&file);
+                        owned.push((key, PublicationCandidate::plain(target)));
+                    }
+                }
+            }
             let mut batch = Vec::with_capacity(records.len());
             {
                 let mut pending = self.pending.lock().map_err(|_| "pending writes poisoned")?;
@@ -830,7 +880,9 @@ impl SaveDir {
                     );
                     job.eviction = eviction.cloned();
                     pending.insert((folder, key.0, key.1), (job.seq, job.record.clone()));
-                    if let Some(at) = owned.iter().position(|(owned_key, _)| *owned_key == key) {
+                    if binding.is_some()
+                        && let Some(at) = owned.iter().position(|(owned_key, _)| *owned_key == key)
+                    {
                         let (_, candidate) = owned.swap_remove(at);
                         self.outstanding
                             .candidates
@@ -1018,6 +1070,7 @@ impl SaveDir {
                                 }) {
                                     Ok(record) => record.map(|record| (job, record)),
                                     Err(error) => {
+                                        let _ = outstanding.take_candidate(kind, job.key, job.seq);
                                         job.refuse_eviction();
                                         outstanding.record_failure(kind, job.key, &error);
                                         reporting.report(kind, job.key, &error);
@@ -1642,7 +1695,7 @@ mod tests {
 
         let chunk = Arc::new(Chunk::empty(64, 0));
         let refused = save
-            .save_eviction(&[chunk], registry, &biomes, Vec::new())
+            .save_eviction(&[chunk], registry, &biomes, Vec::new(), Vec::new())
             .unwrap();
         assert!(refused.is_empty());
         assert_eq!(

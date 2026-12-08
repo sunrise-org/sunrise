@@ -31,7 +31,7 @@ use sunrise_core::game_mode::GameMode;
 use sunrise_core::random::LegacyRandom;
 use sunrise_protocol::ids::play::clientbound as ids;
 use sunrise_protocol::{
-    entity_data::{Particle, ParticleData, Value},
+    entity_data::{Particle, ParticleData, Particles, Value},
     packets::play::{self, Clientbound as C, Serverbound as S},
     text::{literal, translatable},
 };
@@ -2916,8 +2916,11 @@ impl Hub {
         state.head_yaw = body.presence.head_yaw;
         state.on_ground = body.body.on_ground();
         if let Some(entity) = body.body.state().entity() {
-            if new_row || crate::lan::track::player_entity_has_dirty_data(entity) {
+            let dirty = crate::lan::track::player_entity_has_dirty_data(entity);
+            if dirty {
                 crate::lan::track::pack_player_entity_dirty(entity, &mut state.dirty_meta);
+            }
+            if new_row || dirty {
                 state.pairing_meta =
                     Some(crate::lan::track::player_entity_pairing_snapshot(entity));
             }
@@ -2982,6 +2985,11 @@ impl Hub {
     /// Whether an entity is tracked in `level`.
     pub fn tracks(&self, level: HubLevelId, id: i32) -> bool {
         self.row(level).entities.tracks(id)
+    }
+
+    /// The entity ids whose dirty synced data `lvl`'s tracker drained, once for the caller to clear at rest.
+    pub fn take_drained_dirty(&mut self, lvl: HubLevelId) -> Vec<i32> {
+        self.levels[lvl].entities.take_drained_dirty()
     }
 
     /// All entities as one client sees them: the world's and the other players.
@@ -3205,7 +3213,7 @@ impl Hub {
             let g = &self.guests[i];
             g.unacknowledged > 0 || g.max_unacknowledged > 1
         };
-        let (_, mut body, progress, _) = players.all(self.guests[i].player).expect(NO_RECORD);
+        let (_, mut body, progress, mode) = players.all(self.guests[i].player).expect(NO_RECORD);
         let progress = progress.as_ref();
         // The first tick's attribute instances wait for the first chunk batch (#5560).
         if let Some(m) = body
@@ -3215,6 +3223,36 @@ impl Hub {
         {
             let values = super::attributes::take_dirty(&mut m.attributes);
             self.stash_player_attribute_dirt(entity_id, values);
+        }
+        let effect_meta = self.player_effect_meta(
+            &self.guests[i],
+            progress,
+            mod_api::__private::listened(mod_api::HookId::EffectParticleModification),
+        );
+        let no_particles = Particles::new();
+        let (particles, ambient) = effect_slots(&effect_meta);
+        let input = {
+            let (view, mode) = (body.view(), mode.view());
+            let flags = guest_body(view, mode, progress);
+            let g = &self.guests[i];
+            super::player_body::LivePlayerSyncedInput {
+                sneaking: view.presence.sneaking,
+                invisible: flags.invisible,
+                glowing: flags.glowing,
+                pose: g.pose(view, mode),
+                living_flags: view.presence.living_flags,
+                effect_particles: particles.unwrap_or(&no_particles),
+                ambient,
+                stuck: view.presence.stuck,
+                sleeping: mode.sleeping,
+                main_hand: g.info.main_hand,
+                skin_parts: g.info.model_customisation,
+                score: progress.score,
+                shoulders: view.presence.shoulders,
+            }
+        };
+        if let Some(entity) = body.body.entity_mut() {
+            entity.sync_live_metadata(&input);
         }
         let view = body.view();
         let (hp, food, saturation) = (view.body.health(), view.body.food(), view.body.saturation());
@@ -3862,6 +3900,24 @@ pub fn guest_body(
     }
 }
 
+/// The particles and ambience of a player's effect meta; none carried is the empty list and not ambient.
+fn effect_slots(meta: &[(u8, i32, Value)]) -> (Option<&Particles>, bool) {
+    use crate::store::classes_generated::LivingEntityC as Living;
+    let (mut particles, mut ambient) = (None, false);
+    for (index, _, value) in meta {
+        match value {
+            Value::Particles(list) if *index == Living::DATA_EFFECT_PARTICLES.index() => {
+                particles = Some(list);
+            }
+            Value::Bool(on) if *index == Living::DATA_EFFECT_AMBIENCE_ID.index() => {
+                ambient = *on;
+            }
+            _ => {}
+        }
+    }
+    (particles, ambient)
+}
+
 fn permission_of(g: &Guest, players: &impl PlayerRecords) -> u8 {
     players.mode_view(g.player).expect(NO_RECORD).permission
 }
@@ -3951,7 +4007,11 @@ pub(super) mod tests {
         if !hub.packets_paused() {
             hub.begin_ingress();
         }
-        hub.drain_packets(ctx, players)
+        hub.drain_packets(
+            ctx,
+            players,
+            &crate::store::riding::RidingGraph::<crate::store::occupant::ServerOccupant>::new(),
+        )
     }
 
     /// The body values of the record behind guest `i`.
@@ -5872,7 +5932,11 @@ pub(super) mod tests {
                         data: 75,
                     },
                 )));
-            let events = hub.tick(&mut ctx, &mut slab);
+            let events = hub.tick(
+                &mut ctx,
+                &mut slab,
+                &crate::store::riding::RidingGraph::new(),
+            );
             let reached = events.iter().any(|event| {
                 matches!(event, HostEvent::Packet(1, packet) if matches!(&**packet, S::PlayerCommand(c) if c.action == action && c.data == 75))
             });

@@ -52,6 +52,7 @@ pub struct ActorAttachments<'a>(
 #[derive(Clone, Copy)]
 pub struct SideMeta<'a> {
     pub player_uuid: Option<u128>,
+    pub player_incarnation: Option<mod_api::Incarnation>,
     pub level: Option<LevelRef>,
     pub session_lock: bool,
     pub actor_attachments: ActorAttachments<'a>,
@@ -66,6 +67,7 @@ impl SideMeta<'_> {
     ) -> Self {
         Self {
             player_uuid,
+            player_incarnation: None,
             level,
             session_lock,
             actor_attachments: ActorAttachments(None),
@@ -79,6 +81,7 @@ pub struct HitBorrows<'a> {
     pub attributes: &'a std::sync::Arc<sunrise_world::attributes::entity::Catalog>,
     pub player_effects: &'a sunrise_level::effects::PlayerEffects,
     pub player_uuid: Option<u128>,
+    pub player_incarnation: Option<mod_api::Incarnation>,
     pub player_attachments: Option<&'a mod_api::Attachments>,
     pub entity_attachments: &'a sunrise_level::fast_hash::FxHashMap<u32, mod_api::Attachments>,
 }
@@ -118,6 +121,7 @@ impl sunrise_sim::motion::SideLevel for GameSide<'_> {
             player_effects: Some(borrows.player_effects),
             player_equipment: self.player_equipment,
             player_uuid: borrows.player_uuid,
+            player_incarnation: borrows.player_incarnation,
             player_attachments: borrows.player_attachments,
             entity_attachments: Some(borrows.entity_attachments),
         })

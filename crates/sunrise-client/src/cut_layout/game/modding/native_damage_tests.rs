@@ -2322,8 +2322,13 @@ fn a_dolphin_goal_move_posts_before_the_next_goal() {
                         DEFAULT_MAX_AIR,
                     );
                     boat_base.velocity.x = 0.2;
-                    lp.common.pl.riding = Some(225049);
                     game.admit_new_boat(lp, boat_base, ColdBase::new(), boat);
+                    assert!(game.start_riding_target(
+                        lp,
+                        sunrise_gameplay_common::game::commands_common::Target::Player,
+                        sunrise_gameplay_common::game::commands_common::Target::Boat(225049),
+                        true
+                    ));
                     lp.common
                         .pl
                         .player

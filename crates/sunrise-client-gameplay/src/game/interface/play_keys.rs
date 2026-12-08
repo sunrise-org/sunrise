@@ -252,10 +252,8 @@ impl crate::game::ClientGame<'_> {
         }
         if self.client.remote.is_some()
             && (self.riding_mount_with_menu(lp)
-                || lp
-                    .common
-                    .pl
-                    .riding
+                || self
+                    .local_vehicle()
                     .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
                     .is_some_and(|key| self.common.riding_chest_boat(&lp.common, key)))
         {

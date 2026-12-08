@@ -442,7 +442,7 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) -> bool {
-        if self.client.clicks.miss_time > 0 || self.hands_busy(lp) {
+        if self.client.clicks.miss_time > 0 || self.hands_busy() {
             return false;
         }
         if self.common.spectator(&lp.common) {
@@ -556,7 +556,7 @@ impl crate::game::ClientGame<'_> {
         }
         lp.common.pl.use_delay = 4;
         // Minecraft.startUseItem: nothing is used while the hands paddle a boat.
-        if self.hands_busy(lp) {
+        if self.hands_busy() {
             return;
         }
         // InputEvent.InteractionKeyMappingTriggered for the main hand: a cancel

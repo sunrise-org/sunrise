@@ -250,6 +250,7 @@ fn the_sneak_key_counts_while_riding() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let server = connect(game, lp);
+                crate::game::remote::tests::spawn_menu_test(game, lp);
                 reset_player(game, lp, 20);
                 game.spawn_entity(lp, 5, "minecraft:oak_boat", [8.0, 64.0, 8.0], [0.0; 3]);
                 let boat_key = game
@@ -263,10 +264,10 @@ fn the_sneak_key_counts_while_riding() {
                     0.0,
                 );
                 lp.common.lv.bodies.boats.insert(boat_key, boat);
-                lp.common.pl.riding = Some(5);
+                game.seat_local_on(5);
                 game.insert_device_key(KeyCode::ShiftLeft);
                 tick(game, lp);
-                assert_eq!(lp.common.pl.riding, Some(5));
+                assert_eq!(game.local_vehicle(), Some(5));
                 assert!(lp.common.pl.player.as_ref().unwrap().shift_key_down);
                 server.shutdown();
             });

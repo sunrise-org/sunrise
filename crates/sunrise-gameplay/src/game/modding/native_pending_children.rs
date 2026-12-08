@@ -214,17 +214,7 @@ impl PendingChildWrite for PendingMob {
             return Err(UnspawnedMobError::Invalid);
         }
         let at = Vec3::new(position[0], position[1], position[2]);
-        let old = &self.base;
-        let mut moved = EntityBase::new(old.id, old.kind, old.uuid, at, old.synced().air);
-        moved.velocity = old.velocity;
-        moved.yaw = old.yaw;
-        moved.pitch = old.pitch;
-        moved.fall_distance = old.fall_distance;
-        moved.fire_ticks = old.fire_ticks;
-        moved.portal_cooldown = old.portal_cooldown;
-        moved.tick_count = old.tick_count;
-        moved.flags = old.flags;
-        self.base = moved;
+        self.base.set_unpublished_position(at);
         self.mob.previous = at;
         Ok(())
     }

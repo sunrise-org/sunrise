@@ -415,18 +415,6 @@ pub fn controlled(m: &Mob) -> bool {
         _ => false,
     }
 }
-/// Saddled equines (not llamas), pigs and striders: the controlling player
-/// moves the mount on their own client
-/// (`Entity.isLocalInstanceAuthoritative`, `LivingEntity.travelRidden`) and
-/// sends the moves (`ServerboundMoveVehiclePacket`).
-pub fn moved_by_rider(s: Species) -> bool {
-    matches!(s, Species::Pig | Species::Strider) || (is_equine(s) && !super::llama::is_llama(s))
-}
-/// A server's mount that its rider's client moves: `travelRidden` without
-/// `canSimulateMovement` turns it (`tickRidden`) and stops it there.
-pub fn moved_by_client(m: &Mob) -> bool {
-    moved_by_rider(m.species()) && m.rider.is_some_and(|r| r.client) && controlled(m)
-}
 /// `ItemBasedSteering.boost`: 140 to 980 ticks of extra speed.
 pub fn boost(m: &mut Mob) -> bool {
     if m.extra.counter2 > 0 {

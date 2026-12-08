@@ -3,22 +3,21 @@
 use super::commands::Target;
 use crate::game::ServerGame;
 use crate::game::loot_facts::{
-    OwnedPlayerReads, OwnedPlayerSnapshot, StoreEntityReads, level_id_for_loan, loot_operands,
+    EntityReadScope, OwnedPlayerReads, OwnedPlayerSnapshot, StoreEntityReads, level_id_for_loan,
+    loot_operands,
 };
 use crate::game::server_side::{ServerTurn, level_loan::LevelLoanScope, players::PlayerKey};
 use mod_api::EntityId;
 use std::num::NonZeroI64;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::identifier::Identifier;
-use sunrise_game_data::tags::TagGeneration;
-use sunrise_gameplay_common::game::scoreboard_common::ScoreState;
 use sunrise_items::items::ItemStack;
 use sunrise_level::world::loan::RandomLoan;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_world::loot::access::{
     DamageFacts, LootEntityFacts, LootError, LootFacts, LootOps, LootParam, LootStreams, ParamSet,
 };
-use sunrise_world::loot::{LootToolAccess, eval};
+use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
 
 /// One loot-context entity, resolved before the roll borrows the game.
 pub(in crate::game) enum Subject {
@@ -45,28 +44,23 @@ impl Subject {
     /// None for a store entity that is gone or whose type has no registry row.
     pub(in crate::game) fn reads<'a>(
         &'a self,
-        lp: &'a ServerTurn,
-        tags: &TagGeneration,
-        scores: &'a ScoreState,
+        scope: EntityReadScope<'a>,
     ) -> Option<SubjectReads<'a>> {
         match self {
             Self::Store { key, baby } => {
-                StoreEntityReads::new(lp.common.lv.store.view(), *key, tags, scores, *baby)
-                    .map(SubjectReads::Store)
+                StoreEntityReads::new(scope, *key, *baby).map(SubjectReads::Store)
             }
-            Self::Player(snapshot) => Some(SubjectReads::Player(snapshot.reads(scores))),
+            Self::Player(snapshot) => Some(SubjectReads::Player(snapshot.reads(scope.scores))),
         }
     }
 }
 
 fn project<'a>(
     subject: Option<&'a Subject>,
-    lp: &'a ServerTurn,
-    tags: &TagGeneration,
-    scores: &'a ScoreState,
+    scope: EntityReadScope<'a>,
 ) -> Result<Option<SubjectReads<'a>>, RollFailure> {
     subject
-        .map(|subject| subject.reads(lp, tags, scores).ok_or(RollFailure::Subject))
+        .map(|subject| subject.reads(scope).ok_or(RollFailure::Subject))
         .transpose()
 }
 
@@ -141,16 +135,17 @@ fn roll_on_loan(
     roll: &EntityRoll<'_>,
 ) -> Result<Vec<ItemStack>, RollFailure> {
     let mut operands = loot_operands(game, lp).ok_or(RollFailure::NoTables)?;
-    let (items, tags, scores) = (operands.items, operands.tags, operands.scores());
+    let (items, tags) = (operands.items, operands.tags);
+    let scope = operands.entity_scope();
     let generation = items.loot_generation();
     let table = Identifier::parse(roll.table)
         .ok()
         .and_then(|id| generation.table_id(&id))
         .ok_or(RollFailure::UnknownTable)?;
-    let this = project(roll.this, lp, tags, scores)?;
-    let attacker = project(roll.attacker, lp, tags, scores)?;
-    let direct = project(roll.direct_attacker, lp, tags, scores)?;
-    let credited = project(roll.credited.map(|(subject, _)| subject), lp, tags, scores)?;
+    let this = project(roll.this, scope)?;
+    let attacker = project(roll.attacker, scope)?;
+    let direct = project(roll.direct_attacker, scope)?;
+    let credited = project(roll.credited.map(|(subject, _)| subject), scope)?;
     let damage = roll
         .damage
         .as_ref()
@@ -191,6 +186,10 @@ fn roll_on_loan(
         explosion_radius: None,
         block: None,
         enchantment_level: None,
+        target: None,
+        tool_extra: roll.tool.map(|tool| tool as &dyn LootAbilityTool),
+        enchantment_active: None,
+        container: None,
         luck: roll.credited.map_or(0.0, |(_, luck)| luck),
     };
     let (reads, mut pool, mut effects, caps) = operands.split();

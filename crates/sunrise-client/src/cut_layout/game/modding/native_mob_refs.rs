@@ -19,6 +19,7 @@ pub(crate) mod tests {
     use super::*;
     use mod_api::{EntityId, Incarnation, WorldEpoch};
     use sunrise_core::geometry::Vec3;
+    use sunrise_gameplay::game::commands::Target;
     use sunrise_sim::mobs;
     use sunrise_sim::store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
@@ -701,9 +702,9 @@ pub(crate) mod tests {
                     .unwrap()
                     .extra
                     .mount = None;
-                lp.common.pl.riding = Some(12);
+                assert!(game.start_riding_target(lp, Target::Player, Target::Mob(12), true));
                 check(game, lp, cow, false);
-                lp.common.pl.riding = None;
+                game.stop_riding(lp);
                 check(game, lp, cow, true);
                 let stale = MobRef::new(mod_api::EntityRef::new(
                     WorldEpoch::new(999),

@@ -16,6 +16,7 @@ use sunrise_gameplay_common::game::general::{
     GeneralEntityRecord, GeneralRow, GeneralTypeEnvelope, Tag, Target, Vec3, format, general_key,
     limits, nbt_size, record_from_compound,
 };
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_gameplay_common::game::test_fixtures::{collect_entity_visit, fixture_resident_column};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -1427,9 +1428,15 @@ fn a_guest_riding_a_teleported_general_vehicle_is_carried_with_its_turn() {
             let host = game.server.lan.as_mut().unwrap();
             let i = host.hub.guests.iter().position(|g| g.uuid == 1).unwrap();
             let key = host.hub.guests[i].player;
+            let conn = host.hub.guests[i].conn;
+            assert!(game.start_riding_target(
+                lp,
+                sunrise_gameplay_common::game::commands_common::Target::Guest(conn),
+                sunrise_gameplay_common::game::commands_common::Target::General(ids[0]),
+                true
+            ));
             {
                 let mut body = game.server.players.get_mut(key).unwrap().body_parts();
-                *body.vehicle = Some(ids[0]);
                 body.body.set_position([0.5, 64.5, 0.25]);
                 *body.yaw = 30.0;
             }
@@ -1445,7 +1452,7 @@ fn a_guest_riding_a_teleported_general_vehicle_is_carried_with_its_turn() {
             let body = game.server.players.get(guest.player).unwrap().body_view();
             assert_eq!(body.body.position(), [10.5, 70.5, -3.75]);
             assert_eq!(body.yaw, 120.0);
-            assert_eq!(body.vehicle, Some(ids[0]));
+            assert_eq!(game.side_guest_vehicle(lp, guest.conn), Some(ids[0]));
         });
     });
 }
@@ -1475,8 +1482,13 @@ fn seat_guest_on_general_root(
     })
     .unwrap();
     let key = hub.guest(13).unwrap().player;
+    assert!(game.start_riding_target(
+        lp,
+        sunrise_gameplay_common::game::commands_common::Target::Guest(13),
+        sunrise_gameplay_common::game::commands_common::Target::General(ids[0]),
+        true
+    ));
     let body = game.server.players.get_mut(key).unwrap().body_parts();
-    *body.vehicle = Some(ids[0]);
     *body.yaw = 30.0;
     game.guest_boarded(lp, 13, None);
     (ids[0], rx)

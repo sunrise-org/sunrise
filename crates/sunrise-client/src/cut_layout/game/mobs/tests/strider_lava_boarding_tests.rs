@@ -5,6 +5,7 @@
 use crate::game::server_side::mounts::tests::server_game;
 use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::store::{
@@ -93,7 +94,8 @@ fn a_strider_with_its_eyes_in_lava_refuses_a_rider() {
             "Strider.mobInteract still consumes the click"
         );
         assert_eq!(
-            lp.common.pl.riding, None,
+            game.side_player_vehicle(lp),
+            None,
             "Strider.canAddPassenger refuses the rider"
         );
 
@@ -113,10 +115,10 @@ fn a_strider_with_its_eyes_in_lava_refuses_a_rider() {
                 .eye_in_lava
         );
         assert!(game.interact_mount(lp, key, ""));
-        assert_eq!(lp.common.pl.riding, Some(42));
+        assert_eq!(game.side_player_vehicle(lp), Some(42));
 
         // Water in the eyes does not stop it: only lava does.
-        lp.common.pl.riding = None;
+        game.stop_riding(lp);
         for y in [64, 65] {
             lp.common.lv.world.set(0, y, 0, water).unwrap();
         }
@@ -142,6 +144,6 @@ fn a_strider_with_its_eyes_in_lava_refuses_a_rider() {
                 .eye_in_lava
         );
         assert!(game.interact_mount(lp, key, ""));
-        assert_eq!(lp.common.pl.riding, Some(42));
+        assert_eq!(game.side_player_vehicle(lp), Some(42));
     });
 }

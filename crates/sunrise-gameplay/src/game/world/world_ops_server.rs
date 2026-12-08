@@ -9,6 +9,30 @@ use sunrise_gameplay_common::game::native_surface::{ActorAttachments, SideMeta};
 use sunrise_gameplay_common::game::transactions::LevelKey;
 use sunrise_sim::lan::PlayerBodies as _;
 
+/// The acting player's body incarnation from disjoint `players` and `levels` borrows, usable while the installed player is mutably borrowed.
+pub(in crate::game) fn acting_player_incarnation(
+    players: &crate::game::server_side::players::Players,
+    levels: &crate::game::server_side::levels::Levels,
+) -> Option<mod_api::Incarnation> {
+    let key = players
+        .actor()
+        .unwrap_or(sunrise_sim::lan::PlayerKey::CONSOLE);
+    let guard = levels
+        .player_homes()
+        .home(key)
+        .map(|home| home.body.guard)
+        .or_else(|| {
+            let id = EntityId::new(players.actor_entity()?)?;
+            match levels.directory().resolve(id)? {
+                sunrise_sim::store::owner::ServerTarget::Entity(entry) => {
+                    Some(entry.occupant.player()?.guard)
+                }
+                sunrise_sim::store::owner::ServerTarget::Part(_) => None,
+            }
+        })?;
+    mod_api::Incarnation::new(guard.get())
+}
+
 impl crate::game::ServerGame<'_> {
     #[inline(always)]
     pub fn server_game_side_meta<'a>(
@@ -26,6 +50,10 @@ impl crate::game::ServerGame<'_> {
         });
         SideMeta {
             player_uuid: self.server.players.actor_uuid(),
+            player_incarnation: acting_player_incarnation(
+                &self.server.players,
+                &self.server.levels.0,
+            ),
             level,
             session_lock: self.server.session.0.locked(),
             actor_attachments: ActorAttachments(
@@ -470,7 +498,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
     ) -> Option<Aabb> {
-        let id = lp.common.pl.riding?;
+        let id = self.server_acting_vehicle_id(lp)?;
         let lv = &lp.common.lv;
         let body = EntityId::new(id)
             .and_then(|id| lv.store.by_id(id))
@@ -605,6 +633,21 @@ impl crate::game::ServerGame<'_> {
         }
         self.save_all_levels(lp, wait)?;
         self.save_world_metadata(lp, owner_saved)?;
+        if wait
+            && let Some(ownership) = self
+                .server
+                .session
+                .0
+                .root()
+                .ok()
+                .and_then(|r| r.ownership())
+            && let Ok(mut world) = ownership.lock()
+        {
+            world.drain();
+            if let Err(error) = world.compact_log() {
+                log::warn!("Sunrise: the ownership log is not compacted: {error}");
+            }
+        }
         self.native_world_saved(lp, wait);
         if dedicated {
             dedicated::events::record_server("saved", serde_json::json!({}));

@@ -212,6 +212,18 @@ impl<'a> HitLend<'a> {
             LentBody::Parked(guest) => guest.row.entity_id as u32,
         }
     }
+    /// The handle incarnation of the lent entity; `in_place` is the player in place's, which the body does not carry.
+    fn incarnation(&self, in_place: Option<mod_api::Incarnation>) -> Option<mod_api::Incarnation> {
+        match &self.body {
+            LentBody::Mob(..) => Some(mod_api::Incarnation::ENTITY),
+            LentBody::Player { .. } => in_place,
+            LentBody::Parked(guest) => guest
+                .body
+                .body
+                .current_guard()
+                .and_then(|guard| mod_api::Incarnation::new(guard.get())),
+        }
+    }
     /// The lent entity's position and own random, for its sounds and draws; none for a parked
     /// guest, whose random the hit does not hold.
     fn position_and_random(
@@ -224,7 +236,7 @@ impl<'a> HitLend<'a> {
         };
         Some(([position.x, position.y, position.z], random))
     }
-    fn body(&self) -> LivingBody<'_> {
+    fn body_with(&self, reads: Option<&HitReads<'_>>) -> LivingBody<'_> {
         match &self.body {
             LentBody::Mob(mob, base) => LivingBody::Mob(mob, base),
             LentBody::Player {
@@ -234,6 +246,7 @@ impl<'a> HitLend<'a> {
             } => LivingBody::Player(PlayerBody {
                 id: motion.entity_id(),
                 uuid: None,
+                incarnation: reads.and_then(|r| r.player_incarnation),
                 health: PlayerHealthRead::Synced(&motion.health().data, motion.health().ids),
                 attributes: Some(motion.attributes()),
                 effects: Some(effects),
@@ -326,11 +339,11 @@ impl<'a> HitEffects<'a> {
         });
         true
     }
-    /// The lent entity `entity` names: its id, position and own random. None for a stale
-    /// handle or an entity the hit does not lend.
-    pub fn entity(
+    /// The lent entity `entity` names; none for a stale handle or an entity the hit does not lend.
+    fn entity(
         &mut self,
         entity: mod_api::EntityRef,
+        in_place: Option<mod_api::Incarnation>,
     ) -> Option<(u32, [f64; 3], &mut sunrise_core::random::LegacyRandom)> {
         if self.epoch != Some(entity.epoch()) {
             return None;
@@ -338,12 +351,16 @@ impl<'a> HitEffects<'a> {
         let lent = self.lent.as_mut()?;
         let id = lent.id();
         (entity.id().get() == id).then_some(())?;
+        (lent.incarnation(in_place) == Some(entity.incarnation())).then_some(())?;
         let (position, random) = lent.position_and_random()?;
         Some((id, position, random))
     }
     /// The body of the entity the hit lends, for its reads; none where it lends none.
     pub fn lent_body(&self) -> Option<LivingBody<'_>> {
-        self.lent.as_ref().map(HitLend::body)
+        self.lent_body_with(None)
+    }
+    fn lent_body_with(&self, reads: Option<&HitReads<'_>>) -> Option<LivingBody<'_>> {
+        self.lent.as_ref().map(|lend| lend.body_with(reads))
     }
 }
 /// A living entity's body as a read borrows it, whoever holds it: a hit (its victim, its lent
@@ -388,6 +405,8 @@ pub struct PlayerBody<'a> {
     pub id: i32,
     /// The player's UUID, the holder of its attachments, when the borrower knows it.
     pub uuid: Option<u128>,
+    /// The player body's guard incarnation, when known.
+    pub incarnation: Option<mod_api::Incarnation>,
     pub health: PlayerHealthRead<'a>,
     pub attributes: Option<&'a Attributes>,
     pub effects: Option<&'a crate::effects::PlayerEffects>,
@@ -408,6 +427,7 @@ impl<'a> PlayerBody<'a> {
         Self {
             id,
             uuid: reads.and_then(|reads| reads.player_uuid),
+            incarnation: reads.and_then(|reads| reads.player_incarnation),
             health: PlayerHealthRead::Synced(body.data, body.ids),
             attributes: Some(body.attributes),
             effects: reads.and_then(|reads| reads.player_effects),
@@ -423,6 +443,11 @@ impl<'a> PlayerBody<'a> {
         Self {
             id: g.entity_id,
             uuid: Some(g.uuid),
+            incarnation: guest
+                .body
+                .body
+                .current_guard()
+                .and_then(|guard| mod_api::Incarnation::new(guard.get())),
             health: PlayerHealthRead::Record {
                 health: guest.body.body.health(),
                 body: motion.map(|m| &m.health),
@@ -497,6 +522,8 @@ pub struct HitReads<'a> {
     pub player_equipment: PlayerEquipment<'a>,
     /// The acting player's UUID, the holder of its attachments; none outside a player's turn.
     pub player_uuid: Option<u128>,
+    /// The acting player body's guard incarnation; none without a settled body.
+    pub player_incarnation: Option<mod_api::Incarnation>,
     pub player_attachments: Option<&'a sunrise_mod_runtime::attachments::Attachments>,
     pub entity_attachments:
         Option<&'a crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>>,
@@ -823,7 +850,7 @@ impl<'a> DamageLevel<'a> {
     /// The body of the hit's causing entity: the entity the site lends, when it is the one the
     /// hook's source names and it is not removed. None for any other.
     pub fn causing_body(&self) -> Option<LivingBody<'_>> {
-        let body = self.effects.as_ref()?.lent_body()?;
+        let body = self.effects.as_ref()?.lent_body_with(self.reads.as_ref())?;
         let id = match body {
             LivingBody::Mob(mob, _) if mob.removed => return None,
             LivingBody::Mob(_, base) => base.id.get(),
@@ -863,6 +890,14 @@ impl<'a> DamageLevel<'a> {
     /// What this hit lends its listeners: level sounds and an entity's random.
     pub fn hit_effects(&mut self) -> Option<&mut HitEffects<'a>> {
         self.effects.as_mut()
+    }
+    /// The lent entity `entity` names (id, position, own random), refused for a handle of another world open or body incarnation.
+    pub fn lent_entity(
+        &mut self,
+        entity: mod_api::EntityRef,
+    ) -> Option<(u32, [f64; 3], &mut sunrise_core::random::LegacyRandom)> {
+        let in_place = self.reads.and_then(|reads| reads.player_incarnation);
+        self.effects.as_mut()?.entity(entity, in_place)
     }
     /// Lend the narrow credit context at a site that can make a living push.
     pub fn with_knockback_credit(mut self, credit: &'a mut dyn KnockbackCredit) -> Self {

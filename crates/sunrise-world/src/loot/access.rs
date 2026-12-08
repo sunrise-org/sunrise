@@ -1,11 +1,17 @@
 //! World-owned loot capabilities: items, level reads, sequences and effects are supplied by their owners.
+use super::kinds::ContainerComponent;
+use super::query::LootAbilityTool;
 use super::roll_random::{InvalidBound, RollRandom};
+use super::tree::HolderSetNode;
 use super::{LootStackAccess, LootStackEditAccess, LootToolAccess};
 use crate::rows::{BlockRow, DamageTypeRow, EntityTypeRow, ItemRow, RegistryRows, RowRegistry};
 use std::num::NonZeroI64;
 use std::sync::Arc;
 use sunrise_core::{
-    equipment_slot::EquipmentSlot, geometry::Vec3, identifier::Identifier, nbt::Compound,
+    equipment_slot::EquipmentSlot,
+    geometry::Vec3,
+    identifier::Identifier,
+    nbt::{Compound, Tag},
     position::BlockPos,
 };
 
@@ -126,6 +132,7 @@ pub struct MapId(pub i32);
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct MapSpec {
     pub destination: HolderSetRef,
+    pub centre: BlockPos,
     pub decoration: Identifier,
     pub zoom: u8,
     pub search_radius: i32,
@@ -134,6 +141,12 @@ pub struct MapSpec {
 
 pub trait LootNbtRead {
     fn compound(&self) -> &Compound;
+    fn components(&self) -> Option<&Compound> {
+        match self.compound().get_str("components") {
+            Some(Tag::Compound(map)) => Some(map),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -195,6 +208,17 @@ pub trait LootEntityReads {
     fn slots(&self, range: SlotRange) -> &dyn LootSlotSource;
     fn team(&self) -> Option<&str>;
     fn score(&self, objective: &str) -> Option<i32>;
+    fn game_profile(&self) -> Option<Tag> {
+        None
+    }
+    fn fishing_hook_in_open_water(&self) -> Option<bool> {
+        None
+    }
+    fn resolve_text(&self, _text: &serde_json::Value) -> Result<serde_json::Value, LootError> {
+        Err(LootError::Effect(
+            "text component resolution is not supplied".into(),
+        ))
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -269,14 +293,18 @@ pub struct LootFacts<'a> {
     pub origin: Option<Vec3>,
     pub this: Option<LootEntityFacts<'a>>,
     pub interacting: Option<LootEntityFacts<'a>>,
+    pub target: Option<LootEntityFacts<'a>>,
     pub attacker: Option<LootEntityFacts<'a>>,
     pub direct_attacker: Option<LootEntityFacts<'a>>,
     pub last_damage_player: Option<LootEntityFacts<'a>>,
     pub damage: Option<DamageFacts<'a>>,
     pub tool: Option<&'a dyn LootToolAccess>,
+    pub tool_extra: Option<&'a dyn LootAbilityTool>,
     pub explosion_radius: Option<f32>,
     pub block: Option<BlockFacts<'a>>,
     pub enchantment_level: Option<i32>,
+    pub enchantment_active: Option<bool>,
+    pub container: Option<&'a dyn LootSlotSource>,
     pub luck: f32,
 }
 
@@ -303,6 +331,85 @@ pub trait LootItems {
     fn root_modifiers(&self) -> &[Arc<dyn LootRootModifier<Self>>]
     where
         Self: Sized;
+    fn max_damage(&self, _c: &Self::Candidate) -> Option<i32> {
+        None
+    }
+    fn enchantment_level(&self, _enchantment: &Identifier, _holder: LootEntityFacts<'_>) -> i32 {
+        0
+    }
+    fn tag_rows(&self, _registry: RowRegistry, _tag: &Identifier) -> Option<Vec<u32>> {
+        None
+    }
+    fn tag_members(&self, _registry: &str, _tag: &Identifier) -> Option<Vec<String>> {
+        None
+    }
+    fn registry_ids(&self, _registry: &str) -> Option<Vec<String>> {
+        None
+    }
+    fn in_tag(&self, _registry: &str, _tag: &str, _id: &str) -> Option<bool> {
+        None
+    }
+    fn effect_instantaneous(&self, _id: &Identifier) -> Option<bool> {
+        None
+    }
+    fn select_enchantments(
+        &self,
+        _c: &Self::Candidate,
+        _cost: i32,
+        _options: Option<&HolderSetNode>,
+        _random: &mut dyn RollRandom,
+    ) -> Result<Vec<(String, i32)>, LootError> {
+        Err(LootError::Effect(
+            "select_enchantments is not supplied".into(),
+        ))
+    }
+    fn random_enchant_options(
+        &self,
+        _c: &Self::Candidate,
+        _options: Option<&HolderSetNode>,
+        _only_compatible: bool,
+    ) -> Result<Vec<(String, i32, i32)>, LootError> {
+        Err(LootError::Effect(
+            "random_enchant_options is not supplied".into(),
+        ))
+    }
+    fn stack_components(&self, _s: &dyn LootStackAccess) -> Result<Compound, LootError> {
+        Err(LootError::Effect("stack_components is not supplied".into()))
+    }
+    fn tool_components(
+        &self,
+        _tool: &dyn LootToolAccess,
+        _extra: Option<&dyn LootAbilityTool>,
+    ) -> Result<Compound, LootError> {
+        Err(LootError::Effect("tool_components is not supplied".into()))
+    }
+    #[allow(clippy::wrong_self_convention)]
+    fn from_view(&self, _view: &dyn LootStackAccess) -> Result<Self::Candidate, LootError> {
+        Err(LootError::Effect("from_view is not supplied".into()))
+    }
+    fn set_contents(
+        &self,
+        _c: &mut Self::Candidate,
+        _component: ContainerComponent,
+        _contents: Vec<Self::Candidate>,
+    ) -> Result<(), LootError> {
+        Err(LootError::Effect("set_contents is not supplied".into()))
+    }
+    fn modify_contents(
+        &self,
+        _c: &mut Self::Candidate,
+        _component: ContainerComponent,
+        _modify: &mut dyn FnMut(Self::Candidate) -> Result<Self::Candidate, LootError>,
+    ) -> Result<(), LootError> {
+        Err(LootError::Effect("modify_contents is not supplied".into()))
+    }
+    fn slot_contents(
+        &self,
+        _view: &dyn LootStackAccess,
+        _component: ContainerComponent,
+    ) -> Result<Vec<Self::Candidate>, LootError> {
+        Err(LootError::Effect("slot_contents is not supplied".into()))
+    }
 }
 
 /// A list-level root modifier: it sees the whole post-split candidate list and draws from the active roll.
@@ -312,6 +419,14 @@ pub trait LootRootModifier<I: LootItems> {
         list: &mut Vec<I::Candidate>,
         cx: &mut LootCx<'_, '_, I>,
     ) -> Result<(), RootModifierError>;
+    fn apply_for_table(
+        &self,
+        _queried_table_id: Option<&str>,
+        list: &mut Vec<I::Candidate>,
+        cx: &mut LootCx<'_, '_, I>,
+    ) -> Result<(), RootModifierError> {
+        self.apply(list, cx)
+    }
 }
 
 /// `Refused` is the callback declining and stays local to it; `Fatal` is an evaluator failure that ends the root.
@@ -345,10 +460,19 @@ pub fn apply_root_modifiers<I: LootItems>(
     list: &mut Vec<I::Candidate>,
     cx: &mut LootCx<'_, '_, I>,
 ) -> Result<Vec<RootModifierRefusal>, LootError> {
+    apply_root_modifiers_for(None, list, cx)
+}
+
+/// Applies every installed root modifier in order with the root roll's queried table id.
+pub fn apply_root_modifiers_for<I: LootItems>(
+    queried_table_id: Option<&str>,
+    list: &mut Vec<I::Candidate>,
+    cx: &mut LootCx<'_, '_, I>,
+) -> Result<Vec<RootModifierRefusal>, LootError> {
     let items = cx.ops.items;
     let mut refusals = Vec::new();
     for (index, modifier) in items.root_modifiers().iter().enumerate() {
-        match modifier.apply(list, cx) {
+        match modifier.apply_for_table(queried_table_id, list, cx) {
             Ok(()) => {}
             Err(RootModifierError::Refused(reason)) => {
                 refusals.push(RootModifierRefusal { index, reason });
@@ -378,6 +502,22 @@ pub trait LootLevelReads {
     fn env(&self, attr: EnvAttr, at: Vec3) -> EnvValue;
     fn storage(&self, id: &Identifier) -> Option<&dyn LootNbtRead>;
     fn score(&self, holder: &str, objective: &str) -> Option<i32>;
+    fn smelting_result(
+        &self,
+        _input: &dyn LootStackAccess,
+    ) -> Result<Option<(Identifier, i32)>, LootError> {
+        Err(LootError::Effect("smelting_result is not supplied".into()))
+    }
+    fn location_matches(
+        &self,
+        _predicate: &serde_json::Value,
+        _at: Vec3,
+    ) -> Result<bool, LootError> {
+        Err(LootError::Effect("location_matches is not supplied".into()))
+    }
+    fn env_attr_id(&self, _attribute: &Identifier) -> Option<EnvAttr> {
+        None
+    }
 }
 
 /// The sequence pool as its own `&mut` operand, apart from the reads.

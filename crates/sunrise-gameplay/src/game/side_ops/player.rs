@@ -147,6 +147,25 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_own_entity_id(lp: &crate::game::server_side::ServerTurn, game: &Self::Game<'_>) -> i32 {
         game.server_own_entity_id(lp)
     }
+    fn side_player_vehicle(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+    ) -> Option<u32> {
+        game.server_acting_vehicle_id(lp)
+    }
+    fn side_guest_vehicle(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        conn: u32,
+    ) -> Option<u32> {
+        let read = <Self as SideOps>::side_command_guest_view(&game.server, lp, conn)?;
+        let guard = read.body.body.current_guard()?;
+        let key = read.row.player;
+        game.server_vehicle_id_of(
+            lp,
+            sunrise_sim::lan::player_record::PlayerBody { key, guard },
+        )
+    }
     fn side_own_profile_uuid(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,

@@ -362,7 +362,7 @@ impl crate::game::ServerGame<'_> {
             p.pose == sunrise_sim::pose::Pose::Swimming,
         );
         let climbing = p.last_climbable.is_some() && d.y > 0.0;
-        let riding = lp.common.pl.riding.map(|id| {
+        let riding = self.server_acting_vehicle_id(lp).map(|id| {
             lp.common
                 .lv
                 .bodies
@@ -397,7 +397,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Some(Err(())) => {
-                let riding_id = lp.common.pl.riding;
+                let riding_id = self.server_acting_vehicle_id(lp);
                 let is_riding = |key: &sunrise_sim::store::key::EntityKey| {
                     lp.common
                         .lv

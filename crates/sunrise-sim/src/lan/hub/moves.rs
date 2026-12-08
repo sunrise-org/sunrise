@@ -2,23 +2,45 @@
 //! so `hub.rs` keeps its size. The `handlePlayerPositionChange` collision
 //! check is in `move_collision`.
 use super::*;
+use crate::store::{occupant::ServerOccupant, riding::RidingGraph};
+
+pub(super) fn guest_is_riding(
+    g: &Guest,
+    players: &impl PlayerBodies,
+    riding: &RidingGraph<ServerOccupant>,
+) -> bool {
+    players
+        .current_player_body(g.player)
+        .is_some_and(|body| riding.is_passenger(ServerOccupant::Player(body)))
+}
+
 impl Hub {
-    /// `ServerGamePacketListenerImpl.tickPlayer`'s flying check: a player the
-    /// last move left hovering for more than `getMaximumFlyingTicks` ticks is
-    /// kicked.
+    #[cfg(test)]
     pub(super) fn tick_floating(
         &mut self,
         i: usize,
         events: &mut Vec<HostEvent>,
         players: &mut impl PlayerBodies,
     ) {
+        self.tick_floating_with_riding(i, events, &*players, &RidingGraph::new());
+    }
+
+    /// `ServerGamePacketListenerImpl.tickPlayer`'s flying check against `riding`.
+    pub(super) fn tick_floating_with_riding(
+        &mut self,
+        i: usize,
+        events: &mut Vec<HostEvent>,
+        players: &impl PlayerBodies,
+        riding: &RidingGraph<ServerOccupant>,
+    ) {
+        let is_riding = guest_is_riding(&self.guests[i], players, riding);
         let body = self.body_of(i, players);
         let sleeping = players
             .mode_view(self.guests[i].player)
             .expect(NO_RECORD)
             .is_sleeping();
         let kick = self.guests.update(i, |g| {
-            if g.client_is_floating && !sleeping && body.vehicle.is_none() && !body.death.dead {
+            if g.client_is_floating && !sleeping && !is_riding && !body.death.dead {
                 g.above_ground_ticks += 1;
                 if g.above_ground_ticks > maximum_flying_ticks(PLAYER_GRAVITY) {
                     events.push(HostEvent::Warn(format!(
@@ -38,7 +60,7 @@ impl Hub {
         }
         // The vehicle the player drives, by its own gravity: a boat may hover 160 ticks, a horse 80.
         let kick = self.guests.update(i, |g| {
-            if g.vehicle_floating && body.vehicle.is_some() {
+            if g.vehicle_floating && is_riding {
                 g.above_ground_vehicle_ticks += 1;
                 if g.above_ground_vehicle_ticks > maximum_flying_ticks(g.vehicle_gravity) {
                     events.push(HostEvent::Warn(format!(
@@ -97,6 +119,7 @@ impl Hub {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn process_inbox(
         &mut self,
         i: usize,
@@ -106,6 +129,29 @@ impl Hub {
         held: &mut bool,
         spectator_source: &mut Option<String>,
         players: &mut impl PlayerProgress,
+    ) -> bool {
+        self.process_inbox_with_riding(
+            i,
+            ctx,
+            events,
+            begin,
+            held,
+            spectator_source,
+            players,
+            &RidingGraph::new(),
+        )
+    }
+
+    pub(super) fn process_inbox_with_riding(
+        &mut self,
+        i: usize,
+        ctx: &mut TickCtx,
+        events: &mut Vec<HostEvent>,
+        begin: bool,
+        held: &mut bool,
+        spectator_source: &mut Option<String>,
+        players: &mut impl PlayerProgress,
+        riding: &RidingGraph<ServerOccupant>,
     ) -> bool {
         let mut credits = Vec::new();
         // ServerGamePacketListenerImpl.tickPlayer ran between the last
@@ -236,7 +282,7 @@ impl Hub {
                         // is: its own position goes through the speed test, the collided
                         // replay and the moved-wrongly test, from the target just snapped to.
                         let (to, rot) = ([p.x, p.y, p.z], (p.yaw, p.pitch));
-                        self.position_change(
+                        self.position_change_with_riding(
                             i,
                             to,
                             rot,
@@ -245,6 +291,7 @@ impl Hub {
                             ctx,
                             events,
                             players,
+                            riding,
                         );
                     }
                 }
@@ -267,11 +314,21 @@ impl Hub {
                         ctx,
                         events,
                         players,
+                        riding,
                     );
                 }
                 S::MovePlayerPosRot(p) => {
                     let (pos, rot) = ([p.x, p.y, p.z], (p.yaw, p.pitch));
-                    self.move_player(i, Some(pos), Some(rot), p.flags, ctx, events, players);
+                    self.move_player(
+                        i,
+                        Some(pos),
+                        Some(rot),
+                        p.flags,
+                        ctx,
+                        events,
+                        players,
+                        riding,
+                    );
                 }
                 S::MovePlayerRot(p) => {
                     self.move_player(
@@ -282,10 +339,11 @@ impl Hub {
                         ctx,
                         events,
                         players,
+                        riding,
                     );
                 }
                 S::MovePlayerStatus(p) => {
-                    self.move_player(i, None, None, p.flags, ctx, events, players);
+                    self.move_player(i, None, None, p.flags, ctx, events, players, riding);
                 }
                 S::CustomPayload(p) if p.channel == sunrise_protocol::carry_age::CHANNEL => {
                     // A payload that does not decode is no hint: it is only where a search starts.
@@ -297,7 +355,7 @@ impl Hub {
                 S::CustomPayload(p)
                     if p.channel == sunrise_protocol::passage_sync::CROSS_CHANNEL =>
                 {
-                    *held = self.passage_leg(i, p, ctx, events, players);
+                    *held = self.passage_leg(i, p, ctx, events, players, riding);
                 }
                 // handleDebugSubscriptionRequest.
                 S::DebugSubscriptionRequest(p) => {
@@ -606,6 +664,7 @@ impl Hub {
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
         players: &mut impl PlayerProgress,
+        riding: &RidingGraph<ServerOccupant>,
     ) {
         let conn = self.guests[i].conn;
         // containsInvalidValues, on the packet's values (0 where it has none).
@@ -648,7 +707,17 @@ impl Hub {
             return;
         }
         let to = pos.unwrap_or_else(|| self.body_of(i, players).body.position());
-        self.position_change(i, to, rot, flags, Hearing::Heard, ctx, events, players);
+        self.position_change_with_riding(
+            i,
+            to,
+            rot,
+            flags,
+            Hearing::Heard,
+            ctx,
+            events,
+            players,
+            riding,
+        );
         // handleMovePlayer's `ServerChunkCache.move`: the view follows the accepted move at once.
         self.follow_view(
             ctx.level,
@@ -674,8 +743,33 @@ impl Hub {
         true
     }
 
-    /// ServerGamePacketListenerImpl.handlePlayerPositionChange.
+    #[cfg(test)]
     pub(super) fn position_change(
+        &mut self,
+        i: usize,
+        to: [f64; 3],
+        rot: (f32, f32),
+        flags: u8,
+        hearing: Hearing,
+        ctx: &TickCtx,
+        events: &mut Vec<HostEvent>,
+        players: &mut impl PlayerProgress,
+    ) {
+        self.position_change_with_riding(
+            i,
+            to,
+            rot,
+            flags,
+            hearing,
+            ctx,
+            events,
+            players,
+            &RidingGraph::new(),
+        );
+    }
+
+    /// ServerGamePacketListenerImpl.handlePlayerPositionChange.
+    pub(super) fn position_change_with_riding(
         &mut self,
         i: usize,
         to: [f64; 3],
@@ -685,6 +779,7 @@ impl Hub {
         ctx: &TickCtx,
         events: &mut Vec<HostEvent>,
         players: &mut impl PlayerProgress,
+        riding: &RidingGraph<ServerOccupant>,
     ) {
         let (frozen, (check, elytra_check)) = (self.ticking.1, self.movement_checks);
         let to = [
@@ -693,9 +788,10 @@ impl Hub {
             to[2].clamp(-3.0E7, 3.0E7),
         ];
         let (yaw, pitch) = (wrap_degrees(yaw), wrap_degrees(pitch));
+        let is_riding = guest_is_riding(&self.guests[i], &*players, riding);
         // A carried player's report is measured in the collider's frame, and judged in it.
         let plan = (hearing != Hearing::Confirmation)
-            .then(|| self.carry_plan(i, to, &*players))
+            .then(|| self.carry_plan(i, to, &*players, riding))
             .flatten();
         let reference = self.carry_speed_delta(i, to, plan.as_ref());
         let sleeping = players
@@ -707,7 +803,7 @@ impl Hub {
         let begin = self.guests.update(i, |g| {
             let owner = self.singleplayer_owner == Some(g.uuid);
             // A passenger only turns: its vehicle carries it (absSnapTo where it is).
-            if body.vehicle.is_some() {
+            if is_riding {
                 (*body.yaw, *body.pitch) = (yaw, pitch);
                 let was_in = g.ticket_chunk(body.view());
                 g.release_tickets();

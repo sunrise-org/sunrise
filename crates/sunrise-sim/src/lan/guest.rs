@@ -995,8 +995,7 @@ impl Guest {
         self.sender.send(body);
     }
     /// `Entity.stopRiding`: out of the vehicle it rode.
-    pub fn stop_riding(&mut self, body: &mut BodyParts<'_>) {
-        *body.vehicle = None;
+    pub fn stop_riding(&mut self) {
         self.vehicle_good = None;
         self.last_vehicle = None;
     }
@@ -1004,15 +1003,12 @@ impl Guest {
     pub fn body_present(&self, body: BodyPartsRef<'_>) -> bool {
         body.body.health() > 0.0 || body.death.death_time < 20
     }
-    /// `LivingEntity.tickDeath` for a dead player: true once its body is
-    /// removed, 20 ticks after it died (`remove(KILLED)`, whose
-    /// `Entity.setRemoved` stops its riding). The body sits in its vehicle
-    /// until then.
+    /// `LivingEntity.tickDeath`: true once the dead body is removed at tick 20.
     pub fn tick_death(&mut self, body: &mut BodyParts<'_>) -> bool {
         body.death.death_time += 1;
         let removed = body.death.death_time >= 20;
         if removed {
-            self.stop_riding(body);
+            self.stop_riding();
         }
         removed
     }
@@ -1418,18 +1414,20 @@ mod tests {
     #[test]
     fn a_dead_player_leaves_its_vehicle_when_its_body_is_removed() {
         let (mut g, mut slab) = guest_at([0.5, -120.0, 0.5]);
-        *parts(&mut slab, &g).vehicle = Some(7);
+        let boat = crate::store::occupant::ServerOccupant::Entity(
+            crate::store::key::EntityKey::from_parts(7, 1),
+        );
+        g.last_vehicle = Some(boat);
         g.vehicle_good = Some([0.5, -120.0, 0.5]);
         parts(&mut slab, &g).death.dead = true;
-        // LivingEntity.tickDeath: the body sits in the boat for 19 ticks...
+        // LivingEntity.tickDeath: the body sits in the boat for 19 ticks.
         for tick in 1..20 {
             assert!(!g.tick_death(&mut parts(&mut slab, &g)), "tick {tick}");
-            assert_eq!(view(&slab, &g).vehicle, Some(7), "tick {tick}");
+            assert_eq!(g.last_vehicle, Some(boat), "tick {tick}");
         }
-        // ...then remove(KILLED)'s setRemoved stops its riding, so the
-        // respawned player is not put back into the boat.
+        // On tick 20, remove(KILLED)'s setRemoved clears the guest's riding caches.
         assert!(g.tick_death(&mut parts(&mut slab, &g)));
-        assert_eq!((view(&slab, &g).vehicle, g.vehicle_good), (None, None));
+        assert_eq!((g.last_vehicle, g.vehicle_good), (None, None));
     }
 
     #[test]

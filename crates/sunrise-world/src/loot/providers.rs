@@ -1,8 +1,8 @@
 //! Context int and float providers, level-based values, value effects and cooking fuel over the bound loot tree.
 #![deny(clippy::wildcard_enum_match_arm)]
-use super::access::{LootCx, LootEntityFacts, LootError, LootFacts, LootItems, LootParam};
+use super::access::{LootCx, LootError, LootItems};
 use super::bind::{InlineKind, InlineNode, InlineRoot, LootGeneration};
-use super::kinds::EntityTarget;
+use super::conditions::target_facts;
 use super::number::{self, Arithmetic};
 use super::roll_random::{InvalidBound, RollRandom};
 use super::schema::{FloatBody, IntBody, LevelValueBody, ValueEffectBody};
@@ -331,14 +331,18 @@ mod context_free {
             origin: None,
             this: None,
             interacting: None,
+            target: None,
             attacker: None,
             direct_attacker: None,
             last_damage_player: None,
             damage: None,
             tool: None,
+            tool_extra: None,
             explosion_radius: None,
             block: None,
             enchantment_level: None,
+            enchantment_active: None,
+            container: None,
             luck: 0.0,
         };
         let mut effects = NoEffects;
@@ -546,33 +550,6 @@ fn env_unavailable(attribute: &Identifier) -> ProviderFailure {
     ProviderFailure::Loot(LootError::Effect(format!(
         "environment_attribute {attribute}: LootLevelReads has no lookup from an attribute name to an EnvAttr"
     )))
-}
-
-fn missing_entity<'f>(
-    facts: &LootFacts<'_>,
-    param: LootParam,
-) -> Result<Option<LootEntityFacts<'f>>, LootError> {
-    if facts.set.contains(param) {
-        return Err(LootError::Effect(format!(
-            "loot parameter {} is set but LootFacts carries no entity for it",
-            param.id()
-        )));
-    }
-    Ok(None)
-}
-
-fn entity_target<'f>(
-    facts: &'f LootFacts<'f>,
-    target: EntityTarget,
-) -> Result<Option<LootEntityFacts<'f>>, LootError> {
-    match target {
-        EntityTarget::This => Ok(facts.this),
-        EntityTarget::Attacker => Ok(facts.attacker),
-        EntityTarget::DirectAttacker => Ok(facts.direct_attacker),
-        EntityTarget::AttackingPlayer => Ok(facts.last_damage_player),
-        EntityTarget::TargetEntity => missing_entity(facts, LootParam::TargetEntity),
-        EntityTarget::InteractingEntity => missing_entity(facts, LootParam::InteractingEntity),
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -819,7 +796,7 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
         match target {
             ScoreName::Fixed(name) => Ok(self.cx.ops.reads.score(name, objective)),
             ScoreName::Context(which) => {
-                let entity = entity_target(self.cx.ops.facts, *which)?;
+                let entity = target_facts(self.cx.ops.facts, *which);
                 Ok(entity.and_then(|entity| entity.lazy.score(objective)))
             }
         }

@@ -234,9 +234,10 @@ impl ServerGame<'_> {
         {
             return Err(ViewLoan::Other);
         }
+        let vehicle = self.server_player_vehicle_id(lp, g.player);
         // The acting copy can compare unequal to the parked values when they contain NaN.
         let acting_rotation = [body.yaw, body.pitch];
-        if (body.vehicle.is_none() && acting_rotation != [body.yaw, body.pitch])
+        if (vehicle.is_none() && acting_rotation != [body.yaw, body.pitch])
             || host
                 .hub
                 .guests
@@ -252,7 +253,7 @@ impl ServerGame<'_> {
             || play.common.craft_grid.iter().any(Option::is_some)
             || !play.common.stats.events.is_empty()
             || mode.respawn_saved.is_some()
-            || (body.vehicle.is_none() && g.vehicle_good.is_some())
+            || (vehicle.is_none() && g.vehicle_good.is_some())
             || lp.pl.out.rotation_forced
             || !self.server.teleport_notes.is_empty()
             || play.server.menu_publications.pending()
@@ -278,7 +279,7 @@ impl ServerGame<'_> {
             || p.flying_speed.to_bits() != mode.abilities.flying_speed.to_bits()
             || p.invulnerable != mode.abilities.invulnerable
             || p.client_loaded != g.client_loaded(body)
-            || p.is_passenger != body.vehicle.is_some()
+            || p.is_passenger != vehicle.is_some()
             || !p.collision_exclusions.is_empty()
             || !body.body.collision_exclusions().is_empty()
         {
@@ -360,7 +361,7 @@ impl ServerGame<'_> {
                 remote: true,
                 sleeping: mode.is_sleeping(),
                 sleep_timer: mode.sleep_timer,
-                vehicle_id: body.vehicle,
+                vehicle_id: vehicle,
                 vehicle_view: |id| self.mob_player_vehicle(lp, id),
             ),
         )

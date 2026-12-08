@@ -785,6 +785,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp: &mut crate::game::Turn<Self::TurnSide>,
         target: Option<InteractTarget>,
     ) -> Option<sunrise_sim::store::key::EntityKey> {
+        let vehicle = self.side_player_vehicle(lp);
         let (key, distance, _) = (match target {
             // The id the packet named, under the filters the crosshair pick
             // applies (`mob_hit`): a mob in its death animation is not clicked
@@ -797,12 +798,8 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         return false;
                     };
                     let id = t.id as u32;
-                    named_mob_pickable(
-                        m.alive(),
-                        id,
-                        lp.common.pl.riding,
-                        self.side_live_remote_camera_id(),
-                    ) && !self.side_is_pick_camera(lp, id)
+                    named_mob_pickable(m.alive(), id, vehicle, self.side_live_remote_camera_id())
+                        && !self.side_is_pick_camera(lp, id)
                 })
                 .map(|key| (key, 0.0, [0.0; 3])),
             None => self.mob_hit(lp),

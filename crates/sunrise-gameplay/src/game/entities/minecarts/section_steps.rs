@@ -50,7 +50,7 @@ pub(in crate::game) fn tick_riding(
     let mut player_step = None;
     if alive
         && let Some(at) = at
-        && lp.common.pl.riding == Some(id)
+        && game.server_acting_vehicle_id(lp) == Some(id)
         && let Some(player) = lp.common.pl.player.as_mut()
     {
         let player_from = player.position;
@@ -61,8 +61,8 @@ pub(in crate::game) fn tick_riding(
         player_step = Some((player_from, player.position));
     }
     let Some(to) = at.filter(|_| lp.common.lv.bodies.carts.contains(key)) else {
-        if alive && lp.common.pl.riding == Some(id) {
-            lp.common.pl.riding = None;
+        if alive && game.server_acting_vehicle_id(lp) == Some(id) {
+            let _ = game.stop_acting_riding(lp, true);
         }
         return None;
     };

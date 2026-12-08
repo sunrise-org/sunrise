@@ -46,7 +46,7 @@ use sunrise_sim::store::{
 use sunrise_world::loot::access::{
     LootFacts, LootOps, LootParam, LootSequences, LootStreams, ParamSet,
 };
-use sunrise_world::loot::{LootToolAccess, eval};
+use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
 #[allow(unused_imports)]
 use sunrise_world::{
     fluid::FluidKind,
@@ -1955,14 +1955,18 @@ impl crate::game::ServerGame<'_> {
                 origin: None,
                 this: None,
                 interacting: None,
+                target: None,
                 attacker: None,
                 direct_attacker: None,
                 last_damage_player: None,
                 damage: None,
                 tool: held.map(|held| held as &dyn LootToolAccess),
+                tool_extra: held.map(|held| held as &dyn LootAbilityTool),
                 explosion_radius: None,
                 block: None,
                 enchantment_level: None,
+                enchantment_active: None,
+                container: None,
                 luck: 0.0,
             };
             let (reads, mut pool, mut effects, caps) = operands.split();

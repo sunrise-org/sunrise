@@ -4,7 +4,9 @@ use super::replicas::{DetachedCamera, OwnedPose};
 use crate::game::ClientGame;
 use mod_api::EntityId;
 use sunrise_gameplay_common::game::native_hooks::entity_leave_level::GameHooks as _;
-use sunrise_sim::store::{base::RemovalReason, classes_generated::kind_spec, key::EntityKey};
+use sunrise_sim::store::{
+    base::RemovalReason, classes_generated::kind_spec, key::EntityKey, occupant::ClientOccupant,
+};
 
 impl ClientGame<'_> {
     pub fn remove_entity(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
@@ -35,7 +37,6 @@ impl ClientGame<'_> {
         self.client.replicas.retire_local(
             &mut self.client.replica_store,
             &mut self.client.endpoint_facts,
-            &mut self.client.riding,
             id,
             RemovalReason::Discarded,
         );
@@ -97,12 +98,13 @@ impl ClientGame<'_> {
             }
         };
         for &id in ids {
-            if self
-                .client
-                .replicas
-                .key_by_wire_i32(id)
-                .is_some_and(|key| self.client.riding.has_passengers(key))
-            {
+            if self.client.replicas.key_by_wire_i32(id).is_some_and(|key| {
+                self.client
+                    .replica_store
+                    .view()
+                    .riding()
+                    .has_passengers(ClientOccupant(key))
+            }) {
                 include(id as u32);
             }
         }
@@ -122,7 +124,7 @@ impl ClientGame<'_> {
                     .filter_map(|(_, a)| a.vehicle),
             )
             .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
-            .chain(lp.common.pl.riding)
+            .chain(self.local_vehicle())
         {
             include(id);
         }

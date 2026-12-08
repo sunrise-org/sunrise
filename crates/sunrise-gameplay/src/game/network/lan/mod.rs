@@ -39,7 +39,7 @@ use sunrise_level::{
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::{
     lan::{
-        self, NetConfig, PlayerBodies as _, PlayerProgress as _, PlayerRecords as _,
+        self, NetConfig, PlayerBodies as _, PlayerKey, PlayerProgress as _, PlayerRecords as _,
         chunks::ChunkEncoder,
         configuration_tasks::{Configured, PreparedSpawn},
         data::{BIOME_REGISTRY, SyncData},
@@ -49,6 +49,7 @@ use sunrise_sim::{
         track::ConnIncarnation,
     },
     mobs::{Mob, Species, leash::Holder},
+    store::occupant::ServerOccupant,
 };
 use sunrise_world::block_collision::BlockCollisionRegistry;
 
@@ -66,6 +67,27 @@ impl LevelLoanParts for States {
         parts.server.lan_states = self;
         Ok(())
     }
+}
+
+fn collect_vehicle_tree_nodes(
+    store: &sunrise_sim::store::entity_store::EntityStore<ServerOccupant>,
+    root: sunrise_sim::store::key::EntityKey,
+) -> smallvec::SmallVec<[sunrise_sim::save::ownership::Uuid; 4]> {
+    let mut nodes = smallvec::SmallVec::new();
+    if let Some(base) = store.base(root) {
+        nodes.push(base.uuid);
+    }
+    for passenger in store
+        .riding()
+        .all_passengers_preorder(ServerOccupant::Entity(root))
+    {
+        if let Some(key) = passenger.entity_key()
+            && let Some(base) = store.base(key)
+        {
+            nodes.push(base.uuid);
+        }
+    }
+    nodes
 }
 
 pub struct LanHost {
@@ -674,7 +696,7 @@ impl crate::game::ServerGame<'_> {
                             })
                             .ok()?;
                         crate::game::record_departure!(
-                            theirs,
+                            _theirs,
                             carrier,
                             "minecraft:player",
                             Some("unloaded_with_player")
@@ -873,18 +895,17 @@ impl crate::game::ServerGame<'_> {
                         return false;
                     }
                 };
-                let records =
-                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-                let (player, body, progress, mode) = records
-                    .all_view(guest.player)
-                    .expect("a saved guest has a record");
-                if self
+                let is_owner = self
                     .server
                     .lan
                     .as_ref()
                     .and_then(|host| host.owner.as_ref())
-                    .is_some_and(|o| o.uuid == guest.uuid)
-                {
+                    .is_some_and(|o| o.uuid == guest.uuid);
+                let records = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+                let (player, body, progress, mode) = records
+                    .all_view(guest.player)
+                    .expect("a saved guest has a record");
+                if is_owner {
                     playerdata::store_with_context(
                         guest,
                         player,
@@ -930,6 +951,24 @@ impl crate::game::ServerGame<'_> {
         }
         saved
     }
+
+    /// Wire id of what player `key` rides in level `dim`, read from that level's riding graph.
+    fn player_vehicle_id_in_dim(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        dim: &str,
+        key: PlayerKey,
+    ) -> Option<u32> {
+        let store = if lp.common.lv.dim().id() == dim {
+            &lp.common.lv.store
+        } else {
+            &self.server.levels.0.home_of(dim)?.common.store
+        };
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let body = players.current_player_body(key)?;
+        let vehicle = store.riding().vehicle_of(ServerOccupant::Player(body))?;
+        store.base(vehicle.entity_key()?).map(|base| base.id.get())
+    }
     /// The vehicles the other players in level `dim` ride, all but the
     /// guest `but` (`Entity.hasExactlyOnePlayerPassenger`); `host` adds the
     /// host's own player, in the level in place.
@@ -941,21 +980,54 @@ impl crate::game::ServerGame<'_> {
         but: Option<u128>,
         host: bool,
     ) -> Vec<u32> {
+        let store = if lp.common.lv.dim().id() == dim {
+            Some(&lp.common.lv.store)
+        } else {
+            self.server
+                .levels
+                .0
+                .home_of(dim)
+                .map(|level| &level.common.store)
+        };
+        let Some(store) = store else {
+            return Vec::new();
+        };
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let mut others: Vec<u32> = guests
             .iter()
             .filter(|g| g.placed && g.dimension == dim && Some(g.uuid) != but)
             .filter_map(|g| {
-                players
-                    .body_view(g.player)
-                    .expect("a listed guest has a record")
-                    .vehicle
+                let body = players.current_player_body(g.player)?;
+                let vehicle = store.riding().vehicle_of(ServerOccupant::Player(body))?;
+                store.base(vehicle.entity_key()?).map(|base| base.id.get())
             })
             .collect();
         if host && super::Dim::try_from_id(dim) == Some(lp.common.lv.dim()) {
-            others.extend(lp.common.pl.riding);
+            let host_vehicle = if self.server.players.actor().is_none() {
+                self.server_acting_vehicle_id(lp)
+            } else {
+                self.server_player_vehicle_id(lp, PlayerKey::CONSOLE)
+            };
+            others.extend(host_vehicle);
         }
         others
+    }
+    /// Runs `f` in the loaded level `dim` names; `None`, logged, when it cannot be entered.
+    fn in_dimension<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        dim: &str,
+        f: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn) -> Option<R>,
+    ) -> Option<R> {
+        let entered =
+            match super::Dim::try_from_id(dim).and_then(|dim| LevelId::loaded(lp, self, dim)) {
+                Some(id) => self.run_in_level(lp, id, f),
+                None => Err(NotEntered::Stale),
+            };
+        entered.unwrap_or_else(|error| {
+            log::error!("could not enter {dim}: {error}");
+            None
+        })
     }
     /// `ServerPlayer.saveParentVehicle` of a player riding `vehicle` in level
     /// `dim`, put in place for it if need be; with `remove`, the vehicle tree
@@ -969,55 +1041,108 @@ impl crate::game::ServerGame<'_> {
         remove: bool,
     ) -> Option<(sunrise_core::nbt::Tag, [i32; 4])> {
         let vehicle = vehicle?;
-        let entered =
-            match super::Dim::try_from_id(dim).and_then(|dim| LevelId::loaded(lp, self, dim)) {
-                Some(id) => self.run_in_level(lp, id, |g, lp| {
-                    g.snapshot_parent_vehicle(lp, vehicle, others, remove)
-                }),
-                None => Err(NotEntered::Stale),
-            };
-        match entered {
-            Err(e) => {
-                log::error!("could not enter {dim}: {e}");
-                None
-            }
-            Ok(saved) => saved,
-        }
+        self.in_dimension(lp, dim, |g, lp| {
+            g.snapshot_parent_vehicle(lp, vehicle, others, remove)
+        })
     }
-    /// `PlayerList.remove` of a guest out of the hub: the vehicle it alone rides
-    /// leaves the world, and the guest stops riding (`unRide`). The file takes
-    /// a persistent tree as `RootVehicle` (`saved` holds it until the next ride).
-    /// A guest the crash save excludes keeps the vehicle in the world: its file
-    /// is not written, so nothing would hold it.
+    /// `ServerPlayer.saveParentVehicle` of a guest that stays: the `RootVehicle` of its sole-player tree, read in the guest's level with the tree left in the world.
+    pub(in crate::game) fn guest_root_vehicle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+        dim: &str,
+    ) -> Option<sunrise_core::nbt::Tag> {
+        let body = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .current_player_body(key)?;
+        self.player_vehicle_id_in_dim(lp, dim, key)?;
+        self.in_dimension(lp, dim, |g, lp| g.ride_root_vehicle(lp, body))
+            .map(|(tag, _)| tag)
+    }
+    /// `PlayerList.remove` in the vehicle's level: the sole-player tree's `RootVehicle`, its persisted owner moved to player `uuid`'s file after the dismount settled it, then the tree leaves the world.
+    fn capture_logout_vehicle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        guest_key: PlayerKey,
+        uuid: u128,
+        player_body: sunrise_sim::lan::player_record::PlayerBody,
+    ) -> Option<(sunrise_core::nbt::Tag, [i32; 4])> {
+        let me = ServerOccupant::Player(player_body);
+        let root_occ = lp.common.lv.store.riding().root_of(me);
+        if root_occ == me
+            || lp
+                .common
+                .lv
+                .store
+                .riding()
+                .count_player_passengers(root_occ, |o| o.player().is_some())
+                != 1
+        {
+            let _ = self.stop_player_riding(lp, guest_key, true);
+            return None;
+        }
+        let root_key = root_occ.entity_key()?;
+        let (root_id, root_uuid, chunk) = {
+            let base = lp.common.lv.store.base(root_key)?;
+            let at = base.position();
+            (
+                base.id.get(),
+                base.uuid,
+                ((at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4),
+            )
+        };
+        let nodes = collect_vehicle_tree_nodes(&lp.common.lv.store, root_key);
+        let (tag, attach) = self.ride_root_vehicle(lp, player_body)?;
+        let _ = self.stop_player_riding(lp, guest_key, true);
+        if tag.get("Entity").is_some()
+            && let Some(ownership) = self
+                .server
+                .session
+                .0
+                .root()
+                .ok()
+                .and_then(|root| root.ownership().cloned())
+        {
+            crate::game::server_side::entity_io::move_vehicle_owner(
+                &ownership,
+                lp.common.lv.dim().id(),
+                root_uuid,
+                nodes,
+                sunrise_sim::save::ownership::SaveFile::Player(playerdata::uuid_ints(uuid)),
+                crate::game::server_side::entity_io::ChunkSource {
+                    save: &lp.lv.save.0,
+                    chunk,
+                },
+            );
+        }
+        self.remove_vehicle_tree(lp, root_id);
+        Some((tag, attach))
+    }
+
+    /// `PlayerList.remove` of a leaving guest: its sole-player vehicle tree becomes the file's `RootVehicle` and leaves the world.
     pub(in crate::game::server_side) fn take_parent_vehicle(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         guest: &mut sunrise_sim::lan::guest::Guest,
     ) {
         // An interrupted player's file is not written, so the vehicle stays in the world.
-        if self.server.crash_save.excludes(guest.conn) {
+        if self.server.crash_save.excludes(guest.conn) || !guest.placed {
             return;
         }
-        let mut records =
-            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let Some(vehicle) = records
-            .body_parts(guest.player)
-            .expect("a leaving guest has a record")
-            .vehicle
-            .take()
+        let Some(player_body) = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+            .current_player_body(guest.player)
         else {
             return;
         };
-        if !guest.placed {
+        if self
+            .player_vehicle_id_in_dim(lp, &guest.dimension, guest.player)
+            .is_none()
+        {
             return;
         }
-        let Some(host) = self.server.lan.as_ref() else {
-            return;
-        };
-        let others = self.ridden_by_others(lp, &host.hub.guests, &guest.dimension, None, true);
-        let Some((tag, attach)) =
-            self.parent_vehicle_in(lp, &guest.dimension, Some(vehicle), &others, true)
-        else {
+        let (key, uuid) = (guest.player, guest.uuid);
+        let Some((tag, attach)) = self.in_dimension(lp, &guest.dimension, |g, lp| {
+            g.capture_logout_vehicle(lp, key, uuid, player_body)
+        }) else {
             return;
         };
         let mut records =
@@ -1033,6 +1158,21 @@ impl crate::game::ServerGame<'_> {
             p.insert("RootVehicle".into(), tag);
         }
         body.carry.saved_vehicle = Some(attach);
+    }
+
+    /// The guest's file no longer names a vehicle to ride: its `RootVehicle` and pending attach go.
+    fn forget_guest_saved_vehicle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) {
+        let mut records =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let (_, body, progress, _) = records.all(key).expect("a waiting guest has a record");
+        if let Some(sunrise_core::nbt::Tag::Compound(p)) = &mut progress.data.persistent {
+            p.remove(&"RootVehicle".into());
+        }
+        body.carry.saved_vehicle = None;
     }
     /// `ServerPlayer.loadAndSpawnParentVehicle`: a guest whose file names the
     /// vehicle it rode rides it again, once the vehicle is in the world.
@@ -1066,7 +1206,7 @@ impl crate::game::ServerGame<'_> {
                     (position[2].floor() as i32).div_euclid(16),
                 );
                 g.placed
-                    && body.vehicle.is_none()
+                    && self.server_player_vehicle_id(lp, g.player).is_none()
                     && g.dimension == lp.common.lv.dim().id()
                     && g.sent_chunks.contains(&chunk)
             })
@@ -1076,13 +1216,19 @@ impl crate::game::ServerGame<'_> {
                 return;
             };
             let key = host.hub.guests[i].player;
+            let guest_uuid = host.hub.guests[i].uuid;
             let raw = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
                 .progress_view(key)
                 .expect("a waiting guest has a record")
                 .data
                 .persistent
                 .clone();
+            if self.saved_vehicle_stale(playerdata::uuid_ints(guest_uuid), raw.as_ref()) {
+                self.forget_guest_saved_vehicle(lp, key);
+                continue;
+            }
             let Some(id) = self.restore_saved_vehicle(lp, uuid, raw.as_ref()) else {
+                self.settle_saved_vehicle_owner(lp, raw.as_ref());
                 continue;
             };
             let Some(host) = self.server.lan.as_mut() else {
@@ -1092,17 +1238,10 @@ impl crate::game::ServerGame<'_> {
                 // Pair the stationary restored entities before their passenger packet.
                 g.moved = true;
             });
-            let mut records =
-                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-            let (_, body, progress, _) = records.all(key).expect("a waiting guest has a record");
-            if let Some(sunrise_core::nbt::Tag::Compound(p)) = &mut progress.data.persistent {
-                p.remove(&"RootVehicle".into());
-            }
-            body.carry.saved_vehicle = None;
-            if let (Some(rider), Some(vehicle)) = (
-                self.server.players.player_body_of(key),
-                mod_api::EntityId::new(id),
-            ) {
+            self.forget_guest_saved_vehicle(lp, key);
+            let rider = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .current_player_body(key);
+            if let (Some(rider), Some(vehicle)) = (rider, mod_api::EntityId::new(id)) {
                 let _ = self.start_riding_actor(
                     lp,
                     crate::game::server_side::actors::ActorRef::Player(rider),
@@ -1111,6 +1250,7 @@ impl crate::game::ServerGame<'_> {
                     crate::game::server_side::ride_transitions::RideCause::Load,
                 );
             }
+            self.settle_saved_vehicle_owner(lp, raw.as_ref());
         }
     }
     /// The file name of a player's advancements and statistics: an
@@ -1259,10 +1399,7 @@ impl crate::game::ServerGame<'_> {
                 g.uuid == uuid && !g.released && !self.server.crash_save.excludes(g.conn)
             })?;
             let others = self.ridden_by_others(lp, &h.hub.guests, &g.dimension, Some(uuid), true);
-            let riding = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
-                .body_view(g.player)
-                .expect("a listed guest has a record")
-                .vehicle;
+            let riding = self.player_vehicle_id_in_dim(lp, &g.dimension, g.player);
             Some((g.conn, riding, g.dimension.clone(), others))
         })?;
         // The vehicle the owner rides (`ServerPlayer.saveParentVehicle`).
@@ -2351,8 +2488,10 @@ impl crate::game::ServerGame<'_> {
                         .map(|(conn, lease)| HostEvent::Joined(conn, Some(lease))),
                 );
                 host.hub.begin_ingress();
+                let riding = lp.common.lv.store.riding();
                 events.extend(sunrise_level::spans::time("lan_drain", || {
-                    host.hub.drain_packets(&mut ctx, &mut this.server.players)
+                    host.hub
+                        .drain_packets(&mut ctx, &mut this.server.players, riding)
                 }));
                 events
             };
@@ -2567,19 +2706,25 @@ impl crate::game::ServerGame<'_> {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let store = &lp.common.lv.store;
+        let graph = store.riding();
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-        let mut guests: Vec<(i64, u32, i32)> = host
+        let mut guests: Vec<(u16, u32, i32)> = host
             .hub
             .guests
             .iter()
             .filter_map(|g| {
-                let body = players
-                    .body_view(g.player)
-                    .expect("a listed guest has a record");
-                Some((body.presence.vehicle_order, body.vehicle?, g.entity_id))
+                let rider = ServerOccupant::Player(players.current_player_body(g.player)?);
+                let vehicle = graph.vehicle_of(rider)?;
+                let seat = graph.seat_of(rider)?;
+                let vehicle_id = match vehicle {
+                    ServerOccupant::Entity(key) => store.base(key)?.id.get(),
+                    ServerOccupant::Player(other) => players.identity(other.key)?.entity_id as u32,
+                };
+                Some((seat, vehicle_id, g.entity_id))
             })
             .collect();
-        guests.sort_by_key(|&(order, ..)| order);
+        guests.sort_by_key(|&(seat, ..)| seat);
         let guests: Vec<(u32, i32)> = guests
             .into_iter()
             .map(|(_, vehicle, id)| (vehicle, id))
@@ -2738,23 +2883,24 @@ impl crate::game::ServerGame<'_> {
         }
         // An animal whose rider left the game (or the level) stops taking
         // its input.
+        let acting_vehicle = self.server_acting_vehicle_id(lp);
         let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let store = &lp.common.lv.store;
+        let graph = store.riding();
         for (key, m) in lp.common.lv.bodies.mobs.iter_mut() {
             let Some(id) = store.base(key).map(|base| base.id.get()) else {
                 continue;
             };
+            let vehicle = ServerOccupant::Entity(key);
             if m.rider.is_some()
-                && lp.common.pl.riding != Some(id)
+                && acting_vehicle != Some(id)
                 && !host.hub.guests.iter().any(|g| {
-                    players
-                        .body_view(g.player)
-                        .expect("a listed guest has a record")
-                        .vehicle
-                        == Some(id)
+                    players.current_player_body(g.player).is_some_and(|body| {
+                        graph.vehicle_of(ServerOccupant::Player(body)) == Some(vehicle)
+                    })
                 })
             {
                 m.rider = None;
@@ -2783,17 +2929,11 @@ impl crate::game::ServerGame<'_> {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
-            let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
             let ridden: Vec<u32> = host
                 .hub
                 .guests
                 .iter()
-                .filter_map(|g| {
-                    players
-                        .body_view(g.player)
-                        .expect("a listed guest has a record")
-                        .vehicle
-                })
+                .filter_map(|g| self.server_player_vehicle_id(lp, g.player))
                 .collect();
             self.find_ridden_vehicle_portals(lp, &ridden);
         }
@@ -3191,6 +3331,20 @@ impl crate::game::ServerGame<'_> {
         let (player, mut body, mut progress, mut mode) =
             records.all(key).expect("a joining guest has a record");
         let Some(admission) = host.hub.update_guest(conn, |g| {
+            if let Some(ownership) = root.ownership() {
+                let mut world = ownership.lock().map_err(|_| {
+                    sunrise_sim::save::root::RootReadError::Undecided {
+                        record: format!("player {:032x}", g.uuid),
+                        error: "the ownership log is poisoned".into(),
+                    }
+                })?;
+                playerdata::settle_player_for_reconnect(&mut world, g.uuid).map_err(|error| {
+                    sunrise_sim::save::root::RootReadError::Undecided {
+                        record: format!("player {:032x}", g.uuid),
+                        error: error.to_string(),
+                    }
+                })?;
+            }
             // PlayerList.loadPlayerData: the owner gets the world's player file,
             // everyone else their own.
             let read = match owner.filter(|o| o.uuid == g.uuid) {
@@ -5772,15 +5926,8 @@ pub(in crate::game) mod tests {
             game.with_turn(|game, lp| {
                 let boat = 700;
                 super::tests::put_boat(game, lp, boat, sunrise_core::geometry::Vec3::ZERO);
-                let host = game.server.lan.as_mut().unwrap();
-                let rider = host.hub.guest(13).unwrap().player;
-                *game
-                    .server
-                    .players
-                    .get_mut(rider)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = Some(boat);
+                game.as_player(lp, 13, |game, lp| game.start_riding(lp, boat))
+                    .expect("guest 13 takes a turn");
                 let host = game.server.lan.as_mut().unwrap();
                 for conn in [12, 13] {
                     host.hub.update_guest(conn, |g| g.placed = true).unwrap();

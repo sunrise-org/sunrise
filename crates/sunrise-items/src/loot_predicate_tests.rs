@@ -10,7 +10,6 @@ use sunrise_core::nbt::Compound;
 use sunrise_core::position::BlockPos;
 use sunrise_core::random::LegacyRandom;
 use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
-use sunrise_world::loot::LootToolAccess;
 use sunrise_world::loot::PackOverlay;
 use sunrise_world::loot::access::{
     BlockFacts, BlockPropertyKind, ClockLayout, ClockValues, EnvAttr, EnvValue, HolderSetRef,
@@ -19,6 +18,7 @@ use sunrise_world::loot::access::{
 };
 use sunrise_world::loot::kinds::RegistryKind;
 use sunrise_world::loot::roll_random::RollRandom;
+use sunrise_world::loot::{LootAbilityTool, LootToolAccess};
 use sunrise_world::loot::{bind, eval};
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 use sunrise_world::rows::{BlockRow, RegistryRows, RowRegistry};
@@ -207,14 +207,18 @@ pub(crate) fn blank_facts<'a>() -> LootFacts<'a> {
         origin: None,
         this: None,
         interacting: None,
+        target: None,
         attacker: None,
         direct_attacker: None,
         last_damage_player: None,
         damage: None,
         tool: None,
+        tool_extra: None,
         explosion_radius: None,
         block: None,
         enchantment_level: None,
+        enchantment_active: None,
+        container: None,
         luck: 0.0,
     }
 }
@@ -288,6 +292,7 @@ fn block_drops(
     };
     let facts = LootFacts {
         tool: held.map(|stack| stack as &dyn LootToolAccess),
+        tool_extra: held.map(|stack| stack as &dyn LootAbilityTool),
         ..blank_facts()
     };
     let rows = Rows::of_items(items);

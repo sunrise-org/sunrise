@@ -1,5 +1,6 @@
 //! Pure common block-state, bed, respawn-anchor, and portal-eligibility helpers.
 
+use crate::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_core::geometry::{Vec3, VoxelShape};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
@@ -86,11 +87,11 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// [`can_use_portal_of`](Self::can_use_portal_of) for the player of this game.
-    pub fn player_can_use_portal(&self, lp: &crate::game::CommonTurn) -> bool {
+    pub fn player_can_use_portal(&self, lp: &crate::game::CommonTurn, riding: bool) -> bool {
         lp.pl
             .player
             .as_ref()
-            .is_some_and(|p| self.can_use_portal_of(p, lp.pl.riding.is_some(), p.sleeping))
+            .is_some_and(|p| self.can_use_portal_of(p, riding, p.sleeping))
     }
 }
 
@@ -172,7 +173,7 @@ pub trait BlockPropsGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         let id = base.id.get();
         sunrise_sim::mobs::mob_can_use_portal(m)
             && m.extra.mount.is_none()
-            && lp.common.pl.riding != Some(id)
+            && self.side_player_vehicle(lp) != Some(id)
             && (!self.guest_rides(lp, id) || self.carries_riders())
     }
 }

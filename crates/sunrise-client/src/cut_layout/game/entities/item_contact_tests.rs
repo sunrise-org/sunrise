@@ -1013,6 +1013,7 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                         assert_eq!(stand_now.velocity.x, 0.5);
                         assert_eq!(clear_calls(), [(false, 78, floor, false)]);
 
+                        use sunrise_gameplay_common::game::commands_common::Target;
                         use {
                             sunrise_gameplay::game::native_entity_refs::tests::bind_acting_guest,
                             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player,
@@ -1028,14 +1029,6 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                         game.server.players.forged_actor().name = Some("boat_step".into());
                         bind_acting_guest(game, lp);
                         game.server.players.forged_actor().conn = None;
-                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                        *game
-                            .server
-                            .players
-                            .get_mut(key)
-                            .unwrap()
-                            .body_parts()
-                            .vehicle = Some(79);
                         let mut boat = sunrise_gameplay_common::game::boats_common::Boat::new(
                             "oak".into(),
                             seat,
@@ -1050,6 +1043,12 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                             DEFAULT_MAX_AIR,
                         );
                         let boat_key = game.admit_new_boat(lp, boat_base, ColdBase::new(), boat);
+                        assert!(game.start_riding_target(
+                            lp,
+                            Target::Guest(2),
+                            Target::Boat(79),
+                            true
+                        ));
                         game.tick_boat_body(lp, boat_key).unwrap();
                         assert_eq!(lp.common.lv.store.base(boat_key).unwrap().fire_ticks, 40);
                         assert_eq!(clear_calls(), [(false, 79, [8, 63, 4], false); 2]);

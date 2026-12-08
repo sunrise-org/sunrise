@@ -27,17 +27,17 @@ pub struct LocationRefs<'w> {
 }
 
 /// One block behaviour's level, read for a location predicate.
-pub(in crate::game) struct LevelLocation<'a> {
-    pub(in crate::game) world: &'a sunrise_level::world::World,
-    pub(in crate::game) registry: &'a BlockRegistry,
-    pub(in crate::game) facts: &'a BlockFacts,
-    pub(in crate::game) biomes: &'a Biomes,
-    pub(in crate::game) items: &'a Items,
-    pub(in crate::game) collision: &'a BlockCollisionRegistry<'a>,
-    pub(in crate::game) hoppers: &'a HashMap<Pos, HopperState>,
-    pub(in crate::game) raining: bool,
-    pub(in crate::game) thundering: bool,
-    pub(in crate::game) refs: LocationRefs<'a>,
+pub struct LevelLocation<'a> {
+    pub world: &'a sunrise_level::world::World,
+    pub registry: &'a BlockRegistry,
+    pub facts: &'a BlockFacts,
+    pub biomes: &'a Biomes,
+    pub items: &'a Items,
+    pub collision: &'a BlockCollisionRegistry<'a>,
+    pub hoppers: &'a HashMap<Pos, HopperState>,
+    pub raining: bool,
+    pub thundering: bool,
+    pub refs: LocationRefs<'a>,
 }
 
 impl sunrise_sim::beehive::SmokeLevel for LevelLocation<'_> {

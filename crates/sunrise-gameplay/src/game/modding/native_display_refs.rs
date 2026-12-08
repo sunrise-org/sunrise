@@ -9,11 +9,15 @@ use mod_api::{
 };
 use sunrise_game_data::scoreboard::{component_tag, tag_to_json};
 use sunrise_game_data::text::Text;
+use sunrise_gameplay_common::game::api_values::{project_stack, stack_read_metadata};
 use sunrise_items::items::ItemStack;
-use sunrise_sim::store::classes_generated::{DisplayC, TextDisplayC, TextDisplaySlots};
+use sunrise_sim::store::classes_generated::{
+    BlockDisplayC, DisplayC, ItemDisplayC, TextDisplayC, TextDisplaySlots,
+};
 use sunrise_sim::store::entity_store::DisplayBody;
 use sunrise_sim::store::occupant::ServerOccupant;
-use sunrise_sim::store::synced::types::SlotComponent;
+use sunrise_sim::store::synced::identity::IdentityAssign;
+use sunrise_sim::store::synced::types::{SlotBlockState, SlotComponent, SlotItemStack};
 use sunrise_sim::store::synced::write::ViewMut;
 use sunrise_world::registry::BlockStateId;
 
@@ -84,6 +88,48 @@ impl crate::game::ServerGame<'_> {
         let mut turn = self.edit_server(lp);
         let done = match turn.synced(ServerOccupant::Entity(key)) {
             Some(mut synced) => match synced.view::<TextDisplayC>() {
+                Some(mut view) => edit(&mut view),
+                None => false,
+            },
+            None => false,
+        };
+        turn.commit();
+        done
+    }
+
+    fn display_block_view_edit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        edit: impl FnOnce(&mut ViewMut<'_, ServerOccupant, BlockDisplayC>) -> bool,
+    ) -> bool {
+        let Some(key) = self.resident_display_key(lp, display) else {
+            return false;
+        };
+        let mut turn = self.edit_server(lp);
+        let done = match turn.synced(ServerOccupant::Entity(key)) {
+            Some(mut synced) => match synced.view::<BlockDisplayC>() {
+                Some(mut view) => edit(&mut view),
+                None => false,
+            },
+            None => false,
+        };
+        turn.commit();
+        done
+    }
+
+    fn display_item_view_edit(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        edit: impl FnOnce(&mut ViewMut<'_, ServerOccupant, ItemDisplayC>) -> bool,
+    ) -> bool {
+        let Some(key) = self.resident_display_key(lp, display) else {
+            return false;
+        };
+        let mut turn = self.edit_server(lp);
+        let done = match turn.synced(ServerOccupant::Entity(key)) {
+            Some(mut synced) => match synced.view::<ItemDisplayC>() {
                 Some(mut view) => edit(&mut view),
                 None => false,
             },
@@ -616,54 +662,109 @@ impl crate::game::ServerGame<'_> {
 
     pub(in crate::game) fn display_block_state(
         &self,
-        _lp: &crate::game::server_side::ServerTurn,
-        _display: DisplayRef,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
     ) -> Option<BlockStateId> {
-        None
+        let slot = self.display_body(lp, display)?.block()?.data_block_state_id;
+        Some(BlockStateId(slot.0 as u32))
     }
 
     pub(in crate::game) fn display_set_block_state(
         &mut self,
-        _lp: &mut crate::game::server_side::ServerTurn,
-        _display: DisplayRef,
-        _state: BlockStateId,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        state: BlockStateId,
     ) -> bool {
-        false
+        self.display_block_view_edit(lp, display, |view| {
+            view.set(
+                BlockDisplayC::DATA_BLOCK_STATE_ID,
+                SlotBlockState(state.0 as i32),
+            );
+            true
+        })
     }
 
     pub(in crate::game) fn display_item_stack(
         &self,
-        _lp: &crate::game::server_side::ServerTurn,
-        _display: DisplayRef,
-        _read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        read: &mut dyn for<'a> FnMut(ItemStackView<'a>),
     ) -> Option<()> {
-        None
+        let stack = self.display_body(lp, display)?.item_stack()?;
+        let metadata = stack_read_metadata(stack).ok()?;
+        let project = |metadata| project_stack(stack, metadata).ok();
+        read(ItemStackView::resident(metadata, &project));
+        Some(())
     }
 
     pub(in crate::game) fn display_set_item(
         &mut self,
-        _lp: &mut crate::game::server_side::ServerTurn,
-        _display: DisplayRef,
-        _value: Option<ItemStack>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: Option<ItemStack>,
     ) -> bool {
-        false
+        let Some(key) = self.resident_display_key(lp, display) else {
+            return false;
+        };
+        let normalized = value.filter(|item| item.count != 0 && &*item.item != "minecraft:air");
+        let wire_stack = normalized.as_ref().and_then(|_| {
+            self.server
+                .lan
+                .as_mut()
+                .and_then(|host| host.hub.stack(&normalized))
+        });
+        let slot_assign = match (&normalized, wire_stack) {
+            (None, _) => IdentityAssign::CanonicalDefault,
+            (Some(_), Some(wire)) => {
+                IdentityAssign::Distinct(SlotItemStack::from_stack(Some(wire)))
+            }
+            (Some(item), None) => {
+                IdentityAssign::Distinct(SlotItemStack::new(1, item.count as i32))
+            }
+        };
+        let mut turn = self.edit_server(lp);
+        let stored = turn
+            .body_live(key)
+            .is_some_and(|mut body| body.set_display_item_stack(normalized));
+        let done = stored
+            && match turn.synced(ServerOccupant::Entity(key)) {
+                Some(mut synced) => match synced.view::<ItemDisplayC>() {
+                    Some(mut view) => {
+                        view.assign(ItemDisplayC::DATA_ITEM_STACK_ID, slot_assign);
+                        true
+                    }
+                    None => false,
+                },
+                None => false,
+            };
+        turn.commit();
+        done
     }
 
     pub(in crate::game) fn display_item_context(
         &self,
-        _lp: &crate::game::server_side::ServerTurn,
-        _display: DisplayRef,
+        lp: &crate::game::server_side::ServerTurn,
+        display: DisplayRef,
     ) -> Option<ItemDisplayContext> {
-        None
+        let id = self.display_body(lp, display)?.item()?.data_item_display_id;
+        ItemDisplayContext::ALL
+            .get(usize::try_from(id).ok()?)
+            .copied()
     }
 
     pub(in crate::game) fn display_set_item_context(
         &mut self,
-        _lp: &mut crate::game::server_side::ServerTurn,
-        _display: DisplayRef,
-        _value: ItemDisplayContext,
+        lp: &mut crate::game::server_side::ServerTurn,
+        display: DisplayRef,
+        value: ItemDisplayContext,
     ) -> bool {
-        false
+        let Some(id) = ItemDisplayContext::ALL.iter().position(|c| *c == value) else {
+            return false;
+        };
+        self.display_item_view_edit(lp, display, |view| {
+            view.set(ItemDisplayC::DATA_ITEM_DISPLAY_ID, id as i8);
+            true
+        })
     }
 }
 

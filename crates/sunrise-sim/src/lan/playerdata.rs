@@ -9,9 +9,13 @@ use crate::{
     items::ItemStack,
     save::{
         Level, back_up_unreadable_player,
-        ownership::{Obligations, RecordGen, SaveFile, WriteOutcome, WriterFailed},
+        ownership::{
+            HeldOccurrence, Obligations, OccPath, OccurrenceRef, Receipt, RecordGen, SaveFile,
+            Uuid, WriteOutcome, WriterFailed,
+        },
         ownership_log::{
-            OccurrenceIndex, PublicationCandidate, Published, SharedOwnership, WorldOwnership,
+            Canonical, IndexedOccurrence, OccurrenceIndex, PublicationCandidate, Published,
+            SharedOwnership, WorldOwnership,
         },
         put, read_dat, read_doubles,
         root::{RelPath, RootHandle, RootReadError, RootWriteError},
@@ -200,7 +204,7 @@ pub fn encode_dat(tag: Tag) -> std::io::Result<Vec<u8>> {
 }
 
 /// Publishes a player file through the ownership log: pinned `.tmp`/`.prev`, install, force, verify, `Decided`, then cleanup.
-pub fn publish_player(
+fn publish_player(
     ownership: &mut WorldOwnership,
     uuid: u128,
     tag: Tag,
@@ -214,8 +218,25 @@ pub fn publish_player(
     ))
 }
 
+/// The one publication of a bound player file: [`root_vehicle_candidate`] and the publish under the caller's one world lock, so no handoff moves between them.
+pub fn publish_player_record(
+    world: &mut WorldOwnership,
+    uuid: u128,
+    mut tag: Tag,
+) -> std::io::Result<WriteOutcome> {
+    let candidate = root_vehicle_candidate(world, uuid, &mut tag)?;
+    let published = publish_player(world, uuid, tag, candidate)?;
+    if !published.refused.is_empty() {
+        log::warn!(
+            "Sunrise: the ownership authority refused player {uuid:032x}'s tree obligations: {:?}",
+            published.refused
+        );
+    }
+    Ok(published.outcome)
+}
+
 /// Reserves the player file's next target and builds the snapshot's candidate from it: `build` names the tree roots the snapshot holds and the receipts, retirements and holds it carries.
-pub fn player_candidate(
+fn player_candidate(
     ownership: &mut WorldOwnership,
     uuid: u128,
     build: impl FnOnce(&RecordGen) -> (OccurrenceIndex, Obligations),
@@ -225,17 +246,6 @@ pub fn player_candidate(
     PublicationCandidate::new(target, occurrences, obligations).map_err(|refused| {
         std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("{refused:?}"))
     })
-}
-
-/// [`publish_player`] carrying tree obligations: the candidate is built against the target this publication reserves.
-pub fn publish_player_with_obligations(
-    ownership: &mut WorldOwnership,
-    uuid: u128,
-    tag: Tag,
-    build: impl FnOnce(&RecordGen) -> (OccurrenceIndex, Obligations),
-) -> std::io::Result<Published> {
-    let candidate = player_candidate(ownership, uuid, build)?;
-    publish_player(ownership, uuid, tag, Some(candidate))
 }
 
 /// Login reads a player file only after every publication for that player is decided.
@@ -259,6 +269,146 @@ pub fn build_root_vehicle_tag(attach_uuid: [i32; 4], entity_tag: Option<Tag>) ->
         vehicle.insert("Entity".into(), entity);
     }
     Tag::Compound(vehicle)
+}
+
+/// The K11.O `subtree` digest of one tree root: md5 of its network NBT.
+pub fn subtree_digest(tag: &Tag) -> [u8; 16] {
+    sunrise_core::nbt::write_network(tag, sunrise_core::nbt::Limits::saved())
+        .map_or([0; 16], |bytes| sunrise_core::md5::md5(&bytes))
+}
+
+fn invalid_record(message: String) -> std::io::Error {
+    std::io::Error::new(std::io::ErrorKind::InvalidData, message)
+}
+
+/// The root UUID and subtree digest of the tree a player compound's `RootVehicle.Entity` carries.
+fn carried_tree(tag: &Tag) -> Option<(Uuid, [u8; 16])> {
+    let entity = tag.get("RootVehicle")?.get("Entity")?;
+    Some((crate::entity_nbt::uuid(entity)?, subtree_digest(entity)))
+}
+
+/// Puts the record's durable `RootVehicle` for `root` into `tag`, read from its canonical file (the caller holds the world lock).
+fn keep_durable_tree(
+    world: &WorldOwnership,
+    file: &SaveFile,
+    root: Uuid,
+    tag: &mut Tag,
+) -> std::io::Result<[u8; 16]> {
+    let Canonical::File { path } = world.layout().canonical(file)? else {
+        return Err(invalid_record(format!("{file:?} is not a whole file")));
+    };
+    let durable = read_dat(&path).and_then(|saved| saved.get("RootVehicle").cloned());
+    let subtree = durable
+        .as_ref()
+        .and_then(|vehicle| vehicle.get("Entity"))
+        .filter(|entity| crate::entity_nbt::uuid(entity) == Some(root))
+        .map(subtree_digest);
+    let (Some(durable), Some(subtree)) = (durable, subtree) else {
+        return Err(invalid_record(format!(
+            "{} does not hold the tree {} its record owns",
+            path.display(),
+            uuid_string(ints_uuid(root))
+        )));
+    };
+    let Tag::Compound(map) = tag else {
+        return Err(invalid_record("a player record is not a compound".into()));
+    };
+    map.insert("RootVehicle".into(), durable);
+    Ok(subtree)
+}
+
+/// A player file write's K11.O candidate, built under the world lock: one `RootVehicle` tree at `[0]`; `None` when the write holds no tree and retires nothing.
+pub fn root_vehicle_candidate(
+    world: &mut WorldOwnership,
+    uuid: u128,
+    tag: &mut Tag,
+) -> std::io::Result<Option<PublicationCandidate>> {
+    let file = SaveFile::Player(uuid_ints(uuid));
+    world.settle_readers(&file)?;
+    let owed = world.file_obligations(&file);
+    let kept: Vec<_> = owed
+        .source_holds
+        .into_iter()
+        .chain(
+            owed.dest_holds
+                .into_iter()
+                .map(|(handoff, assign, previous)| (handoff, assign, previous, false)),
+        )
+        .collect();
+    let live = carried_tree(tag);
+    let mut receipt = None;
+    let tree = match kept.first() {
+        Some((_, _, first, _)) => {
+            let root = first.root_uuid;
+            if let Some((_, _, other, _)) =
+                kept.iter().find(|(_, _, held, _)| held.root_uuid != root)
+            {
+                return Err(invalid_record(format!(
+                    "player {}'s record holds trees {} and {} in its one RootVehicle slot",
+                    uuid_string(uuid),
+                    uuid_string(ints_uuid(root)),
+                    uuid_string(ints_uuid(other.root_uuid))
+                )));
+            }
+            let in_transit = kept.iter().any(|&(_, _, _, open)| open);
+            match live {
+                Some((rides, subtree)) if rides == root && !in_transit => Some((root, subtree)),
+                _ => Some((root, keep_durable_tree(world, &file, root, tag)?)),
+            }
+        }
+        None => {
+            if let Some((rides, subtree)) = live {
+                receipt = owed
+                    .dest_receives
+                    .iter()
+                    .rev()
+                    .find(|&&(_, _, root)| root == rides)
+                    .map(|&(handoff, assign, _)| (handoff, assign, subtree));
+            }
+            live
+        }
+    };
+    if tree.is_none() && owed.source_retires.is_empty() {
+        return Ok(None);
+    }
+    let slot = OccPath::from_slice(&[0]);
+    let index = OccurrenceIndex::new(tree.map(|(root, subtree)| {
+        (
+            root,
+            IndexedOccurrence {
+                path: slot.clone(),
+                subtree,
+            },
+        )
+    }))
+    .map_err(|refused| invalid_record(format!("{refused:?}")))?;
+    player_candidate(world, uuid, |target| {
+        let at = |root_uuid| OccurrenceRef {
+            r#gen: target.clone(),
+            path: slot.clone(),
+            root_uuid,
+        };
+        let mut obligations = Obligations::default();
+        obligations.retires.extend(owed.source_retires);
+        for (handoff, assign, previous, _) in kept {
+            obligations.holds.push(HeldOccurrence {
+                handoff,
+                assign,
+                occurrence: at(previous.root_uuid),
+                previous,
+            });
+        }
+        if let (Some((handoff, assign, subtree)), Some((root, _))) = (receipt, tree) {
+            obligations.receives.push(Receipt {
+                handoff,
+                assign,
+                dest_occurrence: at(root),
+                subtree,
+            });
+        }
+        (index, obligations)
+    })
+    .map(Some)
 }
 
 /// [`load`] behind the world's reader fence: every publication of the player's file is decided before it is read.
@@ -303,7 +453,7 @@ pub fn saved_position_checked(
     })
 }
 
-/// The integrated owner's own file from `level`'s player fields, published through the world's root.
+/// The integrated owner's own file from `level`'s player fields; a bound world publishes it through [`publish_player_record`].
 pub fn write_owner(
     root: &RootHandle,
     level: &mut Level,
@@ -313,7 +463,7 @@ pub fn write_owner(
     root.write_dat(&player_rel(uuid), level.player_tag(items))
 }
 
-/// [`save_with_context`] through the world's root: a bound world publishes the file.
+/// [`save_with_context`] through the world's root: a bound world publishes the file through [`publish_player_record`].
 pub fn save_checked_with_context(
     root: &RootHandle,
     guest: &Guest,
@@ -334,7 +484,7 @@ pub fn save_checked_with_context(
     }
 }
 
-/// [`save_now_with_context`] through the world's root; a bound world's publication is always forced.
+/// [`save_now_with_context`] through the world's root; a bound world's publication ([`publish_player_record`]) is always forced.
 pub fn save_now_checked_with_context(
     root: &RootHandle,
     guest: &Guest,
@@ -797,6 +947,29 @@ pub fn player_tag_with_context(
     items: &crate::items::Items,
     encode_context: CodecContext<'_>,
 ) -> Tag {
+    player_tag_with_vehicle(
+        guest,
+        player,
+        body,
+        progress,
+        mode,
+        items,
+        encode_context,
+        None,
+    )
+}
+
+/// [`player_tag_with_context`] carrying the ride's `RootVehicle` (`ServerPlayer.saveParentVehicle`).
+fn player_tag_with_vehicle(
+    guest: &Guest,
+    player: PlayerPartsRef<'_>,
+    body: BodyPartsRef<'_>,
+    progress: ProgressPartsRef<'_>,
+    mode: ModePartsRef<'_>,
+    items: &crate::items::Items,
+    encode_context: CodecContext<'_>,
+    vehicle: Option<Tag>,
+) -> Tag {
     let mut level = Level {
         player_uuid: Some(uuid_ints(guest.uuid)),
         ..Level::default()
@@ -808,7 +981,7 @@ pub fn player_tag_with_context(
         progress,
         mode,
         &mut level,
-        None,
+        vehicle,
         encode_context,
     );
     level.player_tag(items)
@@ -928,7 +1101,6 @@ struct Snapshot {
     file: PathBuf,
     tag: Tag,
     ownership: Option<SharedOwnership>,
-    candidate: Option<PublicationCandidate>,
 }
 
 /// A player file the writer made durable; `outcome` is the ownership log's decision, none for an in-place write.
@@ -948,23 +1120,16 @@ pub struct PlayerSaveFailure {
 
 type PlayerWrite = Result<SavedPlayer, PlayerSaveFailure>;
 
+/// Publishes the snapshot through [`publish_player_record`] on the writer thread.
 fn publish_snapshot(
     ownership: &SharedOwnership,
     uuid: u128,
     tag: Tag,
-    candidate: Option<PublicationCandidate>,
 ) -> Result<WriteOutcome, String> {
     let mut world = ownership
         .lock()
         .map_err(|_| "the ownership log is poisoned".to_string())?;
-    let published = publish_player(&mut world, uuid, tag, candidate).map_err(|e| e.to_string())?;
-    if !published.refused.is_empty() {
-        log::warn!(
-            "Sunrise: the ownership authority refused player {uuid:032x}'s tree obligations: {:?}",
-            published.refused
-        );
-    }
-    Ok(published.outcome)
+    publish_player_record(&mut world, uuid, tag).map_err(|e| e.to_string())
 }
 
 fn write_snapshot(snapshot: Snapshot) -> PlayerWrite {
@@ -974,7 +1139,6 @@ fn write_snapshot(snapshot: Snapshot) -> PlayerWrite {
         file,
         tag,
         ownership,
-        candidate,
     } = snapshot;
     back_up_unreadable_player(&file);
     let failure = |message: String, outcome: Option<WriteOutcome>| PlayerSaveFailure {
@@ -983,17 +1147,9 @@ fn write_snapshot(snapshot: Snapshot) -> PlayerWrite {
         message: format!("{} is not saved: {message}", file.display()),
         outcome,
     };
-    let outcome = match (ownership, candidate) {
-        (Some(ownership), candidate) => {
-            publish_snapshot(&ownership, uuid, tag, candidate).map_err(|e| failure(e, None))?
-        }
-        (None, Some(_)) => {
-            return Err(failure(
-                "tree obligations need the world's ownership log".into(),
-                None,
-            ));
-        }
-        (None, None) => {
+    let outcome = match ownership {
+        Some(ownership) => publish_snapshot(&ownership, uuid, tag).map_err(|e| failure(e, None))?,
+        None => {
             write_dat(&file, tag).map_err(|e| failure(e.to_string(), None))?;
             return Ok(SavedPlayer {
                 uuid,
@@ -1075,7 +1231,7 @@ impl Autosaves {
         items: &crate::items::Items,
         encode_context: CodecContext<'_>,
     ) {
-        let snapshot = self.snapshot(
+        self.enqueue_with_vehicle(
             guest,
             player,
             body,
@@ -1086,11 +1242,10 @@ impl Autosaves {
             encode_context,
             None,
         );
-        self.enqueue_snapshot(snapshot);
     }
 
-    /// `enqueue_with_context` where the player file carries a tree's receipt, retirement or hold; `completed(true)` is the barrier before the tree retires.
-    pub fn enqueue_with_obligations(
+    /// A guest autosave carrying the ride's `RootVehicle` (`ServerPlayer.saveParentVehicle`); a bound writer publishes it through [`publish_player_record`].
+    pub fn enqueue_with_vehicle(
         &mut self,
         guest: &Guest,
         player: PlayerPartsRef<'_>,
@@ -1100,43 +1255,29 @@ impl Autosaves {
         world: &Path,
         items: &crate::items::Items,
         encode_context: CodecContext<'_>,
-        candidate: PublicationCandidate,
+        vehicle: Option<Tag>,
     ) {
-        let snapshot = self.snapshot(
+        let tag = player_tag_with_vehicle(
             guest,
             player,
             body,
             progress,
             mode,
-            world,
             items,
             encode_context,
-            Some(candidate),
+            vehicle,
         );
+        let snapshot = self.snapshot(guest, world, tag);
         self.enqueue_snapshot(snapshot);
     }
 
-    fn snapshot(
-        &self,
-        guest: &Guest,
-        player: PlayerPartsRef<'_>,
-        body: BodyPartsRef<'_>,
-        progress: ProgressPartsRef<'_>,
-        mode: ModePartsRef<'_>,
-        world: &Path,
-        items: &crate::items::Items,
-        encode_context: CodecContext<'_>,
-        candidate: Option<PublicationCandidate>,
-    ) -> Snapshot {
-        let tag =
-            player_tag_with_context(guest, player, body, progress, mode, items, encode_context);
+    fn snapshot(&self, guest: &Guest, world: &Path, tag: Tag) -> Snapshot {
         Snapshot {
             uuid: guest.uuid,
             name: guest.name.clone(),
             file: path(world, guest.uuid),
             tag,
             ownership: self.ownership.clone(),
-            candidate,
         }
     }
 

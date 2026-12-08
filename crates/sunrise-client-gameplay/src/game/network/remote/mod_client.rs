@@ -95,6 +95,7 @@ use sunrise_protocol::{
 };
 use sunrise_server_files::profiles::ServicesKeySet;
 use sunrise_sim::first_person_sim::{Hand, SwingAnimation};
+use sunrise_sim::store::occupant::ClientOccupant;
 #[allow(unused_imports)]
 use sunrise_sim::{
     entities::{Experience, ExperienceOrb, ItemEntity},
@@ -1370,15 +1371,15 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn remote_vehicle_ids(
         &self,
     ) -> impl Iterator<Item = u32> + '_ {
-        let riding = &self.client.riding;
+        let riding = self.client.replica_store.view().riding();
         self.client
             .replicas
             .iter_wire()
             .filter_map(move |(_, key, _)| {
-                let vehicle = riding.vehicle_of(key)?;
+                let vehicle = riding.vehicle_of(ClientOccupant(key))?;
                 self.client
                     .replicas
-                    .wire_of_key(vehicle)
+                    .wire_of_key(vehicle.key())
                     .map(|wire| wire.get())
             })
     }
@@ -1478,7 +1479,8 @@ impl crate::game::ClientGame<'_> {
         if damage <= 0.0 {
             return;
         }
-        let mut crit = living && self.common.critical_attack(&lp.common, scale);
+        let riding = self.remote_riding();
+        let mut crit = living && self.common.critical_attack(&lp.common, scale, riding);
         if living {
             let vanilla = crit;
             let mut multiplier = if vanilla { 1.5 } else { 1.0 };

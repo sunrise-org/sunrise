@@ -9,6 +9,7 @@ use std::sync::{
     atomic::{AtomicBool, AtomicU8, Ordering},
 };
 use sunrise_gameplay::game::server_side::ServerAt;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::{
@@ -112,7 +113,7 @@ fn setup(
     lp.common.pl.swing = Default::default();
     lp.common.pl.swings_started = 0;
     game.side_release_tick_targets();
-    lp.common.pl.riding = None;
+    game.stop_riding(lp);
     probe.calls.lock().unwrap().clear();
     probe.answer.store(1, Ordering::Relaxed);
     probe.claim_entity.store(false, Ordering::Relaxed);
@@ -307,7 +308,9 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
                         &mut ServerAt { g: game, lp },
                         mod_api::RemovalReason::Discarded
                     )),
-                    "riding" => lp.common.pl.riding = Some(42),
+                    "riding" => {
+                        assert!(game.start_riding_target(lp, Target::Player, Target::Mob(42), true))
+                    }
                     "empty" => lp.common.pl.inventory[0] = None,
                     "zero" => lp.common.pl.inventory[0].as_mut().unwrap().count = 0,
                     _ => {}

@@ -20,6 +20,9 @@ mod client_lid_tests {
     fn a_shulker_lid_spares_what_shares_its_vehicle_on_client() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
+                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+                game.connect_local(lp, client, "LidTest").unwrap();
+                crate::game::remote::tests::spawn_menu_test(game, lp);
                 lp.common
                     .lv
                     .world
@@ -69,7 +72,7 @@ mod client_lid_tests {
                     shell.bounds_at(shell_at),
                 );
                 lp.common.lv.bodies.mobs.insert(shell_key, shell);
-                lp.common.pl.riding = Some(71);
+                game.seat_local_on(71);
 
                 let around = Aabb::new(Vec3::new(1.0, 200.0, 1.0), Vec3::new(4.0, 201.0, 8.0));
                 let lift = Vec3::new(0.0, 0.25, 0.0);

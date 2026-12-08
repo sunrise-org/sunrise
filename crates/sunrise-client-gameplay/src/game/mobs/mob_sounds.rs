@@ -16,10 +16,8 @@ impl ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) -> Option<RiddenSound> {
-        let ridden = lp
-            .common
-            .pl
-            .riding
+        let ridden = self
+            .local_vehicle()
             .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
             .and_then(|key| {
                 let base = self

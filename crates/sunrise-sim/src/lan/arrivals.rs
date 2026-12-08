@@ -417,6 +417,7 @@ pub fn check_exportable(
     hub: &Hub,
     uuid: u128,
     players: &impl super::PlayerBodies,
+    is_riding: impl FnOnce(&super::guest::Guest) -> bool,
 ) -> Result<usize, &'static str> {
     let Some(i) = hub.guests.iter().position(|g| g.uuid == uuid) else {
         return Err("that player is not connected to this server");
@@ -434,7 +435,7 @@ pub fn check_exportable(
         Err("that player has not finished joining")
     } else if !g.left_reason.is_empty() {
         Err("that player is leaving")
-    } else if body.vehicle.is_some() {
+    } else if is_riding(g) {
         Err("that player is riding")
     } else if mode.is_sleeping() {
         Err("that player is asleep")
@@ -1045,8 +1046,8 @@ mod hub_tests {
             super::export_record(&mut self.hub, index, freeze, records, &mut self.slab)
         }
 
-        fn exportable(&self, uuid: u128) -> Result<usize, &'static str> {
-            super::check_exportable(&self.hub, uuid, &self.slab)
+        fn exportable(&self, uuid: u128, riding: bool) -> Result<usize, &'static str> {
+            super::check_exportable(&self.hub, uuid, &self.slab, |_| riding)
         }
 
         /// The record a guest's items are in.
@@ -1499,7 +1500,11 @@ mod hub_tests {
         let mut next = 100;
         let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         hub.hub.begin_ingress();
-        hub.hub.drain_packets(&mut ctx, &mut hub.slab);
+        hub.hub.drain_packets(
+            &mut ctx,
+            &mut hub.slab,
+            &crate::store::riding::RidingGraph::new(),
+        );
         let g = &hub.guests[0];
         assert_eq!(hub.position(0), before, "a held player does not move");
         assert_eq!(g.unacknowledged, 2, "its acknowledgement was handled");
@@ -1923,7 +1928,7 @@ mod hub_tests {
     #[test]
     fn a_player_who_cannot_be_exported_is_refused_with_the_reason() {
         let mut hub = hub();
-        let expect = |hub: &Rig| hub.exportable(UUID_N);
+        let expect = |hub: &Rig| hub.exportable(UUID_N, false);
         assert_eq!(
             expect(&hub),
             Err("that player is not connected to this server")
@@ -1936,9 +1941,7 @@ mod hub_tests {
             hub.guests.update(0, |g| g.placed = value);
         }
         assert_eq!(expect(&hub), Ok(0));
-        *hub.body(0).vehicle = Some(77);
-        assert_eq!(expect(&hub), Err("that player is riding"));
-        *hub.body(0).vehicle = None;
+        assert_eq!(hub.exportable(UUID_N, true), Err("that player is riding"));
         *hub.mode(0).sleeping = Some([0, 64, 0]);
         assert_eq!(expect(&hub), Err("that player is asleep"));
         *hub.mode(0).sleeping = None;
@@ -2041,7 +2044,11 @@ mod hub_tests {
         let mut next = 100;
         let mut ctx = tick_context(overworld_row(&hub), &mut world, &border, &mut next);
         hub.hub.begin_ingress();
-        hub.hub.drain_packets(&mut ctx, &mut hub.slab);
+        hub.hub.drain_packets(
+            &mut ctx,
+            &mut hub.slab,
+            &crate::store::riding::RidingGraph::new(),
+        );
         assert_eq!(hub.position(i), before, "a frozen player does not move");
         assert_eq!(
             hub.guests[i].unacknowledged, 1,
@@ -2117,7 +2124,11 @@ mod hub_tests {
             if !hub.hub.packets_paused() {
                 hub.hub.begin_ingress();
             }
-            hub.hub.drain_packets(&mut ctx, &mut hub.slab);
+            hub.hub.drain_packets(
+                &mut ctx,
+                &mut hub.slab,
+                &crate::store::riding::RidingGraph::new(),
+            );
         }
         assert_eq!(hub.guests[i].above_ground_ticks, 0);
         assert!(hub.guests[i].left_reason.is_empty(), "not kicked");

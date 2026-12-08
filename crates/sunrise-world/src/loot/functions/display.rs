@@ -1,6 +1,6 @@
 //! Display loot functions: `set_name`, `copy_name`, `set_lore`, `fill_player_head`, `exploration_map`, `set_random_dyes`, `toggle_tooltips`.
 #![deny(clippy::wildcard_enum_match_arm)]
-use super::super::access::{LootCx, LootError, LootFacts, LootItems};
+use super::super::access::{LootCx, LootError, LootFacts, LootItems, MapSpec};
 use super::super::bind::LootGeneration;
 use super::super::kinds::{ContextArg, EntityTarget};
 use super::super::providers::eval_int;
@@ -10,16 +10,16 @@ use super::components::{
     Patched, arg_entity, clear_patch, existing_compound, existing_list, is_empty, json_tag,
     list_op, patched, put_component, target_entity,
 };
-use super::item::unsupported;
-use crate::rows::RowRegistry;
 use serde_json::Value;
-use sunrise_core::identifier::Identifier;
 use sunrise_core::mth;
-use sunrise_core::nbt::{JavaString, Tag, numeric_int};
+use sunrise_core::nbt::{Compound, JavaString, Tag, numeric_int};
 use sunrise_core::position::BlockPos;
 
 const CUSTOM_NAME: &str = "minecraft:custom_name";
 const LORE: &str = "minecraft:lore";
+const PROFILE: &str = "minecraft:profile";
+const MAP_ID: &str = "minecraft:map_id";
+const MAP_DECORATIONS: &str = "minecraft:map_decorations";
 const TOOLTIP_DISPLAY: &str = "minecraft:tooltip_display";
 const DYED_COLOR: &str = "minecraft:dyed_color";
 
@@ -43,20 +43,16 @@ fn needs_resolution(value: &Value) -> bool {
     }
 }
 
-/// `SetNameFunction.createResolver` is the identity without an entity in context; with one it needs a command source.
-fn ensure_resolvable<'a>(
+/// `SetNameFunction.createResolver` is the identity without an entity in context; with one it resolves selector, score and nbt text.
+fn resolve_line(
     facts: &LootFacts<'_>,
     entity: Option<EntityTarget>,
-    lines: impl IntoIterator<Item = &'a Value>,
-    function: &str,
-) -> Result<(), LootError> {
-    let Some(target) = entity else {
-        return Ok(());
-    };
-    if target_entity(facts, target).is_some() && lines.into_iter().any(needs_resolution) {
-        return Err(unsupported(function, "text component resolution"));
+    line: &Value,
+) -> Result<Value, LootError> {
+    match entity.and_then(|target| target_entity(facts, target)) {
+        Some(resolver) if needs_resolution(line) => resolver.lazy.resolve_text(line),
+        Some(_) | None => Ok(line.clone()),
     }
-    Ok(())
 }
 
 pub(super) fn apply<I: LootItems>(
@@ -77,11 +73,11 @@ pub(super) fn apply<I: LootItems>(
             let Some(name) = name else {
                 return Ok(stack);
             };
-            ensure_resolvable(facts, *entity, std::slice::from_ref(name), "set_name")?;
+            let resolved = resolve_line(facts, *entity, name)?;
             let id = format!("minecraft:{}", target.id());
             let edit = items.edit(&mut stack);
             clear_patch(edit, &id);
-            edit.set_name_value(id, name.clone());
+            edit.set_name_value(id, resolved);
         }
         FunctionBody::CopyName { source } => {
             let custom_name = match source {
@@ -113,10 +109,9 @@ pub(super) fn apply<I: LootItems>(
             operation,
             entity,
         } => {
-            ensure_resolvable(facts, *entity, lore.iter(), "set_lore")?;
             let lines = lore
                 .iter()
-                .map(|line| json_tag("set_lore", line))
+                .map(|line| json_tag("set_lore", &resolve_line(facts, *entity, line)?))
                 .collect::<Result<Vec<_>, _>>()?;
             let edit = items.edit(&mut stack);
             let old = existing_list(edit.as_view(), LORE);
@@ -127,21 +122,20 @@ pub(super) fn apply<I: LootItems>(
             );
         }
         FunctionBody::FillPlayerHead { entity } => {
-            let head = items.edit(&mut stack).as_view().item_id() == "minecraft:player_head";
-            if let (true, Some(donor)) = (head, target_entity(facts, *entity)) {
-                let player = Identifier::parse("minecraft:player")
-                    .map_err(|error| LootError::Registered(error.to_string()))?;
-                let row = items.registries().row(RowRegistry::ENTITY_TYPE, &player);
-                if row == Some(donor.row.0) {
-                    return Err(unsupported("fill_player_head", "player game profile read"));
-                }
+            let edit = items.edit(&mut stack);
+            if edit.as_view().item_id() == "minecraft:player_head"
+                && let Some(profile) =
+                    target_entity(facts, *entity).and_then(|donor| donor.lazy.game_profile())
+            {
+                put_component(edit, PROFILE, Some(profile));
             }
         }
         FunctionBody::ExplorationMap {
             destination,
+            decoration,
+            zoom,
             search_radius,
             skip_existing_chunks,
-            ..
         } => {
             if is_empty(items.edit(&mut stack).as_view()) {
                 return Ok(stack);
@@ -160,9 +154,27 @@ pub(super) fn apply<I: LootItems>(
                 *search_radius,
                 *skip_existing_chunks,
             );
-            if found.is_some() {
-                return Err(unsupported("exploration_map", "map centre in MapSpec"));
-            }
+            let Some(centre) = found else {
+                return Ok(stack);
+            };
+            let map = cx.ops.effects.create_map(MapSpec {
+                destination: *destination,
+                centre,
+                decoration: decoration.clone(),
+                zoom: zoom.cast_unsigned(),
+                search_radius: *search_radius,
+                skip_known: *skip_existing_chunks,
+            })?;
+            let edit = items.edit(&mut stack);
+            let mut decorations = existing_compound(edit.as_view(), MAP_DECORATIONS);
+            let mut target = Compound::new();
+            target.insert("type".into(), Tag::String(decoration.as_str().into()));
+            target.insert("x".into(), Tag::Double(f64::from(centre.x).to_bits()));
+            target.insert("z".into(), Tag::Double(f64::from(centre.z).to_bits()));
+            target.insert("rotation".into(), Tag::Float(180.0f32.to_bits()));
+            decorations.insert("+".into(), Tag::Compound(target));
+            put_component(edit, MAP_ID, Some(Tag::Int(map.0)));
+            put_component(edit, MAP_DECORATIONS, Some(Tag::Compound(decorations)));
         }
         FunctionBody::SetRandomDyes { number_of_dyes } => {
             let rolls = eval_int(gen_, *number_of_dyes, cx, visit)?;

@@ -6,6 +6,14 @@ use sunrise_gameplay_common::game::piston_carry_common::PositionChange;
 use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
 
 impl crate::game::ClientGame<'_> {
+    /// The exact incarnation of the local player's replica, `None` before login or while unbound.
+    pub(in crate::game) fn local_player_incarnation(&self) -> Option<mod_api::Incarnation> {
+        let remote = self.client.remote.as_ref().filter(|r| r.logged_in)?;
+        let wire = mod_api::EntityId::from_wire(remote.entity_id)?;
+        let replica = self.client.replicas.mint_by_wire(wire)?;
+        mod_api::Incarnation::new(replica.serial.get())
+    }
+
     #[inline(always)]
     /// The client's meta, borrowing only its own player so the common boxes stay free beside it.
     pub fn client_side_meta<'a>(
@@ -23,6 +31,7 @@ impl crate::game::ClientGame<'_> {
             level,
             session_lock: false,
             actor_attachments: ActorAttachments(Some(&pl.attachments)),
+            player_incarnation: self.local_player_incarnation(),
         }
     }
 
@@ -312,6 +321,7 @@ impl crate::game::ClientGame<'_> {
             native_authoritative: false,
             native_player: None,
             native_player_entity: None,
+            native_player_incarnation: None,
             liquid_transaction_open,
             debug: false,
             native_sounds: &mut scratch_native_sounds,

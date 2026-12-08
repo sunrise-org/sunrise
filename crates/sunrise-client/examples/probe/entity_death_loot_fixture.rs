@@ -25,7 +25,7 @@ use sunrise_items::{
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_world::{
     loot::{
-        LootStackAccess, LootToolAccess,
+        LootAbilityTool, LootStackAccess, LootToolAccess,
         access::{
             BlockFacts as LootBlock, BlockPropertyKind, ClockLayout, ClockValues, DamageFacts,
             EffectFacts, EntityFlagFacts, EntityKindFacts, LootBlockDefinition, LootEffectsRead,
@@ -505,14 +505,18 @@ fn carried_drops(
         origin: Some(Vec3::new(0.5, 64.5, 0.5)),
         this: None,
         interacting: None,
+        target: None,
         attacker: None,
         direct_attacker: None,
         last_damage_player: None,
         damage: None,
         tool: tool.map(|tool| tool as &dyn LootToolAccess),
+        tool_extra: tool.map(|tool| tool as &dyn LootAbilityTool),
         explosion_radius: None,
         block: Some(block),
         enchantment_level: None,
+        enchantment_active: None,
+        container: None,
         luck: 0.0,
     };
     let mut pool = SequencePool::new(sequences, world_seed);
@@ -854,6 +858,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 origin: Some(origin),
                 this: Some(this_facts),
                 interacting: None,
+                target: None,
                 attacker: source_facts,
                 direct_attacker: direct_facts,
                 last_damage_player: player_facts.filter(|_| credited),
@@ -864,9 +869,12 @@ pub fn main() -> sunrise_client::Result<()> {
                     source_pos: None,
                 }),
                 tool: None,
+                tool_extra: None,
                 explosion_radius: None,
                 block: None,
                 enchantment_level: None,
+                enchantment_active: None,
+                container: None,
                 luck: if credited && player.is_some() {
                     luck
                 } else {

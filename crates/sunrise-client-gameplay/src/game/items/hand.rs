@@ -345,8 +345,8 @@ impl crate::game::ClientGame<'_> {
     }
     /// `LocalPlayer.isHandsBusy`: paddling a boat this player controls
     /// (`getControlledVehicle`: its first passenger, on a server's client).
-    pub(in crate::game::client_side) fn hands_busy(&self, lp: &crate::game::ClientTurn) -> bool {
-        lp.common.pl.riding.is_some_and(|id| {
+    pub(in crate::game::client_side) fn hands_busy(&self) -> bool {
+        self.local_vehicle().is_some_and(|id| {
             self.client
                 .replicas
                 .key_by_wire_i32(id as i32)
@@ -402,7 +402,7 @@ impl crate::game::ClientGame<'_> {
         }
         let speed = self.main_hand_attack_speed(lp);
         let replace = self.client.heights.tick(
-            self.hands_busy(lp),
+            self.hands_busy(),
             self.client.hand_strength.swap_scale(1.0, speed),
             changed,
         );
@@ -488,7 +488,7 @@ impl crate::game::ClientGame<'_> {
             let reach = attack_reach(r, self.own_player_is_creative(lp));
             let boxes: Vec<(usize, Aabb)> = self
                 .common
-                .hittable_mob_boxes(&lp.common)
+                .hittable_mob_boxes(&lp.common, self.local_vehicle())
                 .into_iter()
                 .map(|(_, b)| b)
                 .enumerate()

@@ -36,6 +36,12 @@ use sunrise_protocol::{
     },
 };
 use sunrise_sim::lan::{PlayerBodies, PlayerProgress, PlayerRecords};
+use sunrise_sim::store::{
+    key::EntityKey,
+    occupant::ServerOccupant,
+    riding::{RideRules, RidingGraph},
+    riding_authority::Side,
+};
 use sunrise_world::registry::BlockStateId;
 #[path = "../../sunrise-core/src/prepared_test_root.rs"]
 mod prepared_test_root;
@@ -185,8 +191,54 @@ struct Server {
     next_entity: u32,
     placed: Vec<(u32, [i32; 3], u32, i32)>,
     slab: sunrise_sim::lan::TestSlab,
+    riding: RidingGraph<ServerOccupant>,
 }
+
+struct SeatAnywhere;
+
+impl RideRules<ServerOccupant> for SeatAnywhere {
+    fn side(&self) -> Side {
+        Side::Server
+    }
+
+    fn is_player(&self, o: ServerOccupant) -> bool {
+        o.player().is_some()
+    }
+
+    fn same_level(&self, _rider: ServerOccupant, _vehicle: ServerOccupant) -> bool {
+        true
+    }
+
+    fn accepts_passengers(&self, _vehicle: ServerOccupant) -> bool {
+        true
+    }
+
+    fn can_ride(&self, _rider: ServerOccupant, _vehicle: ServerOccupant) -> bool {
+        true
+    }
+
+    fn can_add_passenger(
+        &self,
+        _graph: &RidingGraph<ServerOccupant>,
+        _vehicle: ServerOccupant,
+        _rider: ServerOccupant,
+    ) -> bool {
+        true
+    }
+}
+
 impl Server {
+    /// Seats guest `i`'s body on `vehicle` in the server's riding graph.
+    fn seat_guest(&mut self, i: usize, vehicle: ServerOccupant) {
+        let body = self
+            .slab
+            .current_player_body(self.hub.guests[i].player)
+            .expect("the guest has a settled body");
+        self.riding
+            .start_riding(ServerOccupant::Player(body), vehicle, false, &SeatAnywhere)
+            .expect("the guest boards the vehicle");
+    }
+
     fn tick(&mut self, entities: &[EntityState]) {
         let mut ctx = TickCtx {
             level: self.level,
@@ -209,7 +261,7 @@ impl Server {
             streaming: None,
             ticking: None,
         };
-        let events = self.hub.tick(&mut ctx, &mut self.slab);
+        let events = self.hub.tick(&mut ctx, &mut self.slab, &self.riding);
         for event in events {
             match event {
                 HostEvent::Joined(conn, _) => {
@@ -319,6 +371,7 @@ fn server_sync(sync: Arc<SyncData>, net: NetConfig) -> Server {
         next_entity: 100,
         placed: Vec::new(),
         slab: sunrise_sim::lan::TestSlab::new(),
+        riding: RidingGraph::new(),
     }
 }
 
@@ -1809,7 +1862,7 @@ fn a_boat_floating_too_long_kicks_its_driver() {
     s.hub.guests.update(0, |g| {
         (g.vehicle_floating, g.vehicle_gravity) = (true, 0.04);
     });
-    *body_mut(&mut s).vehicle = Some(7);
+    s.seat_guest(0, ServerOccupant::Entity(EntityKey::from_parts(7, 0)));
     for _ in 0..100 {
         s.tick(&[]);
     }

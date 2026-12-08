@@ -7,6 +7,7 @@ use mod_api::client::hud_layout::HeartKind;
 use sunrise_client::hud_layout::{AirInputs, FoodInputs, HealthInputs, HotbarInputs};
 use sunrise_items::equipment::OFFHAND;
 use sunrise_sim::mobs::finalize::{self, Attr};
+use sunrise_sim::store::occupant::ClientOccupant;
 
 /// `FoodData`'s defaults, which a client keeps for every player but itself.
 const REMOTE_FOOD: i32 = 20;
@@ -76,12 +77,15 @@ impl ClientGame<'_> {
     ) -> Option<(f32, f32)> {
         let id = match camera {
             CameraPlayer::Absent | CameraPlayer::Detached => return None,
-            CameraPlayer::Own => lp.common.pl.riding?,
+            CameraPlayer::Own => self.local_vehicle()?,
             CameraPlayer::Other(key) => {
                 let vehicle = self
                     .client
-                    .riding
-                    .vehicle_of(key)
+                    .replica_store
+                    .view()
+                    .riding()
+                    .vehicle_of(ClientOccupant(key))
+                    .map(ClientOccupant::key)
                     .and_then(|v| self.client.replicas.wire_of_key(v))
                     .map(|wire| wire.get());
                 vehicle.or(lp.common.lv.bodies.mobs.get(key)?.extra.mount)?

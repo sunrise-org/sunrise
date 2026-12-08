@@ -1,5 +1,6 @@
 //! The running state of `ProjectileUtil.getEntityHitResult`.
 use crate::game::ClientGame;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 pub(in crate::game) use sunrise_gameplay_common::game::pick_ray::{PickAccumulator, PickCandidate};
 
@@ -99,10 +100,8 @@ impl ClientGame<'_> {
 
     fn pick_vehicle_step(&self, lp: &crate::game::ClientTurn, entity: u32) -> Option<u32> {
         if self.pick_camera_id(lp) == Some(entity) && self.remote_camera_id().is_none() {
-            return lp
-                .common
-                .pl
-                .riding
+            return self
+                .local_vehicle()
                 .or_else(|| self.replica_vehicle_wire(entity));
         }
         if self.client.remote.is_some() {
@@ -113,7 +112,13 @@ impl ClientGame<'_> {
 
     fn replica_vehicle_wire(&self, entity: u32) -> Option<u32> {
         let key = self.client.replicas.key_by_wire_i32(entity as i32)?;
-        let vehicle = self.client.riding.vehicle_of(key)?;
+        let vehicle = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(ClientOccupant(key))?
+            .key();
         Some(self.client.replicas.wire_of_key(vehicle)?.get())
     }
 
@@ -148,9 +153,7 @@ impl ClientGame<'_> {
             .or_else(|| {
                 self.controls_camera()
                     .then(|| {
-                        lp.common
-                            .pl
-                            .riding
+                        self.local_vehicle()
                             .and_then(|v| self.pick_vehicle_root(lp, v))
                     })
                     .flatten()

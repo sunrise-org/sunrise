@@ -111,7 +111,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let own = g.bounds();
-        let vehicle = g.body.vehicle;
+        let vehicle = self.server_player_vehicle_id(lp, g.row.player);
         let (key, id, at, player, name) = (
             g.row.player,
             g.entity_id,

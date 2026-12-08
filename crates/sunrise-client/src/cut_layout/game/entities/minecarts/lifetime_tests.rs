@@ -1,8 +1,10 @@
 use std::sync::Mutex;
 use sunrise_core::nbt::Tag;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::minecarts::{
     Arc, CartKind, InteractTarget, Keys, Minecart, Vec3, cart_key, player_cart_seat,
 };
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_mod_runtime::attachments::{
     AttachmentType, Attachments, HasAttachmentLifetime, Holder, index::AttachmentIndex,
@@ -174,10 +176,10 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
                 cart.no_gravity = true;
                 cart.fuse = 0;
                 admit_cart(game, lp, 71, cart, Vec3::ZERO);
-                lp.common.pl.riding = Some(71);
+                assert!(game.start_riding_target(lp, Target::Player, Target::Cart(71), true));
                 assert!(game.tick_cart_riding(lp, Keys::default()));
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
-                assert_eq!(lp.common.pl.riding, Some(71));
+                assert_eq!(game.side_player_vehicle(lp), Some(71));
                 assert_eq!(
                     lp.common.pl.player.as_ref().unwrap().position,
                     Vec3::new(30.5, 210.0, 40.5)
@@ -238,14 +240,14 @@ fn activator_respects_canceled_player_dismount() {
                 );
                 let mut cart = Minecart::new(CartKind::Rideable, Vec3::ZERO);
                 let key = admit_cart(game, lp, 71, cart.clone(), Vec3::ZERO);
-                lp.common.pl.riding = Some(71);
+                assert!(game.start_riding_target(lp, Target::Player, Target::Cart(71), true));
                 game.activate_cart(lp, key, &mut cart, true);
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
-                assert_eq!(lp.common.pl.riding, Some(71));
+                assert_eq!(game.side_player_vehicle(lp), Some(71));
                 cancel.store(false, std::sync::atomic::Ordering::Relaxed);
                 game.activate_cart(lp, key, &mut cart, true);
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 2);
-                assert_eq!(lp.common.pl.riding, None);
+                assert_eq!(game.side_player_vehicle(lp), None);
             });
         });
     });
@@ -274,7 +276,7 @@ fn a_bound_cart_commits_the_ridden_tick() {
                 game.motion,
                 player_cart_seat(Vec3::new(0.5, 70.0, 0.5)),
             ));
-        lp.common.pl.riding = Some(71);
+        assert!(game.start_riding_target(lp, Target::Player, Target::Cart(71), true));
         assert!(game.tick_cart_riding(lp, Keys::default()));
         assert!(!cart(lp, 71).in_water);
         assert_eq!(cart(lp, 71).tick_count, 1);
@@ -295,7 +297,7 @@ fn a_bound_ticked_cart_publishes_its_moved_position_before_pushing() {
             Vec3::ZERO,
         );
         // Keep the other cart's own tick from masking the first cart's push.
-        lp.common.pl.riding = Some(72);
+        assert!(game.start_riding_target(lp, Target::Player, Target::Cart(72), true));
         crate::game::minecarts::tick_all_carts(game, lp);
         let moved = lp
             .common

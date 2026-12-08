@@ -88,10 +88,12 @@ impl ClientGame<'_> {
             return Vec::new();
         };
         self.client
-            .riding
-            .passengers_of(key)
+            .replica_store
+            .view()
+            .riding()
+            .passengers_of(ClientOccupant(key))
             .iter()
-            .filter_map(|&rider| self.client.replicas.wire_of_key(rider))
+            .filter_map(|&rider| self.client.replicas.wire_of_key(rider.key()))
             .map(|id| id.get())
             .collect()
     }
@@ -110,9 +112,10 @@ impl ClientGame<'_> {
     /// The mobs riding each vehicle in the riding graph, in the mobs' order.
     fn client_riding_mobs(&self, lp: &crate::game::ClientTurn) -> Riding {
         let mut riding = Riding::new();
+        let graph = self.client.replica_store.view().riding();
         for (key, _) in lp.common.lv.bodies.mobs.iter() {
-            if let Some(vehicle) = self.client.riding.vehicle_of(key) {
-                riding.entry(vehicle).or_default().push(key);
+            if let Some(vehicle) = graph.vehicle_of(ClientOccupant(key)) {
+                riding.entry(vehicle.key()).or_default().push(key);
             }
         }
         riding
@@ -516,7 +519,14 @@ impl ClientGame<'_> {
         let key = wire_key?;
         let base = self.client_replica_base(key)?;
         let kind = sunrise_sim::store::classes_generated::kind_spec(base.kind)?.id;
-        let position = if let Some(parent) = self.client.riding.vehicle_of(key) {
+        let position = if let Some(parent) = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(ClientOccupant(key))
+            .map(ClientOccupant::key)
+        {
             let parent_wire = self.client.replicas.wire_of_key(parent)?.get();
             let at = self.client_passenger_riding_position_inner(
                 lp,
@@ -658,7 +668,7 @@ impl ClientGame<'_> {
                 let controlling = riders::controls_vehicle(
                     vehicle,
                     &rider_base,
-                    vehicle.rider.is_some() || lp.common.pl.riding == Some(v),
+                    vehicle.rider.is_some() || self.local_vehicle() == Some(v),
                     self.items().entity_type_tags.has_bit(
                         rider.kind.flags.entity_tag_slot,
                         sunrise_items::items::EntityTypeTags::NON_CONTROLLING_RIDER,

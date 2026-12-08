@@ -230,7 +230,16 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                 );
                 let pig_key = game.admit_new_mob(lp, base, ColdBase::new(), pig);
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                *game.server.players.body_parts(key).unwrap().vehicle = Some(90);
+                let rider_body = game.server.players.player_body_of(key).unwrap();
+                let pig_actor = game.mint_wire_actor(lp, 90).unwrap();
+                game.start_riding_actor(
+                    lp,
+                    crate::game::server_side::actors::ActorRef::Player(rider_body),
+                    pig_actor,
+                    true,
+                    crate::game::server_side::ride_transitions::RideCause::Load,
+                )
+                .unwrap();
                 game.as_player(lp, 12, |_, lp| {
                     lp.common
                         .pl

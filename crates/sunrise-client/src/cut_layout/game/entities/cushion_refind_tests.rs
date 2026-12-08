@@ -3,6 +3,7 @@
 use crate::game::server_side::hook_meddler_tests::with_meddler;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::InteractTarget;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_sim::entities::Cushion;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -66,7 +67,7 @@ fn a_cushion_the_listener_removed_does_not_seat_the_player() {
                 assert!(game.interact_cushion(lp, Some(click)), "the click is spent");
                 assert!(gate.fired());
                 assert!(lp.common.lv.bodies.cushions.iter().len() == 0);
-                assert_eq!(lp.common.pl.riding, None);
+                assert_eq!(game.side_player_vehicle(lp), None);
             });
         },
     );

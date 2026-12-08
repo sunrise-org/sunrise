@@ -15,6 +15,8 @@ pub(crate) mod tests {
     use std::sync::Arc;
     use sunrise_gameplay::game::server_side::ServerTurn;
     use sunrise_gameplay::game::server_side::server_travel::TravelCause;
+    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
     use sunrise_sim::nether_portal::PLAYER_DELAY;
     use sunrise_sim::store::key::EntityKey;
 
@@ -50,7 +52,6 @@ pub(crate) mod tests {
         at: [f64; 3],
         body: Option<sunrise_sim::motion::PlayerMotion>,
         health: f32,
-        vehicle: Option<u32>,
     ) {
         let host = game.server.lan.as_ref().unwrap();
         let mut parts = game
@@ -62,11 +63,47 @@ pub(crate) mod tests {
         parts.body.take();
         parts.body.set_health(health);
         parts.body.set_position(at);
-        *parts.vehicle = vehicle;
         if let Some(body) = body {
             parts.body.install(|_| Box::new(body));
             parts.body.settle(sunrise_sim::lan::HealthApply::Always);
         }
+    }
+
+    /// Admits a boat `id` at `at` for a guest to ride.
+    fn admit_boat(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        id: u32,
+        at: Vec3,
+    ) {
+        let boat = sunrise_gameplay_common::game::boats_common::Boat::new("oak".into(), at, 0.0);
+        let base = sunrise_sim::store::base::EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            sunrise_sim::lan::track::settings::kind_by_name("minecraft:oak_boat").unwrap(),
+            [0, 0, 0, id as i32],
+            at,
+            sunrise_sim::store::base::DEFAULT_MAX_AIR,
+        );
+        game.admit_new_boat(lp, base, sunrise_sim::store::cold::ColdBase::new(), boat);
+    }
+
+    fn seat_guest(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        conn: u32,
+        boat: u32,
+    ) {
+        assert!(game.start_riding_target(lp, Target::Guest(conn), Target::Boat(boat), true));
+    }
+
+    fn unseat_guest(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+        conn: u32,
+    ) {
+        game.as_player(lp, conn, |game, lp| game.stop_riding(lp))
+            .unwrap();
+        assert_eq!(game.side_guest_vehicle(lp, conn), None);
     }
 
     struct CooldownWitness(Arc<std::sync::Mutex<Vec<Option<i32>>>>);
@@ -98,7 +135,7 @@ pub(crate) mod tests {
                 // A player whose file was saved 7 ticks into its cooldown, before its first body.
                 let body =
                     sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
-                stand(game, 12, [3.0, 64.0, 5.0], None, 20.0, None);
+                stand(game, 12, [3.0, 64.0, 5.0], None, 20.0);
                 let host = game.server.lan.as_ref().unwrap();
                 game.server
                     .players
@@ -159,6 +196,8 @@ pub(crate) mod tests {
                     .default_state("minecraft:nether_portal")
                     .unwrap();
                 lp.common.lv.world.set(3, 64, 5, portal).unwrap();
+                admit_boat(game, lp, 99, Vec3::new(3.5, 64.0, 5.5));
+                let mut seated = false;
                 // handlePortal decays the wait first; only a player that may use
                 // the portal is then marked inside it, for the next tick.
                 for (body, dead, sleeping, riding, expected) in [
@@ -168,6 +207,9 @@ pub(crate) mod tests {
                     (true, true, false, false, false),
                     (false, false, false, false, false),
                 ] {
+                    if std::mem::take(&mut seated) {
+                        unseat_guest(game, lp, 12);
+                    }
                     let key = game
                         .server
                         .lan
@@ -191,14 +233,11 @@ pub(crate) mod tests {
                         )
                     });
                     let health = if dead { 0.0 } else { 20.0 };
-                    stand(
-                        game,
-                        12,
-                        [3.5, 64.0, 5.5],
-                        motion,
-                        health,
-                        riding.then_some(99),
-                    );
+                    stand(game, 12, [3.5, 64.0, 5.5], motion, health);
+                    if riding {
+                        seat_guest(game, lp, 12, 99);
+                        seated = true;
+                    }
                     game.guest_portal(12).unwrap().process =
                         Some(sunrise_sim::nether_portal::Process {
                             entry: BlockPos::new(3, 64, 5),
@@ -235,7 +274,8 @@ pub(crate) mod tests {
                     game.common.motion,
                     Vec3::new(3.5, 64.0, 5.5),
                 );
-                stand(game, 12, [3.5, 64.0, 5.5], Some(motion), 20.0, Some(99));
+                stand(game, 12, [3.5, 64.0, 5.5], Some(motion), 20.0);
+                seat_guest(game, lp, 12, 99);
                 let threshold = game.ui.rules.int_at(
                     sunrise_game_data::gamerules::vanilla::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY,
                 );
@@ -287,7 +327,7 @@ pub(crate) mod tests {
                         game.common.motion,
                         Vec3::new(3.5, 64.0, 5.5),
                     );
-                    stand(game, 12, [3.5, 64.0, 5.5], Some(motion), 20.0, None);
+                    stand(game, 12, [3.5, 64.0, 5.5], Some(motion), 20.0);
                     // A survival player whose wait reaches the portal's transition time this tick.
                     let threshold = game.ui.rules.int_at(
                         sunrise_game_data::gamerules::vanilla::PLAYERS_NETHER_PORTAL_DEFAULT_DELAY,
@@ -496,14 +536,8 @@ pub(crate) mod tests {
                 .0;
                 let root = game.load_mob(lp, tag, None).unwrap();
                 let held = game.mob_passenger_ids(lp, root)[0];
-                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                *game
-                    .server
-                    .players
-                    .get_mut(key)
-                    .unwrap()
-                    .body_parts()
-                    .vehicle = Some(held);
+                let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+                assert!(game.start_riding_target(lp, Target::Guest(conn), Target::Mob(held), true));
                 super::super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                     game,
                     lp,
@@ -560,11 +594,7 @@ pub(crate) mod tests {
                 assert!(game.mob_object(lp, root).is_some());
                 assert!(game.mob_object(lp, held).is_some());
                 assert_eq!(game.mob_object(lp, held).unwrap().extra.mount, Some(root));
-                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                assert_eq!(
-                    game.server.players.get(key).unwrap().body_view().vehicle,
-                    Some(held)
-                );
+                assert_eq!(game.side_guest_vehicle(lp, conn), Some(held));
             });
         });
     }

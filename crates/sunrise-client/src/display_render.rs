@@ -186,15 +186,12 @@ fn java_max_f64(a: f64, b: f64) -> f64 {
     }
 }
 
-/// `Display.updateCulling`: either edge at 0 sets `noCulling`, so the renderer
-/// skips the frustum box (`DisplayRenderer.affectedByCulling`).
+/// `Display.updateCulling`: either edge at 0 sets `noCulling` (`DisplayRenderer.affectedByCulling`).
 pub fn no_culling(width: f32, height: f32) -> bool {
     width == 0.0 || height == 0.0
 }
 
-/// `Display.updateCulling` / `getInterpolatedBoundingBox` at an interpolated
-/// origin: the AABB from `(x − width/2, y, z − width/2)` to
-/// `(x + width/2, y + height, z + width/2)`, normalized like `new AABB(...)`.
+/// `Display.updateCulling` box at an interpolated origin, normalized like `new AABB(...)`.
 pub fn culling_box(origin: glam::DVec3, width: f32, height: f32) -> (glam::DVec3, glam::DVec3) {
     let half = f64::from(width / 2.0);
     let tall = f64::from(height);
@@ -295,9 +292,7 @@ impl Lines {
     }
 }
 
-/// Local geometry, independent of the display's interpolated world pose.
-/// Line wrapping (`lines`) depends only on text, line width, font epoch and bidi,
-/// while quad paint (`batch`) refreshes in place when color/flags/atlas/skins change.
+/// Local geometry independent of the display's world pose: wrapped lines plus an in-place paint batch.
 pub struct CachedQuads {
     layout_key: (Arc<Text>, i32, u64, bool),
     paint_key: (i32, i8, u8, u32, u64, u64),
@@ -389,8 +384,7 @@ impl CachedQuads {
         }
     }
 
-    /// Refresh only what changed: rewrap `lines` only on layout changes, and rebuild
-    /// `batch` in place (reusing its vertex buffer) on paint, atlas, skin or obfuscation changes.
+    /// Rewrap `lines` only on layout changes and rebuild `batch` in place on paint changes.
     pub fn update(&mut self, atlas: &crate::hud::HudAtlas, d: &TextDisplayData, background: u32) {
         let epoch = atlas.font.epoch();
         let layout_changed = !self.layout_matches(d, epoch);
@@ -478,17 +472,10 @@ fn transformed_bounds(
     (min, max)
 }
 
-/// The corners of each six-vertex `HudBatch` quad that `draw` fills, in the
-/// order the world draws them: `Font`'s glyphs go top left, bottom left,
-/// bottom right, top right, so under `Lines::pose` they wind
-/// counter-clockwise on the side the text reads from, the face the culled
-/// `TEXT_POLYGON_OFFSET` and `TEXT_SEE_THROUGH` keep.
+/// The corners of each six-vertex `HudBatch` quad that `draw` fills, wound counter-clockwise on the side the text reads from.
 pub const CORNERS: [usize; 4] = [5, 2, 1, 0];
 
-/// `TextDisplayRenderer.submitInner` after its `translate(1 - width / 2,
-/// -height, 0)`: the background and each line, in text units, each quad's
-/// `depth` its z (the background 0.01 behind, `Font.prepareBackground`).
-/// `default_background` is `Options.getBackgroundOpacity(0.25)` as a colour.
+/// `TextDisplayRenderer.submitInner`: the background and each line in text units; `default_background` is `Options.getBackgroundOpacity(0.25)`.
 pub fn draw(
     batch: &mut crate::hud::HudBatch,
     atlas: &crate::hud::HudAtlas,
@@ -558,9 +545,7 @@ fn draw_inner(
 mod tests {
     use super::*;
 
-    /// Whether a text quad seen from `camera` (yaw, pitch, at `eye` from the
-    /// display) faces it (counter-clockwise on screen, the face back-face
-    /// culling keeps) and whether its text reads left to right.
+    /// Whether a text quad seen from `camera` faces it and whether its text reads left to right.
     fn seen(d: &TextDisplayData, entity: [f32; 2], camera: [f32; 2], eye: glam::Vec3) -> [bool; 2] {
         let lines = Lines {
             lines: vec![],
@@ -590,9 +575,7 @@ mod tests {
     #[test]
     fn text_quads_face_the_side_they_read_from() {
         let mut d = TextDisplayData::default();
-        // A fixed display at yaw 0 reads from the south: in front it faces
-        // the camera, from the north it shows its back, which the text
-        // pipelines cull.
+        // A fixed display at yaw 0 reads from the south, so from the north its back is culled.
         assert_eq!(
             seen(&d, [0.0, 0.0], [180.0, 0.0], glam::Vec3::Z * 3.0),
             [true, true]
@@ -727,8 +710,7 @@ mod tests {
         assert_eq!(hi, glam::DVec3::new(11.0, 65.0, -2.0));
     }
 
-    /// `Display$LinearFloatInterpolator`: the shadow radius and strength blend
-    /// across the interpolation duration with the transformation's progress.
+    /// `Display$LinearFloatInterpolator`: shadow radius and strength blend with the transformation's progress.
     #[test]
     fn the_blend_interpolates_shadow_radius_and_strength() {
         let from = TextDisplayData::default();

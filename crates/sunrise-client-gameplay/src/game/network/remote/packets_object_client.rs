@@ -135,7 +135,12 @@ impl crate::game::ClientGame<'_> {
         }
         let authoritative = key.is_some_and(|key| {
             let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
-            is_local_instance_authoritative(&self.client.riding, key, Side::Client, &facts)
+            is_local_instance_authoritative(
+                self.client.replica_store.view().riding(),
+                ClientOccupant(key),
+                Side::Client,
+                &facts,
+            )
         });
         if !authoritative {
             self.remote_position_sync_and_file(lp, p.id, path, p.yaw, p.pitch, p.on_ground);
@@ -570,6 +575,7 @@ impl crate::game::ClientGame<'_> {
 use crate::game::client_side::replica_facts::ReplicaFacts;
 
 use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 use sunrise_sim::store::riding_authority::{Side, is_local_instance_authoritative};
 

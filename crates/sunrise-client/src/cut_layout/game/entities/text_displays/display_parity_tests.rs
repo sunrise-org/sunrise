@@ -2387,11 +2387,11 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
             hex_u32(&tx["neg_dur_then_start_only_shadow_r_at_0_bits"])
         );
 
-        let from_t = sunrise_client::text_display::TextDisplayData {
+        let from_t = sunrise_client::display_render::TextDisplayData {
             translation: [33_554_432.0, 0.0, 0.0],
             ..Default::default()
         };
-        let to_t = sunrise_client::text_display::TextDisplayData {
+        let to_t = sunrise_client::display_render::TextDisplayData {
             translation: [1.0, 0.0, 0.0],
             ..Default::default()
         };
@@ -2454,7 +2454,7 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         pt.map(f32::to_bits).to_vec(),
         hex_u32_vec(&jm["rot_neg45_trans_16m_bits"])
     );
-    let td_jm = sunrise_client::text_display::TextDisplayData {
+    let td_jm = sunrise_client::display_render::TextDisplayData {
         translation: [16_777_216.0, 0.0, 0.0],
         left_rotation: [0.0, 0.0, (ang * 0.5).sin(), (ang * 0.5).cos()],
         ..Default::default()
@@ -2471,11 +2471,11 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         let inv = 1.0 / (f64::from(len_sq).sqrt() as f32);
         q.map(|c| c * inv)
     };
-    let qa = sunrise_client::text_display::TextDisplayData {
+    let qa = sunrise_client::display_render::TextDisplayData {
         left_rotation: norm([0.1, 0.2, 0.3, 0.9]),
         ..Default::default()
     };
-    let qb = sunrise_client::text_display::TextDisplayData {
+    let qb = sunrise_client::display_render::TextDisplayData {
         left_rotation: norm([-0.4, 0.5, -0.2, 0.7]),
         ..Default::default()
     };

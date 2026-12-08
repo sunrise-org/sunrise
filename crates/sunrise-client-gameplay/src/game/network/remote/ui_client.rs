@@ -146,8 +146,9 @@ impl crate::game::ClientGame<'_> {
         // after baseDamageScaleFactor runs LocalPlayer.crit, this client's
         // own CRIT emitter beside the one the server's Animate brings.
         // magicBoost is 0 on a client, so no ENCHANTED_HIT one.
+        let riding = self.remote_riding();
         if damage * (0.2 + strength * strength * 0.8) > 0.0
-            && self.common.critical_attack(&lp.common, strength)
+            && self.common.critical_attack(&lp.common, strength, riding)
         {
             use sunrise_level::particle_options::{ParticleOptions, ParticleType};
             if let (Some(m), Some(base), Some(wire)) = (

@@ -1,6 +1,6 @@
 //! Per-step entity state, turn and departure transcript to `SUNRISE_STATE_TRANSCRIPT`.
 use crate::game::ServerGame;
-use crate::game::network::lan_crafting::NO_RECORD;
+use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::ServerPlayersRef;
 use std::{
     cell::{Cell, RefCell},
@@ -18,7 +18,12 @@ use sunrise_sim::{
         playerdata::{ints_uuid, uuid_ints},
     },
     mobs::leash,
-    store::{classes_generated::kind_spec, column::SlotColumn, occupant::ServerOccupant},
+    store::{
+        base::{BaseFlags, EntityBase as StoreBase},
+        classes_generated::kind_spec,
+        column::SlotColumn,
+        occupant::ServerOccupant,
+    },
 };
 
 const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
@@ -677,12 +682,27 @@ impl Walk<'_, '_> {
         (vehicle, passive_passengers(self.game, self.lp, occupant))
     }
 
+    fn random(&self, base: &StoreBase) -> Option<(u64, Option<f64>)> {
+        let cold = self.lp.common.lv.store.cold(base.key())?;
+        cold.random.as_ref().map(|random| random_pair(random))
+    }
+
     fn column<T>(
         &self,
         out: &mut Vec<Member>,
         column: &SlotColumn<T>,
         target: fn(u32) -> Target,
-        build: impl Fn(&Self, u32, &T) -> Member,
+        build: impl Fn(&Self, u32, &StoreBase, &T) -> Member,
+    ) {
+        self.rows(out, column, Some(target), build);
+    }
+
+    fn rows<T>(
+        &self,
+        out: &mut Vec<Member>,
+        column: &SlotColumn<T>,
+        target: Option<fn(u32) -> Target>,
+        build: impl Fn(&Self, u32, &StoreBase, &T) -> Member,
     ) {
         let store = &self.lp.common.lv.store;
         for (key, e) in column.iter() {
@@ -690,10 +710,10 @@ impl Walk<'_, '_> {
                 continue;
             };
             let id = base.id.get();
-            if self.removals.contains(&target(id)) {
+            if target.is_some_and(|target| self.removals.contains(&target(id))) {
                 continue;
             }
-            let mut member = build(self, id, e);
+            let mut member = build(self, id, base, e);
             if !(self.in_ticking)(member.pos) {
                 continue;
             }
@@ -796,8 +816,8 @@ fn collect_members(
     let bodies = &lp.common.lv.bodies;
     let out = &mut members;
 
-    walk.column(out, &bodies.mobs, Target::Mob, |w, id, e| Member {
-        motion: Some(e.core.velocity),
+    walk.column(out, &bodies.mobs, Target::Mob, |w, id, base, e| Member {
+        motion: Some(base.velocity),
         rot: Some([e.yaw, e.head_pitch]),
         ground: Some(e.ground.on_ground),
         tick_count: Some(e.age as i32),
@@ -808,137 +828,149 @@ fn collect_members(
         no_gravity: Some(e.no_gravity),
         random: Some(random_pair(&e.random)),
         health: Health::Living(e.health),
-        ..w.member(id, mob_kind(e), e.core.position)
+        ..w.member(id, mob_kind(e), base.position())
     });
 
-    walk.column(out, &bodies.items, Target::Item, |w, id, e| Member {
-        motion: Some(e.core.velocity),
-        rot: Some(e.rotation),
+    walk.column(out, &bodies.items, Target::Item, |w, id, base, e| Member {
+        motion: Some(base.velocity),
+        rot: Some([base.yaw, base.pitch]),
         ground: Some(e.ground.on_ground),
-        tick_count: Some(e.ticks as i32),
-        fall_distance: Some(e.fall_distance),
-        fire: Some(e.fire_ticks),
+        tick_count: Some(base.tick_count as i32),
+        fall_distance: Some(base.fall_distance),
+        fire: Some(base.fire_ticks),
         invulnerable_time: w.saved_invulnerable(id),
         no_gravity: Some(e.no_gravity),
-        random: Some(random_pair(&e.random)),
-        ..w.member(id, "minecraft:item", e.core.position)
+        random: w.random(base),
+        ..w.member(id, "minecraft:item", base.position())
     });
 
-    walk.column(out, &bodies.boats, Target::Boat, |w, id, e| Member {
-        motion: Some(e.core.velocity),
+    walk.column(out, &bodies.boats, Target::Boat, |w, id, base, e| Member {
+        motion: Some(base.velocity),
         rot: Some([e.yaw, e.pitch]),
         ground: Some(e.ground.on_ground),
         tick_count: Some(e.age),
         fall_distance: Some(e.fall_distance),
         fire: Some(e.fire_ticks),
         no_gravity: Some(e.no_gravity),
-        random: Some(random_pair(&e.random)),
-        ..w.member(id, e.native_type().into_owned(), e.core.position)
+        random: w.random(base),
+        ..w.member(id, e.native_type().into_owned(), base.position())
     });
 
-    walk.column(out, &bodies.carts, Target::Cart, |w, id, e| Member {
-        motion: Some(e.core.velocity),
+    walk.column(out, &bodies.carts, Target::Cart, |w, id, base, e| Member {
+        motion: Some(base.velocity),
         rot: Some([e.yaw, e.pitch]),
         ground: Some(e.ground.on_ground),
         tick_count: Some(e.tick_count),
         fall_distance: Some(e.fall_distance),
         no_gravity: Some(e.no_gravity),
-        random: Some(random_pair(&e.random)),
-        ..w.member(id, e.kind.id(), e.core.position)
+        random: w.random(base),
+        ..w.member(id, e.kind.id(), base.position())
     });
 
-    walk.column(out, &bodies.armor_stands, Target::Stand, |w, id, e| {
-        Member {
-            motion: Some(e.core.velocity),
-            rot: Some([e.yaw, e.pitch]),
+    walk.column(
+        out,
+        &bodies.armor_stands,
+        Target::Stand,
+        |w, id, base, e| Member {
+            motion: Some(base.velocity),
+            rot: Some([base.yaw, base.pitch]),
             ground: Some(e.ground.on_ground),
-            tick_count: Some(e.tick_count),
-            fall_distance: Some(e.enchantment_fall_distance),
-            fire: Some(e.fire_ticks),
+            tick_count: Some(base.tick_count as i32),
+            fall_distance: Some(base.fall_distance),
+            fire: Some(base.fire_ticks),
             air: Some(e.air),
             invulnerable_time: w.saved_invulnerable(id),
             no_gravity: Some(e.no_gravity),
-            random: Some(random_pair(&e.random)),
+            random: w.random(base),
             health: Health::Living(e.health),
-            ..w.member(id, "minecraft:armor_stand", e.core.position)
+            ..w.member(id, "minecraft:armor_stand", base.position())
+        },
+    );
+
+    walk.column(out, &bodies.tnts, Target::Tnt, |w, id, base, e| Member {
+        motion: Some(base.velocity),
+        rot: Some(e.rotation),
+        ground: Some(e.ground.on_ground),
+        tick_count: Some(e.ticks as i32),
+        fall_distance: Some(e.fall_distance),
+        no_gravity: Some(e.no_gravity),
+        ..w.member(id, "minecraft:tnt", base.position())
+    });
+
+    walk.column(out, &bodies.falling, Target::Falling, |w, id, base, e| {
+        Member {
+            motion: Some(base.velocity),
+            rot: Some(e.rotation),
+            ground: Some(e.ground.on_ground),
+            fall_distance: Some(e.fall_distance),
+            fire: Some(e.fire_ticks),
+            no_gravity: Some(e.no_gravity),
+            uuid: w.uuid(id, e.saved.as_ref().map(|s| s.0)),
+            ..w.member(id, "minecraft:falling_block", base.position())
         }
     });
 
-    walk.column(out, &bodies.tnts, Target::Tnt, |w, id, e| Member {
-        motion: Some(e.core.velocity),
-        rot: Some(e.rotation),
+    walk.column(out, &bodies.orbs, Target::Orb, |w, id, base, e| Member {
+        motion: Some(base.velocity),
+        rot: Some([base.yaw, base.pitch]),
         ground: Some(e.ground.on_ground),
-        tick_count: Some(e.ticks as i32),
-        fall_distance: Some(e.fall_distance),
-        no_gravity: Some(e.no_gravity),
-        ..w.member(id, "minecraft:tnt", e.core.position)
-    });
-
-    walk.column(out, &bodies.falling, Target::Falling, |w, id, e| Member {
-        motion: Some(e.core.velocity),
-        rot: Some(e.rotation),
-        ground: Some(e.ground.on_ground),
-        fall_distance: Some(e.fall_distance),
-        fire: Some(e.fire_ticks),
-        no_gravity: Some(e.no_gravity),
-        uuid: w.uuid(id, e.saved.as_ref().map(|s| s.0)),
-        ..w.member(id, "minecraft:falling_block", e.core.position)
-    });
-
-    walk.column(out, &bodies.orbs, Target::Orb, |w, id, e| Member {
-        motion: Some(e.core.velocity),
-        rot: Some(e.rotation),
-        ground: Some(e.ground.on_ground),
-        tick_count: Some(e.ticks as i32),
-        fall_distance: Some(e.fall_distance),
-        fire: Some(e.fire_ticks),
+        tick_count: Some(base.tick_count as i32),
+        fall_distance: Some(base.fall_distance),
+        fire: Some(base.fire_ticks),
         air: Some(e.air),
         invulnerable_time: w.saved_invulnerable(id),
         no_gravity: Some(e.no_gravity),
-        ..w.member(id, "minecraft:experience_orb", e.core.position)
+        ..w.member(id, "minecraft:experience_orb", base.position())
     });
 
-    walk.column(out, &bodies.projectiles, Target::Projectile, |w, id, e| {
-        Member {
-            motion: Some(e.core.velocity),
+    walk.column(
+        out,
+        &bodies.projectiles,
+        Target::Projectile,
+        |w, id, base, e| Member {
+            motion: Some(base.velocity),
             rot: Some([e.yaw, e.pitch]),
             ground: Some(e.ground.on_ground),
             tick_count: Some(e.age as i32),
-            fall_distance: Some(e.fall_distance()),
+            fall_distance: Some(e.body_fall_distance()),
             fire: Some(e.arrow.as_ref().map_or(e.fire_ticks, |a| a.fire_ticks)),
             air: Some(e.air_supply),
             no_gravity: Some(e.no_gravity),
-            random: Some(random_pair(&e.random.0)),
-            uuid: w.uuid(id, e.uuid),
-            ..w.member(id, namespaced(e.entity_type()), e.core.position)
+            random: w.random(base),
+            uuid: w.uuid(id, Some(base.uuid)),
+            ..w.member(id, namespaced(e.entity_type()), base.position())
+        },
+    );
+
+    walk.column(out, &bodies.rockets, Target::Rocket, |w, id, base, e| {
+        Member {
+            motion: Some(base.velocity),
+            rot: Some(e.rotation),
+            ground: Some(e.ground.on_ground),
+            fall_distance: Some(e.fall_distance),
+            random: w.random(base),
+            ..w.member(id, "minecraft:firework_rocket", base.position())
         }
     });
 
-    walk.column(out, &bodies.rockets, Target::Rocket, |w, id, e| Member {
-        motion: Some(e.core.velocity),
-        rot: Some(e.rotation),
-        ground: Some(e.ground.on_ground),
-        fall_distance: Some(e.fall_distance),
-        random: Some(random_pair(&e.random)),
-        ..w.member(id, "minecraft:firework_rocket", e.core.position)
+    walk.column(out, &bodies.tridents, Target::Trident, |w, id, base, e| {
+        Member {
+            motion: Some(base.velocity),
+            rot: Some([e.yaw, e.pitch]),
+            ground: Some(e.ground.on_ground),
+            tick_count: Some(e.age as i32),
+            fall_distance: Some(e.fall_distance),
+            fire: Some(e.fire_ticks),
+            no_gravity: Some(e.no_gravity),
+            random: w.random(base),
+            ..w.member(id, "minecraft:trident", base.position())
+        }
     });
 
-    walk.column(out, &bodies.tridents, Target::Trident, |w, id, e| Member {
-        motion: Some(e.core.velocity),
-        rot: Some([e.yaw, e.pitch]),
-        ground: Some(e.ground.on_ground),
-        tick_count: Some(e.age as i32),
-        fall_distance: Some(e.fall_distance),
-        fire: Some(e.fire_ticks),
-        no_gravity: Some(e.no_gravity),
-        random: Some(random_pair(&e.random)),
-        ..w.member(id, "minecraft:trident", e.core.position)
-    });
-
-    walk.column(out, &bodies.general, Target::General, |w, id, e| {
+    walk.column(out, &bodies.general, Target::General, |w, id, base, e| {
         let ty = namespaced(&e.native_type());
         Member {
-            motion: Some(e.core.velocity),
+            motion: Some(base.velocity),
             rot: Some(e.rotation),
             ground: Some(e.on_ground),
             tick_count: Some(e.tick_count),
@@ -947,11 +979,11 @@ fn collect_members(
             no_gravity: Some(e.base.no_gravity),
             health: classify_health(w.game, &ty),
             uuid: Some(ints_uuid(e.uuid)),
-            ..w.member(id, ty, e.core.position)
+            ..w.member(id, ty, base.position())
         }
     });
 
-    walk.column(out, &bodies.paintings, Target::Painting, |w, id, e| {
+    walk.column(out, &bodies.paintings, Target::Painting, |w, id, _, e| {
         let (lo, hi) = e.bounds();
         let pos = Vec3::new(
             (lo[0] + hi[0]) / 2.0,
@@ -965,22 +997,24 @@ fn collect_members(
         }
     });
 
-    walk.column(out, &bodies.item_frames, Target::Frame, |w, id, e| {
+    walk.column(out, &bodies.item_frames, Target::Frame, |w, id, base, e| {
         let c = frames_common::center(e);
         Member {
             rot: Some(e.entity_rotation()),
             tick_count: Some(e.ticks as i32),
-            random: Some(random_pair(&e.random)),
+            random: w.random(base),
             ..w.member(id, e.kind(), Vec3::new(c[0], c[1], c[2]))
         }
     });
 
-    walk.column(out, &bodies.cushions, Target::Cushion, |w, id, e| Member {
-        rot: Some([e.yaw, 0.0]),
-        ..w.member(id, "minecraft:cushion", e.position)
+    walk.column(out, &bodies.cushions, Target::Cushion, |w, id, base, e| {
+        Member {
+            rot: Some([e.yaw, 0.0]),
+            ..w.member(id, "minecraft:cushion", base.position())
+        }
     });
 
-    walk.column(out, &bodies.knots, Target::Knot, |w, id, e| Member {
+    walk.column(out, &bodies.knots, Target::Knot, |w, id, _, e| Member {
         fire: Some(e.fire_ticks),
         no_gravity: Some(e.no_gravity),
         ..w.member(
@@ -990,7 +1024,7 @@ fn collect_members(
         )
     });
 
-    walk.column(out, &bodies.others, Target::Other, |w, id, e| {
+    walk.column(out, &bodies.others, Target::Other, |w, id, _, e| {
         let ty = namespaced(&e.kind);
         Member {
             motion: e.eye.map(|eye| eye.motion),
@@ -1001,60 +1035,53 @@ fn collect_members(
         }
     });
 
-    walk.column(out, &bodies.fangs, Target::Fangs, |w, id, e| Member {
-        motion: Some(e.motion),
-        fire: Some(e.fire_ticks),
-        random: Some(random_pair(&e.random)),
-        ..w.member(
-            id,
-            "minecraft:evoker_fangs",
-            Vec3::new(e.pos[0], e.pos[1], e.pos[2]),
-        )
+    walk.column(out, &bodies.fangs, Target::Fangs, |w, id, base, _| Member {
+        motion: Some(base.velocity),
+        fire: Some(base.fire_ticks),
+        random: w.random(base),
+        ..w.member(id, "minecraft:evoker_fangs", base.position())
     });
 
-    walk.column(out, &bodies.bolts, Target::Bolt, |w, id, e| Member {
-        motion: Some(e.velocity),
-        rot: Some(e.rotation),
-        ground: Some(e.on_ground),
-        fall_distance: Some(e.fall_distance),
-        fire: Some(e.fire_ticks),
-        air: Some(e.air),
-        invulnerable_time: Some(e.invulnerable_time),
-        no_gravity: Some(e.no_gravity),
-        random: Some(random_pair(&e.random)),
-        ..w.member(
-            id,
-            "minecraft:lightning_bolt",
-            Vec3::new(e.at[0], e.at[1], e.at[2]),
-        )
+    walk.column(out, &bodies.bolts, Target::Bolt, |w, id, base, _| {
+        let synced = base.synced();
+        Member {
+            motion: Some(base.velocity),
+            rot: Some([base.yaw, base.pitch]),
+            ground: Some(base.flags.contains(BaseFlags::ON_GROUND)),
+            fall_distance: Some(base.fall_distance),
+            fire: Some(base.fire_ticks),
+            air: Some(synced.air),
+            invulnerable_time: w.saved_invulnerable(id),
+            no_gravity: Some(synced.no_gravity()),
+            random: w.random(base),
+            ..w.member(id, "minecraft:lightning_bolt", base.position())
+        }
     });
 
     walk.column(
         out,
         &bodies.ominous_spawners,
         Target::Spawner,
-        |w, id, e| Member {
+        |w, id, base, e| Member {
             tick_count: Some(e.tick_count as i32),
-            fire: Some(e.fire_ticks),
+            fire: Some(base.fire_ticks),
             uuid: w.uuid(id, Some(e.uuid)),
-            ..w.member(
-                id,
-                "minecraft:ominous_item_spawner",
-                Vec3::new(e.position[0], e.position[1], e.position[2]),
-            )
+            ..w.member(id, "minecraft:ominous_item_spawner", base.position())
         },
     );
 
-    walk.column(out, &bodies.crystals, Target::Crystal, |w, id, e| Member {
-        rot: Some(e.rotation),
-        ground: Some(e.fall.0),
-        fall_distance: Some(e.fall.1),
-        fire: Some(e.fire),
-        ..w.member(id, "minecraft:end_crystal", e.position)
+    walk.column(out, &bodies.crystals, Target::Crystal, |w, id, _, e| {
+        Member {
+            rot: Some(e.rotation),
+            ground: Some(e.fall.0),
+            fall_distance: Some(e.fall.1),
+            fire: Some(e.fire),
+            ..w.member(id, "minecraft:end_crystal", e.position)
+        }
     });
 
     // Dragon parts are children updated by the dragon body, not tick-list members.
-    walk.column(out, &bodies.dragons, Target::Dragon, |w, id, e| Member {
+    walk.column(out, &bodies.dragons, Target::Dragon, |w, id, _, e| Member {
         motion: Some(e.velocity),
         rot: Some([e.yaw, e.pitch]),
         tick_count: Some(e.ticks),
@@ -1064,7 +1091,7 @@ fn collect_members(
         ..w.member(id, "minecraft:ender_dragon", e.position)
     });
 
-    walk.column(out, &bodies.clouds, Target::Cloud, |w, id, e| Member {
+    walk.column(out, &bodies.clouds, Target::Cloud, |w, id, _, e| Member {
         motion: Some(Vec3::new(e.motion[0], e.motion[1], e.motion[2])),
         fall_distance: Some(e.fall_distance),
         fire: Some(e.fire_ticks),
@@ -1075,21 +1102,20 @@ fn collect_members(
         )
     });
 
-    walk.column(out, &bodies.hooks, Target::Hook, |w, id, e| Member {
-        motion: Some(e.velocity),
+    walk.column(out, &bodies.hooks, Target::Hook, |w, id, base, e| Member {
+        motion: Some(base.velocity),
         rot: Some([e.yaw, e.pitch]),
         ground: Some(e.ground.on_ground),
         tick_count: Some(e.tick_count),
         fire: Some(e.base.fire_ticks),
         no_gravity: Some(e.base.no_gravity),
-        random: Some(random_pair(&e.random)),
-        uuid: w.uuid(id, Some(e.uuid)),
-        ..w.member(id, "minecraft:fishing_bobber", e.position)
+        random: w.random(base),
+        uuid: w.uuid(id, Some(base.uuid)),
+        ..w.member(id, "minecraft:fishing_bobber", base.position())
     });
 
-    w.column(&lp.common.lv.bodies.eyes, |w, id, e| Member {
+    walk.rows(out, &bodies.eyes, None, |w, id, _, e| Member {
         motion: Some(Vec3::new(e.velocity.x, e.velocity.y, e.velocity.z)),
-        uuid: w.uuid(id, None),
         ..w.member(
             id,
             "minecraft:eye_of_ender",

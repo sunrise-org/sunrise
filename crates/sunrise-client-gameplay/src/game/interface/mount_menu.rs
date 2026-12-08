@@ -128,9 +128,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> bool {
-        lp.common
-            .pl
-            .riding
+        self.local_vehicle()
             .and_then(|id| self.mount_mob_key(lp, id))
             .and_then(|key| lp.common.lv.bodies.mobs.get(key))
             .is_some_and(|m| has_mount_menu(m.species()))

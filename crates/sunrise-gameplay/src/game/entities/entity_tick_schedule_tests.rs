@@ -1906,6 +1906,29 @@ fn install_bench_guests(
         .collect()
 }
 
+fn seat_guest_on(
+    game: &mut ServerGame<'_>,
+    lp: &mut Turn,
+    key: sunrise_sim::lan::PlayerKey,
+    vehicle: u32,
+) {
+    use crate::game::server_side::{actors::ActorRef, ride_transitions::RideCause};
+    let rider = game
+        .server
+        .players
+        .player_body_of(key)
+        .expect("a settled guest body");
+    let vehicle = mod_api::EntityId::new(vehicle).expect("a non-zero entity id");
+    game.start_riding_actor(
+        lp,
+        ActorRef::Player(rider),
+        ActorRef::Entity(vehicle),
+        true,
+        RideCause::Load,
+    )
+    .expect("the guest boards its vehicle");
+}
+
 fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_side::ServerTurn) {
     use sunrise_gameplay_common::game::boats_common::Boat;
     let at = Vec3::new(2.5, 100.0, 70.5);
@@ -1964,11 +1987,15 @@ fn equip_parked_guests(game: &mut ServerGame<'_>, lp: &mut crate::game::server_s
         .map(|g| (g.conn, g.player))
         .collect();
     for (conn, key) in seats {
-        let body = game.server.players.body_parts(key).unwrap();
         if conn == 1 {
-            *body.vehicle = Some(20_001);
+            seat_guest_on(game, lp, key, 20_001);
         } else {
-            body.presence.sneaking = true;
+            game.server
+                .players
+                .body_parts(key)
+                .unwrap()
+                .presence
+                .sneaking = true;
         }
     }
     game.guest_boarded(lp, 1, None);
@@ -2255,6 +2282,7 @@ fn guest_packet_bodies(rx: &std::sync::mpsc::Receiver<sunrise_sim::lan::Out>) ->
 fn parked_guest_state(
     g: &sunrise_sim::lan::guest::Guest,
     record: &crate::game::server_side::PlayerRecord,
+    vehicle: Option<u32>,
 ) -> String {
     let parts = record.body_view();
     let mode = record.mode_view();
@@ -2322,7 +2350,7 @@ fn parked_guest_state(
                 parts.body.position().map(f64::to_bits),
                 parts.presence.previous_position.map(f64::to_bits),
                 parts.body.on_ground(),
-                parts.vehicle,
+                vehicle,
                 g.vehicle_good,
                 parts.body.collision_exclusions().boxes(),
                 mode.respawn_saved,
@@ -2449,7 +2477,13 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                         .hub
                         .guests
                         .iter()
-                        .map(|g| parked_guest_state(g, game.server.players.get(g.player).unwrap()))
+                        .map(|g| {
+                            parked_guest_state(
+                                g,
+                                game.server.players.get(g.player).unwrap(),
+                                game.server_player_vehicle_id(lp, g.player),
+                            )
+                        })
                         .collect::<Vec<_>>();
                     let outcome = ProjectionOutcome::read(game, lp);
                     let views = with_forced_guest_views(forced, || game.resume_guest_views(lp));
@@ -2565,10 +2599,6 @@ fn assert_guest_resume_pair(
                             .is_some_and(|vehicle| vehicle.nautilus)
                     );
                 }
-                "missing vehicle" => {
-                    assert_eq!(views[0].1.riding_vehicle, Some(55_001));
-                    assert!(views[0].1.vehicle.is_none());
-                }
                 "ordinary mob vehicle" => {
                     assert!(views[0].1.riding_vehicle.is_some());
                     assert!(views[0].1.vehicle.is_none());
@@ -2653,7 +2683,11 @@ fn assert_guest_resume_pair(
                 .collect::<Vec<_>>();
             let outcome = (
                 format!("{views:?}"),
-                parked_guest_state(guest, game.server.players.get(guest.player).unwrap()),
+                parked_guest_state(
+                    guest,
+                    game.server.players.get(guest.player).unwrap(),
+                    game.server_player_vehicle_id(lp, guest.player),
+                ),
                 block,
                 score,
                 packets,
@@ -3123,11 +3157,6 @@ fn parked_guest_view_fields_match_full_turns() {
                         .unwrap()
                         .invulnerable = true;
                 }),
-                ("missing vehicle", |game, _| {
-                    let mut body = guest_record(game, 0).body_parts();
-                    *body.vehicle = Some(55_001);
-                    body.body.motion_mut().unwrap().is_passenger = true;
-                }),
             ];
             for (case, kind) in [
                 ("nautilus", "minecraft:nautilus"),
@@ -3136,9 +3165,14 @@ fn parked_guest_view_fields_match_full_turns() {
             ] {
                 assert_guest_resume_pair(case, 0, |game, lp| {
                     let vehicle = id(summon(game, lp, kind, 2.5, 70.5, QUIET_MOB));
-                    let mut body = guest_record(game, 0).body_parts();
-                    *body.vehicle = Some(vehicle);
-                    body.body.motion_mut().unwrap().is_passenger = true;
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    seat_guest_on(game, lp, key, vehicle);
+                    guest_record(game, 0)
+                        .body_parts()
+                        .body
+                        .motion_mut()
+                        .unwrap()
+                        .is_passenger = true;
                 });
             }
             for (case, edit) in edits {
@@ -3241,7 +3275,13 @@ fn parked_guest_collection_reads_later_guests_after_the_earlier_turn() {
                         .hub
                         .guests
                         .iter()
-                        .map(|g| parked_guest_state(g, game.server.players.get(g.player).unwrap()))
+                        .map(|g| {
+                            parked_guest_state(
+                                g,
+                                game.server.players.get(g.player).unwrap(),
+                                game.server_player_vehicle_id(lp, g.player),
+                            )
+                        })
                         .collect::<Vec<_>>();
                     let outcome = (format!("{views:?}"), hooks, state, packets);
                     if let Some(legacy) = &expected {

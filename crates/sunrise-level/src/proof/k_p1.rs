@@ -494,6 +494,8 @@ fn with_ops<R>(
         env: &world,
         storage: &world,
         scores: &world,
+        smelting: None,
+        locations: None,
     };
     let set = match block {
         Some(_) => ParamSet::default().with(LootParam::BlockState),
@@ -504,14 +506,18 @@ fn with_ops<R>(
         origin: None,
         this: None,
         interacting: None,
+        target: None,
         attacker: None,
         direct_attacker: None,
         last_damage_player: None,
         damage: None,
         tool: None,
+        tool_extra: None,
         explosion_radius: None,
         block,
         enchantment_level: None,
+        enchantment_active: None,
+        container: None,
         luck: 0.0,
     };
     let mut structures = ProofStructures;

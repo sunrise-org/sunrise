@@ -1037,6 +1037,7 @@ impl SaveDir {
         registry: &'static BlockRegistry,
         biomes: &Arc<Biomes>,
         entities: Vec<((i32, i32), Vec<Tag>)>,
+        owned: Vec<((i32, i32), ownership_log::PublicationCandidate)>,
     ) -> Result<HashSet<(i32, i32)>> {
         let eviction = EvictionWrites::default();
         let saves = if chunks.is_empty() {
@@ -1045,19 +1046,43 @@ impl SaveDir {
             Some(self.capture_chunk_saves(chunks, registry, biomes)?)
         };
         let records = self.entity_records(entities, Some(&eviction));
+        let queued: HashSet<(i32, i32)> = records.iter().map(|(key, _)| *key).collect();
+        let owned = owned
+            .into_iter()
+            .filter(|(key, _)| queued.contains(key))
+            .collect();
         let records = self.capture_records(Folder::Entities, records);
         let ticket = self.admit()?;
         if let Some(saves) = saves {
             self.enqueue_chunk_saves(&ticket, saves, Some(&eviction))?;
         }
-        self.enqueue_records(&ticket, Folder::Entities, records, Some(&eviction))?;
+        self.enqueue_owned(&ticket, Folder::Entities, records, Some(&eviction), owned)?;
         self.wait_for_writes(&ticket)?;
         Ok(eviction.refused())
+    }
+
+    /// Whether this dimension folder publishes through a bound world ownership log.
+    pub fn is_ownership_bound(&self) -> bool {
+        self.outstanding.binding().is_some()
     }
 
     /// Write the entity chunks (`EntityStorage`): an empty list deletes it.
     pub fn save_entities(&self, chunks: Vec<((i32, i32), Vec<Tag>)>) -> Result<()> {
         self.queue(Folder::Entities, self.entity_records(chunks, None), true)
+    }
+    /// Write entity chunks with K11.O publication candidates and wait until they are on disk.
+    pub fn save_entities_owned(
+        &self,
+        chunks: Vec<((i32, i32), Vec<Tag>)>,
+        owned: Vec<((i32, i32), ownership_log::PublicationCandidate)>,
+    ) -> Result<()> {
+        let records = self.entity_records(chunks, None);
+        let queued: HashSet<(i32, i32)> = records.iter().map(|(key, _)| *key).collect();
+        let owned = owned
+            .into_iter()
+            .filter(|(key, _)| queued.contains(key))
+            .collect();
+        self.queue_owned(Folder::Entities, records, owned, true)
     }
     /// `save_entities` on the writer thread. Returns the entity chunk keys
     /// actually queued (excluding any whose earlier read failed).
@@ -1068,6 +1093,21 @@ impl SaveDir {
         let records = self.entity_records(chunks, None);
         let queued = records.iter().map(|(key, _)| *key).collect();
         self.queue(Folder::Entities, records, false)?;
+        Ok(queued)
+    }
+    /// `save_entities_later` with K11.O publication candidates attached to their records.
+    pub fn save_entities_later_owned(
+        &self,
+        chunks: Vec<((i32, i32), Vec<Tag>)>,
+        owned: Vec<((i32, i32), ownership_log::PublicationCandidate)>,
+    ) -> Result<HashSet<(i32, i32)>> {
+        let records = self.entity_records(chunks, None);
+        let queued: HashSet<(i32, i32)> = records.iter().map(|(key, _)| *key).collect();
+        let owned = owned
+            .into_iter()
+            .filter(|(key, _)| queued.contains(key))
+            .collect();
+        self.queue_owned(Folder::Entities, records, owned, false)?;
         Ok(queued)
     }
     /// `PersistentEntitySectionManager.storeChunkSections`: never store a pending entity chunk.

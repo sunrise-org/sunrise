@@ -325,7 +325,7 @@ impl ClientGame<'_> {
                         }
                     }
                 }
-                if lp.common.pl.riding != Some(id)
+                if self.local_vehicle() != Some(id)
                     && let Some(p) = lp.common.pl.player.as_ref()
                     && !self.common.spectator(&lp.common)
                 {
@@ -385,7 +385,7 @@ impl ClientGame<'_> {
                         each(&c, None);
                     }
                 }
-                if lp.common.pl.riding != Some(id)
+                if self.local_vehicle() != Some(id)
                     && let Some(p) = lp.common.pl.player.as_ref()
                     && !self.common.spectator(&lp.common)
                     && !p.health.dead_or_dying()

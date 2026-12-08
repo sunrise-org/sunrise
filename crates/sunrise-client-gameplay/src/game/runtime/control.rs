@@ -1754,7 +1754,7 @@ impl crate::game::ClientGame<'_> {
                 let (p, v) = (b.position(), b.velocity);
                 Some(serde_json::json!({"kind": c.kind.id(), "position": [p.x, p.y, p.z], "velocity": [v.x, v.y, v.z]}))
             }).collect::<Vec<_>>()),
-            "riding": lp.common.pl.riding,
+            "riding": self.local_vehicle(),
             "using": lp.common.pl.using,
             "render_distance": self.client.streaming.radius,
             "chunks": lp.common.lv.world.chunks.len(),

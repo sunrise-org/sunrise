@@ -209,7 +209,7 @@ impl ClientGame<'_> {
             return;
         }
         let riptide = stack.enchantment_level("minecraft:riptide");
-        if riptide == 0 || !self.in_water_or_rain(lp) || lp.common.pl.riding.is_some() {
+        if riptide == 0 || !self.in_water_or_rain(lp) || self.remote_riding() {
             return;
         }
         if stack.damage >= self.trident_max_damage(&stack).saturating_sub(1) {

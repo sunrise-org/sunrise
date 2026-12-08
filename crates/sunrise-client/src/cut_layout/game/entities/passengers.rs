@@ -2,7 +2,9 @@
 use sunrise_core::geometry::Vec3;
 use sunrise_core::random::LegacyRandom;
 use sunrise_gameplay_common::game::boats_common::Boat;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::minecarts::Minecart;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::Species;
 use sunrise_sim::mobs::riders;
@@ -678,14 +680,12 @@ pub(crate) mod nested_vehicle_discard_tests {
                         let vehicle_key = entity_key(lp, 71).unwrap();
                         lp.common.lv.bodies.mobs = Default::default();
                         sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
-                        let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                        *game
-                            .server
-                            .players
-                            .get_mut(key)
-                            .unwrap()
-                            .body_parts()
-                            .vehicle = Some(71);
+                        let vehicle = if cart {
+                            Target::Cart(71)
+                        } else {
+                            Target::Boat(71)
+                        };
+                        assert!(game.start_riding_target(lp, Target::Guest(1), vehicle, true));
                         if cart {
                             game.hurt_cart(lp, vehicle_key, 5.0, false, false, CartHit::default());
                         } else {
@@ -694,17 +694,11 @@ pub(crate) mod nested_vehicle_discard_tests {
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
                         game.guest_vehicle_tick(lp, 1);
                         assert_eq!(calls.load(Ordering::Relaxed), 2);
-                        assert_eq!(
-                            game.server.players.get(key).unwrap().body_view().vehicle,
-                            Some(71)
-                        );
+                        assert_eq!(game.side_guest_vehicle(lp, 1), Some(71));
                         cancel.store(false, Ordering::Relaxed);
                         game.guest_vehicle_tick(lp, 1);
                         assert_eq!(calls.load(Ordering::Relaxed), 3);
-                        assert_eq!(
-                            game.server.players.get(key).unwrap().body_view().vehicle,
-                            None
-                        );
+                        assert_eq!(game.side_guest_vehicle(lp, 1), None);
                     });
                 });
             });
@@ -933,10 +927,13 @@ pub(crate) mod nested_vehicle_discard_tests {
                         let vehicle_key = entity_key(lp, 71).unwrap();
                         fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                         fixture_resident_column(&mut lp.common.lv.world, (0, 1));
-                        mob_body_mut(lp, 72).extra.vehicle_order = 1;
-                        let later = mob_body_mut(lp, 73);
-                        later.extra.mount = Some(71);
-                        later.extra.vehicle_order = 2;
+                        mob_body_mut(lp, 73).extra.mount = Some(71);
+                        let vehicle = if cart {
+                            Target::Cart(71)
+                        } else {
+                            Target::Boat(71)
+                        };
+                        assert!(game.start_riding_target(lp, Target::Mob(73), vehicle, true));
                         let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                         admit_mob(game, lp, 74, Mob::new(kind, 0.0), Vec3::ZERO);
                         match mode {
@@ -1107,11 +1104,16 @@ pub(crate) mod nested_vehicle_discard_tests {
                         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                             game, lp, 70, 70,
                         );
-                        lp.common.pl.riding = Some(71);
+                        let vehicle_target = if cart {
+                            Target::Cart(71)
+                        } else {
+                            Target::Boat(71)
+                        };
+                        assert!(game.start_riding_target(lp, Target::Player, vehicle_target, true));
                         let vehicle = game.entity(lp, 71).unwrap();
                         hurt_vehicle(game, lp, vehicle_key, cart);
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
-                        assert_eq!(lp.common.pl.riding, Some(71));
+                        assert_eq!(game.side_player_vehicle(lp), Some(71));
                         assert!(game.native_entity_target(lp, vehicle).is_none());
                         assert_eq!(
                             game.entity_visit_passengers(lp, vehicle, &mut |_| panic!(
@@ -1121,11 +1123,11 @@ pub(crate) mod nested_vehicle_discard_tests {
                         );
                         game.stop_riding(lp);
                         assert_eq!(calls.load(Ordering::Relaxed), 2);
-                        assert_eq!(lp.common.pl.riding, Some(71));
+                        assert_eq!(game.side_player_vehicle(lp), Some(71));
                         cancel.store(false, Ordering::Relaxed);
                         game.stop_riding(lp);
                         assert_eq!(calls.load(Ordering::Relaxed), 3);
-                        assert_eq!(lp.common.pl.riding, None);
+                        assert_eq!(game.side_player_vehicle(lp), None);
                     });
                 });
             });

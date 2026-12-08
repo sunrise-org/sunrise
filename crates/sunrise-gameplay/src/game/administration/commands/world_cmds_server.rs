@@ -972,8 +972,11 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<Target> {
         let id = match t {
-            Target::Player => lp.common.pl.riding?,
-            Target::Guest(conn) => self.command_guest_read(lp, conn)?.body.vehicle?,
+            Target::Player => self.server_acting_vehicle_id(lp)?,
+            Target::Guest(conn) => {
+                let guest = self.command_guest_read(lp, conn)?;
+                self.server_player_vehicle_id(lp, guest.row.player)?
+            }
             Target::Mob(id) | Target::Bolt(id) => {
                 let store = &lp.common.lv.store;
                 let rider = super::entity_key_of(store, id)?;

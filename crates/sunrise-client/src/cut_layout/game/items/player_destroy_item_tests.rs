@@ -4,6 +4,7 @@ use mod_api::{EntityId, Hooks, HostSide, PlayerDestroyItemEvent};
 use std::sync::{Arc, Mutex};
 #[cfg(test)]
 use sunrise_gameplay::game::shield;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_protocol::connection::Pipe;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -258,7 +259,7 @@ fn continuations_preserve_listener_hand_writes(
         DEFAULT_MAX_AIR,
     );
     game.admit_new_mob(lp, base, ColdBase::new(), mob);
-    lp.common.pl.riding = Some(21);
+    assert!(game.start_riding_target(lp, Target::Player, Target::Mob(21), true));
     let mut stick = named_stack("minecraft:carrot_on_a_stick", 1);
     stick.damage = 24;
     lp.common.pl.inventory[lp.common.pl.selected] = Some(stick);
@@ -274,7 +275,7 @@ fn continuations_preserve_listener_hand_writes(
         24,
     );
     assert_eq!(&*game.held(&lp.common).unwrap().item, "minecraft:apple");
-    lp.common.pl.riding = None;
+    game.stop_riding(lp);
 
     // The same applies to a powder snow bucket's pending empty bucket.
     let powder = named_stack("minecraft:powder_snow_bucket", 1);

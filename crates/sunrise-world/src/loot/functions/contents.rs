@@ -2,40 +2,44 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::super::access::{LootCx, LootError, LootItems};
 use super::super::bind::LootGeneration;
+use super::super::eval;
 use super::super::schema::FunctionBody;
 use super::super::visit::VisitStack;
 use super::components::{is_empty, put_component};
-use super::item::unsupported;
 use sunrise_core::nbt::{Compound, Tag};
 
 const CONTAINER_LOOT: &str = "minecraft:container_loot";
 
 pub(super) fn apply<I: LootItems>(
-    _gen_: &LootGeneration,
+    gen_: &LootGeneration,
     body: &FunctionBody,
     mut stack: I::Candidate,
     cx: &mut LootCx<'_, '_, I>,
-    _visit: &mut VisitStack,
+    visit: &mut VisitStack,
 ) -> Result<I::Candidate, LootError> {
     let items = cx.ops.items;
     match body {
-        FunctionBody::SetContents { .. } => {
+        FunctionBody::SetContents { component, entries } => {
             if is_empty(items.edit(&mut stack).as_view()) {
                 return Ok(stack);
             }
-            return Err(unsupported(
-                "set_contents",
-                "candidate-to-component encoding",
-            ));
+            let mut raw = Vec::new();
+            for &entry in entries.iter() {
+                eval::expand_entry(gen_, entry, cx, visit, &mut raw)?;
+            }
+            let contents = eval::split_candidates(raw, items);
+            items.set_contents(&mut stack, *component, contents)?;
         }
-        FunctionBody::ModifyContents { .. } => {
+        FunctionBody::ModifyContents {
+            component,
+            modifier,
+        } => {
             if is_empty(items.edit(&mut stack).as_view()) {
                 return Ok(stack);
             }
-            return Err(unsupported(
-                "modify_contents",
-                "component-to-candidate decoding",
-            ));
+            items.modify_contents(&mut stack, *component, &mut |inner| {
+                eval::apply_function(gen_, *modifier, inner, cx, visit)
+            })?;
         }
         FunctionBody::SetLootTable {
             loot_table_id,

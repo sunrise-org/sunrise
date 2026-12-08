@@ -1758,6 +1758,11 @@ macro_rules! hit_reads_of {
                 player_effects: Some(&$lp.common.pl.potion_effects),
                 player_equipment: acting_equipment!($lp.common.pl),
                 player_uuid: $game.server.players.actor_uuid(),
+                player_incarnation:
+                    $crate::game::server_side::world_ops_server::acting_player_incarnation(
+                        &$game.server.players,
+                        &$game.server.levels.0,
+                    ),
                 player_attachments: $game
                     .server
                     .players

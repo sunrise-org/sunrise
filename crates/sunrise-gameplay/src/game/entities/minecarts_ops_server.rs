@@ -10,7 +10,9 @@ use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_gameplay_common::game::transactions::SaveGateLease;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
-use sunrise_sim::store::{entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant};
+use sunrise_sim::store::{
+    entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant, riding::RideRefusal,
+};
 
 /// `MinecartCommandBlock.onSyncedDataUpdated` for `DATA_ID_LAST_OUTPUT`: the synched output becomes the block's last output.
 pub(in crate::game) fn command_cart_sync_last_output(
@@ -83,10 +85,11 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        if lp.common.pl.riding == Some(id) && !self.native_may_leave(lp, id) {
+        if self.server_acting_vehicle_id(lp) == Some(id)
+            && self.stop_acting_riding(lp, false) == Err(RideRefusal::Vetoed)
+        {
             return;
         }
-        lp.common.pl.riding = None;
         if self.dismount_in_portal(lp, position) {
             return;
         }

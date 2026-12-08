@@ -244,6 +244,19 @@ fn check_lineage(
     Ok(())
 }
 
+/// Settles a tree copy whose handoff no longer moves it: Unmanaged in a chunk record, Durable in a player file.
+fn settle_copy(
+    lineage: &mut BTreeMap<OccurrenceRef, LineageState>,
+    occ: OccurrenceRef,
+    handoff: HandoffGen,
+) {
+    if matches!(occ.r#gen.file, SaveFile::Region { .. }) {
+        lineage.remove(&occ);
+    } else {
+        lineage.insert(occ, LineageState::Durable { handoff });
+    }
+}
+
 fn occurrence_owner(trees: &TreeState, occ: &OccurrenceRef) -> OccurrenceOwner {
     match trees.lineage.get(occ) {
         None => OccurrenceOwner::Unmanaged,
@@ -363,6 +376,7 @@ impl<'a> HandoffTracker<'a> {
                     record.dest_occ = None;
                     record.phase = HandoffPhase::Cancelled;
                     self.trees.open_by_source.remove(&record.source);
+                    settle_copy(&mut self.trees.lineage, record.source.clone(), *r#gen);
                 }
                 true
             }
@@ -453,9 +467,10 @@ impl<'a> HandoffTracker<'a> {
             .insert(record.source.clone(), LineageState::Stale { handoff });
         self.trees.open_by_source.remove(&record.source);
         record.dest_occ = Some(receipt.dest_occurrence.clone());
-        self.trees.lineage.insert(
+        settle_copy(
+            &mut self.trees.lineage,
             receipt.dest_occurrence.clone(),
-            LineageState::Durable { handoff },
+            handoff,
         );
         record.phase = HandoffPhase::Received(receipt);
         Ok(())
@@ -490,9 +505,13 @@ impl<'a> HandoffTracker<'a> {
                     .lineage
                     .insert(old.clone(), LineageState::Stale { handoff });
             }
-            self.trees
-                .lineage
-                .insert(new.clone(), LineageState::Durable { handoff });
+            if record.phase == HandoffPhase::Cancelled {
+                settle_copy(&mut self.trees.lineage, new.clone(), handoff);
+            } else {
+                self.trees
+                    .lineage
+                    .insert(new.clone(), LineageState::Durable { handoff });
+            }
             if record.phase == HandoffPhase::Open && old != new {
                 self.trees.open_by_source.remove(&old);
                 self.trees.open_by_source.insert(new, handoff);
@@ -507,15 +526,19 @@ impl<'a> HandoffTracker<'a> {
                 .lineage
                 .insert(old, LineageState::Stale { handoff });
         }
-        let state = match record.phase {
-            HandoffPhase::Received(_) | HandoffPhase::Retired => LineageState::Durable { handoff },
-            _ => LineageState::Pending {
-                handoff,
-                assign: held.assign,
-                dest: record.dest.clone(),
-            },
-        };
-        self.trees.lineage.insert(new, state);
+        match record.phase {
+            HandoffPhase::Received(_) | HandoffPhase::Retired => {
+                settle_copy(&mut self.trees.lineage, new, handoff);
+            }
+            _ => {
+                let pending = LineageState::Pending {
+                    handoff,
+                    assign: held.assign,
+                    dest: record.dest.clone(),
+                };
+                self.trees.lineage.insert(new, pending);
+            }
+        }
         Ok(())
     }
 
@@ -875,11 +898,11 @@ mod tests {
         );
         assert_eq!(
             authority.owner_of_occurrence(&occ_b),
-            OccurrenceOwner::Durable
+            OccurrenceOwner::Unmanaged
         );
         let _ = authority.take_log();
 
-        // Late begin(A, C) must be refused and leave A Stale, B uniquely Durable, and log empty.
+        // Late begin(A, C) must be refused and leave A Stale, B an Unmanaged chunk copy, and log empty.
         assert_eq!(
             authority.begin_with_transition(occ_a.clone(), smallvec![uuid], file_c.clone()),
             Err(RetargetRefusal::SourceNotDurable)
@@ -890,11 +913,11 @@ mod tests {
         );
         assert_eq!(
             authority.owner_of_occurrence(&occ_b),
-            OccurrenceOwner::Durable
+            OccurrenceOwner::Unmanaged
         );
         assert!(authority.take_log().is_empty());
 
-        // Starting the next handoff from durable destination B succeeds.
+        // Starting the next handoff from received destination B succeeds.
         let (h2, a4, t4) = authority
             .begin_with_transition(occ_b.clone(), smallvec![uuid], file_c.clone())
             .unwrap();
@@ -922,6 +945,63 @@ mod tests {
         assert_eq!(
             authority.begin_with_transition(occ_c_pending, smallvec![uuid], file_a),
             Err(RetargetRefusal::SourceNotDurable)
+        );
+    }
+
+    #[test]
+    fn a_settled_copy_is_unmanaged_in_a_chunk_and_durable_in_a_player_file() {
+        let mut authority = OwnershipAuthority::new();
+        let (chunk, player) = (chunk_file(0, 0), SaveFile::Player([0, 0, 0, 9]));
+        let (uuid, other) = ([1, 2, 3, 4], [5, 6, 7, 8]);
+        let ridden = occ(chunk.clone(), 0, uuid);
+        let (h1, a1) = authority
+            .begin(ridden.clone(), smallvec![uuid], player.clone())
+            .unwrap();
+        let gen_p = authority.reserve_target(&player);
+        let carried = occ(player.clone(), gen_p.seq, uuid);
+        commit_durable(
+            &mut authority,
+            gen_p,
+            smallvec![Receipt {
+                handoff: h1,
+                assign: a1,
+                dest_occurrence: carried.clone(),
+                subtree: [0; 16],
+            }],
+            SmallVec::new(),
+        );
+        assert_eq!(
+            authority.owner_of_occurrence(&carried),
+            OccurrenceOwner::Durable
+        );
+        assert_eq!(
+            authority.owner_of_occurrence(&ridden),
+            OccurrenceOwner::Stale
+        );
+
+        let (h2, _) = authority
+            .begin(carried.clone(), smallvec![uuid], chunk.clone())
+            .unwrap();
+        let (_, back) = authority.retarget(h2, player).unwrap();
+        assert_eq!(back, HandoffTransition::CancelledToSource);
+        assert_eq!(
+            authority.owner_of_occurrence(&carried),
+            OccurrenceOwner::Durable
+        );
+
+        let parked = occ(chunk_file(1, 0), 0, other);
+        let (h3, _) = authority
+            .begin(parked.clone(), smallvec![other], SaveFile::Player(other))
+            .unwrap();
+        assert_eq!(
+            authority.owner_of_occurrence(&parked),
+            OccurrenceOwner::Durable
+        );
+        let (_, back) = authority.retarget(h3, chunk_file(1, 0)).unwrap();
+        assert_eq!(back, HandoffTransition::CancelledToSource);
+        assert_eq!(
+            authority.owner_of_occurrence(&parked),
+            OccurrenceOwner::Unmanaged
         );
     }
 }

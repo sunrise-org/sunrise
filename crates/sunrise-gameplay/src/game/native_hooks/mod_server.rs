@@ -277,10 +277,17 @@ impl crate::game::ServerGame<'_> {
         let players = &self.server.players;
         let parked = move || HitLend::parked_guest(hub, parked?, players);
         let (victim, lend) = if player_victim {
+            let incarnation = lp
+                .common
+                .pl
+                .player
+                .current_guard()
+                .and_then(|guard| mod_api::Incarnation::new(guard.get()));
             let p = lp.common.pl.player.as_ref().expect("the player victim");
             let body = LivingBody::Player(PlayerBody {
                 id: p.entity_id,
                 uuid: None,
+                incarnation,
                 health: PlayerHealthRead::Synced(&p.health.data, p.health.ids),
                 attributes: Some(&p.attributes),
                 effects: Some(&lp.common.pl.potion_effects),

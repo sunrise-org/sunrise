@@ -33,7 +33,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let own = player.bounds();
-        let vehicle = lp.common.pl.riding.and_then(|id| {
+        let vehicle = self.server_acting_vehicle_id(lp).and_then(|id| {
             let key = entity_key_of(lp, id)?;
             lv.store
                 .base(key)

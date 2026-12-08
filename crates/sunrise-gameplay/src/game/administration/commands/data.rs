@@ -1,6 +1,7 @@
 //! `/data` (DataCommands), `/tag` (TagCommand) and `/summon` with NBT: entity,
 //! block entity and storage data accessors over the game state.
 use super::{Arg, Context, R, Target, err};
+use crate::game::server_side::players::PlayerKey;
 use mod_api::EntityId;
 use sunrise_core::nbt::{Compound, JavaString, Tag, parse_snbt};
 use sunrise_game_data::{nbt_path::NbtPath, snbt, text::Text};
@@ -251,26 +252,27 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         }
     }
-    /// The exact occupant `t` names: a player's body, or the store entity holding its wire id.
+    /// The record `t` names when it is a player: the acting one (the console outside a guest's turn), or a guest by connection.
+    fn target_player_key(&self, t: Target) -> Option<PlayerKey> {
+        match t {
+            Target::Player => Some(self.server.players.actor().unwrap_or(PlayerKey::CONSOLE)),
+            Target::Guest(conn) => {
+                if self.server.players.actor_conn() == Some(conn) {
+                    return Some(self.server.players.actor().unwrap_or(PlayerKey::CONSOLE));
+                }
+                Some(self.server.lan.as_ref()?.hub.guest(conn)?.player)
+            }
+            _ => None,
+        }
+    }
+
+    /// The store occupant holding the wire id `t` names; players resolve through `target_player_key`.
     fn target_occupant(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<ServerOccupant> {
-        match t {
-            Target::Player => self.server_acting_body(lp).map(ServerOccupant::Player),
-            Target::Guest(conn) => {
-                if self.server.players.actor_conn() == Some(conn) {
-                    return self.server_acting_body(lp).map(ServerOccupant::Player);
-                }
-                let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
-                self.server
-                    .players
-                    .player_body_of(key)
-                    .map(ServerOccupant::Player)
-            }
-            _ => lp.common.lv.store.by_id(EntityId::new(target_id(t)?)?),
-        }
+        lp.common.lv.store.by_id(EntityId::new(target_id(t)?)?)
     }
 
     /// Runs `f` on `t`'s live tag set through a direct server edit; None when no live body holds one.
@@ -280,6 +282,11 @@ impl crate::game::ServerGame<'_> {
         t: Target,
         f: impl FnOnce(&mut LiveTagsMut<'_>) -> R,
     ) -> Option<R> {
+        if let Some(key) = self.target_player_key(t) {
+            let mut view = self.view_player_mut(lp, key).ok()?;
+            let mut parts = view.body_mut()?;
+            return Some(f(&mut parts.body.tags_mut()));
+        }
         let occupant = self.target_occupant(lp, t)?;
         let pin = self
             .server
@@ -298,10 +305,14 @@ impl crate::game::ServerGame<'_> {
 
     /// `t`'s live tag set, None when no live body holds one.
     pub(in crate::game) fn live_tag_set<'a>(
-        &self,
+        &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<&'a TagSet> {
+        if let Some(key) = self.target_player_key(t) {
+            let view = self.view_player(lp, key).ok()?;
+            return Some(view.body().body.tags_set());
+        }
         let store = &lp.common.lv.store;
         let cold = match self.target_occupant(lp, t)? {
             ServerOccupant::Entity(key) => store.cold(key)?,

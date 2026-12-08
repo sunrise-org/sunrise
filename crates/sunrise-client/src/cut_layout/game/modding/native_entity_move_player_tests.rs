@@ -312,14 +312,11 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
             guest.loaded = true;
             guest.load_timeout = 0;
             guest.dimension = "minecraft:overworld".into();
-            // Seated as the driver (the first seat, `vehicle_order` 1), its
-            // client the one that drives the boat.
+            // Seated as the driver, the first seat; its client drives the boat.
             guest.vehicle_good = Some([start.x, start.y, start.z]);
             let server = &mut game.server;
             let mut body = server.players.get_mut(key).unwrap().body_parts();
             body.seed([start.x, start.y, start.z]);
-            *body.vehicle = Some(boat);
-            body.presence.vehicle_order = 1;
             server
                 .lan
                 .as_mut()
@@ -327,6 +324,13 @@ fn a_cancelled_vehicle_packet_sends_the_guest_a_correction() {
                 .hub
                 .guests
                 .push(guest, &mut server.players);
+            let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+            assert!(game.start_riding_target(
+                lp,
+                sunrise_gameplay_common::game::commands_common::Target::Guest(conn),
+                sunrise_gameplay_common::game::commands_common::Target::Boat(boat),
+                true
+            ));
             game.sync_tick_chunks(lp);
             game.server.ticked_entities_through = game.server.next_entity;
             // The driver's client sends the boat two blocks east; the listener

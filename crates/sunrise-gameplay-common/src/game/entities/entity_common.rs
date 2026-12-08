@@ -223,7 +223,6 @@ impl crate::game::CommonGame<'_> {
 
     /// `LivingEntity.dismountVehicle` from a removed vehicle whose position was at `vehicle_y`.
     pub fn dismount_removed_vehicle(&mut self, lp: &mut crate::game::CommonTurn, vehicle_y: f64) {
-        lp.pl.riding = None;
         let Some(p) = lp.pl.player.as_ref() else {
             return;
         };
@@ -279,7 +278,7 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `Player.canCriticalAttack` for a living target at attack strength `scale`.
-    pub fn critical_attack(&self, lp: &crate::game::CommonTurn, scale: f32) -> bool {
+    pub fn critical_attack(&self, lp: &crate::game::CommonTurn, scale: f32, riding: bool) -> bool {
         let player = lp.pl.player.as_ref();
         let falling = player.is_some_and(|p| {
             !p.ground.on_ground
@@ -288,7 +287,7 @@ impl crate::game::CommonGame<'_> {
                 && !p.on_climbable
                 && !p.sprinting
         });
-        let restricted = lp.pl.potion_effects.get("blindness").is_some() || lp.pl.riding.is_some();
+        let restricted = lp.pl.potion_effects.get("blindness").is_some() || riding;
         scale > 0.9 && falling && !restricted
     }
 

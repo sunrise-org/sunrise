@@ -183,7 +183,6 @@ impl crate::game::ServerGame<'_> {
                     slot.extra.mount = old.extra.mount;
                     slot.extra.rider = old.extra.rider;
                     slot.extra.passenger = old.extra.passenger;
-                    slot.extra.vehicle_order = old.extra.vehicle_order;
                     slot.extra.seat = old.extra.seat;
                     slot.extra.vehicle_body = old.extra.vehicle_body;
                     slot.extra.boarding_cooldown = old.extra.boarding_cooldown;

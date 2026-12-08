@@ -242,20 +242,13 @@ impl<'r> crate::game::ServerGame<'r> {
         who: Who,
     ) -> Option<Who> {
         match who {
-            Who::Player => lp.common.pl.riding.map(Who::Mob),
+            Who::Player => self.server_acting_vehicle_id(lp).map(Who::Mob),
             Who::Mob(id) => self
                 .server
                 .lan
                 .as_ref()
                 .and_then(|h| h.hub.guests.iter().find(|g| g.entity_id as u32 == id))
-                .and_then(|g| {
-                    let records = crate::game::server_side::players::ServerPlayersRef::new(
-                        &self.server.players,
-                        &lp.common.pl,
-                        &lp.pl,
-                    );
-                    sunrise_sim::lan::GuestRead::of(g, &records)?.body.vehicle
-                })
+                .and_then(|g| self.server_player_vehicle_id(lp, g.player))
                 .or_else(|| self.mob_object(lp, id).and_then(|m| m.extra.mount))
                 .or_else(|| body_of(lp, id, |b| &b.armor_stands).and_then(|a| a.vehicle))
                 .or_else(|| {

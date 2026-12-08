@@ -1,5 +1,6 @@
 //! Level-owned K-P1 capabilities: the shared reads and the mutating effects of a loot roll, as structs of disjoint borrows.
 use sunrise_core::{geometry::Vec3, identifier::Identifier, position::BlockPos};
+use sunrise_world::loot::LootStackAccess;
 use sunrise_world::loot::access::{
     BlockFacts, ClockValues, EnvAttr, EnvValue, HolderSetRef, LevelFacts, LootEffects, LootError,
     LootLevelReads, LootNbtRead, MapId, MapSpec, WeatherFacts,
@@ -25,6 +26,17 @@ pub trait LootScoreSource {
     fn score(&self, holder: &str, objective: &str) -> Option<i32>;
 }
 
+pub trait LootSmeltingSource {
+    fn smelting_result(
+        &self,
+        input: &dyn LootStackAccess,
+    ) -> Result<Option<(Identifier, i32)>, LootError>;
+}
+
+pub trait LootLocationSource {
+    fn location_matches(&self, predicate: &serde_json::Value, at: Vec3) -> Result<bool, LootError>;
+}
+
 /// `LootLevelReads` as shared borrows of the level's own parts: no field reaches a random stream.
 pub struct LevelLootReads<'a> {
     pub level: LevelFacts<'a>,
@@ -35,6 +47,8 @@ pub struct LevelLootReads<'a> {
     pub env: &'a dyn LootEnvSource,
     pub storage: &'a dyn LootStorageSource,
     pub scores: &'a dyn LootScoreSource,
+    pub smelting: Option<&'a dyn LootSmeltingSource>,
+    pub locations: Option<&'a dyn LootLocationSource>,
 }
 
 impl LootLevelReads for LevelLootReads<'_> {
@@ -68,6 +82,23 @@ impl LootLevelReads for LevelLootReads<'_> {
 
     fn score(&self, holder: &str, objective: &str) -> Option<i32> {
         self.scores.score(holder, objective)
+    }
+
+    fn smelting_result(
+        &self,
+        input: &dyn LootStackAccess,
+    ) -> Result<Option<(Identifier, i32)>, LootError> {
+        match self.smelting {
+            Some(source) => source.smelting_result(input),
+            None => Err(LootError::Effect("smelting_result is not supplied".into())),
+        }
+    }
+
+    fn location_matches(&self, predicate: &serde_json::Value, at: Vec3) -> Result<bool, LootError> {
+        match self.locations {
+            Some(source) => source.location_matches(predicate, at),
+            None => Err(LootError::Effect("location_matches is not supplied".into())),
+        }
     }
 }
 

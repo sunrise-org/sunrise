@@ -257,7 +257,17 @@ impl crate::game::ServerGame<'_> {
         let host = self.server.lan.as_ref().ok_or(Refusal::UnknownPassage)?;
         let g = &host.hub.guests[gi];
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-        if let Some(why) = host.hub.passage_refusal(gi, &players) {
+        let empty = sunrise_sim::store::riding::RidingGraph::new();
+        let riding = if g.dimension == lp.common.lv.dim().id() {
+            lp.common.lv.store.riding()
+        } else {
+            self.server
+                .levels
+                .0
+                .home_of(&g.dimension)
+                .map_or(&empty, |lv| lv.common.store.riding())
+        };
+        if let Some(why) = host.hub.passage_refusal(gi, &players, riding) {
             return Err(why);
         }
         if players

@@ -22,6 +22,8 @@ use sunrise_mod_runtime::attachments::{
 };
 
 use sunrise_gameplay_common::game::Dim;
+use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_sim::store::family::Family;
 
 fn i32_codec() -> mod_api::AttachmentCodec<i32> {
@@ -973,14 +975,12 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
             );
             let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
             assert_eq!(game.player(lp, 123), Some(rider));
-            let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .body_parts()
-                .vehicle = Some(pig.id().get());
+            assert!(game.start_riding_target(
+                lp,
+                Target::Guest(conn),
+                Target::Mob(pig.id().get()),
+                true
+            ));
             super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                 game,
                 lp,
@@ -1035,10 +1035,7 @@ fn a_lone_mob_or_general_row_moves_under_a_new_id_and_a_ridden_pig_keeps_its_han
                 sunrise_gameplay::game::server_side::server_travel::TravelCause::NetherPortal,
                 &[],
             );
-            assert_eq!(
-                game.server.players.get(key).unwrap().body_view().vehicle,
-                Some(pig.id().get())
-            );
+            assert_eq!(game.side_guest_vehicle(lp, conn), Some(pig.id().get()));
             assert_eq!(game.entity(lp, pig.id().get()), Some(pig));
             assert_eq!(stored(charge, game, lp, pig), Some(5));
             assert_eq!(

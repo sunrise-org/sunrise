@@ -3,7 +3,7 @@
 //! an entity, faded by camera distance, depth below the entity and the light
 //! at each block.
 use crate::{
-    blocks::BlockFacts, hud::Rect, mesher::Vertex, mobs::Mob, text_display::TextDisplayData,
+    blocks::BlockFacts, display_render::TextDisplayData, hud::Rect, mesher::Vertex, mobs::Mob,
     world::World,
 };
 use glam::DVec3;

@@ -14,7 +14,6 @@ use sunrise_sim::{
         entity_store::{EntityStore, StoreView},
         key::{EntityKey, Occupant},
         occupant::ClientOccupant,
-        riding::RidingGraph,
         sim_caps::{Interp, Retire, RetireReason},
         synced::{
             SyncedEffects,
@@ -37,17 +36,28 @@ pub struct ReplicaId {
 #[derive(Clone, Copy, Debug)]
 pub struct ReplicaSerials {
     next: Option<ReplicaSerial>,
+    next_player_record: u64,
 }
 
 impl Default for ReplicaSerials {
     fn default() -> Self {
         Self {
             next: Some(ReplicaSerial::FIRST),
+            next_player_record: 1,
         }
     }
 }
 
 impl ReplicaSerials {
+    /// The next `PlayerRecord`; panics only after `u64::MAX` records in one session.
+    pub fn next_player_record(&mut self) -> PlayerRecord {
+        let raw = self.next_player_record;
+        self.next_player_record = raw
+            .checked_add(1)
+            .expect("a session mints fewer than u64::MAX player records");
+        PlayerRecord::new(raw).expect("player record counter starts at 1")
+    }
+
     /// The next serial; panics only after `u64::MAX` replicas in one session.
     pub fn mint(&mut self) -> ReplicaSerial {
         let serial = self
@@ -201,7 +211,6 @@ pub struct ReplicaRegistry {
     live_poses: SlotColumn<LivePose>,
     present: SlotColumn<Presentation>,
     pending_local_attributes: Option<(ReplicaId, PendingLocalAttributes)>,
-    next_player_record: u64,
     player_records_by_uuid: FxHashMap<u128, PlayerRecord>,
     player_uuids_by_record: FxHashMap<PlayerRecord, u128>,
 }
@@ -216,7 +225,6 @@ impl ReplicaRegistry {
             live_poses: SlotColumn::new(),
             present: SlotColumn::new(),
             pending_local_attributes: None,
-            next_player_record: 1,
             player_records_by_uuid: FxHashMap::default(),
             player_uuids_by_record: FxHashMap::default(),
         }
@@ -255,18 +263,25 @@ impl ReplicaRegistry {
     }
 
     /// Mints or returns the session-scoped `PlayerRecord` for `uuid`, stable across respawn and tracking re-entry.
-    pub fn ensure_player_record(&mut self, uuid: u128) -> PlayerRecord {
+    pub fn ensure_player_record(
+        &mut self,
+        serials: &mut ReplicaSerials,
+        uuid: u128,
+    ) -> PlayerRecord {
         if let Some(&record) = self.player_records_by_uuid.get(&uuid) {
             return record;
         }
-        let raw = self.next_player_record;
-        self.next_player_record = raw
-            .checked_add(1)
-            .expect("a session mints fewer than u64::MAX player records");
-        let record = PlayerRecord::new(raw).expect("player record counter starts at 1");
+        let record = serials.next_player_record();
         self.player_records_by_uuid.insert(uuid, record);
         self.player_uuids_by_record.insert(record, uuid);
         record
+    }
+
+    /// Retires `uuid`'s `PlayerRecord` (`PlayerInfoRemove`); a later sighting mints a fresh one.
+    pub fn retire_player_record(&mut self, uuid: u128) -> Option<PlayerRecord> {
+        let record = self.player_records_by_uuid.remove(&uuid)?;
+        self.player_uuids_by_record.remove(&record);
+        Some(record)
     }
 
     /// The session-scoped `PlayerRecord` for `uuid`, if sighted in this session.
@@ -423,20 +438,21 @@ impl ReplicaRegistry {
         self.pending_local_attributes = None;
     }
 
-    /// Retires the replica holding `wire` from the registry, riding graph, endpoint facts and store.
+    /// Retires the replica holding `wire` from the registry, endpoint facts and store, detaching its riding there.
     pub fn retire_local(
         &mut self,
         store: &mut EntityStore<ClientOccupant>,
         facts: &mut EndpointFactTable,
-        riding: &mut RidingGraph<EntityKey>,
         wire: EntityId,
         reason: RemovalReason,
     ) -> Option<(EntityKey, ReplicaId)> {
         let key = self.key_by_wire(wire)?;
         let replica = self.detach(wire)?;
-        riding.detach_all(key);
         facts.remove(key);
-        store.edit().remove(key, reason);
+        let mut edit = store.edit();
+        edit.stop_riding(ClientOccupant(key));
+        edit.eject_passengers(ClientOccupant(key));
+        edit.remove(key, reason);
         Some((key, replica))
     }
 
@@ -713,5 +729,49 @@ impl Retire for ClientRetire {
 
     fn is_retired(&self) -> bool {
         self.retired.is_some()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{ReplicaRegistry, ReplicaSerials};
+    use sunrise_core::LevelKey;
+    use sunrise_sim::lan::view_transition::{RoleBinding, ViewEpoch, ViewRole};
+
+    const UUID: u128 = 0x1234;
+
+    fn registry() -> ReplicaRegistry {
+        ReplicaRegistry::new(RoleBinding {
+            role: ViewRole::Active,
+            epoch: ViewEpoch::new(1),
+            level: LevelKey::OVERWORLD,
+        })
+    }
+
+    #[test]
+    fn retired_player_record_is_replaced_by_a_greater_one() {
+        let mut serials = ReplicaSerials::default();
+        let mut registry = registry();
+        let first = registry.ensure_player_record(&mut serials, UUID);
+        assert_eq!(registry.retire_player_record(UUID), Some(first));
+        assert_eq!(registry.uuid_of_player_record(first), None);
+        assert_eq!(registry.player_record_of(UUID), None);
+        let second = registry.ensure_player_record(&mut serials, UUID);
+        assert!(second.get() > first.get());
+        assert_eq!(registry.uuid_of_player_record(second), Some(UUID));
+        assert_eq!(registry.retire_player_record(0xdead), None);
+    }
+
+    #[test]
+    fn player_records_never_repeat_across_clears_and_registries() {
+        let mut serials = ReplicaSerials::default();
+        let mut registry = registry();
+        let first = registry.ensure_player_record(&mut serials, UUID);
+        registry.clear_player_records();
+        let second = registry.ensure_player_record(&mut serials, UUID);
+        let mut fresh = self::registry();
+        let third = fresh.ensure_player_record(&mut serials, UUID);
+        assert!(first.get() < second.get());
+        assert!(second.get() < third.get());
     }
 }

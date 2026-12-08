@@ -65,7 +65,6 @@ pub struct TestRecord {
     pub food_heard: (i32, f32),
     pub yaw: f32,
     pub pitch: f32,
-    pub vehicle: Option<u32>,
     pub known_movement: Vec3,
     pub presence: PlayerPresence,
     pub carry: BodyCarry,
@@ -111,7 +110,6 @@ impl std::fmt::Debug for TestRecord {
             .field("food_heard", &self.food_heard)
             .field("yaw", &self.yaw)
             .field("pitch", &self.pitch)
-            .field("vehicle", &self.vehicle)
             .field("presence", &self.presence)
             .field("death", &self.death)
             .field("experience", &self.experience)
@@ -152,7 +150,6 @@ impl TestRecord {
             food_heard: (20, 5.0),
             yaw: 0.0,
             pitch: 0.0,
-            vehicle: None,
             known_movement: Vec3::default(),
             presence: PlayerPresence::default(),
             carry: BodyCarry::default(),
@@ -217,7 +214,6 @@ impl TestRecord {
             body: BodyCell::new(&mut self.body, &mut self.food_heard),
             yaw: &mut self.yaw,
             pitch: &mut self.pitch,
-            vehicle: &mut self.vehicle,
             known_movement: &mut self.known_movement,
             presence: &mut self.presence,
             carry: &mut self.carry,
@@ -230,7 +226,6 @@ impl TestRecord {
             body: super::BodyRef::new(&self.body),
             yaw: self.yaw,
             pitch: self.pitch,
-            vehicle: self.vehicle,
             known_movement: self.known_movement,
             presence: &self.presence,
             carry: &self.carry,
@@ -258,7 +253,6 @@ impl TestRecord {
                 body: BodyCell::new(&mut self.body, &mut self.food_heard),
                 yaw: &mut self.yaw,
                 pitch: &mut self.pitch,
-                vehicle: &mut self.vehicle,
                 known_movement: &mut self.known_movement,
                 presence: &mut self.presence,
                 carry: &mut self.carry,
@@ -349,7 +343,6 @@ impl TestRecord {
                 body: BodyCell::new(&mut self.body, &mut self.food_heard),
                 yaw: &mut self.yaw,
                 pitch: &mut self.pitch,
-                vehicle: &mut self.vehicle,
                 known_movement: &mut self.known_movement,
                 presence: &mut self.presence,
                 carry: &mut self.carry,

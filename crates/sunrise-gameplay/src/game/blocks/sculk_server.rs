@@ -139,7 +139,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         let body = lp.common.pl.player.as_ref()?;
-        let (key, guard) = self.acting_record(lp);
+        let (key, guard) = self.acting_record(lp)?;
         let uuid = self.acting_source_uuid()?;
         Some(PlayerSource {
             lock: crate::game::server_side::respawn_scope::ActorLock { key, body: guard },
@@ -1036,7 +1036,8 @@ impl crate::game::ServerGame<'_> {
             if on_ground && !self.common.spectator(&lp.common) {
                 self.step_on_redstone_ore(lp, at, crouch);
             }
-            self.mount_events(lp, Who::Player, lp.common.pl.riding, true);
+            let vehicle = self.server_acting_vehicle_id(lp);
+            self.mount_events(lp, Who::Player, vehicle, true);
             let in_water = self.in_water_at(lp, at);
             self.entity_motion_events(
                 lp,

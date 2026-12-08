@@ -31,7 +31,11 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::arrows::ArrowBody;
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
-    classes_generated::kind_spec,
+    classes_generated::{
+        AbstractArrowC, AreaEffectCloudC, ArrowC, EndCrystalC, EntityC, FallingBlockEntityC,
+        FireballC, FireworkRocketEntityC, PrimedTntC, ThrowableItemProjectileC, ThrownTridentC,
+        WitherSkullC, kind_spec,
+    },
     column::SlotColumn,
     family::Family,
     key::EntityKey,
@@ -349,17 +353,23 @@ impl crate::game::ClientGame<'_> {
         {
             // AreaEffectCloud.DATA_RADIUS, DATA_WAITING and DATA_PARTICLE.
             for (index, _, value) in values {
-                let particle = match (index, value) {
-                    (10, Value::Particle(p)) => self.received_particle(lp, p, at),
+                let particle = match value {
+                    Value::Particle(p) if *index == AreaEffectCloudC::DATA_PARTICLE.index() => {
+                        self.received_particle(lp, p, at)
+                    }
                     _ => None,
                 };
                 let Some(c) = self.client.remote_clouds.iter_mut().find(|c| c.id == id) else {
                     return;
                 };
-                match (index, value) {
-                    (8, Value::Float(r)) => c.radius = *r,
-                    (9, Value::Bool(w)) => c.waiting = *w,
-                    (10, Value::Particle(_)) => {
+                match value {
+                    Value::Float(r) if *index == AreaEffectCloudC::DATA_RADIUS.index() => {
+                        c.radius = *r;
+                    }
+                    Value::Bool(w) if *index == AreaEffectCloudC::DATA_WAITING.index() => {
+                        c.waiting = *w;
+                    }
+                    Value::Particle(_) if *index == AreaEffectCloudC::DATA_PARTICLE.index() => {
                         if let Some(particle) = particle {
                             c.particle = particle;
                         }
@@ -375,11 +385,15 @@ impl crate::game::ClientGame<'_> {
                 let Some(r) = lp.common.lv.bodies.rockets.get_mut(key) else {
                     break;
                 };
-                match (index, value) {
+                match value {
                     // Entity.DATA_SILENT: suppresses client burst blast and twinkle sounds.
-                    (4, Value::Bool(silent)) => r.silent = *silent,
+                    Value::Bool(silent) if *index == EntityC::DATA_SILENT.index() => {
+                        r.silent = *silent;
+                    }
                     // FireworkRocketEntity.DATA_ID_FIREWORKS_ITEM: its explosions for `createFireworks`.
-                    (8, Value::Item(stack)) => {
+                    Value::Item(stack)
+                        if *index == FireworkRocketEntityC::DATA_ID_FIREWORKS_ITEM.index() =>
+                    {
                         if let Some(stack) = self.to_stack(stack) {
                             let (_, explosions) = fireworks_of(&stack);
                             r.explosions = explosions.into();
@@ -387,11 +401,17 @@ impl crate::game::ClientGame<'_> {
                         }
                     }
                     // DATA_ATTACHED_TO_TARGET (OptionalInt: the id plus 1).
-                    (9, Value::Id(v)) => {
+                    Value::Id(v)
+                        if *index == FireworkRocketEntityC::DATA_ATTACHED_TO_TARGET.index() =>
+                    {
                         r.attached_to = (*v != 0).then(|| v.wrapping_sub(1) as u32);
                     }
                     // DATA_SHOT_AT_ANGLE.
-                    (10, Value::Bool(a)) => r.angled = *a,
+                    Value::Bool(a)
+                        if *index == FireworkRocketEntityC::DATA_SHOT_AT_ANGLE.index() =>
+                    {
+                        r.angled = *a;
+                    }
                     _ => {}
                 }
             }
@@ -400,13 +420,15 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         // Fireball.DATA_ITEM_STACK: the item a fireball is drawn as; ThrowableItemProjectile.DATA_ITEM_STACK: the potion it is.
-        if let Some(stack) = values
-            .iter()
-            .find_map(|(index, _, value)| match (index, value) {
-                (8, Value::Item(stack)) => Some(stack),
-                _ => None,
-            })
-            && let Some(stack) = self.to_stack(stack)
+        if let Some(stack) = values.iter().find_map(|(index, _, value)| match value {
+            Value::Item(stack)
+                if *index == ThrowableItemProjectileC::DATA_ITEM_STACK.index()
+                    || *index == FireballC::DATA_ITEM_STACK.index() =>
+            {
+                Some(stack)
+            }
+            _ => None,
+        }) && let Some(stack) = self.to_stack(stack)
         {
             let projectiles = &mut lp.common.lv.bodies.projectiles;
             if let Some(p) = projectiles.get_mut(key).filter(|p| {
@@ -424,10 +446,14 @@ impl crate::game::ClientGame<'_> {
             let bodies = &mut lp.common.lv.bodies;
             if let Some(t) = bodies.tnts.get_mut(key) {
                 // PrimedTnt.DATA_FUSE_ID and DATA_BLOCK_STATE_ID.
-                match (index, value) {
-                    (5, Value::Bool(no_gravity)) => t.no_gravity = *no_gravity,
-                    (8, Value::Int(fuse)) => t.fuse = *fuse,
-                    (9, Value::Id(raw)) => {
+                match value {
+                    Value::Bool(no_gravity) if *index == EntityC::DATA_NO_GRAVITY.index() => {
+                        t.no_gravity = *no_gravity;
+                    }
+                    Value::Int(fuse) if *index == PrimedTntC::DATA_FUSE_ID.index() => {
+                        t.fuse = *fuse;
+                    }
+                    Value::Id(raw) if *index == PrimedTntC::DATA_BLOCK_STATE_ID.index() => {
                         t.block_state = tnt_block_state(
                             BlockStateId(*raw as u32),
                             self.common.pack.assets.registry,
@@ -437,58 +463,76 @@ impl crate::game::ClientGame<'_> {
                 }
             } else if let Some(f) = bodies.falling.get_mut(key) {
                 // FallingBlockEntity.DATA_START_POS (the model's seed).
-                match (index, value) {
-                    (5, Value::Bool(no_gravity)) => f.no_gravity = *no_gravity,
-                    (8, Value::Pos(p)) => f.start_pos = BlockPos::new(p[0], p[1], p[2]),
+                match value {
+                    Value::Bool(no_gravity) if *index == EntityC::DATA_NO_GRAVITY.index() => {
+                        f.no_gravity = *no_gravity;
+                    }
+                    Value::Pos(p) if *index == FallingBlockEntityC::DATA_START_POS.index() => {
+                        f.start_pos = BlockPos::new(p[0], p[1], p[2]);
+                    }
                     _ => {}
                 }
             } else if let Some(c) = bodies.crystals.get_mut(key) {
                 // EndCrystal.DATA_BEAM_TARGET and DATA_SHOW_BOTTOM.
-                match (index, value) {
-                    (8, Value::OptPos(beam)) => c.beam = *beam,
-                    (9, Value::Bool(show)) => c.show_bottom = *show,
+                match value {
+                    Value::OptPos(beam) if *index == EndCrystalC::DATA_BEAM_TARGET.index() => {
+                        c.beam = *beam;
+                    }
+                    Value::Bool(show) if *index == EndCrystalC::DATA_SHOW_BOTTOM.index() => {
+                        c.show_bottom = *show;
+                    }
                     _ => {}
                 }
             } else if let Some(t) = bodies.tridents.get_mut(key) {
                 // AbstractArrow.ID_FLAGS (no physics) and IN_GROUND, and ThrownTrident.ID_LOYALTY.
-                match (index, value) {
-                    (5, Value::Bool(no_gravity)) => t.no_gravity = *no_gravity,
-                    (8, Value::Byte(flags)) => t.no_physics = flags & 2 != 0,
-                    (10, Value::Bool(in_ground)) => t.in_ground = *in_ground,
-                    (11, Value::Byte(loyalty)) => t.loyalty = u32::from(*loyalty as u8),
+                match value {
+                    Value::Bool(no_gravity) if *index == EntityC::DATA_NO_GRAVITY.index() => {
+                        t.no_gravity = *no_gravity;
+                    }
+                    Value::Byte(flags) if *index == AbstractArrowC::ID_FLAGS.index() => {
+                        t.no_physics = flags & 2 != 0;
+                    }
+                    Value::Bool(in_ground) if *index == AbstractArrowC::IN_GROUND.index() => {
+                        t.in_ground = *in_ground;
+                    }
+                    Value::Byte(loyalty) if *index == ThrownTridentC::ID_LOYALTY.index() => {
+                        t.loyalty = u32::from(*loyalty as u8);
+                    }
                     _ => {}
                 }
             } else if let Some(p) = bodies.projectiles.get_mut(key) {
-                match (&mut p.kind, index, value) {
+                match (&mut p.kind, value) {
                     // Entity.DATA_SHARED_FLAGS_ID's FLAG_ONFIRE: the flag goes off when the server's fire is out.
-                    (_, 0, Value::Byte(flags)) => {
+                    (_, Value::Byte(flags)) if *index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
                         if let Some(a) = p.arrow.as_mut() {
                             a.synced_fire = flags & 1 != 0;
                         } else {
                             p.synced_fire = flags & 1 != 0;
                         }
                     }
-                    (_, 1, Value::Int(air_supply)) => p.air_supply = *air_supply,
+                    (_, Value::Int(air_supply))
+                        if *index == EntityC::DATA_AIR_SUPPLY_ID.index() =>
+                    {
+                        p.air_supply = *air_supply;
+                    }
                     // AbstractArrow.ID_FLAGS (critical) and IN_GROUND.
                     (
                         ProjectileKind::Arrow { critical, .. }
                         | ProjectileKind::SpectralArrow { critical, .. },
-                        8,
                         Value::Byte(flags),
-                    ) => {
+                    ) if *index == AbstractArrowC::ID_FLAGS.index() => {
                         *critical = flags & 1 != 0;
                         if let Some(a) = p.arrow.as_mut() {
                             a.no_physics = flags & 2 != 0;
                         }
                     }
-                    (_, 5, Value::Bool(no_gravity)) => {
+                    (_, Value::Bool(no_gravity)) if *index == EntityC::DATA_NO_GRAVITY.index() => {
                         p.no_gravity = *no_gravity;
                     }
                     (
                         ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. },
-                        10,
                         Value::Bool(in_ground),
-                    ) => {
+                    ) if *index == AbstractArrowC::IN_GROUND.index() => {
                         // AbstractArrow.onSyncedDataUpdated: IN_GROUND turning true after the first tick starts the shake.
                         if *in_ground
                             && !p.stuck
@@ -506,15 +550,16 @@ impl crate::game::ClientGame<'_> {
                     // Arrow.ID_EFFECT_COLOR.
                     (
                         ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. },
-                        11,
                         Value::Int(color),
-                    ) => {
+                    ) if *index == ArrowC::ID_EFFECT_COLOR.index() => {
                         if let Some(a) = p.arrow.as_mut() {
                             a.effect_color = *color;
                         }
                     }
                     // WitherSkull.DATA_DANGEROUS.
-                    (ProjectileKind::WitherSkull { dangerous }, 8, Value::Bool(d)) => {
+                    (ProjectileKind::WitherSkull { dangerous }, Value::Bool(d))
+                        if *index == WitherSkullC::DATA_DANGEROUS.index() =>
+                    {
                         *dangerous = *d;
                     }
                     _ => {}

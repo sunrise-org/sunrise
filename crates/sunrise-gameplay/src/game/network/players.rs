@@ -211,7 +211,6 @@ pub fn turn_all<'a>(
         body: BodyCell::new(&mut common.player, &mut server.food_heard),
         yaw: &mut common.yaw,
         pitch: &mut common.pitch,
-        vehicle: &mut common.riding,
         known_movement: &mut server.known_movement,
         presence: &mut server.presence,
         carry: &mut server.carry,
@@ -269,7 +268,6 @@ pub fn turn_body_parts<'a>(
         body: BodyCell::new(&mut common.player, &mut server.food_heard),
         yaw: &mut common.yaw,
         pitch: &mut common.pitch,
-        vehicle: &mut common.riding,
         known_movement: &mut server.known_movement,
         presence: &mut server.presence,
         carry: &mut server.carry,
@@ -282,7 +280,6 @@ pub fn turn_body_view<'a>(common: &'a CommonPlayer, server: &'a ServerPlayer) ->
         body: BodyRef::new(&common.player),
         yaw: common.yaw,
         pitch: common.pitch,
-        vehicle: common.riding,
         known_movement: server.known_movement,
         presence: &server.presence,
         carry: &server.carry,
@@ -313,7 +310,6 @@ pub fn turn_both<'a>(
         body: BodyCell::new(&mut common.player, &mut server.food_heard),
         yaw: &mut common.yaw,
         pitch: &mut common.pitch,
-        vehicle: &mut common.riding,
         known_movement: &mut server.known_movement,
         presence: &mut server.presence,
         carry: &mut server.carry,
@@ -1891,7 +1887,10 @@ impl crate::game::ServerGame<'_> {
             After::PlayerEquip {
                 body, slot, stack, ..
             } => {
-                if self.acting_record(lp).1 == body {
+                if self
+                    .acting_record(lp)
+                    .is_some_and(|(_, acting)| acting == body)
+                {
                     self.native_as_acting(lp, |game, lp| {
                         game.player_equipped(lp, &slot, stack.as_ref());
                         game.apply_equipment(lp);
@@ -1904,7 +1903,11 @@ impl crate::game::ServerGame<'_> {
                 prototype,
                 ..
             } => {
-                if self.acting_record(lp).1 == body && self.native_live_acting_body(lp).is_some() {
+                if self
+                    .acting_record(lp)
+                    .is_some_and(|(_, acting)| acting == body)
+                    && self.native_live_acting_body(lp).is_some()
+                {
                     let ran = self.in_level_key(lp, level, move |game, lp| {
                         game.give_pickup(lp, prototype);
                     });
@@ -1921,7 +1924,10 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             After::TriggerPlayer { body, trigger, .. } => {
-                if self.acting_record(lp).1 == body {
+                if self
+                    .acting_record(lp)
+                    .is_some_and(|(_, acting)| acting == body)
+                {
                     self.trigger_player(lp, trigger);
                 }
             }

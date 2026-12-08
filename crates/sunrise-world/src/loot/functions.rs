@@ -10,12 +10,11 @@ pub mod item;
 
 use super::access::{LootCx, LootError, LootItems, LootRegistries, RegisteredCall};
 use super::bind::LootGeneration;
-use super::eval::{apply_function, registered_failure, unsupported};
+use super::eval::{apply_function, registered_failure};
 use super::item_predicates;
 use super::schema::FunctionBody;
 use super::visit::VisitStack;
 use crate::rows::RowRegistry;
-use std::cell::Cell;
 use sunrise_core::identifier::Identifier;
 
 /// Applies one function body to a candidate; its condition and visit-stack entry were handled by `apply_function`.
@@ -116,30 +115,25 @@ pub(super) fn route<I: LootItems>(
     }
 }
 
-/// `FilteredFunction`'s `item_filter`, with tag membership answered by the registry rows.
-fn filter_holds<I: LootItems>(
+/// `FilteredFunction`'s `item_filter`, with tag membership answered by the registry rows, else by the items' tags.
+pub(super) fn filter_holds<I: LootItems>(
     filter: &serde_json::Value,
     stack: &mut I::Candidate,
     cx: &mut LootCx<'_, '_, I>,
 ) -> Result<bool, LootError> {
     let items = cx.ops.items;
-    let registries = items.registries();
-    let unanswered = Cell::new(None::<String>);
-    let held = {
-        let view = items.edit(stack).as_view();
-        item_predicates::matches(filter, view, |registry, tag, id| {
-            member(registries, registry, tag, id).unwrap_or_else(|| {
-                unanswered.set(Some(registry.to_owned()));
-                false
-            })
-        })
-    };
-    match unanswered.take() {
-        Some(registry) => Err(unsupported(&format!(
-            "item_filter membership in a {registry} tag"
-        ))),
-        None => Ok(held),
-    }
+    let view = items.edit(stack).as_view();
+    Ok(item_predicates::matches(
+        filter,
+        view,
+        |registry, tag, id| contains_tag(items, registry, tag, id),
+    ))
+}
+
+/// Whether `id` is in `tag` of `registry`: the row tables where the registry has rows, else `LootItems::in_tag`.
+pub(super) fn contains_tag<I: LootItems>(items: &I, registry: &str, tag: &str, id: &str) -> bool {
+    member(items.registries(), registry, tag, id)
+        .unwrap_or_else(|| items.in_tag(registry, tag, id).unwrap_or(false))
 }
 
 /// Whether `id` is in `tag` of `registry`, or `None` for a registry that has no row table.

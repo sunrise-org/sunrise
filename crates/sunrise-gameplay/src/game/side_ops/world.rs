@@ -99,12 +99,8 @@ impl SideOps for crate::game::server_side::ServerState {
         game: &Self::Game<'_>,
         id: u32,
     ) -> Option<ServerResident> {
-        let target = game
-            .server
-            .levels
-            .0
-            .directory()
-            .resolve(mod_api::EntityId::new(id)?)?;
+        let entity_id = mod_api::EntityId::new(id)?;
+        let target = game.server.levels.0.directory().resolve(entity_id)?;
         match target {
             ServerTarget::Entity(entry) => {
                 let (store, dim) = level_store(lp, game, entry.level)?;
@@ -126,6 +122,11 @@ impl SideOps for crate::game::server_side::ServerState {
                 let (store, dim) = level_store(lp, game, alias.level)?;
                 let key = alias.dragon_occupant.entity_key()?;
                 store.base(key).filter(|base| !base.is_removed())?;
+                store
+                    .part_aliases(key)
+                    .iter()
+                    .any(|&(pid, candidate)| pid == entity_id && candidate == alias)
+                    .then_some(())?;
                 Some(ServerResident {
                     level: alias.level,
                     dim,

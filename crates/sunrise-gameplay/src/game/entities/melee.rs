@@ -536,7 +536,8 @@ impl crate::game::ServerGame<'_> {
         let damaging = amount > 0.0 || enchant_bonus * scale > 0.0;
         // Item.getAttackDamageBonus (a mace's smash), before the critical hit.
         amount += self.smash_damage_bonus(lp, target_kind, victim);
-        let vanilla_crit = living && self.common.critical_attack(&lp.common, scale);
+        let riding = self.server_acting_vehicle_id(lp).is_some();
+        let vanilla_crit = living && self.common.critical_attack(&lp.common, scale, riding);
         let mut crit = vanilla_crit;
         let mut multiplier = if vanilla_crit { 1.5 } else { 1.0 };
         if living && damaging {

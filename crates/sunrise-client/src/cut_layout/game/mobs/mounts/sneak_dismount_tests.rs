@@ -9,6 +9,8 @@ use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU32, Ordering},
 };
+use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_sim::{mobs::equine, sprint::Keys};
 
 /// Cancels every dismount while `keep` is set, and counts the dismounts it hears.
@@ -91,7 +93,7 @@ fn entity_key(
 fn underwater_dismount_obeys_the_listener_without_sneak() {
     with_horse(|game, horse, keep, leaves| {
         game.with_turn(|game, lp| {
-            lp.common.pl.riding = Some(horse);
+            assert!(game.start_riding_target(lp, Target::Player, Target::Mob(horse), true));
             assert!(game.run_command(lp, "fill 0 100 0 15 104 15 water"));
             assert!(
                 game.rider_eyes_in_water(lp),
@@ -103,14 +105,14 @@ fn underwater_dismount_obeys_the_listener_without_sneak() {
             };
             assert!(game.tick_mount_riding(lp, keys));
             assert_eq!(leaves.load(Ordering::SeqCst), 1);
-            assert_eq!(lp.common.pl.riding, Some(horse));
+            assert_eq!(game.side_player_vehicle(lp), Some(horse));
             let input = rider(game, lp, horse).unwrap();
             assert_eq!(input.forward, 1.0);
             assert!(!input.sneak);
             keep.store(false, Ordering::SeqCst);
             assert!(game.tick_mount_riding(lp, keys));
             assert_eq!(leaves.load(Ordering::SeqCst), 2);
-            assert_eq!(lp.common.pl.riding, None);
+            assert_eq!(game.side_player_vehicle(lp), None);
             assert!(rider(game, lp, horse).is_none());
         });
     });
@@ -121,7 +123,7 @@ fn underwater_dismount_obeys_the_listener_without_sneak() {
 fn a_dead_mount_never_receives_input_even_when_dismount_is_cancelled() {
     with_horse(|game, horse, keep, leaves| {
         game.with_turn(|game, lp| {
-            lp.common.pl.riding = Some(horse);
+            assert!(game.start_riding_target(lp, Target::Player, Target::Mob(horse), true));
             let key = entity_key(lp, horse).unwrap();
             lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 0.0;
             for cancelled in [true, false] {
@@ -138,7 +140,7 @@ fn a_dead_mount_never_receives_input_even_when_dismount_is_cancelled() {
                     rider(game, lp, horse).is_none(),
                     "dead mounts receive no input"
                 );
-                assert_eq!(lp.common.pl.riding, cancelled.then_some(horse));
+                assert_eq!(game.side_player_vehicle(lp), cancelled.then_some(horse));
             }
             assert_eq!(leaves.load(Ordering::SeqCst), 2);
         });
@@ -150,7 +152,7 @@ fn a_dead_mount_never_receives_input_even_when_dismount_is_cancelled() {
 fn a_kept_local_rider_still_drives_and_sneaks() {
     with_horse(|game, horse, keep, leaves| {
         game.with_turn(|game, lp| {
-            lp.common.pl.riding = Some(horse);
+            assert!(game.start_riding_target(lp, Target::Player, Target::Mob(horse), true));
             let keys = Keys {
                 forward: true,
                 left: true,
@@ -161,7 +163,7 @@ fn a_kept_local_rider_still_drives_and_sneaks() {
             assert!(game.tick_mount_riding(lp, keys));
             assert_eq!(leaves.load(Ordering::SeqCst), 1, "the dismount was asked");
             assert_eq!(
-                lp.common.pl.riding,
+                game.side_player_vehicle(lp),
                 Some(horse),
                 "the listener kept the rider on"
             );
@@ -181,7 +183,7 @@ fn a_kept_local_rider_still_drives_and_sneaks() {
                 }
             ));
             assert_eq!(leaves.load(Ordering::SeqCst), 2);
-            assert_eq!(lp.common.pl.riding, None);
+            assert_eq!(game.side_player_vehicle(lp), None);
             assert!(rider(game, lp, horse).is_none(), "the mount lost its rider");
         });
     });
@@ -197,22 +199,23 @@ fn a_kept_server_player_still_drives_and_sneaks() {
         game.with_turn(|game, lp| {
             let set_input = |game: &mut sunrise_gameplay::game::ServerGame<'_>, input: u8| {
                 let guests = &mut game.server.lan.as_mut().unwrap().hub.guests;
-                let key = guests.update(0, |g| {
-                    g.input = input;
-                    g.player
-                });
-                let body = &mut game.server.players.get_mut(key).unwrap().body_parts();
-                *body.vehicle = Some(horse);
-                body.presence.vehicle_order = 1;
+                guests.update(0, |g| g.input = input);
             };
-            let vehicle = |game: &sunrise_gameplay::game::ServerGame<'_>| {
-                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                game.server.players.get(key).unwrap().body_view().vehicle
-            };
+            let conn = game.server.lan.as_ref().unwrap().hub.guests[0].conn;
+            let vehicle =
+                |game: &sunrise_gameplay::game::ServerGame<'_>,
+                 lp: &sunrise_gameplay::game::server_side::ServerTurn| {
+                    game.side_guest_vehicle(lp, conn)
+                };
+            assert!(game.start_riding_target(lp, Target::Guest(conn), Target::Mob(horse), true));
             set_input(game, INPUT);
             game.guest_vehicle_tick(lp, 2);
             assert_eq!(leaves.load(Ordering::SeqCst), 1, "the dismount was asked");
-            assert_eq!(vehicle(game), Some(horse), "the listener kept the guest on");
+            assert_eq!(
+                vehicle(game, lp),
+                Some(horse),
+                "the listener kept the guest on"
+            );
             let r = rider(game, lp, horse).expect("the kept mount reads the guest");
             assert_eq!((r.strafe, r.forward), (1.0, 1.0));
             assert!(r.jumping, "the jump key reaches the mount");
@@ -224,7 +227,7 @@ fn a_kept_server_player_still_drives_and_sneaks() {
             set_input(game, SHIFT);
             game.guest_vehicle_tick(lp, 2);
             assert_eq!(leaves.load(Ordering::SeqCst), 2);
-            assert_eq!(vehicle(game), None);
+            assert_eq!(vehicle(game, lp), None);
             assert!(rider(game, lp, horse).is_none(), "the mount lost its rider");
         });
     });
@@ -241,7 +244,7 @@ fn a_destroyed_vehicle_asks_once_to_let_its_local_rider_go() {
             game.remove_mob_now(lp, horse, false);
             assert_eq!(leaves.load(Ordering::SeqCst), 1, "one ask for one edge");
             assert_eq!(
-                lp.common.pl.riding,
+                game.side_player_vehicle(lp),
                 Some(horse),
                 "the listener kept the rider"
             );

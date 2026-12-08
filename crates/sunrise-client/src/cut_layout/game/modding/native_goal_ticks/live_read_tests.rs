@@ -272,8 +272,6 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                 let mut parts = server.players.get_mut(key).unwrap().body_parts();
                 parts.seed([f64::from(id), 64.0, 5.0]);
                 if let Some(body) = body {
-                    *parts.vehicle = Some(9002);
-                    parts.presence.vehicle_order = 0;
                     parts.body.install(|_| Box::new(body));
                 }
                 server
@@ -292,15 +290,37 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                 .clone();
             let (mut actor, mut actor_base) = loose_mob(kind.clone(), 9001, Vec3::ZERO, 0.0);
             actor.extra.mount = Some(9002);
-            actor.extra.vehicle_order = 0;
             let (vehicle, vehicle_base) = loose_mob(kind.clone(), 9002, Vec3::ZERO, 0.0);
             let live = OneMob(&vehicle, &vehicle_base);
             // The player's child remains in Game, so backtracking must cross from Game
             // to the player and then the loaned vehicle before visiting the actor.
-            let (mut carried, carried_base) = loose_mob(kind, 9003, Vec3::ZERO, 0.0);
-            carried.extra.mount = Some(13);
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
-            game.admit_new_mob(lp, carried_base, ColdBase::new(), carried);
+            for id in [9001, 9002, 9003] {
+                let (mob, base) = loose_mob(kind.clone(), id, Vec3::ZERO, 0.0);
+                game.admit_new_mob(lp, base, ColdBase::new(), mob);
+            }
+            let target = sunrise_gameplay_common::game::commands_common::Target::Mob;
+            assert!(game.start_riding_target(lp, target(9001), target(9002), true));
+            assert!(game.start_riding_target(
+                lp,
+                sunrise_gameplay_common::game::commands_common::Target::Guest(13),
+                target(9002),
+                true
+            ));
+            let (carried_ref, vehicle_player) = {
+                let host = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
+                (
+                    game.entity(lp, 9003).unwrap(),
+                    game.player(lp, 13).unwrap().body(&host).unwrap().entity(),
+                )
+            };
+            assert_eq!(
+                game.entity_ride_player(lp, carried_ref, vehicle_player, true),
+                Ok(())
+            );
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -728,22 +748,12 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 ),
             );
             game.admit_new_boat(lp, boat_base, ColdBase::new(), boat);
-            let key = game
-                .server
-                .lan
-                .as_ref()
-                .unwrap()
-                .hub
-                .guest(12)
-                .unwrap()
-                .player;
-            *game
-                .server
-                .players
-                .get_mut(key)
-                .unwrap()
-                .body_parts()
-                .vehicle = Some(51);
+            assert!(game.start_riding_target(
+                lp,
+                sunrise_gameplay_common::game::commands_common::Target::Guest(12),
+                sunrise_gameplay_common::game::commands_common::Target::Boat(51),
+                true
+            ));
             game.guest_vehicle_tick(lp, 12);
             assert_eq!(
                 guest.body_yaw(&sunrise_gameplay::game::server_side::ServerAtRef {

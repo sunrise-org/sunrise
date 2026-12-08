@@ -747,7 +747,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(x, y, z),
             mode.creative(),
             mode.is_sleeping(),
-            state.vehicle.is_some(),
+            self.server_player_vehicle_id(lp, g.player).is_some(),
             players
                 .progress_view(g.player)
                 .expect(NO_RECORD)
@@ -901,9 +901,7 @@ impl crate::game::ServerGame<'_> {
                 .guests
                 .iter()
                 .filter(|g| {
-                    players
-                        .body_view(g.player)
-                        .and_then(|b| b.vehicle)
+                    self.server_player_vehicle_id(lp, g.player)
                         .is_some_and(|mount| self.vehicle_tree_contains_mount(lp, vehicle, mount))
                         && !self.has_pending_travel(g.conn)
                 })
@@ -932,16 +930,13 @@ impl crate::game::ServerGame<'_> {
             // point out of the End).
             let (target, plan) = (plan.dim, (!plan.end).then_some(plan));
             for conn in riders {
-                let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 if !self
                     .server
                     .lan
                     .as_ref()
                     .and_then(|h| h.hub.guest(conn))
                     .is_some_and(|g| {
-                        players
-                            .body_view(g.player)
-                            .and_then(|b| b.vehicle)
+                        self.server_player_vehicle_id(lp, g.player)
                             .is_some_and(|mount| {
                                 self.vehicle_tree_contains_mount(lp, vehicle, mount)
                             })
@@ -1038,7 +1033,7 @@ impl crate::game::ServerGame<'_> {
         if target != lp.common.lv.dim() {
             self.drop_guest_hook(lp, conn);
         }
-        let Some(host) = self.server.lan.as_mut() else {
+        let Some(host) = self.server.lan.as_ref() else {
             return;
         };
         let Some(g) = host.hub.guest(conn) else {
@@ -1053,7 +1048,7 @@ impl crate::game::ServerGame<'_> {
         // passenger, and the vehicle is recreated in the other dimension,
         // where they ride it again (`Entity.teleportCrossDimension`). It
         // keeps its entity id, so the ride is never broken.
-        let direct_vehicle = state.vehicle;
+        let direct_vehicle = self.server_player_vehicle_id(lp, g.player);
         let store = &lp.common.lv.store;
         let vehicle = direct_vehicle.filter(|&id| {
             let base = mod_api::EntityId::new(id)
@@ -2026,9 +2021,20 @@ impl crate::game::ServerGame<'_> {
                             &mut lp.pl,
                         ),
                     );
-                    let mut players =
-                        ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl);
-                    *players.body_parts(key).expect(NO_RECORD).vehicle = t.vehicle;
+                }
+                let seated = ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl)
+                    .current_player_body(key)
+                    .zip(t.vehicle.and_then(mod_api::EntityId::new));
+                if let Some((body, vehicle)) = seated {
+                    let _ = g.start_riding_actor(
+                        lp,
+                        ActorRef::Player(body),
+                        ActorRef::Entity(vehicle),
+                        true,
+                        super::ride_transitions::RideCause::Transfer,
+                    );
+                } else if t.vehicle.is_none() {
+                    let _ = g.stop_player_riding(lp, key, true);
                 }
                 g.bind_player_attachments(lp, conn, false);
                 if let Err(payload) = heard {

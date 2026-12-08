@@ -269,7 +269,7 @@ impl crate::game::ClientGame<'_> {
             &lp.common.lv.bodies.mobs,
             |key| self.client.replicas.wire_of_key(key).map(|id| id.get()),
             self.remote_vehicle_ids(),
-            lp.common.pl.riding,
+            self.local_vehicle(),
         );
         for (t, name, player) in named.chain(players) {
             let TagMob {

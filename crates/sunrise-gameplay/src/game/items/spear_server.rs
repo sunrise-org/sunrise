@@ -434,7 +434,8 @@ impl crate::game::ServerGame<'_> {
         };
         let reach = (min, max, REACH.hitbox_margin);
         let clip = |from, to| self.clip_collider(lp, from, to);
-        let mob_boxes = self.common.hittable_mob_boxes(&lp.common);
+        let vehicle = self.server_acting_vehicle_id(lp);
+        let mob_boxes = self.common.hittable_mob_boxes(&lp.common, vehicle);
         let mobs = mob_boxes.len();
         let keys: Vec<_> = mob_boxes.iter().map(|(key, _)| *key).collect();
         let mut boxes: Vec<_> = mob_boxes

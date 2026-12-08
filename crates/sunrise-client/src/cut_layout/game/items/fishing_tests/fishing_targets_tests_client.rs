@@ -12,6 +12,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::fishing_common::State;
+use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::store::column::SlotColumn;
 
@@ -41,7 +42,7 @@ pub(crate) fn reset_arena(
     if target.starts_with("leash_knot") {
         let _ = game.run_command(lp, "setblock 3 64 4 minecraft:oak_fence");
     }
-    if lp.common.pl.riding.is_some() {
+    if game.side_player_vehicle(lp).is_some() {
         game.stop_riding(lp);
     }
     game.set_mode(lp, sunrise_command::args::GameMode::Survival);

@@ -18,8 +18,9 @@ use sunrise_sim::{
         base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
         cold::ColdBase,
         entity_store::EntityStore,
+        key::EntityKey,
         level_lifetime::LevelLives,
-        riding::RidingGraph,
+        occupant::ClientOccupant,
         riding_authority::Membership,
     },
 };
@@ -171,9 +172,6 @@ impl crate::game::ClientGame<'_> {
         self.remove_local_player_body(lp);
         self.client.post_effects.clear();
         self.clear_spectated_entity_post_effect();
-        // The vehicle went with the level: an id kept here would seat the
-        // next login on an entity that is not there.
-        lp.common.pl.riding = None;
         // Out of the server's bed: InBedChatScreen goes with the level.
         lp.common.pl.sleeping = None;
         lp.common.pl.sleep_timer = 0;
@@ -519,7 +517,7 @@ impl crate::game::ClientGame<'_> {
         self.client_refresh_infiniburn(lp);
         self.apply_settings(lp);
     }
-    /// Binds a fresh active registry, store, facts and riding graph to `level`; the serial counter and epoch source are kept.
+    /// Binds a fresh active registry, store and facts to `level`; the serial counter and epoch source are kept.
     pub(in crate::game) fn reset_replicas(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -529,6 +527,7 @@ impl crate::game::ClientGame<'_> {
             log::warn!("Sunrise: replicas bind to the overworld: {err}");
             LevelKey::OVERWORLD
         });
+        self.client.replicas.clear_player_records();
         self.client.replicas = ReplicaRegistry::new(RoleBinding {
             role: ViewRole::Active,
             epoch: ViewEpoch::FIRST,
@@ -537,11 +536,10 @@ impl crate::game::ClientGame<'_> {
         self.clear_replica_state(lp, level);
     }
 
-    /// Replaces the replica store, endpoint facts, riding graph and bodies; the registry and serials stay as they are.
+    /// Replaces the replica store (and its riding graph), endpoint facts and bodies; the registry and serials stay as they are.
     fn clear_replica_state(&mut self, lp: &mut crate::game::ClientTurn, level: LevelKey) {
         self.client.replica_store = EntityStore::new(LevelLives::default().open(level));
         self.client.endpoint_facts.clear();
-        self.client.riding = RidingGraph::new();
         lp.common.lv.bodies.clear();
     }
 
@@ -595,7 +593,6 @@ impl crate::game::ClientGame<'_> {
                     self.client.replicas.retire_local(
                         &mut self.client.replica_store,
                         &mut self.client.endpoint_facts,
-                        &mut self.client.riding,
                         other,
                         RemovalReason::ChangedDimension,
                     );
@@ -603,15 +600,26 @@ impl crate::game::ClientGame<'_> {
                 lp.common.lv.bodies.clear();
             }
             if let Some((old, _)) = self.client.replicas.local() {
-                self.client.riding.detach_all(old);
                 self.client.endpoint_facts.remove(old);
-                self.client
-                    .replica_store
-                    .edit()
-                    .remove(old, RemovalReason::ChangedDimension);
+                let mut edit = self.client.replica_store.edit();
+                edit.stop_riding(ClientOccupant(old));
+                edit.eject_passengers(ClientOccupant(old));
+                edit.remove(old, RemovalReason::ChangedDimension);
             }
         }
-        self.client.replicas.ensure_player_record(profile);
+        self.bind_local_replica(wire, profile, login);
+    }
+
+    /// `ClientLevel.addEntity` of the local player: its replica under `wire`, bound as the local endpoint; `login` starts the early-attribute carry.
+    pub(in crate::game) fn bind_local_replica(
+        &mut self,
+        wire: EntityId,
+        profile: u128,
+        login: bool,
+    ) -> Option<EntityKey> {
+        self.client
+            .replicas
+            .ensure_player_record(&mut self.client.replica_serials, profile);
         let base = EntityBase::new(
             wire,
             vt::PLAYER,
@@ -629,7 +637,7 @@ impl crate::game::ClientGame<'_> {
             Ok(key) => key,
             Err(clash) => {
                 log::warn!("Sunrise: the local player has no replica: {clash:?}");
-                return;
+                return None;
             }
         };
         let (replica, _) = if login {
@@ -653,6 +661,7 @@ impl crate::game::ClientGame<'_> {
                 ..EndpointFact::new(vt::PLAYER)
             },
         );
+        Some(key)
     }
     /// A joined client's trust keys, fetched off the game thread. Minecraft makes its
     /// services once per run; a new set ends the skin verdicts made with the old one.

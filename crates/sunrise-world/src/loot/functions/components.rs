@@ -11,7 +11,6 @@ use super::super::schema::{CopyOperation, FunctionBody};
 use super::super::tree::{ListOp, NbtProvider};
 use super::super::visit::VisitStack;
 use super::super::{LootStackAccess, LootStackEditAccess};
-use super::item::unsupported;
 use crate::nbt_path::{NbtPath, merge_compound};
 use serde_json::Value;
 use sunrise_core::identifier::Identifier;
@@ -176,7 +175,8 @@ pub(super) fn target_entity<'a>(
         EntityTarget::Attacker => facts.attacker,
         EntityTarget::DirectAttacker => facts.direct_attacker,
         EntityTarget::AttackingPlayer => facts.last_damage_player,
-        EntityTarget::TargetEntity | EntityTarget::InteractingEntity => None,
+        EntityTarget::TargetEntity => facts.target,
+        EntityTarget::InteractingEntity => facts.interacting,
     }
 }
 
@@ -330,6 +330,12 @@ fn entity_components(entity: &LootEntityFacts<'_>) -> Result<Vec<(String, Tag)>,
     Ok(components)
 }
 
+fn component_entries(map: &Compound) -> Vec<(String, Tag)> {
+    map.iter()
+        .map(|(key, value)| (key.to_string_lossy(), value.clone()))
+        .collect()
+}
+
 /// `CopyComponentsFunction`: include is read in its own order, exclude always wins.
 fn copy_components<I: LootItems>(
     source: ContextArg,
@@ -349,21 +355,14 @@ fn copy_components<I: LootItems>(
             Some(entity) => entity_components(&entity)?,
             None => return Ok(()),
         },
-        ContextArg::Tool => {
-            if facts.tool.is_some() {
-                return Err(unsupported("copy_components", "tool component read"));
-            }
-            return Ok(());
-        }
-        ContextArg::BlockEntity => {
-            if facts.block.is_some_and(|block| block.entity.is_some()) {
-                return Err(unsupported(
-                    "copy_components",
-                    "block entity component read",
-                ));
-            }
-            return Ok(());
-        }
+        ContextArg::Tool => match facts.tool {
+            Some(tool) => component_entries(&items.tool_components(tool, facts.tool_extra)?),
+            None => return Ok(()),
+        },
+        ContextArg::BlockEntity => match facts.block.and_then(|block| block.entity) {
+            Some(entity) => entity.components().map_or_else(Vec::new, component_entries),
+            None => return Ok(()),
+        },
         ContextArg::Container => return Ok(()),
     };
     let selected: Vec<&(String, Tag)> = match include {
@@ -578,16 +577,18 @@ pub(super) fn apply<I: LootItems>(
         }
         FunctionBody::SetInstrument { options } => {
             let node = gen_.holder_set(*options);
-            if node.tag.is_some() {
-                return Err(unsupported("set_instrument", "holder set tag listing"));
-            }
-            if !node.ids.is_empty() {
-                let size = i32::try_from(node.ids.len()).map_err(|_| {
+            let candidates = match &node.tag {
+                Some(tag) => items
+                    .tag_members("minecraft:instrument", tag)
+                    .unwrap_or_default(),
+                None => node.ids.iter().map(|id| id.as_str().to_owned()).collect(),
+            };
+            if !candidates.is_empty() {
+                let size = i32::try_from(candidates.len()).map_err(|_| {
                     LootError::Effect("set_instrument: option list exceeds i32".into())
                 })?;
                 let pick = index(cx.stream.next_int_bound(size)?);
-                let instrument = node
-                    .ids
+                let instrument = candidates
                     .get(pick)
                     .ok_or_else(|| LootError::Effect("set_instrument: pick out of range".into()))?;
                 put_component(

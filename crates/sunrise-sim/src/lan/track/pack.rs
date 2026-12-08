@@ -3,7 +3,7 @@ use crate::lan::player_body::PlayerEntity;
 use crate::store::{
     base::SyncedBase,
     classes_generated::{
-        DefaultValue, DisplaySlots, KindSpec, LivingSlots, PlayerSyncedSlots, kind_spec,
+        CanonicalId, DefaultValue, KindSpec, LivingSlots, PlayerSyncedSlots, kind_spec,
     },
     cold::ColdBase,
     entity_store::{EntityStore, FamilyBody},
@@ -12,12 +12,15 @@ use crate::store::{
     synced::{
         identity::{IdentitySlotValue, SlotIdentity},
         receive::{SyncedPackSource, WireSyncedEntry, pack_dirty, pack_non_default},
-        types::{SlotItemStack, SlotParticle, SlotParticles, SlotValue, SyncedHeader, java_f32_eq},
+        types::{SlotParticles, SlotValue, SyncedHeader, java_f32_eq},
         write::{read_base_slot, read_plain_slot},
     },
 };
 use mod_api::__private::entity_types;
-use sunrise_protocol::entity_data::Value;
+use sunrise_protocol::{
+    entity_data::Value,
+    text::{literal, translatable},
+};
 
 struct EntityPackSource<'a> {
     spec: &'static KindSpec,
@@ -32,7 +35,7 @@ impl SyncedPackSource for EntityPackSource<'_> {
         let value = if index < 8 {
             read_base_slot(self.base, self.cold, index)?
         } else {
-            read_family_slot(self.body, index)?
+            self.body.read_slot_for_pack(index)?
         };
         Some(WireSyncedEntry {
             index,
@@ -49,15 +52,15 @@ impl SyncedPackSource for EntityPackSource<'_> {
             .iter()
             .position(|s| s.index == index)?;
         let default = self.spec.layout.defaults.get(pos)?;
-        if let Some(ident) = family_slot_is_default_identified(self.body, index) {
+        if let Some(ident) = self.body.is_default_identified(index) {
             return Some(ident);
         }
         let value = if index < 8 {
-            read_base_slot(self.base, self.cold, index)?
+            read_base_slot(self.base, self.cold, index)
         } else {
-            read_family_slot(self.body, index)?
+            self.body.read_slot_for_pack(index)
         };
-        Some(value_matches_default(&value, *default))
+        Some(value.is_none_or(|value| value_matches_default(&value, *default)))
     }
 }
 
@@ -100,11 +103,11 @@ impl SyncedPackSource for PlayerPackSource<'_> {
             );
         }
         let value = if index < 8 {
-            read_base_slot(self.base, Some(self.cold), index)?
+            read_base_slot(self.base, Some(self.cold), index)
         } else {
-            read_player_slot(self.slots, index)?
+            read_player_slot(self.slots, index)
         };
-        Some(value_matches_default(&value, *default))
+        Some(value.is_none_or(|value| value_matches_default(&value, *default)))
     }
 }
 
@@ -117,93 +120,6 @@ fn read_living(living: &LivingSlots, index: u8) -> Option<Value> {
         12 => Some(read_plain_slot(&living.data_arrow_count_id)),
         13 => Some(read_plain_slot(&living.data_stinger_count_id)),
         14 => Some(read_plain_slot(&living.sleeping_pos_id)),
-        _ => None,
-    }
-}
-
-fn read_display(display: &DisplaySlots, index: u8) -> Option<Value> {
-    match index {
-        8 => Some(read_plain_slot(
-            &display.data_transformation_interpolation_start_delta_ticks_id,
-        )),
-        9 => Some(read_plain_slot(
-            &display.data_transformation_interpolation_duration_id,
-        )),
-        10 => Some(read_plain_slot(
-            &display.data_pos_rot_interpolation_duration_id,
-        )),
-        11 => Some(read_plain_slot(&display.data_translation_id)),
-        12 => Some(read_plain_slot(&display.data_scale_id)),
-        13 => Some(read_plain_slot(&display.data_left_rotation_id)),
-        14 => Some(read_plain_slot(&display.data_right_rotation_id)),
-        15 => Some(read_plain_slot(
-            &display.data_billboard_render_constraints_id,
-        )),
-        16 => Some(read_plain_slot(&display.data_brightness_override_id)),
-        17 => Some(read_plain_slot(&display.data_view_range_id)),
-        18 => Some(read_plain_slot(&display.data_shadow_radius_id)),
-        19 => Some(read_plain_slot(&display.data_shadow_strength_id)),
-        20 => Some(read_plain_slot(&display.data_width_id)),
-        21 => Some(read_plain_slot(&display.data_height_id)),
-        22 => Some(read_plain_slot(&display.data_glow_color_override_id)),
-        _ => None,
-    }
-}
-
-fn read_family_slot(body: &FamilyBody, index: u8) -> Option<Value> {
-    match body {
-        FamilyBody::Mob(b) => match index {
-            8..=14 => read_living(&b.synced().living, index),
-            15 => Some(read_plain_slot(&b.synced().mob.data_mob_flags_id)),
-            _ => None,
-        },
-        FamilyBody::Dragon(b) => match index {
-            8..=14 => read_living(&b.synced().living, index),
-            15 => Some(read_plain_slot(&b.synced().mob.data_mob_flags_id)),
-            16 => Some(read_plain_slot(&b.synced().dragon.data_phase)),
-            _ => None,
-        },
-        FamilyBody::Item(b) => match index {
-            8 => Some(b.synced().item.data_item.value().to_wire()),
-            _ => None,
-        },
-        FamilyBody::Display(b) => read_display(&b.display(), index),
-        FamilyBody::Cloud(b) => match index {
-            8 => Some(read_plain_slot(&b.synced().cloud.data_radius)),
-            9 => Some(read_plain_slot(&b.synced().cloud.data_waiting)),
-            10 => Some(b.synced().cloud.data_particle.value().to_wire()),
-            _ => None,
-        },
-        FamilyBody::Empty(_) => None,
-    }
-}
-
-fn family_slot_is_default_identified(body: &FamilyBody, index: u8) -> Option<bool> {
-    match (body, index) {
-        (FamilyBody::Mob(b), 10) => Some(
-            b.synced()
-                .living
-                .data_effect_particles
-                .is_set_to_default(&SlotParticles::canonical_default()),
-        ),
-        (FamilyBody::Dragon(b), 10) => Some(
-            b.synced()
-                .living
-                .data_effect_particles
-                .is_set_to_default(&SlotParticles::canonical_default()),
-        ),
-        (FamilyBody::Item(b), 8) => Some(
-            b.synced()
-                .item
-                .data_item
-                .is_set_to_default(&SlotItemStack::canonical_default()),
-        ),
-        (FamilyBody::Cloud(b), 10) => Some(
-            b.synced()
-                .cloud
-                .data_particle
-                .is_set_to_default(&SlotParticle::canonical_default()),
-        ),
         _ => None,
     }
 }
@@ -224,40 +140,56 @@ fn read_player_slot(slots: &PlayerSyncedSlots, index: u8) -> Option<Value> {
 }
 
 fn value_matches_default(value: &Value, default: DefaultValue) -> bool {
-    match (value, default) {
-        (Value::Byte(v), DefaultValue::Byte(d)) => *v == d,
-        (Value::Int(v), DefaultValue::Int(d)) => *v == d,
-        (Value::Long(v), DefaultValue::Long(d)) => *v == d,
-        (Value::Float(v), DefaultValue::Float(d)) => java_f32_eq(*v, d),
-        (Value::Bool(v), DefaultValue::Bool(d)) => *v == d,
-        (Value::String(v), DefaultValue::Str(d)) => v == d,
-        (Value::OptText(None), DefaultValue::OptEmpty) => true,
-        (Value::OptPos(None), DefaultValue::OptEmpty) => true,
-        (Value::OptUuid(None), DefaultValue::OptEmpty) => true,
-        (Value::Id(0), DefaultValue::OptEmpty) => true,
-        (Value::Id(v), DefaultValue::Pose(d)) => *v == i32::from(d),
-        (Value::Id(v), DefaultValue::HumanoidArm(d)) => *v == i32::from(d),
-        (Value::Id(v), DefaultValue::Direction(d)) => *v == i32::from(d),
-        (Value::Id(v), DefaultValue::DyeColor(d)) => *v == i32::from(d),
-        (Value::Id(v), DefaultValue::EnumId(d)) => *v == i32::from(d),
-        (Value::Pos(v), DefaultValue::BlockPos(d)) => *v == d,
-        (Value::Floats(v), DefaultValue::Rotations(d))
-        | (Value::Floats(v), DefaultValue::Vec3f(d)) => {
-            v.len() == 3 && v.iter().zip(d.iter()).all(|(a, b)| java_f32_eq(*a, *b))
+    match default {
+        DefaultValue::Byte(d) => matches!(value, Value::Byte(v) if *v == d),
+        DefaultValue::Int(d) => matches!(value, Value::Int(v) if *v == d),
+        DefaultValue::Long(d) => matches!(value, Value::Long(v) if *v == d),
+        DefaultValue::Float(d) => matches!(value, Value::Float(v) if java_f32_eq(*v, d)),
+        DefaultValue::Bool(d) => matches!(value, Value::Bool(v) if *v == d),
+        DefaultValue::Str(d) => matches!(value, Value::String(v) if v == d),
+        DefaultValue::EmptyComponent => matches!(value, Value::Text(v) if *v == literal("")),
+        DefaultValue::OptEmpty => matches!(
+            value,
+            Value::OptText(None) | Value::OptPos(None) | Value::OptUuid(None) | Value::Id(0)
+        ),
+        DefaultValue::OptTranslatableComponent(key) => {
+            matches!(value, Value::OptText(Some(v)) if *v == translatable(key, &[]))
         }
-        (Value::Floats(v), DefaultValue::Quatf(d)) => {
-            v.len() == 4 && v.iter().zip(d.iter()).all(|(a, b)| java_f32_eq(*a, *b))
+        DefaultValue::Pose(d)
+        | DefaultValue::HumanoidArm(d)
+        | DefaultValue::Direction(d)
+        | DefaultValue::DyeColor(d)
+        | DefaultValue::EnumId(d) => matches!(value, Value::Id(v) if *v == i32::from(d)),
+        DefaultValue::BlockPos(d) => matches!(value, Value::Pos(v) if *v == d),
+        DefaultValue::Rotations(d) | DefaultValue::Vec3f(d) => matches!(
+            value,
+            Value::Floats(v) if v.len() == 3 && v.iter().zip(d.iter()).all(|(a, b)| java_f32_eq(*a, *b))
+        ),
+        DefaultValue::Quatf(d) => matches!(
+            value,
+            Value::Floats(v) if v.len() == 4 && v.iter().zip(d.iter()).all(|(a, b)| java_f32_eq(*a, *b))
+        ),
+        DefaultValue::BlockState(name) => name == "minecraft:air" && matches!(value, Value::Id(0)),
+        DefaultValue::Canonical(CanonicalId::EmptyStack) => matches!(value, Value::Item(None)),
+        DefaultValue::Canonical(CanonicalId::EmptyParticleList) => {
+            matches!(value, Value::Particles(list) if list.is_empty())
         }
-        (Value::Particles(list), DefaultValue::Canonical(_)) => list.is_empty(),
-        _ => false,
+        // Needs registry or constructor context; always packed (the identified path decides canonical particles).
+        DefaultValue::Canonical(CanonicalId::AreaEffectCloudDefaultParticle)
+        | DefaultValue::DefaultProfile
+        | DefaultValue::VillagerDefault
+        | DefaultValue::ZombieVillagerRandom
+        | DefaultValue::FreshItem(_)
+        | DefaultValue::RegistryDefault(_)
+        | DefaultValue::RegistryAny(_) => false,
     }
 }
 
-fn push_wire_entries(wire: &[WireSyncedEntry], out: &mut Vec<DataEntry>) {
-    out.extend(wire.iter().map(|entry| DataEntry {
+fn push_wire_entries(wire: Vec<WireSyncedEntry>, out: &mut Vec<DataEntry>) {
+    out.extend(wire.into_iter().map(|entry| DataEntry {
         index: entry.index,
         serializer: entry.serializer,
-        value: entry.value.clone(),
+        value: entry.value,
     }));
 }
 
@@ -289,6 +221,9 @@ pub fn pack_entity_dirty(
     let (Some(base), Some(body)) = (store.base(key), store.body(key)) else {
         return;
     };
+    if base.synced().dirty == 0 && !body.header().any_dirty() {
+        return;
+    }
     let Some(spec) = kind_spec(base.kind) else {
         return;
     };
@@ -300,7 +235,7 @@ pub fn pack_entity_dirty(
     };
     let mut wire = Vec::new();
     pack_dirty(base.synced().dirty, *body.header(), &source, &mut wire);
-    push_wire_entries(&wire, out);
+    push_wire_entries(wire, out);
 }
 
 pub fn pack_entity_non_default(
@@ -320,15 +255,10 @@ pub fn pack_entity_non_default(
         cold: store.cold(key),
         body,
     };
-    let indices = spec
-        .layout
-        .slots
-        .iter()
-        .map(|s| s.index)
-        .filter(|&index| source.entry(index).is_some());
+    let indices = spec.layout.slots.iter().map(|s| s.index);
     let mut wire = Vec::new();
     pack_non_default(indices, &source, &mut wire);
-    push_wire_entries(&wire, out);
+    push_wire_entries(wire, out);
 }
 
 pub fn entity_pairing_snapshot(
@@ -346,6 +276,9 @@ fn pack_player_parts_dirty(
     slots: &PlayerSyncedSlots,
     out: &mut Vec<DataEntry>,
 ) {
+    if base.dirty == 0 && !slots.header.any_dirty() {
+        return;
+    }
     let Some(spec) = kind_spec(entity_types::PLAYER) else {
         return;
     };
@@ -357,7 +290,7 @@ fn pack_player_parts_dirty(
     };
     let mut wire = Vec::new();
     pack_dirty(base.dirty, slots.header, &source, &mut wire);
-    push_wire_entries(&wire, out);
+    push_wire_entries(wire, out);
 }
 
 fn pack_player_parts_non_default(
@@ -375,15 +308,10 @@ fn pack_player_parts_non_default(
         cold,
         slots,
     };
-    let indices = spec
-        .layout
-        .slots
-        .iter()
-        .map(|s| s.index)
-        .filter(|&index| source.entry(index).is_some());
+    let indices = spec.layout.slots.iter().map(|s| s.index);
     let mut wire = Vec::new();
     pack_non_default(indices, &source, &mut wire);
-    push_wire_entries(&wire, out);
+    push_wire_entries(wire, out);
 }
 
 pub fn pack_player_dirty(

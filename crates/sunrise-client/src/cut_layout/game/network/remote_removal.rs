@@ -7,8 +7,13 @@ mod tests {
     ) -> Option<i32> {
         let vehicle = game
             .client
-            .riding
-            .vehicle_of(game.client.replicas.key_by_wire_i32(rider)?)?;
+            .replica_store
+            .view()
+            .riding()
+            .vehicle_of(sunrise_sim::store::occupant::ClientOccupant(
+                game.client.replicas.key_by_wire_i32(rider)?,
+            ))?
+            .key();
         Some(game.client.replicas.wire_of_key(vehicle)?.wire())
     }
 

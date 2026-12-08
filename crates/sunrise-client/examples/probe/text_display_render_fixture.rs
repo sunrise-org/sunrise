@@ -1,16 +1,16 @@
 //! A text display's text for differential tests against vanilla's
 //! `TextDisplayRenderer.submitInner` (tools/test_text_display_render_parity.py):
 //! decodes each case's entity data from vanilla's wire bytes, lays the text out
-//! with `sunrise_client::text_display` and prints the pose and every quad in
+//! with `sunrise_client::display_render` and prints the pose and every quad in
 //! text units [x, y, z, ARGB], as VanillaTextDisplayRenderOracle does.
 //!
 //! usage: text_display_render_fixture RESOURCES INPUTS OUTPUT
 use serde_json::{Value, json};
 use std::{error::Error, io::Write};
 use sunrise_client::{
+    display_render::{self, Lines},
     hud::{HudAtlas, HudBatch},
     hud_layout::background_color,
-    text_display::{self, Lines},
 };
 use sunrise_protocol::{ids, packets::play::Clientbound};
 
@@ -43,7 +43,7 @@ pub fn main() -> Result<(), Box<dyn Error>> {
             input["background_opacity"].as_f64().unwrap_or(0.0),
             0.25,
         );
-        text_display::draw(&mut batch, &atlas, &d, &lines, default_background);
+        display_render::draw(&mut batch, &atlas, &d, &lines, default_background);
         let quads: Vec<Value> = batch
             .vertices
             .as_chunks::<6>()
