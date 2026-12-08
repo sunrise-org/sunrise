@@ -539,7 +539,8 @@ fn roll_on(
 ) -> Result<Vec<ItemStack>, LootError> {
     let mut cx = LootCx { ops, stream };
     let rolled = eval::roll_raw(generation, table, &mut cx)?;
-    Ok(eval::complete_root(rolled, &mut cx)?.stacks)
+    let queried = generation.table_name(table).map(Identifier::as_str);
+    Ok(eval::complete_root_for(rolled, &mut cx, queried)?.stacks)
 }
 
 /// `LootTable.fill`'s roll on the explicit seed, else the table's sequence, else the level random; None for a missing table.
