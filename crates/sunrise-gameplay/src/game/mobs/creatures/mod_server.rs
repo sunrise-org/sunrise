@@ -236,6 +236,7 @@ impl crate::game::ServerGame<'_> {
                 bodies.projectiles.insert(key, p);
             },
         )?;
+        self.sync_family_slots(lp, key);
         Some((key, id))
     }
     /// `Level.addFreshEntity` for a projectile: [`Self::add_projectile`], then its join is told.
@@ -8492,14 +8493,14 @@ impl crate::game::ServerGame<'_> {
         self.give_player_effect(lp, "minecraft:wither", 40, 0);
     }
 
-    /// One turn of the projectile `key`, then its synced slots written from the row it keeps.
+    /// One turn of the projectile `key`, then its synced slots but the item written from the row it keeps.
     pub fn tick_projectile_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) -> Result<()> {
         let result = self.tick_projectile_turn(lp, key);
-        self.sync_projectile_slots(lp, key);
+        self.sync_projectile_tick_slots(lp, key);
         result
     }
 

@@ -3547,22 +3547,20 @@ impl crate::game::ServerGame<'_> {
                 bodies.clouds.insert(key, cloud);
             },
         )?;
-        self.sync_cloud_slots(lp, key);
+        self.sync_family_slots(lp, key);
         Some(key)
     }
-    /// Writes the breath cloud `key`'s radius and waiting slots, and its `dragon_breath` particle once.
+    /// Writes the cloud `key`'s `DATA_RADIUS` and `DATA_WAITING` from its row, as `setRadius` and `serverTick` do.
     pub(in crate::game) fn sync_cloud_slots(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
-        use sunrise_protocol::entity_data::{Particle, ParticleData};
         use sunrise_sim::store::classes_generated::AreaEffectCloudC;
-        use sunrise_sim::store::synced::{identity::IdentityAssign, types::SlotParticle};
         let Some(c) = lp.common.lv.bodies.clouds.get(key) else {
             return;
         };
-        let (radius, breath) = (c.radius, c.potion.is_none());
+        let radius = c.radius;
         // A cloud not yet ticked keeps vanilla's default `false`; `serverTick` sets it.
         let waiting = c.age > 0 && c.waiting();
         let at = ServerOccupant::Entity(key);
@@ -3572,21 +3570,58 @@ impl crate::game::ServerGame<'_> {
             {
                 let _ = view.set(AreaEffectCloudC::DATA_RADIUS, radius);
                 let _ = view.set(AreaEffectCloudC::DATA_WAITING, waiting);
-                let unset = view
+            }
+        });
+    }
+    /// `AreaEffectCloud.updateParticle` for the cloud `key`: its custom particle, else an opaque entity effect in its potion's colour; a breath cloud's is `dragon_breath`.
+    pub(in crate::game) fn sync_cloud_particle(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        use sunrise_protocol::entity_data::{Particle, ParticleData};
+        use sunrise_sim::store::classes_generated::AreaEffectCloudC;
+        use sunrise_sim::store::synced::{
+            identity::IdentityAssign,
+            types::{ENTITY_EFFECT_PARTICLE_ID, SlotParticle},
+        };
+        let Some(c) = lp.common.lv.bodies.clouds.get(key) else {
+            return;
+        };
+        let particle = match &c.potion {
+            None => Some(Particle {
+                id: DRAGON_BREATH_PARTICLE_ID,
+                data: Some(ParticleData::Scalar(1.0)),
+            }),
+            Some(potion) => match &potion.custom_particle {
+                Some(custom) => self
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.particle(&custom.options, None)),
+                None => Some(Particle {
+                    id: ENTITY_EFFECT_PARTICLE_ID,
+                    data: Some(ParticleData::Color((potion.color | 0xFF00_0000) as i32)),
+                }),
+            },
+        };
+        let Some(particle) = particle else {
+            return;
+        };
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            if let Some(mut synced) = edit.synced(at)
+                && let Some(mut view) = synced.view::<AreaEffectCloudC>()
+                && view
                     .get_identified(AreaEffectCloudC::DATA_PARTICLE)
                     .value()
                     .0
-                    .id
-                    != DRAGON_BREATH_PARTICLE_ID;
-                if breath && unset {
-                    let _ = view.assign(
-                        AreaEffectCloudC::DATA_PARTICLE,
-                        IdentityAssign::Distinct(SlotParticle(Particle {
-                            id: DRAGON_BREATH_PARTICLE_ID,
-                            data: Some(ParticleData::Scalar(1.0)),
-                        })),
-                    );
-                }
+                    != particle
+            {
+                let _ = view.assign(
+                    AreaEffectCloudC::DATA_PARTICLE,
+                    IdentityAssign::Distinct(SlotParticle(particle)),
+                );
             }
         });
     }

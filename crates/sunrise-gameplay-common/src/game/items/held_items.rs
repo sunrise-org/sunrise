@@ -1443,22 +1443,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
             State::Hooked(id) => {
-                let hooked = if self.side_remote_owns_bobber_target(id) {
-                    lp.common
-                        .pl
-                        .player
-                        .as_ref()
-                        .map(|p| (p.position, f64::from(p.dimensions.height)))
-                } else {
-                    let lv = &lp.common.lv;
-                    mod_api::EntityId::new(id)
-                        .and_then(|e| lv.store.by_id(e)?.entity_key())
-                        .and_then(|key| {
-                            let at = lv.store.base(key)?.position();
-                            Some((at, lv.store.bounds(key)?.size().y))
-                        })
-                };
-                return match hooked {
+                return match self.side_hooked_target_pose(lp, id) {
                     Some((at, height)) => (
                         Vec3::new(at.x, at.y + height * 0.8, at.z),
                         Vec3::ZERO,

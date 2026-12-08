@@ -19,8 +19,12 @@ pub trait ItemsSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
-    fn side_remote_owns_bobber_target(&self, id: u32) -> bool {
-        <Self::State as SideOps>::side_remote_owns_bobber_target(self.side_state(), id)
+    fn side_hooked_target_pose(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        id: u32,
+    ) -> Option<(Vec3, f64)> {
+        <Self::State as SideOps>::side_hooked_target_pose(lp, self, id)
     }
 
     #[inline(always)]
@@ -135,7 +139,11 @@ pub trait SideOps: Sized + crate::game::HasTurn {
     type Game<'g>;
 
     fn side_redirectable_projectile_tag(&self, kind: &str) -> Option<bool>;
-    fn side_remote_owns_bobber_target(&self, id: u32) -> bool;
+    fn side_hooked_target_pose(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<(Vec3, f64)>;
     fn side_command_hook_rotation(
         lp: &crate::game::Turn<Self::TurnSide>,
         game: &Self::Game<'_>,

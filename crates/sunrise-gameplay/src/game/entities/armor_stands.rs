@@ -301,8 +301,13 @@ impl crate::game::ServerGame<'_> {
             },
         )
         .expect("a new armor stand's id and UUID are free in its pinned level");
-        self.edit_server_with_bodies(lp, |edit, bodies| write_stand_slots(edit, bodies, key));
+        self.sync_family_slots(lp, key);
         key
+    }
+
+    /// Writes every synced slot of the stand `key` from its row, then drains the latches the writes set.
+    pub(in crate::game) fn sync_stand_slots(&mut self, lp: &mut ServerTurn, key: EntityKey) {
+        self.edit_server_with_bodies(lp, |edit, bodies| write_stand_slots(edit, bodies, key));
     }
 
     /// Writes the stand `key`'s air and health slots from its row, after the tick or a hit changed them.

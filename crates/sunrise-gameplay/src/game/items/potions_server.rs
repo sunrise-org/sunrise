@@ -732,6 +732,7 @@ impl crate::game::ServerGame<'_> {
         let key = edit.spawn(base, cold, bounds, true).ok()?;
         edit.commit()?;
         lp.common.lv.bodies.clouds.insert(key, cloud);
+        self.sync_family_slots(lp, key);
         self.native_joins_flush(lp, false, 0);
         Some((id, key))
     }

@@ -779,3 +779,40 @@ pub(in crate::game) fn near_plane_hand(
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+#[cfg(test)]
+mod hooked_target_tests {
+    use super::*;
+    use crate::game::client_side::native_render_pair_tests::spawn_entity;
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_bobber_hooked_into_a_replica_rides_it_at_four_fifths_of_its_height() {
+        crate::game::native_entity_refs::tests::with_client_game(|game| {
+            game.with_here(|game, lp| {
+                spawn_entity(game, lp, "minecraft:cow", 77, [4.0, 70.0, 6.0], 0);
+                lp.common.lv.world.chunks.insert(
+                    (0, 0),
+                    std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
+                );
+                let start = (
+                    Vec3::new(1.0, 80.0, 1.0),
+                    Vec3::new(0.1, 0.2, 0.3),
+                    State::Hooked(77),
+                    Default::default(),
+                );
+                let mut random = LegacyRandom::new(7);
+                let (at, velocity, state, _) =
+                    game.client_hook_step(lp, 1, None, false, start, &mut random, None);
+                assert_eq!((at.x, at.z), (4.0, 6.0));
+                assert!(
+                    (at.y - (70.0 + 1.4 * 0.8)).abs() < 1e-6,
+                    "bobber at {}",
+                    at.y
+                );
+                assert_eq!(velocity, Vec3::ZERO);
+                assert_eq!(state, State::Hooked(77));
+            });
+        });
+    }
+}

@@ -12,10 +12,27 @@ impl SideOps for crate::game::client_side::ClientState {
                 .is_some_and(|members| ids.id(kind).is_some_and(|id| members.contains(&id))),
         )
     }
-    fn side_remote_owns_bobber_target(&self, id: u32) -> bool {
-        self.remote
+    fn side_hooked_target_pose(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<(Vec3, f64)> {
+        if game
+            .client
+            .remote
             .as_ref()
             .is_some_and(|r| r.entity_id as u32 == id)
+        {
+            return lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .map(|p| (p.position, f64::from(p.dimensions.height)));
+        }
+        let key = game.client.replicas.key_by_wire_i32(id as i32)?;
+        let view = game.client.replica_store.view();
+        Some((view.base(key)?.position(), view.bounds(key)?.size().y))
     }
     fn side_command_hook_rotation(
         lp: &crate::game::ClientTurn,

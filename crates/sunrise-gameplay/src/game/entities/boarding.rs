@@ -5,10 +5,14 @@ use super::ride_transitions::{
     VanillaRidePolicy, ride_eject, ride_input, ride_start, ride_stop, ride_take_jump,
 };
 use crate::game::ServerGame;
-use crate::game::server_side::{ServerAtRef, entity_io, players::ServerPlayers};
+use crate::game::server_side::{
+    ServerAtRef, ServerPlayer, entity_io,
+    players::{Home, Players, turn_body_parts},
+};
 use mod_api::{EntityId, PlayerRecord};
 use sunrise_core::geometry::Vec3;
-use sunrise_sim::lan::{PlayerBodies as _, PlayerKey, player_record::PlayerBody};
+use sunrise_gameplay_common::game::CommonPlayer;
+use sunrise_sim::lan::{BodyParts, PlayerBodies as _, PlayerKey, player_record::PlayerBody};
 use sunrise_sim::store::{
     classes_generated::kind_spec,
     entity_store::StoreView,
@@ -468,14 +472,16 @@ impl ServerGame<'_> {
         let first = self.common.posed_rider != riding;
         self.common.posed_rider = riding;
         if let Some(p) = lp.common.pl.player.as_mut() {
-            // The walk's `position_passenger` already seated it this tick.
-            if p.position == at {
-                return;
-            }
-            self.common.previous_position = if first { at } else { p.position };
-            p.position = at;
-            p.velocity = Vec3::ZERO;
-            p.fall_distance = 0.0;
+            let walk_previous = lp.pl.presence.previous_position;
+            ride_tick_seat(
+                &mut p.position,
+                &mut p.velocity,
+                &mut p.fall_distance,
+                &mut self.common.previous_position,
+                Vec3::new(walk_previous[0], walk_previous[1], walk_previous[2]),
+                at,
+                first,
+            );
         }
     }
 
@@ -730,15 +736,66 @@ impl ServerGame<'_> {
         key: PlayerKey,
         at: Vec3,
     ) {
-        let at = [at.x, at.y, at.z];
-        let mut players =
-            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-        let Some(mut body) = players.body_parts(key) else {
-            return;
-        };
-        body.presence.previous_position = body.body.view().position();
-        body.body.set_position(at);
+        seat_live_body(
+            &mut self.server.players,
+            &mut lp.common.pl,
+            &mut lp.pl,
+            key,
+            [at.x, at.y, at.z],
+        );
     }
+}
+
+/// Player `key`'s live body: the turn boxes while its record is in the turn (the console at rest included), else its slot.
+fn live_body<'a>(
+    players: &'a mut Players,
+    common: &'a mut CommonPlayer,
+    server: &'a mut ServerPlayer,
+    key: PlayerKey,
+) -> Option<BodyParts<'a>> {
+    if players.home(key) == Home::Turn {
+        return Some(turn_body_parts(common, server));
+    }
+    players.body_parts(key)
+}
+
+/// Moves `key`'s live body to `at`, keeping the place it left as its previous position; false when it has no live body.
+fn seat_live_body(
+    players: &mut Players,
+    common: &mut CommonPlayer,
+    server: &mut ServerPlayer,
+    key: PlayerKey,
+    at: [f64; 3],
+) -> bool {
+    let Some(mut body) = live_body(players, common, server, key) else {
+        return false;
+    };
+    body.presence.previous_position = body.body.view().position();
+    body.body.set_position(at);
+    true
+}
+
+/// `rideTick` for a seated player: velocity and fall distance reset every tick; when the walk already seated it, sync `previous` from `walk_previous`.
+fn ride_tick_seat(
+    position: &mut Vec3,
+    velocity: &mut Vec3,
+    fall_distance: &mut f64,
+    previous: &mut Vec3,
+    walk_previous: Vec3,
+    at: Vec3,
+    first: bool,
+) {
+    if first {
+        *previous = at;
+        *position = at;
+    } else if *position != at {
+        *previous = *position;
+        *position = at;
+    } else {
+        *previous = walk_previous;
+    }
+    *velocity = Vec3::ZERO;
+    *fall_distance = 0.0;
 }
 
 #[cfg(test)]
@@ -1117,5 +1174,83 @@ mod tests {
         assert!(ride_input(&mut host, rider, horse, 40));
         assert_eq!(ride_stop(&mut host, rider, true), Ok(true));
         assert_eq!(ride_take_jump(&mut host, horse), None);
+    }
+
+    #[test]
+    fn the_console_at_rest_is_seated_through_the_turn_boxes() {
+        let mut players = Players::new();
+        let mut record = crate::game::server_side::players::PlayerRecord::default();
+        let (common, server) = (&mut record.common, &mut record.server);
+        assert_eq!(players.actor(), None);
+        assert!(players.body_parts(PlayerKey::CONSOLE).is_none());
+        let left = [1.0, 64.0, 2.0];
+        live_body(&mut players, common, server, PlayerKey::CONSOLE)
+            .unwrap()
+            .body
+            .set_position(left);
+        let seat = [4.5, 65.0, -3.5];
+        assert!(seat_live_body(
+            &mut players,
+            common,
+            server,
+            PlayerKey::CONSOLE,
+            seat
+        ));
+        let body = live_body(&mut players, common, server, PlayerKey::CONSOLE).unwrap();
+        assert_eq!(body.body.view().position(), seat);
+        assert_eq!(body.presence.previous_position, left);
+    }
+
+    #[test]
+    fn a_ride_tick_resets_motion_even_when_the_walk_already_seated_the_rider() {
+        let at = Vec3::new(2.0, 70.0, 5.0);
+        let mut position = at;
+        let mut velocity = Vec3::new(0.0, -0.8, 0.3);
+        let mut fall_distance = 4.5;
+        let mut previous = Vec3::new(9.0, 9.0, 9.0);
+        ride_tick_seat(
+            &mut position,
+            &mut velocity,
+            &mut fall_distance,
+            &mut previous,
+            Vec3::new(0.0, 70.0, 0.0),
+            at,
+            true,
+        );
+        assert_eq!((position, velocity, fall_distance), (at, Vec3::ZERO, 0.0));
+        assert_eq!(previous, at);
+    }
+
+    #[test]
+    fn a_ride_tick_keeps_the_walks_previous_position_and_moves_a_rider_it_missed() {
+        let at = Vec3::new(2.0, 70.0, 5.0);
+        let walked = Vec3::new(1.0, 70.0, 5.0);
+        let stale = Vec3::new(0.0, 70.0, 0.0);
+        let mut previous = stale;
+        let (mut position, mut velocity, mut fall_distance) = (at, Vec3::new(1.0, 0.0, 0.0), 1.0);
+        ride_tick_seat(
+            &mut position,
+            &mut velocity,
+            &mut fall_distance,
+            &mut previous,
+            walked,
+            at,
+            false,
+        );
+        assert_eq!(
+            (previous, velocity, fall_distance),
+            (walked, Vec3::ZERO, 0.0)
+        );
+        let mut position = walked;
+        ride_tick_seat(
+            &mut position,
+            &mut velocity,
+            &mut fall_distance,
+            &mut previous,
+            stale,
+            at,
+            false,
+        );
+        assert_eq!((position, previous), (at, walked));
     }
 }

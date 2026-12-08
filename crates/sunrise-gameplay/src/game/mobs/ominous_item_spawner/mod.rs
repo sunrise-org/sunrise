@@ -161,8 +161,31 @@ impl ServerGame<'_> {
             .ok()?;
         edit.commit()?;
         lp.common.lv.bodies.ominous_spawners.insert(key, body);
+        self.sync_family_slots(lp, key);
         self.native_joins_flush(lp, false, 0);
         Some(key)
+    }
+    /// `OminousItemSpawner.setItem`: the spawner `key`'s `DATA_ITEM` from its row.
+    pub(in crate::game) fn sync_ominous_spawner_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        use sunrise_sim::store::{
+            classes_generated::OminousItemSpawnerC, occupant::ServerOccupant,
+        };
+        let Some(s) = lp.common.lv.bodies.ominous_spawners.get(key) else {
+            return;
+        };
+        let stack = (&*s.item.item != "minecraft:air").then(|| s.item.clone());
+        let assign = self.display_item_assign(&stack);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+                && let Some(mut view) = synced.view::<OminousItemSpawnerC>()
+            {
+                let _ = view.assign(OminousItemSpawnerC::DATA_ITEM, assign);
+            }
+        });
     }
     /// `Entity.discard` of the spawner `key`: out of the store and its column, its tables forgotten.
     fn remove_spawner_key(

@@ -956,3 +956,386 @@ fn family_of(lp: &ServerTurn, key: EntityKey) -> Option<Family> {
     let base = lp.common.lv.store.base(key)?;
     kind_spec(base.kind).map(|spec| spec.family)
 }
+
+impl ServerGame<'_> {
+    /// Publishes the synced slots the admitted entity `key`'s family body holds, as its constructor and `load` set them; every store admission runs it once.
+    pub(in crate::game) fn sync_family_slots(&mut self, lp: &mut ServerTurn, key: EntityKey) {
+        let Some(family) = family_of(lp, key) else {
+            return;
+        };
+        match family {
+            Family::Mob => self.sync_and_drain_mob(lp, key),
+            Family::Item => self.sync_item_slots(lp, key, true),
+            Family::Orb => self.sync_orb_slots(lp, key),
+            Family::Projectile => self.sync_projectile_slots(lp, key),
+            Family::Trident => {
+                let slots = lp
+                    .common
+                    .lv
+                    .bodies
+                    .tridents
+                    .get(key)
+                    .map(crate::game::server_side::trident::TridentSlots::of);
+                if let Some(slots) = slots {
+                    self.sync_trident_slots(lp, key, slots);
+                }
+            }
+            Family::Rocket => self.sync_rocket_slots(lp, key),
+            Family::Tnt => self.sync_tnt_slots(lp, key),
+            Family::Falling => {
+                let slots = lp.common.lv.bodies.falling.get(key).map(|f| {
+                    let start = f.start_pos;
+                    ([start.x, start.y, start.z], f.no_gravity)
+                });
+                if let Some((start, no_gravity)) = slots {
+                    self.put_falling_synced(lp, key, start, no_gravity);
+                }
+            }
+            Family::Boat => self.sync_boat_slots(lp, key),
+            Family::Cart => self.sync_cart_slots(lp, key),
+            Family::ArmorStand => self.sync_stand_slots(lp, key),
+            Family::ItemFrame => self.sync_frame_slots(lp, key),
+            Family::Painting => self.sync_painting_slots(lp, key),
+            Family::Cushion => self.sync_cushion_slots(lp, key),
+            Family::Knot => {
+                self.edit_server_with_bodies(lp, |edit, bodies| {
+                    if let Some(knot) = bodies.knots.get(key) {
+                        knot.write_base_slots(edit, key);
+                    }
+                });
+            }
+            Family::EyeOfEnder | Family::Other => self.sync_other_slots(lp, key),
+            Family::Crystal => self.sync_crystal_slots(lp, key),
+            Family::OminousSpawner => self.sync_ominous_spawner_slots(lp, key),
+            Family::Cloud => {
+                self.sync_cloud_slots(lp, key);
+                self.sync_cloud_particle(lp, key);
+            }
+            Family::Dragon => self.sync_dragon_pose(lp),
+            // Hooks never load; bolts, fangs and general rows hold no slots beyond the base codec's.
+            Family::Hook | Family::Bolt | Family::Fangs | Family::General => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod family_slot_tests {
+    use super::*;
+    use crate::game::{commands::data::entity_key, native_entity_refs::tests::with_resident_game};
+    use sunrise_protocol::entity_data::{PaintingHolder, Particle, ParticleData};
+    use sunrise_sim::store::{
+        classes_generated::{
+            AreaEffectCloudC, ArmorStandC, EyeOfEnderC, HangingEntityC, InteractionC, ItemFrameC,
+            OminousItemSpawnerC, PaintingC, ThrowableItemProjectileC,
+        },
+        synced::{
+            types::{ENTITY_EFFECT_PARTICLE_ID, SlotDirection},
+            write::SyncedMut,
+        },
+    };
+
+    fn slots<R>(
+        game: &mut ServerGame<'_>,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        read: impl FnOnce(&mut SyncedMut<'_, ServerOccupant>) -> R,
+    ) -> R {
+        let mut edit = game.edit_server(lp);
+        let mut synced = edit
+            .synced(ServerOccupant::Entity(key))
+            .expect("the entity was admitted");
+        read(&mut synced)
+    }
+
+    fn pos(x: f64, y: f64, z: f64) -> (&'static str, Tag) {
+        ("Pos", sunrise_sim::save::doubles(&[x, y, z]))
+    }
+
+    fn id(kind: &str) -> (&'static str, Tag) {
+        ("id", Tag::String(kind.into()))
+    }
+
+    fn stack(item: &str, count: i32) -> Tag {
+        Tag::compound([("id", Tag::String(item.into())), ("count", Tag::Int(count))])
+    }
+
+    fn last_key<T>(column: &sunrise_sim::store::column::SlotColumn<T>) -> EntityKey {
+        column
+            .iter()
+            .map(|(key, _)| key)
+            .last()
+            .expect("one was admitted")
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn loaded_stand_frame_interaction_and_eye_publish_their_saved_slots() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let stand = Tag::compound([
+                    id("minecraft:armor_stand"),
+                    pos(0.5, 64.0, 0.5),
+                    ("Small", Tag::Byte(1)),
+                    ("ShowArms", Tag::Byte(1)),
+                    ("NoBasePlate", Tag::Byte(1)),
+                ]);
+                game.load_armor_stand(lp, stand, None);
+                let key = last_key(&lp.common.lv.bodies.armor_stands);
+                // ArmorStand.CLIENT_FLAG_SMALL | SHOW_ARMS | NO_BASEPLATE.
+                let flags = slots(game, lp, key, |s| {
+                    s.view::<ArmorStandC>()
+                        .unwrap()
+                        .get(ArmorStandC::DATA_CLIENT_FLAGS)
+                });
+                assert_eq!(flags & 0x0D, 0x0D);
+
+                let frame = Tag::compound([
+                    id("minecraft:item_frame"),
+                    pos(2.5, 64.5, 0.96875),
+                    ("block_pos", Tag::IntArray(vec![2, 64, 0])),
+                    ("Facing", Tag::Byte(3)),
+                    ("ItemRotation", Tag::Byte(3)),
+                    ("Item", stack("minecraft:stone", 1)),
+                ]);
+                game.load_item_frame(lp, frame, None);
+                let key = last_key(&lp.common.lv.bodies.item_frames);
+                let (rotation, empty) = slots(game, lp, key, |s| {
+                    let view = s.view::<ItemFrameC>().unwrap();
+                    (
+                        view.get(ItemFrameC::DATA_ROTATION),
+                        view.get_identified(ItemFrameC::DATA_ITEM)
+                            .value()
+                            .is_empty(),
+                    )
+                });
+                assert_eq!((rotation, empty), (3, false));
+
+                let interaction = Tag::compound([
+                    id("minecraft:interaction"),
+                    pos(4.5, 64.0, 0.5),
+                    ("width", Tag::Float(2.5f32.to_bits())),
+                    ("height", Tag::Float(3.0f32.to_bits())),
+                    ("response", Tag::Byte(1)),
+                ]);
+                let other = game
+                    .load_other(lp, interaction, "minecraft:interaction")
+                    .unwrap();
+                let key = entity_key(lp, other).unwrap();
+                let dims = slots(game, lp, key, |s| {
+                    let view = s.view::<InteractionC>().unwrap();
+                    (
+                        view.get(InteractionC::DATA_WIDTH_ID),
+                        view.get(InteractionC::DATA_HEIGHT_ID),
+                        view.get(InteractionC::DATA_RESPONSE_ID),
+                    )
+                });
+                assert_eq!(dims, (2.5, 3.0, true));
+
+                let eye = Tag::compound([
+                    id("minecraft:eye_of_ender"),
+                    pos(6.5, 64.0, 0.5),
+                    ("Item", stack("minecraft:diamond", 1)),
+                ]);
+                let other = game.load_other(lp, eye, "minecraft:eye_of_ender").unwrap();
+                let key = entity_key(lp, other).unwrap();
+                // `EyeOfEnder.setItem` replaces the default ender eye the slot was defined with.
+                let set = slots(game, lp, key, |s| {
+                    let view = s.view::<EyeOfEnderC>().unwrap();
+                    let item = view.get_identified(EyeOfEnderC::DATA_ITEM_STACK);
+                    !item.value().is_empty() && item.identity() != item.initial()
+                });
+                assert!(set);
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn loaded_painting_publishes_its_direction_and_variant() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let kebab = sunrise_gameplay_common::painting_variants::Variant::decode(
+                    "minecraft:kebab",
+                    &serde_json::json!({"asset_id": "minecraft:kebab", "width": 1, "height": 1}),
+                )
+                .unwrap();
+                match game.server.world_tables.0.as_mut() {
+                    Some(tables) => tables.painting_variants.all = vec![kebab],
+                    None => game.common.painting_variants.all = vec![kebab],
+                }
+                let painting = Tag::compound([
+                    id("minecraft:painting"),
+                    pos(0.5, 64.5, 0.96875),
+                    ("block_pos", Tag::IntArray(vec![0, 64, 0])),
+                    ("facing", Tag::Byte(2)),
+                    ("variant", Tag::String("minecraft:kebab".into())),
+                ]);
+                game.load_painting(lp, painting, None, (0, 0));
+                let key = last_key(&lp.common.lv.bodies.paintings);
+                let (direction, variant) = slots(game, lp, key, |s| {
+                    let direction = s
+                        .view::<HangingEntityC>()
+                        .unwrap()
+                        .get(HangingEntityC::DATA_DIRECTION);
+                    let variant = s
+                        .view::<PaintingC>()
+                        .unwrap()
+                        .get(PaintingC::DATA_PAINTING_VARIANT_ID);
+                    (direction, variant)
+                });
+                // Painting facing 2 (north) is `Direction.NORTH`, 3D data value 2.
+                assert_eq!(direction, SlotDirection(2));
+                assert!(matches!(
+                    variant.0,
+                    PaintingHolder::Reference { ref name, .. } if name == "minecraft:kebab"
+                ));
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn ominous_spawner_publishes_its_item_on_spawn_and_load() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                game.add_ominous_item_spawner(
+                    lp,
+                    sunrise_items::items::ItemStack::new("minecraft:diamond", 2),
+                    [0.5, 64.0, 0.5],
+                    60,
+                );
+                assert_eq!(spawner_item_count(game, lp), 2);
+                let saved = Tag::compound([
+                    id("minecraft:ominous_item_spawner"),
+                    pos(2.5, 64.0, 0.5),
+                    ("item", stack("minecraft:arrow", 3)),
+                    ("spawn_item_after_ticks", Tag::Long(60)),
+                ]);
+                game.load_ominous_item_spawner(lp, saved);
+                assert_eq!(spawner_item_count(game, lp), 3);
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn potion_clouds_publish_radius_and_potion_particle() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let saved = Tag::compound([
+                    id("minecraft:area_effect_cloud"),
+                    pos(0.5, 64.0, 0.5),
+                    ("Radius", Tag::Float(5.0f32.to_bits())),
+                    (
+                        "potion_contents",
+                        Tag::compound([("custom_color", Tag::Int(0x00FF_0000))]),
+                    ),
+                ]);
+                let cloud = game.load_potion_cloud(lp, &saved).unwrap();
+                let key = entity_key(lp, cloud).unwrap();
+                let (radius, particle) = slots(game, lp, key, |s| {
+                    let view = s.view::<AreaEffectCloudC>().unwrap();
+                    (
+                        view.get(AreaEffectCloudC::DATA_RADIUS),
+                        view.get_identified(AreaEffectCloudC::DATA_PARTICLE)
+                            .value()
+                            .0
+                            .clone(),
+                    )
+                });
+                assert_eq!(radius, 5.0);
+                // `ARGB.opaque` of the custom colour, as an entity effect.
+                let red = Particle {
+                    id: ENTITY_EFFECT_PARTICLE_ID,
+                    data: Some(ParticleData::Color(0xFFFF_0000_u32 as i32)),
+                };
+                assert_eq!(particle, red);
+
+                let before = lp.common.lv.bodies.clouds.iter().count();
+                game.spawn_creeper_cloud(lp, [4.5, 64.0, 0.5], Vec::new());
+                assert_eq!(lp.common.lv.bodies.clouds.iter().count(), before + 1);
+                let key = last_key(&lp.common.lv.bodies.clouds);
+                let radius = slots(game, lp, key, |s| {
+                    s.view::<AreaEffectCloudC>()
+                        .unwrap()
+                        .get(AreaEffectCloudC::DATA_RADIUS)
+                });
+                // Creeper.spawnLingeringCloud: radius 2.5, not the 3.0 default.
+                assert_eq!(radius, 2.5);
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn thrown_item_publishes_on_spawn_and_load_but_never_on_its_tick() {
+        use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+        // ThrowableItemProjectile.DATA_ITEM_STACK, after Entity's eight slots.
+        const ITEM_SLOT: u8 = 8;
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let mut snowball =
+                    Projectile::new(ProjectileKind::Snowball, Vec3::new(0.5, 200.0, 0.5), None);
+                snowball.no_gravity = true;
+                let (key, _) = game
+                    .add_projectile(
+                        lp,
+                        snowball,
+                        Vec3::ZERO,
+                        sunrise_level::random_source::fresh_entity_random(),
+                    )
+                    .unwrap();
+                assert!(thrown_item_set(game, lp, key));
+
+                let rest = lp.common.lv.store.level_at_rest().expect("no open edit");
+                lp.common
+                    .lv
+                    .store
+                    .clear_synced_dirty_at_rest(ServerOccupant::Entity(key), &rest);
+                game.tick_projectile_body(lp, key).unwrap();
+                assert!(lp.common.lv.bodies.projectiles.contains(key));
+                let mut dirty = Vec::new();
+                sunrise_sim::lan::track::pack_entity_dirty(&lp.common.lv.store, key, &mut dirty);
+                let indices: Vec<u8> = dirty.iter().map(|e| e.index).collect();
+                assert!(!indices.contains(&ITEM_SLOT), "{indices:?}");
+
+                let saved = Tag::compound([
+                    id("minecraft:snowball"),
+                    pos(4.5, 200.0, 0.5),
+                    ("Item", stack("minecraft:snowball", 1)),
+                ]);
+                game.load_throwable(lp, "minecraft:snowball", saved, None, None);
+                let loaded = lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .iter()
+                    .map(|(key, _)| key)
+                    .find(|&other| other != key)
+                    .unwrap();
+                assert!(thrown_item_set(game, lp, loaded));
+            });
+        });
+    }
+
+    fn spawner_item_count(game: &mut ServerGame<'_>, lp: &mut ServerTurn) -> i32 {
+        let key = last_key(&lp.common.lv.bodies.ominous_spawners);
+        slots(game, lp, key, |s| {
+            s.view::<OminousItemSpawnerC>()
+                .unwrap()
+                .get_identified(OminousItemSpawnerC::DATA_ITEM)
+                .value()
+                .count()
+        })
+    }
+
+    /// Whether `setItem` replaced the default stack the slot was defined with.
+    fn thrown_item_set(game: &mut ServerGame<'_>, lp: &mut ServerTurn, key: EntityKey) -> bool {
+        slots(game, lp, key, |s| {
+            let view = s.view::<ThrowableItemProjectileC>().unwrap();
+            let item = view.get_identified(ThrowableItemProjectileC::DATA_ITEM_STACK);
+            !item.value().is_empty() && item.identity() != item.initial()
+        })
+    }
+}

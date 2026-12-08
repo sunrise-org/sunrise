@@ -155,12 +155,8 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return true;
         };
-        let variant = painting_variant_slot(world_paintings!(self), &candidate);
-        let direction = painting_direction_slot(candidate.facing);
         lp.common.lv.bodies.paintings.insert(key, candidate);
-        self.edit_server_with_bodies(lp, |edit, _| {
-            write_painting_slots(edit, key, direction, variant)
-        });
+        self.sync_family_slots(lp, key);
         self.native_joins_flush(lp, false, 0);
         lp.common
             .lv
@@ -334,6 +330,21 @@ impl crate::game::ServerGame<'_> {
         let out = f(&mut edit, &mut lv.bodies);
         edit.commit();
         Some(out)
+    }
+    /// Writes the painting `key`'s direction and variant slots from its row.
+    pub(in crate::game) fn sync_painting_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(p) = lp.common.lv.bodies.paintings.get(key) else {
+            return;
+        };
+        let variant = painting_variant_slot(world_paintings!(self), p);
+        let direction = painting_direction_slot(p.facing);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            write_painting_slots(edit, key, direction, variant)
+        });
     }
     /// `Entity.discard` or `kill` of the hanging entity `key`: out of the store, scoreboard and tables told. Its column row is the caller's.
     pub(in crate::game) fn remove_hanging_key(

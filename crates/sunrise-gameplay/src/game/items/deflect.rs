@@ -13,7 +13,8 @@ use sunrise_sim::{
     store::{
         base::{SHARED_FLAG_ON_FIRE, u128_to_uuid, uuid_to_u128},
         classes_generated::{
-            AbstractArrowC, ArrowC, EntityC, FireballC, ThrowableItemProjectileC, WitherSkullC,
+            AbstractArrowC, ArrowC, ClassId, EntityC, FireballC, ThrowableItemProjectileC,
+            WitherSkullC, kind_spec,
         },
         key::EntityKey,
         occupant::ServerOccupant,
@@ -288,12 +289,41 @@ impl ServerGame<'_> {
         true
     }
 
-    /// Writes the projectile `key`'s synced slots from its domain state (the item through `assign`, per the paired authority), then drains the latches they set.
+    /// Writes the projectile `key`'s synced slots from its row, its item too (`setItem`: spawn, load, `/data`, deflect), then drains the latches they set.
     pub(in crate::game) fn sync_projectile_slots(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
+        self.write_projectile_slots(lp, key, true);
+    }
+
+    /// [`Self::sync_projectile_slots`] after a turn: every slot but the item, which only `setItem` writes.
+    pub(in crate::game) fn sync_projectile_tick_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        self.write_projectile_slots(lp, key, false);
+    }
+
+    fn write_projectile_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        with_item: bool,
+    ) {
+        let holds_item = with_item
+            && lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .and_then(|base| kind_spec(base.kind))
+                .is_some_and(|spec| {
+                    spec.has_class(ClassId::Fireball)
+                        || spec.has_class(ClassId::ThrowableItemProjectile)
+                });
         let Some(p) = lp.common.lv.bodies.projectiles.get(key) else {
             return;
         };
@@ -311,8 +341,8 @@ impl ServerGame<'_> {
         let dangerous = matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true });
         let (no_gravity, air) = (p.no_gravity, p.air_supply);
         let on_fire = p.arrow.as_deref().map_or(p.synced_fire, |a| a.synced_fire);
-        let stack = p.item.clone().or_else(|| p.thrown_item_stack());
-        let assign = self.display_item_assign(&stack);
+        let stack = holds_item.then(|| p.item.clone().or_else(|| p.thrown_item_stack()));
+        let assign = stack.map(|stack| self.display_item_assign(&stack));
         let at = ServerOccupant::Entity(key);
         self.edit_server_with_bodies(lp, |edit, bodies| {
             if let Some(mut synced) = edit.synced(at) {
@@ -339,10 +369,12 @@ impl ServerGame<'_> {
                 if let Some(mut view) = synced.view::<WitherSkullC>() {
                     let _ = view.set(WitherSkullC::DATA_DANGEROUS, dangerous);
                 }
-                if let Some(mut view) = synced.view::<FireballC>() {
-                    let _ = view.assign(FireballC::DATA_ITEM_STACK, assign);
-                } else if let Some(mut view) = synced.view::<ThrowableItemProjectileC>() {
-                    let _ = view.assign(ThrowableItemProjectileC::DATA_ITEM_STACK, assign);
+                if let Some(assign) = assign {
+                    if let Some(mut view) = synced.view::<FireballC>() {
+                        let _ = view.assign(FireballC::DATA_ITEM_STACK, assign);
+                    } else if let Some(mut view) = synced.view::<ThrowableItemProjectileC>() {
+                        let _ = view.assign(ThrowableItemProjectileC::DATA_ITEM_STACK, assign);
+                    }
                 }
             }
             drain_effect_latches(edit, bodies, at);

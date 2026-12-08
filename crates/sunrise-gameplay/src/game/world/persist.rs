@@ -726,7 +726,7 @@ impl crate::game::ServerGame<'_> {
             base.uuid = uuid;
         }
         entity_io::capture_unknown_on_load(tag, known_keys, &mut cold);
-        entity_io::admit_loaded_body(
+        let key = entity_io::admit_loaded_body(
             self,
             lp,
             base,
@@ -738,7 +738,9 @@ impl crate::game::ServerGame<'_> {
             move |bodies, key| {
                 column(bodies).insert(key, body);
             },
-        )
+        )?;
+        self.sync_family_slots(lp, key);
+        Some(key)
     }
 
     /// A saved evoker fangs.
@@ -1314,6 +1316,50 @@ impl crate::game::ServerGame<'_> {
         }
         self.load_passengers(lp, id, riders);
         Some(id)
+    }
+
+    /// Writes a kept entity's own slots: an interaction's width, height and response, and an eye of ender's `DATA_ITEM_STACK` from its saved `Item` (`EyeOfEnder.setItem`).
+    pub(in crate::game) fn sync_other_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        use sunrise_sim::store::classes_generated::{EyeOfEnderC, InteractionC};
+        let Some(o) = lp.common.lv.bodies.others.get(key) else {
+            return;
+        };
+        let interaction = o
+            .interaction
+            .as_ref()
+            .map(|i| (i.width, i.height, i.response));
+        let eye_item = o
+            .eye
+            .as_ref()
+            .and(lp.common.lv.persist.raw.get(&o.id))
+            .and_then(|tag| tag.get("Item"))
+            .and_then(sunrise_items::item_nbt::item_from_nbt);
+        if interaction.is_none() && eye_item.is_none() {
+            return;
+        }
+        let eye_assign = eye_item.map(|stack| self.display_item_assign(&Some(stack)));
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            let Some(mut synced) = edit.synced(at) else {
+                return;
+            };
+            if let Some((width, height, response)) = interaction
+                && let Some(mut view) = synced.view::<InteractionC>()
+            {
+                let _ = view.set(InteractionC::DATA_WIDTH_ID, width);
+                let _ = view.set(InteractionC::DATA_HEIGHT_ID, height);
+                let _ = view.set(InteractionC::DATA_RESPONSE_ID, response);
+            }
+            if let Some(assign) = eye_assign
+                && let Some(mut view) = synced.view::<EyeOfEnderC>()
+            {
+                let _ = view.assign(EyeOfEnderC::DATA_ITEM_STACK, assign);
+            }
+        });
     }
 
     /// A kept entity carries passengers in its save when it accepts and saves (quarantined records stay raw).

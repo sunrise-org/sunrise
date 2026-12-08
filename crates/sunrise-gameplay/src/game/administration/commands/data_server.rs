@@ -851,6 +851,10 @@ impl crate::game::ServerGame<'_> {
             _ => Vec::new(),
         };
         self.with_live_tags(lp, t, |live| live.reload_in_place(nbt_tags));
+        // `Entity.load`'s setters (`setItem`, `setRadius`, `setVariant`, ...) publish what they read.
+        if let Some(key) = super::target_id(t).and_then(|id| entity_key(lp, id)) {
+            self.sync_family_slots(lp, key);
+        }
         if let Target::Mob(id)
         | Target::Item(id)
         | Target::Stand(id)

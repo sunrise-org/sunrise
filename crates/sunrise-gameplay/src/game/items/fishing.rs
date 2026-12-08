@@ -1699,7 +1699,7 @@ fn apply_biting(hook: &mut Hook, biting: bool, velocity: &mut Vec3) {
     }
 }
 
-/// The GLUE G5 consumer of `EFFECT_LATCH_HOOK_ENTITY` for a hook that stays in its bodies.
+/// The consumer of `EFFECT_LATCH_HOOK_ENTITY` for a hook that stays in its bodies.
 pub(crate) fn fishing_hook_sync_hooked_entity(
     edit: &mut ServerEdit<'_>,
     bodies: &mut LevelBodies,
@@ -1714,7 +1714,7 @@ pub(crate) fn fishing_hook_sync_hooked_entity(
     }
 }
 
-/// The GLUE G5 consumer of `EFFECT_LATCH_HOOK_BITING` for a hook that stays in its bodies.
+/// The consumer of `EFFECT_LATCH_HOOK_BITING` for a hook that stays in its bodies.
 pub(crate) fn fishing_hook_sync_biting(
     edit: &mut ServerEdit<'_>,
     bodies: &mut LevelBodies,

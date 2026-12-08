@@ -5,8 +5,15 @@ impl SideOps for crate::game::server_side::ServerState {
     fn side_redirectable_projectile_tag(&self, kind: &str) -> Option<bool> {
         None
     }
-    fn side_remote_owns_bobber_target(&self, id: u32) -> bool {
-        false
+    fn side_hooked_target_pose(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<(Vec3, f64)> {
+        let lv = &lp.common.lv;
+        let key = mod_api::EntityId::new(id).and_then(|e| lv.store.by_id(e)?.entity_key())?;
+        let at = lv.store.base(key)?.position();
+        Some((at, lv.store.bounds(key)?.size().y))
     }
     fn side_command_hook_rotation(
         lp: &crate::game::server_side::ServerTurn,
