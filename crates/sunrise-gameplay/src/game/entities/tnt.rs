@@ -146,7 +146,7 @@ impl ServerGame<'_> {
             block_state: None,
         };
         let bounds = tnt.bounds_at(position);
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let Ok(key) = edit.spawn(base, ColdBase::new(), bounds, true) else {
             return;
         };

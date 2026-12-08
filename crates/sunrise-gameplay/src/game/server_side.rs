@@ -2088,21 +2088,36 @@ pub(in crate::game) struct ServerConstructEffects {
 }
 
 impl ServerGame<'_> {
-    /// Opens a pinned server edit of the installed level's store, bound to the shared directory.
+    /// Opens a pinned direct server edit of the installed level's store whose writes land immediately.
     pub(in crate::game) fn edit_server<'e>(
         &'e mut self,
         lp: &'e mut ServerTurn,
     ) -> sunrise_sim::store::entity_store::ServerEdit<'e> {
-        let pin = self
-            .server
-            .levels
-            .0
-            .pin_lifetime(lp.common.lv.store.lifetime())
-            .expect("installed level lifetime is open");
+        let pin = self.installed_level_pin(lp);
+        lp.common
+            .lv
+            .store
+            .edit_server_direct(self.server.levels.0.directory_mut(), pin)
+    }
+
+    /// Opens a pinned transactional root scope that rolls back unless `commit` is called.
+    pub(in crate::game) fn edit_server_tx<'e>(
+        &'e mut self,
+        lp: &'e mut ServerTurn,
+    ) -> sunrise_sim::store::entity_store::ServerEdit<'e> {
+        let pin = self.installed_level_pin(lp);
         lp.common
             .lv
             .store
             .edit_server(self.server.levels.0.directory_mut(), pin)
+    }
+
+    fn installed_level_pin(&self, lp: &ServerTurn) -> sunrise_sim::store::level_lifetime::LevelPin {
+        self.server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .expect("installed level lifetime is open")
     }
 }
 

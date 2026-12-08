@@ -306,7 +306,6 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        edit.commit();
     }
 }
 

@@ -1110,7 +1110,6 @@ impl crate::game::ServerGame<'_> {
         if latches & EFFECT_LATCH_HOOK_BITING != 0 {
             apply_biting(h, biting_from_slot(edit.store(), at), vel);
         }
-        edit.commit();
     }
     /// `FishingHook.tick` for the hook `key`, run inside its turn after `baseTick`.
     pub fn tick_hook_body(

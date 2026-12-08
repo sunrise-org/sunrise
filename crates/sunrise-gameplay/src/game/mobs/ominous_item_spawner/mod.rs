@@ -155,7 +155,7 @@ impl ServerGame<'_> {
             position,
             DEFAULT_MAX_AIR,
         );
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let key = edit
             .spawn(base, cold, spawner_bounds(position), true)
             .ok()?;

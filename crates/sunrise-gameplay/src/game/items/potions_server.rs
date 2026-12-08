@@ -728,7 +728,7 @@ impl crate::game::ServerGame<'_> {
         base.fall_distance = cloud.fall_distance;
         base.fire_ticks = cloud.fire_ticks;
         let bounds = cloud_bounds(cloud.at, cloud.radius);
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let key = edit.spawn(base, cold, bounds, true).ok()?;
         edit.commit()?;
         lp.common.lv.bodies.clouds.insert(key, cloud);

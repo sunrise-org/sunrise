@@ -1025,8 +1025,9 @@ mod family_slot_tests {
     use sunrise_protocol::entity_data::{PaintingHolder, Particle, ParticleData};
     use sunrise_sim::store::{
         classes_generated::{
-            AreaEffectCloudC, ArmorStandC, EyeOfEnderC, HangingEntityC, InteractionC, ItemFrameC,
-            OminousItemSpawnerC, PaintingC, ThrowableItemProjectileC,
+            AreaEffectCloudC, ArmorStandC, ExperienceOrbC, EyeOfEnderC, FallingBlockEntityC,
+            HangingEntityC, InteractionC, ItemEntityC, ItemFrameC, OminousItemSpawnerC, PaintingC,
+            ThrowableItemProjectileC,
         },
         synced::{
             types::{ENTITY_EFFECT_PARTICLE_ID, SlotDirection},
@@ -1315,6 +1316,69 @@ mod family_slot_tests {
                     .find(|&other| other != key)
                     .unwrap();
                 assert!(thrown_item_set(game, lp, loaded));
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn sync_family_slots_persists_item_orb_and_falling_slots() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let saved = Tag::compound([
+                    id("minecraft:item"),
+                    pos(0.5, 64.0, 0.5),
+                    ("Item", stack("minecraft:stone", 1)),
+                ]);
+                game.load_item(lp, saved, None);
+                let key = last_key(&lp.common.lv.bodies.items);
+                lp.common.lv.bodies.items.get_mut(key).unwrap().stack =
+                    sunrise_items::items::ItemStack::new("minecraft:diamond", 5);
+                game.sync_family_slots(lp, key);
+                let count = slots(game, lp, key, |s| {
+                    s.view::<ItemEntityC>()
+                        .unwrap()
+                        .get_identified(ItemEntityC::DATA_ITEM)
+                        .value()
+                        .count()
+                });
+                assert_eq!(count, 5);
+
+                let saved = Tag::compound([
+                    id("minecraft:experience_orb"),
+                    pos(2.5, 64.0, 0.5),
+                    ("Value", Tag::Short(3)),
+                ]);
+                game.load_orb(lp, saved, None);
+                let key = last_key(&lp.common.lv.bodies.orbs);
+                lp.common.lv.bodies.orbs.get_mut(key).unwrap().value = 7;
+                game.sync_family_slots(lp, key);
+                let value = slots(game, lp, key, |s| {
+                    s.view::<ExperienceOrbC>()
+                        .unwrap()
+                        .get(ExperienceOrbC::DATA_VALUE)
+                });
+                assert_eq!(value, 7);
+
+                let saved = Tag::compound([
+                    id("minecraft:falling_block"),
+                    pos(4.5, 70.0, 0.5),
+                    (
+                        "BlockState",
+                        Tag::compound([("Name", Tag::String("minecraft:sand".into()))]),
+                    ),
+                ]);
+                game.load_falling(lp, saved, None);
+                let key = last_key(&lp.common.lv.bodies.falling);
+                lp.common.lv.bodies.falling.get_mut(key).unwrap().start_pos =
+                    sunrise_core::position::BlockPos { x: 3, y: 70, z: -2 };
+                game.sync_family_slots(lp, key);
+                let start = slots(game, lp, key, |s| {
+                    s.view::<FallingBlockEntityC>()
+                        .unwrap()
+                        .get(FallingBlockEntityC::DATA_START_POS)
+                });
+                assert_eq!(start, [3, 70, -2]);
             });
         });
     }

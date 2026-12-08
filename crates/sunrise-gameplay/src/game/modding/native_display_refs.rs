@@ -72,7 +72,6 @@ impl crate::game::ServerGame<'_> {
             },
             None => false,
         };
-        turn.commit();
         done
     }
 
@@ -93,7 +92,6 @@ impl crate::game::ServerGame<'_> {
             },
             None => false,
         };
-        turn.commit();
         done
     }
 
@@ -114,7 +112,6 @@ impl crate::game::ServerGame<'_> {
             },
             None => false,
         };
-        turn.commit();
         done
     }
 
@@ -135,7 +132,6 @@ impl crate::game::ServerGame<'_> {
             },
             None => false,
         };
-        turn.commit();
         done
     }
 
@@ -737,7 +733,6 @@ impl crate::game::ServerGame<'_> {
                 },
                 None => false,
             };
-        turn.commit();
         done
     }
 

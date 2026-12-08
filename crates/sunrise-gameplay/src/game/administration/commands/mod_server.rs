@@ -2313,7 +2313,7 @@ impl crate::game::ServerGame<'_> {
         bounds: sunrise_core::geometry::Aabb,
     ) -> R<sunrise_sim::store::key::EntityKey> {
         let failed = || err("commands.summon.failed.uuid", &[]);
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let key = edit
             .spawn(
                 base,

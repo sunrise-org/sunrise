@@ -306,7 +306,7 @@ impl crate::game::ServerGame<'_> {
             DEFAULT_MAX_AIR,
         );
         [base.yaw, base.pitch] = rotation;
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let key = edit.spawn(base, ColdBase::new(), area, true).ok()?;
         edit.commit()?;
         Some(key)

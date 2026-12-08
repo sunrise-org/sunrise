@@ -52,7 +52,7 @@ impl ServerGame<'_> {
             DEFAULT_MAX_AIR,
         );
         base.yaw = yaw;
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let key = edit
             .spawn(base, ColdBase::new(), fangs_bounds(position), true)
             .ok()?;

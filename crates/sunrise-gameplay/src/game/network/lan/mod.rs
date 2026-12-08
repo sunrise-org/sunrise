@@ -4806,7 +4806,7 @@ pub(in crate::game) mod tests {
             at,
             sunrise_sim::store::base::DEFAULT_MAX_AIR,
         );
-        let mut edit = game.edit_server(lp);
+        let mut edit = game.edit_server_tx(lp);
         let key = edit
             .spawn(
                 base,

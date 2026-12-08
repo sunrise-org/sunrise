@@ -1199,7 +1199,7 @@ impl crate::game::ServerGame<'_> {
         // `getExperienceValue` sizes: 1 to 2477.
         let orb = ExperienceOrb::new(p, value as i32);
         let bounds = orb.bounds_at(p);
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let body = FamilyBody::ExperienceOrb(ExperienceOrbBody::new().with_value(orb.value));
         let Ok(key) = edit.spawn_with_body(base, ColdBase::new(), bounds, body, true) else {
             return;

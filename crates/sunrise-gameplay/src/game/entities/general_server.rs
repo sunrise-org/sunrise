@@ -387,7 +387,7 @@ impl crate::game::ServerGame<'_> {
         };
         self.bind_saved_entity_attachments(lp, id, &mut row.attachment_lifetime);
         let bounds = row.bounds_at(position);
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let key = edit
             .spawn(base, ColdBase::new(), bounds, true)
             .expect("the admission refused every live uuid");

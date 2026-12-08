@@ -181,7 +181,7 @@ impl crate::game::ServerGame<'_> {
             leash::knot_state(fence).position,
             DEFAULT_MAX_AIR,
         );
-        let mut edit = self.edit_server(lp);
+        let mut edit = self.edit_server_tx(lp);
         let key = edit
             .spawn(base, ColdBase::new(), knot_bounds(fence), true)
             .expect("a fresh entity id cannot clash");

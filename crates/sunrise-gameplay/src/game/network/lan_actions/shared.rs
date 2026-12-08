@@ -1399,7 +1399,7 @@ pub(in crate::game) mod pickup_xp_tests {
             Vec3::new(at.x - 0.25, at.y, at.z - 0.25),
             Vec3::new(at.x + 0.25, at.y + 0.5, at.z + 0.25),
         );
-        let mut edit = game.edit_server(lp);
+        let mut edit = game.edit_server_tx(lp);
         let key = edit
             .spawn(
                 base,
