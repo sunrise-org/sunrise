@@ -405,7 +405,7 @@ fn update_bound_entities(
     mut resolve: impl FnMut(u32) -> Option<sunrise_game_data::sound_source::SoundEntityState>,
 ) {
     use sunrise_game_data::sound_source::SoundEntityState;
-    let mut states = std::collections::HashMap::new();
+    let mut states = sunrise_client::fast_hash::FxHashMap::default(); // LOOKUP
     for entity in entities {
         let previous = entity.state();
         if previous.removed {

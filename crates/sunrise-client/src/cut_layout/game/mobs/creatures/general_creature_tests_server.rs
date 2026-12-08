@@ -145,6 +145,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
             state.side_level_features(common.level.enabled_features.as_arc()),
             state.side_game_tag_items(&common.res)
         );
+        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
         let damaged = MotionWorld {
             side: &side,
             entities: &[],
@@ -157,6 +158,7 @@ fn ender_pearl_clears_impulse_before_next_fall() {
             health_rules: common.level_data.health_rules,
             health: &common.health_resources,
             tag_items: Some(common.res.items()),
+            damage_tags: &damage_tags,
             loop_context: &common.loop_context,
             damage_hooks: &sunrise_sim::health::DamageHooks::NONE,
             block_registries: Some(&common.ui.registries),

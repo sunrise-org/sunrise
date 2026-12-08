@@ -20,6 +20,7 @@ use std::{
     },
 };
 use sunrise_assets::resource_source::ResourceRoot;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_world::registry::BlockStateId;
 
 const LAND: u16 = 1;
@@ -224,7 +225,7 @@ pub struct MobData {
     pub resolved: std::sync::OnceLock<Vec<ResolvedState>>,
     pub placements: HashMap<String, Placement>,
     /// Each entity type's `SpawnPlacements.getHeightmapType`.
-    pub heightmaps: HashMap<String, Heightmap>,
+    pub heightmaps: FxHashMap<String, Heightmap>, // LOOKUP
     /// Biome tags (spawns_warm_variant_farm_animals, is_ocean...) by tag id.
     pub biome_tags: HashMap<String, std::collections::HashSet<String>>,
     /// The villager POI type of every block state (`PoiTypes.forState`),
@@ -246,7 +247,7 @@ impl MobData {
         #[derive(Deserialize)]
         struct Rules {
             states: Vec<(String, u16, f32)>,
-            placements: HashMap<String, SpawnRule>,
+            placements: FxHashMap<String, SpawnRule>, // LOOKUP
         }
         let path = root.join("mob-data.json");
         let rules: Rules = sunrise_world::json_file::read(&path)?;
@@ -279,9 +280,10 @@ impl MobData {
         .unwrap_or_default();
         Ok(data)
     }
-    fn install_vanilla_placements(&mut self, rules: HashMap<String, SpawnRule>) {
+    fn install_vanilla_placements(&mut self, rules: FxHashMap<String, SpawnRule>) {
         let mut registered = Some(std::collections::HashSet::new());
         for (id, rule) in rules {
+            // ORDER-FREE: set membership and keyed inserts only
             match (registered.as_mut(), rule.registered.as_bool()) {
                 (Some(membership), Some(true)) => {
                     membership.insert(id.clone());
@@ -684,6 +686,7 @@ mod tests {
                 legacy_solid: false,
                 sturdy_full: 0,
                 classes: Arc::from([]),
+                class_bits: Default::default(),
                 outline: Arc::from([]),
                 outline_edges: Arc::from([]),
                 map_color: 0,

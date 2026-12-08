@@ -113,9 +113,14 @@ pub struct HitLend<'a> {
 pub trait PlayerHitBody {
     fn entity_id(&self) -> i32;
     fn position(&self) -> sunrise_core::geometry::Vec3;
-    fn random(&mut self) -> &mut sunrise_core::random::LegacyRandom;
+    fn random(&mut self) -> &mut sunrise_core::random::EntityRandom;
     fn health(&self) -> &PlayerHealth;
     fn attributes(&self) -> &Attributes;
+}
+/// The lent entity's own random (`Entity.random`): a mob's, or the player's in place.
+pub enum LentRandom<'a> {
+    Mob(&'a mut sunrise_core::random::LegacyRandom),
+    Player(&'a mut sunrise_core::random::EntityRandom),
 }
 enum LentBody<'a> {
     Mob(
@@ -226,12 +231,12 @@ impl<'a> HitLend<'a> {
     }
     /// The lent entity's position and own random, for its sounds and draws; none for a parked
     /// guest, whose random the hit does not hold.
-    fn position_and_random(
-        &mut self,
-    ) -> Option<([f64; 3], &mut sunrise_core::random::LegacyRandom)> {
+    fn position_and_random(&mut self) -> Option<([f64; 3], LentRandom<'_>)> {
         let (position, random) = match &mut self.body {
-            LentBody::Mob(mob, base) => (base.position(), &mut mob.random),
-            LentBody::Player { motion, .. } => (motion.position(), motion.random()),
+            LentBody::Mob(mob, base) => (base.position(), LentRandom::Mob(&mut mob.random)),
+            LentBody::Player { motion, .. } => {
+                (motion.position(), LentRandom::Player(motion.random()))
+            }
             LentBody::Parked(_) => return None,
         };
         Some(([position.x, position.y, position.z], random))
@@ -344,7 +349,7 @@ impl<'a> HitEffects<'a> {
         &mut self,
         entity: mod_api::EntityRef,
         in_place: Option<mod_api::Incarnation>,
-    ) -> Option<(u32, [f64; 3], &mut sunrise_core::random::LegacyRandom)> {
+    ) -> Option<(u32, [f64; 3], LentRandom<'_>)> {
         if self.epoch != Some(entity.epoch()) {
             return None;
         }
@@ -589,10 +594,12 @@ pub struct DamageLevel<'a> {
     registry: &'a sunrise_world::registry::BlockRegistry,
     tags: Option<&'a crate::items::Items>,
     block_registries: Option<&'a crate::command::args::Registries>,
+    /// The level's published tag generation, which damage type tags are read from.
+    damage_tags: &'a sunrise_game_data::tags::TagGeneration,
     /// None for a read-only level, which refuses every draw ([`Self::random`]).
     random: Option<&'a mut sunrise_core::random::LevelRandom>,
     attachments: &'a mut sunrise_mod_runtime::attachments::Attachments,
-    attachment_syncs: &'a mut crate::fast_hash::FxHashSet<sunrise_mod_runtime::attachments::Holder>,
+    attachment_syncs: &'a mut crate::fast_hash::FxHashSet<sunrise_mod_runtime::attachments::Holder>, // LOOKUP
     /// The game's hooks; on a client predicting its own mount, only the both-side ones
     /// ([`DamageHooks::client_side`]).
     hooks: &'a DamageHooks,
@@ -629,7 +636,7 @@ struct HeldLevel<'a> {
     air: sunrise_world::registry::BlockStateId,
     random: Option<&'a mut sunrise_core::random::LevelRandom>,
     attachments: &'a mut sunrise_mod_runtime::attachments::Attachments,
-    attachment_syncs: &'a mut crate::fast_hash::FxHashSet<sunrise_mod_runtime::attachments::Holder>,
+    attachment_syncs: &'a mut crate::fast_hash::FxHashSet<sunrise_mod_runtime::attachments::Holder>, // LOOKUP
 }
 impl<'a> DamageLevel<'a> {
     fn assemble(
@@ -639,6 +646,7 @@ impl<'a> DamageLevel<'a> {
         tags: Option<&'a crate::items::Items>,
         block_registries: Option<&'a crate::command::args::Registries>,
         hooks: &'a DamageHooks,
+        damage_tags: &'a sunrise_game_data::tags::TagGeneration,
     ) -> Self {
         Self {
             shape: held.shape,
@@ -649,6 +657,7 @@ impl<'a> DamageLevel<'a> {
             registry,
             tags,
             block_registries,
+            damage_tags,
             random: held.random,
             attachments: held.attachments,
             attachment_syncs: held.attachment_syncs,
@@ -666,7 +675,7 @@ impl<'a> DamageLevel<'a> {
             variants: None,
         }
     }
-    /// The level of `world`, whose blocks `registry` names.
+    /// The level of `world`, whose blocks `registry` names and whose damage tags `damage_tags` publishes.
     pub fn of(
         world: &'a mut crate::world::World,
         game_time: i64,
@@ -674,6 +683,7 @@ impl<'a> DamageLevel<'a> {
         tags: Option<&'a crate::items::Items>,
         block_registries: Option<&'a crate::command::args::Registries>,
         hooks: &'a DamageHooks,
+        damage_tags: &'a sunrise_game_data::tags::TagGeneration,
     ) -> Self {
         let crate::world::World {
             chunks,
@@ -692,7 +702,15 @@ impl<'a> DamageLevel<'a> {
             attachments,
             attachment_syncs,
         };
-        Self::assemble(held, game_time, registry, tags, block_registries, hooks)
+        Self::assemble(
+            held,
+            game_time,
+            registry,
+            tags,
+            block_registries,
+            hooks,
+            damage_tags,
+        )
     }
     /// The level of `world`, with the random and attachments `lent` took out of it.
     pub fn lent(
@@ -703,6 +721,7 @@ impl<'a> DamageLevel<'a> {
         tags: Option<&'a crate::items::Items>,
         block_registries: Option<&'a crate::command::args::Registries>,
         hooks: &'a DamageHooks,
+        damage_tags: &'a sunrise_game_data::tags::TagGeneration,
     ) -> Self {
         let held = HeldLevel {
             shape: world.shape,
@@ -712,7 +731,15 @@ impl<'a> DamageLevel<'a> {
             attachments: &mut lent.attachments,
             attachment_syncs: &mut lent.attachment_syncs,
         };
-        Self::assemble(held, game_time, registry, tags, block_registries, hooks)
+        Self::assemble(
+            held,
+            game_time,
+            registry,
+            tags,
+            block_registries,
+            hooks,
+            damage_tags,
+        )
     }
     /// The same level, whose hit lends `lend` (its causing entity) to its listeners, where the
     /// level carries what a hit lends at all ([`Self::with_effects`]).
@@ -749,6 +776,7 @@ impl<'a> DamageLevel<'a> {
             registry: self.registry,
             tags: self.tags,
             block_registries: self.block_registries,
+            damage_tags: self.damage_tags,
             random: self.random.as_deref_mut(),
             attachments: self.attachments,
             attachment_syncs: self.attachment_syncs,
@@ -895,7 +923,7 @@ impl<'a> DamageLevel<'a> {
     pub fn lent_entity(
         &mut self,
         entity: mod_api::EntityRef,
-    ) -> Option<(u32, [f64; 3], &mut sunrise_core::random::LegacyRandom)> {
+    ) -> Option<(u32, [f64; 3], LentRandom<'_>)> {
         let in_place = self.reads.and_then(|reads| reads.player_incarnation);
         self.effects.as_mut()?.entity(entity, in_place)
     }
@@ -950,7 +978,7 @@ impl<'a> DamageLevel<'a> {
             _ => None,
         };
         if let Some(uuid) = uuid {
-            crate::mobs::villager::hurt_by(mob, source, uuid);
+            crate::mobs::villager::hurt_by(mob, source, uuid, self.damage_tags);
         }
         if let Credit::Loan(credit) = &mut self.credit {
             credit.accepted_mob_hit(mob, base);
@@ -1032,13 +1060,17 @@ impl<'a> DamageLevel<'a> {
     pub fn block_registries(&self) -> Option<&crate::command::args::Registries> {
         self.block_registries
     }
+    /// The level's published tag generation, for damage type tag questions (`DamageSource.is`).
+    pub fn damage_tags(&self) -> &'a sunrise_game_data::tags::TagGeneration {
+        self.damage_tags
+    }
     /// `CombatRules.getDamageAfterAbsorb`: resolve the weapon of the actual direct entity.
     pub fn armor_effectiveness(
         &mut self,
         source: HurtSource<'_>,
         victim: &str,
         motion: (f64, bool),
-        random: &mut sunrise_core::random::LegacyRandom,
+        random: &mut impl sunrise_core::random::RandomSource,
         value: f32,
     ) -> f32 {
         let Some(stack) = self.attack.weapon_of(source.direct) else {
@@ -1053,7 +1085,7 @@ impl<'a> DamageLevel<'a> {
         source: HurtSource<'_>,
         victim: &str,
         motion: (f64, bool),
-        random: &mut sunrise_core::random::LegacyRandom,
+        random: &mut impl sunrise_core::random::RandomSource,
         value: f32,
     ) -> f32 {
         let Some(items) = self.tags.filter(|_| !self.client_side) else {

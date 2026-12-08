@@ -863,7 +863,11 @@ impl DirectoryValidator {
         let mut prefixes = Vec::new();
         for line in text.lines() {
             // `ConfigEntry.parse`: blank lines and comments, untrimmed otherwise.
-            if line.trim().is_empty() || line.starts_with('#') {
+            if line
+                .encode_utf16()
+                .all(sunrise_core::java_character::is_whitespace)
+                || line.starts_with('#')
+            {
                 continue;
             }
             let Some(rest) = line.strip_prefix('[') else {

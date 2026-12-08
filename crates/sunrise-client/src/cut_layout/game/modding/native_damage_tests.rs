@@ -442,7 +442,11 @@ fn pre_draws_from_the_level_random_of_the_hit() {
 fn a_hit_on_the_dragon_fires_pre_and_post() {
     let heard = heard(|game| {
         game.with_turn(|game, lp| {
-            let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+            let mut dragon = Dragon::new(
+                Vec3::ZERO,
+                0.0,
+                sunrise_level::random_source::fresh_entity_random(),
+            );
             dragon.id = 225009;
             game.admit_dragon(lp, dragon, None);
             let _ = game.hit_special(lp, SPECIAL, 6.0, true, DamageKind::Generic, None);
@@ -476,7 +480,11 @@ fn mob_and_dragon_post_records_fresh_hit_decision() {
             source
         ));
         assert_eq!(pig.health, 6.0);
-        let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+        let mut dragon = Dragon::new(
+            Vec3::ZERO,
+            0.0,
+            sunrise_level::random_source::fresh_entity_random(),
+        );
         dragon.id = 225015;
         game.entities.dragon.replace(dragon);
         for amount in [2.0, 4.0, 3.0] {
@@ -2040,11 +2048,7 @@ impl Hooks for MobLandingProbe {
     ) -> mod_api::Flow {
         if event.entity == self.id && event.source.damage_type == "minecraft:fall" {
             let entity = host.entity(self.id).unwrap();
-            let distance = entity
-                .nbt(host)
-                .unwrap()
-                .get(&"fall_distance".into())
-                .cloned();
+            let distance = entity.nbt(host).unwrap().get_str("fall_distance").cloned();
             let velocity = entity.delta_movement(host);
             self.trace
                 .lock()
@@ -2072,11 +2076,7 @@ impl Hooks for MobLandingProbe {
             && let mod_api::HostSide::Server(host) = host
         {
             let entity = host.entity(self.id).unwrap();
-            let distance = entity
-                .nbt(host)
-                .unwrap()
-                .get(&"fall_distance".into())
-                .cloned();
+            let distance = entity.nbt(host).unwrap().get_str("fall_distance").cloned();
             self.trace
                 .lock()
                 .unwrap()
@@ -2429,11 +2429,7 @@ impl Hooks for GuestLandingProbe {
         let player = host.entity(event.entity).unwrap();
         let position = player.position(host);
         // This projection reads the acting body, not the guest's stored record.
-        let distance = player
-            .nbt(host)
-            .unwrap()
-            .get(&"fall_distance".into())
-            .cloned();
+        let distance = player.nbt(host).unwrap().get_str("fall_distance").cloned();
         self.0
             .lock()
             .unwrap()
@@ -2462,7 +2458,7 @@ impl Hooks for GuestLandingProbe {
                 .entity
                 .nbt(host)
                 .unwrap()
-                .get(&"fall_distance".into())
+                .get_str("fall_distance")
                 .cloned();
             self.0.lock().unwrap().push(GuestLandingMoment::NextMove(
                 event.entity.id().get(),
@@ -2789,7 +2785,11 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
                 lp.common.pl.offhand = Some(ItemStack::new("minecraft:crossbow", 1));
                 let (pig, pig_base) = mob(game, 43, "minecraft:pig");
                 game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
-                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 // Hover is a sitting phase and correctly shrugs off arrows.
                 dragon.set_native_phase(mod_api::DragonPhase::HoldingPattern);
                 dragon.id = 44;
@@ -3266,7 +3266,11 @@ fn damage_by_a_non_mob_cause_keeps_the_causing_entity() {
             player.entity_id = 225020;
             lp.common.pl.player.set_live(player);
             game.set_game_mode(lp, GameMode::Survival);
-            let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+            let mut dragon = Dragon::new(
+                Vec3::ZERO,
+                0.0,
+                sunrise_level::random_source::fresh_entity_random(),
+            );
             dragon.id = 44;
             game.admit_dragon(lp, dragon, None);
             assert!(game.hurt_target(

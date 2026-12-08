@@ -59,15 +59,10 @@ impl ServerGame<'_> {
         } else {
             target
         };
-        let survive = lp
-            .common
-            .lv
-            .world
-            .random
-            .get_mut()
-            .next_int_bound(5)
-            .unwrap_or(0)
-            > 0;
+        let mut own = sunrise_level::random_source::fresh_entity_random();
+        // Entity.uuid is the eye's first two draws, before EyeOfEnder.signalTo rolls survival.
+        let _ = sunrise_sim::save::insecure_uuid(&mut own);
+        let survive = own.next_int_bound(5).unwrap_or(0) > 0;
         let at = [p.position.x, p.position.y, p.position.z];
         let ctx = self.player_context(lp, None);
         self.post_game_event(
@@ -126,16 +121,14 @@ impl ServerGame<'_> {
                 let at = eye.position.to_array();
                 game.server_play_sound("minecraft:entity.ender_eye.death", at, 1.0, 1.0);
                 if eye.survive {
-                    // new ItemEntity(level, x, y, z, item): random spread, 0.2 up.
-                    let vx = lp.common.lv.world.random.get_mut().next_double() * 0.2 - 0.1;
-                    let vz = lp.common.lv.world.random.get_mut().next_double() * 0.2 - 0.1;
                     let stack = ItemStack {
                         item: "minecraft:ender_eye".into(),
                         count: 1,
                         damage: 0,
                         extra: None,
                     };
-                    game.spawn_item(lp, stack, at, [vx, 0.2, vz], 0);
+                    // new ItemEntity(level, x, y, z, item): its own random's spread, 0.2 up.
+                    game.spawn_item_own(lp, stack, at, 0);
                 } else {
                     shattered.push(at.map(|v| v.floor() as i32));
                 }

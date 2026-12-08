@@ -106,7 +106,7 @@ pub struct MenuFocus {
     /// The frame drawn when focus last left a screen (`beside()` runs only on same-screen rebuilds).
     left_screen: u64,
     /// Per-screen remembered focus (`ClientGame::key_screen`), cleared when leaving menus.
-    remembered: std::collections::HashMap<u64, Remembered>,
+    remembered: sunrise_core::fast_hash::FxHashMap<u64, Remembered>, // LOOKUP
     /// The focused widget's slug on the current screen, for refinding after rebuilds.
     focus_name: Option<FocusName>,
     layout: Option<FocusLayout>,

@@ -16,11 +16,11 @@ pub struct View {
     /// What its client names the level by: its Login index, or its slot and epoch
     /// (`sunrise_protocol::viewed_levels`).
     pub level: sunrise_protocol::viewed_levels::Level,
-    pub sent: FxHashSet<(i32, i32)>,
+    pub sent: FxHashSet<(i32, i32)>, // LOOKUP
     /// Covered and not sent, nearest to an area's centre first.
     pub queue: Vec<(i32, i32)>,
     /// Sent chunks no area covers, with the hub tick they stopped being covered.
-    pub linger: FxHashMap<(i32, i32), u64>,
+    pub linger: FxHashMap<(i32, i32), u64>, // LOOKUP
     /// The areas changed since the queue was made.
     pub dirty: bool,
     /// The weather last sent: raining, rain level, thunder level.
@@ -59,7 +59,7 @@ impl View {
         let (sent, sources) = (&self.sent, &self.sources);
         self.queue
             .retain(|&(x, z)| covers(sources, x, z) && !sent.contains(&(x, z)));
-        let mut queued: FxHashSet<(i32, i32)> = self.queue.iter().copied().collect();
+        let mut queued: FxHashSet<(i32, i32)> = self.queue.iter().copied().collect(); // LOOKUP
         for a in areas {
             let r = a.radius as i32;
             for dz in -r..=r {
@@ -72,6 +72,7 @@ impl View {
             }
         }
         self.queue.sort_by_key(|&(x, z)| distance(sources, x, z));
+        // ORDER-FREE: each key updates its own linger entry
         for &(x, z) in sent {
             if covers(sources, x, z) {
                 self.linger.remove(&(x, z));

@@ -112,7 +112,7 @@ impl SpawnTree {
     /// first occurrence of an internal duplicate joins the level.
     pub(in crate::game::server_side) fn admit(
         &mut self,
-        pending: &mut FxHashSet<[i32; 4]>,
+        pending: &mut FxHashSet<[i32; 4]>, // LOOKUP
         loaded: impl Fn([i32; 4]) -> bool,
     ) -> bool {
         if self

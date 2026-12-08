@@ -172,20 +172,22 @@ pub struct MotionResources {
     player_movement_speed: AttributeId,
     initial_player_health: crate::health::PlayerHealth,
     pub blocks: BoundMovementProperties,
+    // LOOKUP
     pub climbable: BTreeSet<String>,
     /// The bound BlockTags.CAUSES_SUFFOCATION predicate input.
-    pub causes_suffocation: BTreeSet<String>,
+    pub causes_suffocation: BTreeSet<String>, // LOOKUP
     /// `BlockTags.SOUL_SPEED_BLOCKS`: what Soul Speed's effects look for.
-    pub soul_speed_blocks: BTreeSet<String>,
+    pub soul_speed_blocks: BTreeSet<String>, // LOOKUP
     /// `LivingEntity.onClimbable` tags plus open trapdoors above a ladder.
     pub climbing: ClimbingRegistry<'static>,
+    // LOOKUP
     pub fall_reset: BTreeSet<String>,
     /// `BlockTags.INSIDE_STEP_SOUND_BLOCKS`.
-    pub inside_step_sound: BTreeSet<String>,
+    pub inside_step_sound: BTreeSet<String>, // LOOKUP
     /// `BlockTags.COMBINATION_STEP_SOUND_BLOCKS`.
-    pub combination_step_sound: BTreeSet<String>,
+    pub combination_step_sound: BTreeSet<String>, // LOOKUP
     /// `BlockTags.CRYSTAL_SOUND_BLOCKS`: blocks that chime under footsteps.
-    pub crystal_sound: BTreeSet<String>,
+    pub crystal_sound: BTreeSet<String>, // LOOKUP
     pub landing: BlockLandingRegistry,
     pub health: crate::health::HealthResources,
     pub fluids: FluidResources,
@@ -233,9 +235,11 @@ impl MotionResources {
             player_init::load_player_attributes(root, finalize_attributes)?;
         let file = BlockTableFile::open(&root.join("movement-properties.nbt"), assets.registry)?;
         let properties = MovementProperties::from_table(file.table("movement")?)?;
+        // LOOKUP
         let bundle: BTreeMap<String, String> =
             sunrise_world::json_file::read(&root.join("block-tags.json"))?;
         let mut definitions = TagDefinitions::with_conventions("block")?;
+        // ORDER-FREE: each tag is bound by name into sorted sets, never by file order.
         for (name, text) in bundle {
             definitions.apply_json(&name, "vanilla", &text)?;
         }
@@ -712,12 +716,13 @@ impl PlayerMotion {
     /// `BaseFireBlock.fireIgnite` for a player: advances the fire delay or adds
     /// 1..=2 ticks, ignites for 8s scaled by `burning_time`, clamps for
     /// invulnerable players, and clears freeze when lit.
-    pub fn fire_ignite_contact(&mut self, random: &mut impl sunrise_core::random::RandomSource) {
+    pub fn fire_ignite_contact(&mut self) {
         if self.mod_fire_immune {
             return;
         }
         if let Ok(multiplier) = self.attribute("minecraft:burning_time") {
-            let ticks = environment::ignite_contact(self.fire_ticks, true, random, multiplier);
+            let ticks =
+                environment::ignite_contact(self.fire_ticks, true, &mut self.random, multiplier);
             self.set_remaining_fire_ticks(ticks);
         }
         if self.fire_ticks >= 0 {
@@ -1071,6 +1076,8 @@ pub struct MotionWorld<'p, 'w, 'r> {
     pub health: &'w crate::health::HealthResources,
     /// Authoritative merged tags, absent on client prediction.
     pub tag_items: Option<&'w crate::items::Items>,
+    /// The owning world's damage-type tags: the damage a hit of this tick takes reads them.
+    pub damage_tags: &'w sunrise_game_data::tags::TagGeneration,
     /// What the motion value hooks are given: the side that owns this player's
     /// tick builds it (server, or the client for its own prediction and replay).
     pub loop_context: &'w LoopContext,
@@ -1272,13 +1279,13 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
         if self.resources.crystal_sound.contains(name)
             && tick >= self.player.last_crystal_sound_play_tick + 20
         {
-            // Entity.playAmethystStepSound (the level random stands in for
-            // the entity's).
+            // Entity.playAmethystStepSound draws the player's own random.
             let elapsed = f64::from(tick - self.player.last_crystal_sound_play_tick);
-            let decayed = self.player.crystal_sound_intensity * 0.997_f64.powf(elapsed) as f32;
+            let decay = sunrise_core::jmath::pow(0.997, elapsed) as f32;
+            let decayed = self.player.crystal_sound_intensity * decay;
             let intensity = 1.0_f32.min(decayed + 0.07);
             self.player.crystal_sound_intensity = intensity;
-            let pitch = 0.5 + intensity * self.scene.random.get_mut().next_float() * 1.2;
+            let pitch = 0.5 + intensity * self.player.random.next_float() * 1.2;
             let volume = 0.1 + intensity * 1.2;
             self.player
                 .events
@@ -1295,8 +1302,7 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
     fn next_step(&mut self) -> Result<f32> {
         Ok(self.player.steps.next_step())
     }
-    /// `Entity.waterSwimSound` and `playSwimSound` (the level random stands
-    /// in for the entity's, as for the splash).
+    /// `Entity.waterSwimSound` and `playSwimSound`, drawn from the player's own random.
     #[inline]
     fn water_swim_sound(&mut self) -> Result<()> {
         let v = self.player.velocity;
@@ -1305,7 +1311,7 @@ impl MovementEmissionWorld for MotionWorld<'_, '_, '_> {
                 as f32
                 * 0.35,
         );
-        let random = self.scene.random.get_mut();
+        let random = &mut self.player.random;
         let pitch = 1.0 + (random.next_float() - random.next_float()) * 0.4;
         self.player.events.push(MotionEvent::Swim { volume, pitch });
         Ok(())
@@ -1398,6 +1404,7 @@ impl RestitutionWorld for MotionWorld<'_, '_, '_> {
                 self.tag_items,
                 self.block_registries,
                 self.damage_hooks,
+                self.damage_tags,
             ),
             crate::block_contact::Contact {
                 entity: self.player.entity_id,
@@ -1729,6 +1736,7 @@ pub struct PlayerBlockWalk {
     pass: BlockPass,
     movements: Vec<sunrise_world::entity_move::MovementRecord>,
     sweep: crate::block_contact::MovementSweep,
+    // LOOKUP
     visited: crate::fast_hash::FxHashSet<i64>,
     effects: mod_api::InsideEffects,
 }
@@ -1919,6 +1927,7 @@ impl mod_api::InsideEntityAccess for PlayerInsideAccess<'_, '_, '_, '_> {
                 self.m.tag_items,
                 self.m.block_registries,
                 self.m.damage_hooks,
+                self.m.damage_tags,
             )
             .with_player_equipment(self.m.side.player_equipment()),
             self.m.health,
@@ -1957,9 +1966,7 @@ impl mod_api::InsideEntityAccess for PlayerInsideAccess<'_, '_, '_, '_> {
                 self.m.player.ticks_frozen = 0;
             }
             mod_api::InsideEffect::FireIgnite => {
-                self.m
-                    .player
-                    .fire_ignite_contact(self.m.scene.random.get_mut());
+                self.m.player.fire_ignite_contact();
             }
             mod_api::InsideEffect::LavaIgnite => {
                 if !self.m.player.mod_fire_immune
@@ -2190,6 +2197,10 @@ impl crate::block_contact::InsideWalk for PlayerInside<'_, '_, '_, '_> {
         Ok(())
     }
 }
+
+#[cfg(test)]
+pub(crate) static TEST_DAMAGE_TAGS: std::sync::LazyLock<sunrise_game_data::tags::TagGeneration> =
+    std::sync::LazyLock::new(|| sunrise_entity_data::damage::test_generation(&[]));
 
 #[cfg(test)]
 mod tests {
@@ -2441,6 +2452,7 @@ mod tests {
                 sunrise_world::native_load_context::LoopSide::Client,
             ),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -2481,6 +2493,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &entities,
             player: &mut player,
             scene: &mut scene,
@@ -2516,6 +2529,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &entities,
                 player,
                 scene: &mut scene,
@@ -2605,6 +2619,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -2629,6 +2644,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -2665,6 +2681,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player,
                 scene: &mut scene,
@@ -2715,6 +2732,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player,
                 scene: &mut scene,
@@ -2772,6 +2790,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -2844,6 +2863,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene,
@@ -2911,6 +2931,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene,
@@ -2971,6 +2992,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -2993,6 +3015,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -3014,6 +3037,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut away,
             scene: &mut scene,
@@ -3056,6 +3080,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player,
                 scene,
@@ -3129,7 +3154,7 @@ mod tests {
         let mut player = PlayerMotion::new(resources, at);
         let mut found = 0;
         for seed in 0..64 {
-            scene.random.get_mut().set_seed(seed);
+            player.random.set_seed(seed);
             player.events.clear();
             MotionWorld {
                 side: crate::motion::dry_side(),
@@ -3137,6 +3162,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -3168,13 +3194,14 @@ mod tests {
             assert_eq!(velocity.y, f64::from(0.05_f32));
         }
         player.events.clear();
-        scene.random.get_mut().set_seed(1);
+        player.random.set_seed(1);
         MotionWorld {
             side: crate::motion::dry_side(),
             tag_items: None,
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -3196,6 +3223,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -3228,6 +3256,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player,
                 scene: &mut scene,
@@ -3306,6 +3335,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -3363,6 +3393,7 @@ mod tests {
             block_registries: None,
             loop_context: &loop_context,
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -3418,6 +3449,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -3464,6 +3496,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -3527,6 +3560,7 @@ mod tests {
                     block_registries: None,
                     loop_context: crate::test_resources::server_loop_context(),
                     damage_hooks: &crate::health::DamageHooks::NONE,
+                    damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                     entities: &[],
                     player: &mut player,
                     scene: &mut scene,
@@ -3891,6 +3925,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -3932,6 +3967,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -3987,6 +4023,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -4029,6 +4066,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -4065,6 +4103,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -4122,6 +4161,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -4164,6 +4204,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4210,6 +4251,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4265,6 +4307,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4305,6 +4348,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -4345,6 +4389,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -4384,6 +4429,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4458,6 +4504,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4509,6 +4556,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -4549,6 +4597,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4601,6 +4650,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4673,6 +4723,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -4945,6 +4996,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5048,6 +5100,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -5103,6 +5156,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5116,14 +5170,14 @@ mod tests {
         w.player.air = 123;
         w.player.client_side = true;
         w.player.respiration = 3;
-        let mut untouched_random = w.scene.random.get().clone();
+        let mut untouched_random = w.player.random.clone();
         for _ in 0..10 {
             w.fluid_base_tick().unwrap();
             w.tick_environment_damage().unwrap();
         }
         assert_eq!(w.player.air, 123);
         assert_eq!(
-            w.scene.random.get_mut().next_double(),
+            w.player.random.next_double(),
             untouched_random.next_double()
         );
         w.player.client_side = false;
@@ -5152,6 +5206,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5240,6 +5295,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -5299,6 +5355,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -5339,6 +5396,7 @@ mod tests {
                     block_registries: None,
                     loop_context: crate::test_resources::server_loop_context(),
                     damage_hooks: &crate::health::DamageHooks::NONE,
+                    damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                     entities: &[],
                     player: &mut *player,
                     scene: &mut scene,
@@ -5413,6 +5471,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -5466,6 +5525,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5526,6 +5586,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5580,6 +5641,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5632,6 +5694,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5687,6 +5750,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5752,6 +5816,7 @@ mod tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,
@@ -5797,6 +5862,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -5859,6 +5925,7 @@ mod tests {
                     block_registries: None,
                     loop_context: crate::test_resources::server_loop_context(),
                     damage_hooks: &crate::health::DamageHooks::NONE,
+                    damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                     entities: &[],
                     player,
                     scene: &mut scene,
@@ -5926,6 +5993,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -5970,6 +6038,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -6051,6 +6120,7 @@ mod tests {
                         block_registries: None,
                         loop_context: crate::test_resources::server_loop_context(),
                         damage_hooks: &crate::health::DamageHooks::NONE,
+                        damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                     },
                     7.0,
                     1.0,

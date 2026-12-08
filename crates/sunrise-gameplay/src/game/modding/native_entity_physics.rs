@@ -507,7 +507,7 @@ mod tests {
                     let dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
                         Vec3::ZERO,
                         0.0,
-                        0,
+                        sunrise_level::random_source::fresh_entity_random(),
                     );
                     let (dragon_id, _) = admit(
                         game,
@@ -745,7 +745,7 @@ mod tests {
                     let dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
                         Vec3::ZERO,
                         0.0,
-                        0,
+                        sunrise_level::random_source::fresh_entity_random(),
                     );
                     let (dragon_id, _) = admit(
                         game,
@@ -1015,7 +1015,11 @@ mod tests {
 
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                let dragon = Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 let (_, dragon_key) = admit(
                     game,
                     lp,

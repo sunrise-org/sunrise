@@ -20,7 +20,7 @@ pub(crate) mod tests {
     use sunrise_sim::mobs::spawn_selection::{Category, Heightmap};
 
     /// `Level.hasNearbyAlivePlayer` as spawners ask it, against the same
-    /// test on every player's full record (`level_players`).
+    /// test on every player's full record (`level_players_iter`).
     #[test]
     #[ignore = "daily"]
     fn alive_player_near_tests_guests_where_they_stand() {
@@ -122,8 +122,7 @@ pub(crate) mod tests {
                         lp: &sunrise_gameplay::game::server_side::ServerTurn,
                         x: f64,
                         range: f64| {
-                game.level_players(lp)
-                    .iter()
+                game.level_players_iter(lp)
                     .any(|p| p.alive_near(x, 64.0, 0.5, range))
             };
             for (x, range, near) in [
@@ -304,7 +303,8 @@ pub(crate) mod tests {
                 lp.common.lv.border.set_center([8.0, 8.0]).unwrap();
                 lp.common.lv.border.set_size(2.0).unwrap();
                 let mut scratch = SpawnScratch::default();
-                game.spawning_chunks(lp, &game.level_players(lp), &mut scratch);
+                let players: Vec<_> = game.level_players_iter(lp).collect();
+                game.spawning_chunks(lp, &players, &mut scratch);
                 assert_eq!(scratch.candidates, vec![(0, 0)]);
                 assert!(
                     game.ui

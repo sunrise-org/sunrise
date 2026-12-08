@@ -14,6 +14,7 @@ use crate::{
 use mod_api::{BlockSoundCause, BlockSoundType, SoundEventKey};
 use serde_json::Value;
 use std::{collections::HashMap, fs, io, path::Path, sync::Arc};
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::geometry::{Aabb, Direction, ShapeOp, Vec3, VoxelShape};
 #[path = "data/cache.rs"]
 mod cache;
@@ -647,14 +648,14 @@ fn read_json(path: &Path) -> io::Result<Value> {
     serde_json::from_slice(&fs::read(path)?).map_err(|e| invalid(e.to_string()))
 }
 
-fn interned(cache: &mut HashMap<String, Arc<str>>, text: &str) -> Arc<str> {
+fn interned(cache: &mut FxHashMap<String, Arc<str>>, text: &str) -> Arc<str> {
     cache
         .entry(text.to_owned())
         .or_insert_with(|| Arc::from(text))
         .clone()
 }
 
-fn set_type(value: &Value, cache: &mut HashMap<String, Arc<str>>) -> Option<SetType> {
+fn set_type(value: &Value, cache: &mut FxHashMap<String, Arc<str>>) -> Option<SetType> {
     let text = |key: &str| value.get(key).and_then(Value::as_str).unwrap_or("");
     Some(SetType {
         name: value.get("name")?.as_str()?.into(),
@@ -849,10 +850,11 @@ fn build_with_gameplay<G: GameplayStateSource>(
         .collect::<io::Result<Vec<_>>>()?;
 
     let fluid_tags = load_fluid_tags(root)?;
+    let item_axes = load_item_axes(root)?;
 
     // Per-state facts.
     let mut facts = Vec::with_capacity(table.state_count());
-    let mut sound_keys: HashMap<String, SoundEventKey> = HashMap::new();
+    let mut sound_keys: FxHashMap<String, SoundEventKey> = FxHashMap::default(); // LOOKUP
     let mut resolve_sound = |name: &str| {
         if let Some(key) = sound_keys.get(name) {
             return Ok(key.clone());
@@ -937,7 +939,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
             .and_then(Value::as_i64)
             .unwrap_or(0) as i32
     };
-    let mut strings = HashMap::new();
+    let mut strings: FxHashMap<String, Arc<str>> = FxHashMap::default(); // LOOKUP
     let mut blocks = Vec::with_capacity(table.block_count());
     for (index, json) in blocks_json.iter().enumerate() {
         let block = BlockId(index as u16);
@@ -985,7 +987,8 @@ fn build_with_gameplay<G: GameplayStateSource>(
             None => field("type").and_then(|t| set_type(t, &mut strings)),
         }
         .map(Arc::new);
-        let text = |value: Option<&Value>, strings: &mut HashMap<String, Arc<str>>| {
+        // LOOKUP
+        let text = |value: Option<&Value>, strings: &mut FxHashMap<String, Arc<str>>| {
             value.and_then(Value::as_str).map(|s| interned(strings, s))
         };
         let mut gate_sounds = |key: &str, vanilla: &str| {
@@ -1164,6 +1167,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
         props,
         named,
         tags,
+        item_axes,
         all_tags,
         facts,
         shapes,
@@ -1263,6 +1267,19 @@ fn load_fluid_tags(root: &Path) -> io::Result<FluidTags> {
         supports_sugar_cane_adjacently: mask("minecraft:supports_sugar_cane_adjacently"),
         bubble_column_can_occupy: mask("minecraft:bubble_column_can_occupy"),
     })
+}
+
+/// Members of the `minecraft:axes` item tag, the items that skip a copper statue's pose change.
+fn load_item_axes(root: &Path) -> io::Result<Arc<FxHashSet<String>>> {
+    let mut bound =
+        crate::tag_layers::load(root, "item", &crate::loot::PackOverlay::NONE, |_| true)?;
+    Ok(Arc::new(
+        bound
+            .remove("minecraft:axes")
+            .into_iter()
+            .flatten()
+            .collect(),
+    ))
 }
 
 /// Minimal in-memory behaviour tables for an unsupported plant carried by a piston.
@@ -1369,6 +1386,7 @@ pub(super) fn inert_support_fixture() -> Behaviours {
         props,
         named,
         tags: Tags::default(),
+        item_axes: Arc::default(),
         all_tags: HashMap::new(),
         facts,
         shapes: Vec::new(),
@@ -1532,6 +1550,7 @@ pub(super) fn can_place_fixture() -> (BlockRegistry, Behaviours) {
         props,
         named,
         tags: Tags::default(),
+        item_axes: Arc::default(),
         all_tags: HashMap::new(),
         facts,
         shapes: Vec::new(),

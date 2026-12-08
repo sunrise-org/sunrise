@@ -59,8 +59,13 @@ impl crate::game::ClientGame<'_> {
         let key = self.client.replicas.key_by_wire_i32(id as i32)?;
         lp.common.lv.bodies.mobs.contains(key).then_some(key)
     }
-    /// `AbstractHorse.openCustomInventoryScreen` for a tamed adult mount.
-    pub fn open_mount_menu(&mut self, lp: &mut crate::game::ClientTurn, key: EntityKey) {
+    /// `AbstractHorse.openCustomInventoryScreen` for a tamed adult mount; `tags` is the mount's level's tag generation.
+    pub fn open_mount_menu(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: EntityKey,
+        tags: &sunrise_game_data::tags::TagGeneration,
+    ) {
         let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
             return;
         };
@@ -73,7 +78,7 @@ impl crate::game::ClientGame<'_> {
         }
         let mut items = m.extra.items.clone();
         items.resize(CHEST_SIZE, None);
-        let show_armor = shows_body(species);
+        let show_armor = shows_body(tags, species);
         self.client.mount_menu.open = Some(Open {
             mob: wire.get(),
             species,
@@ -96,8 +101,12 @@ impl crate::game::ClientGame<'_> {
         entity: u32,
         species: Species,
         items: Vec<Option<ItemStack>>,
-    ) {
+    ) -> sunrise_game_data::Result<()> {
+        let Some(tags) = self.client.remote.as_ref().and_then(|r| r.tag_generation()) else {
+            return self.refuse_remote_input(lp, "the mount menu opened before the server's tags");
+        };
         let columns = items.len() / 3;
+        let show_armor = shows_body(tags, species);
         self.client.mount_menu.open = Some(Open {
             mob: entity,
             species,
@@ -106,9 +115,10 @@ impl crate::game::ClientGame<'_> {
             armor: None,
             items,
             show_saddle: shows_saddle(species),
-            show_armor: shows_body(species),
+            show_armor,
         });
         self.show_mount_menu(lp);
+        Ok(())
     }
     pub(in crate::game::client_side) fn show_mount_menu(
         &mut self,
@@ -501,8 +511,10 @@ impl crate::game::ClientGame<'_> {
         offset_y: f32,
     ) {
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-        let x_angle = ((cx - self.client.cursor.0) / 40.0).atan();
-        let y_angle = ((cy - self.client.cursor.1) / 40.0).atan();
+        let x_angle =
+            sunrise_core::jmath::atan(f64::from((cx - self.client.cursor.0) / 40.0)) as f32;
+        let y_angle =
+            sunrise_core::jmath::atan(f64::from((cy - self.client.cursor.1) / 40.0)) as f32;
         let at = base.position();
         let mut m = mob.clone();
         m.previous = at;
@@ -537,7 +549,9 @@ impl crate::game::ClientGame<'_> {
             * glam::Mat4::from_scale(glam::Vec3::new(size, size, -size))
             * glam::Mat4::from_translation(glam::Vec3::new(0.0, height / 2.0 + offset_y, 0.0))
             * glam::Mat4::from_rotation_z(std::f32::consts::PI)
-            * glam::Mat4::from_rotation_x((y_angle * 20.0).to_radians());
+            * glam::Mat4::from_rotation_x(
+                y_angle * 20.0 * sunrise_core::geometry::trig::DEG_TO_RAD,
+            );
         let mut quads: Vec<(f32, [[f32; 2]; 4], [[f32; 2]; 4], u32)> = Vec::new();
         for q in verts.as_chunks::<4>().0 {
             let p: [glam::Vec3; 4] =
@@ -632,10 +646,33 @@ pub(in crate::game) mod tests {
         assert!(!fits(Species::Llama, "minecraft:iron_horse_armor"));
     }
 
+    fn horse_armor_tags(wearers: &[&str]) -> sunrise_game_data::tags::TagGeneration {
+        use sunrise_core::identifier::Identifier;
+        use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
+        use sunrise_world::rows::RowRegistry;
+        let id = |text: &str| Identifier::parse(text).unwrap();
+        let sources = TagSources {
+            entity_type: RegistrySource {
+                ids: wearers.iter().map(|name| id(name)).collect(),
+                tags: vec![(
+                    id("minecraft:can_wear_horse_armor"),
+                    wearers.iter().map(|name| id(name)).collect(),
+                )],
+            },
+            entity_keys: TagSources::registered_entity_keys(),
+            ..TagSources::default()
+        };
+        let rows = wearers.iter().enumerate();
+        let rows = rows.map(|(row, name)| (RowRegistry::ENTITY_TYPE, *name, row as u32));
+        TagGeneration::bind_with_rows(rows, &sources)
+    }
+
     #[test]
     fn llamas_wear_no_saddle() {
-        assert!(shows_body(Species::TraderLlama));
+        let tags = horse_armor_tags(&["minecraft:horse"]);
+        assert!(shows_body(&tags, Species::TraderLlama));
+        assert!(shows_body(&tags, Species::Horse));
         assert!(!shows_saddle(Species::Llama));
-        assert!(shows_saddle(Species::Donkey) && !shows_body(Species::Donkey));
+        assert!(shows_saddle(Species::Donkey) && !shows_body(&tags, Species::Donkey));
     }
 }

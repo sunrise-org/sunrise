@@ -632,58 +632,11 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 
     // ---- shared potions, totem, combat, mining, consume, item use, crossbow, buckets, trident, fishing, recipe book ----
 
-    /// Effects' armor protection and status flags on the current player.
+    /// Effects' status flags on the current player.
     fn apply_effect_status(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        self.refresh_armor_protection(lp);
-        let mut status = lp.common.pl.potion_effects.status();
+        let status = lp.common.pl.potion_effects.status();
         if let Some(p) = lp.common.pl.player.as_mut() {
-            status.protection = std::mem::take(&mut p.status.protection);
             p.status = status;
-        }
-    }
-
-    /// `EnchantmentHelper.getDamageProtection` for a player's own armor, including
-    /// a guest whose body is parked at the save or restore boundary.
-    fn armor_damage_protection(&self, armor: &[Option<ItemStack>]) -> Vec<(String, f32)> {
-        let mut table = Vec::new();
-        let e = &self.stations().enchantments;
-        let mut random = sunrise_core::random::LegacyRandom::new(0);
-        for (_, def) in self.health_resources.damage.entries() {
-            let ctx = sunrise_items::enchant::EffectContext {
-                items: Some(self.items()),
-                damage_type: Some(&def.name),
-                this: Some("minecraft:player"),
-                ..Default::default()
-            };
-            let total: f32 = armor
-                .iter()
-                .flatten()
-                .map(|s| e.preview_value(s, "minecraft:damage_protection", &ctx, &mut random))
-                .sum();
-            if total > 0.0 {
-                table.push((def.name.clone(), total));
-            }
-        }
-        table
-    }
-
-    /// `EnchantmentHelper.getDamageProtection` after equipment changes.
-    fn refresh_armor_protection(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
-        let armor: Vec<Option<ItemStack>> = lp.common.pl.armor.to_vec();
-        if !lp
-            .common
-            .pl
-            .potion_protection_for
-            .as_ref()
-            .is_some_and(|(generation, cached)| {
-                *generation == self.damage_tag_generation && cached == &armor
-            })
-        {
-            let table = self.armor_damage_protection(&armor);
-            lp.common.pl.potion_protection_for = Some((self.damage_tag_generation, armor));
-            if let Some(p) = lp.common.pl.player.as_mut() {
-                p.status.protection = table;
-            }
         }
     }
 
@@ -1439,6 +1392,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             sunrise_world::ground_support::GroundState,
         ),
         random: &mut impl sunrise_core::random::RandomSource,
+        biting: Option<&mut sunrise_core::random::HookSyncRandom>,
     ) -> (
         Vec3,
         Vec3,
@@ -1446,6 +1400,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         sunrise_world::ground_support::GroundState,
     ) {
         use super::fishing_common::{State, bounds, rebound};
+        use sunrise_core::random::RandomSource as _;
         let b = [
             position.x.floor() as i32,
             position.y.floor() as i32,
@@ -1461,6 +1416,17 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 .map(|m| m.answer.surface)
         };
         let in_water = liquid > 0.0 || surface.is_some();
+        // `Entity.updateFluidInteraction`: the current pushes before the state's own motion.
+        let fluid_box = bounds(position);
+        sunrise_sim::entities::update_entity_fluids(
+            fluid_box,
+            position,
+            fluid_box.max_position().y,
+            &mut velocity,
+            &lp.common.lv.world,
+            &self.res.motion().fluids,
+            &self.loop_context,
+        );
         match state {
             State::Flying if in_water => {
                 velocity = Vec3::new(velocity.x * 0.3, velocity.y * 0.2, velocity.z * 0.3);
@@ -1489,16 +1455,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         .and_then(|e| lv.store.by_id(e)?.entity_key())
                         .and_then(|key| {
                             let at = lv.store.base(key)?.position();
-                            if let Some(m) = lv.bodies.mobs.get(key) {
-                                return m.alive().then(|| (at, f64::from(m.height())));
-                            }
-                            if lv.bodies.carts.contains(key) {
-                                return Some((at, super::minecarts::HEIGHT));
-                            }
-                            lv.bodies
-                                .items
-                                .contains(key)
-                                .then_some((at, sunrise_sim::entities::ItemEntity::WIDTH))
+                            Some((at, lv.store.bounds(key)?.size().y))
                         })
                 };
                 return match hooked {
@@ -1508,7 +1465,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                         state,
                         ground,
                     ),
-                    None => (position, velocity, State::Flying, ground),
+                    None => (position, velocity, state, ground),
                 };
             }
             State::Bobbing => {
@@ -1525,6 +1482,11 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     velocity.y - force * r * 0.2,
                     velocity.z * 0.9,
                 );
+                // `FishingHook.tick`: a biting hook is pulled under by the synchronized random.
+                if let (true, Some(sync)) = (in_water, biting) {
+                    velocity.y +=
+                        -0.1 * f64::from(sync.next_float()) * f64::from(sync.next_float());
+                }
             }
         }
         if !in_water && !ground.on_ground {
@@ -1551,11 +1513,13 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             0.0,
             ground.on_ground,
         ) {
-            position = Vec3::new(
-                position.x + moved.x,
-                position.y + moved.y,
-                position.z + moved.z,
-            );
+            if sunrise_sim::entities::move_applies(wanted, moved) {
+                position = Vec3::new(
+                    position.x + moved.x,
+                    position.y + moved.y,
+                    position.z + moved.z,
+                );
+            }
             self.side_move_bobber_response(
                 lp,
                 id,
@@ -1699,21 +1663,12 @@ fn resolve_mod_book_slot_with(
             if bases.is_empty() || materials.is_empty() {
                 return Vec::new();
             }
-            use sunrise_core::random::RandomSource;
-            let mut random =
-                sunrise_core::random::LegacyRandom::new(slot as *const Slot as usize as i64);
-            (0..256)
-                .filter_map(|_| {
-                    let base = random
-                        .next_int_bound(i32::try_from(bases.len()).ok()?)
-                        .ok()? as usize;
-                    let material = random
-                        .next_int_bound(i32::try_from(materials.len()).ok()?)
-                        .ok()? as usize;
+            (0..bases.len() * materials.len())
+                .filter_map(|i| {
                     sunrise_sim::stations::apply_trim(
                         enchantments,
-                        &bases[base],
-                        &materials[material],
+                        &bases[i % bases.len()],
+                        &materials[i / bases.len()],
                         &pattern,
                     )
                 })
@@ -1816,7 +1771,7 @@ pub fn held_attack_item(inventory: &[Option<ItemStack>], selected: usize) -> Opt
 /// `LivingEntity.getItemBlockingWith`'s delay: an item that blocks attacks blocks once it has been
 /// used for `BlocksAttacks.blockDelayTicks` (`Math.round(seconds * 20)`) ticks.
 pub fn block_delay_passed(component: &sunrise_items::items::BlocksAttacks, ticks: u32) -> bool {
-    ticks as i32 >= (component.delay_seconds * 20.0).round() as i32
+    ticks as i32 >= sunrise_core::jmath::round_f32(component.delay_seconds * 20.0)
 }
 
 /// The point a `ServerboundInteractPacket` carries: `EntityHitResult.getLocation()

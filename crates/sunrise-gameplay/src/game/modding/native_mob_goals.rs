@@ -234,6 +234,7 @@ impl crate::game::ServerGame<'_> {
                     Some(world_items!(game)),
                     Some(&game.common.pack.block_registries),
                     &game.common.damage_hooks,
+                    server_damage_tags!(game),
                 )
                 .with_variants(world_variants!(game))
                 .with_mob_uuids(&lp.common.lv.persist.uuids)

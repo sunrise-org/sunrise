@@ -229,7 +229,7 @@ impl ClientGame<'_> {
         else {
             return Ok(None);
         };
-        let mut resources = BTreeMap::new();
+        let mut resources = BTreeMap::new(); // LOOKUP
         let mut builtin_bundle: Option<Option<serde_json::Map<String, serde_json::Value>>> = None;
         for (name, data) in entries {
             if let Some(tag) = data {

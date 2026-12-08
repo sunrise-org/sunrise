@@ -47,6 +47,7 @@ impl PregenTask {
             "unknown".into()
         };
         Text::literal(format!(
+            // java-string: Sunrise-only /pregen text
             "Pregenerating {}: {} of {} chunks ({:.1}%), {rate:.1} chunks/s, {} left",
             self.dim.id(),
             p.done,

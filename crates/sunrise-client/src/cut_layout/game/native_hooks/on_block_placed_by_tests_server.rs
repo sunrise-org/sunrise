@@ -94,10 +94,10 @@ fn block_items_notify_after_setup_and_before_consumption() {
                 panic!("placed mod entity missing");
             };
             assert_eq!(
-                entity.nbt.get(&"CustomName".into()),
+                entity.nbt.get_str("CustomName"),
                 Some(&Tag::String("Crate name".into()))
             );
-            assert_eq!(entity.nbt.get(&"PlacedByPart".into()), Some(&Tag::Byte(1)));
+            assert_eq!(entity.nbt.get_str("PlacedByPart"), Some(&Tag::Byte(1)));
             assert_eq!(game.held(&lp.common).unwrap().count, 2);
 
             // A refused bed (blocked head) never notifies, while a successful bed notifies only its foot.

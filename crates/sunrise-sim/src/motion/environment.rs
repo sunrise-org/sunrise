@@ -30,6 +30,7 @@ impl MotionWorld<'_, '_, '_> {
                 self.tag_items,
                 self.block_registries,
                 self.damage_hooks,
+                self.damage_tags,
             )
             .with_player_equipment(self.side.player_equipment())
             .with_reads(self.side.hit_reads()),
@@ -101,8 +102,7 @@ impl MotionWorld<'_, '_, '_> {
                 .player
                 .attribute("minecraft:oxygen_bonus")?
                 .max(f64::from(self.player.respiration));
-            let sparing =
-                oxygen > 0.0 && self.scene.random.get_mut().next_double() >= 1.0 / (oxygen + 1.0);
+            let sparing = oxygen > 0.0 && self.player.random.next_double() >= 1.0 / (oxygen + 1.0);
             Breath {
                 can_breathe: false,
                 consume: i32::from(!sparing),
@@ -181,6 +181,7 @@ impl MotionWorld<'_, '_, '_> {
                     self.tag_items,
                     self.block_registries,
                     self.damage_hooks,
+                    self.damage_tags,
                 )
                 .with_player_equipment(self.side.player_equipment())
                 .with_reads(self.side.hit_reads()),
@@ -375,9 +376,8 @@ impl MotionWorld<'_, '_, '_> {
         };
         self.player.velocity = Vec3::new(v.x, y, v.z);
         if empty {
-            // Entity.sendBubbleColumnParticles: two splashes and two bubbles
-            // over the column's top, from the level random.
-            let random = self.scene.random.get_mut();
+            // Entity.sendBubbleColumnParticles: two splashes and two bubbles from the player's own random.
+            let random = &mut self.player.random;
             for bubble in [false, true, false, true] {
                 let x = f64::from(p.x) + random.next_double();
                 let z = f64::from(p.z) + random.next_double();
@@ -468,6 +468,7 @@ mod below_world_tests {
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,
+            damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             entities: &[],
             player: &mut player,
             scene: &mut scene,

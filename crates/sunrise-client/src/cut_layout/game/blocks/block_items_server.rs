@@ -152,15 +152,13 @@ pub(crate) mod tests {
                 let picked = game.picked_stack(lp, [1, 64, 0], true).expect("picked");
                 assert_eq!(&*picked.item, CRATE);
                 let patch = components(&picked);
-                let data = patch
-                    .get(&"minecraft:block_entity_data".into())
-                    .expect("data");
+                let data = patch.get_str("minecraft:block_entity_data").expect("data");
                 assert_eq!(data.get("id"), Some(&Tag::String(CRATE.into())));
                 assert_eq!(data.get("Amount"), Some(&Tag::Int(2000)));
                 assert_eq!(data.get("x"), None);
                 assert_eq!(data.get("components"), None);
                 assert_eq!(
-                    patch.get(&"minecraft:custom_name".into()),
+                    patch.get_str("minecraft:custom_name"),
                     Some(&Tag::String("Box".into()))
                 );
                 // Without Ctrl the item carries nothing.
@@ -173,11 +171,8 @@ pub(crate) mod tests {
                 else {
                     panic!("placing replaced the mod block entity");
                 };
-                assert_eq!(second.nbt.get(&"Amount".into()), Some(&Tag::Int(2000)));
-                assert_eq!(
-                    second.nbt.get(&"components".into()),
-                    Some(&Tag::Compound(name))
-                );
+                assert_eq!(second.nbt.get_str("Amount"), Some(&Tag::Int(2000)));
+                assert_eq!(second.nbt.get_str("components"), Some(&Tag::Compound(name)));
 
                 // The game's own command tree and registries, as a world opens
                 // them; this headless game has no player for the give to reach, so

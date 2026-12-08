@@ -11,6 +11,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_gameplay_common::game::level_sounds_common::LevelSound;
+use sunrise_items::blocks::BlockClass;
 use sunrise_level::particle_options::ParticleType;
 use sunrise_protocol::{
     entity_data::Particle,
@@ -391,16 +392,14 @@ impl crate::game::ServerGame<'_> {
         {
             return;
         }
+        let (facts, world) = (self.common.res.facts(), &lp.common.lv.world);
         let snow = sunrise_sim::powder_snow::contacts(previous, position, bounds, living, |p| {
-            &*self
-                .common
-                .res
-                .facts()
-                .get(lp.common.lv.world.block(p.x, p.y, p.z))
-                .name
-                == "minecraft:powder_snow"
+            facts
+                .get(world.block(p.x, p.y, p.z))
+                .class_bits
+                .contains(BlockClass::POWDER_SNOW)
         });
-        for block in snow {
+        for &block in snow.iter() {
             self.powder_snow_particle(lp, block, position, known_movement);
         }
     }
@@ -709,11 +708,11 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `packet` to each player within 64 blocks of its centre, with the push
-    /// `pushed` holds for them.
+    /// `pushed` holds for them: the players it pushes get their own, the rest share one body.
     pub(in crate::game::server_side) fn send_explosion(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        mut packet: play::Explode,
+        packet: play::Explode,
         pushed: &[(u32, [f64; 3])],
     ) {
         let Some(host) = self.server.lan.as_ref() else {
@@ -722,7 +721,7 @@ impl crate::game::ServerGame<'_> {
         let level = lp.lv.hub_level();
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         let center = packet.center;
-        let plain = C::Explode(packet.clone()).encode();
+        let mut plain: Option<Body> = None;
         for g in host.hub.guests.iter().filter(|g| host.hub.here(level, g)) {
             let Some(position) = guest_at(&players, g) else {
                 continue;
@@ -732,11 +731,15 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             match pushed.iter().find(|(conn, _)| *conn == g.conn) {
-                Some((_, push)) => {
-                    packet.knockback = Some(*push);
-                    g.send(&C::Explode(packet.clone()));
+                Some((_, push)) => g.send(&C::Explode(play::Explode {
+                    knockback: Some(*push),
+                    ..packet.clone()
+                })),
+                None => {
+                    let body = plain
+                        .get_or_insert_with(|| Body::shared(C::Explode(packet.clone()).encode()));
+                    g.sender.send_many([body.clone()]);
                 }
-                None => g.sender.send(plain.clone()),
             }
         }
     }
@@ -810,6 +813,7 @@ pub mod tests {
 
     /// `PowderSnowBlock.entityInside`: vertical-only movement skips the roll;
     /// horizontal movement uses nextBoolean, then X and Z floats in order.
+    #[cfg(test)]
     #[test]
     fn powder_snow_snowflakes_use_the_vanilla_movement_gate_and_random_order() {
         let mut stationary = LegacyRandom::new(1);
@@ -1023,7 +1027,7 @@ pub mod tests {
                 "measured",
                 false,
                 mod_api::ParticleMapCodec::new(
-                    |fields, _| match fields.get(&"measure".into()) {
+                    |fields, _| match fields.get_str("measure") {
                         Some(mod_api::Tag::Int(value)) => {
                             PARTICLE_MAP_READS.set(PARTICLE_MAP_READS.get() + 1);
                             Ok(*value)
@@ -1051,6 +1055,7 @@ pub mod tests {
         }
     }
 
+    #[cfg(test)]
     #[test]
     #[cfg(any())]
     fn typed_particle_packet_is_shared_by_spawns_and_kept_from_vanilla_peers() {

@@ -115,7 +115,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         killer: u32,
         ctx: sunrise_items::enchant::EffectContext<'_>,
-        killed_random: &mut sunrise_core::random::LegacyRandom,
+        killed_random: &mut impl sunrise_core::random::RandomSource,
         amount: i32,
     ) -> i32 {
         self.killer_enchanted_value(
@@ -135,7 +135,7 @@ impl crate::game::ServerGame<'_> {
         killer: u32,
         component: &str,
         ctx: sunrise_items::enchant::EffectContext<'_>,
-        killed_random: &mut sunrise_core::random::LegacyRandom,
+        killed_random: &mut impl sunrise_core::random::RandomSource,
         value: f32,
     ) -> f32 {
         use crate::game::server_side::players::Member;

@@ -3,9 +3,8 @@
 use super::Result;
 use super::actors::{ActorRef, Actors as _, Located};
 use mod_api::EntityTypeKey;
-use sunrise_core::{geometry::Vec3, random::LegacyRandom};
+use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::native_ticks::TickRound as HookRound;
-use sunrise_level::random_source;
 use sunrise_sim::{
     store::{
         classes_generated::kind_spec, family::Family, key::EntityKey,
@@ -14,26 +13,19 @@ use sunrise_sim::{
     tick_schedule::{Continuation, TickRound, TurnFrame},
 };
 
-/// What a level's entity walk keeps between its turns: the heard hooks, the round and the orbs' lava random.
+/// What a level's entity walk keeps between its turns: the heard hooks and the round.
 #[derive(Default, Clone)]
 pub struct TickWalkState {
     /// Whether the entity tick hooks are heard in this walk.
     pub told: super::native_ticks::Told,
     /// The pass this walk stamps and whether the level runs normally.
     pub round: TickRound,
-    lava_random: Option<LegacyRandom>,
 }
 
 impl TickWalkState {
     fn begin(&mut self, round: TickRound, told: super::native_ticks::Told) {
         self.round = round;
         self.told = told;
-        self.lava_random = None;
-    }
-
-    /// The orbs' lava random, made on first use in a walk (`ExperienceOrb` uses the entity's own random).
-    pub(in crate::game) fn lava_random(&mut self) -> &mut LegacyRandom {
-        self.lava_random.get_or_insert_with(random_source::entity)
     }
 }
 
@@ -48,36 +40,6 @@ pub(in crate::game) trait StillHolds {
         lp: &crate::game::server_side::ServerTurn,
         at: &Located,
     ) -> bool;
-}
-
-/// `Entity.baseTick`'s parts in the order a turn runs them.
-#[derive(Clone, Copy)]
-enum BaseStep {
-    VehicleCheck,
-    BoardingCooldown,
-    HandlePortal,
-    Fluids,
-    LavaAndFire,
-    CheckBelowWorld,
-    Freeze,
-    Leash,
-    TickCount,
-    InvulnerableTime,
-}
-
-impl BaseStep {
-    const ALL: [Self; 10] = [
-        Self::VehicleCheck,
-        Self::BoardingCooldown,
-        Self::HandlePortal,
-        Self::Fluids,
-        Self::LavaAndFire,
-        Self::CheckBelowWorld,
-        Self::Freeze,
-        Self::Leash,
-        Self::TickCount,
-        Self::InvulnerableTime,
-    ];
 }
 
 type Lp<'a> = &'a mut crate::game::server_side::ServerTurn;
@@ -248,26 +210,16 @@ impl crate::game::ServerGame<'_> {
         self.position_passenger(lp, vehicle, at);
     }
 
-    /// `Entity.baseTick`: the same parts, in the same order, for an entity and a player.
+    /// `Entity.baseTick` for an entity and a player; the store detaches riders and each family's body runs the other parts.
     fn base_tick_occupant(&mut self, lp: Lp<'_>, at: ServerOccupant) {
-        for step in BaseStep::ALL {
-            if occupant_removed(lp, at) {
-                return;
-            }
-            match step {
-                BaseStep::BoardingCooldown => self.base_boarding_cooldown(lp, at),
-                BaseStep::HandlePortal => self.base_handle_portal(lp, at),
-                // The store detaches riders when their vehicle goes, and each family's body runs the other parts.
-                BaseStep::VehicleCheck
-                | BaseStep::Fluids
-                | BaseStep::LavaAndFire
-                | BaseStep::CheckBelowWorld
-                | BaseStep::Freeze
-                | BaseStep::Leash
-                | BaseStep::TickCount
-                | BaseStep::InvulnerableTime => {}
-            }
+        if occupant_removed(lp, at) {
+            return;
         }
+        self.base_boarding_cooldown(lp, at);
+        if occupant_removed(lp, at) {
+            return;
+        }
+        self.base_handle_portal(lp, at);
     }
 
     /// `if (boardingCooldown > 0) --boardingCooldown`, for a mob's own count.

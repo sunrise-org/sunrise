@@ -302,12 +302,17 @@ fn fluid_fill(
     }
     let corners = |[x0, y0, x1, y1]: [f64; 4]| [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
     let local = corners([cx0, cy0, cx1, cy1].map(f64::from)).map(|p| unpose_f64(pose, p));
-    let min = |axis: usize| local.iter().map(|p| p[axis]).fold(f64::INFINITY, f64::min);
+    let min = |axis: usize| {
+        local
+            .iter()
+            .map(|p| p[axis])
+            .fold(f64::INFINITY, sunrise_core::jmath::min_f64)
+    };
     let max = |axis: usize| {
         local
             .iter()
             .map(|p| p[axis])
-            .fold(f64::NEG_INFINITY, f64::max)
+            .fold(f64::NEG_INFINITY, sunrise_core::jmath::max_f64)
     };
     let (x0, x1) = (min(0).max(left), max(0).min(right));
     let (y0, y1) = (min(1).max(top), max(1).min(bottom));

@@ -190,7 +190,7 @@ pub struct CombatTracker {
     pub blast_hit_list: Option<Vec<u32>>,
     /// `blast_hit_list`'s ids as a set, so a walk's membership check stays
     /// constant time however large the list is.
-    pub(in crate::game) blast_hit_ids: std::collections::HashSet<u32>,
+    pub(in crate::game) blast_hit_ids: sunrise_level::fast_hash::FxHashSet<u32>, // LOOKUP
     /// The one list entry the blast is reaching now: while it is set, every pass that asks
     /// [`Self::visits`] sees only that entity.
     pub blast_turn: Option<u32>,
@@ -872,14 +872,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         killer: Option<Option<u32>>,
     ) {
-        let tamable = matches!(
-            m.species(),
-            Species::Wolf
-                | Species::Cat
-                | Species::Parrot
-                | Species::Nautilus
-                | Species::ZombieNautilus
-        );
+        let tamable = m.is_tamable_animal();
         let Some(owner) = m.extra.owner.filter(|_| tamable && m.extra.tame) else {
             return;
         };

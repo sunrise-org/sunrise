@@ -4,11 +4,12 @@
 //! `social_screen`. Blocking is Mojang's service (`UserApiService.isBlockedPlayer`), which
 //! Sunrise does not offer: nobody is blocked, as in vanilla's offline mode.
 use super::Screen;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use sunrise_client::{
     social_screen::{self, Action, Entry, Page, SocialView},
     ui::EditBox,
 };
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_game_data::text::Text;
 use sunrise_level::profile_lookup::TabPlayer;
 use winit::keyboard::KeyCode;
@@ -18,7 +19,7 @@ pub struct Social {
     pub hidden: HashSet<u128>,
     /// `discoveredNamesToUUID`, the other way: the names of the players seen, so a hidden player
     /// who left is still listed by name.
-    pub(in crate::game) names: HashMap<u128, String>,
+    pub(in crate::game) names: FxHashMap<u128, String>, // LOOKUP
     pub(in crate::game) page: Page,
     pub(in crate::game) search: EditBox,
     /// `PlayerEntry.TOOLTIP_DELAY`: the row buttons' tooltips wait 500 ms.
@@ -314,7 +315,7 @@ impl Default for Social {
         search.max_length = 16;
         Self {
             hidden: HashSet::new(),
-            names: HashMap::new(),
+            names: FxHashMap::default(),
             page: Page::All,
             search,
             tooltip: Default::default(),

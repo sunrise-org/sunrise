@@ -791,6 +791,7 @@ impl crate::game::ServerGame<'_> {
                 Some(server_world_items!(self)),
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
+                server_damage_tags!(self),
             )
             .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None));
             let contact = sunrise_sim::block_contact::Contact {
@@ -1354,7 +1355,7 @@ impl crate::game::ServerGame<'_> {
                     for _ in 0..count {
                         // getRandomTadpolePositionOffset: 0.2..0.8 inside the block.
                         let r = lp.common.lv.world.random.get_mut();
-                        let off = |r: &mut sunrise_core::random::LegacyRandom| {
+                        let off = |r: &mut sunrise_core::random::LevelRandom| {
                             f64::from(r.next_float()) * 0.6 + 0.2
                         };
                         let (dx, dz) = (off(r), off(r));
@@ -1734,7 +1735,7 @@ impl crate::game::ServerGame<'_> {
                         sunrise_core::nbt::Tag::Int(p.health.invulnerable_time),
                     );
                 } else {
-                    map.remove(&"invulnerable_time".into());
+                    map.remove_str("invulnerable_time");
                 }
                 // LivingEntity.addAdditionalSaveData: AttributeMap.pack.
                 map.insert("attributes".into(), p.saved_attributes());

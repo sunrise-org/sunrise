@@ -254,11 +254,14 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             direct_motion: Some((fall, flying)),
             ..Default::default()
         };
+        let live = lp.common.lv.world.random.get();
+        let snapshot =
+            sunrise_core::random::LegacyRandom::from((live.state(), live.cached_gaussian()));
         Some(stack_attack_bonus_preview(
             self.item_enchantments(),
             &effective,
             &ctx,
-            lp.common.lv.world.random.get(),
+            &snapshot,
             base_damage,
         ))
     }

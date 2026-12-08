@@ -326,6 +326,7 @@ impl ServerGame<'_> {
 }
 /// `EntityTypeTags.ILLAGER` members, the types of `ILLAGER_FRIENDS`.
 pub(in crate::game::server_side) fn is_illager(s: Species) -> bool {
+    // tag: minecraft:illager
     matches!(
         s,
         Species::Evoker | Species::Illusioner | Species::Pillager | Species::Vindicator

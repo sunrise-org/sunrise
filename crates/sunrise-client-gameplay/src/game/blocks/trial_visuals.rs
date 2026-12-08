@@ -4,7 +4,7 @@
 //! flames, the connection particles towards the player, the ambient sound).
 //! Every draw comes from the client level's random.
 use crate::game::ClientGame;
-use sunrise_core::random::{LegacyRandom, RandomSource};
+use sunrise_core::random::RandomSource;
 use sunrise_level::containers::BlockEntity;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType as T};
 use sunrise_sim::mobs::trial_spawner::TrialState;
@@ -12,7 +12,7 @@ use sunrise_sim::mobs::trial_spawner::TrialState;
 type Pos = (i32, i32, i32);
 
 /// `Mth.nextDouble`.
-fn next_double(random: &mut LegacyRandom, min: f64, max: f64) -> f64 {
+fn next_double(random: &mut impl RandomSource, min: f64, max: f64) -> f64 {
     if min >= max {
         min
     } else {
@@ -20,11 +20,11 @@ fn next_double(random: &mut LegacyRandom, min: f64, max: f64) -> f64 {
     }
 }
 /// `Vec3.offsetRandom`.
-fn offset_random(v: [f64; 3], random: &mut LegacyRandom, amount: f32) -> [f64; 3] {
+fn offset_random(v: [f64; 3], random: &mut impl RandomSource, amount: f32) -> [f64; 3] {
     v.map(|c| c + f64::from((random.next_float() - 0.5) * amount))
 }
 /// The pitch of `playLocalSound`'s block event sounds.
-fn event_pitch(random: &mut LegacyRandom) -> f32 {
+fn event_pitch(random: &mut impl RandomSource) -> f32 {
     (random.next_float() - random.next_float()) * 0.2 + 1.0
 }
 fn center(pos: [i32; 3]) -> [f64; 3] {
@@ -416,7 +416,7 @@ impl ClientGame<'_> {
 }
 
 /// `randomPosInsideCage`.
-fn cage_point(pos: [i32; 3], random: &mut LegacyRandom) -> [f64; 3] {
+fn cage_point(pos: [i32; 3], random: &mut impl RandomSource) -> [f64; 3] {
     let x = next_double(random, 0.1, 0.9);
     let y = next_double(random, 0.25, 0.75);
     let z = next_double(random, 0.1, 0.9);

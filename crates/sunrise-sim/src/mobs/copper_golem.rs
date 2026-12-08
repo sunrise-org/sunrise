@@ -9,6 +9,7 @@ use super::{
 };
 use crate::store::base::EntityBase;
 use std::collections::HashMap;
+use sunrise_core::geometry::trig::DEG_TO_RAD;
 use sunrise_core::random::RandomSource;
 
 // Copper golem state: `variant` the weathering (0 unaffected .. 3 oxidized),
@@ -169,8 +170,8 @@ pub fn update_weathering(
 }
 /// `CopperGolemModel.setupAnim`.
 pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &HashMap<String, Animation>) {
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
     let get = |n: &str| animations.get(&format!("CopperGolemAnimation.COPPER_GOLEM_{n}"));
     let holding = m.extra.main_hand_id().is_some() || m.extra.off_hand_id().is_some();
     if holding {

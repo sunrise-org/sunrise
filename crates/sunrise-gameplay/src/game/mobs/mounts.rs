@@ -570,7 +570,7 @@ impl ServerGame<'_> {
         key: EntityKey,
     ) -> Option<bool> {
         let (m, base) = mob_body(lp, key)?;
-        // EntityTypeTags.CAN_EQUIP_SADDLE.
+        // tag: minecraft:can_equip_saddle
         let saddleable = matches!(
             m.species(),
             Species::Horse
@@ -1211,6 +1211,7 @@ impl ServerGame<'_> {
             loop_context: &self.common.loop_context,
             damage_hooks: &self.common.damage_hooks,
             tag_items: Some(server_world_items!(self)),
+            damage_tags: server_damage_tags!(self),
             block_registries: Some(&self.common.pack.block_registries),
         }
         .cause_mount_fall(distance, modifier);
@@ -1864,7 +1865,7 @@ pub mod tests {
         let mut m = sunrise_sim::mobs::Mob::new(kind, 0.0);
         m.extra.tame = true;
         m.health = m.attrs.max_health;
-        m.random = sunrise_core::random::LegacyRandom::new(seed);
+        sunrise_core::random::RandomSource::set_seed(&mut m.random, seed);
         game.admit_new_mob(lp, base, ColdBase::new(), m);
     }
 

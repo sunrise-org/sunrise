@@ -106,6 +106,8 @@ fn hanging(previous: Vec3) -> ExperienceOrb {
         air: 300,
         no_gravity: true,
         following: None,
+        first_tick: true,
+        stuck: Vec3::ZERO,
     }
 }
 

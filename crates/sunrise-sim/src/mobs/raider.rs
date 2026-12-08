@@ -9,7 +9,7 @@ use super::{
 use crate::store::base::EntityBase;
 use sunrise_core::nbt::Tag;
 use sunrise_core::{
-    geometry::{Aabb, Vec3},
+    geometry::{Aabb, Vec3, trig::Mth},
     random::RandomSource,
 };
 
@@ -253,7 +253,7 @@ pub fn heightmap_pos(w: &MobWorld, x: i32, z: i32) -> [i32; 3] {
 
 /// `Vec3.yRot` (the angle is in radians, and the patrol goal passes 90).
 fn y_rot(v: Vec3, angle: f32) -> Vec3 {
-    let (cos, sin) = (f64::from(angle.cos()), f64::from(angle.sin()));
+    let (cos, sin) = (f64::from(angle.mcos()), f64::from(angle.msin()));
     Vec3::new(v.x * cos + v.z * sin, v.y, v.z * cos - v.x * sin)
 }
 
@@ -743,7 +743,7 @@ pub fn write_nbt(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
             map.insert("patrol_target".into(), Tag::IntArray(p.to_vec()));
         }
         None => {
-            map.remove(&"patrol_target".into());
+            map.remove_str("patrol_target");
         }
     }
     map.insert("PatrolLeader".into(), Tag::Byte(i8::from(s.patrol_leader)));
@@ -755,7 +755,7 @@ pub fn write_nbt(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
             map.insert("RaidId".into(), Tag::Int(id));
         }
         None => {
-            map.remove(&"RaidId".into());
+            map.remove_str("RaidId");
         }
     }
 }

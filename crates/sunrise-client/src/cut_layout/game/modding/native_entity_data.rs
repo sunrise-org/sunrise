@@ -402,7 +402,7 @@ mod tests {
                     Some(true)
                 );
                 let saved = game.entity_nbt(lp, mob).unwrap();
-                assert_eq!(saved.get(&"CustomNameVisible".into()), Some(&Tag::Byte(1)));
+                assert_eq!(saved.get_str("CustomNameVisible"), Some(&Tag::Byte(1)));
 
                 // Taken away: neither the name nor the flag is saved.
                 assert!(
@@ -485,7 +485,7 @@ mod tests {
                 );
                 let saved = game.entity_nbt(lp, stand).unwrap();
                 let loaded = saved
-                    .get(&"CustomName".into())
+                    .get_str("CustomName")
                     .map(sunrise_sim::entity_nbt::name_text);
                 assert_eq!(loaded, Some(Text::literal("Sign")));
                 assert!(
@@ -500,8 +500,11 @@ mod tests {
                 assert!(!saved.contains_key(&"CustomName".into()));
 
                 // The dragon keeps no name: refused, and a stale handle too.
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 14;
                 game.admit_dragon(lp, dragon, None);
                 let dragon = game.entity(lp, 14).unwrap();
@@ -574,8 +577,11 @@ mod tests {
                     }),
                     Some(MobCategory::Misc)
                 );
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 28;
                 game.admit_dragon(lp, dragon, None);
                 let dragon = game.entity(lp, 28).unwrap();

@@ -10,7 +10,7 @@ use crate::{
 use std::borrow::Cow;
 use std::time::{Duration, Instant};
 use sunrise_client_render::gfx::pack_timing::{Counters, DetailSupport, PartsMode, PassCounters};
-use sunrise_core::{java_number, mth};
+use sunrise_core::{fast_hash::FxHashSet, java_number, jmath, mth};
 
 /// `extractLines`'s background: ARGB 0x90505050.
 const BACKGROUND: u32 = 0x9050_5050;
@@ -399,8 +399,8 @@ pub fn state_lines<'a>(
 
 /// `DebugEntryLookingAt.addTagEntries`: `#` and each tag holding `id`.
 /// Vanilla walks a hash set; these are sorted, so the order holds still.
-pub fn tag_lines<'a>(
-    tags: impl IntoIterator<Item = (&'a String, &'a std::collections::HashSet<String>)>,
+pub fn tag_lines<'a, S: std::hash::BuildHasher + 'a>(
+    tags: impl IntoIterator<Item = (&'a String, &'a std::collections::HashSet<String, S>)>, // LOOKUP
     id: &str,
 ) -> Vec<String> {
     let mut out: Vec<String> = tags
@@ -486,7 +486,7 @@ pub fn gpu_line(utilization: f64) -> String {
     if utilization > 100.0 {
         format!("GPU: {RED}100%")
     } else {
-        format!("GPU: {}%", utilization.round() as i64)
+        format!("GPU: {}%", jmath::round_f64(utilization))
     }
 }
 
@@ -498,7 +498,7 @@ pub fn sound_mood_line(used: [usize; 2], max: [usize; 2], mood: f32) -> String {
         max[0],
         used[1],
         max[1],
-        (mood * 100.0).round() as i32
+        jmath::round_f32(mood * 100.0)
     )
 }
 
@@ -549,6 +549,7 @@ impl ProcessMemory {
     fn parse(status: &str, meminfo: &str) -> Option<Self> {
         let kib = |text: &str, key: &str| -> Option<u64> {
             let line = text.lines().find(|l| l.starts_with(key))?;
+            // java-string: /proc/self/status parsing, not vanilla text
             Some(line.split_whitespace().nth(1)?.parse::<u64>().ok()? * 1024)
         };
         Some(Self {
@@ -578,7 +579,7 @@ impl MemoryMeter {
                     && memory.used >= before.used
                 {
                     let seconds = now.duration_since(at).as_secs_f64();
-                    self.rate = ((memory.used - before.used) as f64 / seconds).round() as i64;
+                    self.rate = jmath::round_f64((memory.used - before.used) as f64 / seconds);
                 }
                 self.last = Some((now, memory));
                 memory
@@ -782,7 +783,7 @@ mod tests {
                 "waterlogged: §cfalse",
             ])
         );
-        let tags: std::collections::HashMap<String, std::collections::HashSet<String>> = [
+        let tags: sunrise_core::fast_hash::FxHashMap<String, FxHashSet<String>> = [
             ("minecraft:logs", vec!["minecraft:oak_log"]),
             ("minecraft:dirt", vec!["minecraft:dirt"]),
             ("minecraft:burnable", vec!["minecraft:oak_log"]),

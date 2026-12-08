@@ -90,6 +90,9 @@ fn collect_vehicle_tree_nodes(
     nodes
 }
 
+type MobStates = sunrise_level::fast_hash::FxHashMap<u32, (i32, bool, Option<i32>)>; // LOOKUP
+type MobStatesByDim = sunrise_level::fast_hash::FxHashMap<super::Dim, MobStates>; // LOOKUP
+
 pub struct LanHost {
     pub hub: Hub,
     /// Acknowledged joins whose runtime destination closed before placement.
@@ -101,24 +104,19 @@ pub struct LanHost {
     pub broken: Vec<[f64; 3]>,
     /// Hurt time, death and swing time (while swinging) of the mobs guests
     /// see; the players' hurt time by entity id.
-    pub(in crate::game) mob_state: sunrise_level::fast_hash::FxHashMap<
-        super::Dim,
-        sunrise_level::fast_hash::FxHashMap<u32, (i32, bool, Option<i32>)>,
-    >,
-    pub(in crate::game) mob_state_scratch:
-        sunrise_level::fast_hash::FxHashMap<u32, (i32, bool, Option<i32>)>,
+    pub(in crate::game) mob_state: MobStatesByDim,
+    pub(in crate::game) mob_state_scratch: MobStates,
     /// The guest each mob sees as its player, when not the host (game/network/lan_mobs.rs).
-    /// Looked up per mob each tick: a fast hasher (never iterated).
-    pub mob_players: sunrise_level::fast_hash::FxHashMap<u32, u32>,
+    pub mob_players: sunrise_level::fast_hash::FxHashMap<u32, u32>, // LOOKUP
     /// Tracks whether `EntityPoseChange` listeners were active on the prior LAN pass.
     pub(in crate::game) pose_listeners_active: bool,
     /// An integrated server's owner (game/world/integrated.rs).
     pub owner: Option<Owner>,
-    /// The players' locator bars, one waypoint manager per level by
-    /// dimension id (game/network/lan_waypoints.rs), and the guests who are dead,
-    /// whose respawn replaces their waypoint.
-    pub waypoints: std::collections::HashMap<String, lan::waypoints::Waypoints>,
-    pub waypoint_dead: std::collections::HashSet<u128>,
+    /// The players' locator bars, one waypoint manager per level (game/network/lan_waypoints.rs).
+    pub waypoints:
+        sunrise_level::fast_hash::FxHashMap<mod_api::DimensionKey, lan::waypoints::Waypoints>, // LOOKUP
+    /// The guests who are dead, whose respawn replaces their waypoint.
+    pub waypoint_dead: sunrise_level::fast_hash::FxHashSet<u128>, // LOOKUP
     pub(in crate::game) waypoint_scratch: super::lan_waypoints::WaypointScratch,
     /// Guests' commands waiting for the hub to be back in `self.lan`, where
     /// a command can reach every player (game/network/lan_actions/commands.rs).
@@ -130,7 +128,7 @@ pub struct LanHost {
     pub(in crate::game) native_commands_sent: Option<u64>,
     /// The players a native mod leaves out of the sleep count when they
     /// aren't in bed (`native_sleep_ignored`).
-    pub sleep_ignored: std::collections::HashSet<u128>,
+    pub sleep_ignored: sunrise_level::fast_hash::FxHashSet<u128>, // LOOKUP
     /// The entity id counter when this tick's states were taken for guests
     /// (`lan_note_joined`), None when no guest tracked them.
     pub(in crate::game) states_next_entity: Option<u32>,
@@ -511,15 +509,7 @@ impl crate::game::ServerGame<'_> {
         self.common.passages.record_on(&mut hub);
         hub.rule_registry = self.common.level.rule_registry.clone();
         hub.sync_attachments = !mod_api::__private::mods().is_empty();
-        let codec_context =
-            self.server_attachment_codec_context_with_sync(lp, Some(hub.lan.shared.sync()));
-        hub.attachment_codec_context = codec_context.clone();
-        lp.lv.save.0.install_codec_context(codec_context.clone());
         lp.lv.lan_states = Default::default();
-        self.server
-            .levels
-            .0
-            .install_attachment_codec_context(codec_context);
         hub.flat_world = lp.common.lv.world_flat;
         hub.debug_world = self.server.world_debug;
         // Every row publishes with its clock snapshot ready before the hub is installed; a refusal aborts the start.
@@ -574,6 +564,7 @@ impl crate::game::ServerGame<'_> {
             states_next_entity: None,
             speeds: Default::default(),
         });
+        self.refresh_attachment_codec_context(lp);
         self.start_audio_capture();
         Ok(())
     }
@@ -2741,7 +2732,7 @@ impl crate::game::ServerGame<'_> {
                 self.server.settings.entity_distance,
                 super::integrated::Serving::entity_distance,
             );
-            host.hub.entity_range_percent = (scale * 100.0).round() as i32;
+            host.hub.entity_range_percent = sunrise_core::jmath::round_f64(scale * 100.0) as i32;
         }
         sunrise_level::spans::time("lan_entity_states", || {
             self.lan_entities(lp, states, true, 0);
@@ -3426,7 +3417,6 @@ impl crate::game::ServerGame<'_> {
                 legacy_spawn,
             );
         }
-        self.refresh_parked_guest_protection(conn);
         if let Ok(directory) = root.with_dir(playerdata::directory) {
             self.native_player_load_from_file(lp, uuid, &name, &directory);
         }
@@ -3861,6 +3851,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if host.hub.guests.is_empty() {
+            // ORDER-FREE: every level's scratch is cleared independently
             for state in host.mob_state.values_mut() {
                 state.clear();
             }
@@ -4129,7 +4120,7 @@ pub(in crate::game::server_side) fn partition_lan_entity_events(
         [(id, _)] if live_ids.any(|live| live == *id) => (Vec::new(), events),
         [_] => (events, Vec::new()),
         _ => {
-            let present: sunrise_core::fast_hash::FxHashSet<_> = live_ids.collect();
+            let present: sunrise_core::fast_hash::FxHashSet<_> = live_ids.collect(); // LOOKUP
             events
                 .into_iter()
                 .partition(|(id, _)| !present.contains(id))
@@ -5074,6 +5065,7 @@ pub(in crate::game) mod tests {
                 .update(0, |g| g.fall_flying = true);
             game.as_player(1, |game, lp| {
                 let player = game.player.as_mut().unwrap();
+                let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                 let side = game_side!(lp; game);
                 MotionWorld {
                     side: &side,
@@ -5087,6 +5079,7 @@ pub(in crate::game) mod tests {
                     health_rules: game.level_data.health_rules,
                     health: &game.health_resources,
                     tag_items: Some(world_items!(game)),
+                    damage_tags: &damage_tags,
                     loop_context: &game.loop_context,
                     damage_hooks: &game.damage_hooks,
                     block_registries: Some(&game.pack.block_registries),

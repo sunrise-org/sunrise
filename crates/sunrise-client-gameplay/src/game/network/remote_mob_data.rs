@@ -1,6 +1,7 @@
 //! A server's mobs as their synched data has them (handleSetEntityData, then `onSyncedDataUpdated`).
 use crate::game::ClientGame;
 use mod_api::__private::entity_types as vt;
+use sunrise_core::by_id::ById;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_protocol::entity_data::{ParticleData, Particles, Value};
 use sunrise_protocol::registry::Builtin;
@@ -16,6 +17,11 @@ use sunrise_sim::store::classes_generated::{
 };
 use sunrise_sim::store::occupant::ClientOccupant;
 use sunrise_world::registry::BlockStateId;
+
+/// The table entry a wire id selects under the vanilla enum's `ByIdMap` strategy; `None` when that strategy refuses it.
+fn by_id(strategy: ById, id: i32, len: usize) -> Option<u8> {
+    strategy.index(id, len).ok().map(|index| index as u8)
+}
 
 /// The entry index of each synced slot this module reads, from the generated class accessors.
 mod slot {
@@ -221,7 +227,11 @@ pub(in crate::game) fn apply(
             // Entity.isSilent keeps the sounds a client plays itself quiet.
             (slot::SILENT, Value::Bool(silent)) => m.silent = *silent,
             // Entity.DATA_POSE: the pose the species animates by.
-            (slot::POSE, Value::Id(pose)) => sync::set_pose(m, (*pose).clamp(0, 17) as u8),
+            (slot::POSE, Value::Id(pose)) => {
+                if let Some(pose) = by_id(ById::Zero, *pose, 18) {
+                    sync::set_pose(m, pose);
+                }
+            }
             // Using an item 1, in the off hand 2; stopUsingItem clears only bit 0.
             (slot::LIVING_FLAGS, Value::Byte(flags)) => {
                 m.extra.using_off_hand = flags & 2 != 0;
@@ -286,10 +296,10 @@ pub(in crate::game) fn apply(
             (Species::Panda, slot::PANDA_SNEEZE, Value::Int(n)) => panda::set_sneeze(m, *n),
             (Species::Panda, slot::PANDA_EAT, Value::Int(n)) => panda::set_eat(m, base, *n),
             (Species::Panda, slot::PANDA_MAIN_GENE, Value::Byte(gene)) => {
-                m.extra.variant = (*gene).clamp(0, 6) as u8;
+                m.extra.variant = by_id(ById::Zero, i32::from(*gene), 7).unwrap_or_default();
             }
             (Species::Panda, slot::PANDA_HIDDEN_GENE, Value::Byte(gene)) => {
-                m.extra.variant2 = (*gene).clamp(0, 6) as u8;
+                m.extra.variant2 = by_id(ById::Zero, i32::from(*gene), 7).unwrap_or_default();
             }
             (Species::Panda, slot::PANDA_FLAGS, Value::Byte(flags)) => {
                 panda::set_flags(m, base, *flags as u8);
@@ -301,7 +311,7 @@ pub(in crate::game) fn apply(
                 bat::set_resting(m, flags & 1 != 0);
             }
             (Species::Fox, slot::FOX_TYPE, Value::Int(variant)) => {
-                m.extra.variant = (*variant).clamp(0, 1) as u8
+                m.extra.variant = by_id(ById::Zero, *variant, 2).unwrap_or_default()
             }
             (Species::Fox, slot::FOX_FLAGS, Value::Byte(flags)) => {
                 m.extra.ints[0] = i32::from(*flags as u8);
@@ -362,7 +372,11 @@ pub(in crate::game) fn apply(
                 slot::CUBE_SIZE,
                 Value::Int(size),
             ) => {
+                // fallback: AbstractCubeMob.setSize clamps the size to 1..=127
                 m.extra.size = (*size).clamp(1, 127);
+                // AbstractCubeMob.onSyncedDataUpdated: setYRot(yHeadRot), yBodyRot = yHeadRot.
+                m.yaw = m.head_yaw;
+                m.body_yaw = m.head_yaw;
             }
             // SulfurCube.MAX_FUSE: copied into the fuse the client ticks for swell / white flash (#4548).
             (Species::SulfurCube, slot::SULFUR_CUBE_FUSE, Value::Int(fuse)) => {
@@ -389,10 +403,14 @@ pub(in crate::game) fn apply(
                 }
             }
             (Species::Sniffer, slot::SNIFFER_STATE, Value::Id(state)) => {
-                sniffer::set_state(m, (*state).clamp(0, 6) as u8);
+                if let Some(state) = by_id(ById::Zero, *state, 7) {
+                    sniffer::set_state(m, state);
+                }
             }
             (Species::Armadillo, slot::ARMADILLO_STATE, Value::Id(state)) => {
-                armadillo::set_state(m, (*state).clamp(0, 3) as u8);
+                if let Some(state) = by_id(ById::Zero, *state, 4) {
+                    armadillo::set_state(m, state);
+                }
             }
             // Goat.DATA_HAS_LEFT_HORN and DATA_HAS_RIGHT_HORN: the model hides a lost horn.
             (Species::Goat, slot::GOAT_LEFT_HORN, Value::Bool(has)) => {
@@ -402,7 +420,7 @@ pub(in crate::game) fn apply(
                 m.extra.lost_horns[1] = !*has;
             }
             (Species::Shulker, slot::SHULKER_FACE, Value::Id(face)) => {
-                m.extra.variant3 = (*face).clamp(0, 5) as u8;
+                m.extra.variant3 = by_id(ById::Wrap, *face, 6).unwrap_or_default();
             }
             (Species::Shulker, slot::SHULKER_PEEK, Value::Byte(peek)) => {
                 m.extra.counter = i32::from(*peek);
@@ -443,12 +461,12 @@ pub(in crate::game) fn apply(
                 m.extra.axolotl.playing_dead = *dead;
             }
             (Species::CopperGolem, slot::COPPER_GOLEM_STATE, Value::Id(state)) => {
-                m.extra.variant3 = (*state).clamp(0, 4) as u8;
+                m.extra.variant3 = by_id(ById::Zero, *state, 5).unwrap_or_default();
             }
             // Horse.DATA_ID_TYPE_VARIANT: the colour in the low byte, the markings in the next.
             (Species::Horse, slot::HORSE_VARIANT, Value::Int(v)) => {
-                m.extra.variant = (v & 0xFF).clamp(0, 6) as u8;
-                m.extra.variant2 = ((v >> 8) & 0xFF).clamp(0, 4) as u8;
+                m.extra.variant = by_id(ById::Wrap, v & 0xFF, 7).unwrap_or_default();
+                m.extra.variant2 = by_id(ById::Wrap, (v >> 8) & 0xFF, 5).unwrap_or_default();
             }
             (
                 Species::Donkey | Species::Mule | Species::Llama | Species::TraderLlama,
@@ -456,17 +474,19 @@ pub(in crate::game) fn apply(
                 Value::Bool(chested),
             ) => m.extra.chested = *chested,
             (Species::Llama | Species::TraderLlama, slot::LLAMA_STRENGTH, Value::Int(strength)) => {
-                m.extra.variant2 = (*strength).clamp(1, 5) as u8;
+                if let Some(strength) = by_id(ById::Throw, *strength - 1, 5) {
+                    m.extra.variant2 = strength + 1;
+                }
             }
             (Species::Llama | Species::TraderLlama, slot::LLAMA_VARIANT, Value::Int(variant)) => {
-                m.extra.variant = (*variant).clamp(0, 3) as u8;
+                m.extra.variant = by_id(ById::Clamp, *variant, 4).unwrap_or_default();
             }
             // Axolotl.DATA_VARIANT: lucy 0 to blue 4.
             (Species::Axolotl, slot::AXOLOTL_VARIANT, Value::Int(v)) => {
-                m.extra.variant = (*v).clamp(0, 4) as u8;
+                m.extra.variant = by_id(ById::Zero, *v, 5).unwrap_or_default();
             }
             (Species::Parrot, slot::PARROT_VARIANT, Value::Int(v)) => {
-                m.extra.variant = (*v).clamp(0, 4) as u8;
+                m.extra.variant = by_id(ById::Clamp, *v, 5).unwrap_or_default();
             }
             // Rabbit.DATA_TYPE_ID: the killer bunny's 99 has no model here.
             (Species::Rabbit, slot::RABBIT_TYPE, Value::Int(t)) if (0..=5).contains(t) => {
@@ -480,10 +500,12 @@ pub(in crate::game) fn apply(
             }
             // Salmon.DATA_TYPE: small 0 to large 2.
             (Species::Salmon, slot::SALMON_TYPE, Value::Int(v)) => {
-                m.extra.variant = (*v).clamp(0, 2) as u8;
+                m.extra.variant = by_id(ById::Clamp, *v, 3).unwrap_or_default();
             }
             (Species::Pufferfish, slot::PUFFERFISH_PUFF, Value::Int(state)) => {
-                m.extra.size = (*state).clamp(0, 2);
+                if let Some(state) = by_id(ById::Throw, *state, 3) {
+                    m.extra.size = i32::from(state);
+                }
             }
             (Species::TropicalFish, slot::TROPICAL_FISH_VARIANT, Value::Int(v)) => {
                 tropical_fish(m, *v);
@@ -496,7 +518,7 @@ pub(in crate::game) fn apply(
             }
             // CopperGolem.DATA_WEATHER_STATE: the oxidation the texture shows.
             (Species::CopperGolem, slot::COPPER_GOLEM_WEATHER, Value::Id(state)) => {
-                m.extra.variant = (*state).clamp(0, 3) as u8;
+                m.extra.variant = by_id(ById::Clamp, *state, 4).unwrap_or_default();
             }
             // AbstractHorse.DATA_ID_FLAGS: eating 16 and standing 32, which `sync::client_tick` animates.
             (s, slot::HORSE_FLAGS, Value::Byte(flags)) if equine::grazes(s) => {
@@ -663,10 +685,20 @@ pub fn apply_registry_data(m: &mut Mob, values: &[(u8, i32, Value)], game_time: 
             }
             // Wolf.DATA_ANGER_END_TIME: the angry texture while it lies ahead.
             (Species::Wolf, slot::WOLF_ANGER_END, Value::Long(end)) => {
+                // fallback: a remaining time saturates, it is not a wire id
                 m.extra.anger = (end - game_time).clamp(0, i64::from(i32::MAX)) as i32;
             }
             _ => {}
         }
+    }
+}
+
+/// `Parrot.Variant.byId` of a shoulder parrot's synched id (0 is none, else the variant plus one).
+fn shoulder_parrot(id: i32) -> Option<i32> {
+    if id > 0 {
+        by_id(ById::Clamp, id - 1, 5).map(i32::from)
+    } else {
+        None
     }
 }
 
@@ -675,15 +707,19 @@ fn player_poses(m: &mut Mob, values: &[(u8, i32, Value)]) {
     for (index, _, value) in values {
         match (*index, value) {
             (slot::SHARED_FLAGS, Value::Byte(flags)) => m.extra.fall_flying = flags & -128 != 0,
-            (slot::POSE, Value::Id(pose)) => m.extra.synced_pose = (*pose).clamp(0, 17) as u8,
+            (slot::POSE, Value::Id(pose)) => {
+                if let Some(pose) = by_id(ById::Zero, *pose, 18) {
+                    m.extra.synced_pose = pose;
+                }
+            }
             (slot::LIVING_FLAGS, Value::Byte(flags)) => {
                 m.extra.auto_spin_attack = flags & 4 != 0;
             }
             (slot::SHOULDER_PARROT_LEFT, Value::Id(v)) => {
-                m.extra.shoulder_parrots[0] = (*v > 0).then(|| (*v - 1).clamp(0, 4));
+                m.extra.shoulder_parrots[0] = shoulder_parrot(*v);
             }
             (slot::SHOULDER_PARROT_RIGHT, Value::Id(v)) => {
-                m.extra.shoulder_parrots[1] = (*v > 0).then(|| (*v - 1).clamp(0, 4));
+                m.extra.shoulder_parrots[1] = shoulder_parrot(*v);
             }
             _ => {}
         }
@@ -1181,6 +1217,7 @@ pub mod tests {
         let mut output =
             std::fs::File::create(std::env::var("SUNRISE_MOB_AIR_OUTPUT").unwrap()).unwrap();
         for line in input.lines() {
+            // java-string: harness fixture rows the parity driver writes, not vanilla text
             let mut fields = line.split_whitespace();
             let kind = fields.next().unwrap();
             let sequence: Vec<_> = fields
@@ -1427,6 +1464,7 @@ pub mod tests {
         let mut output =
             std::fs::File::create(std::env::var("SUNRISE_RAIDER_SYNC_OUTPUT").unwrap()).unwrap();
         for line in input.lines() {
+            // java-string: harness fixture rows the parity driver writes, not vanilla text
             let mut fields = line.split_whitespace();
             let kind = fields.next().unwrap();
             let sequence: Vec<_> = fields
@@ -2053,6 +2091,7 @@ pub mod tests {
             let (op, _) = line
                 .split_once(" -> ")
                 .unwrap_or_else(|| panic!("bad witness row: {line}"));
+            // java-string: harness witness rows, not vanilla text
             let parts: Vec<&str> = op.split_whitespace().collect();
             match parts.as_slice() {
                 ["init"] => {

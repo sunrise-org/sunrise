@@ -319,10 +319,12 @@ pub fn jeb_wool_rgb(age: f32) -> u32 {
     mix(16) | mix(8) | mix(0)
 }
 pub use super::villager::VILLAGER_TYPES;
-/// `WolfArmorLayer.maybeRenderCracks`: the crack texture of the worn wolf armour's damage (`Crackiness.WOLF_ARMOR`).
-pub fn wolf_armor_cracks(armor: &crate::items::ItemStack) -> Option<&'static str> {
-    let left = (super::WOLF_ARMOR_DURABILITY - armor.damage as i32) as f32
-        / super::WOLF_ARMOR_DURABILITY as f32;
+/// `WolfArmorLayer.maybeRenderCracks`: the crack texture of the worn wolf armour's damage against its `max_damage` (`Crackiness.WOLF_ARMOR`).
+pub fn wolf_armor_cracks(armor: &crate::items::ItemStack, max_damage: i32) -> Option<&'static str> {
+    if max_damage <= 0 {
+        return None;
+    }
+    let left = (max_damage - armor.damage as i32) as f32 / max_damage as f32;
     [
         (0.32, "entity/wolf/wolf_armor_crackiness_high"),
         (0.69, "entity/wolf/wolf_armor_crackiness_medium"),
@@ -814,40 +816,6 @@ pub fn layers(m: &Mob, age: f32) -> Vec<Layer> {
                 abgr(dye(m.extra.color as usize)),
                 false,
             );
-        }
-        // SimpleEquipmentLayer: the harness over the body.
-        S::HappyGhast => {
-            let harness = m
-                .extra
-                .body_id()
-                .and_then(super::happy_ghast::harness_texture);
-            if !m.is_baby()
-                && let Some(texture) = &harness
-            {
-                push(
-                    &mut v,
-                    "happy_ghast_harness#main",
-                    texture.clone(),
-                    white,
-                    false,
-                );
-            }
-            // RopesLayer: the ropes over a harnessed body while the ghast
-            // holds a quad lead (`isLeashHolder`), the baby's model for a baby.
-            if harness.is_some() && super::happy_ghast::is_leash_holder(m) {
-                let model = if m.is_baby() {
-                    "happy_ghast_baby_ropes#main"
-                } else {
-                    "happy_ghast_ropes#main"
-                };
-                push(
-                    &mut v,
-                    model,
-                    "entity/ghast/happy_ghast_ropes",
-                    white,
-                    false,
-                );
-            }
         }
         // BreezeWindLayer and BreezeEyesLayer. The wind layer's texture
         // scrolls (`RenderTypes.breezeWind`): the offset is taken inside the

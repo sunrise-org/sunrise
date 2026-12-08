@@ -683,7 +683,7 @@ pub(crate) mod container_drop_tests {
     /// (`Containers.dropItemStack`) its spot, then for each pile the split
     /// size and the triangle motion. Every count here is at most 10, so a
     /// slot with items is a single pile.
-    fn vanilla_spill_draws(r: &mut LegacyRandom, counts: &[u32]) {
+    fn vanilla_spill_draws(r: &mut impl RandomSource, counts: &[u32]) {
         for &count in counts {
             for _ in 0..3 {
                 r.next_double();

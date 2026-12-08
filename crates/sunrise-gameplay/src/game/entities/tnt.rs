@@ -12,9 +12,11 @@ use sunrise_sim::lan::playerdata::uuid_ints;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+    classes_generated::{EntityC, PrimedTntC},
     cold::ColdBase,
     key::EntityKey,
     occupant::ServerOccupant,
+    synced::types::SlotBlockState,
 };
 use sunrise_world::level::flags as level_flags;
 
@@ -119,7 +121,11 @@ impl ServerGame<'_> {
             position,
             DEFAULT_MAX_AIR,
         );
-        base.velocity = Vec3::new(-rot.sin() * 0.02, f64::from(0.2f32), -rot.cos() * 0.02);
+        base.velocity = Vec3::new(
+            -sunrise_core::jmath::sin(rot) * 0.02,
+            f64::from(0.2f32),
+            -sunrise_core::jmath::cos(rot) * 0.02,
+        );
         let tnt = PrimedTnt {
             size_answer: None,
             attachment_lifetime: Default::default(),
@@ -148,6 +154,7 @@ impl ServerGame<'_> {
             return;
         }
         lp.common.lv.bodies.tnts.insert(key, tnt);
+        self.sync_tnt_slots(lp, key);
         // ServerLevel.addFreshEntity.
         self.native_joins_flush(lp, false, 0);
     }
@@ -172,6 +179,39 @@ impl ServerGame<'_> {
             actor.set_fall_distance(fall);
             actor.set_on_ground(on_ground);
         }
+    }
+    /// Writes the TNT `key`'s fuse, block state (`None` is the default `minecraft:tnt` state) and no-gravity slots from its row.
+    pub(in crate::game) fn sync_tnt_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(t) = lp.common.lv.bodies.tnts.get(key) else {
+            return;
+        };
+        let (fuse, no_gravity) = (t.fuse, t.no_gravity);
+        let state = t
+            .block_state
+            .or_else(|| {
+                self.common
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:tnt")
+            })
+            .map(|state| SlotBlockState(state.0 as i32));
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            if let Some(mut synced) = edit.synced(at)
+                && let Some(mut view) = synced.view::<PrimedTntC>()
+            {
+                let _ = view.set(PrimedTntC::DATA_FUSE_ID, fuse);
+                if let Some(state) = state {
+                    let _ = view.set(PrimedTntC::DATA_BLOCK_STATE_ID, state);
+                }
+                let _ = view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
+            }
+        });
     }
     /// The end of a piston's `Entity.move(MoverType.PISTON, …)` for primed TNT
     /// `key`, after restitution, for a step of `moved` from `from` (which it
@@ -381,6 +421,7 @@ impl ServerGame<'_> {
         if !tnt_key(lp, id).is_some_and(|live| live == key) {
             return Ok(());
         }
+        self.sync_tnt_slots(lp, key);
         let Some(t) = lp.common.lv.bodies.tnts.get(key) else {
             return Ok(());
         };

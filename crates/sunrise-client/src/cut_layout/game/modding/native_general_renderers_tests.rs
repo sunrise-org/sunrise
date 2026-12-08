@@ -77,7 +77,7 @@ fn a_general_types_renderer_resolves_to_its_slot_and_a_type_without_one_is_named
 
 const FUEL_CODEC: AttachmentSyncCodec<i32> = AttachmentSyncCodec {
     encode: |n, _, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-    decode: |c, _| match c.get(&"n".into()) {
+    decode: |c, _| match c.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },

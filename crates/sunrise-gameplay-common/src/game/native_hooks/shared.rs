@@ -872,7 +872,7 @@ pub trait SharedGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return;
         }
         let registry = self.pack.assets.registry;
-        let mut blocks = FxHashMap::default();
+        let mut blocks = FxHashMap::default(); // LOOKUP
         let states = (0..registry.len() as u32)
             .map(|id| {
                 let Some(state) = registry.state(BlockStateId(id)) else {

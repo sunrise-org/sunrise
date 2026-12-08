@@ -15,7 +15,7 @@ impl<K: JavaKey> JavaHashSet<K> {
     /// `new HashSet<>(collection)`: size from the complete source collection,
     /// including duplicate elements, then insert in traversal order.
     pub fn from_collection(keys: impl ExactSizeIterator<Item = K>) -> Self {
-        let mut set = Self(JavaHashMap::with_expected_entries(keys.len().max(12)));
+        let mut set = Self(JavaHashMap::with_expected_entries(keys.len().max(12))); // ORDER: java.util.HashSet
         set.extend(keys);
         set
     }

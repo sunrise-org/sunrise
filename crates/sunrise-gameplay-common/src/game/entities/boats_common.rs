@@ -1248,8 +1248,9 @@ impl Boat {
         }
         self.bubble_multiplier = self.bubble_multiplier.clamp(0.0, 1.0);
         self.bubble_angle_old = self.bubble_angle;
-        self.bubble_angle =
-            10.0 * (0.5 * f64::from(self.tick_count)).sin() as f32 * self.bubble_multiplier;
+        self.bubble_angle = 10.0
+            * sunrise_core::jmath::sin(0.5 * f64::from(self.tick_count)) as f32
+            * self.bubble_multiplier;
     }
     /// `AbstractBoat.tickBubbleColumn`'s countdown on the server: the bubble
     /// time drops while the boat stays over a column and resets when it leaves.
@@ -1314,7 +1315,7 @@ pub(in crate::game) fn boat_wood(item: &str) -> Option<&str> {
     let name = item.strip_prefix("minecraft:")?;
     name.strip_suffix("_boat")
         .or_else(|| name.strip_suffix("_raft"))
-        .filter(|w| !w.ends_with("_chest") && boat_keys(w).is_some())
+        .filter(|w| boat_keys(w).is_some())
 }
 /// `EntityType.<WOOD>_BOAT` and `<WOOD>_CHEST_BOAT` (rafts for bamboo): the plain and chest keys of a vanilla wood.
 pub fn boat_keys(wood: &str) -> Option<[mod_api::EntityTypeKey; 2]> {

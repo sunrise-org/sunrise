@@ -285,7 +285,7 @@ impl crate::game::ServerGame<'_> {
                     &sources,
                 )
             } else {
-                let predicates: std::collections::HashMap<String, Value> = self
+                let predicates = self
                     .server
                     .fns
                     .0
@@ -706,7 +706,7 @@ impl crate::game::ServerGame<'_> {
         level: i32,
         stats: &Stats,
         progress: Option<&Progress>,
-        recipes: &BTreeSet<String>,
+        recipes: &BTreeSet<String>, // LOOKUP
     ) -> adv::PlayerFacts {
         adv::PlayerFacts {
             level: asked.level.then_some(level),

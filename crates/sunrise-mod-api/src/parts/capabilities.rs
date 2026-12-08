@@ -160,10 +160,10 @@ pub mod tests {
         }
         fn held(&self, host: &dyn Host) -> Option<(Chemical, u32)> {
             let data = self.entity(host)?.data(host)?;
-            let Some(Tag::String(chemical)) = data.get(&"chemical".into()) else {
+            let Some(Tag::String(chemical)) = data.get_str("chemical") else {
                 return None;
             };
-            let Some(&Tag::Int(amount)) = data.get(&"amount".into()) else {
+            let Some(&Tag::Int(amount)) = data.get_str("amount") else {
                 return None;
             };
             let amount = u32::try_from(amount).ok().filter(|&a| a > 0)?;

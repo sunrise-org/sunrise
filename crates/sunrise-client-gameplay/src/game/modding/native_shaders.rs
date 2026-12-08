@@ -16,7 +16,7 @@ type Outcome = (Option<u64>, IrisCompat, bool);
 
 thread_local! {
     // Loader outcomes survive renderer replacement; rejected files must not cause a rebuild loop.
-    static OUTCOMES: std::cell::RefCell<std::collections::HashMap<PathBuf, Outcome>> =
+    static OUTCOMES: std::cell::RefCell<sunrise_core::fast_hash::FxHashMap<PathBuf, Outcome>> = // LOOKUP
         std::cell::RefCell::default();
     // The device (`Renderer::device_id`) of the renderer installed last; `None` before one was.
     static DEVICE: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };

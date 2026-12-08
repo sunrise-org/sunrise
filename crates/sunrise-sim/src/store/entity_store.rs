@@ -15,7 +15,7 @@ use super::{
         AreaEffectCloudSlots, AreaEffectCloudSyncedSlots, BlockDisplaySlots, ClassId, DisplaySlots,
         DragonSyncedSlots, EnderDragonSlots, ItemDisplaySlots, ItemEntitySlots,
         ItemEntitySyncedSlots, LivingSlots, MobBaseSyncedSlots, MobSlots, PlayerSlots,
-        PlayerSyncedSlots, SlotSpec, TextDisplaySlots, kind_spec,
+        PlayerSyncedSlots, SlotSpec, TextDisplaySlots, VehicleEntitySlots, kind_spec,
     },
     cold::ColdBase,
     column::{OccupantKey, SlotColumn},
@@ -37,14 +37,15 @@ use super::{
     section_index::{SectionIndex, SectionSeat, section_for_position},
     synced::{
         effects_server::{
-            self, EFFECT_LATCH_ARMADILLO_STATE, EFFECT_LATCH_ARMOR_STAND_FLAGS,
-            EFFECT_LATCH_ARROW_SHAKE, EFFECT_LATCH_CAMEL_DASH, EFFECT_LATCH_CMD_CART_CMD,
-            EFFECT_LATCH_CMD_CART_OUTPUT, EFFECT_LATCH_FROG_POSE, EFFECT_LATCH_GUARDIAN_TARGET,
-            EFFECT_LATCH_HOOK_BITING, EFFECT_LATCH_HOOK_ENTITY, EFFECT_LATCH_ITEM_FRAME_ITEM,
-            EFFECT_LATCH_NAUTILUS_DASH, EFFECT_LATCH_SNIFFER_STATE, EFFECT_LATCH_SULFUR_FUSE,
-            EFFECT_LATCH_WARDEN_POSE, ServerEffectBodies, armor_stand_dimensions, centered_aabb,
-            cube_mob_dimensions, item_frame_aabb, painting_aabb, phantom_dimensions,
-            pufferfish_dimensions, salmon_dimensions, scale_aabb_for_pose, shulker_aabb,
+            self, EFFECT_LATCH_ALL_MASK, EFFECT_LATCH_ARMADILLO_STATE,
+            EFFECT_LATCH_ARMOR_STAND_FLAGS, EFFECT_LATCH_ARROW_SHAKE, EFFECT_LATCH_CAMEL_DASH,
+            EFFECT_LATCH_CMD_CART_CMD, EFFECT_LATCH_CMD_CART_OUTPUT, EFFECT_LATCH_FROG_POSE,
+            EFFECT_LATCH_GUARDIAN_TARGET, EFFECT_LATCH_HOOK_BITING, EFFECT_LATCH_HOOK_ENTITY,
+            EFFECT_LATCH_ITEM_FRAME_ITEM, EFFECT_LATCH_MOB_DIMENSIONS, EFFECT_LATCH_NAUTILUS_DASH,
+            EFFECT_LATCH_SNIFFER_STATE, EFFECT_LATCH_SULFUR_FUSE, EFFECT_LATCH_WARDEN_POSE,
+            ServerEffectBodies, armor_stand_dimensions, centered_aabb, cube_mob_dimensions,
+            item_frame_aabb, painting_aabb, phantom_dimensions, pufferfish_dimensions,
+            salmon_dimensions, shulker_aabb,
         },
         family_slots::{
             default_avatar_slots, default_living_slots, read_avatar_plain, read_living_for_pack,
@@ -52,7 +53,11 @@ use super::{
         },
         identity::{IdentifiedSlotMut, IdentifiedSlotRef, IdentitySlotValue},
         receive::SyncedWireValue,
-        types::{Identified, SlotItemStack, SlotParticle, SlotParticles, SlotValue, SyncedHeader},
+        types::{
+            Identified, SlotBlockState, SlotComponent, SlotDirection, SlotDyeColor,
+            SlotHumanoidArm, SlotItemStack, SlotPaintingVariant, SlotParticle, SlotParticles,
+            SlotResolvableProfile, SlotValue, SyncedHeader,
+        },
         write::{
             SyncedHost, SyncedJournalSink, SyncedMut, SyncedSnapshotValue, read_base_slot,
             read_plain_slot, restore_synced_slot, write_base_slot, write_plain_slot,
@@ -334,8 +339,111 @@ impl MobBody {
         &self.synced
     }
 
+    pub fn living(&self) -> &LivingSlots {
+        &self.synced.living
+    }
+
+    pub fn mob(&self) -> &MobSlots {
+        &self.synced.mob
+    }
+
     pub fn species(&self) -> Option<&MobSpeciesSlots> {
         self.species.as_deref()
+    }
+
+    pub fn species_mut(&mut self) -> Option<&mut MobSpeciesSlots> {
+        self.species.as_deref_mut()
+    }
+
+    pub fn health(&self) -> f32 {
+        self.synced.living.data_health_id
+    }
+
+    pub fn living_flags(&self) -> i8 {
+        self.synced.living.data_living_entity_flags
+    }
+
+    pub fn effect_particles(&self) -> &SlotParticles {
+        self.synced.living.data_effect_particles.value()
+    }
+
+    pub fn effect_ambient(&self) -> bool {
+        self.synced.living.data_effect_ambience_id
+    }
+
+    pub fn arrow_count(&self) -> i32 {
+        self.synced.living.data_arrow_count_id
+    }
+
+    pub fn stinger_count(&self) -> i32 {
+        self.synced.living.data_stinger_count_id
+    }
+
+    pub fn sleeping_pos(&self) -> Option<[i32; 3]> {
+        self.synced.living.sleeping_pos_id
+    }
+
+    pub fn mob_flags(&self) -> i8 {
+        self.synced.mob.data_mob_flags_id
+    }
+
+    pub fn no_ai(&self) -> bool {
+        (self.synced.mob.data_mob_flags_id & 1) != 0
+    }
+
+    pub fn left_handed(&self) -> bool {
+        (self.synced.mob.data_mob_flags_id & 2) != 0
+    }
+
+    pub fn aggressive(&self) -> bool {
+        (self.synced.mob.data_mob_flags_id & 4) != 0
+    }
+
+    pub fn init_health(mut self, health: f32) -> Self {
+        self.synced.living.data_health_id = health;
+        self
+    }
+
+    pub fn init_living_flags(mut self, flags: i8) -> Self {
+        self.synced.living.data_living_entity_flags = flags;
+        self
+    }
+
+    pub fn init_effect_particles(
+        mut self,
+        particles: Identified<SlotParticles>,
+        ambient: bool,
+    ) -> Self {
+        self.synced.living.data_effect_particles = particles;
+        self.synced.living.data_effect_ambience_id = ambient;
+        self
+    }
+
+    pub fn init_arrow_count(mut self, count: i32) -> Self {
+        self.synced.living.data_arrow_count_id = count;
+        self
+    }
+
+    pub fn init_stinger_count(mut self, count: i32) -> Self {
+        self.synced.living.data_stinger_count_id = count;
+        self
+    }
+
+    pub fn init_sleeping_pos(mut self, pos: Option<[i32; 3]>) -> Self {
+        self.synced.living.sleeping_pos_id = pos;
+        self
+    }
+
+    pub fn init_mob_flags(mut self, flags: i8) -> Self {
+        self.synced.mob.data_mob_flags_id = flags;
+        self
+    }
+
+    pub fn with_species(mut self, f: impl FnOnce(&mut MobSpeciesSlots)) -> Self {
+        if let Some(species) = self.species.as_deref_mut() {
+            f(species);
+        }
+        self
     }
 
     fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
@@ -399,6 +507,45 @@ impl DragonBody {
     pub fn synced(&self) -> &DragonSyncedSlots {
         &self.synced
     }
+
+    pub fn living(&self) -> &LivingSlots {
+        &self.synced.living
+    }
+
+    pub fn mob(&self) -> &MobSlots {
+        &self.synced.mob
+    }
+
+    pub fn dragon(&self) -> &EnderDragonSlots {
+        &self.synced.dragon
+    }
+
+    pub fn health(&self) -> f32 {
+        self.synced.living.data_health_id
+    }
+
+    pub fn mob_flags(&self) -> i8 {
+        self.synced.mob.data_mob_flags_id
+    }
+
+    pub fn phase(&self) -> i32 {
+        self.synced.dragon.data_phase
+    }
+
+    pub fn init_health(mut self, health: f32) -> Self {
+        self.synced.living.data_health_id = health;
+        self
+    }
+
+    pub fn init_mob_flags(mut self, flags: i8) -> Self {
+        self.synced.mob.data_mob_flags_id = flags;
+        self
+    }
+
+    pub fn with_phase(mut self, phase: i32) -> Self {
+        self.synced.dragon.data_phase = phase;
+        self
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -436,6 +583,24 @@ impl ItemBody {
 
     pub fn synced(&self) -> &ItemEntitySyncedSlots {
         &self.synced
+    }
+
+    pub fn item(&self) -> &SlotItemStack {
+        self.synced.item.data_item.value()
+    }
+
+    pub fn item_identified(&self) -> &Identified<SlotItemStack> {
+        &self.synced.item.data_item
+    }
+
+    pub fn init_item(mut self, item: Identified<SlotItemStack>) -> Self {
+        self.synced.item.data_item = item;
+        self
+    }
+
+    pub fn with_pickup_delay(mut self, ticks: i16) -> Self {
+        self.pickup_delay = ticks;
+        self
     }
 }
 
@@ -577,6 +742,46 @@ impl CloudBody {
     pub fn synced(&self) -> &AreaEffectCloudSyncedSlots {
         &self.synced
     }
+
+    pub fn cloud(&self) -> &AreaEffectCloudSlots {
+        &self.synced.cloud
+    }
+
+    pub fn radius(&self) -> f32 {
+        self.synced.cloud.data_radius
+    }
+
+    pub fn waiting(&self) -> bool {
+        self.synced.cloud.data_waiting
+    }
+
+    pub fn particle(&self) -> &SlotParticle {
+        self.synced.cloud.data_particle.value()
+    }
+
+    pub fn particle_identified(&self) -> &Identified<SlotParticle> {
+        &self.synced.cloud.data_particle
+    }
+
+    pub fn with_radius(mut self, radius: f32) -> Self {
+        self.synced.cloud.data_radius = radius;
+        self
+    }
+
+    pub fn with_waiting(mut self, waiting: bool) -> Self {
+        self.synced.cloud.data_waiting = waiting;
+        self
+    }
+
+    pub fn with_particle(mut self, particle: Identified<SlotParticle>) -> Self {
+        self.synced.cloud.data_particle = particle;
+        self
+    }
+
+    pub fn with_wait_time(mut self, ticks: i32) -> Self {
+        self.wait_time = ticks;
+        self
+    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -698,10 +903,9 @@ impl FamilyBody {
             || has(ClassId::WitherSkull)
             || has(ClassId::ThrowableItemProjectile)
         {
-            ProjectileBody::for_kind(kind)
-                .map(Box::new)
-                .map(Self::Projectile)
-                .unwrap_or_else(|| Self::Empty(EmptyBody::new()))
+            Self::Projectile(Box::new(ProjectileBody::for_kind(kind).expect(
+                "projectile kind with class slots must map in ProjectileBody::for_kind",
+            )))
         } else if has(ClassId::FishingHook) {
             Self::Hook(HookBody::new())
         } else if has(ClassId::EndCrystal) {
@@ -818,6 +1022,441 @@ impl FamilyBody {
     pub fn no_ai(&self) -> bool {
         self.mob()
             .is_some_and(|mob| (mob.data_mob_flags_id & 1) != 0)
+    }
+
+    pub fn left_handed(&self) -> bool {
+        self.mob()
+            .is_some_and(|mob| (mob.data_mob_flags_id & 2) != 0)
+    }
+
+    pub fn aggressive(&self) -> bool {
+        self.mob()
+            .is_some_and(|mob| (mob.data_mob_flags_id & 4) != 0)
+    }
+
+    pub fn mob_flags(&self) -> Option<i8> {
+        self.mob().map(|mob| mob.data_mob_flags_id)
+    }
+
+    pub fn living_flags(&self) -> Option<i8> {
+        self.living().map(|living| living.data_living_entity_flags)
+    }
+
+    pub fn sleeping_pos(&self) -> Option<[i32; 3]> {
+        self.living().and_then(|living| living.sleeping_pos_id)
+    }
+
+    pub fn arrow_count(&self) -> Option<i32> {
+        self.living().map(|living| living.data_arrow_count_id)
+    }
+
+    pub fn stinger_count(&self) -> Option<i32> {
+        self.living().map(|living| living.data_stinger_count_id)
+    }
+
+    pub fn effect_particles(&self) -> Option<&SlotParticles> {
+        self.living()
+            .map(|living| living.data_effect_particles.value())
+    }
+
+    pub fn effect_ambient(&self) -> Option<bool> {
+        self.living().map(|living| living.data_effect_ambience_id)
+    }
+
+    pub fn vehicle(&self) -> Option<&VehicleEntitySlots> {
+        match self {
+            Self::Boat(b) => Some(b.vehicle()),
+            Self::Minecart(b) => Some(b.vehicle()),
+            _ => None,
+        }
+    }
+
+    pub fn mob_body(&self) -> Option<&MobBody> {
+        match self {
+            Self::Mob(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn dragon_body(&self) -> Option<&DragonBody> {
+        match self {
+            Self::Dragon(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn item_body(&self) -> Option<&ItemBody> {
+        match self {
+            Self::Item(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn cloud_body(&self) -> Option<&CloudBody> {
+        match self {
+            Self::Cloud(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn armor_stand_body(&self) -> Option<&ArmorStandBody> {
+        match self {
+            Self::ArmorStand(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn item_frame_body(&self) -> Option<&ItemFrameBody> {
+        match self {
+            Self::ItemFrame(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn painting_body(&self) -> Option<&PaintingBody> {
+        match self {
+            Self::Painting(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn falling_block_body(&self) -> Option<&FallingBlockBody> {
+        match self {
+            Self::FallingBlock(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn tnt_body(&self) -> Option<&TntBody> {
+        match self {
+            Self::Tnt(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn boat_body(&self) -> Option<&BoatBody> {
+        match self {
+            Self::Boat(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn minecart_body(&self) -> Option<&MinecartBody> {
+        match self {
+            Self::Minecart(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn arrow_body(&self) -> Option<&ArrowBody> {
+        match self {
+            Self::Arrow(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn trident_body(&self) -> Option<&TridentBody> {
+        match self {
+            Self::Trident(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn projectile_body(&self) -> Option<&ProjectileBody> {
+        match self {
+            Self::Projectile(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn hook_body(&self) -> Option<&HookBody> {
+        match self {
+            Self::Hook(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn end_crystal_body(&self) -> Option<&EndCrystalBody> {
+        match self {
+            Self::EndCrystal(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn experience_orb_body(&self) -> Option<&ExperienceOrbBody> {
+        match self {
+            Self::ExperienceOrb(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn firework_body(&self) -> Option<&FireworkBody> {
+        match self {
+            Self::Firework(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn eye_of_ender_body(&self) -> Option<&EyeOfEnderBody> {
+        match self {
+            Self::EyeOfEnder(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn cushion_body(&self) -> Option<&CushionBody> {
+        match self {
+            Self::Cushion(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn interaction_body(&self) -> Option<&InteractionBody> {
+        match self {
+            Self::Interaction(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn ominous_spawner_body(&self) -> Option<&OminousSpawnerBody> {
+        match self {
+            Self::OminousSpawner(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn mannequin_body(&self) -> Option<&MannequinBody> {
+        match self {
+            Self::Mannequin(b) => Some(b),
+            _ => None,
+        }
+    }
+
+    pub fn item_slot(&self) -> Option<&SlotItemStack> {
+        self.item_body().map(ItemBody::item)
+    }
+
+    pub fn orb_value(&self) -> Option<i32> {
+        self.experience_orb_body().map(ExperienceOrbBody::value)
+    }
+
+    pub fn painting_facing(&self) -> Option<SlotDirection> {
+        self.painting_body().map(PaintingBody::facing)
+    }
+
+    pub fn painting_variant(&self) -> Option<&SlotPaintingVariant> {
+        self.painting_body().map(PaintingBody::variant)
+    }
+
+    pub fn cushion_color(&self) -> Option<SlotDyeColor> {
+        self.cushion_body().map(CushionBody::color)
+    }
+
+    pub fn item_frame_facing(&self) -> Option<SlotDirection> {
+        self.item_frame_body().map(ItemFrameBody::facing)
+    }
+
+    pub fn item_frame_rotation(&self) -> Option<i32> {
+        self.item_frame_body().map(ItemFrameBody::rotation)
+    }
+
+    pub fn item_frame_item(&self) -> Option<&SlotItemStack> {
+        self.item_frame_body().map(ItemFrameBody::item)
+    }
+
+    pub fn armor_stand_client_flags(&self) -> Option<i8> {
+        self.armor_stand_body().map(ArmorStandBody::client_flags)
+    }
+
+    pub fn armor_stand_poses(&self) -> Option<[[f32; 3]; 6]> {
+        self.armor_stand_body().map(ArmorStandBody::poses)
+    }
+
+    pub fn projectile_item(&self) -> Option<&SlotItemStack> {
+        self.projectile_body().and_then(ProjectileBody::item)
+    }
+
+    pub fn wither_dangerous(&self) -> Option<bool> {
+        self.projectile_body()
+            .and_then(ProjectileBody::wither_dangerous)
+    }
+
+    pub fn arrow_flags(&self) -> Option<i8> {
+        match self {
+            Self::Arrow(b) => Some(b.flags()),
+            Self::Trident(b) => Some(b.flags()),
+            _ => None,
+        }
+    }
+
+    pub fn arrow_pierce(&self) -> Option<i8> {
+        match self {
+            Self::Arrow(b) => Some(b.pierce_level()),
+            Self::Trident(b) => Some(b.pierce_level()),
+            _ => None,
+        }
+    }
+
+    pub fn arrow_in_ground(&self) -> Option<bool> {
+        match self {
+            Self::Arrow(b) => Some(b.in_ground()),
+            Self::Trident(b) => Some(b.in_ground()),
+            _ => None,
+        }
+    }
+
+    pub fn arrow_effect_color(&self) -> Option<i32> {
+        self.arrow_body().and_then(ArrowBody::effect_color)
+    }
+
+    pub fn trident_loyalty(&self) -> Option<i8> {
+        self.trident_body().map(TridentBody::loyalty)
+    }
+
+    pub fn trident_foil(&self) -> Option<bool> {
+        self.trident_body().map(TridentBody::foil)
+    }
+
+    pub fn falling_start_pos(&self) -> Option<[i32; 3]> {
+        self.falling_block_body().map(FallingBlockBody::start_pos)
+    }
+
+    pub fn tnt_fuse(&self) -> Option<i32> {
+        self.tnt_body().map(TntBody::fuse)
+    }
+
+    pub fn tnt_block_state(&self) -> Option<SlotBlockState> {
+        self.tnt_body().map(TntBody::block_state)
+    }
+
+    pub fn boat_hurt(&self) -> Option<(i32, i32)> {
+        self.boat_body().map(|b| (b.hurt_time(), b.hurt_dir()))
+    }
+
+    pub fn boat_damage(&self) -> Option<f32> {
+        self.boat_body().map(BoatBody::damage)
+    }
+
+    pub fn boat_bubble_time(&self) -> Option<i32> {
+        self.boat_body().map(BoatBody::bubble_time)
+    }
+
+    pub fn boat_paddling(&self) -> Option<[bool; 2]> {
+        self.boat_body().map(BoatBody::paddling)
+    }
+
+    pub fn minecart_hurt(&self) -> Option<(i32, i32)> {
+        self.minecart_body().map(|b| (b.hurt_time(), b.hurt_dir()))
+    }
+
+    pub fn minecart_damage(&self) -> Option<f32> {
+        self.minecart_body().map(MinecartBody::damage)
+    }
+
+    pub fn minecart_fuel(&self) -> Option<bool> {
+        self.minecart_body().and_then(MinecartBody::fuel)
+    }
+
+    pub fn minecart_custom_display(&self) -> Option<SlotBlockState> {
+        self.minecart_body().and_then(MinecartBody::custom_display)
+    }
+
+    pub fn minecart_display_offset(&self) -> Option<i32> {
+        self.minecart_body().map(MinecartBody::display_offset)
+    }
+
+    pub fn minecart_command(&self) -> Option<&str> {
+        self.minecart_body().and_then(MinecartBody::command)
+    }
+
+    pub fn minecart_output(&self) -> Option<&SlotComponent> {
+        self.minecart_body().and_then(MinecartBody::last_output)
+    }
+
+    pub fn firework_item(&self) -> Option<&SlotItemStack> {
+        self.firework_body().map(FireworkBody::item)
+    }
+
+    pub fn firework_attached_to(&self) -> Option<u32> {
+        self.firework_body().and_then(FireworkBody::attached_to)
+    }
+
+    pub fn firework_angled(&self) -> Option<bool> {
+        self.firework_body().map(FireworkBody::shot_at_angle)
+    }
+
+    pub fn hook_hooked_in(&self) -> Option<u32> {
+        self.hook_body().and_then(HookBody::hooked_in)
+    }
+
+    pub fn hook_hooked_entity_raw(&self) -> Option<i32> {
+        self.hook_body().map(HookBody::hooked_entity_raw)
+    }
+
+    pub fn hook_biting(&self) -> Option<bool> {
+        self.hook_body().map(HookBody::biting)
+    }
+
+    pub fn ominous_item(&self) -> Option<&SlotItemStack> {
+        self.ominous_spawner_body().map(OminousSpawnerBody::item)
+    }
+
+    pub fn interaction_dims(&self) -> Option<(f32, f32)> {
+        self.interaction_body().map(InteractionBody::dims)
+    }
+
+    pub fn interaction_response(&self) -> Option<bool> {
+        self.interaction_body().map(InteractionBody::response)
+    }
+
+    pub fn dragon_phase(&self) -> Option<i32> {
+        self.dragon_body().map(DragonBody::phase)
+    }
+
+    pub fn crystal_beam(&self) -> Option<[i32; 3]> {
+        self.end_crystal_body()
+            .and_then(EndCrystalBody::beam_target)
+    }
+
+    pub fn crystal_show_bottom(&self) -> Option<bool> {
+        self.end_crystal_body().map(EndCrystalBody::show_bottom)
+    }
+
+    pub fn cloud_radius(&self) -> Option<f32> {
+        self.cloud_body().map(CloudBody::radius)
+    }
+
+    pub fn cloud_waiting(&self) -> Option<bool> {
+        self.cloud_body().map(CloudBody::waiting)
+    }
+
+    pub fn cloud_particle(&self) -> Option<&SlotParticle> {
+        self.cloud_body().map(CloudBody::particle)
+    }
+
+    pub fn eye_item(&self) -> Option<&SlotItemStack> {
+        self.eye_of_ender_body().map(EyeOfEnderBody::item)
+    }
+
+    pub fn mannequin_profile(&self) -> Option<&SlotResolvableProfile> {
+        self.mannequin_body().map(MannequinBody::profile)
+    }
+
+    pub fn mannequin_immovable(&self) -> Option<bool> {
+        self.mannequin_body().map(MannequinBody::immovable)
+    }
+
+    pub fn mannequin_description(&self) -> Option<&SlotComponent> {
+        self.mannequin_body().and_then(MannequinBody::description)
+    }
+
+    pub fn mannequin_main_hand(&self) -> Option<SlotHumanoidArm> {
+        self.mannequin_body().map(MannequinBody::main_hand)
+    }
+
+    pub fn mannequin_model_customisation(&self) -> Option<i8> {
+        self.mannequin_body()
+            .map(MannequinBody::model_customisation)
     }
 
     /// The server-side `on_set` latches this body has raised since the tracker last consumed them.
@@ -1658,6 +2297,7 @@ impl<'a, T> SplitSlotView<'a, T> {
 #[derive(Debug, Default)]
 struct PlayerTable {
     dense: Vec<(PlayerBody, PlayerSyncedBody)>,
+    // LOOKUP
     index: FxHashMap<PlayerBody, usize>,
 }
 
@@ -1722,6 +2362,7 @@ impl PlayerTable {
 }
 
 struct SplitPlayerView<'a> {
+    // LOOKUP
     index: &'a FxHashMap<PlayerBody, usize>,
     before: &'a [(PlayerBody, PlayerSyncedBody)],
     after: &'a [(PlayerBody, PlayerSyncedBody)],
@@ -2086,7 +2727,7 @@ impl BoundPlayerSyncedHost<'_, '_, '_> {
 
 impl SyncedHost<ServerOccupant> for BoundPlayerSyncedHost<'_, '_, '_> {
     fn has_class(&self, occupant: ServerOccupant, class: ClassId) -> Option<bool> {
-        if !self.owns(occupant) || !self.store.players.contains(self.bound.player) {
+        if !self.owns(occupant) {
             return None;
         }
         Some(kind_spec(vt::PLAYER).is_some_and(|spec| spec.has_class(class)))
@@ -2190,7 +2831,11 @@ impl SyncedHost<ServerOccupant> for BoundPlayerSyncedHost<'_, '_, '_> {
     }
 
     fn journal(&mut self) -> Option<&mut dyn SyncedJournalSink<ServerOccupant>> {
-        Some(&mut self.store.journal)
+        if self.store.players.contains(self.bound.player) {
+            Some(&mut self.store.journal)
+        } else {
+            None
+        }
     }
 
     fn run_on_set(&mut self, occupant: ServerOccupant, index: u8) {
@@ -2449,6 +3094,7 @@ pub struct EntityStore<O: OccupantKey> {
     pending_removals: Vec<PendingRemoval>,
     tracker: TrackOrder<PlayerBody>,
     tracker_stream: Vec<TrackOutput>,
+    // LOOKUP
     part_aliases: FxHashMap<EntityKey, Vec<(EntityId, PartAlias)>>,
     dragon_parts: Vec<DragonPartBox>,
 }
@@ -3442,6 +4088,31 @@ impl<O: OccupantKey> EntityStore<O> {
         }
     }
 
+    /// Reads and clears non-display `EFFECT_LATCH_*` bits on `occupant`, journaling previous flags when scoped.
+    fn take_effect_latches(&mut self, occupant: O) -> u32 {
+        self.journal.flush_pending_tag_undo();
+        let Some(key) = occupant.entity_key() else {
+            return 0;
+        };
+        let Some(body) = self.bodies.get_mut(key) else {
+            return 0;
+        };
+        let Some(latch) = body.latch_flags_mut() else {
+            return 0;
+        };
+        let was = *latch;
+        let taken = was & EFFECT_LATCH_ALL_MASK;
+        if taken == 0 {
+            return 0;
+        }
+        *latch = was & !EFFECT_LATCH_ALL_MASK;
+        if self.journal.is_open() {
+            self.journal
+                .record_derived(occupant, DerivedUndo::LatchFlags(was));
+        }
+        taken
+    }
+
     /// Replaces `key`'s box with one an `on_set` effect derived, journaling the previous box when a scope is open.
     fn set_derived_bounds(
         &mut self,
@@ -3477,46 +4148,45 @@ impl<O: OccupantKey> EntityStore<O> {
             return;
         };
         let pos = base.position();
-        let pose = base.synced().pose;
         let sized =
             |(width, height): (f32, f32)| (centered_aabb(pos, width, height), width, height);
         let species = body.mob_species();
+        let mut defer_mob = false;
         let derived = match body {
-            FamilyBody::Cloud(b) => Some(sized((b.synced.cloud.data_radius * 2.0, 0.5))),
-            FamilyBody::Interaction(b) => {
-                let slots = b.interaction();
-                Some(sized((slots.data_width_id, slots.data_height_id)))
+            FamilyBody::Cloud(b) => Some(sized((b.radius() * 2.0, 0.5))),
+            FamilyBody::Interaction(b) => Some(sized(b.dims())),
+            FamilyBody::ArmorStand(b) => Some(sized(armor_stand_dimensions(b.client_flags()))),
+            FamilyBody::Mob(_) => {
+                let special = species.and_then(|species| {
+                    if let Some(state) = species.pufferfish_puff_state() {
+                        Some(sized(pufferfish_dimensions(state)))
+                    } else if let Some(variant) = species.salmon_variant() {
+                        Some(sized(salmon_dimensions(variant)))
+                    } else if let Some(size) = species.cube_size() {
+                        Some(sized(cube_mob_dimensions(size)))
+                    } else if let Some(size) = species.phantom_size() {
+                        Some(sized(phantom_dimensions(size)))
+                    } else {
+                        species.shulker_attach_and_peek().map(|(face, peek)| {
+                            let aabb = shulker_aabb(pos, face, peek);
+                            let size = aabb.size();
+                            (aabb, size.x as f32, size.y as f32)
+                        })
+                    }
+                });
+                defer_mob = special.is_none();
+                special
             }
-            FamilyBody::ArmorStand(b) => Some(sized(armor_stand_dimensions(
-                b.armor_stand().data_client_flags,
-            ))),
-            FamilyBody::Mob(_) => species.and_then(|species| {
-                if let Some(state) = species.pufferfish_puff_state() {
-                    Some(sized(pufferfish_dimensions(state)))
-                } else if let Some(variant) = species.salmon_variant() {
-                    Some(sized(salmon_dimensions(variant)))
-                } else if let Some(size) = species.cube_size() {
-                    Some(sized(cube_mob_dimensions(size)))
-                } else if let Some(size) = species.phantom_size() {
-                    Some(sized(phantom_dimensions(size)))
-                } else {
-                    species.shulker_attach_and_peek().map(|(face, peek)| {
-                        let aabb = shulker_aabb(pos, face, peek);
-                        let size = aabb.size();
-                        (aabb, size.x as f32, size.y as f32)
-                    })
-                }
-            }),
+            FamilyBody::Mannequin(_) => {
+                defer_mob = true;
+                None
+            }
             _ => None,
         };
-        let derived = derived.or_else(|| {
-            let current = self.bounds.get(key).copied()?;
-            let aabb = scale_aabb_for_pose(current, pos, pose);
-            let size = aabb.size();
-            Some((aabb, size.x as f32, size.y as f32))
-        });
         if let Some((aabb, width, height)) = derived {
             self.set_derived_bounds(occupant, key, aabb, width, height);
+        } else if defer_mob {
+            self.latch_body(occupant, EFFECT_LATCH_MOB_DIMENSIONS);
         }
     }
 
@@ -3866,6 +4536,7 @@ impl MembershipAuthority<ServerOccupant> for ServerMembership<'_> {
         row: Option<DirectoryRow>,
         part_aliases: &[(EntityId, PartAlias)],
     ) {
+        // ORDER-FREE: slice in fixed part-index order
         for &(part_id, alias) in part_aliases {
             self.directory.remove_part_exact(part_id, alias);
         }
@@ -3879,6 +4550,7 @@ impl MembershipAuthority<ServerOccupant> for ServerMembership<'_> {
         row: Option<DirectoryRow>,
         part_aliases: &[(EntityId, PartAlias)],
     ) {
+        // ORDER-FREE: slice in fixed part-index order
         for &(part_id, alias) in part_aliases {
             self.directory.remove_part_exact(part_id, alias);
         }
@@ -4965,6 +5637,11 @@ impl<'a> ServerEdit<'a> {
         self.core.synced(o)
     }
 
+    /// Reads and clears non-display `EFFECT_LATCH_*` bits on `at`, preserving display latches and recording undo if scoped.
+    pub fn take_effect_latches(&mut self, at: ServerOccupant) -> u32 {
+        self.core.store.take_effect_latches(at)
+    }
+
     pub fn tracking(&mut self) -> TrackingView<'_, PlayerBody> {
         self.core.tracking()
     }
@@ -5079,7 +5756,7 @@ impl<'a> ServerEdit<'a> {
         })
     }
 
-    /// Runs `f` on the bound record's synced slots: the record's `PlayerEntity` is the one live writer, the store's table mirrors it; `None` when the body is not admitted.
+    /// Runs `f` on the bound record's synced slots: `PlayerEntity` is the live writer, mirrored and journaled on the store when admitted.
     pub fn with_synced_bound_player<R>(
         &mut self,
         bound: &mut BoundPlayerBody<'_>,

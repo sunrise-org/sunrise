@@ -490,7 +490,7 @@ pub(crate) mod tests {
                     let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
                         Vec3::ZERO,
                         0.0,
-                        0,
+                        sunrise_level::random_source::fresh_entity_random(),
                     );
                     dragon.id = dragon_id;
                     admit_as(

@@ -889,6 +889,7 @@ pub mod tests {
             let tick_lava =
                 |game: &mut crate::game::ServerGame<'_>,
                  lp: &mut crate::game::server_side::ServerTurn| {
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     let side = game_side!(lp; game);
                     let mut world = MotionWorld {
                         side: &side,
@@ -902,6 +903,7 @@ pub mod tests {
                         health_rules: game.common.level_data.health_rules,
                         health: &game.common.health_resources,
                         tag_items: None,
+                        damage_tags: &damage_tags,
                         loop_context: &game.common.loop_context,
                         damage_hooks: &game.common.damage_hooks,
                         block_registries: None,

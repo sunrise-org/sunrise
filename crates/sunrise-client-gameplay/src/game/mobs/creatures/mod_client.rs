@@ -5,7 +5,10 @@ use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::{graphics::EntityCullingMode, mesher::Vertex};
 use sunrise_client_render::render_geometry::EntitySpan;
 use sunrise_core::{
-    geometry::{Aabb, Vec3, trig::Mth},
+    geometry::{
+        Aabb, Vec3,
+        trig::{self, DEG_TO_RAD, Mth},
+    },
     position::BlockPos,
     random::RandomSource,
 };
@@ -48,7 +51,7 @@ pub(in crate::game) fn flame_geometry(
     let s = width * 1.4;
     let mut h = height / s;
     // Mth.rotationAroundAxis(Y, camera.orientation): the camera's turn about Y.
-    let turn = glam::Mat3::from_rotation_y(std::f32::consts::PI - camera_yaw.to_radians());
+    let turn = glam::Mat3::from_rotation_y(std::f32::consts::PI - camera_yaw * DEG_TO_RAD);
     let lift = 0.3 - (h as i32) as f32 * 0.02;
     let packed = (u32::from(light >> 4) * 16) | ((15 * 16) << 8);
     let (mut r, mut yo, mut zo, mut ss) = (0.5f32, 0.0f32, 0.0f32, 0);
@@ -693,8 +696,8 @@ impl crate::game::ClientGame<'_> {
         let yaw = old_yaw + alpha32 * (base_yaw - old_yaw);
         let pitch = old_pitch + alpha32 * (base_pitch - old_pitch);
         let m = glam::Mat4::from_translation(c)
-            * glam::Mat4::from_rotation_y((yaw - 90.0).to_radians())
-            * glam::Mat4::from_rotation_z(pitch.to_radians());
+            * glam::Mat4::from_rotation_y((yaw - 90.0) * DEG_TO_RAD)
+            * glam::Mat4::from_rotation_z(pitch * DEG_TO_RAD);
         // ArrowRenderer: `state.shake = shakeTime - partialTicks`; ArrowModel.setupAnim rolls the root.
         let shake = a
             .arrow
@@ -791,22 +794,21 @@ impl crate::game::ClientGame<'_> {
                 if let (Some(model), Some(r)) =
                     (model, atlas.sprites.get("entity/shulker/spark").copied())
                 {
-                    use sunrise_core::geometry::trig;
                     let tc = a.age as f32 + alpha as f32;
                     let mut poses = sunrise_sim::mobs::anim::Poses::new(model);
-                    poses.yrot("main", base.yaw.to_radians());
-                    poses.xrot("main", base.pitch.to_radians());
+                    poses.yrot("main", base.yaw * DEG_TO_RAD);
+                    poses.xrot("main", base.pitch * DEG_TO_RAD);
                     let light = (packed & 0xFF) | ((15 * 16) << 8);
                     let base = glam::Mat4::from_translation(c)
                         * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.15, 0.0))
                         * glam::Mat4::from_rotation_y(
-                            (trig::sin(f64::from(tc * 0.1)) * 180.0).to_radians(),
+                            trig::sin(f64::from(tc * 0.1)) * 180.0 * DEG_TO_RAD,
                         )
                         * glam::Mat4::from_rotation_x(
-                            (trig::cos(f64::from(tc * 0.1)) * 180.0).to_radians(),
+                            trig::cos(f64::from(tc * 0.1)) * 180.0 * DEG_TO_RAD,
                         )
                         * glam::Mat4::from_rotation_z(
-                            (trig::sin(f64::from(tc * 0.15)) * 360.0).to_radians(),
+                            trig::sin(f64::from(tc * 0.15)) * 360.0 * DEG_TO_RAD,
                         )
                         * glam::Mat4::from_scale(glam::Vec3::new(-0.5, -0.5, 0.5));
                     let uv = [r.u0, r.v0, r.u1, r.v1];
@@ -847,8 +849,8 @@ impl crate::game::ClientGame<'_> {
                 };
                 if let (Some(model), Some(r)) = (model, atlas.sprites.get(tex).copied()) {
                     let mut poses = sunrise_sim::mobs::anim::Poses::new(model);
-                    poses.yrot("head", base.yaw.to_radians());
-                    poses.xrot("head", base.pitch.to_radians());
+                    poses.yrot("head", base.yaw * DEG_TO_RAD);
+                    poses.xrot("head", base.pitch * DEG_TO_RAD);
                     let base = glam::Mat4::from_translation(c)
                         * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0));
                     sunrise_client::mobs::render::draw(

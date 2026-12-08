@@ -91,9 +91,9 @@ impl Panic {
         self
     }
 }
-pub fn should_panic(m: &Mob) -> bool {
+pub fn should_panic(m: &Mob, tags: &TagGeneration) -> bool {
     m.last_damage
-        .is_some_and(|(d, t)| d.causes_panic() && i64::from(m.age) - t <= 40)
+        .is_some_and(|(d, t)| d.has(DamageTypeTag::PanicCauses, tags) && i64::from(m.age) - t <= 40)
         || m.is_on_fire()
 }
 impl Goal for Panic {
@@ -104,12 +104,13 @@ impl Goal for Panic {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        let tags = cx.level.damage_tags();
         let wanted = if self.environmental {
             m.last_damage.is_some_and(|(d, t)| {
-                super::armadillo::environmental(d.kind) && i64::from(m.age) - t <= 40
+                super::armadillo::environmental(&d, tags) && i64::from(m.age) - t <= 40
             }) || m.is_on_fire()
         } else {
-            should_panic(m)
+            should_panic(m, tags)
         };
         if !wanted {
             return false;

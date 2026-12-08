@@ -73,6 +73,7 @@ fn native_movement_input_keys_axes_and_sprint() {
                         &game.common.res,
                     )
                 );
+                let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                 MotionWorld {
                     side: &side,
                     entities: &[],
@@ -87,6 +88,7 @@ fn native_movement_input_keys_axes_and_sprint() {
                     loop_context: &game.common.loop_context,
                     damage_hooks: &game.common.damage_hooks,
                     tag_items: None,
+                    damage_tags: &damage_tags,
                     block_registries: None,
                 }
                 .replayed_tick(sent_keys, sprinting)

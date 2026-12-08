@@ -4,6 +4,7 @@
 use crate::lang;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
+use sunrise_core::fast_hash::FxHashSet;
 use sunrise_core::java_string::{TemplatePart, decompose_template, to_lower_char};
 
 pub use sunrise_core::text::{CHAT_COLORS as COLORS, named_color};
@@ -404,17 +405,19 @@ impl TextSpanScratch {
 pub struct Text {
     pub(crate) rendered: RenderedText,
     // JSON pointers identify nodes in the canonical source. Missing entries are remote.
-    origins: std::sync::Arc<BTreeMap<String, Origin>>,
+    origins: std::sync::Arc<BTreeMap<String, Origin>>, // LOOKUP
     source: Option<std::sync::Arc<Value>>,
 }
 // Uniform origins are shared singletons: plain text and layout leaves must not
 // allocate a provenance record per node (or even per line).
 fn remote_origins() -> std::sync::Arc<BTreeMap<String, Origin>> {
+    // LOOKUP
     static ORIGINS: std::sync::LazyLock<std::sync::Arc<BTreeMap<String, Origin>>> =
         std::sync::LazyLock::new(|| std::sync::Arc::new(BTreeMap::new()));
     ORIGINS.clone()
 }
 fn local_origins() -> std::sync::Arc<BTreeMap<String, Origin>> {
+    // LOOKUP
     static ORIGINS: std::sync::LazyLock<std::sync::Arc<BTreeMap<String, Origin>>> =
         std::sync::LazyLock::new(|| std::sync::Arc::new([(String::new(), Origin::Local)].into()));
     ORIGINS.clone()
@@ -543,7 +546,7 @@ impl Text {
         t.origins = if args.is_empty() {
             local_origins()
         } else {
-            let mut origins = BTreeMap::from([(String::new(), Origin::Local)]);
+            let mut origins = BTreeMap::from([(String::new(), Origin::Local)]); // LOOKUP
             for (i, arg) in args.iter().enumerate() {
                 arg.copy_origins(&format!("/with/{i}"), &mut origins);
             }
@@ -587,7 +590,7 @@ impl Text {
         t.origins = if args.is_empty() {
             local_origins()
         } else {
-            let mut origins = BTreeMap::from([(String::new(), Origin::Local)]);
+            let mut origins = BTreeMap::from([(String::new(), Origin::Local)]); // LOOKUP
             for (i, arg) in args.iter().enumerate() {
                 arg.copy_origins(&format!("/with/{i}"), &mut origins);
             }
@@ -651,7 +654,7 @@ impl Text {
             std::sync::Arc::try_unwrap(std::mem::take(&mut self.origins))
                 .unwrap_or_else(|origins| (*origins).clone())
         } else {
-            let mut origins = BTreeMap::new();
+            let mut origins = BTreeMap::new(); // LOOKUP
             self.copy_origins("", &mut origins);
             origins
         };
@@ -704,13 +707,13 @@ impl Text {
     /// Apply `style` underneath every span (MutableComponent.withStyle on a parent).
     pub fn with_style(mut self, style: &Style) -> Self {
         if self.source.is_none() {
-            let mut origins = BTreeMap::new();
+            let mut origins = BTreeMap::new(); // LOOKUP
             self.copy_origins("", &mut origins);
             self.origins = origins.into();
         }
         let mut c = self.component();
         if !c.is_object() {
-            let mut origins = BTreeMap::new();
+            let mut origins = BTreeMap::new(); // LOOKUP
             self.copy_origins("/extra/0", &mut origins);
             self.origins = origins.into();
             c = json!({"text":"", "extra":[c]});
@@ -853,7 +856,7 @@ impl Text {
             self.origins.get(pointer).copied().unwrap_or_default()
         } else {
             // Provenance queries are boundary work, never text layout work.
-            let mut origins = BTreeMap::new();
+            let mut origins = BTreeMap::new(); // LOOKUP
             self.copy_origins("", &mut origins);
             origins.get(pointer).copied().unwrap_or_default()
         }
@@ -886,8 +889,9 @@ impl Text {
         let Some(source) = &self.source else {
             return;
         };
-        let mut local = std::collections::HashSet::new();
+        let mut local = FxHashSet::default(); // LOOKUP
         for (path, origin) in self.origins.iter() {
+            // ORDER-FREE: fills a lookup set
             if *origin == Origin::Local
                 && let Some(node) = source.pointer(path)
             {
@@ -914,7 +918,7 @@ impl Text {
         let mut c = self.component();
         let mut wrapper_style;
         let style = if !c.is_object() {
-            let mut origins = BTreeMap::new();
+            let mut origins = BTreeMap::new(); // LOOKUP
             self.copy_origins("/extra/0", &mut origins);
             self.origins = origins.into();
             c = json!({"text":"", "extra":[c]});
@@ -943,7 +947,7 @@ impl Text {
         value: &Value,
         origin: &dyn Fn(&Value) -> Origin,
     ) {
-        let mut origins = BTreeMap::new();
+        let mut origins = BTreeMap::new(); // LOOKUP
         let mut pending = vec![(value, String::new())];
         while let Some((node, path)) = pending.pop() {
             if origin(node) == Origin::Local {

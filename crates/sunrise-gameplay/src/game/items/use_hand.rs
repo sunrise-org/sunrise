@@ -516,7 +516,7 @@ impl crate::game::ServerGame<'_> {
         }
         // A guest's UseItemOn stops at ItemStack.useOn: what Item.use does
         // (throw, drink, eat, raise, equip) waits for its UseItem.
-        let spawn_egg = stack.item.ends_with("_spawn_egg");
+        let spawn_egg = self.is_spawn_egg(&stack);
         use sunrise_sim::first_person_sim::UseResult;
         let swings = lp.common.pl.swings_started;
         match self.use_tool(lp, &stack, block_hit.is_some())? {

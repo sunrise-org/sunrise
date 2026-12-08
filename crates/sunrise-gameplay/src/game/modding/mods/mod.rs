@@ -1581,7 +1581,7 @@ pub mod tests {
         )
         .unwrap();
 
-        let enabled = std::collections::BTreeSet::from(["runes".into(), "plain".into()]);
+        let enabled = std::collections::BTreeSet::from(["runes".into(), "plain".into()]); // LOOKUP
 
         // Session 1: host starts enabled; toggling it off is restart-bound while an ordinary
         // native mod switches off live.
@@ -1640,7 +1640,7 @@ pub mod tests {
             native: native.clone(),
             ..Default::default()
         };
-        let startup_disabled = std::collections::BTreeSet::from(["horizon_java".into()]);
+        let startup_disabled = std::collections::BTreeSet::from(["horizon_java".into()]); // LOOKUP
         restarted.capture_code_switches(&startup_disabled);
         restarted.select(&f.0, &enabled);
         validate_startup_packages(&restarted).unwrap();
@@ -1666,7 +1666,7 @@ pub mod tests {
             .expect("withheld served mod shows Mods-screen problem");
         assert!(problem.contains("horizon_java"), "{problem}");
 
-        let reenable = std::collections::BTreeSet::new();
+        let reenable = std::collections::BTreeSet::new(); // LOOKUP
         let (effective_reenable, waiting_reenable) = restarted.reconcile_code_switches(&reenable);
         assert_eq!(waiting_reenable, ["horizon_java"]);
         assert!(effective_reenable.contains("horizon_java"));
@@ -2279,7 +2279,7 @@ pub mod tests {
         // never does (`AttributeMap.getSyncableAttributes`).
         living_attributes::set_modifier(&mut map, "zeta:fury", "zeta:mark", 1.0, "add_value", true)
             .unwrap();
-        let synced: std::collections::HashSet<i32> = lan::attributes::syncable(&map)
+        let synced: sunrise_core::fast_hash::FxHashSet<i32> = lan::attributes::syncable(&map) // LOOKUP
             .iter()
             .map(|s| s.attribute)
             .collect();
@@ -2806,7 +2806,7 @@ pub mod tests {
             native: std::sync::Arc::new(native),
             ..Default::default()
         };
-        let enabled = std::collections::BTreeSet::from(["plain".to_owned()]);
+        let enabled = std::collections::BTreeSet::from(["plain".to_owned()]); // LOOKUP
         sources.select(&here, &enabled);
         let generated = content_root(&base, &sources).unwrap();
         assert_ne!(generated.prepared(), base);

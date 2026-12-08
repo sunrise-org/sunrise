@@ -3,17 +3,56 @@
 //! values and the positions of other entities.
 use super::{MobWorld, Seen, Who, data};
 use crate::{
-    blocks::{BlockFacts, Fluid},
+    blocks::{BlockFacts, Fluid, VisualShape},
     collisions::SceneCollisions,
 };
+use std::sync::LazyLock;
 use sunrise_core::{
     geometry::{Aabb, ShapeOp, Vec3, VoxelShape, block_floor_height, traverse_blocks},
     position::BlockPos,
 };
+use sunrise_level::environment::{Environment, Sample};
 use sunrise_world::{
     block_collision::{BlockCollisionRegistry, DynamicCollisionWorld},
+    environment_attributes::{Attribute, Value, attribute},
     registry::BlockStateId,
 };
+
+/// `EnvironmentAttributes.BEES_STAY_IN_HIVE`, resolved once.
+pub static BEES_STAY_IN_HIVE: LazyLock<&'static Attribute> = LazyLock::new(|| {
+    attribute("gameplay/bees_stay_in_hive").expect("bees_stay_in_hive is a registered attribute")
+});
+/// `EnvironmentAttributes.MONSTERS_BURN`, resolved once.
+pub static MONSTERS_BURN: LazyLock<&'static Attribute> = LazyLock::new(|| {
+    attribute("gameplay/monsters_burn").expect("monsters_burn is a registered attribute")
+});
+
+/// What the level's environment says to mobs, sampled once when the view is built.
+#[derive(Clone, Copy, Debug)]
+pub struct MobEnv {
+    /// `Level.getSkyDarken`.
+    pub sky_darken: i32,
+    /// `EnvironmentAttributes.BEES_STAY_IN_HIVE` at the level.
+    pub bees_stay_in_hive: bool,
+}
+
+/// `EnvironmentAttributeSystem.getDimensionValue` of a boolean attribute at the level's weather and clocks.
+pub fn dimension_bool(
+    environment: &Environment,
+    attribute: &Attribute,
+    (rain, thunder): (f32, f32),
+    clock: &dyn Fn(&str) -> i64,
+) -> bool {
+    let at = Sample {
+        rain,
+        thunder,
+        ..Sample::default()
+    };
+    matches!(
+        environment.value_at(attribute, &at, clock),
+        Some(Value::Bool(true))
+    )
+}
 
 /// Where a target entity is this tick.
 #[derive(Clone, Copy, Debug)]
@@ -695,18 +734,14 @@ impl MobWorld<'_> {
         let light = self.world.light(x, y, z);
         let sky = i32::from(light >> 4) - self.sky_darken();
         let level = sky.max(i32::from(light & 15)).clamp(0, 15) as f32;
-        // DimensionType.getBrightness with ambient light 0 (overworld) / 0.1 (nether).
+        // `DimensionType.getBrightness`: the curve lerped to 1 by the dimension's ambient light.
         let f = level / 15.0;
-        let base = f / (4.0 - 3.0 * f);
-        // The End's ambient light (0.25) is not applied here, as before.
-        if self.level == sunrise_core::LevelKey::NETHER {
-            0.1 + base * 0.9
-        } else {
-            base
-        }
+        let curved = f / (4.0 - 3.0 * f);
+        curved + (1.0 - curved) * self.dimension_type.ambient_light
     }
+    /// `Level.getSkyDarken`.
     pub fn sky_darken(&self) -> i32 {
-        if self.daylight { 0 } else { 11 }
+        self.env.sky_darken
     }
     pub(crate) fn target_info(&self, who: Who) -> Option<TargetInfo> {
         if let Some((id, target)) = self.dragon
@@ -870,30 +905,17 @@ pub fn visual_clip<W: DynamicCollisionWorld>(
     to: Vec3,
 ) -> Option<Option<[i32; 3]>> {
     let full = Aabb::new(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0));
-    let result =
-        traverse_blocks(from, to, 512, |p: BlockPos| {
-            let id = state(p.x, p.y, p.z);
-            if facts.is_air(id) {
-                return None;
-            }
-            let name = facts.get(id).name.trim_start_matches("minecraft:");
-            if name.ends_with("glass")
-                || name.ends_with("glass_pane")
-                || name.ends_with("_bars")
-                || name.ends_with("copper_grate")
-                || name == "powder_snow"
-            {
-                return None;
-            }
-            // FenceBlock and SnowLayerBlock: their outline (a fence's collision shape is 24 px tall).
-            let vanilla_fence = facts
-                .get(id)
-                .name
-                .strip_prefix("minecraft:")
-                .is_some_and(|n| n.ends_with("_fence"));
-            if name == "snow" || vanilla_fence {
+    let result = traverse_blocks(from, to, 512, |p: BlockPos| {
+        let id = state(p.x, p.y, p.z);
+        if facts.is_air(id) {
+            return None;
+        }
+        let state_facts = facts.get(id);
+        match state_facts.visual_shape() {
+            VisualShape::Empty => return None,
+            VisualShape::Outline => {
                 return VoxelShape::clip_boxes(
-                    facts.get(id).outline.iter().map(|b| {
+                    state_facts.outline.iter().map(|b| {
                         Aabb::new(Vec3::new(b[0], b[1], b[2]), Vec3::new(b[3], b[4], b[5]))
                     }),
                     from,
@@ -902,18 +924,20 @@ pub fn visual_clip<W: DynamicCollisionWorld>(
                 )
                 .map(|_| [p.x, p.y, p.z]);
             }
-            if matches!(name, "mud" | "soul_sand") {
+            VisualShape::Block => {
                 return full
                     .move_by(Vec3::new(f64::from(p.x), f64::from(p.y), f64::from(p.z)))
                     .clip(from, to)
                     .map(|_| [p.x, p.y, p.z]);
             }
-            if let Ok(Some(shape)) = collision.static_shape(id) {
-                return shape.clip(from, to, p).map(|_| [p.x, p.y, p.z]);
-            }
-            let shape = collision.collision_shape(scene, id, [p.x, p.y, p.z]).ok()?;
-            shape.clip(from, to, p).map(|_| [p.x, p.y, p.z])
-        });
+            VisualShape::Collision => {}
+        }
+        if let Ok(Some(shape)) = collision.static_shape(id) {
+            return shape.clip(from, to, p).map(|_| [p.x, p.y, p.z]);
+        }
+        let shape = collision.collision_shape(scene, id, [p.x, p.y, p.z]).ok()?;
+        shape.clip(from, to, p).map(|_| [p.x, p.y, p.z])
+    });
     result.ok()
 }
 
@@ -1135,6 +1159,10 @@ fn run_test_world(
         others_solid: None,
         daylight: true,
         monsters_burn: false,
+        env: MobEnv {
+            sky_darken: 0,
+            bees_stay_in_hive: true,
+        },
         game_time: 1000,
         day_time: 18000,
         raining: false,

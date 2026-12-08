@@ -382,7 +382,7 @@ fn roll_death(
     table: &str,
     facts: &LootFacts<'_>,
     seed: Option<NonZeroI64>,
-    level: &mut LegacyRandom,
+    level: &mut impl RandomSource,
     sequences: &mut RandomSequences,
     world_seed: i64,
 ) -> sunrise_client::Result<Vec<drops::Drop>> {
@@ -479,7 +479,7 @@ fn carried_drops(
     registry: &'static BlockRegistry,
     state: BlockStateId,
     tool: Option<&ItemStack>,
-    level: &mut LegacyRandom,
+    level: &mut impl RandomSource,
     sequences: &mut RandomSequences,
     world_seed: i64,
 ) -> sunrise_client::Result<Vec<ItemStack>> {

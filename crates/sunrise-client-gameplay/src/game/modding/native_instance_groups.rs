@@ -62,7 +62,7 @@ impl Group {
 pub(in crate::game) struct InstanceGroupStorage {
     next: u64,
     groups: Vec<Option<Group>>,
-    retired: sunrise_client::fast_hash::FxHashMap<u64, Group>,
+    retired: sunrise_client::fast_hash::FxHashMap<u64, Group>, // LOOKUP
 }
 impl InstanceGroupStorage {
     #[cfg(test)]
@@ -79,7 +79,7 @@ impl InstanceGroupStorage {
     }
     pub(in crate::game::client_side) fn retire_disabled(
         &mut self,
-        disabled: &std::collections::BTreeSet<String>,
+        disabled: &std::collections::BTreeSet<String>, // LOOKUP
     ) {
         for slot in &mut self.groups {
             if slot
@@ -549,7 +549,7 @@ impl<T> OwnedSlots<T> {
 
     pub(in crate::game) fn retire_disabled(
         &mut self,
-        disabled: &std::collections::BTreeSet<String>,
+        disabled: &std::collections::BTreeSet<String>, // LOOKUP
     ) {
         for slot in &mut self.slots {
             if slot

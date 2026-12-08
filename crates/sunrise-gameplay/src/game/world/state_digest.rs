@@ -5,7 +5,10 @@ use std::{
     sync::{Mutex, OnceLock},
     time::Instant,
 };
-use sunrise_core::{geometry::Vec3, random::LegacyRandom};
+use sunrise_core::{
+    geometry::Vec3,
+    random::{EntityRandom, LegacyRandom, LevelRandom},
+};
 use sunrise_gameplay_common::game::{
     Dim, FallingBlock, boats_common::Boat, fireworks, general, minecarts, tnt_common::PrimedTnt,
 };
@@ -50,8 +53,30 @@ fn vec3(h: &mut impl Hasher, v: Vec3) {
     v.z.to_bits().hash(h);
 }
 
-fn random_words(r: &LegacyRandom) -> (u64, Option<u64>) {
-    (r.state(), r.cached_gaussian().map(f64::to_bits))
+trait RandomWords {
+    fn random_words(&self) -> (u64, Option<u64>);
+}
+
+impl RandomWords for LegacyRandom {
+    fn random_words(&self) -> (u64, Option<u64>) {
+        (self.state(), self.cached_gaussian().map(f64::to_bits))
+    }
+}
+
+impl RandomWords for LevelRandom {
+    fn random_words(&self) -> (u64, Option<u64>) {
+        (self.state(), self.cached_gaussian().map(f64::to_bits))
+    }
+}
+
+impl RandomWords for EntityRandom {
+    fn random_words(&self) -> (u64, Option<u64>) {
+        (self.state(), self.cached_gaussian().map(f64::to_bits))
+    }
+}
+
+fn random_words(r: &impl RandomWords) -> (u64, Option<u64>) {
+    r.random_words()
 }
 
 /// Health, own random and kind fields the `Entity` trait does not expose.

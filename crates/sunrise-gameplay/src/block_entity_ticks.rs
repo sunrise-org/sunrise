@@ -5,7 +5,7 @@ use sunrise_level::containers::BlockEntity;
 /// Shared decision for a borrowed position read and an owned tick-phase snapshot.
 pub fn block_ticking_at(
     levels: &sunrise_sim::ticket_levels::Levels,
-    pending: &sunrise_level::fast_hash::FxHashSet<(i32, i32)>,
+    pending: &sunrise_level::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     x: i32,
     z: i32,
 ) -> bool {

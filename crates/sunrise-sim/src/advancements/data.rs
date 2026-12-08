@@ -1,6 +1,6 @@
 //! Advancement file codecs; reject only the owning malformed file.
 use super::*;
-use std::collections::HashSet;
+use crate::fast_hash::FxHashSet;
 #[cfg(test)]
 use sunrise_core::identifier::Identifier;
 use sunrise_world::loot::bind::{GenerationSources, InlineKind, LootGeneration};
@@ -228,8 +228,8 @@ pub(super) fn parse_with(
         // `AdvancementRequirements.validate` matches exactly to the criteria.
         let groups: Vec<Vec<String>> = serde_json::from_value(v["requirements"].clone())
             .map_err(|error| format!("requirements: {error}"))?;
-        let named: BTreeSet<&str> = groups.iter().flatten().map(String::as_str).collect();
-        let expected: BTreeSet<&str> = criteria.iter().map(|c| c.name.as_str()).collect();
+        let named: BTreeSet<&str> = groups.iter().flatten().map(String::as_str).collect(); // LOOKUP
+        let expected: BTreeSet<&str> = criteria.iter().map(|c| c.name.as_str()).collect(); // LOOKUP
         if named != expected {
             return Err(format!(
                 "Advancement completion requirements did not exactly match specified criteria. Missing: {:?}. Unknown: {:?}",
@@ -247,9 +247,9 @@ pub(super) fn parse_with(
         description: d["description"].clone(),
         frame: frame(&d["frame"]),
         background: d["background"].as_str().map(str::to_owned),
-        show_toast: d["show_toast"].as_bool().unwrap_or(true),
-        announce: d["announce_to_chat"].as_bool().unwrap_or(true),
-        hidden: d["hidden"].as_bool().unwrap_or(false),
+        show_toast: d["show_toast"].as_bool().unwrap_or(true), // fallback: DisplayInfo.CODEC
+        announce: d["announce_to_chat"].as_bool().unwrap_or(true), // fallback: DisplayInfo.CODEC
+        hidden: d["hidden"].as_bool().unwrap_or(false),        // fallback: DisplayInfo.CODEC
     });
     // `Advancement.validate`.
     let parent = v["parent"].as_str().map(|p| full(p).into_owned());
@@ -270,7 +270,7 @@ pub(super) fn parse_with(
     };
     let rewards = Rewards {
         recipes: strings(&r["recipes"]),
-        experience: r["experience"].as_i64().unwrap_or(0) as i32,
+        experience: r["experience"].as_i64().unwrap_or(0) as i32, // fallback: AdvancementRewards.CODEC
         loot: strings(&r["loot"]),
         function: r["function"].as_str().map(|id| full(id).into_owned()),
     };
@@ -352,7 +352,7 @@ fn bind_condition(
     }
     let mut pending = vec![Work::Visit(root)];
     let mut values = Vec::new();
-    let mut visiting: HashSet<String> = HashSet::new();
+    let mut visiting: FxHashSet<String> = FxHashSet::default(); // LOOKUP
     while let Some(work) = pending.pop() {
         match work {
             Work::Visit(value) => {

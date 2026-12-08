@@ -59,7 +59,7 @@ pub struct ViewedWorld {
     /// The block entities of each column as its chunk packet carried them, with the data sent
     /// since: what a travel into the level loads (`switch`). A world that was the player's keeps
     /// its own in `world.block_entities` besides.
-    pub block_entities: FxHashMap<(i32, i32), Vec<BlockEntityInfo>>,
+    pub block_entities: FxHashMap<(i32, i32), Vec<BlockEntityInfo>>, // LOOKUP
     /// The most columns it holds: the cap its `open` said, at most
     /// `viewed_levels::MAX_COLUMNS`, so that a server cannot fill the client's memory through
     /// one opened level.
@@ -292,8 +292,8 @@ pub(super) fn stored_state(state: i32) -> BlockStateId {
 #[derive(Default)]
 pub struct ViewedWorlds {
     /// Each bound slot's world, with the epoch of the `open` or travel swap that bound it.
-    pub(super) worlds: FxHashMap<i32, (i32, ViewedWorld)>,
-    pub(in crate::game) wanted: FxHashSet<mod_api::DimensionKey>,
+    pub(super) worlds: FxHashMap<i32, (i32, ViewedWorld)>, // LOOKUP
+    pub(in crate::game) wanted: FxHashSet<mod_api::DimensionKey>, // LOOKUP
     pub(super) meshing: Option<ViewedMeshing>,
     /// The newest epoch an `open` or a travel swap gave on this connection. Dropping every world
     /// leaves it: the server's counter goes on.
@@ -402,6 +402,7 @@ impl ViewedWorlds {
     /// Drops every world: a Login, a Respawn or a new configuration phase. The epochs go on.
     pub(in crate::game::client_side) fn clear(&mut self) {
         self.meshing = None;
+        // ORDER-FREE: each world is freed, nothing is output
         for (_, (_, world)) in self.worlds.drain() {
             free(world);
         }

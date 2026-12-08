@@ -266,11 +266,11 @@ impl crate::game::ServerGame<'_> {
         };
         let changed = book.resolve(|tag| {
             let Tag::Compound(c) = tag else { return None };
-            if let Some(Tag::String(selector)) = c.get(&"selector".into()) {
+            if let Some(Tag::String(selector)) = c.get_str("selector") {
                 let selector = selector.to_string_lossy();
                 return Some(self.resolve_selector_text(lp, &selector));
             }
-            let score = c.get(&"score".into())?;
+            let score = c.get_str("score")?;
             let name = score.get("name").and_then(string).unwrap_or_default();
             let objective = score.get("objective").and_then(string).unwrap_or_default();
             let name = if name == "*" {

@@ -48,9 +48,8 @@ pub fn cloud_client_tick(
         )
     };
     for _ in 0..count {
-        let r = &mut *random;
-        let angle = r.next_float() * std::f32::consts::TAU;
-        let distance = r.next_float().sqrt() * spread;
+        let angle = random.next_float() * std::f32::consts::TAU;
+        let distance = random.next_float().sqrt() * spread;
         let at = [
             at[0] + f64::from(trig::cos(f64::from(angle)) * distance),
             at[1],
@@ -58,7 +57,7 @@ pub fn cloud_client_tick(
         ];
         let default;
         let (options, velocity) = if particle.ty == ParticleType::EntityEffect {
-            let options = if waiting && r.next_boolean() {
+            let options = if waiting && random.next_boolean() {
                 default = default_cloud_particle();
                 &default
             } else {
@@ -69,9 +68,9 @@ pub fn cloud_client_tick(
             (particle, [0.0; 3])
         } else {
             let v = [
-                (0.5 - r.next_double()) * 0.15,
+                (0.5 - random.next_double()) * 0.15,
                 f64::from(0.01f32),
-                (0.5 - r.next_double()) * 0.15,
+                (0.5 - random.next_double()) * 0.15,
             ];
             (particle, v)
         };
@@ -113,32 +112,35 @@ pub fn projectile_kind(kind: &str) -> Option<ProjectileKind> {
     })
 }
 
-/// `ShulkerBullet.tick` on a server's client: moves by velocity and applies bubble-column push along the sweep.
+/// `ShulkerBullet.tick` on a server's client: the fluid current, the move, the bubble-column push along the sweep and `rotateTowardsMovement(0.5)`; true once it is below the world.
 pub fn remote_bullet_tick(
     p: &mut Projectile,
     pos: &mut Vec3,
     vel: &mut Vec3,
     w: &impl ProjectileWorld,
-) {
+) -> bool {
     p.set_old_pos_and_rot(*pos);
     p.age += 1;
+    *vel = w.pushed_by_currents(p.bounds_at(*pos), *vel);
     let from = *pos;
     *pos = pos.add_vector(*vel);
     p.bubble_columns_along(w, *pos, vel, from);
     p.bubble_surfaces.clear();
+    p.turn_bullet(*vel);
+    pos.y < w.below_world_y()
 }
 
 /// The tridents' type, as the tick hooks name it.
 pub const TRIDENT: &str = "minecraft:trident";
 
-/// One projectile's tick on a client: arrows run through the scene, bullets and others through the world view.
+/// One projectile's tick on a client: arrows run through the scene, bullets and others through the world view, whose entity boxes (the owner's apart, `canHitEntity`) are its targets; true when the replica is discarded.
 pub fn remote_projectile_step(
     p: &mut Projectile,
     body: ArrowBody<'_>,
     arrow_scene: &ArrowScene<'_, '_>,
     world: &impl ProjectileWorld,
     arrow_events: &mut Vec<(Vec3, ArrowEvent)>,
-) {
+) -> bool {
     let ArrowBody {
         id,
         pos,
@@ -151,7 +153,7 @@ pub fn remote_projectile_step(
                 id,
                 pos: &mut *pos,
                 vel: &mut *vel,
-                random: &mut *random,
+                random,
             };
             let _ = tick_client(p, body, arrow_scene);
             if let Some(a) = p.arrow.as_mut() {
@@ -161,22 +163,23 @@ pub fn remote_projectile_step(
                         .map(|event| (*pos, event)),
                 );
             }
+            false
         }
         ProjectileKind::ShulkerBullet { .. } => remote_bullet_tick(p, pos, vel, world),
-        _ => remote_projectile_tick(p, pos, vel, world),
+        _ => remote_projectile_tick(p, pos, vel, world, random),
     }
 }
 
+/// `tick_remote` on the replica's own random; true when the projectile is discarded (in water for spit, below the world or past its age), which a predicted hit is not: only the server discards on a hit.
 pub fn remote_projectile_tick(
     p: &mut Projectile,
     pos: &mut Vec3,
     vel: &mut Vec3,
     w: &impl ProjectileWorld,
-) {
-    let mut random = LegacyRandom::new(0);
-    if !matches!(p.tick_remote(w, pos, vel, &mut random).1, Hit::None) {
-        *vel = Vec3::ZERO;
-    }
+    random: &mut impl RandomSource,
+) -> bool {
+    let (alive, hit) = p.tick_remote(w, pos, vel, random);
+    !alive && matches!(hit, Hit::None)
 }
 
 /// `Entity.getRandomX(0.5)` / `getRandomY` / `getRandomZ(0.5)` for a shulker
@@ -221,6 +224,7 @@ pub fn remote_projectile_power(
                 | ProjectileKind::WindCharge
                 | ProjectileKind::BreezeWindCharge
         )
+        && power.is_finite()
     {
         p.acceleration = power;
     }

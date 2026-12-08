@@ -140,6 +140,8 @@ pub fn desired_pose(player: i32, flags: PoseFlags) -> Pose {
     let _ = player;
     pose
 }
+/// `Avatar.DEFAULT_VEHICLE_ATTACHMENT`'s height, before the avatar's scale.
+const AVATAR_VEHICLE_ATTACHMENT: f64 = 0.6;
 #[derive(Clone, Copy, Debug)]
 pub struct Dimensions {
     pub width: f32,
@@ -219,6 +221,11 @@ impl Dimensions {
         } else {
             Pose::from(pose).dimensions(scale)
         }
+    }
+
+    /// `Avatar.DEFAULT_VEHICLE_ATTACHMENT` scaled with the box (`EntityDimensions.scale`): how far below a vehicle's seat a player or mannequin of `scale` hangs.
+    pub fn avatar_vehicle_attachment(scale: f32) -> f64 {
+        AVATAR_VEHICLE_ATTACHMENT * f64::from(scale)
     }
 
     pub fn bounds(self, position: Vec3) -> Aabb {

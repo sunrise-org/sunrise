@@ -126,7 +126,7 @@ impl crate::game::ServerGame<'_> {
             "raid.sound" => {
                 // ComponentArgument: `local`, "local" and 'local' all mean "local".
                 let kind = match ctx.get("type") {
-                    Some(Arg::Str(s)) => s.trim(),
+                    Some(Arg::Str(s)) => s.trim(), // java-string: command arg, not vanilla
                     _ => "",
                 };
                 if matches!(kind, "local" | "\"local\"" | "'local'") {

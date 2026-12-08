@@ -16,8 +16,8 @@ use std::{
     sync::Arc,
 };
 use sunrise_core::nbt::Tag;
-use sunrise_core::random::{LegacyRandom, RandomSource};
-use sunrise_world::enchant_values;
+use sunrise_core::random::RandomSource;
+use sunrise_world::enchant_values::{self, BoundJsonLevelValue, BoundJsonValueEffect};
 
 impl Items {
     /// Vanilla's enchantment-provider tag gives 1.0; non-members give 0.0.
@@ -79,7 +79,7 @@ const ENTITY_LISTS: &[&str] = &[
 
 #[derive(Clone)]
 enum ValueEffect {
-    Builtin(Value),
+    Builtin(BoundJsonValueEffect),
     AllOf(Vec<Self>),
     Native(BoundEnchantmentValueEffect),
 }
@@ -122,16 +122,16 @@ impl ValueEffect {
                 .map(|child| Self::decode(child, types))
                 .collect::<Result<_, _>>()
                 .map(Self::AllOf),
-            kind if builtin_enchantment_value_kind(kind) => Ok(Self::Builtin(effect.clone())),
+            kind if builtin_enchantment_value_kind(kind) => {
+                Ok(Self::Builtin(BoundJsonValueEffect::bind(effect)))
+            }
             kind => types.decode_value(kind, effect).map(Self::Native),
         }
     }
 
-    fn process(&self, level: u32, random: &mut LegacyRandom, value: f32) -> f32 {
+    fn process<R: RandomSource>(&self, level: u32, random: &mut R, value: f32) -> f32 {
         match self {
-            Self::Builtin(effect) => {
-                enchant_values::eval_json_value_effect(effect, level, random, value)
-            }
+            Self::Builtin(effect) => effect.process(level, random, value),
             Self::AllOf(nodes) => nodes
                 .iter()
                 .fold(value, |value, node| node.process(level, random, value)),
@@ -170,6 +170,16 @@ impl EntityEffect {
 struct BoundEffects {
     values: HashMap<&'static str, Vec<ValueEffect>>,
     entities: HashMap<&'static str, Vec<EntityEffect>>,
+    /// Per `minecraft:post_attack` entry: the bound duration of an attacker-to-victim ignite.
+    ignites: Vec<Option<BoundJsonLevelValue>>,
+}
+
+fn is_attacker_ignite(entry: &Value) -> bool {
+    matches!(
+        entry["effect"]["type"].as_str(),
+        Some("minecraft:ignite" | "ignite")
+    ) && entry["enchanted"] == "attacker"
+        && entry["affected"] == "victim"
 }
 
 impl BoundEffects {
@@ -208,6 +218,15 @@ impl BoundEffects {
                 bound.entities.insert(component, nodes);
             }
         }
+        bound.ignites = effects["minecraft:post_attack"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .map(|entry| {
+                is_attacker_ignite(entry)
+                    .then(|| BoundJsonLevelValue::bind(&entry["effect"]["duration"]))
+            })
+            .collect();
         Ok(bound)
     }
 }
@@ -752,31 +771,32 @@ impl Enchantments {
         &self,
         enchants: &[(Arc<str>, u32)],
         ctx: &EffectContext<'_>,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
     ) -> f32 {
         let mut seconds = 0.0f32;
         for (id, level) in enchants {
             let Some(def) = self.get(id) else { continue };
-            for effect in def.effects["minecraft:post_attack"]
+            let bound = self.bound_effects.get(id);
+            for (index, effect) in def.effects["minecraft:post_attack"]
                 .as_array()
                 .into_iter()
                 .flatten()
+                .enumerate()
             {
-                let e = &effect["effect"];
-                let is_ignite = matches!(e["type"].as_str(), Some("minecraft:ignite" | "ignite"));
-                if !is_ignite
-                    || effect["enchanted"] != "attacker"
-                    || effect["affected"] != "victim"
+                if !is_attacker_ignite(effect)
                     || !effect
                         .get("requirements")
                         .is_none_or(|r| self.condition(r, *level, ctx, random))
                 {
                     continue;
                 }
-                seconds = seconds.max(enchant_values::eval_json_level_value(
-                    &e["duration"],
-                    *level,
-                ));
+                let duration = match bound.and_then(|b| b.ignites.get(index)?.as_ref()) {
+                    Some(duration) => duration.calculate(*level),
+                    None => {
+                        enchant_values::eval_json_level_value(&effect["effect"]["duration"], *level)
+                    }
+                };
+                seconds = seconds.max(duration);
             }
         }
         seconds
@@ -1035,7 +1055,7 @@ impl Enchantments {
         stack: Option<&ItemStack>,
         component: &str,
         ctx: &EffectContext<'_>,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
         value: f32,
     ) -> f32 {
         let Some(stack) = stack else { return value };
@@ -1051,7 +1071,7 @@ impl Enchantments {
         level: u32,
         component: &str,
         ctx: &EffectContext<'_>,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
         mut value: f32,
     ) -> f32 {
         for (index, entry) in self.conditional_value_entries(id, component).enumerate() {
@@ -1093,18 +1113,21 @@ impl Enchantments {
         index: usize,
         effect: &Value,
         level: u32,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
         value: f32,
     ) -> f32 {
-        match self
-            .bound_effects
-            .get(id)
-            .and_then(|items| items.values.get(component))
-            .and_then(|nodes| nodes.get(index))
-        {
+        match self.value_node(id, component, index) {
             Some(node) => node.process(level, random, value),
-            None => enchant_values::eval_json_value_effect(effect, level, random, value),
+            None => BoundJsonValueEffect::bind(effect).process(level, random, value),
         }
+    }
+
+    fn value_node(&self, id: &str, component: &str, index: usize) -> Option<&ValueEffect> {
+        self.bound_effects
+            .get(id)?
+            .values
+            .get(component)?
+            .get(index)
     }
 
     /// Find the effect bound for this selected definition, component and entry.
@@ -1123,7 +1146,7 @@ impl Enchantments {
         stack: &ItemStack,
         component: &str,
         ctx: &EffectContext<'_>,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
     ) -> f32 {
         let mut value = 0.0;
         for (id, level) in stack.enchantments() {
@@ -1150,8 +1173,8 @@ impl Enchantments {
         levels: &[(Arc<str>, u32)],
         component: &str,
         ctx: &EffectContext<'_>,
-        level_random: &mut LegacyRandom,
-        entity_random: &mut LegacyRandom,
+        level_random: &mut impl RandomSource,
+        entity_random: &mut impl RandomSource,
         mut value: f32,
     ) -> f32 {
         for (id, level) in levels {
@@ -1180,8 +1203,8 @@ impl Enchantments {
         stack: &ItemStack,
         slot: &str,
         ctx: &EffectContext<'_>,
-        level_random: &mut LegacyRandom,
-        entity_random: &mut LegacyRandom,
+        level_random: &mut impl RandomSource,
+        entity_random: &mut impl RandomSource,
         mut value: f32,
     ) -> f32 {
         for (id, level) in stack.all_enchantments().iter() {
@@ -1299,7 +1322,7 @@ impl Enchantments {
         &self,
         active: impl IntoIterator<Item = (&'a Arc<str>, u32)>,
         context: &EffectContext<'_>,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
     ) -> bool {
         active.into_iter().any(|(id, level)| {
             self.get(id).is_some_and(|enchantment| {
@@ -1346,7 +1369,7 @@ impl Enchantments {
         c: &Value,
         level: u32,
         ctx: &EffectContext<'_>,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
     ) -> bool {
         match c["type"].as_str().or(c["condition"].as_str()).unwrap_or("") {
             "minecraft:inverted" => !self.condition(&c["term"], level, ctx, random),
@@ -1549,6 +1572,7 @@ fn next_int<R: RandomSource>(random: &mut R, bound: i32) -> i32 {
 pub mod tests {
     use super::*;
     use serde_json::json;
+    use sunrise_core::random::LegacyRandom;
 
     #[test]
     fn synced_unknown_damage_retains_enchantment_definition() {
@@ -2497,6 +2521,7 @@ pub mod tests {
 mod ignite_tests {
     use super::*;
     use serde_json::json;
+    use sunrise_core::random::LegacyRandom;
 
     #[test]
     fn false_conditions_do_not_suppress_enchantment_tag_operations() {

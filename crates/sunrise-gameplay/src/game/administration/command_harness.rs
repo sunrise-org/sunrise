@@ -316,6 +316,7 @@ impl ServerGame<'_> {
             {
                 script_line += 1;
             }
+            // java-string: harness script text, not vanilla
             if line.trim().is_empty() {
                 continue;
             }
@@ -411,8 +412,10 @@ impl ServerGame<'_> {
                 }
                 "mob_damage_state" => {
                     if let Some(seed) = op["level_seed"].as_i64() {
-                        **lp.common.lv.world.random.get_mut() =
-                            sunrise_core::random::LegacyRandom::new(seed);
+                        *lp.common.lv.world.random.get_mut() =
+                            sunrise_core::random::LevelRandom::for_level(
+                                sunrise_core::random::LegacyRandom::new(seed),
+                            );
                     }
                     let uuid = u128::from_str_radix(
                         &op["uuid"]
@@ -775,7 +778,7 @@ impl ServerGame<'_> {
                     let state = self.harness_owner(lp, |g, lp| {
                         let p = lp.common.pl.player.as_ref().ok_or("player state: no actor")?;
                         let mut loaded = Vec::new();
-                        let mut done = std::collections::BTreeMap::new();
+                        let mut done = std::collections::BTreeMap::new(); // LOOKUP
                         for a in g.adv.tree.list.iter().filter(|a| a.id.starts_with("h311:")) {
                             loaded.push(a.id.clone()); done.insert(a.id.clone(),lp.common.pl.adv_progress.done(a));
                         }

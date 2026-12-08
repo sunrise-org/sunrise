@@ -795,7 +795,7 @@ fn client_chunk_arrival_and_check_light_relight_from_synced_block_entity_data() 
             let level = host.level(event.dimension.key().id())?;
             let entity = host.block_entity(level, pos)?;
             let data = entity.data(host)?;
-            match data.get(&"emission".into()) {
+            match data.get_str("emission") {
                 Some(Tag::Int(value)) => u8::try_from(*value).ok(),
                 _ => None,
             }
@@ -908,7 +908,7 @@ fn client_chunk_arrival_and_check_light_relight_from_synced_block_entity_data() 
             assert_eq!(
                 entity
                     .data(host)
-                    .and_then(|d| d.get(&"emission".into()).cloned()),
+                    .and_then(|d| d.get_str("emission").cloned()),
                 Some(Tag::Int(12))
             );
 

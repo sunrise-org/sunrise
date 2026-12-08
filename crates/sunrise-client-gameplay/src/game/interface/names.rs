@@ -985,8 +985,9 @@ pub(in crate::game::client_side) fn collect_vehicle_ids(
     wire_of: impl Fn(EntityKey) -> Option<u32>,
     ridden_vehicles: impl IntoIterator<Item = u32>,
     local_riding: Option<u32>,
-) -> std::collections::HashSet<u32> {
-    let mut ridden: std::collections::HashSet<u32> = mobs
+) -> sunrise_core::fast_hash::FxHashSet<u32> {
+    // LOOKUP
+    let mut ridden: sunrise_core::fast_hash::FxHashSet<u32> = mobs // LOOKUP
         .iter()
         .filter_map(|(_, o)| o.extra.mount)
         .chain(
@@ -1017,7 +1018,8 @@ pub(in crate::game::client_side) fn collect_vehicle_ids(
 /// string for each, so skipping it saved very little.
 pub(in crate::game::client_side) fn named_by_player_list(
     players: &[(TagMob<'_>, String)],
-) -> std::collections::HashSet<EntityKey> {
+) -> sunrise_core::fast_hash::FxHashSet<EntityKey> {
+    // LOOKUP
     players.iter().map(|(player, _)| player.key).collect()
 }
 /// `EntityAttachment.NAME_TAG` of the entity's current pose

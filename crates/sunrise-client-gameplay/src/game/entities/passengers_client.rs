@@ -1,5 +1,5 @@
 use crate::game::ClientGame;
-use std::collections::HashMap;
+use indexmap::IndexMap;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::minecarts::cart_seat;
 use sunrise_gameplay_common::game::native_hooks::rider_position::GameHooks as _;
@@ -10,13 +10,15 @@ use sunrise_gameplay_common::game::passengers_common::{
 use sunrise_gameplay_common::game::seats_common::Seat;
 use sunrise_gameplay_common::minecart_seat::cart_seat_offset;
 use sunrise_level::camera_math::wrap_degrees;
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::mobs::drops::is_animal;
 use sunrise_sim::mobs::riders;
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
 
-type Riding = HashMap<EntityKey, Vec<EntityKey>>;
+/// The mobs riding each vehicle, vehicles in the mob store's order.
+type Riding = IndexMap<EntityKey, Vec<EntityKey>>;
 
 impl ClientGame<'_> {
     /// The replica's base, copied out of the client store.
@@ -403,8 +405,26 @@ impl ClientGame<'_> {
             );
             return Some(riders::seat(attachment, 0.0, base.position(), base.yaw));
         }
-        let at = self.client_passenger_riding_position(lp, vehicle, None, None, &HashMap::new())?;
+        let at =
+            self.client_passenger_riding_position(lp, vehicle, None, None, &FxHashMap::default())?;
         Some(Vec3::new(at.x, at.y, at.z))
+    }
+
+    /// `EntityAttachment.PASSENGER`'s fallback for a type that declares none: the top of its box.
+    fn box_top_attachment(&self, lp: &crate::game::ClientTurn, key: EntityKey) -> Option<f64> {
+        let bodies = &lp.common.lv.bodies;
+        let height = if bodies.falling.contains(key) || bodies.tnts.contains(key) {
+            0.98_f32
+        } else if bodies.items.contains(key) {
+            0.25
+        } else if bodies.crystals.contains(key) {
+            2.0
+        } else if bodies.dragons.contains(key) {
+            3.0
+        } else {
+            return None;
+        };
+        Some(f64::from(height))
     }
 
     /// Client-side `Entity.getPassengerRidingPosition`.
@@ -414,7 +434,7 @@ impl ClientGame<'_> {
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
-        index: &HashMap<u32, EntityKey>,
+        index: &FxHashMap<u32, EntityKey>, // LOOKUP
     ) -> Option<glam::DVec3> {
         self.client_passenger_riding_position_inner(
             lp,
@@ -432,7 +452,7 @@ impl ClientGame<'_> {
         vehicle: u32,
         me: Option<u32>,
         own_seat: Option<Vec3>,
-        index: &HashMap<u32, EntityKey>,
+        index: &FxHashMap<u32, EntityKey>, // LOOKUP
         path: &mut Vec<u32>,
     ) -> Option<glam::DVec3> {
         if path.len() >= 64 || path.contains(&vehicle) {
@@ -547,7 +567,7 @@ impl ClientGame<'_> {
             // A player this client has no copy of yet, so no synced pose: standing.
             player_box_top(0, 1.0)
         } else {
-            0.0
+            self.box_top_attachment(lp, key).unwrap_or(0.0)
         };
         Some(glam::DVec3::new(
             position[0],
@@ -562,7 +582,8 @@ impl ClientGame<'_> {
         for (&vehicle, riders) in &riding {
             self.client_seat_vehicle_mobs(lp, vehicle, riders);
         }
-        let index: HashMap<u32, EntityKey> = lp
+        // LOOKUP: a mob by wire id
+        let index: FxHashMap<u32, EntityKey> = lp
             .common
             .lv
             .bodies
@@ -715,7 +736,8 @@ impl ClientGame<'_> {
                 .collect();
             vehicles.sort_unstable();
             vehicles.dedup();
-            let seats: HashMap<u32, glam::DVec3> = vehicles
+            // LOOKUP: a vehicle's seat by wire id
+            let seat_at: FxHashMap<u32, glam::DVec3> = vehicles
                 .into_iter()
                 .filter_map(|v| {
                     self.client_passenger_riding_position(lp, v, me, own_seat, &index)
@@ -724,13 +746,13 @@ impl ClientGame<'_> {
                 .collect();
             let sections = self.client.client_pick.sections.get_mut();
             for (&id, display) in &mut self.client.text_displays.0 {
-                if let Some(at) = display.vehicle.and_then(|v| seats.get(&v)) {
+                if let Some(at) = display.vehicle.and_then(|v| seat_at.get(&v)) {
                     display.ride(*at);
                     sections.move_id(id as u32, display.position().to_array());
                 }
             }
             for interaction in self.client.interactions.values_mut() {
-                if let Some(at) = interaction.vehicle.and_then(|v| seats.get(&v)) {
+                if let Some(at) = interaction.vehicle.and_then(|v| seat_at.get(&v)) {
                     crate::game::client_side::interactions::ride_to(interaction, *at);
                 }
             }

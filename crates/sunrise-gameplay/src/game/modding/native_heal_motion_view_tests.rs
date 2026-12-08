@@ -127,6 +127,7 @@ fn player_motion_values(game: &mut ServerGame<'_>, lp: &mut ServerTurn) -> (f32,
     let Some(player) = lp.common.pl.player.as_mut() else {
         panic!("a player in place");
     };
+    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
     let side = server_game_side!(lp; game);
     let mut w = MotionWorld {
         side: &side,
@@ -140,6 +141,7 @@ fn player_motion_values(game: &mut ServerGame<'_>, lp: &mut ServerTurn) -> (f32,
         health_rules: game.common.level_data.health_rules,
         health: &game.common.health_resources,
         tag_items: Some(server_world_items!(game)),
+        damage_tags: &damage_tags,
         loop_context: &game.common.loop_context,
         damage_hooks: &game.common.damage_hooks,
         block_registries: Some(&game.common.pack.block_registries),

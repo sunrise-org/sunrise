@@ -18,8 +18,7 @@ pub struct PrimedTnt {
     pub ground: sunrise_world::ground_support::GroundState,
     /// `Entity.fallDistance` (`fall_distance` in its save).
     pub fall_distance: f64,
-    /// `Entity.stuckSpeedMultiplier`: set by powder snow or a cobweb it is
-    /// in, it scales the next move, which then starts from rest.
+    /// `Entity.stuckSpeedMultiplier`: set by powder snow or a cobweb it is in, it scales the next move, which then starts from rest.
     pub stuck: Vec3,
     /// `Entity.wasTouchingWater`, from its last immersion update.
     pub in_water: bool,
@@ -27,15 +26,13 @@ pub struct PrimedTnt {
     pub guest: Option<u32>,
     /// `Entity.noGravity` (`NoGravity` in its save).
     pub no_gravity: bool,
-    /// `PrimedTnt.explosionPower`: 4 by default, saved as `explosion_power`
-    /// and clamped to 0..128 when read back.
+    /// `PrimedTnt.explosionPower`: 4 by default, saved as `explosion_power` and clamped to 0..128 when read back.
     pub power: f32,
     /// `PrimedTnt.teleport`: set on the recreated entity, never saved to NBT.
     pub used_portal: bool,
     /// PrimedTnt.DATA_BLOCK_STATE_ID; None is the default TNT state.
     pub block_state: Option<sunrise_world::registry::BlockStateId>,
-    /// What `entity_size` answered at its last size refresh (`EntityEvent.Size`): its box takes
-    /// the answer while it holds for its vanilla size.
+    /// What `entity_size` answered at its last size refresh (`EntityEvent.Size`): its box takes the answer while it holds for its vanilla size.
     pub size_answer: Option<sunrise_sim::pose::SizeAnswer>,
 }
 impl PrimedTnt {
@@ -63,8 +60,7 @@ impl PrimedTnt {
         );
         sunrise_sim::pose::SizeAnswer::sized_box(self.size_answer, Self::DIMENSIONS, pos, vanilla)
     }
-    /// `Entity.move`: a pending stuck multiplier is used up by the next move,
-    /// which starts from rest. Returns it, for a move that scales its step by it.
+    /// `Entity.move`: a pending stuck multiplier is used up by the next move, which starts from rest. Returns it, for a move that scales its step by it.
     pub fn take_stuck(&mut self, velocity: &mut Vec3) -> Option<Vec3> {
         if self.stuck.length_squared() <= 1.0e-7 {
             return None;
@@ -72,8 +68,7 @@ impl PrimedTnt {
         *velocity = Vec3::ZERO;
         Some(std::mem::replace(&mut self.stuck, Vec3::ZERO))
     }
-    /// PowderSnowBlock.getCollisionShape: a top that holds it once it has
-    /// fallen more than 2.5 blocks, read with [`Self::collision_context`].
+    /// PowderSnowBlock.getCollisionShape: a top that holds it once it has fallen more than 2.5 blocks, read with [`Self::collision_context`].
     pub fn powder_snow_subject(&self) -> sunrise_level::collisions::PowderSnowSubject<'static> {
         sunrise_level::collisions::PowderSnowSubject {
             fall_distance: self.fall_distance,
@@ -86,10 +81,7 @@ impl PrimedTnt {
     ) -> sunrise_world::collision_context::CollisionContext<'static> {
         sunrise_sim::motion::BodyMotion::entity_context(id, pos)
     }
-    /// Entity.checkFallDamage after a move that stepped `moved_y`: out of
-    /// water, each step down is narrowed to a float before it adds to the
-    /// fall; landing forgets it. Returns whether it landed after a fall, when
-    /// the caller posts HIT_GROUND.
+    /// Entity.checkFallDamage after a move that stepped `moved_y`: out of water, each step down is narrowed to a float before it adds to the fall; landing forgets it. Returns whether it landed after a fall, when the caller posts HIT_GROUND.
     pub fn check_fall_damage(&mut self, moved_y: f64) -> bool {
         if !self.in_water && moved_y < 0.0 {
             self.fall_distance -= f64::from(moved_y as f32);
@@ -100,11 +92,7 @@ impl PrimedTnt {
         }
         landed
     }
-    /// Entity.applyEffectsFromBlocks for a move from `from` to here
-    /// (`original` the step it asked for, when the move was recorded): powder
-    /// snow and cobwebs it went through make it stuck, a bubble column lifts or
-    /// drags it, and slime it stands on slows it, first. Returns the columns it
-    /// is at the top of, which send their surface particles.
+    /// Entity.applyEffectsFromBlocks for a move from `from` to here (`original` the step it asked for, when the move was recorded): powder snow and cobwebs it went through make it stuck, a bubble column lifts or drags it, and slime it stands on slows it, first. Returns the columns it is at the top of, which send their surface particles.
     pub fn apply_effects_from_blocks(
         &mut self,
         motion: sunrise_sim::motion::BodyMotion<'_>,
@@ -121,27 +109,21 @@ impl PrimedTnt {
             original,
             velocity,
             &mut self.fall_distance,
-            &mut Vec::new(),
-            |p| match &*facts.get(world.block(p.x, p.y, p.z)).name {
-                "minecraft:powder_snow" => sunrise_sim::falling_block::Inside::PowderSnow,
-                "minecraft:cobweb" => sunrise_sim::falling_block::Inside::Cobweb,
-                _ => sunrise_sim::falling_block::Inside::Nothing,
+            &mut tops,
+            |p| {
+                use sunrise_sim::falling_block::Inside;
+                match &*facts.get(world.block(p.x, p.y, p.z)).name {
+                    "minecraft:powder_snow" => Inside::PowderSnow,
+                    "minecraft:cobweb" => Inside::Cobweb,
+                    _ => {
+                        sunrise_sim::motion::bubble_column_at(world, registry, facts, collision, p)
+                            .map_or(Inside::Nothing, Inside::BubbleColumn)
+                    }
+                }
             },
         );
         if let Some(multiplier) = stuck {
             self.stuck = multiplier;
-        }
-        let bounds = self.bounds_at(pos);
-        if sunrise_sim::motion::bubble_column_push_over(
-            world,
-            registry,
-            facts,
-            collision,
-            bounds,
-            velocity,
-            |top| tops.push(top),
-        ) {
-            self.fall_distance = 0.0;
         }
         tops
     }
@@ -237,9 +219,7 @@ impl PrimedTnt {
         self.previous = *pos;
         vel.y -= self.get_gravity();
         let wanted = *vel;
-        // The TNT's Entity.move goes through the move gate (#2414), armed
-        // before the stuck multiplier of the move itself; PR 1a records the
-        // movement unchanged.
+        // The TNT's Entity.move goes through the move gate (#2414), armed before the stuck multiplier of the move itself; PR 1a records the movement unchanged.
         let mut gate = sunrise_sim::move_gate::armed(
             context,
             id,
@@ -256,8 +236,7 @@ impl PrimedTnt {
             binding: collision,
             subject: Some(self.powder_snow_subject()),
         };
-        // Entity.collide: the world border's walls and the entities that
-        // `canBeCollidedWith` it (a boat, a shulker) stop it too.
+        // Entity.collide: the world border's walls and the entities that `canBeCollidedWith` it (a boat, a shulker) stop it too.
         let border = border.map(|b| (b, [pos.x, pos.z]));
         let mut collisions = sunrise_level::collisions::EntityCollisions {
             blocks: scene,
@@ -340,8 +319,7 @@ impl PrimedTnt {
         }
         self.fuse -= 1;
         if self.fuse > 0 {
-            // PrimedTnt updates immersion after moving and decrementing its
-            // fuse; water forgets the fall.
+            // PrimedTnt updates immersion after moving and decrementing its fuse; water forgets the fall.
             let (water, _, _) = sunrise_sim::entities::update_entity_fluids(
                 self.bounds_at(pos),
                 pos,

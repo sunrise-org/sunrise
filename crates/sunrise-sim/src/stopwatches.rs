@@ -28,7 +28,7 @@ impl Stopwatch {
 
 #[derive(Clone, Debug, Default)]
 pub struct Stopwatches {
-    watches: BTreeMap<String, Stopwatch>,
+    watches: BTreeMap<String, Stopwatch>, // ORDER: Stopwatches.stopwatches (pack: TreeMap)
     dirty: bool,
 }
 fn file(root: &Path) -> PathBuf {
@@ -124,7 +124,7 @@ impl Stopwatches {
         }
     }
     pub fn ids(&self) -> Vec<String> {
-        self.watches.keys().cloned().collect()
+        self.watches.keys().cloned().collect() // ORDER: Stopwatches.stopwatches (pack: TreeMap)
     }
     /// `add`: false when the id exists.
     pub fn create(&mut self, id: &str) -> bool {

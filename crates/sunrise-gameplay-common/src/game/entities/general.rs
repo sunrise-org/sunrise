@@ -16,9 +16,16 @@ use std::borrow::Cow;
 use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 pub use sunrise_core::geometry::{Aabb, Vec3};
 pub use sunrise_core::nbt::Tag;
-use sunrise_game_data::text::Text;
+use sunrise_game_data::{scoreboard::json_to_tag, text::Text};
 use sunrise_sim::entity_rules::EntityRules;
-use sunrise_sim::store::{base::EntityBase as StoreBase, key::EntityKey};
+use sunrise_sim::store::{
+    base::{EntityBase as StoreBase, SHARED_FLAG_GLOWING},
+    classes_generated::EntityC,
+    entity_store::ServerEdit,
+    key::EntityKey,
+    occupant::ServerOccupant,
+    synced::types::SlotComponent,
+};
 
 /// One general entity as a record: what save writes and load reads. The
 /// engine's live row (`GeneralRow`, stage 3) is built from a validated
@@ -150,7 +157,9 @@ pub fn check_general_record(
     record: &GeneralEntityRecord,
     is_known_type: impl Fn(&str) -> bool,
 ) -> Result<GeneralRecordCheck, GeneralRecordError> {
+    // LOOKUP: duplicate-uuid membership only
     let mut seen = FxHashSet::default();
+    // LOOKUP: cycle membership only
     let mut ancestors = FxHashSet::default();
     // Each open record, the next passenger to visit and whether one was unresolvable.
     let mut open: Vec<(&GeneralEntityRecord, usize, bool)> = Vec::new();
@@ -182,7 +191,9 @@ pub fn check_general_record(
 /// One record's own faults, before its passengers are visited.
 fn check_record(
     record: &GeneralEntityRecord,
+    // LOOKUP: cycle membership only
     ancestors: &FxHashSet<[i32; 4]>,
+    // LOOKUP: duplicate-uuid membership only
     seen: &mut FxHashSet<[i32; 4]>,
 ) -> Result<(), GeneralRecordError> {
     check_record_fields(record)?;
@@ -526,6 +537,7 @@ pub fn read_general_record(
 /// across mods refuse at freeze, naming the type.
 pub struct GeneralTypeCatalog {
     entries: Vec<mod_api::__private::GeneralEntityTypeDeclaration>,
+    // LOOKUP: type key to slot, never iterated
     by_key: FxHashMap<String, usize>,
     keys: std::sync::OnceLock<Box<[mod_api::EntityTypeKey]>>,
 }
@@ -539,6 +551,7 @@ impl GeneralTypeCatalog {
     ) -> Result<Self, String> {
         let mut sorted = declarations.to_vec();
         sorted.sort_by(|left, right| (&left.mod_id, &left.id).cmp(&(&right.mod_id, &right.id)));
+        // LOOKUP: type key to slot, never iterated
         let mut by_key = FxHashMap::with_capacity_and_hasher(sorted.len(), Default::default());
         for (slot, declaration) in sorted.iter().enumerate() {
             // Enumeration already yields the catalog index without narrowing.
@@ -761,6 +774,32 @@ impl GeneralRow {
     /// `Entity.getEyeY`: the feet plus `EntityDimensions.defaultEyeHeight`, `height * 0.85F`.
     fn eye_y(feet_y: f64, height: f64) -> f64 {
         feet_y + f64::from(height as f32 * 0.85_f32)
+    }
+
+    /// Writes the row's custom name, name visibility and base `no_gravity`, `silent` and glowing flags into the synced slots of the entity `key`.
+    pub fn write_base_slots(&self, edit: &mut ServerEdit<'_>, key: EntityKey) {
+        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+            return;
+        };
+        let Some(mut view) = synced.view::<EntityC>() else {
+            return;
+        };
+        let name = self
+            .custom_name
+            .as_ref()
+            .map(|name| SlotComponent(json_to_tag(&name.component())));
+        let _ = view.set(EntityC::DATA_CUSTOM_NAME, name);
+        let _ = view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, self.custom_name_visible);
+        let _ = view.set(EntityC::DATA_NO_GRAVITY, self.base.no_gravity);
+        let _ = view.set(EntityC::DATA_SILENT, self.base.silent);
+        let glow = SHARED_FLAG_GLOWING as i8;
+        let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+        let shared = if self.base.glowing {
+            shared | glow
+        } else {
+            shared & !glow
+        };
+        let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared);
     }
 
     /// The row's box standing at `pos`.

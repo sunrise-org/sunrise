@@ -574,7 +574,7 @@ pub fn rotations(m: &Mob, partial: f32) -> glam::Mat4 {
     let x_rot = m.previous_head_pitch + (m.head_pitch - m.previous_head_pitch) * partial;
     let mut t = Mat4::IDENTITY;
     let translate = |y: f32| Mat4::from_translation(Vec3::new(0.0, y, 0.0));
-    let tilt = |degrees: f32| Mat4::from_rotation_x(degrees.to_radians());
+    let tilt = |degrees: f32| Mat4::from_rotation_x(degrees * DEG_TO_RAD);
     if s.roll_counter > 0 {
         let time = s.roll_counter as f32 + partial;
         let (pos, frac) = (time.floor() as i32, time.fract());
@@ -612,7 +612,7 @@ pub fn rotations(m: &Mob, partial: f32) -> glam::Mat4 {
             let shake = (jmath::cos(f64::from(age * 1.25))
                 * std::f64::consts::PI
                 * f64::from(0.05_f32)) as f32;
-            t *= Mat4::from_rotation_y(shake.to_radians());
+            t *= Mat4::from_rotation_y(shake * DEG_TO_RAD);
             if baby {
                 t *= Mat4::from_translation(Vec3::new(0.0, 0.8, 0.55));
             }
@@ -711,7 +711,7 @@ impl Goal for PandaPanic {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        environmental(m) && self.0.can_use(m, cx)
+        environmental(m, cx.level.damage_tags()) && self.0.can_use(m, cx)
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
@@ -732,10 +732,10 @@ impl Goal for PandaPanic {
     }
 }
 /// `DamageTypeTags.PANIC_ENVIRONMENTAL_CAUSES` (`armadillo::environmental`), or burning.
-fn environmental(m: &Mob) -> bool {
+fn environmental(m: &Mob, tags: &sunrise_game_data::tags::TagGeneration) -> bool {
     m.is_on_fire()
         || m.last_damage.is_some_and(|(d, t)| {
-            super::armadillo::environmental(d.kind) && i64::from(m.age) - t <= 40
+            super::armadillo::environmental(&d, tags) && i64::from(m.age) - t <= 40
         })
 }
 
@@ -1155,13 +1155,14 @@ mod freeze_panic_tests {
     #[test]
     fn freezing_and_a_hot_sulfur_cube_are_environmental() {
         let kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
         for cause in [
             super::super::DamageKind::Freeze,
             super::super::DamageKind::SulfurCubeHot,
         ] {
             let mut m = Mob::new(std::sync::Arc::new(kind.clone()), 0.0);
             m.last_damage = Some((super::super::Damage::of(cause), i64::from(m.age)));
-            assert!(environmental(&m), "{cause:?}");
+            assert!(environmental(&m, &tags), "{cause:?}");
         }
     }
 }

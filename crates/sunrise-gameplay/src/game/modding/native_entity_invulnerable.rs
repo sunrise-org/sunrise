@@ -378,7 +378,8 @@ impl crate::game::ServerGame<'_> {
             &self.common.health_resources.damage,
             damage_type,
         ));
-        let vanilla = mob.refuses_damage(&source);
+        let damage_tags = server_damage_tags!(self);
+        let vanilla = mob.refuses_damage(&source, damage_tags);
         sunrise_sim::health::query_invulnerability(
             &lp.common.lv.world,
             self.common.level_data.game_time,
@@ -386,6 +387,7 @@ impl crate::game::ServerGame<'_> {
             Some(world_items!(self)),
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
+            damage_tags,
             sunrise_sim::health::Hurting::Mob(mob, base, &source),
             vanilla,
         )

@@ -28,6 +28,7 @@ use std::{
     sync::Arc,
 };
 use sunrise_assets::resource_source::ResourceSource;
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_optifine::cem::{
     files::{atlas_name, jem_files, load_jem},
     model::{Bone, EntityModel, MAX_BYTES},
@@ -36,7 +37,7 @@ use sunrise_optifine::cem::{
 /// The CEM models of the enabled packs, by model layer (`zombie#main`).
 #[derive(Default)]
 pub struct CemModels {
-    layers: HashMap<String, Arc<CemLayer>>,
+    layers: FxHashMap<String, Arc<CemLayer>>, // LOOKUP
 }
 
 /// A model layer as a `.jem` reshapes it, or as a pack's pre-1.21.5 mob texture needs it.
@@ -89,13 +90,13 @@ impl CemModels {
     /// rules read the standing block, for the per-tick gate.
     fn from_files(
         root: &ResourceSource,
-        files: &BTreeMap<String, Vec<String>>,
-        vanilla: &HashMap<&str, (&Arc<Part>, &str)>,
+        files: &BTreeMap<String, Vec<String>>,         // LOOKUP
+        vanilla: &FxHashMap<&str, (&Arc<Part>, &str)>, // LOOKUP
     ) -> (Self, Vec<String>) {
         // Every model name a file can shape: the files' own, and the names that fall back to
         // them, a chain of fallbacks deep.
-        let mut names: BTreeSet<String> = files.keys().cloned().collect();
-        let mut frontier: Vec<String> = names.iter().cloned().collect();
+        let mut names: BTreeSet<String> = files.keys().cloned().collect(); // LOOKUP // ORDER-FREE: sorted keys
+        let mut frontier: Vec<String> = names.iter().cloned().collect(); // ORDER-FREE: sorted keys
         for _ in 0..FALLBACK_STEPS {
             frontier = frontier
                 .iter()
@@ -109,7 +110,8 @@ impl CemModels {
         // `llama#decor`, `skeleton_horse_armor` and `zombie_horse_armor` both
         // `undead_horse_armor#main`) give it the first's, and the second's if the first is
         // broken; within one name, EMF's file before OptiFine's.
-        let mut plan: HashMap<String, Vec<(usize, &str)>> = HashMap::new();
+        let mut plan: FxHashMap<String, Vec<(usize, &str)>> = FxHashMap::default(); // LOOKUP
+        // ORDER-FREE: sorted keys
         for name in &names {
             let chain = || std::iter::successors(Some(name.clone()), |n| falls_back_to(n));
             for key in layer_keys(name) {
@@ -125,12 +127,13 @@ impl CemModels {
             }
         }
         // Each file parsed once, when a layer first tries it.
-        let mut parsed: HashMap<&str, Option<EntityModel>> = HashMap::new();
-        let mut layers = HashMap::new();
+        let mut parsed: FxHashMap<&str, Option<EntityModel>> = FxHashMap::default(); // LOOKUP
+        let mut layers = FxHashMap::default(); // LOOKUP
         // The layers that took their own file (`pig.jem` for `pig#main`), for [`LEGACY`].
-        let mut own = HashMap::new();
+        let mut own = FxHashMap::default(); // LOOKUP
         // The species whose rules read the standing block, for the per-tick gate.
         let mut standing_species = Vec::new();
+        // ORDER-FREE: per-key candidates, result is keyed
         for (key, mut candidates) in plan {
             candidates.sort_by_key(|&(depth, _)| depth);
             let found = candidates
@@ -171,7 +174,7 @@ impl CemModels {
             }
             layers.insert(key, Arc::new(layer));
         }
-        let own: HashMap<String, (&str, &str, &EntityModel)> = own
+        let own: FxHashMap<String, (&str, &str, &EntityModel)> = own // LOOKUP
             .into_iter()
             .filter_map(|(key, (name, path))| {
                 Some((key, (name, path, parsed.get(path)?.as_ref()?)))
@@ -194,7 +197,7 @@ impl CemModels {
 
 /// Every model layer of `models` by its key, with its owner's id (`minecraft:cow` owns
 /// `cow#main` and `cold_cow#main` alike).
-fn vanilla_layers(models: &ClientMobModels) -> HashMap<&str, (&Arc<Part>, &str)> {
+fn vanilla_layers(models: &ClientMobModels) -> FxHashMap<&str, (&Arc<Part>, &str)> {
     models
         .types
         .iter()
@@ -232,7 +235,7 @@ pub struct Rule {
 /// The species whose model rules read the standing block (`blocks.<n>`): only their mobs
 /// pay the per-tick lookup, and none does without a pack of rules. Keyed like
 /// `MobType::id` (`minecraft:cow`), from the rule-carrying layers' owners.
-static RULE_SPECIES: std::sync::RwLock<Option<std::collections::HashSet<String>>> =
+static RULE_SPECIES: std::sync::RwLock<Option<FxHashSet<String>>> = // LOOKUP
     std::sync::RwLock::new(None);
 
 /// Whether the species' models carry `blocks.<n>` rules, which read the block under the
@@ -265,10 +268,10 @@ fn load_rules(root: &ResourceSource, path: &str) -> Vec<Rule> {
 pub(super) fn parse_rules(text: &str) -> Vec<Rule> {
     fn entry(line: &str) -> Option<(&str, u8, &str, &str)> {
         let (k, v) = line.split_once('=')?;
-        let mut parts = k.trim().split('.');
+        let mut parts = k.trim().split('.'); // java-string: OptiFine .properties key, not vanilla text
         let kind = parts.next()?;
         let index = parts.next()?.parse().ok()?;
-        Some((kind, index, parts.next().unwrap_or(""), v.trim()))
+        Some((kind, index, parts.next().unwrap_or(""), v.trim())) // java-string: OptiFine .properties value, not vanilla text
     }
     let mut rules: Vec<Rule> = Vec::new();
     for line in text.lines() {
@@ -287,7 +290,7 @@ pub(super) fn parse_rules(text: &str) -> Vec<Rule> {
             }
         };
         match kind {
-            "blocks" => rule.blocks = value.split_whitespace().map(str::to_owned).collect(),
+            "blocks" => rule.blocks = value.split_whitespace().map(str::to_owned).collect(), // java-string: OptiFine .properties list, not vanilla text
             "nbt" => rule.nbt.push((rest.to_owned(), value.to_owned())),
             _ => {}
         }
@@ -639,7 +642,7 @@ impl CemLayer {
         // replaced node's own children are measured against (an entry can name a part below
         // one an earlier entry replaced). The same resolution an entry's own target takes,
         // fallback to the raw name included.
-        let named: std::collections::HashSet<String> = jem
+        let named: FxHashSet<String> = jem // LOOKUP
             .parts
             .iter()
             .map(|p| {
@@ -761,9 +764,9 @@ impl Legacy {
     fn layers(
         &self,
         root: &ResourceSource,
-        vanilla: &HashMap<&str, (&Arc<Part>, &str)>,
-        own: &HashMap<String, (&str, &str, &EntityModel)>,
-        layers: &mut HashMap<String, Arc<CemLayer>>,
+        vanilla: &FxHashMap<&str, (&Arc<Part>, &str)>, // LOOKUP
+        own: &FxHashMap<String, (&str, &str, &EntityModel)>, // LOOKUP
+        layers: &mut FxHashMap<String, Arc<CemLayer>>, // LOOKUP
     ) {
         // `root` holds vanilla's files too, which never had the old names.
         let legacy: Vec<_> = self
@@ -842,7 +845,7 @@ fn find_mut<'a>(part: &'a mut Part, name: &str) -> Option<&'a mut Part> {
 /// lose their polygons (the nodes stay, so a pack can still pose them): they are what the
 /// replacement stands in for. The parts every family can address keep theirs, and so does
 /// everything the file itself went on to name.
-fn hide_unnamed(node: &mut Part, named: &std::collections::HashSet<String>) {
+fn hide_unnamed(node: &mut Part, named: &FxHashSet<String>) {
     const KEEP: &[&str] = &[
         "head",
         "hat",
@@ -1096,7 +1099,7 @@ mod tests {
             vec![plane("head", vec![plane("hat", vec![])])],
         ));
         let cow = Arc::new(plane("root", vec![plane("right_hind_leg", vec![])]));
-        let vanilla: HashMap<&str, (&Arc<Part>, &str)> = [
+        let vanilla: FxHashMap<&str, (&Arc<Part>, &str)> = [
             ("zombie#main", (&zombie, "minecraft:zombie")),
             ("zombie_baby#main", (&zombie, "minecraft:zombie")),
             ("cow#main", (&cow, "minecraft:cow")),
@@ -1222,7 +1225,7 @@ mod tests {
     fn models(test: &str, files: &[(&str, &str)], layers: &[&str], tree: &Part) -> CemModels {
         let root = pack(test, files);
         let tree = Arc::new(tree.clone());
-        let vanilla: HashMap<&str, (&Arc<Part>, &str)> = layers
+        let vanilla: FxHashMap<&str, (&Arc<Part>, &str)> = layers
             .iter()
             .map(|k| (*k, (&tree, "minecraft:test")))
             .collect();
@@ -1581,7 +1584,7 @@ mod tests {
     /// not the cracks drawn over it on the same model.
     #[test]
     fn armour_cracks_keep_their_texture() {
-        use super::super::{Anim, Mob, Species, WOLF_ARMOR_DURABILITY};
+        use super::super::{Anim, Mob, Species};
         let tree = Part {
             name: "root".into(),
             pose: [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0],
@@ -1612,7 +1615,7 @@ mod tests {
         mob.extra.tame = true;
         mob.extra.set_body(Some("minecraft:wolf_armor".into()));
         // Worn through: the high cracks.
-        mob.extra.set_body_damage(WOLF_ARMOR_DURABILITY);
+        mob.extra.set_body_damage(64);
         let sprites = [
             "entity/wolf/custom_armor",
             "entity/equipment/wolf_body/armadillo_scute",

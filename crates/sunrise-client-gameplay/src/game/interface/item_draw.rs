@@ -2325,8 +2325,8 @@ pub(in crate::game) mod tests {
                         );
                     }
                     // Side faces `[2..]` match 1-to-1 by `(pos_bits, uv0_bits)`; fail on dup/unmatched.
-                    let mut witness_sides: HashMap<([[u32; 3]; 4], [[u32; 2]; 4]), &Value> =
-                        HashMap::with_capacity(expected.len() - 2);
+                    let mut witness_sides: sunrise_core::fast_hash::FxHashMap<([[u32; 3]; 4], [[u32; 2]; 4]), &Value> = // LOOKUP
+                        sunrise_core::fast_hash::FxHashMap::with_capacity_and_hasher(expected.len() - 2, Default::default());
                     for w in &expected[2..] {
                         let key = (parse_pos(&w["pos_bits"]), parse_quad(&w["uv0_bits"]));
                         assert!(
@@ -2334,8 +2334,8 @@ pub(in crate::game) mod tests {
                             "{label} duplicate witness side key"
                         );
                     }
-                    let mut seen: std::collections::HashSet<([[u32; 3]; 4], [[u32; 2]; 4])> =
-                        std::collections::HashSet::with_capacity(quads.len() - 2);
+                    let mut seen: sunrise_core::fast_hash::FxHashSet<([[u32; 3]; 4], [[u32; 2]; 4])> = // LOOKUP
+                        sunrise_core::fast_hash::FxHashSet::with_capacity_and_hasher(quads.len() - 2, Default::default());
                     for i in 2..quads.len() {
                         let (pos, uv0, glint_uv) = extract(i);
                         let key = (pos, uv0);
@@ -2461,7 +2461,7 @@ pub(in crate::game) mod tests {
                             );
                             seen[corner] = true;
                         }
-                        assert!(seen.into_iter().all(|ok| ok));
+                        assert!(seen.into_iter().all(|ok| ok)); // ORDER-FREE: all over a [bool; 4] array, not the set
 
                         // Enchanted shield in world submit must keep ENTITY_GLINT_TEXTURING (0.5).
                         let mut shield = ItemStack::new("minecraft:shield", 1);

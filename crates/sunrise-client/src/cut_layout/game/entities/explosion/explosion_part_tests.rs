@@ -24,7 +24,7 @@ impl BlockPart for Xp {
                 .block_entity_data(event.block_entity.expect("live XP block entity"))
                 .unwrap();
             assert!(
-                matches!(data.get(&"Items".into()), Some(mod_api::Tag::List(items)) if items.len() == 1)
+                matches!(data.get_str("Items"), Some(mod_api::Tag::List(items)) if items.len() == 1)
             );
         }
         Some(self.0.load(Ordering::Relaxed))
@@ -44,14 +44,14 @@ impl BlockPart for Blast {
         let pos = [event.pos.x, event.pos.y, event.pos.z];
         let entity = event.block_entity.expect("live chest before removal");
         let data = entity.data(host).expect("readable live chest");
-        let mod_api::Tag::List(items) = data.get(&"Items".into()).unwrap() else {
+        let mod_api::Tag::List(items) = data.get_str("Items").unwrap() else {
             panic!("chest items");
         };
         assert_eq!(items.len(), 1);
         let mod_api::Tag::Compound(item) = &items[0] else {
             panic!("saved stack");
         };
-        assert_eq!(item.get(&"count".into()), Some(&mod_api::Tag::Int(3)));
+        assert_eq!(item.get_str("count"), Some(&mod_api::Tag::Int(3)));
         assert_eq!(event.explosion.center, [1.0, 65.0, 1.0]);
         assert_eq!(event.explosion.radius, 4.0);
         let level = host
@@ -356,10 +356,7 @@ impl mod_api::BlockEntityPart for DropSave {
         _: &dyn LevelHost,
         event: &mut mod_api::BlockEntitySaveAdditionalEvent<'_>,
     ) {
-        assert_eq!(
-            event.tag.get(&"generation".into()),
-            Some(&mod_api::Tag::Int(4))
-        );
+        assert_eq!(event.tag.get_str("generation"), Some(&mod_api::Tag::Int(4)));
         self.0.fetch_add(1, Ordering::Relaxed);
         event.tag.insert("generation".into(), mod_api::Tag::Int(5));
     }

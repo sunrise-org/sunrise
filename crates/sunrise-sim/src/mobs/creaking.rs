@@ -14,7 +14,11 @@ use super::{
 use crate::containers::BlockEntity;
 use crate::store::base::EntityBase;
 use std::collections::HashMap;
-use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_core::{
+    geometry::{Vec3, trig::DEG_TO_RAD},
+    random::RandomSource,
+};
+use sunrise_game_data::tags::DamageTypeTag;
 
 /// `Extra.ints` slots.
 const INVULNERABLE: usize = 0;
@@ -122,10 +126,17 @@ pub fn hurt_server(
     source: &Damage,
     level: &mut crate::health::DamageLevel<'_>,
 ) -> HurtOutcome {
-    if !heart_bound(m) || source.kind.bypasses_invulnerability() {
+    if !heart_bound(m)
+        || source
+            .kind
+            .has(DamageTypeTag::BypassesInvulnerability, level.damage_tags())
+    {
         return HurtOutcome::Proceed;
     }
-    if source.is_fire() || !m.alive() || m.extra.ints[INVULNERABLE] > 0 {
+    if source.has(DamageTypeTag::IsFire, level.damage_tags())
+        || !m.alive()
+        || m.extra.ints[INVULNERABLE] > 0
+    {
         return HurtOutcome::Refused;
     }
     let by_player = level.resolve_player_responsible(m, base, source);
@@ -410,8 +421,8 @@ pub fn player_is_stuck(m: &mut Mob, base: &EntityBase, eye: Option<[f64; 3]>) ->
 }
 /// `CreakingModel.setupAnim`.
 pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &HashMap<String, Animation>) {
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
     let get = |n: &str| animations.get(&format!("CreakingAnimation.CREAKING_{n}"));
     if can_move(m)
         && let Some(walk) = get("WALK")
@@ -712,14 +723,18 @@ mod tests {
     fn a_heart_bound_creaking_checks_direct_entity_class_and_responsible_player() {
         use crate::health::{Attack, DirectEntity, TestLevel};
         use crate::mobs::{DamageKind, NamedDamage};
+        use sunrise_entity_data::damage::test_generation;
 
-        let mut test_level = TestLevel::new(0);
+        let mut test_level = TestLevel::with_damage_tags(
+            0,
+            test_generation(&[("minecraft:mob_projectile", &[DamageTypeTag::IsProjectile])]),
+        );
         let bound = || {
             let mut m = creaking();
             m.extra.home = Some([0, 64, 0]);
             m
         };
-        let custom = DamageKind::Named(NamedDamage::new("example:hit", 0));
+        let custom = DamageKind::Named(NamedDamage::new("example:hit"));
 
         // 1. Vary damage type with fixed Living or Projectile direct entity:
         // reacts, keeps health unchanged, and returns true (accepted).
@@ -787,10 +802,7 @@ mod tests {
                 DamageKind::MobAttack,
                 DamageKind::PlayerAttack,
                 DamageKind::Arrow,
-                DamageKind::Named(NamedDamage::new(
-                    "minecraft:mob_projectile",
-                    NamedDamage::IS_PROJECTILE,
-                )),
+                DamageKind::Named(NamedDamage::new("minecraft:mob_projectile")),
             ] {
                 let mut m = bound();
                 let before = m.health;

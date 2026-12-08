@@ -1029,7 +1029,7 @@ pub(in crate::game) mod tests {
                     }
                     let (columns, _) = game.snapshot_entity_chunks(
                         lp,
-                        &std::collections::HashSet::from([(0, 0)]),
+                        &[(0, 0)].into_iter().collect(),
                         crate::game::persist::EntitySnapshot::Structure,
                     );
                     let order: Vec<_> = columns[0]
@@ -1318,7 +1318,7 @@ pub(in crate::game) mod tests {
         ));
         let rows = |text: &str| {
             text.lines()
-                .filter(|line| !line.trim().is_empty())
+                .filter(|line| !sunrise_core::java_string::java_trim(line).is_empty())
                 .map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .collect::<Vec<_>>()
         };

@@ -165,7 +165,7 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
                 {
                     let registries =
                         Arc::make_mut(&mut game.client.remote.as_mut().unwrap().registries);
-                    let mut notice = std::collections::BTreeMap::new();
+                    let mut notice = std::collections::BTreeMap::new(); // LOOKUP
                     notice.insert(
                         JavaString::from("type"),
                         Tag::String(JavaString::from("minecraft:notice")),
@@ -178,7 +178,7 @@ fn owner_gets_release_or_reset_with_live_typed_stack() {
                         "minecraft:dialog".into(),
                         vec![(
                             "test:quick".into(),
-                            Some(Tag::Compound(notice.into_iter().collect())),
+                            Some(Tag::Compound(notice.into_iter().collect())), // ORDER-FREE: sorted keys
                         )],
                     );
                     registries

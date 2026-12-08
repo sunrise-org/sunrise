@@ -17,7 +17,8 @@ use crate::health::DamageLevel;
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
 use std::ops::ControlFlow;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{self, DEG_TO_RAD, Mth};
+use sunrise_core::jmath;
 use sunrise_core::{
     geometry::{Axis, Vec3},
     random::RandomSource,
@@ -184,19 +185,17 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
     let d = Vec3::new(wx - p.x, wy - p.y, wz - p.z);
     let length = (d.x * d.x + d.y * d.y + d.z * d.z).sqrt();
     let (xd, yd, zd) = (d.x / length, d.y / length, d.z / length);
-    let y_rot = (d.z.atan2(d.x).to_degrees() as f32) - 90.0;
+    let y_rot = trig::atan2_degrees(d.z, d.x) - 90.0;
     m.yaw = rotlerp(m.yaw, y_rot, 90.0);
     m.body_yaw = m.yaw;
     let target = (m.ai.mov.speed_modifier * m.movement_speed()) as f32;
     let speed = m.ai.speed + (target - m.ai.speed) * 0.125;
     m.set_speed(speed);
     let t = f64::from(m.age as i32 + base.id.get() as i32);
-    let push = (t * 0.5).sin() * 0.05;
-    let (cos, sin) = (
-        f64::from(m.yaw.to_radians().mcos()),
-        f64::from(m.yaw.to_radians().msin()),
-    );
-    let y_push = (t * 0.75).sin() * 0.05;
+    let push = jmath::sin(t * 0.5) * 0.05;
+    let angle = f64::from(m.yaw * DEG_TO_RAD);
+    let (cos, sin) = (jmath::cos(angle), jmath::sin(angle));
+    let y_push = jmath::sin(t * 0.75) * 0.05;
     base.velocity = base.velocity.add_vector(Vec3::new(
         push * cos,
         y_push * (sin + cos) * 0.25 + f64::from(speed) * yd * 0.1,
@@ -367,8 +366,8 @@ pub fn look_at(m: &mut Mob, base: &EntityBase, look: [f64; 3]) {
     } else {
         1.0
     };
-    let yaw = m.head_yaw.to_radians();
-    let pitch = m.head_pitch.to_radians();
+    let yaw = m.head_yaw * DEG_TO_RAD;
+    let pitch = m.head_pitch * DEG_TO_RAD;
     let view = [-yaw.msin() * pitch.mcos(), yaw.mcos() * pitch.mcos()];
     let p = base.position();
     let d = [p.x - look[0], p.z - look[2]];
@@ -510,8 +509,8 @@ pub fn beam(m: &Mob, partial: f32) -> Option<(f32, f32)> {
 /// `GuardianModel.setupAnim`: head, spikes by withdrawal, the eye toward
 /// what it looks at, and the tail.
 pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
-    p.yrot("head", s.y_rot.to_radians());
-    p.xrot("head", s.x_rot.to_radians());
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
     let spikes = m.anim.lerp(SPIKES, s.partial);
     let withdrawal = (1.0 - spikes) * 0.55;
     const X: [f32; 12] = [

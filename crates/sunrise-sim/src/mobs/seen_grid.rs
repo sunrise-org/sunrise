@@ -12,7 +12,7 @@ const CELL: f64 = 4.0;
 /// Snapshot indices by the column holding each box's minimum corner.
 #[derive(Default)]
 pub struct SeenGrid {
-    cells: FxHashMap<(i32, i32), Vec<u32>>,
+    cells: FxHashMap<(i32, i32), Vec<u32>>, // LOOKUP
     /// Recycled cell vectors kept across [`Self::rebuild`] calls to avoid per-tick allocations.
     free_lists: Vec<Vec<u32>>,
     cell_of: Vec<(i32, i32)>,
@@ -47,7 +47,7 @@ impl SnapshotWidths {
     }
 
     pub fn new(boxes: impl Iterator<Item = Aabb>) -> Option<Self> {
-        let mut widths = BTreeMap::new();
+        let mut widths = BTreeMap::new(); // LOOKUP
         for bounds in boxes {
             *widths.entry(Self::key(bounds)?).or_insert(0) += 1;
         }
@@ -79,6 +79,7 @@ impl SeenGrid {
         assert_eq!(self.cell_of, expected.cell_of, "snapshot columns");
         assert_eq!(self.reach.to_bits(), expected.reach.to_bits(), "grid reach");
         assert_eq!(self.entries, expected.entries, "grid entry override");
+        // ORDER-FREE: asserts each column
         for (at, slots) in self.cells.iter().filter(|(_, slots)| !slots.is_empty()) {
             assert_eq!(Some(slots), expected.cells.get(at), "grid column {at:?}");
         }
@@ -105,6 +106,7 @@ impl SeenGrid {
     /// Replaces the grid's contents with `boxes` while reusing the hash map,
     /// `cell_of` buffer, and pooled cell vectors across ticks.
     pub fn rebuild(&mut self, boxes: impl Iterator<Item = Aabb>) {
+        // ORDER-FREE: pooled buffers, order reaches no output
         for (_, mut list) in self.cells.drain() {
             list.clear();
             self.free_lists.push(list);

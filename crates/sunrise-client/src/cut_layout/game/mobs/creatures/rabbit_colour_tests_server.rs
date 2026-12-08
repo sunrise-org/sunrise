@@ -172,7 +172,9 @@ fn a_baby_rabbit_takes_a_parents_colour_or_a_fresh_biome_variant() {
             let seen = counts[usize::from(v)] as f64 / f64::from(n);
             assert!(
                 (seen - vanilla).abs() < 0.03,
-                "variant {v}: {seen:.3} of the babies, vanilla gives {vanilla:.3}"
+                "variant {v}: {} of the babies, vanilla gives {}",
+                sunrise_core::java_number::format_fixed(seen, 3),
+                sunrise_core::java_number::format_fixed(vanilla, 3)
             );
         }
         assert!(

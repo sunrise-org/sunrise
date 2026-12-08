@@ -1,6 +1,6 @@
 use super::tests::WeaponProbe;
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::TryIntoApi;
 use sunrise_items::items::{ItemStack, Items};
@@ -8,8 +8,8 @@ use sunrise_world::loot::{bind::GenerationSources, bind::LootRegistry, kinds::Re
 use sunrise_world::rows::{RegistryRows, RowRegistry};
 
 struct LootSources {
-    rows: [HashMap<String, u32>; 4],
-    block_tags: HashSet<String>,
+    rows: [FxHashMap<String, u32>; 4], // LOOKUP
+    block_tags: FxHashSet<String>,     // LOOKUP
 }
 
 impl LootSources {
@@ -18,7 +18,7 @@ impl LootSources {
             ids.into_iter()
                 .enumerate()
                 .map(|(row, id)| (id.to_owned(), row as u32))
-                .collect::<HashMap<_, _>>()
+                .collect::<FxHashMap<_, _>>()
         };
         let mut blocks: Vec<&str> = items.block_items.keys().map(String::as_str).collect();
         blocks.sort_unstable();
@@ -39,7 +39,7 @@ impl LootSources {
         ];
         Self {
             rows,
-            block_tags: items.block_tags.keys().cloned().collect(),
+            block_tags: items.block_tags.keys().cloned().collect(), // ORDER-FREE: collected into a lookup set
         }
     }
 }

@@ -83,7 +83,7 @@ pub(crate) mod tests {
             self.clicks.fetch_add(1, Ordering::Relaxed);
             let mut dimensions = draft.dimensions().clone();
             if let Some(sunrise_core::nbt::Tag::Compound(overworld)) =
-                dimensions.get_mut(&"minecraft:overworld".into())
+                dimensions.get_str_mut("minecraft:overworld")
             {
                 overworld.insert(
                     "type".into(),
@@ -280,7 +280,7 @@ pub(crate) mod tests {
             }
             let mut dimensions = host.preset_editor_dimensions().unwrap();
             let sunrise_core::nbt::Tag::Compound(overworld) =
-                dimensions.get_mut(&"minecraft:overworld".into()).unwrap()
+                dimensions.get_str_mut("minecraft:overworld").unwrap()
             else {
                 unreachable!()
             };
@@ -622,7 +622,7 @@ pub(crate) mod tests {
                     let after_click = game.preset_editor_dimensions(lp).unwrap();
                     assert_eq!(
                         after_click
-                            .get(&"minecraft:overworld".into())
+                            .get_str("minecraft:overworld")
                             .unwrap()
                             .get("type"),
                         Some(&sunrise_core::nbt::Tag::String(
@@ -644,7 +644,7 @@ pub(crate) mod tests {
                     let dimensions = game.preset_editor_dimensions(lp).unwrap();
                     assert_eq!(
                         dimensions
-                            .get(&"minecraft:overworld".into())
+                            .get_str("minecraft:overworld")
                             .unwrap()
                             .get("type"),
                         Some(&sunrise_core::nbt::Tag::String(

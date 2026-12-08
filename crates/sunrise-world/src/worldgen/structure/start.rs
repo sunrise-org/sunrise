@@ -1620,7 +1620,7 @@ pub fn resolve_aliases(
     ));
     fn visit(
         binding: &PoolAliasBinding,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
         map: &mut BTreeMap<String, String>,
     ) {
         match binding {

@@ -1035,7 +1035,8 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                         Ok(true)
                     );
                 }
-                let before_random = <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get());
+                let level_random = lp.common.lv.world.random.get();
+                let before_random = (level_random.state(), level_random.cached_gaussian());
                 let mob_count = lp.common.lv.bodies.mobs.iter().len();
                 let result = player.place_block(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -1124,8 +1125,9 @@ fn set_placed_by_writes_are_part_of_player_placement() {
                             u32::from(!probe.veto && !probe.collect)
                         );
                         if probe.veto {
+                            let level_random = lp.common.lv.world.random.get();
                             assert_eq!(
-                                <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
+                                (level_random.state(), level_random.cached_gaussian()),
                                 before_random
                             );
                         }

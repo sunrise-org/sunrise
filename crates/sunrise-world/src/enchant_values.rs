@@ -8,6 +8,7 @@ use crate::loot::providers::{eval_level_value, eval_value_effect, level_calc, ru
 use crate::loot::roll_random::RollRandom;
 use crate::loot::tree::{ConditionId, EnchantmentValueComponent, LevelValueId, ValueEffectId};
 use crate::loot::visit::VisitStack;
+use std::sync::Arc;
 use sunrise_core::jmath;
 
 /// `LevelBasedValue.calculate` through the provider engine.
@@ -21,23 +22,77 @@ pub fn level_value<I: LootItems>(
     eval_level_value(gen_, id, level, cx, visit)
 }
 
+/// A JSON `LevelBasedValue` bound once, for repeated `calculate`; one that does not bind reads as 0.
+#[derive(Clone)]
+pub struct BoundJsonLevelValue(JsonLevelValue);
+
+#[derive(Clone)]
+enum JsonLevelValue {
+    Constant(f32),
+    Bound(Arc<(LootGeneration, LevelValueId)>),
+    Unbound,
+}
+
+impl BoundJsonLevelValue {
+    /// Binds `value` alone, logging a value that does not bind.
+    pub fn bind(value: &serde_json::Value) -> Self {
+        if let Some(constant) = value.as_f64() {
+            return Self(JsonLevelValue::Constant(constant as f32));
+        }
+        match LootGeneration::bind_level_value(value, &crate::loot::EmptySources, "level_value") {
+            Ok(bound) => Self(JsonLevelValue::Bound(Arc::new(bound))),
+            Err(error) => {
+                log::warn!("level based value does not bind: {error}");
+                Self(JsonLevelValue::Unbound)
+            }
+        }
+    }
+
+    /// `LevelBasedValue.calculate`.
+    pub fn calculate(&self, level: u32) -> f32 {
+        match &self.0 {
+            JsonLevelValue::Constant(constant) => *constant,
+            JsonLevelValue::Bound(bound) => {
+                let level = i32::try_from(level).unwrap_or(i32::MAX);
+                level_calc(&bound.0, bound.1, level).unwrap_or_else(|error| {
+                    log::warn!("level based value refused: {error}");
+                    0.0
+                })
+            }
+            JsonLevelValue::Unbound => 0.0,
+        }
+    }
+}
+
 /// `LevelBasedValue.calculate` of a JSON value bound alone; a value that does not bind reads as 0.
 pub fn eval_json_level_value(v: &serde_json::Value, level: u32) -> f32 {
-    if let Some(constant) = v.as_f64() {
-        return constant as f32;
+    BoundJsonLevelValue::bind(v).calculate(level)
+}
+
+/// A JSON enchantment value effect bound once, for repeated `process`; one that does not bind leaves the value.
+#[derive(Clone)]
+pub struct BoundJsonValueEffect(Option<Arc<(LootGeneration, ValueEffectId)>>);
+
+impl BoundJsonValueEffect {
+    /// Binds `effect` alone, logging an effect that does not bind.
+    pub fn bind(effect: &serde_json::Value) -> Self {
+        match LootGeneration::bind_value_effect(effect, &crate::loot::EmptySources, "effect") {
+            Ok(bound) => Self(Some(Arc::new(bound))),
+            Err(error) => {
+                log::warn!("enchantment value effect does not bind: {error}");
+                Self(None)
+            }
+        }
     }
-    let level = i32::try_from(level).unwrap_or(i32::MAX);
-    let bound = LootGeneration::bind_level_value(v, &crate::loot::EmptySources, "level_value");
-    match bound.map(|(gen_, id)| level_calc(&gen_, id, level)) {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            log::warn!("level based value refused: {error}");
-            0.0
-        }
-        Err(error) => {
-            log::warn!("level based value does not bind: {error}");
-            0.0
-        }
+
+    /// `EnchantmentValueEffect.process`.
+    pub fn process(&self, level: u32, random: &mut dyn RollRandom, value: f32) -> f32 {
+        let Some(bound) = &self.0 else { return value };
+        let level = i32::try_from(level).unwrap_or(i32::MAX);
+        run_value_effect(&bound.0, bound.1, level, value, random).unwrap_or_else(|error| {
+            log::warn!("enchantment value effect refused: {error}");
+            value
+        })
     }
 }
 
@@ -48,19 +103,7 @@ pub fn eval_json_value_effect(
     random: &mut dyn RollRandom,
     value: f32,
 ) -> f32 {
-    let level = i32::try_from(level).unwrap_or(i32::MAX);
-    let bound = LootGeneration::bind_value_effect(effect, &crate::loot::EmptySources, "effect");
-    match bound.map(|(gen_, id)| run_value_effect(&gen_, id, level, value, random)) {
-        Ok(Ok(value)) => value,
-        Ok(Err(error)) => {
-            log::warn!("enchantment value effect refused: {error}");
-            value
-        }
-        Err(error) => {
-            log::warn!("enchantment value effect does not bind: {error}");
-            value
-        }
-    }
+    BoundJsonValueEffect::bind(effect).process(level, random, value)
 }
 
 fn requirements_hold<I: LootItems>(

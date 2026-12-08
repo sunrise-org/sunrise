@@ -27,7 +27,7 @@ use sunrise_client::{
 use sunrise_core::{
     geometry::{Axis, Vec3},
     identifier::Identifier,
-    random::LegacyRandom,
+    random::{LegacyRandom, RandomSource},
 };
 use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
 use sunrise_items::loot_caps::{ItemCaps, ItemRegistries};
@@ -192,7 +192,7 @@ impl<'a> BlockRolls<'a> {
         registry: &BlockRegistry,
         state: BlockStateId,
         held: Option<&ItemStack>,
-        random: &mut LegacyRandom,
+        random: &mut impl RandomSource,
     ) -> Result<Vec<ItemStack>> {
         let (Some(row), Some(name)) = (
             registry.state(state),

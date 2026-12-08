@@ -5,17 +5,40 @@
 //! sets the owner), so a ghast it meets dies of it (`Ghast.isReflectedFireball`).
 //! The tag is read as bound, so a data pack's change to it applies.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_sim::{
     mobs::Who,
     projectiles::{Projectile, ProjectileKind, Turn},
     store::{
-        base::{u128_to_uuid, uuid_to_u128},
+        base::{SHARED_FLAG_ON_FIRE, u128_to_uuid, uuid_to_u128},
+        classes_generated::{
+            AbstractArrowC, ArrowC, EntityC, FireballC, ThrowableItemProjectileC, WitherSkullC,
+        },
         key::EntityKey,
         occupant::ServerOccupant,
         owner::EntityOwner,
     },
 };
+
+/// `AbstractArrow.FLAG_CRIT` in `ID_FLAGS`.
+pub(in crate::game) const ARROW_FLAG_CRIT: i8 = 1;
+/// `AbstractArrow.FLAG_NOPHYSICS` in `ID_FLAGS`.
+pub(in crate::game) const ARROW_FLAG_NO_PHYSICS: i8 = 2;
+
+/// `flags` with `bit` set or cleared.
+pub(in crate::game) fn with_flag(flags: i8, bit: i8, on: bool) -> i8 {
+    if on { flags | bit } else { flags & !bit }
+}
+
+/// What an arrow syncs: the critical and no-physics flags, the pierce level and in-ground.
+#[derive(Clone, Copy)]
+struct ArrowSlots {
+    critical: bool,
+    no_physics: bool,
+    pierce: i8,
+    in_ground: bool,
+}
 
 /// `Projectile.onRedirectProjectile`: another projectile hit `p`, which turns
 /// with `deflect(AIM_DEFLECT, hitter's owner, hitter's owner, true, 1.0)`.
@@ -260,7 +283,70 @@ impl ServerGame<'_> {
             actor.set_velocity(vel);
             actor.set_rotation(rotation.0, rotation.1);
         }
+        drop(edit);
+        self.sync_projectile_slots(lp, key);
         true
+    }
+
+    /// Writes the projectile `key`'s synced slots from its domain state (the item through `assign`, per the paired authority), then drains the latches they set.
+    pub(in crate::game) fn sync_projectile_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(p) = lp.common.lv.bodies.projectiles.get(key) else {
+            return;
+        };
+        let arrow = p.arrow.as_deref().map(|a| ArrowSlots {
+            critical: matches!(
+                p.kind,
+                ProjectileKind::Arrow { critical: true, .. }
+                    | ProjectileKind::SpectralArrow { critical: true, .. }
+            ),
+            no_physics: a.no_physics,
+            pierce: a.pierce as i8,
+            in_ground: a.in_ground,
+        });
+        let color = p.arrow_effect_color();
+        let dangerous = matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true });
+        let (no_gravity, air) = (p.no_gravity, p.air_supply);
+        let on_fire = p.arrow.as_deref().map_or(p.synced_fire, |a| a.synced_fire);
+        let stack = p.item.clone().or_else(|| p.thrown_item_stack());
+        let assign = self.display_item_assign(&stack);
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, bodies| {
+            if let Some(mut synced) = edit.synced(at) {
+                if let Some(mut view) = synced.view::<EntityC>() {
+                    let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                    let fire = with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire);
+                    let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, fire);
+                    let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
+                    let _ = view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
+                }
+                if let Some(a) = arrow
+                    && let Some(mut view) = synced.view::<AbstractArrowC>()
+                {
+                    let flags = view.get(AbstractArrowC::ID_FLAGS);
+                    let flags = with_flag(flags, ARROW_FLAG_CRIT, a.critical);
+                    let flags = with_flag(flags, ARROW_FLAG_NO_PHYSICS, a.no_physics);
+                    let _ = view.set(AbstractArrowC::ID_FLAGS, flags);
+                    let _ = view.set(AbstractArrowC::PIERCE_LEVEL, a.pierce);
+                    let _ = view.set(AbstractArrowC::IN_GROUND, a.in_ground);
+                }
+                if let Some(mut view) = synced.view::<ArrowC>() {
+                    let _ = view.set(ArrowC::ID_EFFECT_COLOR, color);
+                }
+                if let Some(mut view) = synced.view::<WitherSkullC>() {
+                    let _ = view.set(WitherSkullC::DATA_DANGEROUS, dangerous);
+                }
+                if let Some(mut view) = synced.view::<FireballC>() {
+                    let _ = view.assign(FireballC::DATA_ITEM_STACK, assign);
+                } else if let Some(mut view) = synced.view::<ThrowableItemProjectileC>() {
+                    let _ = view.assign(ThrowableItemProjectileC::DATA_ITEM_STACK, assign);
+                }
+            }
+            drain_effect_latches(edit, bodies, at);
+        });
     }
 }
 
@@ -344,15 +430,15 @@ impl ServerGame<'_> {
 }
 
 /// `AbstractArrow.onSyncedDataUpdated`: a newly set in-ground flag on a live, ticked arrow starts its seven-tick shake.
-pub(in crate::game) fn arrow_sync_in_ground_shake(
-    store: &mut sunrise_sim::store::entity_store::EntityStore<ServerOccupant>,
+pub(crate) fn arrow_sync_in_ground_shake(
+    edit: &mut sunrise_sim::store::entity_store::ServerEdit<'_>,
     bodies: &mut sunrise_gameplay_common::game::resident_state::LevelBodies,
     at: ServerOccupant,
 ) {
     let ServerOccupant::Entity(key) = at else {
         return;
     };
-    let Some(base) = store.base(key) else {
+    let Some(base) = edit.store().base(key) else {
         return;
     };
     if base.tick_count == 0 {

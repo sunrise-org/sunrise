@@ -7,7 +7,7 @@ use super::dynamic::{
 };
 use super::json;
 use super::schema::{Key, Ty, key};
-use sunrise_core::{java_uri, nbt::Tag, text::parse_java_integer};
+use sunrise_core::{java_string, java_uri, nbt::Tag, text::parse_java_integer};
 
 pub(super) fn register(out: &mut Vec<(Key, FixFn)>) {
     out.push((key(4290, 0), |cx| cx.each(Ty::TextComponent, unflatten)));
@@ -166,9 +166,10 @@ fn fix_click_event(mut c: Tag) -> Option<Tag> {
 /// `new URI(uri)` succeeds with an http or https scheme.
 fn valid_uri(uri: &str) -> bool {
     java_uri::parse(uri).is_ok_and(|parsed| {
-        parsed
-            .scheme()
-            .is_some_and(|scheme| matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https"))
+        parsed.scheme().is_some_and(|scheme| {
+            let lower: String = scheme.chars().map(java_string::to_lower_char).collect();
+            matches!(lower.as_str(), "http" | "https")
+        })
     })
 }
 

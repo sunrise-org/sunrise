@@ -7,6 +7,7 @@ use super::{
     data::{SyncData, json_to_nbt},
     recipes::{BookIngredient, BookProjections, BookRecipe, BookRecipeKind},
 };
+use crate::fast_hash::FxHashMap;
 use crate::{
     advancements::{Progress, Tree},
     recipe_book::{Category, RecipeIndex, Settings, crafting_category, crafting_station},
@@ -25,7 +26,7 @@ pub struct ServerAdvancements {
     kids: Vec<Vec<usize>>,
     layout: Vec<Option<(i32, f32)>>,
     /// Typed recipe-book projections built once from the decoded load cohort.
-    pub(super) recipes: BTreeMap<String, BookRecipe>,
+    pub(super) recipes: BTreeMap<String, BookRecipe>, // LOOKUP
     displays: RecipeIndex,
     /// RecipeManager.unpackRecipeInfo's group numbers.
     groups: HashMap<String, i32>,
@@ -151,7 +152,7 @@ impl ServerAdvancements {
 
     /// Drop progress for advancements or criteria absent from the reloaded tree.
     pub fn prune_progress(&self, progress: &mut Progress) {
-        let by_id: HashMap<&str, &crate::advancements::Advancement> =
+        let by_id: FxHashMap<&str, &crate::advancements::Advancement> = // LOOKUP
             self.tree.list.iter().map(|a| (a.id.as_str(), a)).collect();
         progress
             .criteria

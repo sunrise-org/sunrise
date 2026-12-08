@@ -291,23 +291,22 @@ impl crate::game::ServerGame<'_> {
             .and_then(|base| kind_spec(base.kind))
             .map(|spec| spec.family);
         // Getting out goes through the put-back at the end of `guest_turn`, which tells the client and teleports it (ServerPlayer.dismountTo).
-        let seat = self.as_player(lp, conn, |game, lp| {
-            game.ride_tick_position(lp, keys, vehicle, family)
+        self.as_player(lp, conn, |game, lp| {
+            game.ride_tick(lp, keys, vehicle, family)
         });
-        if let Some(Some(at)) = seat {
-            self.seat_guest_body(lp, gi, at, false);
-        }
     }
 
-    /// The acting player's ride tick on its `vehicle` of `family`: the seat it keeps, or none once it got out.
-    fn ride_tick_position(
+    /// The acting player's ride tick on its `vehicle` of `family`: its input, and getting out; its seat is `position_passenger`'s.
+    fn ride_tick(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         keys: Keys,
         vehicle: ServerOccupant,
         family: Option<Family>,
-    ) -> Option<[f64; 3]> {
-        let vehicle_wire = self.occupant_wire(lp, vehicle)?;
+    ) {
+        let Some(vehicle_wire) = self.occupant_wire(lp, vehicle) else {
+            return;
+        };
         match family {
             Some(Family::Cushion) => {
                 self.tick_cushion_riding(lp, keys);
@@ -318,33 +317,29 @@ impl crate::game::ServerGame<'_> {
             Some(Family::Boat) => {
                 if keys.shift {
                     self.dismount_boat(lp, vehicle_wire);
-                    return None;
+                    return;
                 }
-                let p = self.position_boat_player(lp, vehicle_wire);
-                let yaw = lp.common.lv.store.base(vehicle.entity_key()?)?.yaw;
+                self.position_boat_player(lp, vehicle_wire);
+                let Some(yaw) = vehicle
+                    .entity_key()
+                    .and_then(|key| lp.common.lv.store.base(key))
+                    .map(|base| base.yaw)
+                else {
+                    return;
+                };
                 // AbstractBoat.positionRider's clampRotation sets the raw body yaw.
                 if let Some(player) = lp.common.pl.player.as_mut() {
                     player.body_yaw = yaw;
                 }
-                return Some([p.x, p.y, p.z]);
             }
             Some(Family::Mob) => {
-                if self.tick_mount_riding(lp, keys) {
-                    let me = ServerOccupant::Player(self.server_acting_body(lp)?);
-                    let vehicle = self.acting_vehicle(lp)?;
-                    let at = self.server_passenger_riding_position(lp, vehicle, me)?;
-                    return Some([at.x, at.y, at.z]);
-                }
+                self.tick_mount_riding(lp, keys);
             }
             _ if self.seat(lp, vehicle_wire).is_some() => {
-                let p = self.tick_seat_riding(lp, keys)?;
-                return Some([p.x, p.y, p.z]);
+                self.tick_seat_riding(lp, keys);
             }
             _ => {}
         }
-        self.acting_vehicle(lp)?;
-        let p = lp.common.pl.player.as_ref()?.position;
-        Some([p.x, p.y, p.z])
     }
 
     /// ServerGamePacketListenerImpl.tickPlayer records the vehicle's last good position after doTick, so movement by the server is not held against the rider's next packet.
@@ -757,6 +752,7 @@ impl crate::game::ServerGame<'_> {
                     Some(self.items()),
                     Some(&self.common.pack.block_registries),
                     &self.common.damage_hooks,
+                    server_damage_tags!(self),
                 )
                 .with_variants(self.world_variants())
                 .with_reads(crate::game::entity_server::hit_reads_of!(lp; self))

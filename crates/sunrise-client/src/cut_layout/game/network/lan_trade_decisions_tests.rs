@@ -326,7 +326,10 @@ pub(crate) fn prepare_work(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     save: &std::path::Path,
 ) {
-    use sunrise_core::{geometry::Vec3, random::LegacyRandom};
+    use sunrise_core::{
+        geometry::Vec3,
+        random::{LegacyRandom, LevelRandom},
+    };
     use sunrise_sim::mobs::villager_brain;
 
     game.server.session.install_fixture_root(save.to_path_buf());
@@ -352,7 +355,7 @@ pub(crate) fn prepare_work(
         .unwrap();
     game.level_data.game_time = WORK_TICK;
     game.set_day_time(&lp.common.lv, WORK_TICK);
-    **lp.common.lv.world.random.get_mut() = LegacyRandom::new(4096);
+    *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(4096));
     let at = Vec3::new(1.5, 80.0, 0.5);
     let handle = game.entity(lp, 40).unwrap();
     game.entity_set_pos(lp, handle, [at.x, at.y, at.z]).unwrap();

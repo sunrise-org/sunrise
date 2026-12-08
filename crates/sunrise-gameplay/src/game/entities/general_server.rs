@@ -391,6 +391,7 @@ impl crate::game::ServerGame<'_> {
         let key = edit
             .spawn(base, ColdBase::new(), bounds, true)
             .expect("the admission refused every live uuid");
+        row.write_base_slots(&mut edit, key);
         edit.commit().expect("a root spawn scope commits");
         lp.common.lv.bodies.general.insert(key, row);
         if let Some(vehicle) = mount.and_then(mod_api::EntityId::new) {

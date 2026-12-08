@@ -17,17 +17,16 @@ macro_rules! owner_random {
                 let random = random.with_level_owned($level_owned);
                 Self(random)
             }
+
+            /// The 48-bit generator state (differential tests compare it).
+            #[inline]
+            pub fn state(&self) -> u64 { self.0.state() }
+
+            /// The cached second `nextGaussian` value, if one is pending.
+            #[inline]
+            pub fn cached_gaussian(&self) -> Option<f64> { self.0.cached_gaussian() }
         }
 
-        impl std::ops::Deref for $name {
-            type Target = LegacyRandom;
-            #[inline]
-            fn deref(&self) -> &LegacyRandom { &self.0 }
-        }
-        impl std::ops::DerefMut for $name {
-            #[inline]
-            fn deref_mut(&mut self) -> &mut LegacyRandom { &mut self.0 }
-        }
 
         impl RandomSource for $name {
             type Positional = $positional;

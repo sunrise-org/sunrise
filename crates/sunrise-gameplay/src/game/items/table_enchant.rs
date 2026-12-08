@@ -5,7 +5,7 @@ use super::*;
 /// Says once per item that its `apply_enchantments` parts answered a count other than the
 /// input's, which the table can't hold.
 fn refuse_table_count(item: &str, input: u32, answered: u32) {
-    static REFUSED: std::sync::Mutex<std::collections::BTreeSet<String>> =
+    static REFUSED: std::sync::Mutex<std::collections::BTreeSet<String>> = // LOOKUP
         std::sync::Mutex::new(std::collections::BTreeSet::new());
     if REFUSED
         .lock()

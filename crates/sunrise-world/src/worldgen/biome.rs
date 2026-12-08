@@ -44,9 +44,9 @@ pub struct BiomeGenerationRegistries<'a> {
     dir: &'a Path,
     packs: &'a WorldgenOverrides,
     blocks: &'static BlockRegistry,
-    biome_ids: BTreeMap<String, BiomeId>,
+    biome_ids: BTreeMap<String, BiomeId>, // LOOKUP
     bindings: OnceCell<FeatureBlockBindings<'static>>,
-    named: RefCell<BTreeMap<String, Arc<PlacedFeatureDefinition>>>,
+    named: RefCell<BTreeMap<String, Arc<PlacedFeatureDefinition>>>, // LOOKUP
 }
 
 impl<'a> BiomeGenerationRegistries<'a> {

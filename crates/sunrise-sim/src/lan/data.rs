@@ -2,11 +2,12 @@
 //! network order, with their data for clients that do not know the vanilla
 //! pack) and the tags of every registry, loaded from the prepared resources
 //! (`data/minecraft/...`) and the registries report.
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::{advancements::Tree, chunk::LevelShapes, items::Items};
 use indexmap::IndexSet;
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     path::{Path, PathBuf},
     sync::Arc,
 };
@@ -91,9 +92,9 @@ pub fn is_dynamic_registry(registry: &str) -> bool {
 /// worldgen/dimension condition loading, startup `WorldRest`, and staged world entry.
 #[derive(Default)]
 pub struct StaticLayerView {
-    pub ids: BTreeMap<String, std::collections::BTreeSet<String>>,
-    pub tags: BTreeMap<String, BTreeMap<String, Vec<String>>>,
-    pub prebound_tags: BTreeMap<String, BTreeMap<String, bool>>,
+    pub ids: BTreeMap<String, std::collections::BTreeSet<String>>, // LOOKUP
+    pub tags: BTreeMap<String, BTreeMap<String, Vec<String>>>,     // LOOKUP
+    pub prebound_tags: BTreeMap<String, BTreeMap<String, bool>>,   // LOOKUP
 }
 
 impl StaticLayerView {
@@ -109,15 +110,16 @@ impl StaticLayerView {
             .map(|(registry, tags)| {
                 (
                     registry.as_str(),
-                    tags.iter()
+                    tags.iter() // ORDER-FREE: sorted keys
                         .map(|(tag, held)| (tag.as_str(), *held))
                         .collect::<Vec<_>>(),
                 )
             })
+            // ORDER-FREE: sorted keys
             .chain(self.tags.iter().map(|(registry, tags)| {
                 (
                     registry.as_str(),
-                    tags.iter()
+                    tags.iter() // ORDER-FREE: sorted keys
                         .map(|(tag, members)| (tag.as_str(), !members.is_empty()))
                         .collect::<Vec<_>>(),
                 )
@@ -126,7 +128,7 @@ impl StaticLayerView {
             .with_registries(
                 self.ids
                     .iter()
-                    .map(|(registry, ids)| (registry.as_str(), ids.iter().map(String::as_str))),
+                    .map(|(registry, ids)| (registry.as_str(), ids.iter().map(String::as_str))), // ORDER-FREE: sorted keys
             )
             .with_tags(tags)
     }
@@ -146,10 +148,11 @@ where
     I: IntoIterator<Item = (&'a str, bool)>,
 {
     let mut view = StaticLayerView::default();
+    // ORDER-FREE: inserts into sorted map
     for (registry, tags) in prebound_tags {
         view.prebound_tags.insert(
             registry.to_owned(),
-            tags.into_iter()
+            tags.into_iter() // ORDER-FREE: inserts into sorted map
                 .map(|(tag, held)| (tag.to_owned(), held))
                 .collect(),
         );
@@ -179,6 +182,7 @@ where
             dir.entry_ids().iter().map(ToString::to_string).collect(),
         );
     }
+    // ORDER-FREE: sorted keys
     for (registry, ids) in &view.ids {
         if view.prebound_tags.contains_key(registry) {
             continue;
@@ -256,7 +260,7 @@ pub fn registry_tag_bindings(
         None => std::borrow::Cow::Borrowed(registry),
     };
     sunrise_world::tag_layers::load(resources, &kind, overlay, contains)
-        .map(|tags| tags.into_iter().collect())
+        .map(|tags| tags.into_iter().collect()) // ORDER-FREE: collected into sorted map
         .map_err(|error| error.to_string())
 }
 
@@ -309,7 +313,7 @@ impl FrozenDamage {
         catalog: &sunrise_world::damage_source::Catalog,
         overlay: &sunrise_world::loot::PackOverlay<'_>,
     ) -> Self {
-        let packed: HashSet<_> = overlay.kind("damage_type").map(|(id, _)| id).collect();
+        let packed: FxHashSet<_> = overlay.kind("damage_type").map(|(id, _)| id).collect(); // LOOKUP
         let mut definitions: Vec<_> = catalog.entries().map(|(_, d)| d).collect();
         definitions.sort_by_cached_key(|d| {
             let (ns, path) = d.name.split_once(':').expect("canonical damage identifier");
@@ -1011,7 +1015,7 @@ impl SyncData {
                 // without the gameplay-only exported damage catalog.
                 let mut files = sunrise_world::damage_source::resource_files(resources, path)
                     .map_err(|e| e.to_string())?;
-                let packed: HashSet<_> = overlay.kind(path).map(|(id, _)| id).collect();
+                let packed: FxHashSet<_> = overlay.kind(path).map(|(id, _)| id).collect(); // LOOKUP
                 for (id, versions) in overlay.kind(path) {
                     files.insert(
                         id.into(),
@@ -1023,7 +1027,7 @@ impl SyncData {
                     // Only the load conditions are decoded as a `Value`: the definition's own
                     // parser accepts numbers `Value` refuses (an exhaustion of `1e400` is
                     // infinity, as in vanilla), so the whole file must not go through it.
-                    let top: BTreeMap<String, &serde_json::value::RawValue> =
+                    let top: BTreeMap<String, &serde_json::value::RawValue> = // LOOKUP
                         serde_json::from_slice(&bytes)
                             .map_err(|e| format!("damage type {id}: {e}"))?;
                     let mut keys = serde_json::Map::new();
@@ -1149,7 +1153,7 @@ impl SyncData {
             // TagLoader.loadPendingTags does not rebind a registry when
             // no tags were built. Play reloads and future joins both send
             // the complete current snapshot, including retained bindings.
-            let loaded: HashSet<_> = tags
+            let loaded: FxHashSet<_> = tags // LOOKUP
                 .registries
                 .iter()
                 .map(|r| r.registry.as_str())
@@ -1251,6 +1255,7 @@ impl SyncData {
                 );
             }
         }
+        // ORDER-FREE: inserts into keyed map
         for tags in &self.tags.registries {
             if holders.registries.contains_key(&tags.registry) {
                 holders.tags.insert(
@@ -1394,7 +1399,8 @@ impl SyncData {
         builtin: &'a Builtin,
         dynamic: &'a Dynamic,
         key: &str,
-    ) -> Option<HashMap<&'a str, i32>> {
+    ) -> Option<FxHashMap<&'a str, i32>> {
+        // LOOKUP
         if let Some(ids) = builtin.get(key) {
             return Some(
                 ids.names
@@ -1520,7 +1526,7 @@ impl SyncData {
         dirs.sort_by(|a, b| a.id().cmp(b.id()));
         let mut registries = Vec::with_capacity(dirs.len());
         for dir in dirs {
-            let names: HashMap<String, i32> = dir
+            let names: FxHashMap<String, i32> = dir // LOOKUP
                 .entry_ids()
                 .iter()
                 .enumerate()

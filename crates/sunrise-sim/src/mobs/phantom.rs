@@ -5,8 +5,11 @@ use super::{
     control::MoveKind,
     goals::{Cx, Goal, MOVE, TARGET, goal_clone, reduced},
 };
-use sunrise_core::geometry::trig::Mth;
-use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_core::geometry::trig::{self, DEG_TO_RAD, Mth, RAD_TO_DEG};
+use sunrise_core::{geometry::Vec3, mth, random::RandomSource};
+
+/// `Phantom.FLAP_DEGREES_PER_TICK`.
+const FLAP_DEGREES_PER_TICK: f32 = 7.448_451;
 
 /// Phantom state in `Extra`: `flag` swooping, `home` the anchor,
 /// `vector` the move target, `phantom_move_speed` the move control's speed.
@@ -175,7 +178,7 @@ impl CircleAroundAnchor {
             at.y.floor() as i32,
             at.z.floor() as i32,
         ]);
-        self.angle += self.clockwise * 15.0f32.to_radians();
+        self.angle += self.clockwise * 15.0 * DEG_TO_RAD;
         m.extra.vector = [
             f64::from(a[0]) + f64::from(self.distance * self.angle.mcos()),
             f64::from(a[1]) + f64::from(-4.0 + self.height),
@@ -318,17 +321,6 @@ impl Goal for SweepAttack {
         }
     }
 }
-fn approach(from: f32, to: f32, step: f32) -> f32 {
-    if from < to {
-        (from + step).min(to)
-    } else {
-        (from - step).max(to)
-    }
-}
-fn wrap(d: f32) -> f32 {
-    let r = d.rem_euclid(360.0);
-    if r >= 180.0 { r - 360.0 } else { r }
-}
 /// `PhantomMoveControl`: bank toward the move target, faster on a straight
 /// line.
 pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
@@ -348,24 +340,22 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
         sd = (dx * dx + dz * dz).sqrt();
         let sd2 = (dx * dx + dz * dz + dy * dy).sqrt();
         let prev = m.yaw;
-        let angle = dz.atan2(dx) as f32;
-        let a = wrap(m.yaw + 90.0);
-        let b = wrap(angle.to_degrees());
-        // Mth.approachDegrees
-        let diff = wrap(b - a);
-        m.yaw = a + diff.clamp(-4.0, 4.0) - 90.0;
+        let angle = trig::atan2(dz, dx) as f32;
+        let a = mth::wrap_degrees_f32(m.yaw + 90.0);
+        let b = mth::wrap_degrees_f32(angle * RAD_TO_DEG);
+        m.yaw = mth::approach_degrees(a, b, 4.0) - 90.0;
         m.body_yaw = m.yaw;
-        if wrap(prev - m.yaw).abs() < 3.0 {
-            speed = approach(speed, 1.8, 0.005 * (1.8 / speed));
+        if mth::degrees_difference_abs(prev, m.yaw) < 3.0 {
+            speed = mth::approach(speed, 1.8, 0.005 * (1.8 / speed));
         } else {
-            speed = approach(speed, 0.2, 0.025);
+            speed = mth::approach(speed, 0.2, 0.025);
         }
-        let x_rot = -((-dy).atan2(sd) as f32).to_degrees();
+        let x_rot = -trig::atan2_degrees(-dy, sd);
         m.head_pitch = x_rot;
-        let move_angle = (m.yaw + 90.0).to_radians();
+        let move_angle = (m.yaw + 90.0) * DEG_TO_RAD;
         let tx = f64::from(speed * move_angle.mcos()) * (dx / sd2).abs();
         let tz = f64::from(speed * move_angle.msin()) * (dz / sd2).abs();
-        let ty = f64::from(speed * x_rot.to_radians().msin()) * (dy / sd2).abs();
+        let ty = f64::from(speed * (x_rot * DEG_TO_RAD).msin()) * (dy / sd2).abs();
         let v = base.velocity;
         base.velocity = Vec3::new(
             v.x + (tx - v.x) * 0.2,
@@ -379,21 +369,21 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
 }
 /// `PhantomModel.setupAnim` (flap time offset by the id).
 pub fn anim(m: &Mob, base: &EntityBase, s: &super::anim::State, p: &mut super::anim::Poses) {
-    let flap = (base.id.get() as f32 * 3.0 + s.age) * 7.448_451_f32.to_radians();
-    let wing = flap.mcos() * 16.0f32.to_radians();
+    let flap = (base.id.get() as f32 * 3.0 + s.age) * FLAP_DEGREES_PER_TICK * DEG_TO_RAD;
+    let wing = flap.mcos() * 16.0 * DEG_TO_RAD;
     p.zrot("left_wing_base", wing);
     p.zrot("left_wing_tip", wing);
     p.zrot("right_wing_base", -wing);
     p.zrot("right_wing_tip", -wing);
-    let tail = -(5.0 + (flap * 2.0).mcos() * 5.0f32).to_radians();
+    let tail = -(5.0 + (flap * 2.0).mcos() * 5.0) * DEG_TO_RAD;
     p.xrot("tail_base", tail);
     p.xrot("tail_tip", tail);
 }
 /// The flap sound when a wingbeat begins (`Phantom.isFlapping`).
 pub fn flap_sound(m: &Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     let t = base.id.get() as f32 * 3.0 + m.age as f32;
-    let a = (t * 7.448_451_f32.to_radians() + std::f32::consts::PI).mcos();
-    let b = ((t + 1.0) * 7.448_451_f32.to_radians() + std::f32::consts::PI).mcos();
+    let a = (t * FLAP_DEGREES_PER_TICK * DEG_TO_RAD + std::f32::consts::PI).mcos();
+    let b = ((t + 1.0) * FLAP_DEGREES_PER_TICK * DEG_TO_RAD + std::f32::consts::PI).mcos();
     if a > 0.0 && b <= 0.0 {
         events.push(MobEvent::Sound(
             "entity.phantom.flap",

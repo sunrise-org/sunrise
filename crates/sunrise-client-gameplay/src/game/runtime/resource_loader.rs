@@ -190,7 +190,7 @@ pub(in crate::game) struct EntityModels {
     /// BannerModel's pole and flag (a raid captain's banner).
     pub(in crate::game) banner: Option<(sunrise_client::mobs::Part, sunrise_client::mobs::Part)>,
     /// Named model layers indexed from `entity-models.json` for mod render queries.
-    pub(in crate::game) layers: sunrise_client::fast_hash::FxHashMap<String, mod_api::ModelPart>,
+    pub(in crate::game) layers: sunrise_client::fast_hash::FxHashMap<String, mod_api::ModelPart>, // LOOKUP
 }
 
 impl EntityModels {
@@ -198,7 +198,7 @@ impl EntityModels {
         document: Option<&sunrise_client::mobs::EntityModelDocument>,
     ) -> Self {
         let model = |key| document.and_then(|document| document.model(key));
-        let mut layers = sunrise_client::fast_hash::FxHashMap::default();
+        let mut layers = sunrise_client::fast_hash::FxHashMap::default(); // LOOKUP
         if let Some(document) = document {
             for key in document.keys() {
                 if let Some(part) = document.model(key) {

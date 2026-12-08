@@ -1239,16 +1239,16 @@ impl Codec<SetStructureBlock> for SetStructureBlock {
         let name = r.string(32767)?;
         let mut offset = [0; 3];
         for v in &mut offset {
-            *v = i32::from(r.i8()?).clamp(-48, 48);
+            *v = i32::from(r.i8()?).clamp(-48, 48); // fallback: ServerboundSetStructureBlockPacket(FriendlyByteBuf)
         }
         let mut size = [0; 3];
         for v in &mut size {
-            *v = i32::from(r.i8()?).clamp(0, 48);
+            *v = i32::from(r.i8()?).clamp(0, 48); // fallback: ServerboundSetStructureBlockPacket(FriendlyByteBuf)
         }
         let mirror = r.varint()?;
         let rotation = r.varint()?;
         let data = r.string(128)?;
-        let integrity = r.f32()?.clamp(0.0, 1.0);
+        let integrity = r.f32()?.clamp(0.0, 1.0); // fallback: ServerboundSetStructureBlockPacket(FriendlyByteBuf)
         let seed = r.varlong()?;
         let flags = r.i8()?;
         Ok(Self {

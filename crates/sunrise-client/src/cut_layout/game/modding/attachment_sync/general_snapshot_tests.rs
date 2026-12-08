@@ -104,7 +104,7 @@ fn robot(
 fn value_of(changes: &[sunrise_mod_runtime::attachments::AttachmentSync]) -> Option<i32> {
     changes
         .iter()
-        .find_map(|change| match change.value.as_ref()?.get(&"n".into()) {
+        .find_map(|change| match change.value.as_ref()?.get_str("n") {
             Some(Tag::Int(n)) => Some(*n),
             _ => None,
         })

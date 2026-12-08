@@ -1,5 +1,5 @@
 use mod_api::{LevelRef, RandomDraw};
-use sunrise_core::random::LegacyRandom;
+use sunrise_core::random::LevelRandom;
 use sunrise_gameplay_common::game::api_values::with_live_level_random;
 
 impl crate::game::ServerGame<'_> {
@@ -21,7 +21,7 @@ impl crate::game::ServerGame<'_> {
         &'a mut self,
         lp: &'a mut crate::game::server_side::ServerTurn,
         level: LevelRef,
-    ) -> Option<&'a mut LegacyRandom> {
+    ) -> Option<&'a mut LevelRandom> {
         if !self.common.is_logical_server() || !self.level_handle_current(lp, level) {
             return None;
         }

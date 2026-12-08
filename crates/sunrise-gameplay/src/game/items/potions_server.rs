@@ -35,6 +35,48 @@ use {
     sunrise_sim::projectiles::Projectile, sunrise_sim::projectiles::ProjectileKind,
 };
 
+/// `nextFloat` on the dying mob's own random, or the level's when a player dies.
+fn death_float(
+    random: Option<&mut LegacyRandom>,
+    lp: &mut crate::game::server_side::ServerTurn,
+) -> f32 {
+    match random {
+        Some(own) => own.next_float(),
+        None => lp.common.lv.world.random.get_mut().next_float(),
+    }
+}
+
+/// `nextInt(bound)` on the dying mob's own random, or the level's when a player dies.
+fn death_int_bound(
+    random: Option<&mut LegacyRandom>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    bound: i32,
+) -> i32 {
+    match random {
+        Some(own) => own.next_int_bound(bound),
+        None => lp.common.lv.world.random.get_mut().next_int_bound(bound),
+    }
+    .unwrap_or(0)
+}
+
+/// Top-level keys an `AreaEffectCloud` owns on load beyond the shared base keys.
+const CLOUD_KNOWN: &[&str] = &[
+    "Age",
+    "Duration",
+    "WaitTime",
+    "ReapplicationDelay",
+    "DurationOnUse",
+    "RadiusOnUse",
+    "RadiusPerTick",
+    "Radius",
+    "custom_particle",
+    "Owner",
+    "potion_contents",
+    "potion_duration_scale",
+    "invulnerable_time",
+    "Team",
+];
+
 impl crate::game::ServerGame<'_> {
     /// `InfestedMobEffect.onMobHurt` for the player: from half its height up,
     /// along where it looks.
@@ -652,13 +694,25 @@ impl crate::game::ServerGame<'_> {
         tag: &Tag,
     ) -> Option<u32> {
         let (_, cloud) = potion_cloud_from_nbt(tag)?;
-        self.spawn_cloud_body(lp, cloud).map(|(id, _)| id)
+        let mut cold = ColdBase::new();
+        crate::game::server_side::entity_io::capture_unknown_on_load(tag, CLOUD_KNOWN, &mut cold);
+        self.spawn_cloud_body_with_cold(lp, cloud, cold)
+            .map(|(id, _)| id)
     }
     /// `ServerLevel.addFreshEntity` of an `AreaEffectCloud`: its store row and its body under one key.
     pub(in crate::game) fn spawn_cloud_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         cloud: Breath,
+    ) -> Option<(u32, EntityKey)> {
+        self.spawn_cloud_body_with_cold(lp, cloud, ColdBase::new())
+    }
+    /// `spawn_cloud_body` keeping the unknown saved keys a loaded cloud carried in `cold`.
+    fn spawn_cloud_body_with_cold(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        cloud: Breath,
+        cold: ColdBase,
     ) -> Option<(u32, EntityKey)> {
         let id = self.take_entity_id();
         let uuid = sunrise_sim::save::insecure_uuid(&mut random_source::entity());
@@ -675,7 +729,7 @@ impl crate::game::ServerGame<'_> {
         base.fire_ticks = cloud.fire_ticks;
         let bounds = cloud_bounds(cloud.at, cloud.radius);
         let mut edit = self.edit_server(lp);
-        let key = edit.spawn(base, ColdBase::new(), bounds, true).ok()?;
+        let key = edit.spawn(base, cold, bounds, true).ok()?;
         edit.commit()?;
         lp.common.lv.bodies.clouds.insert(key, cloud);
         self.native_joins_flush(lp, false, 0);
@@ -1263,8 +1317,7 @@ impl crate::game::ServerGame<'_> {
         if effects.contains(&"wind_charged") {
             // A burst centred at half the height, radius 3 to 5.
             let center = [feet.x, feet.y + bounds.size().y / 2.0, feet.z];
-            let r = random.unwrap_or_else(|| lp.common.lv.world.random.get_mut());
-            let radius = 3.0 + r.next_float() * 2.0;
+            let radius = 3.0 + death_float(random, lp) * 2.0;
             // WindChargedMobEffect: the bearer bursts, a living source.
             let bearer = if player {
                 Some(self.own_entity_id(lp) as u32)
@@ -1445,19 +1498,13 @@ impl crate::game::ServerGame<'_> {
         pos: [i32; 3],
         mut random: Option<&mut LegacyRandom>,
     ) {
-        let r = random
-            .as_deref_mut()
-            .unwrap_or_else(|| lp.common.lv.world.random.get_mut());
-        let wanted = 2 + r.next_int_bound(2).unwrap_or(0) as usize;
+        let wanted = 2 + death_int_bound(random.as_deref_mut(), lp, 2) as usize;
         let mut chosen: Vec<[i32; 3]> = Vec::new();
         for _ in 0..15 {
-            let r = random
-                .as_deref_mut()
-                .unwrap_or_else(|| lp.common.lv.world.random.get_mut());
             let at = [
-                pos[0] - 1 + r.next_int_bound(3).unwrap_or(0),
-                pos[1] - 1 + r.next_int_bound(3).unwrap_or(0),
-                pos[2] - 1 + r.next_int_bound(3).unwrap_or(0),
+                pos[0] - 1 + death_int_bound(random.as_deref_mut(), lp, 3),
+                pos[1] - 1 + death_int_bound(random.as_deref_mut(), lp, 3),
+                pos[2] - 1 + death_int_bound(random.as_deref_mut(), lp, 3),
             ];
             let facts = self.common.res.facts();
             let here = facts.get(lp.common.lv.world.block(at[0], at[1], at[2]));

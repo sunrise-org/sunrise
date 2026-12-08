@@ -10,8 +10,9 @@ use super::{
 };
 use crate::projectiles::{Projectile, ProjectileKind};
 use crate::store::base::EntityBase;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 
 pub fn register(m: &mut Mob) {
     let g = &mut m.ai.goals;
@@ -280,13 +281,14 @@ pub(super) fn ai_step_until_drink(
     base: &EntityBase,
     events: &mut Vec<MobEvent>,
     target_far: bool,
+    tags: &TagGeneration,
 ) -> Option<crate::items::ItemStack> {
     if !m.alive() {
         return None;
     }
     // healRaidersGoal.decrementCooldown (the attack goal's canAttack reads it).
     m.extra.counter2 -= 1;
-    let drink = drink(m, base, events, target_far);
+    let drink = drink(m, base, events, target_far, tags);
     if drink.is_none() {
         after_drink(m, base, events);
     }
@@ -310,6 +312,7 @@ fn drink(
     base: &EntityBase,
     events: &mut Vec<MobEvent>,
     target_far: bool,
+    tags: &TagGeneration,
 ) -> Option<crate::items::ItemStack> {
     if m.extra.flag {
         // `usingTime-- <= 0`
@@ -327,7 +330,9 @@ fn drink(
     {
         Some("minecraft:water_breathing")
     } else if m.random.next_float() < 0.15
-        && (m.fire_ticks > 0 || m.last_damage.is_some_and(|(d, _)| d.is_fire()))
+        && (m.fire_ticks > 0
+            || m.last_damage
+                .is_some_and(|(d, _)| d.has(DamageTypeTag::IsFire, tags)))
         && !m.has_effect("minecraft:fire_resistance")
     {
         Some("minecraft:fire_resistance")
@@ -380,17 +385,16 @@ pub fn holds_potion(item: &str) -> bool {
 }
 /// WitchModel.setupAnim (VillagerModel base with a wobbling nose).
 pub fn anim(m: &Mob, base: &EntityBase, s: &State, p: &mut Poses) {
-    p.yrot("head", s.y_rot.to_radians());
-    p.xrot("head", s.x_rot.to_radians());
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
     p.xrot("right_leg", (s.pos * 0.6662).mcos() * 1.4 * s.speed * 0.5);
     p.xrot(
         "left_leg",
         (s.pos * 0.6662 + std::f32::consts::PI).mcos() * 1.4 * s.speed * 0.5,
     );
     let speed = 0.01 * (base.id.get() % 10) as f32;
-    let deg = sunrise_core::geometry::trig::DEG_TO_RAD;
-    p.xrot("nose", (s.age * speed).msin() * 4.5 * deg);
-    p.zrot("nose", (s.age * speed).mcos() * 2.5 * deg);
+    p.xrot("nose", (s.age * speed).msin() * 4.5 * DEG_TO_RAD);
+    p.zrot("nose", (s.age * speed).mcos() * 2.5 * DEG_TO_RAD);
     if m.extra.main_hand_id().is_some() {
         let n = p.get("nose");
         n[0] = 0.0;
@@ -446,10 +450,11 @@ mod tests {
         m.fire_ticks = 20;
         m.health = 1.0;
         m.ai.target = Some(Who::Player);
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
         let mut events = Vec::new();
         for _ in 0..40 {
             m.extra.flag = false;
-            drink(&mut m.mob, &m.base, &mut events, true);
+            drink(&mut m.mob, &m.base, &mut events, true, &tags);
         }
         events
             .iter()

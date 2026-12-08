@@ -813,8 +813,11 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 Ok(false)
             );
 
-            let mut dragon =
-                sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 540.75, 0);
+            let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                Vec3::ZERO,
+                540.75,
+                sunrise_level::random_source::fresh_entity_random(),
+            );
             dragon.id = 100;
             game.admit_dragon(lp, dragon, None);
             let dragon = game.entity(lp, 100).expect("the dragon's handle");

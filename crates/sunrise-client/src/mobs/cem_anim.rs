@@ -10,6 +10,7 @@
 //! `global_varb.*` every entity shares, and `render.*`, which nothing reads back yet.
 
 use super::{Mob, Part, anim::Poses, anim::State};
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use std::{
     cell::{Cell, RefCell},
     collections::HashMap,
@@ -184,7 +185,7 @@ pub struct Animation {
 /// Each entity's variables, by entity id.
 #[derive(Default)]
 struct Saved {
-    entities: HashMap<u32, Vars>,
+    entities: FxHashMap<u32, Vars>, // LOOKUP
     /// The frame of the last eviction, so that a full table is scanned once a frame at most.
     evicted: Option<u32>,
 }
@@ -365,7 +366,7 @@ pub(super) fn compile_animation(
     };
     let mut steps = Vec::new();
     let mut count = 0;
-    let mut unknown = std::collections::HashSet::new();
+    let mut unknown = FxHashSet::default(); // LOOKUP
     'entries: for (this, part, pairs) in entries {
         for (target, src) in pairs.iter() {
             count += 1;

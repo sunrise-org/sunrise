@@ -22,7 +22,7 @@ pub fn substitute(
         if !span.text.is_empty() && span.style.inline_object.is_none() {
             ask(&span.text, &mut images);
         }
-        let mut accepted: BTreeMap<usize, (usize, String, Found)> = BTreeMap::new();
+        let mut accepted: BTreeMap<usize, (usize, String, Found)> = BTreeMap::new(); // LOOKUP
         for entry in images.drain(..) {
             let answer = entry.answer;
             let (start, end) = (answer.start as usize, answer.end as usize);
@@ -54,6 +54,7 @@ pub fn substitute(
         }
         let spans = replacement.get_or_insert_with(|| text.spans[..i].to_vec());
         let mut from = 0;
+        // ORDER-FREE: sorted keys
         for (start, (end, sprite, found)) in accepted {
             if from < start {
                 spans.push(span.with_text(&span.text[from..start]));

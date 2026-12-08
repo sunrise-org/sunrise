@@ -8,9 +8,8 @@ use sunrise_core::{
     },
     random::RandomSource,
 };
-use sunrise_items::items::ItemStack;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
-use sunrise_sim::mobs::Species;
+use sunrise_sim::{mobs::Species, store::key::EntityKey, store::occupant::ClientOccupant};
 
 impl ClientGame<'_> {
     /// `Fox.handleEntityEvent(45)`: eight crumbs of the item in its mouth,
@@ -36,8 +35,10 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let Some(item) =
-            sunrise_sim::mobs::finalize::item(m, sunrise_sim::mobs::finalize::MAINHAND)
+        let Some(stack) = m
+            .extra
+            .slot_stack(sunrise_sim::mobs::finalize::MAINHAND)
+            .cloned()
         else {
             return;
         };
@@ -64,7 +65,7 @@ impl ClientGame<'_> {
                 [d.x, d.y + 0.05, d.z],
             ));
         }
-        let options = self.item_particle(lp, &ItemStack::new(&item, 1));
+        let options = self.item_particle(lp, &stack);
         for (p, v) in spawned {
             self.client.particles.0.add(&options, p, v);
         }
@@ -112,9 +113,7 @@ impl ClientGame<'_> {
             self.client.particles.0.add(&options, p, [0.0, 0.0, 0.0]);
         }
     }
-    /// `Ravager.handleEntityEvent(69)`: forty puffs of smoke from the middle
-    /// of its box, then `applyRoarKnockbackClient`: this client's own player
-    /// within 4 blocks is thrown away from it.
+    /// `Ravager.handleEntityEvent(69)`: forty puffs, then `applyRoarKnockbackClient` on what this client moves.
     pub(in crate::game::client_side) fn remote_ravager_roar(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -154,17 +153,57 @@ impl ClientGame<'_> {
                 .0
                 .add(&options, center.components(), v);
         }
+        let strong_knockback = |from: Vec3| {
+            let (xd, zd) = (from.x - at.x, from.z - at.z);
+            let dd = (xd * xd + zd * zd).max(0.001);
+            Vec3::new(xd / dd * 4.0, 0.2, zd / dd * 4.0)
+        };
         if let Some(view) = self.client_player_view(lp)
             && view.alive
             && view.bounds.intersects(area)
             && let Some(p) = lp.common.pl.player.as_mut()
         {
-            // strongKnockback.
-            let (xd, zd) = (p.position.x - at.x, p.position.z - at.z);
-            let dd = (xd * xd + zd * zd).max(0.001);
-            p.velocity = p
-                .velocity
-                .add_vector(Vec3::new(xd / dd * 4.0, 0.2, zd / dd * 4.0));
+            p.velocity = p.velocity.add_vector(strong_knockback(p.position));
         }
+        let pushed: Vec<(EntityKey, Vec3)> = self
+            .controlled_mounts()
+            .into_iter()
+            .filter_map(|mount| {
+                let base = self.client.replica_store.view().base(mount).copied()?;
+                let living = lp.common.lv.bodies.mobs.get(mount)?;
+                (living.species() != Species::Ravager
+                    && living.alive()
+                    && living.bounds(&base).intersects(area))
+                .then(|| {
+                    (
+                        mount,
+                        base.velocity.add_vector(strong_knockback(base.position())),
+                    )
+                })
+            })
+            .collect();
+        let mut edit = self.client.replica_store.edit();
+        for (mount, velocity) in pushed {
+            if let Some((mut actor, _)) = edit.turn_view(mount) {
+                actor.set_velocity(velocity);
+            }
+        }
+    }
+
+    /// The replicas the local player rides and moves, nearest first (`isLocalInstanceAuthoritative`).
+    fn controlled_mounts(&self) -> Vec<EntityKey> {
+        let mut mounts = Vec::new();
+        let mut next = self.local_vehicle_key();
+        while let Some(vehicle) = next.filter(|&vehicle| self.controls_vehicle(vehicle)) {
+            mounts.push(vehicle);
+            next = self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .vehicle_of(ClientOccupant(vehicle))
+                .map(ClientOccupant::key);
+        }
+        mounts
     }
 }

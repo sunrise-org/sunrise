@@ -322,11 +322,10 @@ fn chicken_or_rabbit(s: &Seen) -> bool {
 fn baby_turtle_on_land(s: &Seen) -> bool {
     s.species == Species::Turtle && s.baby && !s.in_water
 }
+/// The `AbstractSchoolingFish` class (not a vanilla tag), the fox's fish target.
+const SCHOOLING_FISH: [Species; 3] = [Species::Cod, Species::Salmon, Species::TropicalFish];
 fn schooling_fish(s: &Seen) -> bool {
-    matches!(
-        s.species,
-        Species::Cod | Species::Salmon | Species::TropicalFish
-    )
+    SCHOOLING_FISH.contains(&s.species)
 }
 
 /// The part of `Fox.tick` a client runs too: the head tilt eases toward the
@@ -666,7 +665,7 @@ impl EmissionWorld for Eater<'_> {
     type Sound = String;
     type Random = ();
     type Source = LegacyRandom;
-    fn random_source(&mut self, (): ()) -> &mut LegacyRandom {
+    fn random_source(&mut self, (): ()) -> &mut Self::Source {
         &mut self.m.random
     }
     /// `LivingEntity.spawnItemParticles` hands each of the 16 crumbs to
@@ -728,7 +727,7 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
     fn get_random(&mut self) -> Result<(), Infallible> {
         Ok(())
     }
-    fn random_source(&mut self, (): ()) -> &mut LegacyRandom {
+    fn random_source(&mut self, (): ()) -> &mut Self::Source {
         &mut self.mob.random
     }
     fn min_y(&mut self, (): ()) -> Result<i32, Infallible> {
@@ -1407,7 +1406,7 @@ struct Perch {
 impl Perch {
     fn reset_look(&mut self, m: &mut Mob) {
         let angle = std::f64::consts::TAU * m.random.next_double();
-        self.rel = [angle.cos(), angle.sin()];
+        self.rel = [jmath::cos(angle), jmath::sin(angle)];
         self.look_time = reduced(80 + m.random.next_int_bound(20).unwrap_or(0));
     }
 }

@@ -8,7 +8,7 @@ pub(crate) mod snapshot;
 pub use json::BlockStateJsonCodec;
 pub(crate) use json::java_integer;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     hash::{DefaultHasher, Hash, Hasher},
     io,
     sync::{
@@ -43,7 +43,7 @@ pub struct BlockRegistry {
     /// Saved palette entries by the NBT they came from ([`Self::saved_state_id`]).
     /// A saved area repeats the same dozen states in every section of every
     /// column; this outlives one column, unlike the cache it replaces.
-    saved_states: RwLock<FxHashMap<Tag, Option<BlockStateId>>>,
+    saved_states: RwLock<FxHashMap<Tag, Option<BlockStateId>>>, // LOOKUP
 }
 // Bound retained cache entries across all registries, even registries leaked by
 // asset loading. Slots are not reclaimed when a registry is dropped.
@@ -167,7 +167,7 @@ impl BlockRegistry {
         }
         let mut result = data::Data {
             states: Vec::with_capacity(states.len()),
-            ids: HashMap::with_capacity(states.len()),
+            ids: FxHashMap::with_capacity_and_hasher(states.len(), Default::default()),
             collided: BTreeMap::new(),
             defaults: BTreeMap::new(),
         };
@@ -202,10 +202,10 @@ impl BlockRegistry {
             }
             result.defaults.insert(name, BlockStateId(id as u32));
         }
-        let names: BTreeSet<_> = result.states.iter().map(|s| &s.name).collect();
+        let names: BTreeSet<_> = result.states.iter().map(|s| &s.name).collect(); // LOOKUP
         if names.len() != result.defaults.len()
             || names
-                .iter()
+                .iter() // ORDER-FREE: any() is order-free
                 .any(|name| !result.defaults.contains_key(*name))
         {
             return Err(invalid("registry is missing block defaults"));
@@ -436,6 +436,7 @@ impl<'r> BlockTableFile<'r> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::HashMap;
     use sunrise_core::nbt::{Compound, JavaString};
 
     fn state(name: &str, properties: &[(&str, &str)]) -> Tag {

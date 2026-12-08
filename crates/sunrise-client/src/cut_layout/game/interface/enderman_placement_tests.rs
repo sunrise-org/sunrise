@@ -50,6 +50,7 @@ fn tick_registered_goals(
             lp: &*lp,
         };
         let world = view.mob_world_base(&snapshot);
+        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
         let mut level = sunrise_sim::health::DamageLevel::lent(
             &lp.common.lv.world,
             game.level_data.game_time,
@@ -58,6 +59,7 @@ fn tick_registered_goals(
             Some(game.items()),
             Some(&game.pack.block_registries),
             &game.damage_hooks,
+            &damage_tags,
         );
         goals.tick(
             &mut mob,

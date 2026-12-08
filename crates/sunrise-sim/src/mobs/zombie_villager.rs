@@ -395,6 +395,10 @@ mod tests {
             others_solid: None,
             daylight: true,
             monsters_burn: false,
+            env: crate::mobs::world::MobEnv {
+                sky_darken: 0,
+                bees_stay_in_hive: false,
+            },
             game_time: 1000,
             day_time: 18000,
             raining: false,

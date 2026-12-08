@@ -180,7 +180,7 @@ pub fn put_brain(map: &mut Compound, m: &Mob, dimension: &str) {
     if m.extra.memories.is_empty() {
         return;
     }
-    let mut memories = match map.get(&"Brain".into()).and_then(|b| b.get("memories")) {
+    let mut memories = match map.get_str("Brain").and_then(|b| b.get("memories")) {
         Some(Tag::Compound(c)) => c.clone(),
         _ => Compound::new(),
     };
@@ -239,7 +239,7 @@ pub fn write_frog(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
             Tag::compound([("value", Tag::Compound(Compound::new()))]),
         );
     } else {
-        memories.remove(&"minecraft:is_pregnant".into());
+        memories.remove_str("minecraft:is_pregnant");
     }
 }
 

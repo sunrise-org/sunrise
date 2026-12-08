@@ -568,7 +568,7 @@ pub(crate) mod mob_equipment_stack_tests {
     }
     fn audit(stack: &sunrise_items::items::ItemStack, value: i32) {
         assert_eq!(
-            stack.custom_data().and_then(|c| c.get(&"audit".into())),
+            stack.custom_data().and_then(|c| c.get_str("audit")),
             Some(&Tag::Int(value))
         );
     }

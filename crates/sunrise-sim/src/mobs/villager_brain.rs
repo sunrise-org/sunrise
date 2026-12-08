@@ -330,7 +330,7 @@ pub(super) fn others_tickets(
     base: &EntityBase,
     w: &MobWorld,
 ) -> crate::fast_hash::FxHashMap<[i32; 3], usize> {
-    let mut taken = crate::fast_hash::FxHashMap::default();
+    let mut taken = crate::fast_hash::FxHashMap::default(); // LOOKUP
     for o in w.others {
         if o.id != base.id.get() && o.alive && o.species == Species::Villager {
             for q in [o.job, o.bed, o.potential_job, o.meeting]
@@ -415,7 +415,7 @@ fn pois_in_range(
 /// (`taken`, from [`others_tickets`]), in scan order.
 pub(super) fn occupied_pois_in_range(
     w: &MobWorld,
-    taken: &crate::fast_hash::FxHashMap<[i32; 3], usize>,
+    taken: &crate::fast_hash::FxHashMap<[i32; 3], usize>, // LOOKUP
     center: [i32; 3],
     radius: i32,
 ) -> Vec<[i32; 3]> {

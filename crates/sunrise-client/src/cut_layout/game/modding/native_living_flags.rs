@@ -1278,6 +1278,7 @@ pub(crate) mod tests {
             game.common.level.enabled_features.as_arc(),
             meta.session_lock.then(|| game.common.res.items())
         );
+        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
         let mut world = MotionWorld {
             side: &side,
             entities: &[],
@@ -1290,6 +1291,7 @@ pub(crate) mod tests {
             health_rules: game.common.level_data.health_rules,
             health: &game.common.health_resources,
             tag_items: Some(game.common.res.items()),
+            damage_tags: &damage_tags,
             loop_context: &game.common.loop_context,
             damage_hooks: &game.common.damage_hooks,
             block_registries: Some(&game.common.ui.registries),
@@ -1317,6 +1319,7 @@ pub(crate) mod tests {
             game.common.level.enabled_features.as_arc(),
             meta.session_lock.then(|| game.common.res.items())
         );
+        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
         let mut world = MotionWorld {
             side: &side,
             entities: &[],
@@ -1329,6 +1332,7 @@ pub(crate) mod tests {
             health_rules: game.common.level_data.health_rules,
             health: &game.common.health_resources,
             tag_items: Some(game.common.res.items()),
+            damage_tags: &damage_tags,
             loop_context: &game.common.loop_context,
             damage_hooks: &game.common.damage_hooks,
             block_registries: Some(&game.common.ui.registries),

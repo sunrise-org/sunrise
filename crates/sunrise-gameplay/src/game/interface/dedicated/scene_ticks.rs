@@ -36,7 +36,7 @@ impl SceneTicks {
                 Err(RecvTimeoutError::Timeout) => continue,
                 Err(RecvTimeoutError::Disconnected) => return Ok(false),
             };
-            let words: Vec<_> = line.split_whitespace().collect();
+            let words: Vec<_> = line.split_whitespace().collect(); // java-string: dedicated console input
             let host = game.server.lan.as_ref();
             match words.as_slice() {
                 ["scene-ticks", count] => {

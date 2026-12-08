@@ -559,7 +559,6 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             "end_gateways",
             "end_gateways",
             "ordered_ticks",
-            "late_wind_pushes",
             "tick_moving_pistons",
             "tick_block_entities",
             "tick_sculk_entities",

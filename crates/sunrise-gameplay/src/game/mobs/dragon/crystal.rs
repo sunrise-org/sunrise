@@ -2,12 +2,7 @@
 use sunrise_sim::store::key::EntityKey;
 
 impl crate::game::ServerGame<'_> {
-    /// `EndCrystal.tick`'s `applyEffectsFromBlocks` for the crystal `key`, which never
-    /// moves: a cobweb or powder snow in its box (2 x 2 x 2, deflated by
-    /// `1.0E-5F`) calls `makeStuckInBlock`, which resets its fall distance.
-    /// Powder snow's inside shape for a fall over 2.5 is only 0.9 tall
-    /// (`FALLING_COLLISION_SHAPE`). A bubble column's reset and `stepOn` for a
-    /// grounded crystal are not ported.
+    /// `EndCrystal.tick`'s `applyEffectsFromBlocks` for the crystal `key`, which never moves: a cobweb or powder snow in its box (2 x 2 x 2, deflated by `1.0E-5F`) calls `makeStuckInBlock`, which resets its fall distance. Powder snow's inside shape for a fall over 2.5 is only 0.9 tall (`FALLING_COLLISION_SHAPE`). A bubble column's reset and `stepOn` for a grounded crystal are not ported.
     pub(in crate::game::server_side) fn crystal_block_effects(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

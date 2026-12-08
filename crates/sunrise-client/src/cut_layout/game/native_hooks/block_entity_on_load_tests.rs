@@ -38,13 +38,13 @@ mod tests {
         fn block_entity_on_load(&self, event: &mut BlockEntityOnLoadEvent<'_>) {
             let (pos, count) = match &mut event.subject {
                 BlockEntitySideScope::Server(scope) => scope.with_view(|view| {
-                    let Some(mod_api::Tag::Int(count)) = view.nbt().get(&"count".into()) else {
+                    let Some(mod_api::Tag::Int(count)) = view.nbt().get_str("count") else {
                         panic!("saved count missing")
                     };
                     (view.position(), *count)
                 }),
                 BlockEntitySideScope::Client(scope) => scope.with_view(|view| {
-                    let Some(mod_api::Tag::Int(count)) = view.nbt().get(&"count".into()) else {
+                    let Some(mod_api::Tag::Int(count)) = view.nbt().get_str("count") else {
                         panic!("saved count missing")
                     };
                     (view.position(), *count)
@@ -266,7 +266,7 @@ mod tests {
                         panic!()
                     };
                     assert_eq!(
-                        entity.nbt.get(&"count".into()),
+                        entity.nbt.get_str("count"),
                         Some(&sunrise_core::nbt::Tag::Int(7))
                     );
                 });

@@ -2125,7 +2125,7 @@ fn level_players_name_each_body_once_during_turns() {
                 assert_eq!(level_uuids(game, lp), [12, 13]);
                 assert_eq!(game.player_view(lp).unwrap().uuid, [0, 0, 0, 12]);
                 lp.common.pl.player.as_mut().unwrap().position.x = 40.0;
-                assert_eq!(game.level_players(lp)[0].position.x, 40.0);
+                assert_eq!(game.level_players_iter(lp).next().unwrap().position.x, 40.0);
                 game.as_player(lp, 13, |game, lp| {
                     assert_eq!(level_uuids(game, lp), [13, 12]);
                     assert!(game.as_player(lp, 12, |_, _lp| ()).is_none());

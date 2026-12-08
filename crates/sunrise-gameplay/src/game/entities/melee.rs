@@ -373,7 +373,11 @@ impl crate::game::ServerGame<'_> {
             // Player.attack: crit emitter and damage indicator hearts.
             let at = base.position();
             let (feet, width, height) = ([at.x, at.y, at.z], mob.kind.width, mob.kind.height);
-            self.award_custom_stat(lp, "damage_dealt", (actual * 10.0).round() as i32);
+            self.award_custom_stat(
+                lp,
+                "damage_dealt",
+                sunrise_core::jmath::round_f32(actual * 10.0),
+            );
             if crit {
                 self.critical_hit(
                     lp,

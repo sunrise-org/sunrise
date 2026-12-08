@@ -193,7 +193,7 @@ fn item_from_snbt_keeps_custom_data_larger_than_the_binary_quota() {
         assert_eq!(stack.count(), 3);
         let data = stack
             .components()
-            .and_then(|patch| patch.as_nbt().get(&"minecraft:custom_data".into()))
+            .and_then(|patch| patch.as_nbt().get_str("minecraft:custom_data"))
             .and_then(|tag| tag.get("data"));
         let Some(mod_api::Tag::String(data)) = data else {
             panic!("the item must retain its custom data");

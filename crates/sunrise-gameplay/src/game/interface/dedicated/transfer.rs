@@ -27,7 +27,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Value {
         // The name is read before the request runs: a release or a drop takes the player away.
         let name = args
-            .split_whitespace()
+            .split_whitespace() // java-string: dedicated console input
             .next()
             .and_then(arrivals::parse_uuid)
             .and_then(|uuid| {
@@ -177,7 +177,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         args: &str,
     ) -> Value {
-        let mut parts = args.split_whitespace();
+        let mut parts = args.split_whitespace(); // java-string: dedicated console input
         let Some(uuid) = parts.next().and_then(arrivals::parse_uuid) else {
             return json!({ "error": "player-export needs the player's unique id" });
         };
@@ -201,12 +201,14 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         args: &str,
     ) -> Value {
+        // java-string: dedicated console input
         let Some((id, request)) = args.trim().split_once(char::is_whitespace) else {
             return json!({ "error": "player-import needs a unique id and a request" });
         };
         let Some(uuid) = arrivals::parse_uuid(id) else {
             return json!({ "error": "player-import needs the player's unique id" });
         };
+        // java-string: dedicated console input
         let request: Value = match serde_json::from_str(request.trim()) {
             Ok(v) => v,
             Err(e) => return json!({ "error": format!("the request is not JSON: {e}") }),

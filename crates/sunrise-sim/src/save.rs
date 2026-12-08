@@ -125,7 +125,7 @@ pub fn chunks_with_block_entities<'a, E: std::hash::BuildHasher, N: std::hash::B
     }
     // Index only requested chunks, borrowing their entries so unsaved entities
     // are never cloned. Clone one chunk at a time for inventory cache locality.
-    let mut grouped = crate::fast_hash::FxHashMap::<_, (Vec<_>, Vec<_>)>::default();
+    let mut grouped = crate::fast_hash::FxHashMap::<_, (Vec<_>, Vec<_>)>::default(); // LOOKUP
     grouped.reserve(chunks.len());
     for c in &chunks {
         grouped.entry((c.x, c.z)).or_default();

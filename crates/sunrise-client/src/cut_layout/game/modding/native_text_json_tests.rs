@@ -148,7 +148,7 @@ fn host_nbt_and_owned_stack_text_follow_component_semantics() {
                 lines.push(literal.clone());
                 stack.set_lore(host, &lines).unwrap();
                 let patch = stack.components().unwrap().as_nbt();
-                let Some(Tag::List(lines)) = patch.get(&"minecraft:lore".into()) else {
+                let Some(Tag::List(lines)) = patch.get_str("minecraft:lore") else {
                     panic!("lore list missing");
                 };
                 assert_eq!(

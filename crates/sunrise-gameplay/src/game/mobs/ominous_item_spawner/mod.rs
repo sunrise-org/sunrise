@@ -3,6 +3,7 @@
 //! 60 to 120 ticks, then falls as an item or is fired straight down as a
 //! projectile (`spawnItem`). Saved with its chunk's entities (persist.rs).
 use crate::game::ServerGame;
+use crate::game::server_side::entity_io::capture_unknown_on_load;
 use crate::game::server_side::lan_entities::commit_next_entity_id;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::ominous_item_spawner_common::OminousItemSpawner;
@@ -12,6 +13,14 @@ use sunrise_sim::store::{
     cold::ColdBase,
     key::EntityKey,
 };
+
+/// Top-level keys an `OminousItemSpawner` owns on load beyond the shared base keys.
+const OMINOUS_SPAWNER_KEYS: &[&str] = &[
+    "item",
+    "spawn_item_after_ticks",
+    "invulnerable_time",
+    "Team",
+];
 
 /// `TICKS_BEFORE_ABOUT_TO_SPAWN_SOUND`.
 pub(in crate::game) const ABOUT_TO_SPAWN: i64 = 36;
@@ -93,6 +102,8 @@ impl ServerGame<'_> {
         let uuid = self.uuid_for(lp, id);
         let fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(&tag);
         let has_visual_fire = sunrise_sim::entity_nbt::flag(&tag, "HasVisualFire");
+        let mut cold = ColdBase::new();
+        capture_unknown_on_load(&tag, OMINOUS_SPAWNER_KEYS, &mut cold);
         let body = OminousItemSpawner {
             attachment_lifetime: Default::default(),
             item,
@@ -101,7 +112,9 @@ impl ServerGame<'_> {
             uuid,
             raw: Some(Box::new(tag)),
         };
-        let Some(key) = self.spawn_ominous_spawner(lp, (id, uuid), [at.x, at.y, at.z], body) else {
+        let Some(key) =
+            self.spawn_ominous_spawner_with_cold(lp, (id, uuid), [at.x, at.y, at.z], body, cold)
+        else {
             return;
         };
         let mut edit = self.edit_server(lp);
@@ -118,9 +131,20 @@ impl ServerGame<'_> {
     fn spawn_ominous_spawner(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        entity: (u32, [i32; 4]),
+        at: [f64; 3],
+        body: OminousItemSpawner,
+    ) -> Option<EntityKey> {
+        self.spawn_ominous_spawner_with_cold(lp, entity, at, body, ColdBase::new())
+    }
+    /// `spawn_ominous_spawner` keeping the unknown saved keys a loaded spawner carried in `cold`.
+    fn spawn_ominous_spawner_with_cold(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         (id, uuid): (u32, [i32; 4]),
         at: [f64; 3],
         body: OminousItemSpawner,
+        cold: ColdBase,
     ) -> Option<EntityKey> {
         let entity_id = mod_api::EntityId::new(id)?;
         let position = Vec3::new(at[0], at[1], at[2]);
@@ -133,7 +157,7 @@ impl ServerGame<'_> {
         );
         let mut edit = self.edit_server(lp);
         let key = edit
-            .spawn(base, ColdBase::new(), spawner_bounds(position), true)
+            .spawn(base, cold, spawner_bounds(position), true)
             .ok()?;
         edit.commit()?;
         lp.common.lv.bodies.ominous_spawners.insert(key, body);

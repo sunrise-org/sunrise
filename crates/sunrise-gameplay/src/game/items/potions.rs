@@ -261,8 +261,8 @@ pub(crate) mod tests {
         let saved = area_effect_cloud_to_nbt(&cloud, uuid, Some(&raw));
         assert_eq!(saved.get("custom_particle"), Some(&particle));
     }
-    /// A mod effect's damage type keeps its registry id and tags whether it is
-    /// vanilla's or a datapack's, and one the registry lacks is refused.
+    /// A mod effect's damage type keeps its registry id whether it is vanilla's
+    /// or a datapack's, and one the registry lacks is refused.
     #[test]
     fn effect_damage_sources_retain_their_ids() {
         let type_json = |id: &str| {
@@ -282,15 +282,9 @@ pub(crate) mod tests {
             }),
         )
         .unwrap();
-        for (id, tags) in [
-            ("minecraft:magic", NamedDamage::BYPASSES_ARMOR),
-            (
-                "demo:scorch",
-                NamedDamage::IS_FIRE | NamedDamage::BYPASSES_ARMOR,
-            ),
-        ] {
+        for id in ["minecraft:magic", "demo:scorch"] {
             let named = NamedDamage::registered(&catalog, id).unwrap();
-            assert_eq!((named.name, named.tags), (id, tags));
+            assert_eq!(named.name, id);
             let kind = crate::game::ServerGame::damage_kind(&catalog, id);
             assert_eq!(source_damage_type(Damage::of(kind)), id);
         }

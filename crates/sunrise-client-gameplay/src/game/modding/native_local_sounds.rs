@@ -4,10 +4,10 @@ use crate::game::ClientGame;
 use mod_api::__private::game::*;
 use mod_api::{SoundPlay, SoundRef, SoundState};
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
 use sunrise_client::sound_engine::InstanceId;
 use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+use sunrise_level::fast_hash::FxHashMap;
 
 /// `Channel.setSelfPosition` sends float coordinates to the mixer.
 fn sound_position_readable(position: [f64; 3]) -> bool {
@@ -44,7 +44,7 @@ pub struct ModSounds {
     /// Stops, fades, moves and pitch changes asked for since the last audio update, in order.
     changes: RefCell<Vec<(u64, Change)>>,
     /// Each started sound's engine instance, until the engine lets it go.
-    started: HashMap<u64, InstanceId>,
+    started: FxHashMap<u64, InstanceId>, // LOOKUP
 }
 impl Default for ModSounds {
     fn default() -> Self {
@@ -52,7 +52,7 @@ impl Default for ModSounds {
             last: Cell::new(0),
             queued: RefCell::default(),
             changes: RefCell::default(),
-            started: HashMap::new(),
+            started: FxHashMap::default(),
         }
     }
 }

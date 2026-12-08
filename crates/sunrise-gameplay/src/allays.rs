@@ -173,10 +173,6 @@ pub fn tick_allays(level: &mut impl AllayLevel) {
             if e.stack.count == 0 {
                 level.discard_item(item_key);
             }
-            let at = [pos.x, pos.y, pos.z];
-            let random = level.parts().world.random.get_mut();
-            let pitch = (random.next_float() - random.next_float()) * 1.4 + 2.0;
-            level.play_sound("minecraft:entity.item.pickup", at, 0.2, pitch);
             if let Some(m) = level.parts().mobs.get_mut(key) {
                 m.extra.point = None;
             }

@@ -681,13 +681,17 @@ fn a_command_cart_saves_its_base_command_block() {
     ]);
     let (cart, at, velocity) = Minecart::from_nbt(&saved, CartKind::CommandBlock).unwrap();
     assert_eq!(cart.command.command, "say hi");
-    assert_eq!(cart.command.success_count, 0);
-    // readAdditionalSaveData syncs both values.
-    assert_eq!(cart.synced_command, "say hi");
+    // The synched command's reset of the successes (`onSyncedDataUpdated`) runs at admission, not here.
+    assert_eq!(cart.command.success_count, 3);
     assert_eq!(cart.synced_output.as_ref(), saved.get("LastOutput"));
     let out = cart.to_nbt((at, velocity), [0; 4], Some(&saved), &Default::default());
-    assert_eq!(out.get("SuccessCount"), Some(&Tag::Int(0)));
-    for key in ["Command", "TrackOutput", "LastOutput", "LastExecution"] {
+    for key in [
+        "Command",
+        "SuccessCount",
+        "TrackOutput",
+        "LastOutput",
+        "LastExecution",
+    ] {
         assert_eq!(out.get(key), saved.get(key), "{key}");
     }
     assert_eq!(out.get("UpdateLastExecution"), Some(&Tag::Byte(1)));

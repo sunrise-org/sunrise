@@ -37,7 +37,13 @@ fn roll_play_dead(
         && entity_source
         && !already
 }
-pub fn before_damage(m: &mut Mob, base: &EntityBase, damage: f32, source: &super::Damage) {
+pub fn before_damage(
+    m: &mut Mob,
+    base: &EntityBase,
+    damage: f32,
+    source: &super::Damage,
+    tags: &sunrise_game_data::tags::TagGeneration,
+) {
     if m.species() != Species::Axolotl {
         return;
     }
@@ -49,7 +55,8 @@ pub fn before_damage(m: &mut Mob, base: &EntityBase, damage: f32, source: &super
         m.attrs.max_health,
         damage,
         m.fluids.in_water,
-        source.attacker.is_some() || source.is_projectile(),
+        source.attacker.is_some()
+            || source.has(sunrise_game_data::tags::DamageTypeTag::IsProjectile, tags),
         playing,
     ) {
         animal_brain::set_play_dead(m, base);

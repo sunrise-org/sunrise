@@ -29,7 +29,7 @@ use sunrise_sim::store::family::Family;
 fn i32_codec() -> mod_api::AttachmentCodec<i32> {
     mod_api::AttachmentCodec {
         encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-        decode: |saved: &Compound, _| match saved.get(&"n".into()) {
+        decode: |saved: &Compound, _| match saved.get_str("n") {
             Some(Tag::Int(n)) => Ok(*n),
             _ => Err(AttachmentError::Decode),
         },
@@ -42,7 +42,7 @@ static CHARGE: AttachmentType<i32> = AttachmentType {
     default: || 0,
     codec: Some(AttachmentCodec {
         encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-        decode: |saved: &Compound, _| match saved.get(&"n".into()) {
+        decode: |saved: &Compound, _| match saved.get_str("n") {
             Some(Tag::Int(n)) => Ok(*n),
             _ => Err(AttachmentError::Decode),
         },
@@ -464,10 +464,10 @@ fn entity_part_state_is_per_entity_through_edits_transactions_and_panics() {
             let mut raw = saved
                 .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                 .unwrap();
-            let Some(Tag::Compound(names)) = raw.get_mut(&"part_state".into()) else {
+            let Some(Tag::Compound(names)) = raw.get_str_mut("part_state") else {
                 unreachable!()
             };
-            let Some(Tag::Compound(entry)) = names.get_mut(&"charge".into()) else {
+            let Some(Tag::Compound(entry)) = names.get_str_mut("charge") else {
                 unreachable!()
             };
             entry.insert(

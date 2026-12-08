@@ -37,7 +37,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         name: &str,
     ) -> Option<Target> {
-        let bare = |s: &str| s.strip_prefix('~').unwrap_or(s).to_ascii_lowercase();
+        let bare = |s: &str| {
+            s.strip_prefix('~')
+                .unwrap_or(s)
+                .chars()
+                .map(sunrise_core::java_string::to_lower_char)
+                .collect::<String>()
+        };
         let wanted = bare(name);
         let hub = &self.server.lan.as_ref()?.hub;
         let uuid = hub

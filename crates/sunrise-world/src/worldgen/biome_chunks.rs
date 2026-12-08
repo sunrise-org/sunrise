@@ -1,7 +1,8 @@
 //! The generator's cache of chunks' biomes ([`super::generator`]).
 
 use super::{biome::BiomeId, biome_chunk::BiomeChunk};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
+use sunrise_core::fast_hash::FxHashMap;
 
 /// Chunks the biome cache keeps ([`BiomeChunks`]).
 pub(crate) const CACHE_LIMIT: usize = 4096;
@@ -12,8 +13,8 @@ pub(crate) const CACHE_LIMIT: usize = 4096;
 /// all at once held about four times as much. A miss only builds the same biomes again.
 #[derive(Default)]
 pub(crate) struct BiomeChunks {
-    now: HashMap<(i32, i32), Arc<BiomeChunk<BiomeId>>>,
-    old: HashMap<(i32, i32), Arc<BiomeChunk<BiomeId>>>,
+    now: FxHashMap<(i32, i32), Arc<BiomeChunk<BiomeId>>>, // LOOKUP
+    old: FxHashMap<(i32, i32), Arc<BiomeChunk<BiomeId>>>, // LOOKUP
 }
 impl BiomeChunks {
     pub(crate) fn get(&mut self, key: &(i32, i32)) -> Option<&Arc<BiomeChunk<BiomeId>>> {
@@ -33,7 +34,7 @@ impl BiomeChunks {
         self.now.len() + self.old.len()
     }
     pub(crate) fn values(&self) -> impl Iterator<Item = &Arc<BiomeChunk<BiomeId>>> {
-        self.now.values().chain(self.old.values())
+        self.now.values().chain(self.old.values()) // ORDER-FREE: callers sum
     }
     pub(crate) fn capacity(&self) -> usize {
         self.now.capacity() + self.old.capacity()

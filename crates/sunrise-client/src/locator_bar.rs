@@ -5,9 +5,10 @@
 //! that draws a dot per waypoint within 60 degrees of the view, with an
 //! arrow when it is above or below the screen.
 use crate::hud_layout::{Blend, GuiDraw};
-use std::{borrow::Cow, collections::HashMap};
+use std::borrow::Cow;
 use sunrise_assets::animation::{AnimationClip, AnimationMetadata};
 use sunrise_assets::resource_source::ResourceSource;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::geometry::trig;
 use sunrise_core::mth;
 use sunrise_core::random::java_string_hash;
@@ -94,7 +95,7 @@ impl SpriteFrames {
     /// None for a still sprite or invalid metadata.
     fn load(root: &ResourceSource, png: &str) -> Option<Self> {
         let text = root.read_to_string(&format!("{png}.mcmeta")).ok()?;
-        let meta: HashMap<String, Box<serde_json::value::RawValue>> =
+        let meta: FxHashMap<String, Box<serde_json::value::RawValue>> = // LOOKUP
             serde_json::from_str(&text).ok()?;
         let animation = AnimationMetadata::from_json(meta.get("animation")?.get()).ok()?;
         // The PNG header: width and height at bytes 16..24 of IHDR.
@@ -129,12 +130,12 @@ impl SpriteFrames {
 /// plus the animations of the bar's own sprites (the arrows blink).
 #[derive(Clone, Debug, Default)]
 pub struct WaypointStyles(
-    HashMap<String, WaypointStyle>,
-    HashMap<String, SpriteFrames>,
+    FxHashMap<String, WaypointStyle>, // LOOKUP
+    FxHashMap<String, SpriteFrames>,  // LOOKUP
 );
 impl WaypointStyles {
     pub fn load(root: &ResourceSource) -> Self {
-        let mut frames = HashMap::new();
+        let mut frames = FxHashMap::default(); // LOOKUP
         let base = "assets/minecraft/textures/gui/sprites/";
         let hud = format!("{base}hud/");
         let dots = root.list(&format!("{hud}locator_bar_dot/"));
@@ -151,7 +152,7 @@ impl WaypointStyles {
                 frames.insert(name.to_owned(), frame);
             }
         }
-        let mut out = HashMap::new();
+        let mut out = FxHashMap::default(); // LOOKUP
         for namespace in root.namespaces("assets") {
             let prefix = format!("assets/{namespace}/waypoint_style/");
             for path in root.list(&prefix) {
@@ -298,7 +299,7 @@ pub fn set_brightness(color: u32, brightness: f32) -> u32 {
     let saturation = if max != 0 { range / max as f32 } else { 0.0 };
     let argb =
         |r: i32, g: i32, b: i32| u32::from_be_bytes([alpha as u8, r as u8, g as u8, b as u8]);
-    let round = |v: f32| (v * 255.0).round() as i32;
+    let round = |v: f32| sunrise_core::jmath::round_f32(v * 255.0);
     if saturation == 0.0 {
         let v = round(brightness);
         return argb(v, v, v);
@@ -390,7 +391,8 @@ impl View<'_> {
         }
         // Math.tan of the float products, in double.
         let rad = std::f32::consts::PI / 180.0;
-        f64::from(self.pitch * rad).tan() / f64::from(self.fov / 2.0 * rad).tan()
+        sunrise_core::jmath::tan(f64::from(self.pitch * rad))
+            / sunrise_core::jmath::tan(f64::from(self.fov / 2.0 * rad))
     }
     fn pitch_direction(&self, w: &TrackedWaypoint, block_pos: Option<[f64; 3]>) -> Pitch {
         let by = |y: f64| {
@@ -709,8 +711,9 @@ mod tests {
                     sprites: vec!["hud/locator_bar_dot/default_0".into()],
                 },
             )]
-            .into(),
-            HashMap::new(),
+            .into_iter()
+            .collect(),
+            FxHashMap::default(),
         );
         let project = |p: [f64; 3]| [p[0], p[1], 0.5];
         let entity = |_: u128| None;

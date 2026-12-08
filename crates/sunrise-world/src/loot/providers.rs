@@ -397,7 +397,7 @@ pub(crate) fn run_value_effect(
         ValueEffectBody::AllOf { effects } => {
             let mut running = value;
             for effect in effects.iter() {
-                running = run_value_effect(gen_, *effect, level, running, &mut *random)?;
+                running = run_value_effect(gen_, *effect, level, running, random)?;
             }
             running
         }

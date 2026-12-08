@@ -285,7 +285,7 @@ pub(crate) fn book_level(snapshot: &CreativeModeTabs) -> i32 {
             let Tag::Int(level) = book
                 .components()?
                 .as_nbt()
-                .get(&"minecraft:stored_enchantments".into())?
+                .get_str("minecraft:stored_enchantments")?
                 .get("test:levels")?
             else {
                 return None;

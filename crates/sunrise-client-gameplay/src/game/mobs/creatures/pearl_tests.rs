@@ -96,6 +96,10 @@ fn a_pearl_feels_the_water_its_box_touches() {
         others_solid: None,
         daylight: true,
         monsters_burn: false,
+        env: sunrise_sim::mobs::world::MobEnv {
+            sky_darken: 0,
+            bees_stay_in_hive: false,
+        },
         game_time: 1000,
         day_time: 1000,
         raining: false,

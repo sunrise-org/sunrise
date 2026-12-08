@@ -214,7 +214,7 @@ impl Long2ByteOpenHashMap {
 
 /// Entries in fastutil's iterator order, without removal.
 pub struct Iter<'a> {
-    map: &'a Long2ByteOpenHashMap,
+    map: &'a Long2ByteOpenHashMap, // ORDER: DistanceManager.FixedPlayerDistanceChunkTracker.chunks
     pos: usize,
     remaining: usize,
     zero_pending: bool,

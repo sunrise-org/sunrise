@@ -423,9 +423,9 @@ pub trait TrialSpawnerLevel: SpawnerLevel {
 
 fn load_uuids(
     tag: Option<&Tag>,
-    previous: Option<&JavaHashSet<JavaUuid>>,
+    previous: Option<&JavaHashSet<JavaUuid>>, // ORDER: TrialSpawnerStateData.detectedPlayers/currentMobs
 ) -> JavaHashSet<JavaUuid> {
-    let mut live = previous.map_or_else(JavaHashSet::default, JavaHashSet::cleared);
+    let mut live = previous.map_or_else(JavaHashSet::default, JavaHashSet::cleared); // ORDER: TrialSpawnerStateData.detectedPlayers/currentMobs
     if let Some(Tag::List(list)) = tag {
         let uuids: Vec<_> = list
             .iter()
@@ -434,7 +434,7 @@ fn load_uuids(
                 _ => None,
             })
             .collect();
-        let decoded = JavaHashSet::from_collection(uuids.into_iter());
+        let decoded = JavaHashSet::from_collection(uuids.into_iter()); // ORDER: TrialSpawnerStateData.detectedPlayers/currentMobs
         live.extend(decoded.iter().copied());
     }
     live

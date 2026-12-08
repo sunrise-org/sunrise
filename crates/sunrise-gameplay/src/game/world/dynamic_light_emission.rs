@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
         if cells.is_empty() && !pending {
             return;
         }
-        let mut answers = FxHashMap::default();
+        let mut answers = FxHashMap::default(); // LOOKUP
         for (cell, [x, y, z], state) in cells {
             if let Some(emission) = self.ask_light_emission(lp, dimension, x, y, z, state) {
                 answers.insert(cell, emission);

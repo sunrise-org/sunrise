@@ -18,7 +18,12 @@ use std::{
     },
     time::{Duration, Instant},
 };
-use sunrise_core::nbt::{JavaString, Tag};
+use sunrise_core::{
+    java_character,
+    java_number::format_fixed2,
+    java_string::java_trim,
+    nbt::{JavaString, Tag},
+};
 use sunrise_game_data::{Result, text::Text};
 use sunrise_perf_format::v1::{StopReason, Trigger};
 use sunrise_protocol::text::translatable;
@@ -54,6 +59,13 @@ pub struct Services {
     pub find_id: fn(u128) -> Option<NameAndId>,
     pub profile_keys: fn() -> Vec<sunrise_protocol::rsa::RsaPublicKey>,
     pub verify_session: SessionVerifier,
+}
+
+/// The words of a console line, split at `Character.isWhitespace` runs.
+fn java_words(line: &str) -> impl Iterator<Item = &str> {
+    // java-string: Character.isWhitespace over the UTF-16 unit
+    let blank = |c: char| u16::try_from(u32::from(c)).is_ok_and(java_character::is_whitespace);
+    line.split(blank).filter(|word| !word.is_empty())
 }
 
 /// What the tick loop tells `ServerWatchdog`: when the tick in progress was
@@ -121,11 +133,9 @@ impl Watchdog {
             if behind > max {
                 // ServerWatchdog: the server thread's stack first, while it is still stuck.
                 let stack = self.server.stack(Duration::from_secs(5));
-                let took = format!("{:.2}", behind as f32 / 1e9);
-                let should = format!(
-                    "{:.2}",
-                    self.tick_nanos.load(Ordering::Relaxed) as f32 / 1e9
-                );
+                let seconds = |nanos: u64| format_fixed2(f64::from(nanos as f32 / 1e9));
+                let took = seconds(behind);
+                let should = seconds(self.tick_nanos.load(Ordering::Relaxed));
                 log_from(
                     "Server Watchdog",
                     "ERROR",
@@ -348,7 +358,7 @@ pub fn preflight(options: &mut Options) -> Result<bool> {
     if props
         .raw
         .get(sunrise_command::vanilla::PREGEN_PROPERTY)
-        .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"))
+        .is_some_and(|v| java_trim(&v).eq_ignore_ascii_case("true"))
     {
         sunrise_command::vanilla::set_sunrise_commands(true);
     }
@@ -1154,7 +1164,7 @@ impl crate::game::ServerGame<'_> {
         let sunrise_clients_only = props
             .raw
             .get(sunrise_sim::lan::SUNRISE_CLIENTS_ONLY)
-            .is_some_and(|v| v.trim().eq_ignore_ascii_case("true"));
+            .is_some_and(|v| java_trim(&v).eq_ignore_ascii_case("true"));
         // Ask the hook only here, and only with the key on: a LAN or loopback config never
         // resolves it (that would seal the registry), and with the key off nothing is sent.
         // `sunrise-sim` is portable, so the hook itself is read here and not there.
@@ -1289,7 +1299,7 @@ impl crate::game::ServerGame<'_> {
             host.hub.admin_feedback_to_ops = props
                 .raw
                 .get(ADMIN_FEEDBACK_PROPERTY)
-                .is_none_or(|v| v.trim() != "false");
+                .is_none_or(|v| java_trim(&v) != "false");
         }
         log("INFO", &startup_done(level_load_time));
         // DedicatedServer.initServer ends with saveEverything(false, true, true)
@@ -1932,7 +1942,7 @@ impl crate::game::ServerGame<'_> {
         line: &str,
     ) {
         let line = line.strip_prefix('/').unwrap_or(line);
-        let mut words = line.split_whitespace();
+        let mut words = java_words(line);
         let Some(command) = words.next() else {
             return;
         };
@@ -2312,7 +2322,7 @@ impl crate::game::ServerGame<'_> {
         self.server.chat_capture = Some(Vec::new());
         // A command a native mod registered goes to the mods first,
         // looked up by the same first word the match above read.
-        if !self.perform_native_console_command(lp, line.trim())
+        if !self.perform_native_console_command(lp, java_trim(line))
             && let Err(e) = self.as_console_in_spawn_level(lp, |g, lp| g.run_command(lp, line))
         {
             log("WARN", &format!("console line refused: {e}"));

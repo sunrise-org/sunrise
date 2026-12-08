@@ -241,7 +241,7 @@ fn saved_slots_use_the_nbt_int_range_without_expanding_gaps() {
     let encode_entry = |_: &(), _: u32| Some(Compound::new());
     let mut saved = encode_stacks(&list, encode_entry).unwrap();
     assert_eq!(
-        saved.get(&"stacks".into()),
+        saved.get_str("stacks"),
         Some(&Tag::List(vec![Tag::compound([(
             "Slot",
             Tag::Int(i32::MAX),
@@ -291,7 +291,7 @@ fn a_large_item_handler_keeps_the_saved_slot_format() {
             .unwrap()
             .unwrap();
         assert_eq!(
-            saved.get(&"stacks".into()),
+            saved.get_str("stacks"),
             Some(&Tag::List(vec![Tag::compound([
                 ("Slot", Tag::Int(5000)),
                 ("id", Tag::String("minecraft:dirt".into())),

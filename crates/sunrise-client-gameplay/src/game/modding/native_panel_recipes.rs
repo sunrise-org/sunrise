@@ -331,7 +331,7 @@ fn chance_text(chance: f32) -> String {
     if (chance - chance.round()).abs() < 0.05 {
         format!("{}%", chance.round() as u32)
     } else {
-        format!("{chance:.1}%")
+        format!("{chance:.1}%") // java-string: mod panel chance text, not vanilla
     }
 }
 
@@ -494,7 +494,7 @@ impl crate::game::ClientGame<'_> {
         } else {
             let fit = atlas.font.fit(&title, room - atlas.font.width("..."));
             let kept: String = title.chars().take(fit).collect();
-            format!("{}...", kept.trim_end())
+            format!("{}...", kept.trim_end()) // java-string: mod panel title text, not vanilla
         };
         batch.text(
             atlas,

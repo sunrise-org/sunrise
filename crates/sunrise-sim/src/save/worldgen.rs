@@ -87,6 +87,7 @@ pub fn world_gen_unstable(world: &Path, data: &crate::datapack::DataPacks) -> bo
     if saved.is_none() && stems.is_empty() {
         return false;
     }
+    // LOOKUP
     let mut dimensions: std::collections::BTreeMap<String, Tag> = match saved {
         Some(Tag::Compound(saved)) => saved
             .into_iter()

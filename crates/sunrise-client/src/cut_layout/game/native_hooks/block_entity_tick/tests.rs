@@ -1224,7 +1224,7 @@ impl BlockEntityPart for Effects {
     }
 
     fn block_entity_load_additional(&self, event: &mut BlockEntityLoadAdditionalEvent<'_>) {
-        *self.loaded_items.lock().unwrap() = event.tag.get(&"Items".into()).cloned();
+        *self.loaded_items.lock().unwrap() = event.tag.get_str("Items").cloned();
     }
 
     fn block_entity_save_additional(
@@ -1232,7 +1232,7 @@ impl BlockEntityPart for Effects {
         _: &dyn LevelHost,
         event: &mut BlockEntitySaveAdditionalEvent<'_>,
     ) {
-        *self.saved_items.lock().unwrap() = event.tag.get(&"Items".into()).cloned();
+        *self.saved_items.lock().unwrap() = event.tag.get_str("Items").cloned();
     }
 }
 #[mod_api::sunrise_part]
@@ -1757,7 +1757,7 @@ fn chunk_save_reloads_reordered_slotless_items() {
                 panic!("expected slotless mod block entity");
             };
             assert!(entity.items.is_empty());
-            assert_eq!(entity.nbt.get(&"Items".into()), Some(&initial));
+            assert_eq!(entity.nbt.get_str("Items"), Some(&initial));
             lp.common.lv.world.install_chunk_block_entities(&mut loaded);
             lp.common.lv.world.chunks.insert(CHUNK, Arc::new(loaded));
             lp.common.lv.world.modified.clear();
@@ -1774,7 +1774,7 @@ fn chunk_save_reloads_reordered_slotless_items() {
                 subject
                     .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                     .unwrap()
-                    .get(&"Items".into()),
+                    .get_str("Items"),
                 Some(&initial)
             );
             // Capture a save straight after loading as well: the hook must not sort the rows.
@@ -1788,7 +1788,7 @@ fn chunk_save_reloads_reordered_slotless_items() {
                 panic!("expected slotless mod block entity");
             };
             assert!(entity.items.is_empty());
-            assert_eq!(entity.nbt.get(&"Items".into()), Some(&reordered));
+            assert_eq!(entity.nbt.get_str("Items"), Some(&reordered));
         });
     });
 }
@@ -1822,7 +1822,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 BlockEntityScope::new(&mut access)
                     .with_view(|mut view| {
                         assert!(!view.set_nbt("Items".into(), Some(Tag::Int(1))));
-                        assert!(view.nbt().get(&"Items".into()).is_none());
+                        assert!(view.nbt().get_str("Items").is_none());
                     })
                     .unwrap();
             }
@@ -1870,7 +1870,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 BlockEntityScope::new(&mut access)
                     .with_view(|mut view| {
                         assert!(view.set_nbt("Items".into(), Some(replacement.clone())));
-                        assert_eq!(view.nbt().get(&"Items".into()), Some(&replacement));
+                        assert_eq!(view.nbt().get_str("Items"), Some(&replacement));
                         assert!(!view.set_nbt("Items".into(), Some(replacement.clone())));
                     })
                     .unwrap();
@@ -1896,7 +1896,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 BlockEntityScope::new(&mut access)
                     .with_view(|mut view| {
                         assert!(view.set_nbt("Items".into(), None));
-                        assert!(view.nbt().get(&"Items".into()).is_none());
+                        assert!(view.nbt().get_str("Items").is_none());
                         assert!(!view.set_nbt("Items".into(), None));
                     })
                     .unwrap();
@@ -1917,7 +1917,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 BlockEntityScope::new(&mut access)
                     .with_view(|mut view| {
                         assert!(view.set_nbt("Items".into(), Some(expected_decoded.clone())));
-                        assert_eq!(view.nbt().get(&"Items".into()), Some(&expected_decoded));
+                        assert_eq!(view.nbt().get_str("Items"), Some(&expected_decoded));
                     })
                     .unwrap();
             }
@@ -1940,10 +1940,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 reloaded_mod.items.is_empty(),
                 "slotless load must keep canonical Items in nbt, not entity.items"
             );
-            assert_eq!(
-                reloaded_mod.nbt.get(&"Items".into()),
-                Some(&expected_decoded)
-            );
+            assert_eq!(reloaded_mod.nbt.get_str("Items"), Some(&expected_decoded));
             lp.common.lv.world.block_entities.insert(POS, reloaded);
             let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
             let reloaded_subject = game.block_entity(lp, level, [POS.0, POS.1, POS.2]).unwrap();
@@ -1951,7 +1948,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                 let mut access = access(game, lp, reloaded_subject);
                 BlockEntityScope::new(&mut access)
                     .with_view(|mut view| {
-                        assert_eq!(view.nbt().get(&"Items".into()), Some(&expected_decoded));
+                        assert_eq!(view.nbt().get_str("Items"), Some(&expected_decoded));
                         assert!(!view.set_nbt("Items".into(), Some(expected_decoded.clone())));
                     })
                     .unwrap();
@@ -1972,7 +1969,7 @@ fn set_nbt_items_follows_declared_slot_count_and_clears_decoded_slots() {
                     3
                 ))]
             );
-            assert!(container_mod.nbt.get(&"Items".into()).is_none());
+            assert!(container_mod.nbt.get_str("Items").is_none());
         });
     });
 }

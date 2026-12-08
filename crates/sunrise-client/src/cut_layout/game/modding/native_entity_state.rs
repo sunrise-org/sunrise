@@ -315,6 +315,8 @@ pub(crate) mod tests {
                     air: 300,
                     no_gravity: true,
                     following: None,
+                    first_tick: true,
+                    stuck: Vec3::ZERO,
                 };
                 let mut base = base_of(
                     43,
@@ -513,6 +515,8 @@ pub(crate) mod tests {
                     health: 5,
                     air: 300,
                     following: None,
+                    first_tick: true,
+                    stuck: Vec3::ZERO,
                 };
                 let base = base_of(
                     41,

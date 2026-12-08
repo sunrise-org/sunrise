@@ -5,6 +5,7 @@ use crate::game::client_side::replicas::OwnedPose;
 use crate::game::{ClientGame, stock_layer_mask::StockLayerMask};
 use mod_api::{Hand, StockLayer};
 use sunrise_client::{mesher::Vertex, mobs::render, particles::ELDER_GUARDIAN_LIFETIME};
+use sunrise_core::geometry::trig::Mth as _;
 use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, ability};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{Mob, Species};
@@ -250,7 +251,7 @@ impl ClientGame<'_> {
         let mut flag_poses = Poses::new(flag);
         flag_poses.xrot(
             "flag",
-            (-0.0125 + 0.01 * (2.0 * std::f32::consts::PI * phase).cos()) * std::f32::consts::PI,
+            (-0.0125 + 0.01 * (2.0 * std::f32::consts::PI * phase).mcos()) * std::f32::consts::PI,
         );
         let still = Poses::new(pole);
         let white = 0xFFFF_FFFF;

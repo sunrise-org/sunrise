@@ -3,6 +3,7 @@
 use super::{Arg, Context, R, Target, err, wrap_degrees};
 use crate::game::living_attributes::AttributeWrite;
 use crate::game::server_side::native_mob_refs::mob_row;
+use sunrise_core::geometry::trig;
 use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::Text;
 use sunrise_level::sim_settings::SOUND_SOURCES;
@@ -1478,8 +1479,8 @@ pub(in crate::game) fn look_at(from: [f64; 3], to: [f64; 3]) -> [f32; 2] {
     let horizontal = (dx * dx + dz * dz).sqrt();
     // `Entity.lookAt` turns radians to degrees with the float constant
     // `57.2957763671875`, not `Math.toDegrees`.
-    let pitch = wrap_degrees((-(dy.atan2(horizontal) * 57.295_776_367_187_5)) as f32);
-    let yaw = (dz.atan2(dx) * 57.295_776_367_187_5) as f32 - 90.0;
+    let pitch = wrap_degrees((-(trig::atan2(dy, horizontal) * 57.295_776_367_187_5)) as f32);
+    let yaw = (trig::atan2(dz, dx) * 57.295_776_367_187_5) as f32 - 90.0;
     [wrap_degrees(yaw), pitch]
 }
 

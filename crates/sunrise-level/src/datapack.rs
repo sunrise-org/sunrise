@@ -16,7 +16,7 @@ mod slot_sources {
             fn visit(
                 store: &DataStore,
                 id: &str,
-                active: &mut BTreeSet<String>,
+                active: &mut BTreeSet<String>, // LOOKUP
             ) -> Result<Vec<String>, String> {
                 if !active.insert(id.to_owned()) {
                     return Err(format!("Recursive slot-source tag #{id}"));
@@ -38,7 +38,7 @@ mod slot_sources {
                             };
                             if let Some(tag) = entry.strip_prefix('#') {
                                 let mut pending = vec![tag];
-                                let mut walked = BTreeSet::new();
+                                let mut walked = BTreeSet::new(); // LOOKUP
                                 let mut cyclic = false;
                                 while let Some(next) = pending.pop() {
                                     if next == id {
@@ -66,9 +66,9 @@ mod slot_sources {
                                 if let Ok(found) = visit(store, tag, active) {
                                     members.extend(found);
                                 }
-                                out.retain(|kept| !members.contains(kept));
+                                out.retain(|kept| !members.contains(kept)); // ORDER-FREE: Vec retain, keeps first-seen order
                             } else if known(entry) {
-                                out.retain(|kept| kept != entry);
+                                out.retain(|kept| kept != entry); // ORDER-FREE: Vec retain, keeps first-seen order
                             }
                             continue;
                         }
@@ -81,6 +81,7 @@ mod slot_sources {
                         };
                         match values {
                             Ok(values) => {
+                                // ORDER-FREE: Vec in first-seen order, not a hash
                                 for value in values {
                                     if !out.contains(&value) {
                                         out.push(value);
@@ -174,12 +175,14 @@ mod slot_sources {
         }
     }
 }
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::zip::Zip;
 use std::{
     collections::BTreeMap,
     io::{self, Read},
     path::{Path, PathBuf},
 };
+use sunrise_core::java_string::java_trim;
 use {
     sunrise_core::nbt::Tag,
     sunrise_world::worldgen::{
@@ -233,7 +236,7 @@ impl DataPack {
         if overlays.is_empty() {
             return root;
         }
-        let mut files = BTreeMap::new();
+        let mut files = BTreeMap::new(); // LOOKUP
         let layers: Vec<_> = overlays
             .iter()
             .filter_map(|d| root.subdirectory(d).ok().map(|layer| (d, layer)))
@@ -352,7 +355,7 @@ pub struct DataPacks {
     /// `data/` of every layer: the winner per name, and every copy lowest first.
     source: ResourceSource,
     /// The index in `layers` each copy of `source`'s stack of a name came from.
-    owners: BTreeMap<String, Vec<usize>>,
+    owners: BTreeMap<String, Vec<usize>>, // LOOKUP
 }
 
 impl Default for DataPacks {
@@ -364,10 +367,11 @@ impl Default for DataPacks {
 impl DataPacks {
     /// The view over `layers`, lowest first.
     pub fn new(layers: &[&DataPack]) -> Self {
-        let mut copies: BTreeMap<String, Vec<(usize, crate::resource_source::Resource)>> =
+        let mut copies: BTreeMap<String, Vec<(usize, crate::resource_source::Resource)>> = // LOOKUP
             BTreeMap::new();
         for (index, pack) in layers.iter().enumerate() {
             if !pack.filter.is_empty() {
+                // ORDER-FREE: retain by name, order-free
                 copies.retain(|name, _| {
                     let Some((namespace, path)) = name
                         .strip_prefix("data/")
@@ -387,9 +391,10 @@ impl DataPacks {
                 copies.entry(name).or_default().push((index, resource));
             }
         }
-        let mut files = BTreeMap::new();
-        let mut stacks = BTreeMap::new();
-        let mut owners = BTreeMap::new();
+        let mut files = BTreeMap::new(); // LOOKUP
+        let mut stacks = BTreeMap::new(); // LOOKUP
+        let mut owners = BTreeMap::new(); // LOOKUP
+        // ORDER-FREE: sorted keys
         for (name, found) in copies {
             let Some((_, winner)) = found.last() else {
                 continue;
@@ -440,6 +445,7 @@ impl DataPacks {
     /// namespace, in `Identifier` order. A path no identifier can spell is reported and ignored.
     pub fn list(&self, folder: &str, suffix: &str) -> Vec<Identifier> {
         let mut ids = Vec::new();
+        // ORDER-FREE: sorted keys
         for name in self.owners.keys() {
             let Some((namespace, path)) = name
                 .strip_prefix("data/")
@@ -927,7 +933,7 @@ impl Function {
         &self,
         arguments: Option<&Tag>,
     ) -> Result<Vec<String>, (String, Vec<String>)> {
-        let mut values: BTreeMap<&str, String> = BTreeMap::new();
+        let mut values: BTreeMap<&str, String> = BTreeMap::new(); // LOOKUP
         if self.is_macro() {
             let Some(args) = arguments else {
                 return Err((
@@ -1022,7 +1028,7 @@ pub fn parse_function(id: &str, text: &str) -> Result<Function, String> {
     let mut i = 0;
     while i < raw.len() {
         let number = i + 1;
-        let mut line = raw[i].trim().to_owned();
+        let mut line = java_trim(raw[i]).to_owned();
         if line.ends_with('\\') {
             loop {
                 i += 1;
@@ -1030,7 +1036,7 @@ pub fn parse_function(id: &str, text: &str) -> Result<Function, String> {
                     return Err("Line continuation at end of file".into());
                 }
                 line.pop();
-                line.push_str(raw[i].trim());
+                line.push_str(java_trim(raw[i]));
                 if !line.ends_with('\\') {
                     break;
                 }
@@ -1084,26 +1090,26 @@ pub fn parse_function(id: &str, text: &str) -> Result<Function, String> {
 /// The data of every enabled pack: functions, function tags, predicates.
 #[derive(Default)]
 pub struct DataStore {
-    pub functions: BTreeMap<String, Function>,
+    pub functions: BTreeMap<String, Function>, // LOOKUP
     /// Function tag id -> entries (`ns:f`, `#ns:tag`), with `required` flags.
-    pub function_tags: BTreeMap<String, Vec<TagEntryOf>>,
-    pub predicates: BTreeMap<String, serde_json::Value>,
+    pub function_tags: BTreeMap<String, Vec<TagEntryOf>>, // LOOKUP
+    pub predicates: BTreeMap<String, serde_json::Value>, // LOOKUP
     /// `item_modifier` files, for `/item modify`.
-    pub item_modifiers: BTreeMap<String, serde_json::Value>,
+    pub item_modifiers: BTreeMap<String, serde_json::Value>, // LOOKUP
     /// `slot_source` definitions, evaluated against a command's live accessor.
-    pub slot_sources: BTreeMap<String, serde_json::Value>,
+    pub slot_sources: BTreeMap<String, serde_json::Value>, // LOOKUP
     /// Slot-source tags belong to the same loaded snapshot as their definitions.
-    pub slot_source_tags: BTreeMap<String, Vec<TagEntryOf>>,
+    pub slot_source_tags: BTreeMap<String, Vec<TagEntryOf>>, // LOOKUP
     /// The content tables' raw files from the packs after the built-in one:
     /// Server JSON resources (recipes, loot, enchantments, songs, instruments,
     /// predicates, modifiers, advancements, registries, world clocks, data maps and tags), by
     /// `<kind-dir>/<ns>:<path>`, each id's files in pack order. The tables
     /// merge them over what they read from the resource root.
-    pub files: BTreeMap<String, Vec<Vec<u8>>>,
+    pub files: BTreeMap<String, Vec<Vec<u8>>>, // LOOKUP
     /// All copies of the recipe-priority resource in pack order, with their original source.
     pub priority_layers: Vec<RecipePriorityLayer>,
     /// Failed reads of the highest-priority resources, keyed like `files`.
-    pub file_errors: BTreeMap<String, String>,
+    pub file_errors: BTreeMap<String, String>, // LOOKUP
     /// Functions that failed to parse (id, message), for logging.
     pub errors: Vec<(String, String)>,
 }
@@ -1213,9 +1219,10 @@ pub fn registry_files(
     }
     kinds.sort_unstable();
     kinds.dedup();
-    let mut sources: BTreeMap<String, _> = BTreeMap::new();
+    let mut sources: BTreeMap<String, _> = BTreeMap::new(); // LOOKUP
     for pack in packs {
         if !pack.filter.is_empty() {
+            // ORDER-FREE: retain by file, order-free
             sources.retain(|file, _| {
                 let (namespace, path) = file
                     .strip_prefix("data/")
@@ -1343,8 +1350,9 @@ impl DataStore {
         }
         // `tags` walks the whole tags tree, so a name can be listed by more than one kind:
         // handle every name once.
-        let listed: std::collections::BTreeSet<Identifier> =
+        let listed: std::collections::BTreeSet<Identifier> = // LOOKUP
             kinds.iter().flat_map(|kind| data.list(kind, "")).collect();
+        // ORDER-FREE: sorted keys
         for name in listed {
             let f = format!("data/{}/{}", name.namespace(), name.path());
             for (layer, resource) in data.stack(&name) {
@@ -1415,8 +1423,8 @@ impl DataStore {
     /// (nested tags included, each function once).
     pub fn tag_functions(&self, id: &str) -> Vec<String> {
         let mut out = Vec::new();
-        let mut seen_fns = std::collections::HashSet::new();
-        let mut seen_tags = std::collections::HashSet::new();
+        let mut seen_fns = FxHashSet::default(); // LOOKUP
+        let mut seen_tags = FxHashSet::default(); // LOOKUP
         let invalid = self.invalid_function_tags(id);
         self.expand(id, &mut out, &mut seen_fns, &mut seen_tags, &invalid);
         out
@@ -1425,11 +1433,11 @@ impl DataStore {
     /// required parents. Optional invalid children contribute nothing.
     /// Resolve against the current accepted function map, without caching a
     /// candidate store or changing the existing expansion's cycle handling.
-    fn invalid_function_tags<'a>(&'a self, id: &'a str) -> std::collections::HashSet<&'a str> {
-        let mut invalid = std::collections::HashSet::new();
-        let mut parents: std::collections::HashMap<&str, Vec<&str>> =
-            std::collections::HashMap::new();
-        let mut seen = std::collections::HashSet::new();
+    fn invalid_function_tags<'a>(&'a self, id: &'a str) -> FxHashSet<&'a str> {
+        // LOOKUP
+        let mut invalid = FxHashSet::default(); // LOOKUP
+        let mut parents: FxHashMap<&str, Vec<&str>> = FxHashMap::default(); // LOOKUP
+        let mut seen = FxHashSet::default(); // LOOKUP
         let mut pending = vec![id];
         while let Some(tag) = pending.pop() {
             if !seen.insert(tag) {
@@ -1453,8 +1461,9 @@ impl DataStore {
                 }
             }
         }
-        pending.extend(invalid.iter().copied());
+        pending.extend(invalid.iter().copied()); // ORDER-FREE: closure below yields the same set in any order
         while let Some(child) = pending.pop() {
+            // ORDER-FREE: Vec of parents, result is a set
             for &parent in parents.get(child).into_iter().flatten() {
                 if invalid.insert(parent) {
                     pending.push(parent);
@@ -1469,9 +1478,9 @@ impl DataStore {
         &'a self,
         id: &'a str,
         out: &mut Vec<String>,
-        seen_fns: &mut std::collections::HashSet<&'a str>,
-        seen_tags: &mut std::collections::HashSet<&'a str>,
-        invalid: &std::collections::HashSet<&'a str>,
+        seen_fns: &mut FxHashSet<&'a str>,  // LOOKUP
+        seen_tags: &mut FxHashSet<&'a str>, // LOOKUP
+        invalid: &FxHashSet<&'a str>,       // LOOKUP
     ) {
         if invalid.contains(id) || !seen_tags.insert(id) {
             return;
@@ -1495,11 +1504,11 @@ impl DataStore {
                             seen_tags,
                             invalid,
                         );
-                        out.retain(|f| !members.contains(f));
-                        seen_fns.retain(|f| !members.iter().any(|member| member.as_str() == *f));
+                        out.retain(|f| !members.contains(f)); // ORDER-FREE: Vec retain, keeps first-seen order
+                        seen_fns.retain(|f| !members.iter().any(|member| member.as_str() == *f)); // ORDER-FREE: retain, order-free
                     }
                     None => {
-                        out.retain(|f| f.as_str() != e.as_str());
+                        out.retain(|f| f.as_str() != e.as_str()); // ORDER-FREE: Vec retain, keeps first-seen order
                         seen_fns.remove(e.as_str());
                     }
                 }
@@ -1660,7 +1669,7 @@ pub fn selected_ids<'a>(
 /// copy of each name): the id `namespace:path` and the parsed JSON. This is
 /// `context.datapackDimensions()` of `WorldOpenFlows.loadWorldStem`.
 pub fn dimension_stems(data: &DataPacks) -> BTreeMap<String, serde_json::Value> {
-    let mut out = BTreeMap::new();
+    let mut out = BTreeMap::new(); // LOOKUP
     for name in data.list("dimension", ".json") {
         let Some(path) = name
             .path()
@@ -1710,7 +1719,7 @@ pub fn worldgen_overrides_over(
     for dimension in mods {
         out.add_mod_dimension(dimension);
     }
-    let mut not_read: BTreeMap<String, usize> = BTreeMap::new();
+    let mut not_read: BTreeMap<String, usize> = BTreeMap::new(); // LOOKUP
     let mut warnings = Vec::new();
     for folder in overrides::PACK_KINDS {
         for id in data.list(folder, "") {
@@ -1746,6 +1755,7 @@ pub fn worldgen_overrides_over(
             None => conditions.allows_file(file, &path_str),
         }
     });
+    // ORDER-FREE: sorted keys
     for (kind, files) in not_read {
         warnings.push(format!("{kind}: {files} files the generator does not read"));
     }

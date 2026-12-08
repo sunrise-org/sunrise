@@ -31,10 +31,10 @@ pub use time::{DayClock, WorldTime};
 /// rather than at every section of it.
 #[derive(Clone, Debug, Default)]
 pub struct DirtySections {
-    columns: FxHashMap<(i32, i32), SectionMask>,
+    columns: FxHashMap<(i32, i32), SectionMask>, // LOOKUP
     // Raw input changes since the streamer last invalidated cached decisions. An answer changing
     // the mesh of a neighbour does not change that neighbour's raw input.
-    visibility_edits: Option<FxHashMap<(i32, i32), SectionMask>>,
+    visibility_edits: Option<FxHashMap<(i32, i32), SectionMask>>, // LOOKUP
 }
 impl DirtySections {
     pub fn insert(&mut self, key @ (x, sy, z): (i32, i32, i32)) {
@@ -84,11 +84,11 @@ impl DirtySections {
     }
     /// Keep the columns `keep` accepts.
     pub fn retain_columns(&mut self, mut keep: impl FnMut(i32, i32) -> bool) {
-        self.columns.retain(|&(x, z), _| keep(x, z));
+        self.columns.retain(|&(x, z), _| keep(x, z)); // ORDER-FREE: filter by key, kept order unobservable
     }
     /// The columns holding dirty sections, with their section indexes.
     pub fn columns(&self) -> impl Iterator<Item = ((i32, i32), SectionMask)> + '_ {
-        self.columns.iter().map(|(&c, &m)| (c, m))
+        self.columns.iter().map(|(&c, &m)| (c, m)) // ORDER-FREE: render mesh scheduling only, no wire, RNG or save order
     }
     pub fn clear(&mut self) {
         self.columns.clear();
@@ -101,7 +101,7 @@ impl DirtySections {
     }
     /// How many sections are dirty.
     pub fn len(&self) -> usize {
-        self.columns.values().map(SectionMask::len).sum()
+        self.columns.values().map(SectionMask::len).sum() // ORDER-FREE: sum
     }
 }
 
@@ -284,10 +284,10 @@ pub struct World {
     pub water_tickets: sunrise_mod_runtime::water_tickets::WaterTickets,
     /// The holders with accepted sync updates since the last flush, whose changes
     /// `flush_attachment_sync` sends.
-    pub attachment_syncs: FxHashSet<sunrise_mod_runtime::attachments::Holder>,
+    pub attachment_syncs: FxHashSet<sunrise_mod_runtime::attachments::Holder>, // LOOKUP
     /// Block entities a moving piston landed since the last flush, whose
     /// synced attachments `flush_attachment_sync` sends whole (#3184).
-    pub attachment_landings: FxHashSet<sunrise_mod_runtime::attachments::Holder>,
+    pub attachment_landings: FxHashSet<sunrise_mod_runtime::attachments::Holder>, // LOOKUP
     /// The capability generations mods' providers advanced here
     /// (`level_invalidate_capabilities`), which kept capabilities compare.
     pub capability_generations: sunrise_mod_runtime::capability_generations::CapabilityGenerations,
@@ -300,9 +300,9 @@ pub struct World {
     pub generator_type: Option<Identifier>,
     pub chunks: crate::chunk_map::ChunkMap,
     /// The light the columns that left the level keep (`light_border.rs`).
-    pub border: crate::fast_hash::FxHashMap<(i32, i32), crate::light_border::Border>,
+    pub border: crate::fast_hash::FxHashMap<(i32, i32), crate::light_border::Border>, // LOOKUP
     /// Published section support of proto neighbours of saved columns.
-    pub(crate) proto_light_support: crate::fast_hash::FxHashMap<(i32, i32), SectionMask>,
+    pub(crate) proto_light_support: crate::fast_hash::FxHashMap<(i32, i32), SectionMask>, // LOOKUP
     /// `Level.random`, read through `get`/`get_mut` and lent whole to one loan at a time.
     pub random: loan::Lendable<LevelRandom, loan::RandomField>,
     pub revision: u64,
@@ -310,20 +310,20 @@ pub struct World {
     /// Sections whose geometry changed and need remeshing.
     pub dirty_sections: DirtySections,
     /// Chunks whose light must be recomputed.
-    pub dirty_light: crate::fast_hash::FxHashSet<(i32, i32)>,
+    pub dirty_light: crate::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     /// Edits on lit chunks (position, old state, new state), relit
     /// incrementally by streaming.
     pub light_edits: Vec<((i32, i32, i32), u32, u32)>,
     /// Where each light check queued since the last ask sits in `light_edits`, so a repeated
     /// check at the same position queues nothing, as `LevelLightEngine.checkBlock` queues into a
     /// set. An index that no longer holds its position (drained, rolled back) is ignored.
-    pub light_checks: crate::fast_hash::FxHashMap<(i32, i32, i32), usize>,
+    pub light_checks: crate::fast_hash::FxHashMap<(i32, i32, i32), usize>, // LOOKUP
     /// Saved entities of chunks that just loaded, spawned by the game.
     pub loaded_entities: Vec<((i32, i32), Vec<PendingEntity>)>,
     /// Chunks loaded since the level's last pass, their entity sections not
     /// ready yet (`PersistentEntitySectionManager`'s PENDING), empty ones too:
     /// the pass ends by readying them (`processPendingLoads`).
-    pub entities_pending: FxHashSet<(i32, i32)>,
+    pub entities_pending: FxHashSet<(i32, i32)>, // LOOKUP
     /// Chunks that just came into this level from a worker, and whether each
     /// was generated rather than read from the save: the game tells native mods.
     pub loaded_chunks: Vec<(i32, i32, bool)>,
@@ -340,12 +340,12 @@ pub struct World {
     /// interaction range.
     pub chest_openers: FxHashMap<(i32, i32, i32), (i32, f64)>,
     /// `BaseContainerBlockEntity.name`: custom names of container block entities.
-    pub block_names: FxHashMap<(i32, i32, i32), sunrise_core::nbt::Tag>,
+    pub block_names: FxHashMap<(i32, i32, i32), sunrise_core::nbt::Tag>, // LOOKUP
     /// Writes of watched states (`set_watching`): position, previous and new state.
     pub watched_writes: Vec<((i32, i32, i32), u32, u32)>,
     /// `ChunkAccess.inhabitedTime` of resident chunks: ticks a player spent
     /// within spawning range (local difficulty).
-    pub inhabited: FxHashMap<(i32, i32), i64>,
+    pub inhabited: FxHashMap<(i32, i32), i64>, // LOOKUP
     pub weather: Weather,
     /// Every block position written since the log was last drained, kept
     /// only while the world is open to the network (see `lan`).
@@ -357,7 +357,7 @@ pub struct World {
     pub pending_blocks: PendingBlockChanges,
     /// Positions whose connection cell changed or was cleared since publication. Kept only while
     /// the world is open to the network, alongside the vanilla block log.
-    pub connection_group_log: Option<FxHashSet<(i32, i32, i32)>>,
+    pub connection_group_log: Option<FxHashSet<(i32, i32, i32)>>, // LOOKUP
     /// Only an authoritative world expires connection cells on storage replacement. Client cells
     /// come with the verified block from the server.
     group_lifetime: Option<Arc<sunrise_world::level::Behaviours>>,
@@ -374,7 +374,7 @@ pub struct World {
     /// a bit per section of each column, kept while `block_log` is
     /// (`ChunkHolder.sectionLightChanged`).
     /// Pending network light updates, indexed from the column's lower light pad.
-    pub light_log: Option<crate::fast_hash::FxHashMap<(i32, i32), SectionMask>>,
+    pub light_log: Option<crate::fast_hash::FxHashMap<(i32, i32), SectionMask>>, // LOOKUP
     /// The villager POIs of each section (`PoiManager`'s sections).
     pub pois: crate::poi_sections::PoiSections<sunrise_world::poi::PoiIdentity>,
     /// Moving-piston states removed during the last tick; retained until the
@@ -386,7 +386,7 @@ pub struct World {
     /// The `ShulkerBoxBlockEntity` lid state of the level, by position, copied
     /// from the block entities after each tick: the collision queries read it
     /// (`ShulkerBoxBlockEntity.getBoundingBox`), as `moving_pistons` for pistons.
-    pub shulkers: FxHashMap<[i32; 3], crate::shulker_box::Shulker>,
+    pub shulkers: FxHashMap<[i32; 3], crate::shulker_box::Shulker>, // LOOKUP
 }
 /// `Level.isRaining` and `isThundering` compare interpolated float strengths to doubles.
 /// Use zero strengths for a level that cannot have weather.
@@ -406,7 +406,7 @@ pub struct WeatherParams {
 impl WeatherParams {
     /// The timers of `advanceWeatherCycle`, which run only while
     /// `advance_weather` is on.
-    pub fn tick_timers(&mut self, random: &mut sunrise_core::random::LegacyRandom) {
+    pub fn tick_timers(&mut self, random: &mut impl sunrise_core::random::RandomSource) {
         use sunrise_core::random::RandomSource;
         let mut uniform =
             |min: i32, max: i32| min + random.next_int_bound(max - min + 1).unwrap_or(0);
@@ -518,7 +518,7 @@ impl World {
         )>,
     ) {
         if self.chunks.contains_key(&chunk) {
-            let incoming: FxHashSet<_> = entities.iter().map(|(pos, _)| *pos).collect();
+            let incoming: FxHashSet<_> = entities.iter().map(|(pos, _)| *pos).collect(); // LOOKUP
             crate::spans::time("unload_block_entities", || {
                 self.block_entities
                     .unload_column_where(chunk, |p| !incoming.contains(p));
@@ -1385,8 +1385,8 @@ impl World {
         });
         let mut tag = tag.clone();
         if let Tag::Compound(map) = &mut tag {
-            map.remove(&"LootTable".into());
-            map.remove(&"LootTableSeed".into());
+            map.remove_str("LootTable");
+            map.remove_str("LootTableSeed");
         }
         self.with_chunk_extras(key, |extras| {
             let at = extras
@@ -1401,7 +1401,7 @@ impl World {
                                 source.insert("lock".into(), lock);
                             }
                             None => {
-                                source.remove(&"lock".into());
+                                source.remove_str("lock");
                             }
                         }
                     }

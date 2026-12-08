@@ -8,7 +8,12 @@ use std::{
     fs::File,
     io::{BufWriter, Write as _},
 };
-use sunrise_core::{geometry::Vec3, nbt::Tag, random::LegacyRandom, version::VANILLA_VERSION};
+use sunrise_core::{
+    geometry::Vec3,
+    nbt::Tag,
+    random::{EntityRandom, LegacyRandom, LevelRandom},
+    version::VANILLA_VERSION,
+};
 use sunrise_gameplay_common::game::{
     Dim, commands_common::Target, entity::Entity as _, frames_common, native_hooks::mob_kind,
 };
@@ -178,7 +183,12 @@ impl TranscriptWriter {
         };
         let build = match std::env::var("SUNRISE_STATE_TRANSCRIPT_BUILD") {
             Ok(value) => {
-                if value.is_empty() || value.chars().any(char::is_whitespace) {
+                if value.is_empty()
+                    || value
+                        .encode_utf16()
+                        // java-string: env build id, not vanilla text
+                        .any(sunrise_core::java_character::is_whitespace)
+                {
                     return Err("state_transcript: invalid build identifier".into());
                 }
                 value
@@ -571,7 +581,7 @@ fn passive_saved_invulnerable_time(
     id: u32,
 ) -> i32 {
     match lp.common.lv.persist.raw.get(&id) {
-        Some(Tag::Compound(map)) => match map.get(&"invulnerable_time".into()) {
+        Some(Tag::Compound(map)) => match map.get_str("invulnerable_time") {
             Some(Tag::Int(ticks)) => *ticks,
             _ => 0,
         },
@@ -579,8 +589,30 @@ fn passive_saved_invulnerable_time(
     }
 }
 
-fn random_pair(r: &LegacyRandom) -> (u64, Option<f64>) {
-    (r.state(), r.cached_gaussian())
+trait RandomSnapshot {
+    fn snapshot(&self) -> (u64, Option<f64>);
+}
+
+impl RandomSnapshot for LegacyRandom {
+    fn snapshot(&self) -> (u64, Option<f64>) {
+        (self.state(), self.cached_gaussian())
+    }
+}
+
+impl RandomSnapshot for LevelRandom {
+    fn snapshot(&self) -> (u64, Option<f64>) {
+        (self.state(), self.cached_gaussian())
+    }
+}
+
+impl RandomSnapshot for EntityRandom {
+    fn snapshot(&self) -> (u64, Option<f64>) {
+        (self.state(), self.cached_gaussian())
+    }
+}
+
+fn random_pair(r: &impl RandomSnapshot) -> (u64, Option<f64>) {
+    r.snapshot()
 }
 
 fn classify_health(game: &ServerGame<'_>, kind: &str) -> Health {
@@ -1124,7 +1156,11 @@ fn collect_members(
     });
 
     members.sort_by_key(|m| m.order);
-    let mut seen_ids = std::collections::HashSet::with_capacity(members.len());
+    // LOOKUP
+    let mut seen_ids = sunrise_level::fast_hash::FxHashSet::with_capacity_and_hasher(
+        members.len(),
+        Default::default(),
+    );
     for m in &members {
         if !seen_ids.insert(m.id) {
             return Err(format!("state_transcript: duplicate member id {}", m.id).into());
@@ -1141,10 +1177,11 @@ fn namespaced(key: &str) -> String {
     }
 }
 
-fn fmt_random(r: &LegacyRandom) -> String {
-    match r.cached_gaussian() {
-        Some(g) => format!("{:012x},{:016x}", r.state(), g.to_bits()),
-        None => format!("{:012x},-", r.state()),
+fn fmt_random(r: &impl RandomSnapshot) -> String {
+    let (state, gaussian) = r.snapshot();
+    match gaussian {
+        Some(g) => format!("{state:012x},{:016x}", g.to_bits()),
+        None => format!("{state:012x},-"),
     }
 }
 

@@ -224,7 +224,7 @@ impl Rocket {
                 binding: motion.collision,
                 subject: None,
             };
-            if let Some((_, wanted, moved, restored)) =
+            if let Some((from, wanted, moved, restored)) =
                 self.free_flight(id, pos, vel, &mut scene, motion.context)
             {
                 let movement = self.flight_contact(id, *pos, motion, wanted, moved);
@@ -245,6 +245,7 @@ impl Rocket {
                     &self.ground,
                     vel,
                 );
+                self.apply_block_effects(motion, (from, *pos), (wanted, moved), vel);
                 *vel = restored;
             }
         }
@@ -321,8 +322,51 @@ impl Rocket {
         else {
             return None;
         };
-        *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
+        if sunrise_sim::entities::move_applies(wanted, moved) {
+            *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
+        }
         Some((from, wanted, moved, motion))
+    }
+    /// `Entity.applyEffectsFromBlocks` after a rocket's move: cobwebs and powder snow set `stuck`, bubble columns push; returns the columns it is at the top of.
+    pub fn apply_block_effects(
+        &mut self,
+        motion: sunrise_sim::motion::BodyMotion<'_>,
+        (from, to): (Vec3, Vec3),
+        (wanted, moved): (Vec3, Vec3),
+        vel: &mut Vec3,
+    ) -> Vec<sunrise_core::position::BlockPos> {
+        use sunrise_sim::falling_block::Inside;
+        let (world, facts) = (motion.world, motion.facts);
+        let registry = motion.collision.registry();
+        let mut tops = Vec::new();
+        let effects = sunrise_sim::falling_block::Effects {
+            bounds: Self::bounds_at,
+            from,
+            to,
+            original: sunrise_sim::entities::move_applies(wanted, moved).then_some(wanted),
+        };
+        let stuck = sunrise_sim::falling_block::apply_effects_from_blocks_of(
+            effects,
+            vel,
+            &mut self.fall_distance,
+            &mut tops,
+            |p| match &*facts.get(world.block(p.x, p.y, p.z)).name {
+                "minecraft:cobweb" => Inside::Cobweb,
+                "minecraft:powder_snow" => Inside::PowderSnow,
+                _ => sunrise_sim::motion::bubble_column_at(
+                    world,
+                    registry,
+                    facts,
+                    motion.collision,
+                    p,
+                )
+                .map_or(Inside::Nothing, Inside::BubbleColumn),
+            },
+        );
+        if let Some(multiplier) = stuck {
+            self.stuck = multiplier;
+        }
+        tops
     }
 
     pub fn flight_contact(

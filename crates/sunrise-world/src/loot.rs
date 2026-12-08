@@ -51,6 +51,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, OnceLock, Weak},
 };
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::identifier::Identifier;
 use {
     crate::{lazy_json::LazyJson, native_load_context::LoadContext},
@@ -226,7 +227,9 @@ pub fn nbt_predicate_tag(value: &Value) -> Option<Tag> {
     match value {
         Value::String(text) => {
             let (tag, used) = sunrise_core::nbt::parse_snbt(text).ok()?;
-            text[used..].trim().is_empty().then_some(tag)
+            sunrise_core::java_string::java_trim(&text[used..])
+                .is_empty()
+                .then_some(tag)
         }
         _ => json_tag(value),
     }
@@ -465,7 +468,8 @@ fn registry_ids(
     if registry == "worldgen/biome" {
         match fs::read(root.join("worldgen/biomes.json")) {
             Ok(bytes) => {
-                let bundle: HashMap<String, Value> = serde_json::from_slice(&bytes)?;
+                let bundle: FxHashMap<String, Value> = serde_json::from_slice(&bytes)?; // LOOKUP
+                // ORDER-FREE: keyed insert
                 for (id, value) in bundle {
                     entries.entry(id).or_insert(value);
                 }
@@ -721,7 +725,7 @@ impl LootData {
     pub fn max_stack(&self, item: &str) -> i32 {
         self.component_defaults
             .get(item)
-            .and_then(|components| components.get(&"minecraft:max_stack_size".into()))
+            .and_then(|components| components.get_str("minecraft:max_stack_size"))
             .and_then(sunrise_core::nbt::numeric_int)
             .unwrap_or(64)
     }

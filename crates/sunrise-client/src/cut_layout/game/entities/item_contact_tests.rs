@@ -931,6 +931,7 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(state, &common.res)
                     );
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     let mut motion = MotionWorld {
                         side: &side,
                         entities: &[],
@@ -945,6 +946,7 @@ fn step_on_edits_grounded_bodies_before_inside_effects_and_settle() {
                         loop_context: &common.loop_context,
                         damage_hooks: &common.damage_hooks,
                         tag_items: None,
+                        damage_tags: &damage_tags,
                         block_registries: Some(&common.pack.block_registries),
                     };
                     if client {
@@ -1790,6 +1792,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_level_features(state, common.level.enabled_features.as_arc()),
                         sunrise_gameplay_common::game::side_ops::tables::SideOps::side_game_tag_items(state, &common.res)
                     );
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     let mut world = MotionWorld {
                         player: lp2.common.pl.player.as_mut().unwrap(),
                         scene: &mut lp2.common.lv.world,
@@ -1800,6 +1803,7 @@ fn contact_hurt_uses_the_player_creative_and_frost_walker_bypass_tag() {
                         health_rules: common.level_data.health_rules,
                         health: &common.health_resources,
                         tag_items: Some(items),
+                        damage_tags: &damage_tags,
                         loop_context: &common.loop_context,
                         side: &side,
                         damage_hooks: &common.damage_hooks,

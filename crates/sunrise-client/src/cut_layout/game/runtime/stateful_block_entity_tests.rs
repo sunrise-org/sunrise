@@ -57,7 +57,7 @@ fn stateful_creation_fixture(strict: bool) {
                 .expect("entity at the staged property");
             assert_eq!(entity.kind(host).as_ref(), self.0.kind.get());
             assert_eq!(
-                entity.data(host).unwrap().get(&"progress".into()),
+                entity.data(host).unwrap().get_str("progress"),
                 Some(&Tag::Int(37))
             );
             self.0.staged.set(entity).unwrap();
@@ -226,7 +226,7 @@ fn stateful_creation_fixture(strict: bool) {
             panic!("registered type must override its vanilla banner template");
         };
         assert_eq!(entity.id(), KIND);
-        assert_eq!(entity.nbt.get(&"progress".into()), Some(&Tag::Int(37)));
+        assert_eq!(entity.nbt.get_str("progress"), Some(&Tag::Int(37)));
         entity.nbt.insert("progress".into(), Tag::Int(91));
 
         // This state would answer None on a fresh placement, but a property
@@ -240,7 +240,7 @@ fn stateful_creation_fixture(strict: bool) {
         let saved = game
             .block_entity_data(lp, handle)
             .expect("original handle remains live");
-        assert_eq!(saved.get(&"progress".into()), Some(&Tag::Int(91)));
+        assert_eq!(saved.get_str("progress"), Some(&Tag::Int(91)));
 
         // A fresh unanswered stateful placement is absent, not an empty declared
         // mod entity or the template's built-in banner entity.
@@ -290,7 +290,7 @@ fn stateful_creation_fixture(strict: bool) {
         assert_eq!(
             game.block_entity_data(lp, second)
                 .unwrap()
-                .get(&"progress".into()),
+                .get_str("progress"),
             Some(&Tag::Int(37))
         );
         // The placement and survival view reads the same live entity.
@@ -298,7 +298,7 @@ fn stateful_creation_fixture(strict: bool) {
             let view = level.view(ticks);
             let data = mod_api::LevelHost::block_entity_data(&view, second)
                 .expect("the view forwards a block entity's data");
-            assert_eq!(data.get(&"progress".into()), Some(&Tag::Int(37)));
+            assert_eq!(data.get_str("progress"), Some(&Tag::Int(37)));
         });
     });
     });
@@ -428,9 +428,7 @@ fn admitted_minecraft_and_custom_blocks_share_stateful_tables_capabilities_and_m
                 );
                 let entity = game.block_entity(lp, level, pos).expect(id);
                 assert_eq!(
-                    game.block_entity_data(lp, entity)
-                        .unwrap()
-                        .get(&"tier".into()),
+                    game.block_entity_data(lp, entity).unwrap().get_str("tier"),
                     Some(&Tag::Int(2)),
                     "{id}"
                 );

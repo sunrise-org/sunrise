@@ -16,7 +16,7 @@ use crate::health::DamageLevel;
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
 use std::ops::ControlFlow;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_level::particle_options::ParticleType;
 
@@ -418,23 +418,23 @@ pub(super) fn dolphin_hop(m: &mut Mob, base: &mut EntityBase) {
 /// `EntityTypeTags.NOT_SCARY_FOR_PUFFERFISH`: the mobs a pufferfish leaves
 /// alone, its own kind and the water mobs it shares a tank with.
 pub(crate) fn not_scary_for_pufferfish(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Cod
-            | Species::Salmon
-            | Species::TropicalFish
-            | Species::Pufferfish
-            | Species::Squid
-            | Species::GlowSquid
-            | Species::Dolphin
-            | Species::Turtle
-            | Species::Guardian
-            | Species::ElderGuardian
-            | Species::Tadpole
-            | Species::Nautilus
-            | Species::ZombieNautilus
-            | Species::SulfurCube
-    )
+    const NOT_SCARY_FOR_PUFFERFISH: [Species; 14] = [
+        Species::Cod,
+        Species::Salmon,
+        Species::TropicalFish,
+        Species::Pufferfish,
+        Species::Squid,
+        Species::GlowSquid,
+        Species::Dolphin,
+        Species::Turtle,
+        Species::Guardian,
+        Species::ElderGuardian,
+        Species::Tadpole,
+        Species::Nautilus,
+        Species::ZombieNautilus,
+        Species::SulfurCube,
+    ];
+    NOT_SCARY_FOR_PUFFERFISH.contains(&s)
 }
 
 /// `Pufferfish.aiStep` after `AbstractFish.aiStep`: a puffed pufferfish stings
@@ -475,9 +475,7 @@ pub(crate) fn squid_ai_step(m: &mut Mob, base: &mut EntityBase) {
     squid_step(m, base, false);
 }
 
-/// Squid.aiStep also runs on remote entities: animate from packet velocity,
-/// without running goals or replacing that velocity with the server's movement vector.
-/// A glow squid's own `aiStep` follows it (the dark timer and the glow).
+/// `Squid.aiStep` on a remote entity, from packet velocity and without goals; it runs before `ai::client_body_control`, as `LivingEntity.tick` turns the head after `aiStep`.
 pub fn squid_client_step(m: &mut Mob, base: &mut EntityBase, events: &mut Vec<MobEvent>) {
     if matches!(m.species(), Species::Squid | Species::GlowSquid) {
         m.anim.vo = m.anim.v;
@@ -675,12 +673,20 @@ pub(super) fn travel_in_water(
         },
     )
 }
+/// `AbstractFish`: the water mobs that move by `FishMoveControl`.
+const FISH: [Species; 4] = [
+    Species::Cod,
+    Species::Salmon,
+    Species::TropicalFish,
+    Species::Pufferfish,
+];
+/// `AbstractSchoolingFish`: the fish that gather in schools.
+const SCHOOLING_FISH: [Species; 3] = [Species::Cod, Species::Salmon, Species::TropicalFish];
+/// The non-fish whose `removeWhenFarAway` a custom name also keeps.
+const NAMED_KEPT_OTHERS: [Species; 2] = [Species::Tadpole, Species::Axolotl];
 /// FishMoveControl.tick (fish use it instead of the default move control).
 pub(crate) fn fish_move_control(m: &mut Mob, base: &mut EntityBase) {
-    if !matches!(
-        m.species(),
-        Species::Cod | Species::Salmon | Species::TropicalFish | Species::Pufferfish
-    ) {
+    if !FISH.contains(&m.species()) {
         return;
     }
     if m.fluids.eye_in_water {
@@ -810,19 +816,11 @@ impl Goal for SquidFlee {
 /// of a bucket is persistent before it (`isPersistenceRequired`).
 pub(crate) fn named_keeps_it(m: &Mob) -> bool {
     m.custom_name.is_some()
-        && matches!(
-            m.species(),
-            Species::Cod
-                | Species::Salmon
-                | Species::TropicalFish
-                | Species::Pufferfish
-                | Species::Tadpole
-                | Species::Axolotl
-        )
+        && (FISH.contains(&m.species()) || NAMED_KEPT_OTHERS.contains(&m.species()))
 }
 /// `AbstractSchoolingFish`: cod, salmon and tropical fish.
 fn schooling(s: Species) -> bool {
-    matches!(s, Species::Cod | Species::Salmon | Species::TropicalFish)
+    SCHOOLING_FISH.contains(&s)
 }
 /// `getMaxSchoolSize`: `AbstractFish.getMaxSpawnClusterSize` (8), a salmon's
 /// own 5.
@@ -1170,8 +1168,8 @@ pub fn anim(m: &Mob, base: &EntityBase, s: &State, p: &mut Poses) {
             }
         }
         S::Dolphin => {
-            p.xrot("body", s.x_rot.to_radians());
-            p.yrot("body", s.y_rot.to_radians());
+            p.xrot("body", s.x_rot * DEG_TO_RAD);
+            p.yrot("body", s.y_rot * DEG_TO_RAD);
             let moving =
                 base.velocity.x * base.velocity.x + base.velocity.z * base.velocity.z > 1.0e-7;
             if moving {
@@ -1197,9 +1195,9 @@ pub fn rotations(m: &Mob, alpha: f32, body: f32) -> Option<glam::Mat4> {
                     0.0,
                     if baby { 0.25 } else { 0.5 },
                     0.0,
-                )) * glam::Mat4::from_rotation_y((180.0 - body).to_radians())
-                    * glam::Mat4::from_rotation_x(x.to_radians())
-                    * glam::Mat4::from_rotation_y(z.to_radians())
+                )) * glam::Mat4::from_rotation_y((180.0 - body) * DEG_TO_RAD)
+                    * glam::Mat4::from_rotation_x(x * DEG_TO_RAD)
+                    * glam::Mat4::from_rotation_y(z * DEG_TO_RAD)
                     * glam::Mat4::from_translation(glam::Vec3::new(
                         0.0,
                         if baby { -0.6 } else { -1.2 },
@@ -1213,8 +1211,8 @@ pub fn rotations(m: &Mob, alpha: f32, body: f32) -> Option<glam::Mat4> {
             } else {
                 (1.0, 1.0)
             };
-            let mut t = glam::Mat4::from_rotation_y((180.0 - body).to_radians())
-                * glam::Mat4::from_rotation_y((a * 4.3 * (k * 0.6 * age).msin()).to_radians());
+            let mut t = glam::Mat4::from_rotation_y((180.0 - body) * DEG_TO_RAD)
+                * glam::Mat4::from_rotation_y((a * 4.3 * (k * 0.6 * age).msin()) * DEG_TO_RAD);
             if !m.fluids.in_water {
                 let off = if m.species() == S::Cod {
                     glam::Vec3::new(0.1, 0.1, -0.1)
@@ -1227,7 +1225,7 @@ pub fn rotations(m: &Mob, alpha: f32, body: f32) -> Option<glam::Mat4> {
         }
         S::Pufferfish => Some(
             glam::Mat4::from_translation(glam::Vec3::new(0.0, (age * 0.05).mcos() * 0.08, 0.0))
-                * glam::Mat4::from_rotation_y((180.0 - body).to_radians()),
+                * glam::Mat4::from_rotation_y((180.0 - body) * DEG_TO_RAD),
         ),
         _ => None,
     }

@@ -114,8 +114,10 @@ fn item_fall_on_returns_progressed_level_loan_after_part_panic() {
                         .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                     let pos = BlockPos::new(1, 64, 1);
                     lp.common.lv.world.set(pos.x, pos.y, pos.z, stone).unwrap();
-                    **lp.common.lv.world.random.get_mut() =
-                        sunrise_core::random::LegacyRandom::new(12345);
+                    *lp.common.lv.world.random.get_mut() =
+                        sunrise_core::random::LevelRandom::for_level(
+                            sunrise_core::random::LegacyRandom::new(12345),
+                        );
                     LOAN_VALUE
                         .set(
                             &mut lp.common.lv.world.attachments,

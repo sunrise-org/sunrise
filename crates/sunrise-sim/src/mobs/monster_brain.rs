@@ -22,6 +22,7 @@ use crate::store::base::EntityBase;
 use mod_api::SoundSource;
 use sunrise_core::{
     geometry::{Vec3, trig},
+    mth,
     random::{LegacyRandom, RandomSource},
 };
 
@@ -1212,8 +1213,8 @@ pub fn look_at_eyes(m: &mut Mob, base: &EntityBase, at: [f64; 3]) {
     let sd = (xd * xd + zd * zd).sqrt();
     // The compiled code multiplies by the folded `Mth.RAD_TO_DEG`.
     let deg = f64::from(trig::RAD_TO_DEG);
-    m.head_pitch = wrap_degrees((-(trig::atan2(yd, sd) * deg)) as f32);
-    m.yaw = wrap_degrees((trig::atan2(zd, xd) * deg) as f32 - 90.0);
+    m.head_pitch = mth::wrap_degrees_f32((-(trig::atan2(yd, sd) * deg)) as f32);
+    m.yaw = mth::wrap_degrees_f32((trig::atan2(zd, xd) * deg) as f32 - 90.0);
     m.head_yaw = m.yaw;
     m.previous_head_pitch = m.head_pitch;
     m.previous_yaw = m.yaw;
@@ -1221,17 +1222,6 @@ pub fn look_at_eyes(m: &mut Mob, base: &EntityBase, at: [f64; 3]) {
     m.previous_head_yaw = m.head_yaw;
     m.body_yaw = m.head_yaw;
     m.previous_body_yaw = m.body_yaw;
-}
-/// `Mth.wrapDegrees(float)`.
-fn wrap_degrees(angle: f32) -> f32 {
-    let mut w = angle % 360.0;
-    if w >= 180.0 {
-        w -= 360.0;
-    }
-    if w < -180.0 {
-        w += 360.0;
-    }
-    w
 }
 /// The attack target's position, eye height, facing and height.
 struct Quarry {

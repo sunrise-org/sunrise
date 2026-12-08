@@ -125,15 +125,6 @@ impl crate::game::ClientGame<'_> {
             return Err(MoveWriteError::Unavailable);
         }
         let mut updated = false;
-        if let Some(pending) = self
-            .client
-            .remote
-            .as_mut()
-            .and_then(|r| r.pending_items.get_mut(&id))
-        {
-            pending.position = pos;
-            updated = true;
-        }
         if let Some(key) = key {
             self.client
                 .replica_store
@@ -463,15 +454,6 @@ impl crate::game::ClientGame<'_> {
             live.set_velocity(v);
             return Ok(());
         }
-        if let Some(pending) = self
-            .client
-            .remote
-            .as_mut()
-            .and_then(|r| r.pending_items.get_mut(&id))
-        {
-            pending.velocity = v;
-            return Ok(());
-        }
         if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == uid) {
             h.velocity = v;
             return Ok(());
@@ -525,19 +507,6 @@ impl crate::game::ClientGame<'_> {
             let mut edit = self.client.replica_store.edit();
             let (mut live, _) = edit.turn_view(key).ok_or(MoveWriteError::Stale)?;
             live.set_velocity(next);
-            return Ok(());
-        }
-        if let Some(pending) = self
-            .client
-            .remote
-            .as_mut()
-            .and_then(|r| r.pending_items.get_mut(&id))
-        {
-            let next = pending.velocity.add_vector(add);
-            if !next.is_finite() {
-                return Err(MoveWriteError::NotFinite);
-            }
-            pending.velocity = next;
             return Ok(());
         }
         if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == uid) {

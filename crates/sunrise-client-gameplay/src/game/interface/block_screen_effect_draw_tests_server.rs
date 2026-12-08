@@ -18,6 +18,10 @@ pub(in crate::game) fn sample_eye_in_water(
                 .insert((x, z), Arc::new(Chunk::with_layout(x, z, layout)));
         }
     }
+    let damage_tags = sunrise_game_data::tags::TagGeneration::bind_with_rows(
+        std::iter::empty(),
+        &sunrise_game_data::tags::TagSources::default(),
+    );
     let side = client_game_side!(lp; game, game.client_side_meta(&lp.common, &lp.pl));
     let mut motion = MotionWorld {
         side: &side,
@@ -33,6 +37,7 @@ pub(in crate::game) fn sample_eye_in_water(
         loop_context: &game.common.loop_context,
         damage_hooks: &game.common.damage_hooks,
         tag_items: None,
+        damage_tags: &damage_tags,
         block_registries: None,
     };
     motion.update_fluids().unwrap();

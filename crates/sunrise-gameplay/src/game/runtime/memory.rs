@@ -138,7 +138,7 @@ impl ServerGame<'_> {
             size_of::<super::minecarts::Minecart>(),
             size_of::<sunrise_gameplay_common::game::boats_common::Boat>(),
         ];
-        let mut by_type: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        let mut by_type: BTreeMap<String, (usize, usize)> = BTreeMap::new(); // LOOKUP
         let mut level = |mobs: &sunrise_sim::store::column::SlotColumn<sunrise_sim::mobs::Mob>,
                          loose: [usize; 5]| {
             for m in mobs.iter().map(|(_, m)| m).filter(|m| !m.removed) {
@@ -176,9 +176,9 @@ impl ServerGame<'_> {
                 .unwrap_or_default();
             level(&home.common.bodies.mobs, loose);
         }
-        let count = by_type.values().map(|r| r.0).sum();
-        let bytes = by_type.values().map(|r| r.1).sum();
-        let rows = by_type.into_iter().map(|(id, (n, b))| (id, b, n)).collect();
+        let count = by_type.values().map(|r| r.0).sum(); // ORDER-FREE: sorted keys
+        let bytes = by_type.values().map(|r| r.1).sum(); // ORDER-FREE: sorted keys
+        let rows = by_type.into_iter().map(|(id, (n, b))| (id, b, n)).collect(); // ORDER-FREE: sorted keys
         Entities {
             count,
             total_mb: mb(bytes),

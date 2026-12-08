@@ -106,7 +106,7 @@ pub struct TagEntryWithSource {
 }
 #[derive(Clone, Debug, Default)]
 pub struct TagDefinitions {
-    entries: BTreeMap<String, Vec<TagEntryWithSource>>,
+    entries: BTreeMap<String, Vec<TagEntryWithSource>>, // LOOKUP
     insertion_order: Vec<String>,
 }
 #[derive(Clone, Debug)]
@@ -195,7 +195,7 @@ impl TagDefinitions {
             let Some(entries) = self.entries.get(name) else {
                 continue;
             };
-            let mut seen = BTreeSet::new();
+            let mut seen = BTreeSet::new(); // LOOKUP
             let mut values = Vec::new();
             let mut missing = Vec::new();
             for sourced in entries {

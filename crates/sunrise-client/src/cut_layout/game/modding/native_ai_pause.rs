@@ -608,7 +608,11 @@ mod tests {
                 refused(game, lp, pig, MobAiPauseRefusal::HeldOut);
                 game.server.held_out.pop();
 
-                let mut dragon = Dragon::new(Vec3::new(8.0, 80.0, 8.0), 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::new(8.0, 80.0, 8.0),
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 50;
                 game.admit_dragon(lp, dragon, None);
                 refused(

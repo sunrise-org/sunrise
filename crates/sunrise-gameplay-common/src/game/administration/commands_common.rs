@@ -3,6 +3,7 @@ pub use super::chat_common::PLAYER_NAME;
 pub use sunrise_command::CommandError;
 pub use sunrise_core::{
     geometry::Vec3,
+    mth::wrap_degrees_f32 as wrap_degrees,
     nbt::Tag,
     version::{BUILD_TIME, DATA_VERSION, STABLE, VANILLA_VERSION, VERSION_ID},
 };
@@ -324,18 +325,6 @@ pub fn rotation_in((lo, hi): (Option<f64>, Option<f64>), angle: f32) -> bool {
     }
 }
 
-/// `Mth.wrapDegrees`.
-pub fn wrap_degrees(angle: f32) -> f32 {
-    let wrapped = angle % 360.0;
-    if wrapped >= 180.0 {
-        wrapped - 360.0
-    } else if wrapped < -180.0 {
-        wrapped + 360.0
-    } else {
-        wrapped
-    }
-}
-
 /// Format the clickable context line under a syntax error, if the error has one.
 pub fn format_syntax_failure_context(e: &CommandError, command: &str) -> Option<Text> {
     let window = e.context_window()?;
@@ -370,7 +359,8 @@ pub fn num(n: impl std::fmt::Display) -> Text {
 impl crate::game::CommonGame<'_> {
     /// `EntityType.getDimensions().eyeHeight()` from `entity-types.json`, cached once.
     pub fn type_eye_height(&self, ty: &str) -> f64 {
-        static EYE_HEIGHTS: std::sync::OnceLock<std::collections::HashMap<String, f64>> =
+        // LOOKUP
+        static EYE_HEIGHTS: std::sync::OnceLock<sunrise_core::fast_hash::FxHashMap<String, f64>> =
             std::sync::OnceLock::new();
         EYE_HEIGHTS
             .get_or_init(|| {

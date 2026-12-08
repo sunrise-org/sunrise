@@ -1,12 +1,7 @@
 use super::*;
 
 impl crate::game::ServerGame<'_> {
-    /// `EnderDragon.checkWalls` over the head, neck and body. A block that is
-    /// neither air nor `#dragon_transparent` breaks when griefing is allowed
-    /// (`canEntityGrief` for the dragon), its parts let the dragon destroy it
-    /// (unanswered: not `#dragon_immune`), no mod keeps it
-    /// (`LivingDestroyBlockEvent`) and it is not `#dragon_immune`, which a yes
-    /// does not bypass; any other puts the dragon in a wall.
+    /// `EnderDragon.checkWalls` over the head, neck and body. A block that is neither air nor `#dragon_transparent` breaks when griefing is allowed (`canEntityGrief` for the dragon), its parts let the dragon destroy it (unanswered: not `#dragon_immune`), no mod keeps it (`LivingDestroyBlockEvent`) and it is not `#dragon_immune`, which a yes does not bypass; any other puts the dragon in a wall.
     pub fn dragon_check_walls(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let mut in_wall = false;
         let Some(d) = dragon_ref(lp) else {

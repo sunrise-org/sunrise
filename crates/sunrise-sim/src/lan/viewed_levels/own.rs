@@ -27,9 +27,9 @@ use sunrise_protocol::{
 pub struct Own {
     /// The columns its client keeps past its view: every one an area covers, as many as its cap
     /// allows, and those that linger.
-    pub kept: FxHashSet<(i32, i32)>,
+    pub kept: FxHashSet<(i32, i32)>, // LOOKUP
     /// Kept columns no area covers, with the hub tick they stopped being covered.
-    linger: FxHashMap<(i32, i32), u64>,
+    linger: FxHashMap<(i32, i32), u64>, // LOOKUP
     /// The areas' centres and radii, in chunks: the client also tracks the level's entities
     /// from them (`viewed_levels::entities::in_reach`).
     pub sources: Vec<((i32, i32), i32)>,
@@ -57,6 +57,7 @@ impl Own {
     fn rekeep(&mut self, areas: &[&ChunkArea], now: u64, cap: usize) -> Vec<(i32, i32)> {
         self.sources = areas.iter().map(|a| (a.center, a.radius as i32)).collect();
         let sources = &self.sources;
+        // ORDER-FREE: each key updates its own linger entry
         for &(x, z) in &self.kept {
             if covers(sources, x, z) {
                 self.linger.remove(&(x, z));
@@ -64,7 +65,7 @@ impl Own {
                 self.linger.entry((x, z)).or_insert(now);
             }
         }
-        let mut new = FxHashSet::default();
+        let mut new = FxHashSet::default(); // LOOKUP
         for &((cx, cz), r) in sources {
             for z in cz - r..=cz + r {
                 for x in cx - r..=cx + r {
@@ -74,10 +75,10 @@ impl Own {
                 }
             }
         }
-        let mut new: Vec<_> = new.into_iter().collect();
+        let mut new: Vec<_> = new.into_iter().collect(); // ORDER-FREE: collected, then sorted by a total key
         new.sort_unstable_by_key(|&(x, z)| (distance(sources, x, z), x, z));
         new.truncate(cap.saturating_sub(self.kept.len()));
-        self.kept.extend(new.iter().copied());
+        self.kept.extend(new.iter().copied()); // ORDER-FREE: extends a set
         self.dirty = false;
         new
     }
@@ -92,6 +93,7 @@ impl Own {
             .map(|(&key, _)| key)
             .collect();
         gone.sort_unstable();
+        // ORDER-FREE: sorted vec, per-key removal
         for key in &gone {
             self.linger.remove(key);
             self.kept.remove(key);
@@ -103,7 +105,7 @@ impl Own {
 /// The columns an area keeps that aren't sent, nearest to an area's centre first. A column that
 /// only lingers is not sent.
 fn unsent(sent: &FxHashSet<(i32, i32)>, own: &Own) -> Vec<(i32, i32)> {
-    let mut far: Vec<_> = (own.kept.iter().copied())
+    let mut far: Vec<_> = (own.kept.iter().copied()) // ORDER-FREE: collected, then sorted by a total key
         .filter(|&key| own.sends(key) && !sent.contains(&key))
         .collect();
     far.sort_unstable_by_key(|&(x, z)| (distance(&own.sources, x, z), x, z));
@@ -151,7 +153,8 @@ impl Hub {
             let (center, r) = (g.center, g.view_distance);
             let in_view =
                 |(x, z): (i32, i32)| center.is_some_and(|(cx, cz)| tracked(cx, cz, r, x, z));
-            let gone: FxHashSet<_> = released.iter().copied().filter(|&k| !in_view(k)).collect();
+            let gone: FxHashSet<_> = released.iter().copied().filter(|&k| !in_view(k)).collect(); // LOOKUP
+            // ORDER-FREE: per-key removal
             for key in &gone {
                 g.pending_chunks.remove(&pack(*key));
             }

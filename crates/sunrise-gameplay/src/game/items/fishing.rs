@@ -20,7 +20,7 @@ use sunrise_gameplay_common::game::creatures::ProjectileHitter;
 #[cfg(test)]
 use sunrise_gameplay_common::game::fishing_common::inside_medium;
 use sunrise_gameplay_common::game::fishing_common::{
-    Hook, HookMedium, SIZE, State, bite_impulse, bounds, rebound, synchronized_random,
+    Hook, HookMedium, SIZE, State, bite_impulse, bounds, rebound, synchronized_seed,
 };
 use sunrise_gameplay_common::game::item_abilities::ItemAbilitiesGameExt1 as _;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
@@ -29,12 +29,16 @@ use sunrise_sim::advancements::EntityView;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+    classes_generated::FishingHookC,
     cold::ColdBase,
-    entity_store::{EntityStore, FamilyBody},
+    entity_store::{EntityStore, FamilyBody, ServerEdit},
     key::EntityKey,
     occupant::ServerOccupant,
     owner::EntityOwner,
-    synced::write::slot_value,
+    synced::{
+        effects_server::{EFFECT_LATCH_HOOK_BITING, EFFECT_LATCH_HOOK_ENTITY},
+        write::slot_value,
+    },
 };
 use sunrise_world::loot::access::{LootFacts, LootOps, LootParam, LootStreams, ParamSet};
 use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
@@ -50,14 +54,16 @@ pub(in crate::game) mod impact;
 /// The table a catch rolls where no mod's fishing medium names one.
 pub const FISHING_TABLE: &str = "minecraft:gameplay/fishing";
 
-/// `DATA_HOOKED_ENTITY` and `DATA_BITING`: the hook's synced slot indices.
-const HOOKED_ENTITY_SLOT: u8 = 8;
-const BITING_SLOT: u8 = 9;
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::game) enum EntityCollision {
     Hooked,
     Deflected { first: bool, rot: f32 },
+}
+
+/// A hook's synced datum the server writes, and `onSyncedDataUpdated` then runs.
+enum HookData {
+    Biting(bool),
+    HookedEntity(Option<u32>),
 }
 /// `catchingFish`'s wait for a fish: vanilla's 100 to 600 ticks, or a medium's `[min, max]`, less Lure, unclamped.
 pub(in crate::game::server_side) fn lure_wait(
@@ -174,6 +180,13 @@ pub(in crate::game::server_side) fn cast_velocity(
         v.y * (0.6 / len + random.triangle(0.5, 0.0103365)),
         v.z * (0.6 / len + random.triangle(0.5, 0.0103365)),
     )
+}
+
+/// A harness random seeded as the oracle's `new Random(seed)`.
+fn seeded_random(seed: i64) -> LegacyRandom {
+    let mut random = random_source::create();
+    random.set_seed(seed);
+    random
 }
 
 /// The hook's own random; a live hook always has one.
@@ -359,9 +372,8 @@ impl crate::game::ServerGame<'_> {
                 let Some(base) = self.harness_hook_base(at) else {
                     continue;
                 };
-                let uuid = base.uuid;
                 let Some(key) =
-                    self.spawn_fishing_hook(lp, base, LegacyRandom::new(seed), Hook::remote(at))
+                    self.spawn_fishing_hook(lp, base, seeded_random(seed), Hook::remote(at))
                 else {
                     continue;
                 };
@@ -377,7 +389,7 @@ impl crate::game::ServerGame<'_> {
                 };
                 hook.fish_angle = 12.5;
                 let mut vel = Vec3::ZERO;
-                self.catching_fish(lp, &mut hook, (key, uuid), (at, &mut vel), [0, 400, 0]);
+                self.catching_fish(lp, &mut hook, key, (at, &mut vel), [0, 400, 0]);
                 rows.push(serde_json::json!({
                     "seed": seed, "phase": phase, "nibble": hook.nibble,
                     "lured": hook.time_until_lured, "hooked": hook.time_until_hooked,
@@ -414,7 +426,7 @@ impl crate::game::ServerGame<'_> {
             let mut hook = Hook::remote(position);
             hook.nibble = 10;
             hook.owner_ref = self.own_profile_uuid(lp).map(EntityOwner::new);
-            self.spawn_fishing_hook(lp, base, LegacyRandom::new(seed), hook);
+            self.spawn_fishing_hook(lp, base, seeded_random(seed), hook);
             let bodies = &lp.common.lv.bodies;
             let items_before: Vec<EntityKey> = bodies.items.iter().map(|(key, _)| key).collect();
             let orbs_before: Vec<EntityKey> = bodies.orbs.iter().map(|(key, _)| key).collect();
@@ -484,7 +496,7 @@ impl crate::game::ServerGame<'_> {
             hook.state = State::Bobbing;
             hook.nibble = 0;
             hook.owner_ref = self.own_profile_uuid(lp).map(EntityOwner::new);
-            let Some(key) = self.spawn_fishing_hook(lp, base, LegacyRandom::new(seed), hook) else {
+            let Some(key) = self.spawn_fishing_hook(lp, base, seeded_random(seed), hook) else {
                 continue;
             };
             self.sync_hook_pose(lp, key, at, Vec3::new(0.1, 0.03, -0.2));
@@ -535,9 +547,9 @@ impl crate::game::ServerGame<'_> {
                 State::Flying,
                 Default::default(),
             );
-            let mut random = LegacyRandom::new(0);
+            let mut random = seeded_random(0);
             for tick in 0..5 {
-                state = self.client_hook_step(lp, 1, None, false, state, &mut random);
+                state = self.client_hook_step(lp, 1, None, false, state, &mut random, None);
                 rows.push(serde_json::json!({
                     "case": case, "tick": tick,
                     "position": [state.0.x - f64::from(block[0]), state.0.y, state.0.z - f64::from(block[2])],
@@ -738,7 +750,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     pl.velocity = pull_hooked(pl.velocity, hook, owner);
                 } else {
-                    // A guest: the hub moves them when the tick ends.
+                    // A guest: their server copy moves when the tick ends.
                     let d = Vec3::new(owner.x - hook.x, owner.y - hook.y, owner.z - hook.z);
                     self.server
                         .hook_pulls
@@ -795,6 +807,8 @@ impl crate::game::ServerGame<'_> {
             if let Some(hooked) = hooked {
                 self.trigger_fishing_rod_hooked(lp, rod, &hooked, &[]);
             }
+            // The reeled-in player's own client pulls itself on this event.
+            self.lan_entity_event(lp, id as i32, 31, [pos.x, pos.y, pos.z]);
             // `hookedIn instanceof ItemEntity ? 3 : 5`.
             damage = if hooked_item { 3 } else { 5 };
         } else if hook.nibble > 0 {
@@ -942,7 +956,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut ServerTurn,
         h: &mut Hook,
-        (key, uuid): (EntityKey, [i32; 4]),
+        key: EntityKey,
         (pos, vel): (Vec3, &mut Vec3),
         b: [i32; 3],
     ) {
@@ -966,6 +980,7 @@ impl crate::game::ServerGame<'_> {
             if h.nibble <= 0 {
                 h.time_until_lured = 0;
                 h.time_until_hooked = 0;
+                self.write_hook_data(lp, key, (&mut *h, &mut *vel), HookData::Biting(false));
             }
         } else if h.time_until_hooked > 0 {
             h.time_until_hooked -= speed;
@@ -1016,12 +1031,8 @@ impl crate::game::ServerGame<'_> {
                 for kind in [ParticleType::Bubble, ParticleType::Fishing] {
                     self.send_particles(lp, kind, at, spread, f64::from(0.2f32), count);
                 }
-                trigger_bite(
-                    h,
-                    vel,
-                    hook_random(lp, key),
-                    (uuid, self.level_data.game_time),
-                );
+                h.nibble = bite_nibble(hook_random(lp, key));
+                self.write_hook_data(lp, key, (&mut *h, &mut *vel), HookData::Biting(true));
             }
         } else if h.time_until_lured > 0 {
             h.time_until_lured -= speed;
@@ -1070,6 +1081,36 @@ impl crate::game::ServerGame<'_> {
             fish[2].floor() as i32,
         );
         &*self.common.res.facts().get(state).name == "minecraft:water"
+    }
+    /// Sets one of the hook's synced data and runs the `onSyncedDataUpdated` it latches on `h`, which the tick holds out of the bodies.
+    fn write_hook_data(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        (h, vel): (&mut Hook, &mut Vec3),
+        data: HookData,
+    ) {
+        let at = ServerOccupant::Entity(key);
+        let mut edit = self.edit_server(lp);
+        if let Some(mut synced) = edit.synced(at)
+            && let Some(mut view) = synced.view::<FishingHookC>()
+        {
+            let _ = match data {
+                HookData::Biting(on) => view.set(FishingHookC::DATA_BITING, on),
+                HookData::HookedEntity(id) => view.set(
+                    FishingHookC::DATA_HOOKED_ENTITY,
+                    id.map_or(0, |id| id as i32 + 1),
+                ),
+            };
+        }
+        let latches = edit.take_effect_latches(at);
+        if latches & EFFECT_LATCH_HOOK_ENTITY != 0 {
+            h.hooked_in = hooked_in_from_slot(edit.store(), at);
+        }
+        if latches & EFFECT_LATCH_HOOK_BITING != 0 {
+            apply_biting(h, biting_from_slot(edit.store(), at), vel);
+        }
+        edit.commit();
     }
     /// `FishingHook.tick` for the hook `key`, run inside its turn after `baseTick`.
     pub fn tick_hook_body(
@@ -1120,6 +1161,8 @@ impl crate::game::ServerGame<'_> {
         h.needs_sync = false;
         let base = lp.common.lv.store.base(key)?;
         let (id, uuid, ticks) = (base.id.get(), base.uuid, base.tick_count as i32);
+        h.sync_random
+            .set_seed(synchronized_seed(uuid, self.level_data.game_time));
         let owner_feet = lp.common.pl.player.as_ref().map(|p| p.position)?;
         // shouldStopFishing: a rod in either hand, within 32 blocks.
         let d2 = (pos.x - owner_feet.x).powi(2)
@@ -1275,6 +1318,12 @@ impl crate::game::ServerGame<'_> {
                                 }
                             }
                             EntityCollision::Hooked => {
+                                self.write_hook_data(
+                                    lp,
+                                    key,
+                                    (&mut h, &mut *vel),
+                                    HookData::HookedEntity(Some(hit_id)),
+                                );
                                 self.projectile_landed_event(
                                     lp,
                                     id,
@@ -1311,7 +1360,12 @@ impl crate::game::ServerGame<'_> {
                 match hooked {
                     Some((at, height)) => *pos = Vec3::new(at.x, at.y + height * 0.8, at.z),
                     None => {
-                        h.hooked_in = None;
+                        self.write_hook_data(
+                            lp,
+                            key,
+                            (&mut h, &mut *vel),
+                            HookData::HookedEntity(None),
+                        );
                         h.state = State::Flying;
                     }
                 }
@@ -1339,13 +1393,12 @@ impl crate::game::ServerGame<'_> {
                 if in_water {
                     h.out_of_water = (h.out_of_water - 1).max(0);
                     if h.nibble > 0 {
-                        h.sync_random = synchronized_random(uuid, self.level_data.game_time);
                         let dip = -0.1
                             * f64::from(h.sync_random.next_float())
                             * f64::from(h.sync_random.next_float());
                         vel.y += dip;
                     }
-                    self.catching_fish(lp, &mut h, (key, uuid), (*pos, &mut *vel), b);
+                    self.catching_fish(lp, &mut h, key, (*pos, &mut *vel), b);
                 } else {
                     h.out_of_water = (h.out_of_water + 1).min(10);
                 }
@@ -1360,13 +1413,25 @@ impl crate::game::ServerGame<'_> {
             binding: self.common.collision,
             subject: None,
         };
+        // Entity.move scales the move by a cobweb's or powder snow's multiplier once, then zeroes the motion.
+        let mut movement = *vel;
+        if h.stuck.length_squared() > 1.0e-7 {
+            movement = Vec3::new(
+                movement.x * h.stuck.x,
+                movement.y * h.stuck.y,
+                movement.z * h.stuck.z,
+            );
+            h.stuck = Vec3::ZERO;
+            *vel = Vec3::ZERO;
+        }
+        let from = *pos;
         // The bobber's Entity.move goes through the move gate (#2414); PR 1a records the movement unchanged.
         let mut gate = sunrise_sim::move_gate::armed(
             &self.common.loop_context,
             id,
             "minecraft:fishing_bobber",
             sunrise_world::entity_move::MoverType::SelfMovement,
-            *vel,
+            movement,
         );
         let wanted = gate.delta();
         if let Ok(moved) = sunrise_sim::move_gate::scene_resolve(
@@ -1377,8 +1442,28 @@ impl crate::game::ServerGame<'_> {
             0.0,
             h.ground.on_ground,
         ) {
-            *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
+            if sunrise_sim::entities::move_applies(wanted, moved) {
+                *pos = Vec3::new(pos.x + moved.x, pos.y + moved.y, pos.z + moved.z);
+            }
             self.server_move_bobber_response(lp, id, *pos, &mut h.ground, wanted, moved, &mut *vel);
+            h.fall_distance =
+                self.common
+                    .vehicle_fall_reset(&lp.common, h.fall_distance, from, moved);
+            if !in_water && moved.y < 0.0 {
+                h.fall_distance -= f64::from(moved.y as f32);
+            }
+            if in_water || h.ground.on_ground {
+                h.fall_distance = 0.0;
+            }
+            // Entity.move ends with applyEffectsFromBlocks, before the bobber turns.
+            let tops = {
+                let side = game_side!(lp; self);
+                let motion = self.common.body_motion(&lp.common, &side);
+                h.apply_block_effects(motion, (from, *pos), (wanted, moved), &mut *vel)
+            };
+            for top in tops {
+                self.bubble_column_particles(lp, top);
+            }
             // FishingHook.tick turns before grounding or drag zeros/scales motion.
             let [yaw, pitch] = hook_rotation(*vel);
             let lerp = sunrise_sim::entities::arrows::lerp_rotation;
@@ -1479,7 +1564,7 @@ impl crate::game::ServerGame<'_> {
         let writes = self.body_step_on(lp, entity, (position, bounds(position)), ground, velocity);
         super::entity::apply_contact_writes(writes, velocity, None, None, None);
     }
-    /// `FishingHook.pullEntity` on the players the hooks reeled in this tick pulled: their velocity moves, and a guest's reaches their client.
+    /// `FishingHook.pullEntity` on the guests the hooks reeled in this tick pulled: the server's copy of their velocity moves and no motion is sent, their client pulls itself on event 31.
     pub(in crate::game::server_side) fn flush_hook_pulls(&mut self, lp: &mut ServerTurn) {
         let pulls = std::mem::take(&mut self.server.hook_pulls);
         for (id, delta) in pulls {
@@ -1496,7 +1581,7 @@ impl crate::game::ServerGame<'_> {
                     .map(|g| g.conn)
             });
             if let Some(conn) = conn {
-                self.guest_hit_by(lp, conn, push);
+                let _ = self.as_player(lp, conn, push);
             }
         }
     }
@@ -1591,46 +1676,64 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-/// `FishingHook.onSyncedDataUpdated` on DATA_HOOKED_ENTITY: the hook holds the entity `raw - 1`, or none.
-pub(in crate::game) fn fishing_hook_sync_hooked_entity(
-    store: &mut EntityStore<ServerOccupant>,
-    bodies: &mut LevelBodies,
-    at: ServerOccupant,
-) {
-    let Some(key) = at.entity_key() else {
-        return;
-    };
-    let raw = slot_value::<ServerOccupant, i32>(&*store, at, HOOKED_ENTITY_SLOT);
-    let hooked = u32::try_from(raw - 1).ok().filter(|id| {
+/// `FishingHook.onSyncedDataUpdated` on DATA_HOOKED_ENTITY: `hookedIn = level.getEntity(raw - 1)`.
+fn hooked_in_from_slot(store: &EntityStore<ServerOccupant>, at: ServerOccupant) -> Option<u32> {
+    let raw =
+        slot_value::<ServerOccupant, i32>(store, at, FishingHookC::DATA_HOOKED_ENTITY.index());
+    u32::try_from(raw.saturating_sub(1)).ok().filter(|id| {
         EntityId::new(*id)
             .and_then(|entity| store.by_id(entity))
             .is_some()
-    });
-    let Some(hook) = bodies.hooks.get_mut(key) else {
-        return;
-    };
-    hook.hooked_in = hooked;
-    match hooked {
-        Some(id) => hook.state = State::Hooked(id),
-        None if matches!(hook.state, State::Hooked(_)) => hook.state = State::Flying,
-        None => {}
+    })
+}
+
+fn biting_from_slot(store: &EntityStore<ServerOccupant>, at: ServerOccupant) -> bool {
+    slot_value::<ServerOccupant, bool>(store, at, FishingHookC::DATA_BITING.index())
+}
+
+/// `FishingHook.onSyncedDataUpdated` on DATA_BITING: `biting` follows the flag, and a set flag plunges the hook by `syncronizedRandom`.
+fn apply_biting(hook: &mut Hook, biting: bool, velocity: &mut Vec3) {
+    hook.nibble = if biting { hook.nibble.max(1) } else { 0 };
+    if biting {
+        velocity.y = bite_impulse(&mut hook.sync_random);
     }
 }
 
-/// `FishingHook.onSyncedDataUpdated` on DATA_BITING: the hook is biting while the flag is set.
-pub(in crate::game) fn fishing_hook_sync_biting(
-    store: &mut EntityStore<ServerOccupant>,
+/// The GLUE G5 consumer of `EFFECT_LATCH_HOOK_ENTITY` for a hook that stays in its bodies.
+pub(crate) fn fishing_hook_sync_hooked_entity(
+    edit: &mut ServerEdit<'_>,
     bodies: &mut LevelBodies,
     at: ServerOccupant,
 ) {
     let Some(key) = at.entity_key() else {
         return;
     };
-    let biting = slot_value::<ServerOccupant, bool>(&*store, at, BITING_SLOT);
+    let hooked = hooked_in_from_slot(edit.store(), at);
+    if let Some(hook) = bodies.hooks.get_mut(key) {
+        hook.hooked_in = hooked;
+    }
+}
+
+/// The GLUE G5 consumer of `EFFECT_LATCH_HOOK_BITING` for a hook that stays in its bodies.
+pub(crate) fn fishing_hook_sync_biting(
+    edit: &mut ServerEdit<'_>,
+    bodies: &mut LevelBodies,
+    at: ServerOccupant,
+) {
+    let Some(key) = at.entity_key() else {
+        return;
+    };
+    let biting = biting_from_slot(edit.store(), at);
     let Some(hook) = bodies.hooks.get_mut(key) else {
         return;
     };
-    hook.nibble = if biting { hook.nibble.max(1) } else { 0 };
+    let Some(mut velocity) = edit.base(key).map(|base| base.velocity) else {
+        return;
+    };
+    apply_biting(hook, biting, &mut velocity);
+    if biting && let Some((mut actor, _)) = edit.turn_view(key) {
+        actor.set_velocity(velocity);
+    }
 }
 
 /// `FishingHook(Player, Level, int, int)`: `(ySin, yCos, y)` of the cast direction, using `Mth.sin`/`Mth.cos`, so straight down gives `xCos == -0.0`, y `-5`.
@@ -1642,6 +1745,7 @@ pub(in crate::game::server_side) fn cast_direction(yaw: f32, pitch: f32) -> (f32
     (y_sin, y_cos, (-(x_sin / x_cos)).clamp(-5.0, 5.0))
 }
 
+/// `FishingHook.onHitEntity`: a breeze deflects it; any other target is hooked through DATA_HOOKED_ENTITY by the caller.
 fn hit_entity(
     hook: &mut Hook,
     vel: &mut Vec3,
@@ -1661,20 +1765,12 @@ fn hit_entity(
         }
         return EntityCollision::Deflected { first, rot };
     }
-    // FishingHook.onHitEntity sets hookedIn only; state flips to HOOKED_IN_ENTITY next tick.
-    hook.hooked_in = Some(id);
     EntityCollision::Hooked
 }
 
-/// `FishingHook.catchingFish`: the nibble timer, and DATA_BITING's plunge (`onSyncedDataUpdated` runs on the server too).
-fn trigger_bite(
-    hook: &mut Hook,
-    vel: &mut Vec3,
-    random: &mut impl RandomSource,
-    (uuid, game_time): ([i32; 4], i64),
-) {
-    hook.nibble = 20 + random.next_int_bound(21).unwrap_or(0);
-    vel.y = bite_impulse(&mut synchronized_random(uuid, game_time));
+/// `FishingHook.catchingFish`'s bite: `Mth.nextInt(random, 20, 40)` ticks of nibble.
+fn bite_nibble(random: &mut impl RandomSource) -> i32 {
+    20 + random.next_int_bound(21).unwrap_or(0)
 }
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
@@ -1691,9 +1787,8 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
-#[cfg(any(test, feature = "parity-fixtures"))]
+#[cfg(test)]
 pub(in crate::game) mod tests {
-    #[cfg(test)]
     use super::{Hook, cast_direction, entity_hit_margin, first_entity_hit, rebound};
 
     /// `fishing_medium`'s surface: a bobber is in the medium below `floor(surface) + 1`, and a surface that is not finite, or under the bobber, is no medium.
@@ -1821,7 +1916,6 @@ pub(in crate::game) mod tests {
             super::hit_entity(&mut hook, &mut vel, &mut random, 20, false),
             EntityCollision::Hooked
         );
-        assert_eq!(hook.hooked_in, Some(20));
         assert_eq!(hook.state, State::Flying);
         assert_eq!(vel, Vec3::new(-1.0, -0.0, -0.0));
     }
@@ -1876,7 +1970,6 @@ pub(in crate::game) mod tests {
         }
     }
 
-    #[cfg(test)]
     use sunrise_core::geometry::Aabb;
     use sunrise_core::geometry::Vec3;
 
@@ -1963,11 +2056,14 @@ pub(in crate::game) mod tests {
 
     #[test]
     fn bite_triggers_initial_downward_plunge_impulse() {
-        for _ in 0..100 {
+        use sunrise_core::random::{LegacyRandom, RandomSource};
+        for seed in 0..100 {
             let mut hook = Hook::remote(Vec3::ZERO);
             let mut vel = Vec3::ZERO;
-            let mut random = sunrise_core::random::LegacyRandom::new(0);
-            super::trigger_bite(&mut hook, &mut vel, &mut random, ([0, 0, 0, 1], 0));
+            hook.sync_random
+                .set_seed(super::synchronized_seed([0, 0, 0, 1], seed));
+            hook.nibble = super::bite_nibble(&mut LegacyRandom::new(seed));
+            super::apply_biting(&mut hook, true, &mut vel);
             assert!(
                 vel.y < 0.0,
                 "vertical velocity should be negative on bite, got {}",

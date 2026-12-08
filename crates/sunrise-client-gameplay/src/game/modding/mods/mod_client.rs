@@ -35,7 +35,7 @@ impl ClientGame<'_> {
 
     pub(in crate::game) fn client_retire_disabled_instance_groups(
         &self,
-        effective: &std::collections::BTreeSet<String>,
+        effective: &std::collections::BTreeSet<String>, // LOOKUP
     ) {
         self.client
             .instance_groups

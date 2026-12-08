@@ -216,39 +216,9 @@ pub(in crate::game::client_side) fn lerp_dvec3(
     )
 }
 
-/// `Mth.wrapDegrees(float)`.
-pub(in crate::game::client_side) fn wrap_degrees(value: f32) -> f32 {
-    let mut f = value % 360.0;
-    if f >= 180.0 {
-        f -= 360.0;
-    }
-    if f < -180.0 {
-        f += 360.0;
-    }
-    f
-}
-
-/// `Mth.wrapDegrees(double)`.
-pub(in crate::game::client_side) fn wrap_degrees_f64(value: f64) -> f64 {
-    let mut d = value % 360.0;
-    if d >= 180.0 {
-        d -= 360.0;
-    }
-    if d < -180.0 {
-        d += 360.0;
-    }
-    d
-}
-
-/// `Mth.rotLerp(double, double, double)`.
-pub(in crate::game::client_side) fn rot_lerp_f64(delta: f64, start: f64, end: f64) -> f64 {
-    start + delta * wrap_degrees_f64(end - start)
-}
-
-/// `Mth.rotLerp(float, float, float)`.
-pub(in crate::game::client_side) fn rot_lerp(delta: f32, start: f32, end: f32) -> f32 {
-    start + delta * wrap_degrees(end - start)
-}
+pub(in crate::game::client_side) use sunrise_core::mth::{
+    rot_lerp_f32 as rot_lerp, rot_lerp_f64, wrap_degrees_f32 as wrap_degrees, wrap_degrees_f64,
+};
 
 /// `Math.clamp(value, -90.0F, 90.0F)` matching `PositionMoveRotation.calculateAbsolute` / `Entity.setXRot`.
 pub(in crate::game::client_side) fn clamp_pitch(pitch: f32) -> f32 {
@@ -915,7 +885,8 @@ impl ClientGame<'_> {
     ) {
         self.client_position_riders(lp);
         if let Some(id) = self.local_vehicle() {
-            let index = std::collections::HashMap::new();
+            // LOOKUP
+            let index = sunrise_level::fast_hash::FxHashMap::default();
             if let Some(at) = self.client_passenger_riding_position(lp, id, None, None, &index)
                 && let Some(p) = lp.common.pl.player.as_mut()
             {

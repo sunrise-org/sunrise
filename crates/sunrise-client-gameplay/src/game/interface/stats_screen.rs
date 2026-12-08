@@ -225,13 +225,17 @@ fn sort_rows(rows: &mut [String], order: i32, key: impl Fn(&str) -> (i32, usize)
 /// The rows for `present` mob ids in `registry` order; ids the registry lacks
 /// (a modded type) follow in their first-seen order.
 fn mobs_in_registry_order(registry: &[String], present: Vec<String>) -> Vec<String> {
-    let set: std::collections::HashSet<&str> = present.iter().map(String::as_str).collect();
+    // LOOKUP
+    let set: sunrise_core::fast_hash::FxHashSet<&str> =
+        present.iter().map(String::as_str).collect();
     let mut rows: Vec<String> = registry
         .iter()
         .filter(|id| set.contains(id.as_str()))
         .cloned()
         .collect();
-    let known: std::collections::HashSet<&str> = registry.iter().map(String::as_str).collect();
+    // LOOKUP
+    let known: sunrise_core::fast_hash::FxHashSet<&str> =
+        registry.iter().map(String::as_str).collect();
     for id in present {
         if !known.contains(id.as_str()) && !rows.contains(&id) {
             rows.push(id);
@@ -375,7 +379,7 @@ impl crate::game::ClientGame<'_> {
             let ty = COLUMNS[col].0;
             // `Item.getId`: one pass over the registry, not a scan per row
             // (the screen asks for its rows several times a frame).
-            let ids: std::collections::HashMap<&str, usize> = self
+            let ids: sunrise_core::fast_hash::FxHashMap<&str, usize> = self // LOOKUP
                 .common
                 .res
                 .items()

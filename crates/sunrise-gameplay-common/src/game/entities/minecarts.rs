@@ -277,8 +277,12 @@ pub fn push_along(push: Vec3, movement: Vec3) -> Vec3 {
 /// cart's place first (`getPassengerRidingPosition`), then `Avatar.DEFAULT_VEHICLE_ATTACHMENT`
 /// taken off, in that order, so the seat rounds as vanilla's does.
 pub fn player_cart_seat(cart: Vec3) -> Vec3 {
+    player_cart_seat_scaled(cart, 1.0)
+}
+/// `player_cart_seat` for a player of `minecraft:scale` `scale`: its vehicle attachment scales with it.
+pub fn player_cart_seat_scaled(cart: Vec3, scale: f64) -> Vec3 {
     let at = cart_seat(cart, PASSENGER_Y);
-    Vec3::new(at.x, at.y - 0.6, at.z)
+    Vec3::new(at.x, at.y - 0.6 * scale, at.z)
 }
 /// The placeholder container key under which an open cart's items live.
 pub const CART_KEY_Y: i32 = sunrise_sim::lan::menu::VEHICLE_KEY_Y;
@@ -672,7 +676,7 @@ impl Minecart {
             map.remove(&JavaString::from("LootTable"));
             map.remove(&JavaString::from("LootTableSeed"));
             if let Some(pending) = &self.loot {
-                let items = map.get(&"Items".into()).cloned();
+                let items = map.get_str("Items").cloned();
                 pending.write_tags(map);
                 if self.items.iter().any(Option::is_some) {
                     map.extend(items.map(|items| ("Items".into(), items)));
@@ -753,12 +757,6 @@ impl Minecart {
         c.custom_offset = int("DisplayOffset");
         if kind == CartKind::CommandBlock {
             c.command = sunrise_level::command_block::CommandBlock::load(tag);
-            // MinecartCommandBlock.readAdditionalSaveData sets the synched command.
-            // A changed value invokes onSyncedDataUpdated -> setCommand, resetting successes.
-            if c.synced_command != c.command.command {
-                c.synced_command.clone_from(&c.command.command);
-                c.command.set_command(&c.synced_command);
-            }
             c.sync_command_output();
         }
         // MinecartSpawner.readAdditionalSaveData: BaseSpawner.load.

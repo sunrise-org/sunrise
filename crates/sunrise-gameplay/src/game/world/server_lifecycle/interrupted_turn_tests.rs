@@ -1381,7 +1381,6 @@ mod exit_contract {
             n + 20,
             0,
         )];
-        lp.common.pl.potion_protection_for = Some((n as u64, vec![diamond(n as u32)]));
         lp.common.pl.adv_last_inventory = n as u64 + 11;
         lp.pl.adv_levitation = Some(([f64::from(n), 64.0, 5.0], n as u64));
     }
@@ -1441,10 +1440,6 @@ mod exit_contract {
         assert_eq!(lp.common.pl.potion_effects.tick_count, n + 10);
         assert!(matches!(&lp.common.pl.potion_effects.list[..], [effect]
             if effect.id == "speed" && effect.duration == n + 20));
-        assert_eq!(
-            lp.common.pl.potion_protection_for,
-            Some((n as u64, vec![diamond(n as u32)]))
-        );
         assert_eq!(lp.common.pl.adv_last_inventory, n as u64 + 11);
         assert_eq!(
             lp.pl.adv_levitation,

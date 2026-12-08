@@ -535,7 +535,7 @@ impl Hub {
                 // These transitions either keep all delta axes or none and do not
                 // rotate pitch when keeping motion.
                 motion.velocity = if relatives & ROTATE_DELTA != 0 {
-                    let turn = f64::from(old_yaw - new_yaw).to_radians() as f32;
+                    let turn = sunrise_core::jmath::to_radians(f64::from(old_yaw - new_yaw)) as f32;
                     known.rotate_x(0.0).rotate_y(turn).add_vector(Vec3::ZERO)
                 } else {
                     Vec3::ZERO

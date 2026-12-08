@@ -1,6 +1,5 @@
 use crate::game::global_loot_modifiers::root_caps;
 use crate::game::location_world::LevelLocation;
-use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 use sunrise_core::biome::BiomeZoom;
 use sunrise_core::equipment_slot::EquipmentSlot;
@@ -154,7 +153,10 @@ fn build_state_view(registry: &'static BlockRegistry, state: BlockStateId) -> Op
 
 /// Views are leaked once per touched state of a registry that itself lives for the process.
 fn state_view(registry: &'static BlockRegistry, state: BlockStateId) -> Option<&'static StateView> {
-    static VIEWS: OnceLock<Mutex<HashMap<(usize, u32), &'static StateView>>> = OnceLock::new();
+    // LOOKUP
+    static VIEWS: OnceLock<
+        Mutex<sunrise_core::fast_hash::FxHashMap<(usize, u32), &'static StateView>>,
+    > = OnceLock::new();
     let key = (std::ptr::from_ref(registry) as usize, state.0);
     let mut views = VIEWS
         .get_or_init(Default::default)
@@ -979,9 +981,9 @@ impl super::GameLevel<'_> {
             return;
         };
         if let Tag::Compound(map) = tag {
-            map.remove(&"LootTable".into());
-            map.remove(&"LootTableSeed".into());
-            map.remove(&"item".into());
+            map.remove_str("LootTable");
+            map.remove_str("LootTableSeed");
+            map.remove_str("item");
         }
         let Some(loot) = self.loot.clone() else {
             return;

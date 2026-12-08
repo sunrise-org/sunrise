@@ -7,8 +7,8 @@
 //! any other failure or refusal is reported each time and never latched.
 use super::*;
 use crate::catalog::{
-    BindingKind, DispatchStyle, EFFECT_TICK_TARGET, ListenerTransaction, Receiver,
-    RegistrationAppend,
+    BindingKind, DispatchStyle, EFFECT_TICK_TARGET, ListenerTransaction, PartScope, Receiver,
+    RegistrationAppend, ScopeKey,
 };
 
 pub(super) struct HookSources {
@@ -500,12 +500,12 @@ pub(super) fn emit<'a>(
                 if is_render {
                     return Err(format!("render hook {name} cannot be scoped"));
                 }
-                let (_, ty) = args
-                    .iter()
-                    .find(|(arg, _)| arg == key)
-                    .ok_or_else(|| format!("key {key} is not an argument of {name}"))?;
-                let key_type = ty.to_token_stream().to_string().replace("mod_api :: ", "");
-                if hook.inert.is_some() && (observer_routed || key_type != "BlockState") {
+                let route = RouteKey::new(scope, &args).map_err(|error| match error {
+                    RouteError::NotAnArgument => format!("key {key} is not an argument of {name}"),
+                    RouteError::UnknownType(ty) => format!("key {key} of {name} has type {ty}"),
+                })?;
+                if hook.inert.is_some() && (observer_routed || route.kind != RouteKind::BlockState)
+                {
                     return Err(format!(
                         "inert hook {name} requires a block scope routed by a BlockState key"
                     ));
@@ -519,86 +519,14 @@ pub(super) fn emit<'a>(
                         })
                     })
                     .flatten();
-                let lookup = match key_type.as_str() {
-                    "BlockState" if hook.inert.is_some() => format!("block_entry({key})"),
-                    "BlockState" if table == "block" && observer_routed => {
-                        let host = &host
-                            .as_ref()
-                            .ok_or("block observer routing needs a Host")?
-                            .0;
-                        format!(
-                            "block_key(match observer {{ Some(observer) => observer.level.block(&*{host}, observer.position), None => Some({key}.block()) }})"
-                        )
-                    }
-                    "BlockState" if table == "block" => format!("block_value({key})"),
-                    "BlockState" => {
-                        format!(
-                            "{table}(|| super::content::registry_keys::block_id({key}.block()))"
-                        )
-                    }
-                    "& ItemStack" | "ItemStackView < '_ >" if table == "item" => {
-                        format!("item_key(Some({key}.item()))")
-                    }
-                    "& ItemStack" | "ItemStackView < '_ >" => {
-                        format!("{table}(|| super::content::registry_keys::item_id({key}.item()))")
-                    }
-                    "ItemKey" if table == "item" => {
-                        format!("item_key(Some({key}))")
-                    }
-                    "EffectKey" if table == "effect" => {
-                        format!("effect_key({key})")
-                    }
-                    "BlockEntityTypeKey" if table == "block_entity" => {
-                        format!("block_entity_kind_key(Some({key}))")
-                    }
-                    "& str" if opener_routed => format!("menu_for_opener({key}, block)"),
-                    "& str" if entity_server_scope.is_some() => {
-                        let scope = entity_server_scope.expect("checked is_some");
-                        format!("entity_key({scope}.route_kind_key())")
-                    }
-                    "& str" if table == "item" => {
-                        format!("item_key(super::content::registry_keys::item_key({key}))")
-                    }
-                    "& str" if table == "entity" => {
-                        format!(
-                            "entity_key(super::content::registry_keys::resolved_entity_type_key({key}))"
-                        )
-                    }
-                    "& str" => format!("{table}(|| Some({key}))"),
-                    "EntityRef" | "MobRef" | "UnspawnedMobRef" if table == "entity" => {
-                        entity_kind_param = true;
-                        "entity_key(super::content::registry_keys::resolved_entity_type_key(__entity_kind))".to_owned()
-                    }
-                    "& mut GoalRegistrar < '_ >" | "& mut BehaviorRegistrar < '_ >"
-                        if table == "entity" =>
-                    {
-                        format!(
-                            "entity_key(super::content::registry_keys::resolved_entity_type_key({key}.route_kind()))"
-                        )
-                    }
-                    "BlockEntityRef" if table == "block_entity" => {
-                        let host = &host.as_ref().ok_or("block entity handle needs a Host")?.0;
-                        format!("block_entity_kind_key({key}.kind({host}))")
-                    }
-                    // An entity's type id need not be its block's: its own table.
-                    "& ModBlockEntity" | "BlockEntityDataView < '_ >" => {
-                        format!(
-                            "block_entity_kind_key(super::content::registry_keys::block_entity_type_key({key}.id()))"
-                        )
-                    }
-                    "BlockEntityClientScope < '_ >" | "BlockEntityClientReadScope < '_ >"
-                        if table == "block_entity" =>
-                    {
-                        format!("block_entity_kind_key({key}.route_kind_key())")
-                    }
-                    "EntityClientScope < '_ >" if table == "entity" => {
-                        format!("entity_key({key}.route_kind_key())")
-                    }
-                    "ItemEntityServerScope < '_ >" if table == "item" => {
-                        format!("item_key({key}.route_item_key())")
-                    }
-                    other => return Err(format!("key {key} of {name} has type {other}")),
-                };
+                let (lookup, needs_entity_kind) = route.lookup(&RouteLookup {
+                    host: host.as_ref().map(|(host, _)| host.as_str()),
+                    inert: hook.inert.is_some(),
+                    observer_routed,
+                    opener_routed,
+                    entity_server_scope,
+                })?;
+                entity_kind_param |= needs_entity_kind;
                 Some((part_trait, lookup))
             }
         };
@@ -1275,7 +1203,7 @@ pub(super) fn emit<'a>(
                     scoped.is_some(),
                     hook.scope
                         .as_ref()
-                        .and_then(|scope| part_scope_for(scope, &args, observer_routed)),
+                        .and_then(|scope| RouteKey::new(scope, &args).ok()),
                     observer_routed,
                     &surfaces,
                     match hook.stack_count {
@@ -2632,44 +2560,197 @@ fn reply_list(ty: &Type) -> Option<ListReply> {
     })
 }
 
-#[derive(Clone, Copy)]
-enum CrossingScope<'a> {
-    Block(&'a str),
-    ItemStack(&'a str),
-    ItemStackView(&'a str),
-    ItemKey(&'a str),
-    ItemId(&'a str),
-    BlockEntityBlock(&'a str),
-    BlockEntityDataView(&'a str),
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RouteKind {
+    BlockState,
+    ItemStack,
+    ItemStackView,
+    ItemKey,
+    ItemId,
+    EffectKey,
+    BlockEntityTypeKey,
+    BlockEntityBlock,
+    BlockEntityTypeId,
+    BlockEntityRef,
+    BlockEntityDataView,
+    BlockEntityClientScope,
+    EntityRef,
+    EntityRegistrar,
+    EntityClientScope,
+    ItemEntityServerScope,
+    Str,
 }
 
-fn part_scope_for<'a>(
-    scope: &'a crate::catalog::PartScope,
-    args: &[(String, &Type)],
+#[derive(Debug)]
+enum RouteError {
+    NotAnArgument,
+    UnknownType(String),
+}
+
+struct RouteLookup<'a> {
+    host: Option<&'a str>,
+    inert: bool,
     observer_routed: bool,
-) -> Option<CrossingScope<'a>> {
-    let key = scope.key.as_str();
-    let (_, ty) = args.iter().find(|(arg, _)| arg == key)?;
-    let key_type = ty.to_token_stream().to_string().replace("mod_api :: ", "");
-    match (scope.kind, key_type.as_str()) {
-        (PartKind::Block, "BlockState") => Some(CrossingScope::Block(key)),
-        _ if observer_routed => None,
-        (PartKind::Item, "& ItemStack") | (PartKind::Item, "& mut ItemStack") => {
-            if contains_boundary(ty, &["ItemStack"]) {
-                Some(CrossingScope::ItemStack(key))
-            } else {
-                Some(CrossingScope::ItemStackView(key))
+    opener_routed: bool,
+    entity_server_scope: Option<&'a str>,
+}
+
+/// What a scoped hook's key argument names: one classification feeds the early guard and the Part lookup.
+#[derive(Clone, Copy)]
+struct RouteKey<'a> {
+    key: &'a str,
+    kind: RouteKind,
+    table: &'static str,
+}
+
+impl<'a> RouteKey<'a> {
+    fn new(scope: &'a PartScope, args: &[(String, &Type)]) -> Result<Self, RouteError> {
+        let key = scope.key.as_str();
+        let (_, ty) = args
+            .iter()
+            .find(|(arg, _)| arg == key)
+            .ok_or(RouteError::NotAnArgument)?;
+        let (_, table) = part_trait_and_table(scope.kind);
+        let key_type = ty.to_token_stream().to_string().replace("mod_api :: ", "");
+        let kind = match (key_type.as_str(), table) {
+            ("BlockState", _) => RouteKind::BlockState,
+            ("& ItemStack" | "& mut ItemStack", _) if contains_boundary(ty, &["ItemStack"]) => {
+                RouteKind::ItemStack
             }
+            ("& ItemStack" | "& mut ItemStack" | "ItemStackView < '_ >", _) => {
+                RouteKind::ItemStackView
+            }
+            ("ItemKey", "item") => RouteKind::ItemKey,
+            ("EffectKey", "effect") => RouteKind::EffectKey,
+            ("BlockEntityTypeKey", "block_entity") => RouteKind::BlockEntityTypeKey,
+            ("& str", _) => match (scope.str_key(), table) {
+                (Some(ScopeKey::ItemId), "item") => RouteKind::ItemId,
+                (Some(ScopeKey::BlockId), "block_entity") => RouteKind::BlockEntityBlock,
+                (Some(ScopeKey::BlockEntityTypeId), "block_entity") => RouteKind::BlockEntityTypeId,
+                _ => RouteKind::Str,
+            },
+            ("EntityRef" | "MobRef" | "UnspawnedMobRef", "entity") => RouteKind::EntityRef,
+            ("& mut GoalRegistrar < '_ >" | "& mut BehaviorRegistrar < '_ >", "entity") => {
+                RouteKind::EntityRegistrar
+            }
+            ("BlockEntityRef", "block_entity") => RouteKind::BlockEntityRef,
+            ("& ModBlockEntity" | "BlockEntityDataView < '_ >", "block_entity") => {
+                RouteKind::BlockEntityDataView
+            }
+            (
+                "BlockEntityClientScope < '_ >" | "BlockEntityClientReadScope < '_ >",
+                "block_entity",
+            ) => RouteKind::BlockEntityClientScope,
+            ("EntityClientScope < '_ >", "entity") => RouteKind::EntityClientScope,
+            ("ItemEntityServerScope < '_ >", "item") => RouteKind::ItemEntityServerScope,
+            (other, _) => return Err(RouteError::UnknownType(other.to_owned())),
+        };
+        Ok(Self { key, kind, table })
+    }
+
+    /// The expression finding the Parts this key names, and whether it reads the entity kind parameter.
+    fn lookup(&self, ctx: &RouteLookup<'_>) -> Result<(String, bool), String> {
+        let (key, table) = (self.key, self.table);
+        let lookup = match self.kind {
+            RouteKind::BlockState if ctx.inert => format!("block_entry({key})"),
+            RouteKind::BlockState if table == "block" && ctx.observer_routed => {
+                let host = ctx.host.ok_or("block observer routing needs a Host")?;
+                format!(
+                    "block_key(match observer {{ Some(observer) => observer.level.block(&*{host}, observer.position), None => Some({key}.block()) }})"
+                )
+            }
+            RouteKind::BlockState if table == "block" => format!("block_value({key})"),
+            RouteKind::BlockState => {
+                format!("{table}(|| super::content::registry_keys::block_id({key}.block()))")
+            }
+            RouteKind::ItemStack | RouteKind::ItemStackView if table == "item" => {
+                format!("item_key(Some({key}.item()))")
+            }
+            RouteKind::ItemStack | RouteKind::ItemStackView => {
+                format!("{table}(|| super::content::registry_keys::item_id({key}.item()))")
+            }
+            RouteKind::ItemKey => format!("item_key(Some({key}))"),
+            RouteKind::ItemId => {
+                format!("item_key(super::content::registry_keys::item_key({key}))")
+            }
+            RouteKind::EffectKey => format!("effect_key({key})"),
+            RouteKind::BlockEntityTypeKey => format!("block_entity_kind_key(Some({key}))"),
+            RouteKind::BlockEntityBlock => format!("block_entity(|| Some({key}))"),
+            RouteKind::BlockEntityTypeId => format!(
+                "block_entity_kind_key(super::content::registry_keys::block_entity_type_key({key}))"
+            ),
+            RouteKind::BlockEntityRef => {
+                let host = ctx.host.ok_or("block entity handle needs a Host")?;
+                format!("block_entity_kind_key({key}.kind({host}))")
+            }
+            RouteKind::BlockEntityDataView => format!(
+                "block_entity_kind_key(super::content::registry_keys::block_entity_type_key({key}.id()))"
+            ),
+            RouteKind::BlockEntityClientScope => {
+                format!("block_entity_kind_key({key}.route_kind_key())")
+            }
+            RouteKind::EntityRef => {
+                return Ok((
+                    "entity_key(super::content::registry_keys::resolved_entity_type_key(__entity_kind))".to_owned(),
+                    true,
+                ));
+            }
+            RouteKind::EntityRegistrar => format!(
+                "entity_key(super::content::registry_keys::resolved_entity_type_key({key}.route_kind()))"
+            ),
+            RouteKind::EntityClientScope => format!("entity_key({key}.route_kind_key())"),
+            RouteKind::ItemEntityServerScope => format!("item_key({key}.route_item_key())"),
+            RouteKind::Str if ctx.opener_routed => format!("menu_for_opener({key}, block)"),
+            RouteKind::Str => match ctx.entity_server_scope {
+                Some(scope) => format!("entity_key({scope}.route_kind_key())"),
+                None if table == "entity" => format!(
+                    "entity_key(super::content::registry_keys::resolved_entity_type_key({key}))"
+                ),
+                None => format!("{table}(|| Some({key}))"),
+            },
+        };
+        Ok((lookup, false))
+    }
+
+    /// The early return placed before any conversion, so an unsubscribed key never pays for it.
+    fn guard(
+        &self,
+        hook_id: &str,
+        common: &str,
+        observer_routed: bool,
+        unchecked_writeback: bool,
+    ) -> Option<String> {
+        let key = self.key;
+        if self.kind == RouteKind::BlockState {
+            let source_route = if observer_routed {
+                "observer.is_none() && "
+            } else {
+                ""
+            };
+            return (self.table == "block").then(|| {
+                format!(
+                    "if {source_route}!{common}::game::api_values::block_state::block_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
+                )
+            });
         }
-        (PartKind::Item, "ItemStackView < '_ >") => Some(CrossingScope::ItemStackView(key)),
-        (PartKind::Item, "ItemKey") => Some(CrossingScope::ItemKey(key)),
-        (PartKind::Item, "& str") => Some(CrossingScope::ItemId(key)),
-        (PartKind::BlockEntity, "& str") => Some(CrossingScope::BlockEntityBlock(key)),
-        (PartKind::BlockEntity, "BlockEntityDataView < '_ >")
-        | (PartKind::BlockEntity, "& ModBlockEntity") => {
-            Some(CrossingScope::BlockEntityDataView(key))
+        if observer_routed || unchecked_writeback {
+            return None;
         }
-        _ => None,
+        let (function, argument) = match (self.kind, self.table) {
+            (RouteKind::ItemStack, "item") => ("item_listens", format!("&{key}.item")),
+            (RouteKind::ItemStackView, "item") => ("item_key_listens", format!("{key}.item()")),
+            (RouteKind::ItemKey, _) => ("item_key_listens", key.to_owned()),
+            (RouteKind::ItemId, _) => ("item_listens", key.to_owned()),
+            (RouteKind::BlockEntityBlock, _) => ("block_entity_block_listens", key.to_owned()),
+            (RouteKind::BlockEntityTypeId, _) => ("block_entity_type_listens", key.to_owned()),
+            (RouteKind::BlockEntityDataView, _) => {
+                ("block_entity_type_listens", format!("{key}.id()"))
+            }
+            _ => return None,
+        };
+        Some(format!(
+            "if !mod_api::__private::{function}(mod_api::HookId::{hook_id}, {argument}) {{ return; }} "
+        ))
     }
 }
 
@@ -2681,7 +2762,7 @@ fn stack_crossing_routed(
     paired_hands: bool,
     hook_id: &str,
     scoped: bool,
-    part_scope: Option<CrossingScope<'_>>,
+    part_scope: Option<RouteKey<'_>>,
     observer_routed: bool,
     surfaces: &std::collections::HashMap<&str, String>,
     trim_count_output: Option<&str>,
@@ -2713,7 +2794,7 @@ fn stack_crossing_for(
     paired_hands: bool,
     hook_id: &str,
     scoped: bool,
-    part_scope: Option<CrossingScope<'_>>,
+    part_scope: Option<RouteKey<'_>>,
     observer_routed: bool,
     surfaces: &std::collections::HashMap<&str, String>,
     trim_count_output: Option<&str>,
@@ -2739,48 +2820,15 @@ fn stack_crossing_for(
                 && boundary_kind(ty).is_some()
                 && !contains_boundary(ty, &["ItemStack"])
         });
-    match part_scope {
-        Some(CrossingScope::Block(key)) => {
-            let source_route = if observer_routed {
-                "observer.is_none() && "
-            } else {
-                ""
-            };
-            before.push_str(&format!(
-                "if {source_route}!{common}::game::api_values::block_state::block_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
-            ));
-        }
-        Some(CrossingScope::ItemStack(key)) if !unchecked_non_comparable_writeback => {
-            before.push_str(&format!(
-                "if !mod_api::__private::item_listens(mod_api::HookId::{hook_id}, &{key}.item) {{ return; }} "
-            ));
-        }
-        Some(CrossingScope::ItemStackView(key)) if !unchecked_non_comparable_writeback => {
-            before.push_str(&format!(
-                "if !mod_api::__private::item_key_listens(mod_api::HookId::{hook_id}, {key}.item()) {{ return; }} "
-            ));
-        }
-        Some(CrossingScope::ItemKey(key)) if !unchecked_non_comparable_writeback => {
-            before.push_str(&format!(
-                "if !mod_api::__private::item_key_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
-            ));
-        }
-        Some(CrossingScope::ItemId(key)) if !unchecked_non_comparable_writeback => {
-            before.push_str(&format!(
-                "if !mod_api::__private::item_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
-            ));
-        }
-        Some(CrossingScope::BlockEntityBlock(key)) if !unchecked_non_comparable_writeback => {
-            before.push_str(&format!(
-                "if !mod_api::__private::block_entity_block_listens(mod_api::HookId::{hook_id}, {key}) {{ return; }} "
-            ));
-        }
-        Some(CrossingScope::BlockEntityDataView(key)) if !unchecked_non_comparable_writeback => {
-            before.push_str(&format!(
-                "if !mod_api::__private::block_entity_type_listens(mod_api::HookId::{hook_id}, {key}.id()) {{ return; }} "
-            ));
-        }
-        _ => {}
+    if let Some(guard) = part_scope.and_then(|route| {
+        route.guard(
+            hook_id,
+            common,
+            observer_routed,
+            unchecked_non_comparable_writeback,
+        )
+    }) {
+        before.push_str(&guard);
     }
     // A list only projects a value if the listener requests that element.
     before.push_str(&format!("use {common}::game::api_values::TryIntoApi; "));
@@ -3013,7 +3061,11 @@ mod stack_crossing_tests {
             false,
             "Proof",
             true,
-            Some(CrossingScope::Block("state")),
+            Some(RouteKey {
+                key: "state",
+                kind: RouteKind::BlockState,
+                table: "block",
+            }),
             false,
             &Default::default(),
             None,
@@ -3469,6 +3521,63 @@ fn main() {
     }
 
     #[test]
+    fn raw_block_entity_type_id_gets_early_guard() {
+        let str_ty: Type = syn::parse_quote!(&str);
+        let state: Type = syn::parse_quote!(BlockState);
+        let args = [("id".into(), &str_ty), ("state".into(), &state)];
+        let scope = |key_id| crate::catalog::PartScope {
+            kind: PartKind::BlockEntity,
+            key: "id".into(),
+            key_id,
+        };
+        let by_type = scope(Some(ScopeKey::BlockEntityTypeId));
+        let route = RouteKey::new(&by_type, &args).unwrap();
+        let crossing = stack_crossing_routed(
+            &args,
+            None,
+            true,
+            false,
+            "RawTypeId",
+            true,
+            Some(route),
+            false,
+            &Default::default(),
+            None,
+        )
+        .unwrap();
+        assert!(
+            crossing
+                .before
+                .find("if !mod_api::__private::block_entity_type_listens(mod_api::HookId::RawTypeId, id) { return; }")
+                .unwrap()
+                < crossing.before.find("state.try_into_api()").unwrap()
+        );
+        let lookup = RouteLookup {
+            host: None,
+            inert: false,
+            observer_routed: false,
+            opener_routed: false,
+            entity_server_scope: None,
+        };
+        assert_eq!(
+            route.lookup(&lookup).unwrap().0,
+            "block_entity_kind_key(super::content::registry_keys::block_entity_type_key(id))"
+        );
+        let by_block = scope(None);
+        let route = RouteKey::new(&by_block, &args).unwrap();
+        assert_eq!(
+            route.lookup(&lookup).unwrap().0,
+            "block_entity(|| Some(id))"
+        );
+        assert!(
+            route
+                .guard("RawTypeId", "crate", false, false)
+                .unwrap()
+                .contains("block_entity_block_listens")
+        );
+    }
+
+    #[test]
     fn item_and_block_entity_scopes_emit_per_key_guards_before_conversion() {
         let stack: Type = syn::parse_quote!(&ItemStack);
         let stack_view: Type = syn::parse_quote!(mod_api::ItemStackView<'_>);
@@ -3487,14 +3596,15 @@ fn main() {
             false,
             "DamageItem",
             true,
-            part_scope_for(
+            RouteKey::new(
                 &crate::catalog::PartScope {
                     kind: PartKind::Item,
                     key: "stack".into(),
+                    key_id: None,
                 },
                 &[("stack".into(), &stack)],
-                false,
-            ),
+            )
+            .ok(),
             false,
             &Default::default(),
             None,
@@ -3517,14 +3627,15 @@ fn main() {
             false,
             "CraftingRemainder",
             true,
-            part_scope_for(
+            RouteKey::new(
                 &crate::catalog::PartScope {
                     kind: PartKind::Item,
                     key: "stack".into(),
+                    key_id: None,
                 },
                 &[("stack".into(), &stack_view)],
-                false,
-            ),
+            )
+            .ok(),
             false,
             &Default::default(),
             None,
@@ -3544,14 +3655,15 @@ fn main() {
             false,
             "ByItemKey",
             true,
-            part_scope_for(
+            RouteKey::new(
                 &crate::catalog::PartScope {
                     kind: PartKind::Item,
                     key: "item".into(),
+                    key_id: None,
                 },
                 &[("item".into(), &item_key)],
-                false,
-            ),
+            )
+            .ok(),
             false,
             &Default::default(),
             None,
@@ -3572,14 +3684,15 @@ fn main() {
             false,
             "ByItemId",
             true,
-            part_scope_for(
+            RouteKey::new(
                 &crate::catalog::PartScope {
                     kind: PartKind::Item,
                     key: "item".into(),
+                    key_id: None,
                 },
                 &[("item".into(), &str_ty)],
-                false,
-            ),
+            )
+            .ok(),
             false,
             &Default::default(),
             None,
@@ -3600,14 +3713,15 @@ fn main() {
             false,
             "BlockEntity",
             true,
-            part_scope_for(
+            RouteKey::new(
                 &crate::catalog::PartScope {
                     kind: PartKind::BlockEntity,
                     key: "block".into(),
+                    key_id: None,
                 },
                 &[("block".into(), &str_ty), ("state".into(), &state)],
-                false,
-            ),
+            )
+            .ok(),
             false,
             &Default::default(),
             None,
@@ -3628,14 +3742,15 @@ fn main() {
             false,
             "PreRemoveSideEffects",
             true,
-            part_scope_for(
+            RouteKey::new(
                 &crate::catalog::PartScope {
                     kind: PartKind::BlockEntity,
                     key: "entity".into(),
+                    key_id: None,
                 },
                 &[("state".into(), &state), ("entity".into(), &be_view)],
-                false,
-            ),
+            )
+            .ok(),
             false,
             &Default::default(),
             None,
@@ -3657,7 +3772,11 @@ fn main() {
             false,
             "HighlightTip",
             true,
-            Some(CrossingScope::ItemStack("stack")),
+            Some(RouteKey {
+                key: "stack",
+                kind: RouteKind::ItemStack,
+                table: "item",
+            }),
             false,
             &Default::default(),
             None,
@@ -3912,6 +4031,7 @@ fn main() {{
             scope: Some(crate::catalog::PartScope {
                 kind: crate::catalog::PartKind::Block,
                 key: "state".into(),
+                key_id: None,
             }),
             inert: Some("*handled = true;".into()),
             call: vec![
@@ -4254,6 +4374,7 @@ fn main() {{ game::run(); }}
             scope: Some(crate::catalog::PartScope {
                 kind: crate::catalog::PartKind::Item,
                 key: "stack".into(),
+                key_id: None,
             }),
             call: vec![
                 ("stack".into(), "ItemStackView<'_>".into()),

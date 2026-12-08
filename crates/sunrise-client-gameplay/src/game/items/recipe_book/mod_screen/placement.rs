@@ -10,7 +10,7 @@ fn shown_ghosts(
     resolve: impl Fn(&mod_api::RecipeSlotDisplay) -> Vec<ItemStack>,
 ) -> Vec<super::super::Ghost> {
     let mut shown: Vec<super::super::Ghost> = Vec::new();
-    let mut by_slot: std::collections::HashMap<u16, usize> = std::collections::HashMap::new();
+    let mut by_slot: sunrise_level::fast_hash::FxHashMap<u16, usize> = Default::default(); // LOOKUP
     for ghost in ghosts {
         if !has_slot(ghost.slot) {
             continue;

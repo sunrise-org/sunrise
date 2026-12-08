@@ -60,6 +60,7 @@ fn walk(
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
             }
             .controlled_simulation_tick(forward)
             .unwrap();

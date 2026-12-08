@@ -21,7 +21,7 @@
 //! is done on a tick. It has nothing to do with vanilla's `accepts-transfers`,
 //! which is about the transfer packet a server sends a client.
 use super::hub::Hub;
-use std::collections::HashMap;
+use crate::fast_hash::FxHashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -68,9 +68,9 @@ impl Settings {
             let (key, value) = pair
                 .split_once('=')
                 .ok_or_else(|| format!("{pair:?} is not key=value"))?;
-            let key = key.trim();
+            let key = key.trim(); // java-string: --transfers CLI value, not vanilla text
             let n: u64 = value
-                .trim()
+                .trim() // java-string: --transfers CLI value, not vanilla text
                 .parse()
                 .ok()
                 .filter(|n| *n > 0 || key == "stop_wait_seconds")
@@ -249,7 +249,7 @@ pub enum ExpectError {
 /// The players a server was told to expect, by unique id.
 #[derive(Debug)]
 pub struct Expectations {
-    until: HashMap<u128, Instant>,
+    until: FxHashMap<u128, Instant>, // LOOKUP
     max: usize,
     max_ttl: Duration,
 }
@@ -264,7 +264,7 @@ impl Default for Expectations {
 impl Expectations {
     pub fn new(max: usize, max_ttl: Duration) -> Self {
         Self {
-            until: HashMap::new(),
+            until: FxHashMap::default(),
             max,
             max_ttl,
         }
@@ -315,7 +315,7 @@ impl Expectations {
     pub fn expire(&mut self, now: Instant) -> Vec<u128> {
         let gone: Vec<u128> = self
             .until
-            .iter()
+            .iter() // ORDER-FREE: each expired player is logged on its own, no state depends on order
             .filter(|(_, deadline)| now >= **deadline)
             .map(|(uuid, _)| *uuid)
             .collect();
@@ -344,7 +344,7 @@ impl Expectations {
     /// The places the live expectations of players other than `except` hold at `now`.
     pub fn holding(&self, except: Option<u128>, now: Instant) -> usize {
         self.until
-            .iter()
+            .iter() // ORDER-FREE: counts matching entries only
             .filter(|(uuid, deadline)| Some(**uuid) != except && now < **deadline)
             .count()
     }
@@ -557,7 +557,7 @@ pub fn request_log(
     args: &str,
     reply: &serde_json::Value,
 ) -> (&'static str, String) {
-    let mut words = args.split_whitespace();
+    let mut words = args.split_whitespace(); // java-string: transfer proxy request args, Sunrise-only
     let id = words.next().unwrap_or("");
     let who = match (parse_uuid(id), name) {
         (Some(u), Some(name)) => format!("{name} ({})", sunrise_protocol::crypto::uuid_string(u)),
@@ -696,7 +696,7 @@ pub fn expect_request(hub: &mut Hub, args: &str, now: Instant) -> serde_json::Va
     if transfers.stopping {
         return error(STOPPING);
     }
-    let mut parts = args.split_whitespace();
+    let mut parts = args.split_whitespace(); // java-string: transfer proxy request args, Sunrise-only
     let Some(uuid) = parts.next().and_then(parse_uuid) else {
         return error("player-expect needs the player's unique id");
     };
@@ -770,7 +770,7 @@ pub fn drop_request(hub: &mut Hub, args: &str) -> serde_json::Value {
     if hub.transfers.is_none() {
         return error(OFF);
     }
-    let mut parts = args.split_whitespace();
+    let mut parts = args.split_whitespace(); // java-string: transfer proxy request args, Sunrise-only
     let Some(uuid) = parts.next().and_then(parse_uuid) else {
         return error("player-drop needs the player's unique id");
     };
@@ -806,7 +806,7 @@ pub fn drop_request(hub: &mut Hub, args: &str) -> serde_json::Value {
 /// anyone. Once the server has begun to stop it is refused, though a retry after the commit is
 /// still answered.
 pub fn confirm_args(hub: &Hub, args: &str) -> Result<(u128, u128), String> {
-    let mut parts = args.split_whitespace();
+    let mut parts = args.split_whitespace(); // java-string: transfer proxy request args, Sunrise-only
     let Some(uuid) = parts.next().and_then(parse_uuid) else {
         return Err("player-confirm needs the player's unique id".into());
     };
@@ -835,7 +835,7 @@ pub fn release_request(
     args: &str,
     slab: &mut (impl super::PlayerSlab + super::PlayerBodies),
 ) -> serde_json::Value {
-    let mut parts = args.split_whitespace();
+    let mut parts = args.split_whitespace(); // java-string: transfer proxy request args, Sunrise-only
     let Some(uuid) = parts.next().and_then(parse_uuid) else {
         return error("player-release needs the player's unique id");
     };

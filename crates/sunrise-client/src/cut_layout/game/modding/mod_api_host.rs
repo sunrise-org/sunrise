@@ -316,8 +316,11 @@ mod attachment_membership_tests {
                     Err(mod_api::AttachmentError::HolderBusy)
                 ));
                 lp.common.lv.bodies.mobs.insert(mob_key, taken);
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 500;
                 game.admit_dragon(lp, dragon, None);
                 for id in 500..=508 {

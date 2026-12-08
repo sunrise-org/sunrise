@@ -2,12 +2,18 @@ use crate::game::ClientGame;
 use crate::game::client_side::replicas::LivePose;
 #[allow(unused_imports)]
 use sunrise_client::mesher::Vertex;
-use sunrise_core::{geometry::Vec3, position::BlockPos};
+use sunrise_core::{
+    geometry::{Vec3, trig::DEG_TO_RAD},
+    position::BlockPos,
+};
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::thrown_trident::{HALF, ThrownTrident};
 #[allow(unused_imports)]
 use sunrise_sim::{entities::arrows::Pickup, mobs::anim::Poses};
-use sunrise_sim::{entities::arrows::back_off, projectiles::ProjectileWorld};
+use sunrise_sim::{
+    entities::arrows::{ArrowEvent, ArrowParticle, ArrowScene},
+    projectiles::ProjectileWorld,
+};
 
 impl ClientGame<'_> {
     /// ThrownTridentRenderer.
@@ -101,8 +107,8 @@ impl ClientGame<'_> {
             });
             let p = glam::DVec3::from_array(at) - camera;
             let base = glam::Mat4::from_translation(p.as_vec3())
-                * glam::Mat4::from_rotation_y((t.yaw - 90.0).to_radians())
-                * glam::Mat4::from_rotation_z((t.pitch + 90.0).to_radians());
+                * glam::Mat4::from_rotation_y((t.yaw - 90.0) * DEG_TO_RAD)
+                * glam::Mat4::from_rotation_z((t.pitch + 90.0) * DEG_TO_RAD);
             let l = lp.common.lv.world.light(
                 position.x.floor() as i32,
                 position.y.floor() as i32,
@@ -163,8 +169,7 @@ impl ClientGame<'_> {
         alpha: f64,
         out: &mut Vec<Vertex>,
     ) {
-        // ItemPickupParticle: a picked-up trident flying to its collector,
-        // drawn with the render state extracted at partial tick 1.
+        // ItemPickupParticle: a picked-up trident flying to its collector, drawn at partial tick 1.
         let taken = self
             .client
             .pickups
@@ -253,67 +258,88 @@ impl ClientGame<'_> {
     }
 }
 
-/// `ThrownTrident.tick` on a server's client: it flies on by itself
-/// between the server's updates (`AbstractArrow.tick`: gravity and drag,
-/// a block holds it), and Loyalty pulls it back to its owner; only the
-/// server decides what it hits.
+/// `ThrownTrident.WATER_INERTIA`, the float its water drag scales the motion by.
+const WATER_INERTIA: f32 = 0.99;
+
+/// What `ThrownTrident.tick` reads off the owner a Loyalty trident returns to.
+pub(in crate::game) struct ReturnOwner {
+    pub eye: Vec3,
+    pub alive: bool,
+    pub is_player: bool,
+    pub width: f32,
+}
+
+/// `ThrownTrident.tick` on a server's client: flies on between the server's updates and returns by Loyalty; true when it is discarded.
 pub(in crate::game) fn remote_tick(
     t: &mut ThrownTrident,
     pose: &mut LivePose,
-    position: &mut Vec3,
-    velocity: &mut Vec3,
+    (position, velocity): (&mut Vec3, &mut Vec3),
+    scene: &ArrowScene<'_, '_>,
     w: &impl ProjectileWorld,
-    owner_eye: Option<Vec3>,
-) {
+    owner: Option<ReturnOwner>,
+    events: &mut Vec<(Vec3, ArrowEvent)>,
+) -> bool {
     pose.old_pos = *position;
     pose.old_yaw = t.yaw;
     pose.old_pitch = t.pitch;
-    t.shake -= i32::from(t.shake > 0);
-    if t.in_ground_time > 4 {
-        t.dealt_damage = true;
-    }
+    t.tick_timers();
+    // `isAcceptibleReturnOwner` (a client's owner is never a `ServerPlayer`), then a non-player owner's reach.
     if t.loyalty > 0
         && (t.dealt_damage || t.no_physics)
-        && let Some(eye) = owner_eye
+        && let Some(owner) = &owner
+        && (!owner.alive
+            || (!owner.is_player && position.distance(owner.eye) < f64::from(owner.width) + 1.0))
     {
-        t.no_physics = true;
-        t.in_ground = false;
-        t.loyalty_pull(position, velocity, eye);
+        return true;
     }
-    // AbstractArrow.tick releases a changed block only on the server;
-    // clients release from the non-SELF move after a piston push.
+    t.loyalty_return(position, velocity, owner.map(|o| o.eye));
+    if t.was_touching_water || scene.in_rain(*position) {
+        t.fire_ticks = t.fire_ticks.min(0);
+    }
+    // AbstractArrow.tick releases a changed block only on the server; clients release from the non-SELF move after a piston push.
     if t.in_ground && !t.no_physics {
         t.in_ground_time += 1;
-        return;
+        t.fire_ticks = scene
+            .apply_block_effects(*position, *position, t.fire_ticks, |_, _, _| {})
+            .0;
+        return false;
     }
-    t.in_ground_time = 0;
-    let m = *velocity;
-    let (x, z) = if t.no_physics {
-        (-m.x, -m.z)
+    let original = *position;
+    let movement = *velocity;
+    if t.was_touching_water {
+        let drag = movement.scale(f64::from(WATER_INERTIA));
+        for _ in 0..4 {
+            events.push((
+                original,
+                ArrowEvent::Particle {
+                    kind: ArrowParticle::Bubble,
+                    position: Vec3::new(
+                        original.x - drag.x * 0.25,
+                        original.y - drag.y * 0.25,
+                        original.z - drag.z * 0.25,
+                    ),
+                    velocity: drag,
+                },
+            ));
+        }
+    }
+    if t.no_physics {
+        t.fly_without_physics(position, velocity);
     } else {
-        (m.x, m.z)
-    };
-    // Projectile.updateRotation's targets: Mth.atan2 times the folded 180F / (float)PI, the pitch over
-    // Vec3.horizontalDistance.
-    t.yaw = sunrise_core::geometry::trig::atan2_degrees(x, z);
-    t.pitch = sunrise_core::geometry::trig::atan2_degrees(m.y, m.horizontal_distance());
-    let to = position.add_vector(m);
-    if !t.no_physics
-        && let Some((at, _, _)) = w.clip(*position, to)
-    {
-        // AbstractArrow.onHitBlock's back-off, as the server's tick does it.
-        *position = back_off(at, m);
-        *velocity = Vec3::ZERO;
-        t.in_ground = true;
-        t.shake = 7;
-        return;
+        t.in_ground_time = 0;
+        t.turn_towards_movement(movement);
+        let to = original.add_vector(movement);
+        match w.clip(original, to) {
+            Some((at, _, _)) => t.stick_in_block(position, velocity, at, movement),
+            None => *position = to,
+        }
+        t.finish_flight_motion(velocity);
     }
-    *position = to;
-    // A trident's water inertia (0.99) equals the air drag.
-    *velocity = velocity.scale(0.99);
-    if !t.no_physics && !t.no_gravity {
-        velocity.y -= 0.05;
-    }
+    // Entity.baseTick on a client: the water it ends in, the fluid's push, and no fire of its own.
+    t.was_touching_water = scene.in_water(*position);
+    *velocity = w.pushed_by_currents(t.bounds_at(*position), *velocity);
+    t.fire_ticks = t.fire_ticks.min(0);
+    false
 }
 
 use sunrise_gameplay_common::game::weather::WeatherGameExt as _;

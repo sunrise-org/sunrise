@@ -9,6 +9,7 @@ use sunrise_sim::{
         classes_generated::{
             BlockDisplayC, DisplayC, DisplaySlots, ItemDisplayC, TextDisplayC, TextDisplaySlots,
         },
+        codec::{Decoded, FamilyCodec as _},
         entity_store::{DisplayBody, DisplayKindSlots},
         key::EntityKey,
         occupant::ServerOccupant,
@@ -25,40 +26,6 @@ pub(in crate::game) const SEE_THROUGH: i8 = 2;
 pub(in crate::game) const DEFAULT_BACKGROUND: i8 = 4;
 pub(in crate::game) const ALIGN_LEFT: i8 = 8;
 pub(in crate::game) const ALIGN_RIGHT: i8 = 16;
-
-/// The keys every display's synced slots own in its save.
-const DISPLAY_KEYS: [&str; 12] = [
-    "transformation",
-    "billboard",
-    "brightness",
-    "start_interpolation",
-    "interpolation_duration",
-    "teleport_duration",
-    "view_range",
-    "shadow_radius",
-    "shadow_strength",
-    "width",
-    "height",
-    "glow_color_override",
-];
-
-/// The keys a text display's own synced slots own in its save.
-const TEXT_KEYS: [&str; 8] = [
-    "text",
-    "line_width",
-    "background",
-    "text_opacity",
-    "shadow",
-    "see_through",
-    "default_background",
-    "alignment",
-];
-
-/// The keys a block display's own synced slots own in its save.
-const BLOCK_KEYS: [&str; 1] = ["block_state"];
-
-/// The keys an item display's own synced slots and stack own in its save.
-const ITEM_KEYS: [&str; 2] = ["item", "item_display"];
 
 /// `Display.readAdditionalSaveData`'s synced values, decoded before the entity holds them.
 #[derive(Clone, Debug)]
@@ -132,26 +99,25 @@ fn read_text_slots(tag: &Tag) -> TextDisplaySlots {
     slots
 }
 
-/// `Display.readAdditionalSaveData` onto the default display slots.
+/// `Display.readAdditionalSaveData` through the display codec (its clamps included) onto the default display slots.
 fn read_display_slots(tag: &Tag) -> DisplaySlots {
-    let int = |key, default| tag.get(key).and_then(int_value).unwrap_or(default);
-    let real = |key, default| float(tag.get(key)).map_or(default, |v| v as f32);
     let mut slots = DisplayBody::new().display().clone();
+    let Tag::Compound(fields) = tag else {
+        return slots;
+    };
+    let Decoded::Known(d) = entity_nbt::DisplayCodec::read_fields(fields) else {
+        return slots;
+    };
     if let Some((translation, left_rotation, scale, right_rotation)) =
-        tag.get("transformation").and_then(transformation)
+        d.transformation.as_ref().and_then(transformation)
     {
         slots.data_translation_id = translation;
         slots.data_left_rotation_id = left_rotation;
         slots.data_scale_id = scale;
         slots.data_right_rotation_id = right_rotation;
     }
-    if let Some(billboard) = text(tag.get("billboard"))
-        .as_deref()
-        .and_then(Billboard::from_name)
-    {
-        slots.data_billboard_render_constraints_id = billboard as i8;
-    }
-    let brightness = tag.get("brightness").and_then(|value| {
+    slots.data_billboard_render_constraints_id = d.billboard as i8;
+    let brightness = d.brightness.as_ref().and_then(|value| {
         let light = |key| {
             // The brightness codec truncates floating-point NBT before checking its range.
             let value = value.get(key)?;
@@ -164,27 +130,15 @@ fn read_display_slots(tag: &Tag) -> DisplaySlots {
         Some((light("block")? << 4) | (light("sky")? << 20))
     });
     slots.data_brightness_override_id = brightness.unwrap_or(-1);
-    slots.data_transformation_interpolation_start_delta_ticks_id = int(
-        "start_interpolation",
-        slots.data_transformation_interpolation_start_delta_ticks_id,
-    );
-    slots.data_transformation_interpolation_duration_id = int(
-        "interpolation_duration",
-        slots.data_transformation_interpolation_duration_id,
-    );
-    // `Display.readAdditionalSaveData` clamps the loaded position/rotation duration.
-    slots.data_pos_rot_interpolation_duration_id = int(
-        "teleport_duration",
-        slots.data_pos_rot_interpolation_duration_id,
-    )
-    .clamp(0, 59);
-    slots.data_view_range_id = real("view_range", slots.data_view_range_id);
-    slots.data_shadow_radius_id = real("shadow_radius", slots.data_shadow_radius_id);
-    slots.data_shadow_strength_id = real("shadow_strength", slots.data_shadow_strength_id);
-    slots.data_width_id = real("width", slots.data_width_id);
-    slots.data_height_id = real("height", slots.data_height_id);
-    slots.data_glow_color_override_id =
-        int("glow_color_override", slots.data_glow_color_override_id);
+    slots.data_transformation_interpolation_start_delta_ticks_id = d.start_interpolation;
+    slots.data_transformation_interpolation_duration_id = d.interpolation_duration;
+    slots.data_pos_rot_interpolation_duration_id = d.teleport_duration;
+    slots.data_view_range_id = d.view_range;
+    slots.data_shadow_radius_id = d.shadow_radius;
+    slots.data_shadow_strength_id = d.shadow_strength;
+    slots.data_width_id = d.width;
+    slots.data_height_id = d.height;
+    slots.data_glow_color_override_id = d.glow_color_override;
     slots
 }
 
@@ -455,16 +409,18 @@ pub(in crate::game) fn write_display_nbt(
     }
 }
 
-/// Keep only the fields the display's synced slots do not own.
+/// Keep only the fields the display's synced slots do not own; the extras every entity codec owns stay.
 pub(in crate::game) fn strip_display_nbt(display: &DisplayNbt, tag: &mut Tag) {
     let Tag::Compound(fields) = tag else { return };
-    let own: &[&str] = match display.kind {
-        DisplayKindSlots::None => &[],
-        DisplayKindSlots::Block(_) => &BLOCK_KEYS,
-        DisplayKindSlots::Item { .. } => &ITEM_KEYS,
-        DisplayKindSlots::Text(_) => &TEXT_KEYS,
+    let owns = match display.kind {
+        DisplayKindSlots::None => entity_nbt::DisplayCodec::OWNS,
+        DisplayKindSlots::Block(_) => entity_nbt::BlockDisplayCodec::OWNS,
+        DisplayKindSlots::Item { .. } => entity_nbt::ItemDisplayCodec::OWNS,
+        DisplayKindSlots::Text(_) => entity_nbt::TextDisplayCodec::OWNS,
     };
-    for &key in DISPLAY_KEYS.iter().chain(own) {
-        fields.remove(&key.into());
+    for &key in owns {
+        if !entity_nbt::OtherEntityCodec::OWNS.contains(&key) {
+            fields.remove(&key.into());
+        }
     }
 }

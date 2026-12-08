@@ -12,7 +12,7 @@ use crate::items::ItemStack;
 use crate::projectiles::{Projectile, ProjectileKind};
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
-use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
+use sunrise_core::geometry::trig::{self, DEG_TO_RAD, Mth, RAD_TO_DEG};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 /// The target selector of `Pillager.registerGoals`,
@@ -393,12 +393,12 @@ fn cast_fangs(m: &mut Mob, cx: &mut Cx) {
     let owner = cx.base.id.get();
     let min_y = t.position.y.min(at.y);
     let max_y = t.position.y.max(at.y) + 1.0;
-    let angle = (t.position.z - at.z).atan2(t.position.x - at.x) as f32;
+    let angle = trig::atan2(t.position.z - at.z, t.position.x - at.x) as f32;
     let mut place = |x: f64, z: f64, a: f32, delay: i32| {
         if let Some(y) = fang_floor(cx.w, x, z, min_y, max_y) {
             cx.events.push(MobEvent::Fangs {
                 at: [x, y, z],
-                yaw: a.to_degrees(),
+                yaw: a * RAD_TO_DEG,
                 delay,
                 owner,
             });
@@ -802,7 +802,7 @@ pub fn anim_pose(m: &Mob, s: &State, p: &mut Poses, pose: ArmPose) {
     if m.species() != Species::Illusioner {
         hide(p, "hat");
     }
-    let (hy, hx) = (s.y_rot.to_radians(), s.x_rot.to_radians());
+    let (hy, hx) = (s.y_rot * DEG_TO_RAD, s.x_rot * DEG_TO_RAD);
     p.yrot("head", hy);
     p.xrot("head", hx);
     let (pos, sp) = (s.pos, s.speed);

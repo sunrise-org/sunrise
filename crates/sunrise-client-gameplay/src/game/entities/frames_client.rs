@@ -247,8 +247,8 @@ impl ClientGame<'_> {
                     f64::from(f.pos[1]) + 0.5,
                     f64::from(f.pos[2]) + 0.5,
                 ) - camera,
-            ) * glam::DMat4::from_rotation_x(x_rot.to_radians())
-                * glam::DMat4::from_rotation_y(y_rot.to_radians());
+            ) * glam::DMat4::from_rotation_x(sunrise_core::jmath::to_radians(x_rot))
+                * glam::DMat4::from_rotation_y(sunrise_core::jmath::to_radians(y_rot));
             let light = lp.common.lv.world.light(f.pos[0], f.pos[1], f.pos[2]);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             // ItemFrameRenderer.getBlockLightLevel: a glow frame's model is at least 5 bright.
@@ -331,9 +331,9 @@ impl ClientGame<'_> {
                 let item_light = if f.glow { 240 | 210 << 8 } else { packed };
                 let m = pose
                     * glam::DMat4::from_translation(glam::DVec3::new(0.0, 0.0, depth))
-                    * glam::DMat4::from_rotation_z(
-                        (f64::from(f.rotation % 4 * 2) * 45.0).to_radians(),
-                    )
+                    * glam::DMat4::from_rotation_z(sunrise_core::jmath::to_radians(
+                        f64::from(f.rotation % 4 * 2) * 45.0,
+                    ))
                     * glam::DMat4::from_rotation_z(std::f64::consts::PI)
                     * glam::DMat4::from_scale(glam::DVec3::splat(0.0078125))
                     * glam::DMat4::from_translation(glam::DVec3::new(-64.0, -64.0, -1.0));
@@ -348,7 +348,9 @@ impl ClientGame<'_> {
             let depth = if f.invisible { 0.5 } else { 0.4375 };
             let m = pose
                 * glam::DMat4::from_translation(glam::DVec3::new(0.0, 0.0, depth))
-                * glam::DMat4::from_rotation_z((f64::from(f.rotation) * 45.0).to_radians())
+                * glam::DMat4::from_rotation_z(sunrise_core::jmath::to_radians(
+                    f64::from(f.rotation) * 45.0,
+                ))
                 * glam::DMat4::from_scale(glam::DVec3::splat(0.5));
             items.push(FramedItem {
                 stack,

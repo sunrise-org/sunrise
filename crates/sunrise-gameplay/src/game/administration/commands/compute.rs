@@ -120,6 +120,7 @@ impl ServerGame<'_> {
             Some(Arg::Resource(s) | Arg::Str(s)) => s.clone(),
             _ => return Err(err("command.failed", &[])),
         };
+        // java-string: command arg, not vanilla
         let first = raw.trim_start().chars().next().unwrap_or(' ');
         if first == '{' || first == '[' || first == '-' || first.is_ascii_digit() || first == '"' {
             let (tag, _) = sunrise_core::nbt::parse_snbt(&raw)

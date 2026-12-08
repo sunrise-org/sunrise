@@ -14,6 +14,12 @@ use {
     },
 };
 
+/// `Entity.setXRot`: `Math.clamp(xRot % 360.0F, -90.0F, 90.0F)`.
+#[cfg(feature = "client")]
+fn clamp_pitch(pitch: f32) -> f32 {
+    (pitch % 360.0).clamp(-90.0, 90.0) // fallback: Entity.setXRot clamps a pitch, it is not a wire id
+}
+
 /// What one packet or interpolation step changes on a replica's base row.
 #[cfg(feature = "client")]
 #[derive(Default)]
@@ -74,7 +80,7 @@ impl crate::game::ClientGame<'_> {
     /// `SteppedInterpolationHandler.doInterpolate`'s `setPos` and `setRot` on a mob, its yaw kept continuous and its pitch clamped.
     fn place_mob(&mut self, key: EntityKey, m: &mut Mob, at: PosRot) -> PosRot {
         m.yaw += wrap_degrees(at.yaw - m.yaw);
-        m.head_pitch = (at.pitch % 360.0).clamp(-90.0, 90.0);
+        m.head_pitch = clamp_pitch(at.pitch);
         let placed = PosRot {
             position: at.position,
             yaw: m.yaw,
@@ -89,6 +95,27 @@ impl crate::game::ClientGame<'_> {
             },
         );
         placed
+    }
+    /// `LivingEntity`'s `SteppedInterpolationHandler` for a move packet to `position`: where `key`'s replica is put at once, if anywhere.
+    fn stepped_replica_move(
+        &mut self,
+        key: EntityKey,
+        base: &EntityBase,
+        (packet, position): (MovePacket, [f64; 3]),
+        (path, rotation): (Option<Path>, Option<(f32, f32)>),
+    ) -> Option<PosRot> {
+        let entity = PosRot {
+            position: base.position().components(),
+            yaw: base.yaw,
+            pitch: base.pitch,
+        };
+        let interval = settings_for_kind(base.kind).1;
+        self.client.replicas.live_pose_mut(key).and_then(|pose| {
+            let handler = pose
+                .stepped
+                .get_or_insert_with(|| SteppedInterpolation::new(interval as i32));
+            stepped_move(handler, packet, entity, position, path, rotation)
+        })
     }
     /// The vehicle this client's player directly controls and moves.
     pub fn driven_mount_key(&self) -> Option<EntityKey> {
@@ -304,19 +331,12 @@ impl crate::game::ClientGame<'_> {
             }
             if let Some(t) = lp.common.lv.bodies.tridents.get_mut(key) {
                 // AbstractArrow.lerpMotion (ThrownTrident keeps it): `life` restarts, and a trident set moving leaves its block.
-                t.in_ground_time = 0;
+                t.life = 0;
                 if t.in_ground && v.length_squared() > 0.0 {
                     t.in_ground = false;
                 }
             }
         } else if self.remote_hook_motion(lp, id as u32, v) {
-        } else if let Some(p) = self
-            .client
-            .remote
-            .as_mut()
-            .and_then(|r| r.pending_items.get_mut(&id))
-        {
-            p.velocity = v;
         } else {
             self.common.end.remote_eye_motion(id as u32, velocity);
         }
@@ -334,7 +354,7 @@ impl crate::game::ClientGame<'_> {
         snap_old: Option<PosRot>,
     ) {
         let key = self.client.replicas.key_by_wire_i32(id);
-        // The dragon is drawn from its own state, which tick_remote_dragon eases through `lerps`; its mob copy draws nothing (#2083).
+        // The dragon is drawn from its own state, which tick_remote_dragon eases through its stepped pose; its mob copy draws nothing (#2083).
         let dragon = key.is_some_and(|k| lp.common.lv.bodies.dragons.contains(k));
         let driven =
             key.is_some_and(|k| self.driven_mount_key() == Some(k) || self.controls_boat(k));
@@ -361,6 +381,29 @@ impl crate::game::ClientGame<'_> {
             if driven {
                 return;
             }
+            // The dragon's SteppedInterpolationHandler is read by its own tick (`tick_remote_dragon`).
+            if let Some(key) = key.filter(|_| dragon)
+                && let Some(base) = self.client.replica_store.view().base(key).copied()
+            {
+                let stepped =
+                    self.stepped_replica_move(key, &base, (packet, position), (path, rotation));
+                if let Some(to) = stepped {
+                    self.write_replica_motion(
+                        key,
+                        Motion {
+                            position: Some(Vec3::new(
+                                to.position[0],
+                                to.position[1],
+                                to.position[2],
+                            )),
+                            rotation: Some((to.yaw, to.pitch)),
+                            ..Motion::default()
+                        },
+                    );
+                    self.set_replica_old_pose(key, snap_old.unwrap_or(to));
+                }
+                return;
+            }
             if let Some(key) = mob
                 && let Some(base) = self.client.replica_store.view().base(key).copied()
                 && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
@@ -371,7 +414,23 @@ impl crate::game::ClientGame<'_> {
                         pose.stepped = None;
                     }
                     let mut moved = base;
-                    if path.is_some() {
+                    if path.is_some() && packet == MovePacket::PositionSyncSnap {
+                        // `snapTo` of a non-ticking sync is `setPosRaw`: no block centring and no slide.
+                        self.write_replica_motion(
+                            key,
+                            Motion {
+                                position: Some(at),
+                                ..Motion::default()
+                            },
+                        );
+                        moved = self
+                            .client
+                            .replica_store
+                            .view()
+                            .base(key)
+                            .copied()
+                            .unwrap_or(moved);
+                    } else if path.is_some() {
                         sunrise_sim::mobs::shulker::client_set_pos(
                             m,
                             &mut moved,
@@ -391,7 +450,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     if let Some((yaw, pitch)) = rotation {
                         m.yaw += wrap_degrees(yaw - m.yaw);
-                        m.head_pitch = (pitch % 360.0).clamp(-90.0, 90.0);
+                        m.head_pitch = clamp_pitch(pitch);
                         self.write_replica_motion(
                             key,
                             Motion {
@@ -411,22 +470,12 @@ impl crate::game::ClientGame<'_> {
                     return;
                 }
                 // LivingEntity SteppedInterpolationHandler over its type's update interval.
-                let entity = PosRot {
-                    position: base.position().components(),
-                    yaw: base.yaw,
-                    pitch: base.pitch,
-                };
-                let interval = settings_for_kind(base.kind).1;
-                let stepped = self.client.replicas.live_pose_mut(key).and_then(|pose| {
-                    let handler = pose
-                        .stepped
-                        .get_or_insert_with(|| SteppedInterpolation::new(interval as i32));
-                    stepped_move(handler, packet, entity, position, path, rotation)
-                });
+                let stepped =
+                    self.stepped_replica_move(key, &base, (packet, position), (path, rotation));
                 if let Some(to) = stepped {
                     let placed = self.place_mob(key, m, to);
                     let old = snap_old.map_or(placed, |old| PosRot {
-                        pitch: (old.pitch % 360.0).clamp(-90.0, 90.0),
+                        pitch: clamp_pitch(old.pitch),
                         ..old
                     });
                     m.previous = Vec3::new(old.position[0], old.position[1], old.position[2]);
@@ -452,18 +501,8 @@ impl crate::game::ClientGame<'_> {
                 && let Some(base) = self.client.replica_store.view().base(key).copied()
                 && let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key)
             {
-                let entity = PosRot {
-                    position: base.position().components(),
-                    yaw: base.yaw,
-                    pitch: base.pitch,
-                };
-                let interval = settings_for_kind(base.kind).1;
-                let stepped = self.client.replicas.live_pose_mut(key).and_then(|pose| {
-                    let handler = pose
-                        .stepped
-                        .get_or_insert_with(|| SteppedInterpolation::new(interval as i32));
-                    stepped_move(handler, packet, entity, position, path, rotation)
-                });
+                let stepped =
+                    self.stepped_replica_move(key, &base, (packet, position), (path, rotation));
                 if let Some(to) = stepped {
                     let pos = Vec3::new(to.position[0], to.position[1], to.position[2]);
                     let pitch = a.snap(pos, to.yaw, to.pitch);
@@ -476,7 +515,7 @@ impl crate::game::ClientGame<'_> {
                         },
                     );
                     let old = snap_old.map_or(PosRot { pitch, ..to }, |old| PosRot {
-                        pitch: (old.pitch % 360.0).clamp(-90.0, 90.0),
+                        pitch: clamp_pitch(old.pitch),
                         ..old
                     });
                     if snap_old.is_some() {
@@ -583,13 +622,16 @@ impl crate::game::ClientGame<'_> {
                 );
                 return;
             }
-            if let Some(p) = self
-                .client
-                .remote
-                .as_mut()
-                .and_then(|r| r.pending_items.get_mut(&id))
-            {
-                p.position = position;
+            // EndCrystal has no interpolation handler: the server's position replaces its own at once.
+            if let Some(key) = key.filter(|&k| lp.common.lv.bodies.crystals.contains(k)) {
+                self.write_replica_motion(
+                    key,
+                    Motion {
+                        position: path.is_some().then_some(at),
+                        ..Motion::default()
+                    },
+                );
+                return;
             }
             // ItemEntity, FallingBlockEntity and PrimedTnt keep Entity's NO_OP InterpolationHandler: placed at once, moved on by their own tick between updates.
             if let Some(key) = key
@@ -733,11 +775,10 @@ impl crate::game::ClientGame<'_> {
                     .dragons
                     .get(k)
                     .is_some_and(|d| d.death_time > 0 || !d.alive())
-        }) || remote.pending_items.contains_key(&id)
-            || self
-                .client_own_profile_uuid()
-                .and_then(|owner| self.common.own_hook(&lp.common, owner))
-                .is_some_and(|(own, _)| Some(own) == key)
+        }) || self
+            .client_own_profile_uuid()
+            .and_then(|owner| self.common.own_hook(&lp.common, owner))
+            .is_some_and(|(own, _)| Some(own) == key)
             || self.client.remote_hooks.iter().any(|h| h.id() == entity_id)
     }
 

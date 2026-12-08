@@ -28,10 +28,8 @@ pub(in crate::game) fn mob_render_bounds(
     use sunrise_sim::mobs::Species;
     let visuals = models.get(&mob.kind.id)?;
     let (width, height, _) = mob.awake_dims();
-    if matches!(
-        mob.species(),
-        Species::Guardian | Species::ElderGuardian | Species::Phantom
-    ) {
+    // The renderers that override `getBoundingBoxForCulling` are these three, not a vanilla tag.
+    if let Species::Guardian | Species::ElderGuardian | Species::Phantom = mob.species() {
         let root_scale = visuals.root_scale();
         let radius = width.max(height) * 2.5 + 3.0 * f64::from(root_scale * mob.model_scale());
         return Some(Aabb::of_size(

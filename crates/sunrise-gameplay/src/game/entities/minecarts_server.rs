@@ -4,6 +4,7 @@ use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use mod_api::EntityId;
 use sunrise_core::{
     geometry::{Aabb, Vec3, trig},
+    mth,
     position::BlockPos,
     random::{EntityRandom, RandomSource},
 };
@@ -23,7 +24,6 @@ use sunrise_gameplay_common::game::minecarts::furnace_speed;
 use sunrise_gameplay_common::game::minecarts::java_degrees;
 use sunrise_gameplay_common::game::minecarts::offered_pickup;
 use sunrise_gameplay_common::game::minecarts::pickup_instead_of_push;
-use sunrise_gameplay_common::game::minecarts::player_cart_seat;
 use sunrise_gameplay_common::game::minecarts::push_along;
 use sunrise_gameplay_common::game::minecarts::takes_push_from_cart;
 use sunrise_gameplay_common::game::minecarts::tnt_ignites_by_collision;
@@ -701,7 +701,7 @@ impl crate::game::ServerGame<'_> {
                 c.pitch = if c.ground.on_ground {
                     0.0
                 } else {
-                    c.pitch + 0.2 * ((-c.pitch + 180.0).rem_euclid(360.0) - 180.0)
+                    c.pitch + 0.2 * mth::wrap_degrees_f32(-c.pitch)
                 };
             }
             Self::record_cart_step(
@@ -1385,7 +1385,7 @@ impl crate::game::ServerGame<'_> {
     ) -> EntityKey {
         let bounds = cart.bounds_at(base.position());
         let kind = base.kind;
-        super::entity_io::admit_loaded_body(
+        let key = super::entity_io::admit_loaded_body(
             self,
             lp,
             base,
@@ -1398,7 +1398,9 @@ impl crate::game::ServerGame<'_> {
                 bodies.carts.insert(key, cart);
             },
         )
-        .expect("a new cart's id and UUID are free in its pinned level")
+        .expect("a new cart's id and UUID are free in its pinned level");
+        self.sync_cart_slots(lp, key);
+        key
     }
     /// `MinecartItem.useOn`: a cart on the clicked rail.
     pub(in crate::game::server_side) fn place_minecart(
@@ -1880,7 +1882,7 @@ impl crate::game::ServerGame<'_> {
                     c.yaw += 180.0;
                 }
             }
-            let diff = (c.yaw - c.previous_yaw + 180.0).rem_euclid(360.0) - 180.0;
+            let diff = mth::wrap_degrees_f32(c.yaw - c.previous_yaw);
             if !(-170.0..170.0).contains(&diff) {
                 c.yaw += 180.0;
                 c.flipped = !c.flipped;

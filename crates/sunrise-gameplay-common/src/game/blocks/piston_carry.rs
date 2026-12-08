@@ -108,7 +108,7 @@ impl GameLevel<'_> {
         ) == "minecraft:hopper";
         let cooldown = if is_hopper {
             cached.or_else(|| {
-                data.get(&"Source".into())
+                data.get_str("Source")
                     .and_then(|t| t.get("TransferCooldown"))
                     .and_then(|t| match t {
                         Tag::Int(n) => Some(*n),
@@ -147,7 +147,7 @@ impl GameLevel<'_> {
             return false;
         }
         land_position_data(self.world, key, &data);
-        let cooldown = match data.get(&"HopperCooldown".into()) {
+        let cooldown = match data.get_str("HopperCooldown") {
             Some(Tag::Int(n)) => Some(*n),
             _ => None,
         };

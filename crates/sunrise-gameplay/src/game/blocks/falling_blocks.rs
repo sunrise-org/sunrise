@@ -2,10 +2,12 @@
 use super::*;
 use sunrise_sim::store::{
     base::{EntityBase, RemovalReason},
+    classes_generated::{EntityC, FallingBlockEntityC},
     cold::ColdBase,
     entity_store::FamilyBody,
     family::Family,
     key::EntityKey,
+    occupant::ServerOccupant,
 };
 
 impl crate::game::ServerGame<'_> {
@@ -48,7 +50,11 @@ impl crate::game::ServerGame<'_> {
     ) -> EntityKey {
         let bounds = body.bounds_at(base.position());
         let kind = base.kind;
-        crate::game::server_side::entity_io::admit_loaded_body(
+        let (start_pos, no_gravity) = (
+            [body.start_pos.x, body.start_pos.y, body.start_pos.z],
+            body.no_gravity,
+        );
+        let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,
             base,
@@ -61,7 +67,29 @@ impl crate::game::ServerGame<'_> {
                 bodies.falling.insert(key, body);
             },
         )
-        .expect("a new falling block's id and UUID are free in its pinned level")
+        .expect("a new falling block's id and UUID are free in its pinned level");
+        self.put_falling_synced(lp, key, start_pos, no_gravity);
+        key
+    }
+
+    /// Files `FallingBlockEntity.DATA_START_POS` and `Entity.DATA_NO_GRAVITY` into the store row of falling block `key`.
+    pub(in crate::game) fn put_falling_synced(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        start_pos: [i32; 3],
+        no_gravity: bool,
+    ) {
+        let mut edit = self.edit_server(lp);
+        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+            return;
+        };
+        if let Some(mut view) = synced.view::<FallingBlockEntityC>() {
+            view.set(FallingBlockEntityC::DATA_START_POS, start_pos);
+        }
+        if let Some(mut view) = synced.view::<EntityC>() {
+            view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
+        }
     }
 
     /// Files the base state a falling block's body owns (fall distance, fire, ground) into its store row.
@@ -188,11 +216,16 @@ impl crate::game::ServerGame<'_> {
             false,
             context,
         )?;
-        let next = Vec3::new(
-            from.x + movement.x,
-            from.y + movement.y,
-            from.z + movement.z,
-        );
+        let recorded = sunrise_sim::entities::move_applies(wanted, movement);
+        let next = if recorded {
+            Vec3::new(
+                from.x + movement.x,
+                from.y + movement.y,
+                from.z + movement.z,
+            )
+        } else {
+            from
+        };
         if movement.y < 0.0 {
             f.fall_distance -= f64::from(movement.y as f32);
         }
@@ -259,8 +292,6 @@ impl crate::game::ServerGame<'_> {
             Some(&mut f.fire_ticks),
         );
         // applyEffectsFromBlocks: a cobweb makes it stuck, a bubble column lifts or drags it; the move is recorded unless it was blocked short of a tiny one.
-        let moved = movement.length_squared();
-        let recorded = moved > 1.0e-7 || wanted.length_squared() - moved < 1.0e-7;
         let world = &lp.common.lv.world;
         let facts = self.common.res.facts();
         let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
@@ -274,8 +305,11 @@ impl crate::game::ServerGame<'_> {
             &mut tops,
             |p| {
                 use sunrise_sim::falling_block::Inside;
-                if &*facts.get(world.block(p.x, p.y, p.z)).name == "minecraft:cobweb" {
+                let name = &*facts.get(world.block(p.x, p.y, p.z)).name;
+                if name == "minecraft:cobweb" {
                     Inside::Cobweb
+                } else if name == "minecraft:powder_snow" {
+                    Inside::PowderSnow
                 } else if let Some(column) =
                     sunrise_sim::motion::bubble_column_at(world, registry, facts, collision, p)
                 {

@@ -35,7 +35,7 @@ pub(crate) mod tests {
         ) {
             SAVED_AT.with_borrow_mut(|seen| seen.push((event.pos, event.level)));
             let serial = self.0.fetch_add(1, Ordering::Relaxed);
-            match event.tag.get(&"count".into()) {
+            match event.tag.get_str("count") {
                 Some(Tag::Int(-3)) => {
                     event.tag.insert(
                         "values".into(),
@@ -49,7 +49,7 @@ pub(crate) mod tests {
                     event.tag.insert("invalid".into(), Tag::End);
                 }
                 Some(Tag::Int(0)) => {
-                    event.tag.remove(&"count".into());
+                    event.tag.remove_str("count");
                 }
                 Some(Tag::Int(7)) => {
                     event.tag.insert("count".into(), Tag::Int(serial));
@@ -152,7 +152,7 @@ pub(crate) mod tests {
                             let BlockEntity::Mod(entity) = entity else {
                                 panic!("expected a mod block entity")
                             };
-                            entity.nbt.get(&"count".into()).cloned()
+                            entity.nbt.get_str("count").cloned()
                         };
                         let snapshots = &capture[0].block_entities;
                         let stored = fields(&snapshots.iter().find(|(p, _)| *p == pos).unwrap().1);
@@ -286,7 +286,7 @@ pub(crate) mod tests {
             let stored = event
                 .block_entity
                 .as_ref()
-                .and_then(|tag| tag.get(&"count".into()))
+                .and_then(|tag| tag.get_str("count"))
                 .cloned();
             self.0.lock().unwrap().push(("removed", stored));
         }
@@ -301,7 +301,7 @@ pub(crate) mod tests {
             );
             let stored = event
                 .block_entity_data
-                .and_then(|tag| tag.get(&"count".into()).cloned());
+                .and_then(|tag| tag.get_str("count").cloned());
             self.0.lock().unwrap().push(("drops", stored));
             mod_api::Flow::Continue
         }

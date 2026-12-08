@@ -478,7 +478,7 @@ fn read_loans_project_nonclone_values_from_the_live_holder_and_its_snapshot() {
         "mapping",
         AttachmentDescriptor::new("mapping:counter", || Counter(7)).serialize(AttachmentCodec {
             encode: |n, _| Ok(Some([("value".into(), Tag::Int(n.0))].into())),
-            decode: |data, _| match data.get(&"value".into()) {
+            decode: |data, _| match data.get_str("value") {
                 Some(Tag::Int(n)) => Ok(Counter(*n)),
                 _ => Err(AttachmentError::Decode),
             },
@@ -528,7 +528,7 @@ fn an_issued_promotion_cannot_retarget_a_binding_or_write_into_a_malformed_names
         "mapping",
         AttachmentDescriptor::new("mapping:counter", || 0i32).serialize(AttachmentCodec {
             encode: |n, _| Ok(Some([("value".into(), Tag::Int(*n))].into())),
-            decode: |data, _| match data.get(&"value".into()) {
+            decode: |data, _| match data.get_str("value") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },

@@ -12,7 +12,7 @@ use super::{
 use crate::health::DamageLevel;
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{self, DEG_TO_RAD, Mth, RAD_TO_DEG};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 // Vex state: `flag` charging, `counter2` the owner's mob id (0 none),
@@ -23,7 +23,6 @@ use sunrise_core::{geometry::Vec3, random::RandomSource};
 /// falls for one tick.
 pub fn register(m: &mut Mob) {
     m.ai.mov.kind = super::control::MoveKind::Custom;
-    m.extra.set_main_hand(Some("minecraft:iron_sword".into()));
     if m.extra.egg_time == 0 {
         m.extra.egg_time = -1;
     }
@@ -244,9 +243,9 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
         .add_vector(d.scale(m.ai.mov.speed_modifier * 0.05 / len));
     let yaw = match m.extra.point.filter(|_| m.ai.target.is_some()) {
         Some(t) => {
-            -((t[0] - base.position().x).atan2(t[2] - base.position().z) as f32).to_degrees()
+            -(trig::atan2(t[0] - base.position().x, t[2] - base.position().z) as f32) * RAD_TO_DEG
         }
-        None => -(base.velocity.x.atan2(base.velocity.z) as f32).to_degrees(),
+        None => -(trig::atan2(base.velocity.x, base.velocity.z) as f32) * RAD_TO_DEG,
     };
     m.yaw = yaw;
     m.body_yaw = yaw;
@@ -298,9 +297,9 @@ pub fn ai_step(
 }
 /// `VexModel.setupAnim`.
 pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
-    p.yrot("head", s.y_rot.to_radians());
-    p.xrot("head", s.x_rot.to_radians());
-    let bob = (s.age * 5.5 * sunrise_core::geometry::trig::DEG_TO_RAD).mcos() * 0.1;
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    let bob = (s.age * 5.5 * DEG_TO_RAD).mcos() * 0.1;
     p.zrot("right_arm", PI / 5.0 + bob);
     p.zrot("left_arm", -(PI / 5.0 + bob));
     if m.extra.flag {
@@ -333,8 +332,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     } else {
         p.xrot("body", PI / 20.0);
     }
-    let deg = sunrise_core::geometry::trig::DEG_TO_RAD;
-    let wing = 1.099_557_4 + (s.age * 45.836_624 * deg).mcos() * deg * 16.2;
+    let wing = 1.099_557_4 + (s.age * 45.836_624 * DEG_TO_RAD).mcos() * DEG_TO_RAD * 16.2;
     p.yrot("left_wing", wing);
     p.yrot("right_wing", -wing);
     p.xrot("left_wing", 0.471_238_88);

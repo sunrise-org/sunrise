@@ -14,8 +14,8 @@ use sunrise_sim::store::riding::{RideAddress, RidingGraph};
 /// that what saves, loads and forgets an entity's attachments handles its collider too.
 #[derive(Default)]
 pub struct EntityMaps {
-    pub(in crate::game) attachments: FxHashMap<u32, Attachments>,
-    pub(in crate::game) colliders: FxHashMap<u32, ColliderState>,
+    pub(in crate::game) attachments: FxHashMap<u32, Attachments>, // LOOKUP
+    pub(in crate::game) colliders: FxHashMap<u32, ColliderState>, // LOOKUP
     /// The ids of the colliders each level holds, so a level's tick places only its own.
     pub(in crate::game) by_level: HashMap<Dim, HashSet<u32>>,
 }

@@ -498,6 +498,7 @@ mod tests {
                         (None, Some(tables)) => &tables.items,
                         (None, None) => common.res.items(),
                     };
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                         sunrise_sim::health::DamageLevel::of(
                             &mut lp.common.lv.world,
@@ -506,6 +507,7 @@ mod tests {
                             Some(items),
                             Some(&common.pack.block_registries),
                             &common.damage_hooks,
+                            &damage_tags,
                         ),
                     );
                     assert_eq!(
@@ -529,6 +531,7 @@ mod tests {
                 }
                 {
                     use mod_api::LevelHost;
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     let hit = sunrise_gameplay_common::game::native_hooks::HitLevel(
                         sunrise_sim::health::DamageLevel::of(
                             &mut lp.common.lv.world,
@@ -537,6 +540,7 @@ mod tests {
                             None,
                             None,
                             &game.common.damage_hooks,
+                            &damage_tags,
                         ),
                     );
                     assert_eq!(hit.block_state_id("minecraft:stone"), None);

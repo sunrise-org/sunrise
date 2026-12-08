@@ -98,9 +98,10 @@ impl crate::game::ClientGame<'_> {
             lp.common.lv.world.modified.unloaded(&(chunk.x, chunk.z));
         }
         if !unloaded.is_empty() {
-            let gone: sunrise_level::fast_hash::FxHashSet<(i32, i32)> =
+            let gone: sunrise_level::fast_hash::FxHashSet<(i32, i32)> = // LOOKUP
                 unloaded.iter().map(|c| (c.x, c.z)).collect();
             sunrise_level::spans::time("unload_block_entities", || {
+                // ORDER-FREE: each column unloads on its own
                 for &column in &gone {
                     lp.common.lv.world.block_entities.unload_column(column);
                 }
@@ -157,7 +158,7 @@ impl crate::game::ClientGame<'_> {
                 // chunks no longer loaded are dropped.
                 let pending = &mut self.client.pending_uploads.0;
                 let order_span = sunrise_level::spans::guard("order_uploads");
-                let fresh: sunrise_level::fast_hash::FxHashSet<(i32, i32, i32)> =
+                let fresh: sunrise_level::fast_hash::FxHashSet<(i32, i32, i32)> = // LOOKUP
                     uploads.iter().map(|upload| upload.key).collect();
                 let current = |upload: &sunrise_client_render::streaming::MeshUpload| {
                     lp.common

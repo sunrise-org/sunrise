@@ -85,7 +85,7 @@ impl ClientGame<'_> {
                 .outline
                 .iter()
                 .map(|b| b[4])
-                .fold(0.0, f64::max)
+                .fold(0.0, sunrise_core::jmath::max_f64)
         }
     }
     /// `LevelEventHandler` 2011 and 2012: happy villager sparks inside the block.
@@ -382,9 +382,9 @@ impl ClientGame<'_> {
             let dist = r.next_double() * 4.0;
             let angle = r.next_double() * std::f64::consts::PI * 2.0;
             let velocity = [
-                angle.cos() * dist,
+                sunrise_core::jmath::cos(angle) * dist,
                 0.01 + r.next_double() * 0.5,
-                angle.sin() * dist,
+                sunrise_core::jmath::sin(angle) * dist,
             ];
             let brightness = 0.75 + r.next_float() * 0.25;
             let options = ParticleOptions {

@@ -421,10 +421,10 @@ impl BlockEntityLevelTicks {
         self.tickers.remove(block_pos(pos));
     }
     pub fn retain(&mut self, keep: impl Fn([i32; 3]) -> bool) {
-        self.shulkers.retain(|p, _| keep(*p));
-        self.bells.retain(|p, _| keep(*p));
-        self.gateway_servers.retain(|p, _| keep(*p));
-        self.conduit_servers.retain(|p, _| keep(*p));
+        self.shulkers.retain(|p, _| keep(*p)); // ORDER-FREE: retain filters by key
+        self.bells.retain(|p, _| keep(*p)); // ORDER-FREE: retain filters by key
+        self.gateway_servers.retain(|p, _| keep(*p)); // ORDER-FREE: retain filters by key
+        self.conduit_servers.retain(|p, _| keep(*p)); // ORDER-FREE: retain filters by key
         self.tickers.retain(|p, _| keep([p.x, p.y, p.z]));
     }
     /// Drops the state and tickers of every position in chunk `(chunk_x, chunk_z)`.

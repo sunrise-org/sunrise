@@ -10,6 +10,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         running: bool,
     ) -> Result<()> {
+        self.refresh_codec_cache(lp);
         for phase in LEVEL_SCHEDULE {
             let steps = match phase {
                 Phase::Always(steps) => steps,
@@ -117,9 +118,6 @@ impl crate::game::ServerGame<'_> {
                         })?;
                         span("end_gateways", || self.keep_gateway_destinations(lp));
                     }
-                    Step::LateWindPushes => {
-                        span("late_wind_pushes", || self.apply_late_wind_pushes(lp));
-                    }
                     Step::MovingPistons => {
                         sunrise_level::spans::time("tick_moving_pistons", || {
                             crate::rng_count::in_consumer(
@@ -201,20 +199,6 @@ impl crate::game::ServerGame<'_> {
     /// A running level's entity walk and its residual, for tests and the allocation probe.
     pub fn tick_mobs(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> Result<()> {
         self.tick_entities(lp, true)
-    }
-
-    /// The pushes held until their entity's own tick has run, applied to the entity's motion once the walk is over.
-    pub fn apply_late_wind_pushes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        for (id, push) in std::mem::take(&mut self.server.late_wind_pushes) {
-            let Some(key) = self.level_occupant(lp, id).and_then(|at| at.entity_key()) else {
-                continue;
-            };
-            let mut edit = self.edit_server(lp);
-            if let Some((mut actor, _)) = edit.turn_view(key) {
-                let v = actor.velocity_mut();
-                *v = sunrise_core::geometry::Vec3::new(v.x + push.x, v.y + push.y, v.z + push.z);
-            }
-        }
     }
 
     fn run_mob_residuals(&mut self, lp: &mut crate::game::server_side::ServerTurn) {

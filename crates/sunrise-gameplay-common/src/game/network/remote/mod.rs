@@ -304,17 +304,7 @@ pub fn position_packet_pitch(source: f32, change: f32, relative: bool) -> f32 {
     (offset + change).clamp(-90.0, 90.0)
 }
 
-/// `Mth.wrapDegrees`.
-pub fn wrap_degrees(a: f32) -> f32 {
-    let a = a % 360.0;
-    if a >= 180.0 {
-        a - 360.0
-    } else if a < -180.0 {
-        a + 360.0
-    } else {
-        a
-    }
-}
+pub use sunrise_core::mth::wrap_degrees_f32 as wrap_degrees;
 
 /// `LivingEntity.tick`'s body target and `tickHeadTurn` for another player:
 /// the body turns toward where it walks (backwards when walking back), or to
@@ -326,7 +316,7 @@ pub fn remote_player_head_turn(m: &mut Mob, base: &sunrise_sim::store::base::Ent
     );
     let mut target = m.body_yaw;
     if (dx * dx + dz * dz) as f32 > 0.002_500_000_2 {
-        let walk = (dz.atan2(dx) as f32).to_degrees() - 90.0;
+        let walk = sunrise_core::mth::atan2(dz, dx) as f32 * sunrise_core::mth::RAD_TO_DEG - 90.0;
         let facing = (wrap_degrees(m.yaw) - walk).abs();
         target = if 95.0 < facing && facing < 265.0 {
             walk - 180.0
@@ -385,18 +375,17 @@ pub struct DryPlace {
 /// copper door, trapdoor or fence gate, a lever, a button or a cauldron, whose fill level
 /// changes as the bucket, bottle or dye lands. An iron door or trapdoor has no hand use.
 pub fn hand_operated(behaviours: &sunrise_world::level::Behaviours, state: BlockStateId) -> bool {
-    behaviours
-        .data(state)
-        .is(sunrise_world::level::classes::Class::FenceGate)
-        || named_hand_operated(behaviours.table.name(state))
-}
-
-pub fn named_hand_operated(name: &str) -> bool {
-    let name = name.trim_start_matches("minecraft:");
-    ((name.ends_with("_door") || name.ends_with("_trapdoor")) && !name.starts_with("iron_"))
-        || name.ends_with("_button")
-        || name == "lever"
-        || name.ends_with("cauldron")
+    use sunrise_world::level::classes::Class;
+    let data = behaviours.data(state);
+    ((data.is(Class::Door) || data.is(Class::TrapDoor))
+        && data
+            .set_type
+            .as_ref()
+            .is_some_and(|set| set.can_open_by_hand))
+        || data.is(Class::FenceGate)
+        || data.is(Class::Button)
+        || data.is(Class::Lever)
+        || data.is(Class::AbstractCauldron)
 }
 
 /// `InteractionHand` on the wire.

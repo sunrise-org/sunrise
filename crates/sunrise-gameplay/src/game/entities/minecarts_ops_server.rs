@@ -4,23 +4,39 @@ use crate::game::minecarts_server::CartHit;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_game_data::sound_source::BLOCKS;
 use sunrise_gameplay_common::game::minecarts::{
-    CART_KEY_Y, CartKind, Minecart, TNT_PRIME_EVENT, cart_is_destroyed,
+    CART_KEY_Y, CartKind, Minecart, TNT_PRIME_EVENT, cart_is_destroyed, display_offset,
 };
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_gameplay_common::game::transactions::SaveGateLease;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::store::{
-    entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant, riding::RideRefusal,
+    classes_generated::{
+        AbstractMinecartC, EntityC, MinecartCommandBlockC, MinecartFurnaceC, VehicleEntityC,
+    },
+    entity_store::{FamilyBody, ServerEdit},
+    key::EntityKey,
+    occupant::ServerOccupant,
+    riding::RideRefusal,
+    synced::types::{SlotBlockState, SlotComponent},
 };
 
 /// `MinecartCommandBlock.onSyncedDataUpdated` for `DATA_ID_LAST_OUTPUT`: the synched output becomes the block's last output.
-pub(in crate::game) fn command_cart_sync_last_output(
-    store: &mut EntityStore<ServerOccupant>,
+pub(crate) fn command_cart_sync_last_output(
+    edit: &mut ServerEdit<'_>,
     bodies: &mut LevelBodies,
     at: ServerOccupant,
 ) {
-    if let Some(cart) = command_cart_mut(store, bodies, at) {
+    let Some(output) = at
+        .entity_key()
+        .and_then(|key| edit.body(key))
+        .and_then(FamilyBody::minecart_output)
+        .cloned()
+    else {
+        return;
+    };
+    if let Some(cart) = command_cart_mut(edit, bodies, at) {
+        cart.synced_output = (output != SlotComponent::default()).then_some(output.0);
         cart.command.last_output = cart.synced_output.as_ref().map(|tag| {
             sunrise_game_data::scoreboard::comp_text(&sunrise_game_data::scoreboard::tag_to_json(
                 tag,
@@ -30,31 +46,111 @@ pub(in crate::game) fn command_cart_sync_last_output(
 }
 
 /// `MinecartCommandBlock.onSyncedDataUpdated` for `DATA_ID_COMMAND_NAME`: the synched command becomes the block's command.
-pub(in crate::game) fn command_cart_sync_command(
-    store: &mut EntityStore<ServerOccupant>,
+pub(crate) fn command_cart_sync_command(
+    edit: &mut ServerEdit<'_>,
     bodies: &mut LevelBodies,
     at: ServerOccupant,
 ) {
-    if let Some(cart) = command_cart_mut(store, bodies, at) {
-        let command = cart.synced_command.clone();
+    let Some(command) = at
+        .entity_key()
+        .and_then(|key| edit.body(key))
+        .and_then(FamilyBody::minecart_command)
+        .map(str::to_owned)
+    else {
+        return;
+    };
+    if let Some(cart) = command_cart_mut(edit, bodies, at) {
         cart.command.set_command(&command);
+        cart.synced_command = command;
     }
 }
 
 fn command_cart_mut<'b>(
-    store: &EntityStore<ServerOccupant>,
+    edit: &ServerEdit<'_>,
     bodies: &'b mut LevelBodies,
     at: ServerOccupant,
 ) -> Option<&'b mut Minecart> {
     let key = at.entity_key()?;
-    store.base(key)?;
+    edit.store().base(key)?;
     bodies
         .carts
         .get_mut(key)
         .filter(|cart| cart.kind == CartKind::CommandBlock)
 }
 
+/// Writes the synced slots of the cart `key` from its row, then drains the effect latches the writes set.
+fn write_cart_slots(
+    edit: &mut ServerEdit<'_>,
+    bodies: &mut LevelBodies,
+    key: EntityKey,
+    display: Option<SlotBlockState>,
+) {
+    let at = ServerOccupant::Entity(key);
+    let Some(c) = bodies.carts.get(key) else {
+        return;
+    };
+    let is_command = c.kind == CartKind::CommandBlock;
+    if let Some(mut synced) = edit.synced(at) {
+        if let Some(mut view) = synced.view::<EntityC>() {
+            let _ = view.set(EntityC::DATA_TICKS_FROZEN, c.ticks_frozen);
+            let _ = view.set(EntityC::DATA_NO_GRAVITY, c.no_gravity);
+        }
+        if let Some(mut view) = synced.view::<VehicleEntityC>() {
+            let _ = view.set(VehicleEntityC::DATA_ID_HURT, c.hurt_time);
+            let _ = view.set(VehicleEntityC::DATA_ID_HURTDIR, c.hurt_dir);
+            let _ = view.set(VehicleEntityC::DATA_ID_DAMAGE, c.damage);
+        }
+        if let Some(mut view) = synced.view::<AbstractMinecartC>() {
+            let _ = view.set(AbstractMinecartC::DATA_ID_CUSTOM_DISPLAY_BLOCK, display);
+            let _ = view.set(
+                AbstractMinecartC::DATA_ID_DISPLAY_OFFSET,
+                display_offset(c) as i32,
+            );
+        }
+        if let Some(mut view) = synced.view::<MinecartFurnaceC>() {
+            let _ = view.set(MinecartFurnaceC::DATA_ID_FUEL, c.fuel > 0);
+        }
+        if let Some(mut view) = synced.view::<MinecartCommandBlockC>() {
+            let _ = view.set(
+                MinecartCommandBlockC::DATA_ID_COMMAND_NAME,
+                c.command.command.clone(),
+            );
+            let _ = view.set(
+                MinecartCommandBlockC::DATA_ID_LAST_OUTPUT,
+                c.synced_output
+                    .clone()
+                    .map_or_else(SlotComponent::default, SlotComponent),
+            );
+        }
+    }
+    if is_command {
+        crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches(
+            edit, bodies, at,
+        );
+    }
+}
+
 impl ServerGame<'_> {
+    /// Mirrors the cart `key`'s row into its synced slots, the command cart's effects included; unchanged values write nothing.
+    pub(in crate::game) fn sync_cart_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let display = lp
+            .common
+            .lv
+            .bodies
+            .carts
+            .get(key)
+            .and_then(|c| c.custom_display.as_ref())
+            .and_then(|tag| self.state_from_nbt(tag))
+            .map(|state| SlotBlockState(state.0 as i32));
+        self.edit_server_with_bodies(lp, |edit, bodies| {
+            write_cart_slots(edit, bodies, key, display);
+        });
+    }
+
     /// Runs `work` on a copy of the cart `key`'s body and stores the copy back, as the tick does.
     #[inline(always)]
     fn with_cart_body<R>(
@@ -310,6 +406,7 @@ impl ServerGame<'_> {
         let Some(destroyed) = destroyed else {
             return true;
         };
+        self.sync_cart_slots(lp, key);
         // VehicleEntity.hurtServer: `gameEvent(ENTITY_DAMAGE, source.getEntity())`.
         let Some(hurt_at) = lp
             .common

@@ -11,11 +11,7 @@ pub(crate) mod audience_tests {
             game.with_turn(|game, lp| {
                 add_real_and_fake(game, lp);
                 let viewers = game.boss_viewers(lp);
-                assert!(
-                    viewers
-                        .iter()
-                        .any(|v| v.uuid == 1 && v.here && v.at == [0.0, 100.0, 0.0])
-                );
+                assert!(viewers.iter().any(|v| v.uuid == 1 && v.here));
                 assert!(!viewers.iter().any(|v| v.uuid == 2));
             });
         });

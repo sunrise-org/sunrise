@@ -1165,8 +1165,11 @@ pub(crate) mod tests {
                     true
                 ));
 
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 15;
                 game.admit_dragon(lp, dragon, None);
                 let dragon = game.mob(lp, game.entity(lp, 15).unwrap()).unwrap();
@@ -1681,8 +1684,11 @@ pub(crate) mod tests {
                     ColdBase::new(),
                     ArmorStand::new(Vec3::ZERO, 0.0),
                 );
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 // Reserve the dragon's eight consecutive part IDs away from the mobs.
                 dragon.id = 40;
                 game.admit_dragon(lp, dragon, None);
@@ -2252,8 +2258,11 @@ pub(crate) mod tests {
                     DEFAULT_MAX_AIR,
                 );
                 game.admit_new_mob(lp, zombie_base, ColdBase::new(), zombie_state);
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 15;
                 game.admit_dragon(lp, dragon, None);
                 let entity = game.entity(lp, 12).unwrap();

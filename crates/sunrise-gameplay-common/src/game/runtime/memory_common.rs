@@ -31,7 +31,7 @@ pub fn mb_signed(bytes: i64) -> f64 {
 /// Counts each section once however many columns (or worlds) share it.
 pub fn census(chunks: &[Arc<Chunk>]) -> (ColumnCensus, FxHashSet<*const Section>) {
     let mut census = ColumnCensus::default();
-    let mut seen = FxHashSet::default();
+    let mut seen = FxHashSet::default(); // LOOKUP
     for chunk in chunks {
         chunk.census(&mut census, &mut seen);
     }
@@ -79,7 +79,7 @@ impl Columns {
 /// Sections shared with `others` by address, and the heap bytes of one copy.
 pub fn shared<'a>(
     entries: impl IntoIterator<Item = &'a Arc<Section>>,
-    mut others: FxHashSet<*const Section>,
+    mut others: FxHashSet<*const Section>, // LOOKUP
 ) -> SharedSections {
     let (mut sections, mut bytes) = (0, 0);
     for section in entries {

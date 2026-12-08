@@ -33,7 +33,11 @@ mod tests {
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     ) -> (EntityRef, DragonRef) {
-        let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+        let mut dragon = Dragon::new(
+            Vec3::ZERO,
+            0.0,
+            sunrise_level::random_source::fresh_entity_random(),
+        );
         dragon.id = 15;
         game.admit_dragon(lp, dragon, None);
         let entity = game.entity(lp, 15).unwrap();
@@ -187,7 +191,11 @@ mod tests {
                         .unwrap()
                         .to_nbt([0; 4], None, &Default::default());
                 assert_eq!(saved.get("PersistenceRequired"), Some(&Tag::Byte(1)));
-                assert!(Dragon::from_nbt(&saved, 0).unwrap().persistent);
+                assert!(
+                    Dragon::from_nbt(&saved, sunrise_level::random_source::fresh_entity_random())
+                        .unwrap()
+                        .persistent
+                );
                 // `getBooleanOr` takes any nonzero number as true.
                 for (value, want) in [
                     (Tag::Byte(2), true),
@@ -198,7 +206,12 @@ mod tests {
                     if let Tag::Compound(map) = &mut tag {
                         map.insert("PersistenceRequired".into(), value);
                     }
-                    assert_eq!(Dragon::from_nbt(&tag, 0).unwrap().persistent, want);
+                    assert_eq!(
+                        Dragon::from_nbt(&tag, sunrise_level::random_source::fresh_entity_random())
+                            .unwrap()
+                            .persistent,
+                        want
+                    );
                 }
 
                 // A target a mod set: valid mobs only, and it goes stale.
@@ -383,7 +396,11 @@ mod tests {
                             .unwrap()
                             .to_nbt([0; 4], None, &Default::default());
                     assert_eq!(saved.get("DragonPhase"), Some(&Tag::Int(i as i32)));
-                    let loaded = Dragon::from_nbt(&saved, 0).unwrap();
+                    let loaded = Dragon::from_nbt(
+                        &saved,
+                        sunrise_level::random_source::fresh_entity_random(),
+                    )
+                    .unwrap();
                     assert_eq!(loaded.native_phase(), phase);
                 }
                 assert_eq!(DragonPhase::from_id(11), None);

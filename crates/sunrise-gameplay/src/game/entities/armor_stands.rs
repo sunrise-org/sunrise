@@ -4,6 +4,8 @@
 //! the default pose, the hit wobble and humanoid armor layers.
 use super::InteractTarget;
 use super::entity::Entity;
+use super::paintings::with_invisible;
+use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
 use crate::game::server_side::{
     ServerTurn,
     lan_entities::{advance_entity_id_counter, candidate_entity_id},
@@ -13,7 +15,7 @@ use sunrise_core::{
     geometry::{Aabb, Vec3},
     random::RandomSource,
 };
-use sunrise_game_data::Result;
+use sunrise_game_data::{Result, scoreboard::json_to_tag};
 use sunrise_gameplay_common::game::armor_stands_common::{TYPE_ID, swap_with_equipment_slot};
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
@@ -23,16 +25,16 @@ use sunrise_sim::{
     mobs::Who,
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
-        entity_store::EntityStore,
+        classes_generated::{ArmorStandC, EntityC, LivingEntityC},
+        entity_store::{FamilyBody, ServerEdit},
         family::Family,
         key::EntityKey,
         occupant::ServerOccupant,
-        synced::write::{SyncedHost, slot_value},
+        synced::types::SlotComponent,
     },
 };
 
-/// `ArmorStand.DATA_CLIENT_FLAGS`'s slot index and its `isSmall`, `isShowArms`, `isNoBasePlate` and `isMarker` bits.
-const CLIENT_FLAGS_SLOT: u8 = 15;
+/// `ArmorStand.DATA_CLIENT_FLAGS`'s `isSmall`, `isShowArms`, `isNoBasePlate` and `isMarker` bits.
 const FLAG_SMALL: u8 = 1;
 const FLAG_SHOW_ARMS: u8 = 4;
 const FLAG_NO_BASE_PLATE: u8 = 8;
@@ -73,18 +75,21 @@ fn stand_motion(lp: &ServerTurn, key: EntityKey) -> Option<(u32, Vec3, Vec3, f64
 }
 
 /// `ArmorStand.onSyncedDataUpdated(DATA_CLIENT_FLAGS)`: the stand takes the flag byte's four flags and works out its physics again.
-pub(in crate::game) fn armor_stand_sync_client_flags(
-    store: &mut EntityStore<ServerOccupant>,
+pub(crate) fn armor_stand_sync_client_flags(
+    edit: &mut ServerEdit<'_>,
     bodies: &mut LevelBodies,
     at: ServerOccupant,
 ) {
     let Some(key) = at.entity_key() else {
         return;
     };
-    if store.read_plain(at, CLIENT_FLAGS_SLOT).is_none() {
+    let Some(flags) = edit
+        .body(key)
+        .and_then(FamilyBody::armor_stand_client_flags)
+    else {
         return;
-    }
-    let flags = slot_value::<ServerOccupant, i8>(&*store, at, CLIENT_FLAGS_SLOT) as u8;
+    };
+    let flags = flags as u8;
     let Some(stand) = bodies.armor_stands.get_mut(key) else {
         return;
     };
@@ -95,6 +100,73 @@ pub(in crate::game) fn armor_stand_sync_client_flags(
     if stand.marker != marker {
         stand.marker = marker;
         stand.no_physics = None;
+    }
+}
+
+/// Packs a stand's four client flags into `ArmorStand.DATA_CLIENT_FLAGS`.
+fn client_flags_of(stand: &ArmorStand) -> i8 {
+    let bit = |on: bool, flag: u8| if on { flag } else { 0 };
+    (bit(stand.small, FLAG_SMALL)
+        | bit(stand.show_arms, FLAG_SHOW_ARMS)
+        | bit(stand.no_base_plate, FLAG_NO_BASE_PLATE)
+        | bit(stand.marker, FLAG_MARKER)) as i8
+}
+
+/// Writes every synced slot of the stand `key` from its legacy row, then drains the effect latches the writes set.
+fn write_stand_slots(edit: &mut ServerEdit<'_>, bodies: &mut LevelBodies, key: EntityKey) {
+    let Some(stand) = bodies.armor_stands.get(key) else {
+        return;
+    };
+    let name = stand
+        .custom_name
+        .as_ref()
+        .map(|name| SlotComponent(json_to_tag(&name.component())));
+    let (air, health, flags, pose) = (stand.air, stand.health, client_flags_of(stand), stand.pose);
+    let (invisible, name_visible, no_gravity) =
+        (stand.invisible, stand.name_visible, stand.no_gravity);
+    let at = ServerOccupant::Entity(key);
+    if let Some(mut synced) = edit.synced(at) {
+        if let Some(mut view) = synced.view::<EntityC>() {
+            let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            let _ = view.set(
+                EntityC::DATA_SHARED_FLAGS_ID,
+                with_invisible(shared, invisible),
+            );
+            let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
+            let _ = view.set(EntityC::DATA_CUSTOM_NAME, name);
+            let _ = view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, name_visible);
+            let _ = view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
+        }
+        if let Some(mut view) = synced.view::<LivingEntityC>() {
+            let _ = view.set(LivingEntityC::DATA_HEALTH_ID, health);
+        }
+        if let Some(mut view) = synced.view::<ArmorStandC>() {
+            let _ = view.set(ArmorStandC::DATA_CLIENT_FLAGS, flags);
+            let _ = view.set(ArmorStandC::DATA_HEAD_POSE, pose[0]);
+            let _ = view.set(ArmorStandC::DATA_BODY_POSE, pose[1]);
+            let _ = view.set(ArmorStandC::DATA_LEFT_ARM_POSE, pose[2]);
+            let _ = view.set(ArmorStandC::DATA_RIGHT_ARM_POSE, pose[3]);
+            let _ = view.set(ArmorStandC::DATA_LEFT_LEG_POSE, pose[4]);
+            let _ = view.set(ArmorStandC::DATA_RIGHT_LEG_POSE, pose[5]);
+        }
+    }
+    drain_effect_latches(edit, bodies, at);
+}
+
+/// Writes the stand `key`'s `Entity.airSupply` and `LivingEntity.DATA_HEALTH_ID` after the tick or a hit changed them.
+fn write_stand_vitals(edit: &mut ServerEdit<'_>, bodies: &LevelBodies, key: EntityKey) {
+    let Some(stand) = bodies.armor_stands.get(key) else {
+        return;
+    };
+    let (air, health) = (stand.air, stand.health);
+    let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+        return;
+    };
+    if let Some(mut view) = synced.view::<EntityC>() {
+        let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
+    }
+    if let Some(mut view) = synced.view::<LivingEntityC>() {
+        let _ = view.set(LivingEntityC::DATA_HEALTH_ID, health);
     }
 }
 
@@ -215,20 +287,37 @@ impl crate::game::ServerGame<'_> {
     ) -> EntityKey {
         let bounds = stand.bounds_at(base.position());
         let kind = base.kind;
-        crate::game::server_side::entity_io::admit_loaded_body(
+        let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,
             base,
             cold,
             bounds,
-            sunrise_sim::store::entity_store::FamilyBody::for_kind(kind),
+            FamilyBody::for_kind(kind),
             &[],
             true,
             move |bodies, key| {
                 bodies.armor_stands.insert(key, stand);
             },
         )
-        .expect("a new armor stand's id and UUID are free in its pinned level")
+        .expect("a new armor stand's id and UUID are free in its pinned level");
+        self.edit_server_with_bodies(lp, |edit, bodies| write_stand_slots(edit, bodies, key));
+        key
+    }
+
+    /// Writes the stand `key`'s air and health slots from its row, after the tick or a hit changed them.
+    fn sync_stand_vitals(&mut self, lp: &mut ServerTurn, key: EntityKey) {
+        let store = &lp.common.lv.store;
+        let (Some(stand), Some(base)) =
+            (lp.common.lv.bodies.armor_stands.get(key), store.base(key))
+        else {
+            return;
+        };
+        let held_health = store.body(key).and_then(FamilyBody::health);
+        if base.synced().air == stand.air && held_health == Some(stand.health) {
+            return;
+        }
+        self.edit_server_with_bodies(lp, |edit, bodies| write_stand_vitals(edit, bodies, key));
     }
 
     /// Writes the stand `key`'s moved position, velocity, fall distance, fire and ground state through one store edit.
@@ -995,6 +1084,7 @@ impl crate::game::ServerGame<'_> {
         let game_time = self.common.level_data.game_time;
         let block_registries = &self.common.pack.block_registries;
         let hooks = &self.common.damage_hooks;
+        let damage_tags = server_damage_tags!(self);
         if let Some(damage_type) = lp.common.lv.bodies.armor_stands.get_mut(key).and_then(|a| {
             a.environment_tick_with_hook(
                 pos,
@@ -1022,6 +1112,7 @@ impl crate::game::ServerGame<'_> {
                         Some(tags),
                         Some(block_registries),
                         hooks,
+                        damage_tags,
                     )
                     .no_push()
                     .invulnerability_check(
@@ -1054,6 +1145,7 @@ impl crate::game::ServerGame<'_> {
         if from != pos {
             self.entity_section_step(lp, id, [from.x, from.y, from.z], [pos.x, pos.y, pos.z]);
         }
+        self.sync_stand_vitals(lp, key);
         self.settle_armor_stand_turn(lp, key, drowned, death);
         Ok(())
     }
@@ -1643,6 +1735,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(stand) = lp.common.lv.bodies.armor_stands.get_mut(key) {
                 stand.health = health;
             }
+            self.sync_stand_vitals(lp, key);
             self.stand_game_event(
                 lp,
                 "minecraft:entity_damage",
@@ -1701,6 +1794,7 @@ impl crate::game::ServerGame<'_> {
         let Some((base, stand)) = stand_row(lp, key) else {
             return false;
         };
+        let id = base.id.get() as i32;
         let at = base.position();
         let at = [at.x, at.y, at.z];
         if creative {
@@ -1715,7 +1809,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         if time - stand.last_hit > 5 && !always_kills {
-            self.server_play_sound("minecraft:entity.armor_stand.hit", at, 0.3, 1.0);
+            self.lan_entity_event(lp, id, 32, at);
             self.stand_game_event(lp, "minecraft:entity_damage", at, by);
             if let Some(stand) = lp.common.lv.bodies.armor_stands.get_mut(key) {
                 stand.last_hit = time;

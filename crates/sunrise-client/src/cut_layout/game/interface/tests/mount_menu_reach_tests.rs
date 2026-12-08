@@ -11,6 +11,7 @@ use std::sync::{Arc, atomic::AtomicI32, mpsc};
 use sunrise_client::audio::Audio;
 use sunrise_client::settings::Settings;
 use sunrise_core::geometry::Vec3;
+use sunrise_game_data::tags::{TagGeneration, TagSources};
 use sunrise_gameplay_common::game::Options;
 use sunrise_gameplay_common::game::Screen;
 #[cfg(test)]
@@ -99,7 +100,8 @@ fn game_with_open_donkey<'a>(
         mob.extra.tame = true;
         mob.extra.chested = true;
         assert_eq!(mob.species(), Species::Donkey);
-        game.open_mount_menu(lp, key);
+        let tags = TagGeneration::bind_with_rows(std::iter::empty(), &TagSources::default());
+        game.open_mount_menu(lp, key, &tags);
         assert_eq!(
             game.client.mount_menu.opened_mob(),
             Some(DONKEY),

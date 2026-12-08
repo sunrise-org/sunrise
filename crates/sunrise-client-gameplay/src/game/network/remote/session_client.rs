@@ -432,7 +432,6 @@ impl crate::game::ClientGame<'_> {
                 r.lerps.clear();
                 r.general.clear();
                 r.cart_lerps.clear();
-                r.pending_items.clear();
                 // The entity ids are the old world's; the new dimension's
                 // player entities re-map to their profiles on AddEntity.
                 r.level_players.clear();
@@ -1273,7 +1272,6 @@ impl crate::game::ClientGame<'_> {
             general: Default::default(),
             cart_lerps: HashMap::new(),
             own_tick_count: 0,
-            pending_items: HashMap::new(),
             health: (20.0, 20, 5.0),
             flash_on_set_health: false,
             game_mode: 0,

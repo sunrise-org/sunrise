@@ -149,11 +149,11 @@ pub fn do_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
             } => Some((effect, ticks, amplifier)),
             _ => None,
         });
-    use sunrise_core::geometry::trig::Mth;
+    use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
     let knockback = m.attrs.attack_knockback as f32;
     let direction = [
-        f64::from(m.yaw.to_radians().msin()),
-        f64::from(-m.yaw.to_radians().mcos()),
+        f64::from((m.yaw * DEG_TO_RAD).msin()),
+        f64::from(-(m.yaw * DEG_TO_RAD).mcos()),
     ];
     if let Some(weapon) = m
         .extra

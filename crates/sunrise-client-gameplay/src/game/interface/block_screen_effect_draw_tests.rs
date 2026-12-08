@@ -672,6 +672,12 @@ fn a_dead_players_water_overlay_uses_the_last_sample_after_removal() {
             remote.loaded_sent = true;
             remote.joined = true;
             remote.entity_id = 42;
+            remote.tag_generation = Some(std::sync::Arc::new(
+                sunrise_game_data::tags::TagGeneration::bind_with_rows(
+                    std::iter::empty(),
+                    &sunrise_game_data::tags::TagSources::default(),
+                ),
+            ));
             remote.level_load.finish();
             game.client.screen = Screen::Playing;
             game.client.camera_type = CameraType::FirstPerson;

@@ -193,8 +193,9 @@ use serde_json::Value;
 use std::{collections::HashMap, fs, path::Path, sync::Arc};
 use sunrise_core::{
     geometry::{Aabb, Vec3},
-    random::{LegacyRandom, RandomSource},
+    random::{LegacyRandom, LevelRandom, RandomSource},
 };
+use sunrise_game_data::tags::{DamageTypeTag, EntityTypeTag, TagGeneration};
 use sunrise_world::block_collision::BlockCollisionRegistry;
 use sunrise_world::native_load_context::LoopContext;
 
@@ -243,7 +244,8 @@ pub struct MobType {
     /// Every default attribute value of the type (`entity-types.json`).
     pub attributes: Arc<HashMap<String, f64>>,
     /// Item defaults used when loading inventory-bearing mobs before a Game exists.
-    pub item_stack_limits: Arc<HashMap<String, u32>>,
+    // LOOKUP
+    pub item_stack_limits: Arc<crate::fast_hash::FxHashMap<String, u32>>,
     /// The bounds `finalize`'s attribute record clamps to, from the catalog.
     pub attribute_bounds: finalize::AttrBounds,
     pub gravity: f64,
@@ -309,7 +311,8 @@ impl MobType {
 /// default float parsing can miss the nearest double by one ulp).
 pub(crate) fn exact_attributes(bytes: &[u8]) -> HashMap<String, HashMap<String, f64>> {
     use serde_json::value::RawValue;
-    type Raw = HashMap<String, Box<RawValue>>;
+    // LOOKUP
+    type Raw = crate::fast_hash::FxHashMap<String, Box<RawValue>>;
     let Ok(types) = serde_json::from_slice::<Raw>(bytes) else {
         return HashMap::new();
     };
@@ -320,7 +323,12 @@ pub(crate) fn exact_attributes(bytes: &[u8]) -> HashMap<String, HashMap<String, 
             let attrs: Raw = serde_json::from_str(t.get("attributes")?.get()).ok()?;
             let values = attrs
                 .into_iter()
-                .filter_map(|(k, v)| v.get().trim().parse::<f64>().ok().map(|v| (k, v)))
+                .filter_map(|(k, v)| {
+                    sunrise_core::java_string::java_trim(v.get())
+                        .parse::<f64>()
+                        .ok()
+                        .map(|v| (k, v))
+                })
                 .collect();
             Some((id, values))
         })
@@ -414,43 +422,46 @@ impl MobTypes {
         };
         // The Allay's InventoryCarrier loading needs item limits before a
         // Game exists. Other mob-only resource sets need no item data.
-        let item_stack_limits: Arc<HashMap<String, u32>> = if types.get("minecraft:allay").is_some()
-        {
-            match item_defaults {
-                Some(items) => Arc::new(
-                    items
-                        .iter()
-                        .map(|(id, components)| {
-                            (
-                                id.clone(),
-                                components["minecraft:max_stack_size"]
-                                    .as_u64()
-                                    .unwrap_or(64) as u32,
-                            )
-                        })
-                        .collect(),
-                ),
-                None => {
-                    let items: HashMap<String, Value> =
-                        serde_json::from_slice(&fs::read(root.join("items.json"))?)?;
-                    Arc::new(
+        // LOOKUP
+        let item_stack_limits: Arc<crate::fast_hash::FxHashMap<String, u32>> =
+            if types.get("minecraft:allay").is_some() {
+                match item_defaults {
+                    Some(items) => Arc::new(
                         items
-                            .into_iter()
+                            .iter()
                             .map(|(id, components)| {
                                 (
-                                    id,
+                                    id.clone(),
                                     components["minecraft:max_stack_size"]
                                         .as_u64()
                                         .unwrap_or(64) as u32,
                                 )
                             })
                             .collect(),
-                    )
+                    ),
+                    None => {
+                        // LOOKUP
+                        let items: crate::fast_hash::FxHashMap<String, Value> =
+                            serde_json::from_slice(&fs::read(root.join("items.json"))?)?;
+                        Arc::new(
+                            items
+                                .into_iter()
+                                .map(|(id, components)| {
+                                    (
+                                        id,
+                                        components["minecraft:max_stack_size"]
+                                            .as_u64()
+                                            .unwrap_or(64)
+                                            as u32,
+                                    )
+                                })
+                                .collect(),
+                        )
+                    }
                 }
-            }
-        } else {
-            Arc::new(HashMap::new())
-        };
+            } else {
+                Arc::new(crate::fast_hash::FxHashMap::default())
+            };
         let mut out = HashMap::new();
         for (id, def, t) in species_entries(&types) {
             let defaults = exact.get(&id).cloned().unwrap_or_default();
@@ -553,8 +564,6 @@ pub struct Attrs {
     pub spawn_reinforcements: f64,
     pub jump_strength: f64,
 }
-/// `minecraft:wolf_armor`'s maximum damage.
-pub const WOLF_ARMOR_DURABILITY: i32 = 64;
 /// Species-specific persistent state (variants, colours, taming, ageing...).
 #[derive(Clone, Debug, Default)]
 pub struct Extra {
@@ -2649,12 +2658,107 @@ pub fn take_mob_pushes(events: &mut Vec<MobEvent>, from: usize, pending: &mut Pe
     }
     events.truncate(kept);
 }
+/// `EntityType.is(tag)` for a species, over the level's bound tag generation.
+pub fn species_has(tags: &TagGeneration, tag: EntityTypeTag, species: Species) -> bool {
+    mod_api::__private::entity_types::vanilla_key(species::vanilla_id(species))
+        .and_then(|key| tags.entity_row(key))
+        .is_some_and(|row| tags.entity_has(tag, row))
+}
+/// A generation binding each vanilla entity type in `tags`' members, with those tags, for tests.
+#[cfg(test)]
+pub(crate) fn entity_tag_generation(tags: &[(&str, &[&str])]) -> TagGeneration {
+    use sunrise_core::identifier::Identifier;
+    use sunrise_game_data::tags::{RegistrySource, TagSources};
+    use sunrise_world::rows::RowRegistry;
+    let id = |text: &str| Identifier::parse(text).unwrap();
+    let mut names: Vec<&str> = Vec::new();
+    for (_, members) in tags {
+        for name in *members {
+            if !names.contains(name) {
+                names.push(name);
+            }
+        }
+    }
+    let sources = TagSources {
+        entity_type: RegistrySource {
+            ids: names.iter().map(|name| id(name)).collect(),
+            tags: tags
+                .iter()
+                .map(|(tag, members)| (id(tag), members.iter().map(|name| id(name)).collect()))
+                .collect(),
+        },
+        entity_keys: names
+            .iter()
+            .filter_map(|name| {
+                let key = mod_api::__private::entity_types::vanilla_key(name)?;
+                Some((key, id(name)))
+            })
+            .collect(),
+        ..TagSources::default()
+    };
+    let rows = names.iter().enumerate();
+    TagGeneration::bind_with_rows(
+        rows.map(|(row, name)| (RowRegistry::ENTITY_TYPE, *name, row as u32)),
+        &sources,
+    )
+}
+/// The stack a mob wears as `ItemStack.hurtAndBreak` wears it: Unbreaking over the level's random, no player.
+struct WornStack<'l, 'a> {
+    level: &'l mut DamageLevel<'a>,
+    stack: &'l crate::items::ItemStack,
+}
+impl sunrise_world::item_durability::DurabilityWorld for WornStack<'_, '_> {
+    type Error = std::convert::Infallible;
+    type Stack = sunrise_world::item_durability::DurabilityStack;
+    fn storage_error(error: std::convert::Infallible) -> std::convert::Infallible {
+        error
+    }
+    fn infinite_materials(&mut self, _: &mut Self::Stack) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
+    fn process_enchantments(
+        &mut self,
+        _: &mut Self::Stack,
+        amount: i32,
+    ) -> Result<i32, Self::Error> {
+        let Some(items) = self.level.tags() else {
+            return Ok(amount);
+        };
+        let enchantments = &items.enchantments;
+        if !enchantments.has_component(self.stack, "minecraft:item_damage") {
+            return Ok(amount);
+        }
+        let Ok(random) = self.level.random() else {
+            return Ok(amount);
+        };
+        let ctx = sunrise_items::enchant::EffectContext {
+            tool: Some(&self.stack.item),
+            items: Some(items),
+            ..Default::default()
+        };
+        let value = enchantments.modify_value(
+            Some(self.stack),
+            "minecraft:item_damage",
+            &ctx,
+            random,
+            amount as f32,
+        );
+        Ok(value.max(0.0) as i32)
+    }
+    fn durability_changed(&mut self, _: &mut Self::Stack, _: i32) -> Result<(), Self::Error> {
+        Ok(())
+    }
+    fn broken(&mut self, _: &mut Self::Stack, _: Self::Stack) -> Result<(), Self::Error> {
+        Ok(())
+    }
+}
 /// Pushes waiting for their mob's tick, in push order. A list while short;
 /// past [`PendingPushes::LIST_MAX`] (a crowd pushing each other) one list
 /// per mob, as scanning the whole list for each mob grows with its square.
 #[derive(Clone, Default)]
 pub struct PendingPushes {
     list: Vec<(u32, PushImpulse)>,
+    // LOOKUP
     by_mob: crate::fast_hash::FxHashMap<u32, Vec<PushImpulse>>,
 }
 
@@ -2666,6 +2770,7 @@ impl PendingPushes {
         for (id, (key, v)) in other.list {
             self.push_with_key(id, key, v);
         }
+        // ORDER-FREE: pushes queue per mob, so only each mob's own order shows.
         for (id, list) in other.by_mob {
             for (key, v) in list {
                 self.push_with_key(id, key, v);
@@ -3239,6 +3344,7 @@ pub struct MobWorld<'a> {
     /// `others` by position, when the caller keeps one (the mob ticks).
     pub others_grid: Option<&'a seen_grid::SeenGrid>,
     /// Where each id stands in `others`, when the caller keeps one.
+    // LOOKUP
     pub others_index: Option<&'a crate::fast_hash::FxHashMap<u32, u32>>,
     /// The slots of `others` holding a villager, in order, when the caller
     /// keeps them (the mob ticks: a slot keeps its mob, and its species, all
@@ -3251,6 +3357,8 @@ pub struct MobWorld<'a> {
     /// The `gameplay/monsters_burn` attribute: the overworld day timeline's
     /// step track, false in every other dimension.
     pub monsters_burn: bool,
+    /// What the level's environment says to mobs.
+    pub env: world::MobEnv,
     pub game_time: i64,
     pub day_time: i64,
     pub raining: bool,
@@ -3481,7 +3589,7 @@ pub trait WhoLookup {
 /// (`mob.getRandom()`): a 10% chance of one or two silverfish, each thrown
 /// along `look` (`spawnSilverfish`). Their velocities; none when the chance
 /// fails.
-pub fn infested_silverfish(random: &mut LegacyRandom, look: [f64; 3]) -> Vec<Vec3> {
+pub fn infested_silverfish(random: &mut impl RandomSource, look: [f64; 3]) -> Vec<Vec3> {
     if random.next_float() > 0.1 {
         return Vec::new();
     }
@@ -3872,6 +3980,11 @@ impl Mob {
     pub fn species(&self) -> Species {
         self.kind.species
     }
+    /// `EntityType.is(tag)` for this mob's type, over the level's bound tag generation.
+    pub fn in_entity_tag(&self, tag: EntityTypeTag, tags: &TagGeneration) -> bool {
+        tags.entity_row(self.kind.type_key)
+            .is_some_and(|row| tags.entity_has(tag, row))
+    }
     /// Entity.getMaxAirSupply and the aquatic species' overrides.
     pub fn max_air_supply(&self) -> i32 {
         match self.species() {
@@ -3935,7 +4048,7 @@ impl Mob {
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
-        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
+        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LevelRandom) -> f32>,
     ) -> bool {
         // `Guardian.hurtServer`'s spikes answer its attacker before
         // `super.hurtServer`'s guards.
@@ -3964,7 +4077,12 @@ impl Mob {
     ) {
         // Enderman.hurtServer: the teleport roll follows super.hurtServer (even on cooldown).
         if self.species() == Species::Enderman && passed_invulnerability {
-            enderman::after_hurt(self, source, level.attack().direct.is_some());
+            enderman::after_hurt(
+                self,
+                source,
+                level.attack().direct.is_some(),
+                level.damage_tags(),
+            );
         }
         // Warden.hurtServer reacts regardless of whether super.hurtServer accepted.
         if self.species() == Species::Warden && !self.extra.client_side {
@@ -3978,10 +4096,10 @@ impl Mob {
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
-        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
+        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LevelRandom) -> f32>,
         passed_invulnerability: &mut bool,
     ) -> bool {
-        axolotl::before_damage(self, base, amount, &source);
+        axolotl::before_damage(self, base, amount, &source, level.damage_tags());
         raider::note_hurt(self);
         // SulfurCube.hurtServer: the priming and a block's immune knockback
         // come before LivingEntity's checks, so a primed (invulnerable) cube
@@ -3991,7 +4109,7 @@ impl Mob {
         {
             // `SulfurCube.hurtServer` returns true for the blows it shrugs off and only knocks
             // about, so `Player.attack` goes on with its extra knockback and its aftermath.
-            return sulfur_cube::immune_to(&source);
+            return sulfur_cube::immune_to(&source, level.damage_tags());
         }
         // `Entity.hurt` on a client level does nothing: a client copy refuses before
         // any invulnerability observation or hook, as `refuses_damage` does for the rest.
@@ -4014,13 +4132,22 @@ impl Mob {
                 creaking::HurtOutcome::Refused => return false,
             }
         }
-        if !self.attacker_allows_damage(&source)
-            || !ai::accepts_damage(self, base, &source, amount, level.attack())
+        if !self.attacker_allows_damage(&source, level.damage_tags())
+            || !ai::accepts_damage(
+                self,
+                base,
+                &source,
+                amount,
+                level.attack(),
+                level.damage_tags(),
+            )
         {
             return false;
         }
         // LivingEntity.hurtServer refuses fire before hooks and damage processing.
-        if source.is_fire() && self.has_effect("minecraft:fire_resistance") {
+        if source.has(DamageTypeTag::IsFire, level.damage_tags())
+            && self.has_effect("minecraft:fire_resistance")
+        {
             // Ghast.hurtServer reports success for a reflected fireball even
             // when LivingEntity refuses its health damage.
             return reflected;
@@ -4067,7 +4194,7 @@ impl Mob {
         base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         hit: MobHurt,
-        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
+        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LevelRandom) -> f32>,
     ) -> bool {
         let MobHurt {
             source,
@@ -4102,17 +4229,14 @@ impl Mob {
         amount -= blocked;
         container.record_block(blocked);
         container.record_new_damage(amount);
-        // #damages_helmet: falling anvils, blocks and stalactites.
-        if source.kind.damages_helmet() && self.extra.head_id().is_some() {
+        let tags = level.damage_tags();
+        if source.has(DamageTypeTag::DamagesHelmet, tags) && self.extra.head_id().is_some() {
             amount *= 0.75;
             container.record_new_damage(amount);
         }
         // LivingEntity.hurtServer: `#freeze_hurts_extra_types` take five times.
-        if source.kind.is_freezing()
-            && matches!(
-                self.species(),
-                Species::Strider | Species::Blaze | Species::MagmaCube
-            )
+        if source.has(DamageTypeTag::IsFreezing, tags)
+            && self.in_entity_tag(EntityTypeTag::FreezeHurtsExtraTypes, tags)
         {
             amount *= 5.0;
             container.record_new_damage(amount);
@@ -4126,7 +4250,8 @@ impl Mob {
         // and `actuallyHurt` gets only what it adds.
         let incoming = amount;
         // `#bypasses_cooldown` skips the comparison.
-        let cooldown = self.invulnerable as f32 > 10.0 && !source.kind.bypasses_cooldown();
+        let cooldown =
+            self.invulnerable as f32 > 10.0 && !source.has(DamageTypeTag::BypassesCooldown, tags);
         container.record_should_cause_side_effects(!cooldown);
         let actually_hurt_argument = if cooldown {
             if incoming <= self.last_hurt {
@@ -4148,7 +4273,7 @@ impl Mob {
         };
         // Wolf.actuallyHurt wears armor using the outer argument, not the container's
         // live damage, and skips LivingEntity.actuallyHurt entirely.
-        let absorbed = self.wolf_armor_absorbs(&source);
+        let absorbed = self.wolf_armor_absorbs(&source, tags);
         // LivingEntity.actuallyHurt asks the current predicate again, without
         // reporting a new attempt. Only the inner damage is skipped on refusal.
         let actually_hurt = !absorbed
@@ -4167,15 +4292,16 @@ impl Mob {
         };
         let mut resisted_award = None;
         if absorbed {
-            self.hurt_wolf_armor(base, actually_hurt_argument);
+            self.hurt_wolf_armor(base, level, actually_hurt_argument);
         } else if actually_hurt {
             // LivingEntity.getDamageAfterArmorAbsorb asks `hurtArmor` *before*
             // `CombatRules.getDamageAfterAbsorb`, so a worn piece wears by the
             // damage the armour, toughness and enchantment reductions have not
             // touched yet, and only a hit outside `#bypasses_armor` asks at all.
-            reduced.armor_hit = (!source.bypasses_armor() && amount > 0.0).then_some(amount);
+            let bypasses_armor = source.has(DamageTypeTag::BypassesArmor, tags);
+            reduced.armor_hit = (!bypasses_armor && amount > 0.0).then_some(amount);
             let entered = amount;
-            if !source.bypasses_armor() {
+            if !bypasses_armor {
                 let (armor, armor_toughness) = armor::values(self);
                 let toughness = 2.0 + armor_toughness / 4.0;
                 let effective = sunrise_world::living_damage::java_clamp_f32(
@@ -4209,8 +4335,8 @@ impl Mob {
             // NeoForge's guarded protection site and the witch override both read the
             // method's local damage independently of what a modifier leaves in the container.
             let mut local_magic = amount;
-            if !source.kind.bypasses_effects()
-                && !source.kind.bypasses_resistance()
+            if !source.has(DamageTypeTag::BypassesEffects, tags)
+                && !source.has(DamageTypeTag::BypassesResistance, tags)
                 && let Some(&StoredEffect { amplifier: amp, .. }) = self
                     .extra
                     .effects
@@ -4283,13 +4409,14 @@ impl Mob {
             armor_hit,
             mut local_magic,
         } = reduced;
+        let tags = level.damage_tags();
         let mut dealt = 0.0;
         let mut through = 0.0;
         if actually_hurt {
-            if !source.kind.bypasses_effects() {
+            if !source.has(DamageTypeTag::BypassesEffects, tags) {
                 if local_magic <= 0.0 {
                     local_magic = 0.0;
-                } else if !source.kind.bypasses_enchantments() {
+                } else if !source.has(DamageTypeTag::BypassesEnchantments, tags) {
                     let epf = if let Some(items) = level.tags() {
                         let attack = level.attack();
                         let mut ctx = attack.enchantment_context(
@@ -4321,7 +4448,7 @@ impl Mob {
                         }
                         value
                     } else {
-                        gear::protection(self, source.kind)
+                        gear::protection(self, &source, tags)
                     };
                     if epf > 0.0 {
                         local_magic *= 1.0 - epf.min(20.0) / 25.0;
@@ -4343,7 +4470,7 @@ impl Mob {
                 if source.attacker == Some(Who::Mob(base.id.get())) {
                     amount =
                         container.reduce(Reduction::InnateResistance, amount, local_magic, 0.0);
-                } else if source.kind.witch_resistant_to() {
+                } else if source.has(DamageTypeTag::WitchResistantTo, tags) {
                     amount = container.reduce(
                         Reduction::InnateResistance,
                         amount,
@@ -4413,7 +4540,7 @@ impl Mob {
             self.last_damage = Some((source, i64::from(self.age)));
         }
         self.last_direct = None;
-        hurt_by::resolve(self, &source);
+        hurt_by::resolve(self, &source, level.damage_tags());
         level.accepted_mob_hit(self, base, &source);
         if knock && !blocked_hit && self.species() == Species::Villager {
             let attacker = level.attack().attacker;
@@ -4427,7 +4554,10 @@ impl Mob {
         // dealDefaultKnockback, unless the damage type is tagged no_knockback or
         // the hit was blocked whole; a source without a position knocks in a
         // random direction.
-        if knock && !source.no_knockback() && !(blocked > 0.0 && incoming <= 0.0) {
+        if knock
+            && !source.has(DamageTypeTag::NoKnockback, tags)
+            && !(blocked > 0.0 && incoming <= 0.0)
+        {
             // dealDefaultKnockback: a projectile knocks the way it travelled
             // (`calculateHorizontalHurtKnockbackDirection`), else from the source's position.
             let (dx, dz) = match self.projectile_motion {
@@ -4439,7 +4569,7 @@ impl Mob {
             };
             self.knockback(base, level, f64::from(0.4f32), dx, dz, &source, incoming);
         }
-        ai::after_hurt(self, base, &source);
+        ai::after_hurt(self, base, &source, tags);
         let protection = if self.health <= 0.0 {
             self.health = 0.0;
             self.use_death_protection(base, level, &source)
@@ -4652,7 +4782,7 @@ impl Mob {
         let cloud = self.species() == Species::Enderman
             && direct == "minecraft:area_effect_cloud"
             && !self.removed
-            && !self.is_invulnerable_to(&source);
+            && !self.is_invulnerable_to(&source, level.damage_tags());
         let hurt = self.damage(base, level, amount, source);
         if self.hurt_paused {
             level.paused_mob_hurt().direct_tail = Some((direct, cloud));
@@ -4677,59 +4807,63 @@ impl Mob {
             self.last_direct = Some(direct);
         }
     }
-    /// `Wolf.canArmorAbsorb`: it wears wolf armor and the damage type is not
-    /// in `#bypasses_wolf_armor` (drowning, magic, thorns, in a wall, out of
-    /// the world and the untyped kills).
-    fn wolf_armor_absorbs(&self, source: &Damage) -> bool {
+    /// `Wolf.canArmorAbsorb`: it wears wolf armor and the damage type is not in `#bypasses_wolf_armor`.
+    fn wolf_armor_absorbs(&self, source: &Damage, tags: &TagGeneration) -> bool {
         self.species() == Species::Wolf
             && self.extra.body_id() == Some("minecraft:wolf_armor")
-            && !match source.kind {
-                DamageKind::Named(named) => named.has(NamedDamage::BYPASSES_WOLF_ARMOR),
-                kind => matches!(
-                    kind,
-                    DamageKind::Drown
-                        | DamageKind::Magic
-                        | DamageKind::IndirectMagic
-                        | DamageKind::InWall
-                        | DamageKind::Thorns
-                        | DamageKind::OutOfWorld
-                        | DamageKind::Cramming
-                        | DamageKind::Generic
-                        | DamageKind::GenericKill
-                        | DamageKind::OutsideBorder
-                        | DamageKind::Starve
-                        | DamageKind::Wither
-                ),
-            }
+            && !source.has(DamageTypeTag::BypassesWolfArmor, tags)
     }
-    /// `Wolf.actuallyHurt`: the armor loses `ceil(damage)` durability, cracks
-    /// at `Crackiness.WOLF_ARMOR` steps and breaks at its maximum.
-    fn hurt_wolf_armor(&mut self, base: &EntityBase, damage: f32) {
+    /// `Wolf.actuallyHurt`: the armor takes `ceil(damage)` through `hurtAndBreak` and cracks at `Crackiness.WOLF_ARMOR` steps.
+    fn hurt_wolf_armor(&mut self, base: &EntityBase, level: &mut DamageLevel<'_>, damage: f32) {
+        use sunrise_world::item_durability::{self, DurabilityStack};
+        let Some(stack) = self.extra.body_stack().cloned() else {
+            return;
+        };
+        let info = level.tags().and_then(|items| items.get(&stack.item));
+        let max = stack.max_damage(info);
         let crack = |lost: i32| {
-            let left = (WOLF_ARMOR_DURABILITY - lost) as f32 / WOLF_ARMOR_DURABILITY as f32;
+            let left = (max - lost) as f32 / max as f32;
             [0.95_f32, 0.69, 0.32].iter().filter(|t| left < **t).count()
         };
-        let before = self.extra.body_damage();
-        let after = before + damage.ceil() as i32;
+        let before = stack.effective_damage(info);
+        let mut worn = DurabilityStack {
+            count: stack.count as i32,
+            air: &*stack.item == "minecraft:air",
+            max_damage: stack
+                .carries_component(info, "minecraft:max_damage")
+                .then_some(max),
+            damage: stack
+                .carries_component(info, "minecraft:damage")
+                .then_some(before),
+            unbreakable: stack.carries_component(info, "minecraft:unbreakable"),
+        };
+        let mut world = WornStack {
+            level,
+            stack: &stack,
+        };
+        let amount = damage.ceil() as i32;
+        item_durability::hurt_and_break(&mut worn, &mut world, amount, false)
+            .unwrap_or_else(|never| match never {});
         let at = base.position().components();
-        if after >= WOLF_ARMOR_DURABILITY {
+        if worn.count() <= 0 {
             self.extra.set_body_stack(None);
             self.outbox
                 .push(MobEvent::Sound("item.wolf_armor.break", at, 1.0, 1.0));
-        } else {
-            self.extra.set_body_damage(after);
-            if crack(before) != crack(after) {
-                self.outbox
-                    .push(MobEvent::Sound("item.wolf_armor.crack", at, 1.0, 1.0));
-                // Twenty scutes fly off, a block above the wolf's feet.
-                self.outbox.push(MobEvent::ItemParticles {
-                    item: "minecraft:armadillo_scute",
-                    at: [at[0], at[1] + 1.0, at[2]],
-                    spread: [0.2, 0.1, 0.2],
-                    speed: 0.1,
-                    count: 20,
-                });
-            }
+            return;
+        }
+        let after = worn.damage();
+        self.extra.set_body_damage(after);
+        if crack(before) != crack(after) {
+            self.outbox
+                .push(MobEvent::Sound("item.wolf_armor.crack", at, 1.0, 1.0));
+            // Twenty scutes fly off, a block above the wolf's feet.
+            self.outbox.push(MobEvent::ItemParticles {
+                item: "minecraft:armadillo_scute",
+                at: [at[0], at[1] + 1.0, at[2]],
+                spread: [0.2, 0.1, 0.2],
+                speed: 0.1,
+                count: 20,
+            });
         }
     }
     /// One game tick. Returns false once the mob should be removed.
@@ -5060,7 +5194,7 @@ impl Mob {
         source: &Damage,
     ) -> Option<(crate::items::ItemStack, Vec<crate::items::ConsumeEffect>)> {
         // `DamageTypeTags.BYPASSES_INVULNERABILITY`: the void and /kill take it.
-        if source.kind.bypasses_invulnerability() {
+        if source.has(DamageTypeTag::BypassesInvulnerability, level.damage_tags()) {
             return None;
         }
         let in_hand = crate::health::PROTECTION_HANDS
@@ -5823,7 +5957,7 @@ impl TestMob {
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
-        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
+        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LevelRandom) -> f32>,
     ) -> bool {
         self.mob
             .damage_with(&mut self.base, level, amount, source, armor_effectiveness)
@@ -6083,6 +6217,7 @@ pub mod sensor_scan_tests {
     fn lookup_cost() {
         for n in [500u32, 1000, 2000] {
             let (seen, _) = herd(n, 256.0);
+            // LOOKUP
             let index: crate::fast_hash::FxHashMap<u32, u32> = seen
                 .iter()
                 .enumerate()
@@ -6460,7 +6595,10 @@ mod fire_resistance_damage_tests {
 
     #[test]
     fn reflected_ghast_fireball_checks_large_fireball_and_player_not_damage_type() {
-        let mut test_level = crate::health::TestLevel::new(0);
+        let mut test_level = crate::health::TestLevel::with_damage_tags(
+            0,
+            super::named_damage_tests::named_damage_tags(),
+        );
         let ghast = || {
             let mut mob = pig();
             let kind = Arc::make_mut(&mut mob.kind);
@@ -6487,12 +6625,8 @@ mod fire_resistance_damage_tests {
             direct_kind: Some(crate::health::DirectEntity::Living),
             ..Default::default()
         };
-        let unattributed = DamageKind::Named(NamedDamage::new(
-            "minecraft:unattributed_fireball",
-            NamedDamage::IS_FIRE,
-        ));
-        let custom_fire =
-            DamageKind::Named(NamedDamage::new("example:flame", NamedDamage::IS_FIRE));
+        let unattributed = DamageKind::Named(NamedDamage::new("minecraft:unattributed_fireball"));
+        let custom_fire = DamageKind::Named(NamedDamage::new("example:flame"));
 
         // Varying damage type with fixed LargeFireball + Player still counts as reflected:
         // bypasses fire immunity, deals 1000 damage, and reports success even under Fire Resistance.
@@ -6525,7 +6659,7 @@ mod fire_resistance_damage_tests {
                 "reflected LargeFireball deals 1000 damage for {kind:?}"
             );
 
-            if source.is_fire() {
+            if source.has(DamageTypeTag::IsFire, test_level.damage_tags()) {
                 let mut resistant = ghast();
                 resistant.add_effect("minecraft:fire_resistance", -1, 0);
                 assert!(resistant.damage(
@@ -7716,55 +7850,85 @@ mod named_damage_tests {
         def.armor = 20.0;
         TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
-    fn fire(tags: u32) -> Damage {
-        Damage::of(DamageKind::Named(NamedDamage::new(
-            "example:fan_fire",
-            NamedDamage::IS_FIRE | NamedDamage::BYPASSES_ARMOR | tags,
-        )))
+    pub(super) fn named_damage_tags() -> TagGeneration {
+        use DamageTypeTag as T;
+        sunrise_entity_data::damage::test_generation(&[
+            ("example:flame", &[T::IsFire]),
+            ("example:fan_fire", &[T::IsFire, T::BypassesArmor]),
+            (
+                "example:fan_fire_still",
+                &[T::IsFire, T::BypassesArmor, T::NoKnockback],
+            ),
+            (
+                "example:fan_fire_bypass",
+                &[T::IsFire, T::BypassesArmor, T::BypassesResistance],
+            ),
+            (
+                "example:fan_fire_no_effects",
+                &[T::IsFire, T::BypassesArmor, T::BypassesEffects],
+            ),
+            ("example:hit", &[T::BypassesArmor]),
+            (
+                "example:hit_wolf",
+                &[T::BypassesArmor, T::BypassesWolfArmor],
+            ),
+            ("example:boom", &[T::BypassesArmor, T::BypassesEnchantments]),
+            ("example:impact", &[]),
+            ("example:impact_fall", &[T::IsFall]),
+            ("example:impact_blast", &[T::IsExplosion]),
+            ("example:no_effects", &[T::BypassesEffects]),
+        ])
+    }
+    fn named(name: &'static str) -> Damage {
+        Damage::of(DamageKind::Named(NamedDamage::new(name)))
+    }
+    fn fire(name: &'static str) -> Damage {
+        named(name)
+    }
+    fn test_level() -> crate::health::TestLevel {
+        crate::health::TestLevel::with_damage_tags(0, named_damage_tags())
     }
     #[test]
     fn named_fire_uses_normal_immunity_and_protection_without_becoming_on_fire() {
-        let mut test_level = crate::health::TestLevel::new(0);
+        let mut test_level = test_level();
         let level = &mut test_level.level();
         let mut resistant = pig();
         resistant.add_effect("minecraft:fire_resistance", -1, 0);
-        assert!(!resistant.damage(level, 2.0, fire(0)));
+        assert!(!resistant.damage(level, 2.0, fire("example:fan_fire")));
         assert_eq!((resistant.health, resistant.invulnerable), (10.0, 0));
         let mut immune = pig();
         Arc::make_mut(&mut immune.kind).flags.fire_immune = true;
-        assert!(!immune.damage(level, 2.0, fire(0)));
+        assert!(!immune.damage(level, 2.0, fire("example:fan_fire")));
         let mut bare = pig();
-        assert!(bare.damage(level, 2.0, fire(0)));
+        assert!(bare.damage(level, 2.0, fire("example:fan_fire")));
         assert_eq!(bare.health, 8.0); // bypasses the 20 armor points
         assert!(bare.base.velocity.x != 0.0 || bare.base.velocity.z != 0.0);
-        assert_eq!(bare.last_damage.unwrap().0.kind, fire(0).kind);
+        assert_eq!(
+            bare.last_damage.unwrap().0.kind,
+            fire("example:fan_fire").kind
+        );
         let mut protected = pig();
         gear::set(
             &mut protected,
             gear::CHEST,
             vec![("minecraft:fire_protection".into(), 4)],
         );
-        assert!(protected.damage(level, 2.0, fire(0)));
+        assert!(protected.damage(level, 2.0, fire("example:fan_fire")));
         assert!((protected.health - 8.64).abs() < 0.00001);
         let mut still = pig();
-        assert!(still.damage(level, 2.0, fire(NamedDamage::NO_KNOCKBACK)));
+        assert!(still.damage(level, 2.0, fire("example:fan_fire_still")));
         assert_eq!(still.base.velocity, Vec3::ZERO);
     }
     #[test]
     fn named_damage_uses_the_wolf_armor_bypass_tag() {
-        let mut test_level = crate::health::TestLevel::new(0);
+        let mut test_level = test_level();
         let level = &mut test_level.level();
-        for (tags, health, armor_damage) in
-            [(0, 10.0, 2), (NamedDamage::BYPASSES_WOLF_ARMOR, 8.0, 0)]
+        for (name, health, armor_damage) in [("example:hit", 10.0, 2), ("example:hit_wolf", 8.0, 0)]
         {
             let mut wolf = pig();
             Arc::make_mut(&mut wolf.kind).species = Species::Wolf;
             wolf.extra.set_body(Some("minecraft:wolf_armor".into()));
-            let kind = DamageKind::Named(NamedDamage::new(
-                "example:hit",
-                NamedDamage::BYPASSES_ARMOR | tags,
-            ));
-            assert!(wolf.damage(level, 2.0, Damage::of(kind)));
+            assert!(wolf.damage(level, 2.0, named(name)));
             assert_eq!(wolf.health, health);
             assert_eq!(wolf.extra.body_damage(), armor_damage);
         }
@@ -7772,15 +7936,15 @@ mod named_damage_tests {
 
     #[test]
     fn named_tags_control_resistance_and_specialist_enchantments() {
-        let mut test_level = crate::health::TestLevel::new(0);
+        let mut test_level = test_level();
         let level = &mut test_level.level();
         let mut mob = pig();
         mob.add_effect("minecraft:resistance", -1, 0);
-        assert!(mob.damage(level, 2.0, fire(0)));
+        assert!(mob.damage(level, 2.0, fire("example:fan_fire")));
         assert!((mob.health - 8.4).abs() < 0.00001);
         let mut bypass = pig();
         bypass.add_effect("minecraft:resistance", -1, 0);
-        assert!(bypass.damage(level, 2.0, fire(NamedDamage::BYPASSES_RESISTANCE)));
+        assert!(bypass.damage(level, 2.0, fire("example:fan_fire_bypass")));
         assert_eq!(bypass.health, 8.0);
         let mut no_effects = pig();
         no_effects.add_effect("minecraft:resistance", -1, 0);
@@ -7789,17 +7953,14 @@ mod named_damage_tests {
             gear::CHEST,
             vec![("minecraft:fire_protection".into(), 4)],
         );
-        assert!(no_effects.damage(level, 2.0, fire(NamedDamage::BYPASSES_EFFECTS)));
+        assert!(no_effects.damage(level, 2.0, fire("example:fan_fire_no_effects")));
         assert_eq!(no_effects.health, 8.0);
         // #bypasses_enchantments (#11308): a warden's sonic boom, or a named
         // type with the tag, is not reduced by Protection, as
         // getDamageAfterMagicAbsorb returns it before the enchantments.
         for kind in [
             DamageKind::SonicBoom,
-            DamageKind::Named(NamedDamage::new(
-                "example:boom",
-                NamedDamage::BYPASSES_ARMOR | NamedDamage::BYPASSES_ENCHANTMENTS,
-            )),
+            DamageKind::Named(NamedDamage::new("example:boom")),
         ] {
             let mut plated = pig();
             gear::set(
@@ -7813,16 +7974,11 @@ mod named_damage_tests {
         let mut armor = gear::Gear::default();
         armor.slots[gear::FEET] = vec![("minecraft:feather_falling".into(), 4)];
         armor.slots[gear::CHEST] = vec![("minecraft:blast_protection".into(), 4)];
-        let kind = |tags| DamageKind::Named(NamedDamage::new("example:impact", tags));
-        assert_eq!(gear::protection_points(&armor, kind(0)), 0.0);
-        assert_eq!(
-            gear::protection_points(&armor, kind(NamedDamage::IS_FALL)),
-            12.0
-        );
-        assert_eq!(
-            gear::protection_points(&armor, kind(NamedDamage::IS_EXPLOSION)),
-            8.0
-        );
+        let tags = level.damage_tags();
+        let points = |name| gear::protection_points(&armor, &named(name), tags);
+        assert_eq!(points("example:impact"), 0.0);
+        assert_eq!(points("example:impact_fall"), 12.0);
+        assert_eq!(points("example:impact_blast"), 8.0);
     }
 }
 
@@ -7962,7 +8118,7 @@ mod hurt_cooldown_incoming_tests {
         // equipment attributes are normally prepared by the equipment tick.
         Arc::make_mut(&mut m.kind).armor = 6.0;
         let mut calls = 0;
-        let mut breach = |f: f32, _: &mut LegacyRandom| {
+        let mut breach = |f: f32, _: &mut LevelRandom| {
             calls += 1;
             f
         };
@@ -8935,7 +9091,11 @@ mod live_damage_reduction_tests {
             incoming: Some(incoming),
             ..DamageHooks::NONE
         };
-        let mut test_level = TestLevel::with_hooks(0, hooks);
+        let mut test_level = TestLevel::with_hooks_and_tags(
+            0,
+            hooks,
+            super::named_damage_tests::named_damage_tags(),
+        );
 
         // 1. Horse hit by #bypasses_armor: Armor callback still runs with 0.0 and modifies
         // damage, while body armor takes no wear (no ArmorHurt event).
@@ -8966,10 +9126,7 @@ mod live_damage_reduction_tests {
         let mut mob = TestMob::new(4121, Arc::new(kind), Vec3::ZERO, 0.0);
         mob.add_effect("minecraft:resistance", 600, 0);
         gear::upgrade(&mut mob, gear::CHEST, "minecraft:protection", 4);
-        let bypass_effects = Damage::of(DamageKind::Named(NamedDamage::new(
-            "example:no_effects",
-            NamedDamage::BYPASSES_EFFECTS,
-        )));
+        let bypass_effects = Damage::of(DamageKind::Named(NamedDamage::new("example:no_effects")));
         assert!(mob.damage(&mut test_level.level(), 10.0, bypass_effects));
         assert_eq!(RAN.with_borrow(Clone::clone), vec![(Reduction::Armor, 0.0)]);
 

@@ -7,9 +7,9 @@ use super::persist::SpawnTree;
 use crate::game::server_side::level_loan::{LevelLoanScope, LoanFault};
 use crate::game::server_side::levels::LevelId;
 use mod_api::EntityId;
-use std::collections::HashMap;
 use sunrise_core::nbt::Tag;
 use sunrise_core::{
+    fast_hash::FxHashMap,
     geometry::Vec3,
     random::{LevelRandom, RandomSource},
 };
@@ -101,7 +101,7 @@ fn run_entity_attempts<'g>(
     events: &mut Vec<SpawnerEvent>,
 ) -> std::result::Result<Result<()>, LoanFault> {
     let pos = [key.0, key.1, key.2];
-    let none = HashMap::new();
+    let none = FxHashMap::default(); // LOOKUP
     let mut delay = false;
     for attempt in 0..spawner.spawn_count.max(0) as u32 {
         let (outcome, accepted) = scope.run(|game, lp, loan| {
@@ -334,7 +334,7 @@ impl crate::game::ServerGame<'_> {
         data: &sunrise_sim::mobs::spawner::SpawnData,
         mut events: Vec<SpawnerEvent>,
     ) -> Result<()> {
-        let none = HashMap::new();
+        let none = FxHashMap::default(); // LOOKUP
         // What the tick did before its loop (getOrCreateNextSpawnData's block update) goes first.
         self.apply_spawner_events(lp, key, std::mem::take(&mut events), &none, &[], cart)?;
         let mut scope = open_level_random(self, lp)?;
@@ -356,7 +356,8 @@ impl crate::game::ServerGame<'_> {
         planned: Vec<Planned>,
         mut created: Vec<NewMob>,
         rides: Vec<(EntityId, EntityId)>,
-    ) -> HashMap<EntityId, EntityId> {
+    ) -> FxHashMap<EntityId, EntityId> {
+        // LOOKUP
         let mut finalized: Vec<NewMob> = Vec::new();
         let mut loads = Vec::new();
         for plan in planned {
@@ -390,7 +391,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<(SpawnTree, EntityId)> {
         let mut tag = entity.clone();
         // Only structure placement can request deferred vanilla finalization.
-        tag.remove(&"sunrise:finalize".into());
+        tag.remove_str("sunrise:finalize");
         tag.insert(
             "Rotation".into(),
             Tag::List(vec![Tag::Float(yaw.to_bits()), Tag::Float(0f32.to_bits())]),
@@ -526,7 +527,7 @@ impl crate::game::ServerGame<'_> {
                     _ => Vec::new(),
                 };
                 // Retained tags keep the original NBT strings and their UTF-16 units.
-                let mut saved = HashMap::<_, std::collections::VecDeque<_>>::new();
+                let mut saved = FxHashMap::<_, std::collections::VecDeque<_>>::default(); // LOOKUP
                 for (name, tag) in given.into_iter().zip(original) {
                     saved.entry(name).or_default().push_back(tag);
                 }
@@ -644,7 +645,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: Pos,
         events: Vec<SpawnerEvent>,
-        ids: &HashMap<EntityId, EntityId>,
+        ids: &FxHashMap<EntityId, EntityId>, // LOOKUP
         entities: &[(u32, Target)],
         cart: Option<u32>,
     ) -> Result<()> {
@@ -796,7 +797,7 @@ impl crate::game::ServerGame<'_> {
                     return Some(false);
                 }
             };
-            let _ = self.apply_spawner_events(lp, key, events, &HashMap::new(), &[], None);
+            let _ = self.apply_spawner_events(lp, key, events, &FxHashMap::default(), &[], None); // LOOKUP
         }
         // sendBlockUpdated(3) and the player's block_change game event.
         self.spawner_block_updated(lp, key);

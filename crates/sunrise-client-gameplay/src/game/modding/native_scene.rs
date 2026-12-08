@@ -8,6 +8,7 @@ use crate::game::ClientGame;
 use glam::{Mat4, Vec3};
 use mod_api::{BlockEntityDataView, SceneView};
 use sunrise_client::{block_entity_render::diffuse_lights, hud::HudBatch};
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_world::level::data::state_flags;
 /// Prepared scene data. Entity fields remain borrowed for the duration of the draw.
 pub struct SceneBlock<'a> {
@@ -46,8 +47,8 @@ pub fn scene_matrix(rect: [f32; 4], view: SceneView) -> Mat4 {
     let middle = Vec3::new((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0, 0.0);
     Mat4::from_translation(middle)
         * Mat4::from_scale(Vec3::splat(-view.scale))
-        * Mat4::from_rotation_x(-view.pitch.to_radians())
-        * Mat4::from_rotation_y(view.yaw.to_radians())
+        * Mat4::from_rotation_x(-view.pitch.to_radians()) // java-math: mod scene camera, not vanilla
+        * Mat4::from_rotation_y(view.yaw.to_radians()) // java-math: mod scene camera, not vanilla
         * Mat4::from_translation(-Vec3::from_array(view.center))
 }
 
@@ -155,7 +156,7 @@ impl ClientGame<'_> {
             &[],
         );
         // The Game boundary prepared every state before any drawing began.
-        let occupied: std::collections::HashMap<[i32; 3], _> =
+        let occupied: FxHashMap<[i32; 3], _> = // LOOKUP
             blocks.iter().map(|b| (b.pos, b.state)).collect();
         let solid = |pos: [i32; 3]| {
             occupied.get(&pos).is_some_and(|&state| {

@@ -1940,6 +1940,7 @@ pub struct ClientState {
     pub title: ClientShared<Option<Title>>,
     pub armor_stand_assets: ClientOnly<armor_stands_client::ArmorStandAssets>,
     pub client_item_extension_owners: client_item_extensions::ItemExtensionOwners,
+    // ORDER: ClientLevel.entityStorage
     pub text_displays: ClientOnly<indexmap::IndexMap<i32, text_displays::RemoteTextDisplay>>,
     /// Player skin downloads, and which skin each atlas skin slot holds
     /// (least recently shown first).

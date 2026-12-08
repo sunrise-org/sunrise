@@ -5,12 +5,7 @@
 //! headless world, ticking in `ServerLevel.tick`'s order, and prints what
 //! changed after every tick in the format of `VanillaSculkOracle`.
 use super::dispense_fixture;
-use std::{
-    collections::{BTreeMap, HashMap, HashSet},
-    fmt::Write as _,
-    io::Write as _,
-    sync::Arc,
-};
+use std::{collections::BTreeMap, fmt::Write as _, io::Write as _, sync::Arc};
 use sunrise_command::args::GameMode;
 use sunrise_core::{
     geometry::{Direction, Vec3},
@@ -21,6 +16,7 @@ use sunrise_game_data::Result;
 use sunrise_level::{
     chunk::{Chunk, MIN_Y},
     containers::BlockEntity,
+    fast_hash::{FxHashMap, FxHashSet},
     sculk::{Info, SculkKind, WardenSpawnTracker},
 };
 use sunrise_sim::{
@@ -65,6 +61,7 @@ pub(in crate::game::server_side) fn parse(text: &str) -> Vec<Scenario> {
     let mut out = Vec::new();
     let mut cur: Option<Scenario> = None;
     for line in text.lines() {
+        // java-string: Sunrise fixture scenario text, not vanilla text
         let f: Vec<&str> = line.split_whitespace().collect();
         if f.is_empty() || f[0].starts_with('#') {
             continue;
@@ -211,6 +208,7 @@ impl crate::game::ServerGame<'_> {
         let base = registry
             .default_state(name)
             .ok_or_else(|| format!("unknown block {name}"))?;
+        // LOOKUP
         let mut properties: BTreeMap<String, String> = registry
             .state(base)
             .map(|s| s.properties.clone().into_iter().collect())
@@ -233,6 +231,7 @@ impl crate::game::ServerGame<'_> {
         if s.properties.is_empty() {
             return s.name.clone();
         }
+        // ORDER-FREE: collected and sorted just below
         let mut sorted: Vec<(&String, &String)> = s.properties.iter().collect();
         sorted.sort();
         let props: Vec<String> = sorted.iter().map(|(k, v)| format!("{k}={v}")).collect();
@@ -242,7 +241,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn fixture_who(
         &self,
         who: Option<Who>,
-        names: &HashMap<u32, String>,
+        names: &FxHashMap<u32, String>, // LOOKUP
     ) -> String {
         match who {
             None => "none".into(),
@@ -255,7 +254,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         info: Option<&Info>,
-        names: &HashMap<u32, String>,
+        names: &FxHashMap<u32, String>, // LOOKUP
     ) -> String {
         let Some(i) = info else {
             return "-".into();
@@ -295,7 +294,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         p: [i32; 3],
-        names: &HashMap<u32, String>,
+        names: &FxHashMap<u32, String>, // LOOKUP
     ) -> String {
         let state = lp.common.lv.world.block(p[0], p[1], p[2]);
         let mut line = self.fixture_state_text(state);
@@ -524,7 +523,7 @@ impl crate::game::ServerGame<'_> {
         lp.lv.sculk.known = lp.common.lv.world.chunks.keys().copied().collect();
         game.server.sculk.known_revision = Some(lp.common.lv.world.chunks.membership_revision());
         game.sculk_sync_index(lp);
-        let mut names: HashMap<u32, String> = HashMap::new();
+        let mut names: FxHashMap<u32, String> = FxHashMap::default(); // LOOKUP
         let mut sources: Vec<u32> = Vec::new();
         for spec in &s.mobs {
             let kind = game
@@ -569,12 +568,12 @@ impl crate::game::ServerGame<'_> {
         game.set_day_time(&lp.common.lv, 6000);
         lp.common.lv.world.random.get_mut().set_seed(s.level_seed);
         game.start_audio_capture();
-        let mut known: HashSet<u32> = mob_rows(lp).into_iter().map(|(_, id, _)| id).collect();
-        let mut seeded: HashSet<u32> = HashSet::new();
+        let mut known: FxHashSet<u32> = mob_rows(lp).into_iter().map(|(_, id, _)| id).collect(); // LOOKUP
+        let mut seeded: FxHashSet<u32> = FxHashSet::default(); // LOOKUP
         let mut known_items = lp.common.lv.bodies.items.iter().len();
         let mut known_orbs = lp.common.lv.bodies.orbs.iter().len();
-        let mut last: HashMap<[i32; 3], String> = HashMap::new();
-        let mut region_last: HashMap<[i32; 3], String> = HashMap::new();
+        let mut last: FxHashMap<[i32; 3], String> = FxHashMap::default(); // LOOKUP
+        let mut region_last: FxHashMap<[i32; 3], String> = FxHashMap::default(); // LOOKUP
         let (mut last_player, mut last_rng) = (String::new(), String::new());
         let mut out = String::new();
         lp.lv.lan_queues.entity_events.clear();
@@ -744,9 +743,9 @@ impl crate::game::ServerGame<'_> {
         t: i32,
         s: &Scenario,
         sources: &[u32],
-        known: &HashSet<u32>,
+        known: &FxHashSet<u32>, // LOOKUP
         named: usize,
-        seeded: &mut HashSet<u32>,
+        seeded: &mut FxHashSet<u32>, // LOOKUP
     ) -> Result<()> {
         self.level_data.game_time += 1;
         // Scheduled block and fluid ticks, then block events.

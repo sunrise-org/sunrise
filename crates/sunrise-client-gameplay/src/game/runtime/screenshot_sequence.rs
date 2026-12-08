@@ -56,10 +56,10 @@ fn sequence_pack(kind: Option<&str>, picked: &str, running: Option<(i32, u64)>) 
 /// `FRAMES STEP_MS PATH`; the path is the rest of the line and may hold spaces.
 fn parse(args: &str) -> Result<(u32, f64, PathBuf)> {
     let usage = "screenshot-sequence FRAMES STEP_MS PATH, or screenshot-sequence cancel";
-    let (frames, rest) = args.trim().split_once(char::is_whitespace).ok_or(usage)?;
+    let (frames, rest) = args.trim().split_once(char::is_whitespace).ok_or(usage)?; // java-string: ctl arguments, not vanilla
     let (step_ms, path) = rest
-        .trim_start()
-        .split_once(char::is_whitespace)
+        .trim_start() // java-string: ctl arguments, not vanilla
+        .split_once(char::is_whitespace) // java-string: ctl arguments, not vanilla
         .ok_or(usage)?;
     let frames: u32 = frames.parse().map_err(|_| usage)?;
     let step_ms: f64 = step_ms.parse().map_err(|_| usage)?;
@@ -69,7 +69,7 @@ fn parse(args: &str) -> Result<(u32, f64, PathBuf)> {
     if !step_ms.is_finite() || step_ms <= 0.0 {
         return Err("STEP_MS must be a number of milliseconds more than 0".into());
     }
-    Ok((frames, step_ms, path.trim().into()))
+    Ok((frames, step_ms, path.trim().into())) // java-string: ctl path, not vanilla
 }
 
 impl crate::game::ClientGame<'_> {
@@ -172,9 +172,10 @@ impl crate::game::ClientGame<'_> {
         reply: &Sender<String>,
     ) -> Result<Option<Value>> {
         let args = line
-            .trim_start()
+            .trim_start() // java-string: ctl command line, not vanilla
             .strip_prefix("screenshot-sequence")
             .unwrap_or("");
+        // java-string: ctl command, not vanilla
         if args.trim() == "cancel" {
             let running = self.client.screenshot_sequence.0.is_some();
             self.end_screenshot_sequence(Err("cancelled".into()));

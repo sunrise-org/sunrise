@@ -2,8 +2,9 @@
 //! `ItemFrame.survives`, `interact` (put an item in, then rotate it),
 //! `hurtServer` (take the item out, then break the frame) and
 //! `ItemFrameRenderer` (the frame model and the item at a 45 degree step).
-use super::paintings::{hanging_box, hanging_recalculate_bounding_box};
+use super::paintings::{hanging_box, hanging_recalculate_bounding_box, with_invisible};
 use super::{Hit, InteractTarget};
+use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
 use crate::game::server_side::lan_entities::{advance_entity_id_counter, candidate_entity_id};
 use sunrise_core::{
     geometry::{Aabb, Vec3},
@@ -17,7 +18,12 @@ use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt 
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemFrame;
 use sunrise_sim::store::{
-    base::RemovalReason, entity_store::ServerEdit, key::EntityKey, occupant::ServerOccupant,
+    base::RemovalReason,
+    classes_generated::{EntityC, HangingEntityC, ItemFrameC},
+    entity_store::ServerEdit,
+    key::EntityKey,
+    occupant::ServerOccupant,
+    synced::types::{SlotComponent, SlotDirection},
 };
 pub(in crate::game::server_side) fn facing_of(face: [i32; 3]) -> u8 {
     match face {
@@ -88,7 +94,7 @@ pub(in crate::game) fn hanging_set_direction(
     }
 }
 /// `ItemFrame.onItemChanged`: `recalculateBoundingBox` for the item now held.
-pub(in crate::game) fn item_frame_on_item_changed(
+pub(crate) fn item_frame_on_item_changed(
     edit: &mut ServerEdit<'_>,
     bodies: &mut LevelBodies,
     at: ServerOccupant,
@@ -101,6 +107,43 @@ pub(in crate::game) fn item_frame_on_item_changed(
     }
 }
 impl crate::game::ServerGame<'_> {
+    /// Writes the item frame `key`'s facing, item, rotation, invisible flag and custom name into its synced slots, then drains the latches they set.
+    pub(in crate::game) fn sync_frame_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(f) = lp.common.lv.bodies.item_frames.get(key) else {
+            return;
+        };
+        let (facing, rotation, invisible) = (f.facing, f.rotation, f.invisible);
+        let name = f.custom_name.clone().map(SlotComponent);
+        let assign = self.display_item_assign(&f.item);
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, bodies| {
+            if let Some(mut synced) = edit.synced(at) {
+                if let Some(mut view) = synced.view::<EntityC>() {
+                    let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                    let _ = view.set(
+                        EntityC::DATA_SHARED_FLAGS_ID,
+                        with_invisible(shared, invisible),
+                    );
+                    let _ = view.set(EntityC::DATA_CUSTOM_NAME, name);
+                }
+                if let Some(mut view) = synced.view::<HangingEntityC>() {
+                    let _ = view.set(
+                        HangingEntityC::DATA_DIRECTION,
+                        SlotDirection(i32::from(facing)),
+                    );
+                }
+                if let Some(mut view) = synced.view::<ItemFrameC>() {
+                    let _ = view.assign(ItemFrameC::DATA_ITEM, assign);
+                    let _ = view.set(ItemFrameC::DATA_ROTATION, i32::from(rotation));
+                }
+            }
+            drain_effect_latches(edit, bodies, at);
+        });
+    }
     /// The live item frame wire id `id` names, if any.
     fn frame_key(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
         let lv = &lp.common.lv;
@@ -303,6 +346,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         lp.common.lv.bodies.item_frames.insert(key, frame);
+        self.sync_frame_slots(lp, key);
         self.native_joins_flush(lp, false, 0);
         if !lp.common.pl.creative {
             self.consume_held(lp);
@@ -368,6 +412,7 @@ impl crate::game::ServerGame<'_> {
             }
             action = "rotate";
         }
+        self.sync_frame_slots(lp, key);
         lp.common.lv.world.modified.insert((p[0] >> 4, p[2] >> 4));
         self.frame_output_changed(lp, p);
         // ItemFrame.interact: BLOCK_CHANGE by the player after setItem or
@@ -524,6 +569,7 @@ impl crate::game::ServerGame<'_> {
             };
             let f = body.clone();
             body.item = None;
+            self.sync_frame_slots(lp, key);
             (f, random)
         };
         if with_frame {
@@ -789,6 +835,7 @@ impl crate::game::ServerGame<'_> {
         };
         f.set_item(stack);
         let (pos, filled) = (f.pos, f.item.is_some());
+        self.sync_frame_slots(lp, key);
         if filled {
             let Some((name, at)) =
                 frame_row(lp, key).map(|(_, f)| (sound(f, "add_item"), center(f)))

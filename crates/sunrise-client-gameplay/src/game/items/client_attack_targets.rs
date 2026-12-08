@@ -97,7 +97,7 @@ impl ClientGame<'_> {
         if canceled {
             return true;
         }
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = sunrise_core::fast_hash::FxHashSet::default(); // LOOKUP
         for &entity in &targets {
             if !seen.insert(entity) {
                 continue;

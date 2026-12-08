@@ -14,8 +14,9 @@ use super::{
 };
 use crate::projectiles::{Projectile, ProjectileKind};
 use crate::store::base::EntityBase;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_game_data::tags::{DamageTypeTag, EntityTypeTag, TagGeneration};
 
 // Wither state: `counter` the invulnerable ticks, `counter2` the block
 // breaking clock, `point` the main target's position. `ints`: the side
@@ -56,24 +57,20 @@ pub fn register(m: &mut Mob) {
     m.ai.targets
         .add(2, NearestTarget::player(false).interval(0));
 }
-/// `WitherBoss.hurtServer`: a wither takes nothing from a `#wither_friends`
-/// mob (the undead, other withers included) that is not a player.
-pub fn shielded_from(victim: Species, attacker: Species) -> bool {
-    victim == Species::Wither && undead(attacker)
-}
-/// `shielded_from` for a damage source that carries only the attacker's portable
-/// species id (`Damage.attacker_species`).
-pub(super) fn shielded_from_id(victim: Species, attacker: &str) -> bool {
+/// `WitherBoss.hurtServer`: a non-player `#wither_friends` attacker, by its portable species id.
+pub(super) fn shielded_from_id(victim: Species, attacker: &str, tags: &TagGeneration) -> bool {
     victim == Species::Wither
-        && UNDEAD
-            .into_iter()
-            .any(|species| super::species::vanilla_id(species) == attacker)
+        && mod_api::__private::entity_types::vanilla_key(attacker)
+            .or_else(|| mod_api::__private::resolved_entity_type_key(attacker))
+            .and_then(|key| tags.entity_row(key))
+            .is_some_and(|row| tags.entity_has(EntityTypeTag::WitherFriends, row))
 }
-/// `#wither_friends`: the undead.
+/// `#wither_friends`, for the target filter that has no level to read it from.
 fn undead(s: Species) -> bool {
+    // tag: minecraft:wither_friends
     UNDEAD.contains(&s)
 }
-const UNDEAD: [Species; 15] = [
+const UNDEAD: [Species; 17] = [
     Species::Zombie,
     Species::Husk,
     Species::Drowned,
@@ -85,6 +82,8 @@ const UNDEAD: [Species; 15] = [
     Species::WitherSkeleton,
     Species::ZombieHorse,
     Species::SkeletonHorse,
+    Species::CamelHusk,
+    Species::ZombieNautilus,
     Species::Phantom,
     Species::ZombifiedPiglin,
     Species::Zoglin,
@@ -117,7 +116,7 @@ pub fn head_pos(m: &Mob, base: &EntityBase, i: usize) -> [f64; 3] {
     if i == 0 {
         return [p.x, p.y + 3.0, p.z];
     }
-    let a = (m.body_yaw + 180.0 * (i as f32 - 1.0)).to_radians();
+    let a = (m.body_yaw + 180.0 * (i as f32 - 1.0)) * DEG_TO_RAD;
     [
         p.x + f64::from(a.mcos()) * 1.3,
         p.y + 2.2,
@@ -267,7 +266,7 @@ fn particle_head(m: &Mob, base: &EntityBase, index: usize, scale: f64) -> [f64; 
     if index == 0 {
         return [p.x, p.y + 3.0 * scale, p.z];
     }
-    let a = (m.body_yaw + 180.0 * (index as f32 - 1.0)).to_radians();
+    let a = (m.body_yaw + 180.0 * (index as f32 - 1.0)) * DEG_TO_RAD;
     [
         p.x + f64::from(a.mcos()) * 1.3 * scale,
         p.y + 2.2 * scale,
@@ -452,7 +451,7 @@ pub fn custom_server_ai_step(
                 .filter(|s| {
                     s.alive
                         && s.id != base.id.get()
-                        && !undead(s.species)
+                        && !w.entity_type_has(EntityTypeTag::WitherFriends, s.kind.type_key)
                         && near(s.position)
                         && m.sees(base, w, Who::Mob(s.id))
                 })
@@ -489,9 +488,10 @@ pub fn custom_server_ai_step(
                             .get("minecraft:wither_immune")
                             .is_some_and(|t| t.contains(name));
                         // WitherBoss.canDestroy, or what the block's parts answer.
-                        if name != "minecraft:air"
-                            && !name.ends_with("_air")
-                            && w.can_entity_destroy(base.id.get(), [x, y, z], !immune)
+                        if !matches!(
+                            name,
+                            "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
+                        ) && w.can_entity_destroy(base.id.get(), [x, y, z], !immune)
                         {
                             events.push(MobEvent::BreakBlock {
                                 pos: [x, y, z],
@@ -531,15 +531,15 @@ pub fn accepts(
     base: &EntityBase,
     source: &super::Damage,
     attack: &crate::health::Attack,
-    others_undead: bool,
+    tags: &TagGeneration,
 ) -> bool {
-    if m.extra.counter > 0 && !source.kind.bypasses_invulnerability() {
+    if m.extra.counter > 0 && !source.has(DamageTypeTag::BypassesInvulnerability, tags) {
         return false;
     }
     if powered(m) && attack.direct_is_arrow(source) {
         return false;
     }
-    if others_undead || matches!(source.attacker, Some(Who::Mob(id)) if id == base.id.get()) {
+    if matches!(source.attacker, Some(Who::Mob(id)) if id == base.id.get()) {
         return false;
     }
     if m.extra.counter2 <= 0 {
@@ -564,8 +564,8 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     for (i, head) in ["right_head", "left_head"].into_iter().enumerate() {
         let y = m.anim.lerp(i, s.partial);
         let x = m.anim.lerp(2 + i, s.partial);
-        p.yrot(head, (y - body).to_radians());
-        p.xrot(head, x.to_radians());
+        p.yrot(head, (y - body) * DEG_TO_RAD);
+        p.xrot(head, x * DEG_TO_RAD);
     }
     let anim = (s.age * 0.1).mcos();
     let rib = (0.065 + 0.05 * anim) * std::f32::consts::PI;
@@ -575,8 +575,8 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     tail[1] = 6.9 + rib.mcos() * 10.0;
     tail[2] = -0.5 + rib.msin() * 10.0;
     p.xrot("tail", (0.265 + 0.1 * anim) * std::f32::consts::PI);
-    p.yrot("center_head", s.y_rot.to_radians());
-    p.xrot("center_head", s.x_rot.to_radians());
+    p.yrot("center_head", s.y_rot * DEG_TO_RAD);
+    p.xrot("center_head", s.x_rot * DEG_TO_RAD);
 }
 /// `WitherBossRenderer`: the blinking blue texture while charging.
 pub fn texture(m: &Mob) -> &'static str {
@@ -796,10 +796,23 @@ mod upstream_sync_tests {
     }
     #[test]
     fn wither_ignores_wither_friends_only() {
-        assert!(shielded_from(Species::Wither, Species::Wither));
-        assert!(shielded_from(Species::Wither, Species::Skeleton));
-        assert!(!shielded_from(Species::Wither, Species::Creeper));
-        assert!(!shielded_from(Species::Zombie, Species::Wither));
+        let tags = crate::mobs::entity_tag_generation(&[(
+            "minecraft:wither_friends",
+            &[
+                "minecraft:wither",
+                "minecraft:skeleton",
+                "minecraft:camel_husk",
+                "minecraft:zombie_nautilus",
+            ],
+        )]);
+        let shielded = |victim, attacker| shielded_from_id(victim, attacker, &tags);
+        assert!(shielded(Species::Wither, "minecraft:wither"));
+        assert!(shielded(Species::Wither, "minecraft:skeleton"));
+        assert!(shielded(Species::Wither, "minecraft:camel_husk"));
+        assert!(shielded(Species::Wither, "minecraft:zombie_nautilus"));
+        assert!(!shielded(Species::Wither, "minecraft:creeper"));
+        assert!(!shielded(Species::Zombie, "minecraft:wither"));
+        assert!(UNDEAD.contains(&Species::CamelHusk) && UNDEAD.contains(&Species::ZombieNautilus));
     }
     /// `WitherBoss.hurtServer` tests `instanceof WindCharge`: a powered wither
     /// took a point of damage from every charge (#8779), and a breeze's charge,
@@ -911,7 +924,7 @@ mod upstream_sync_tests {
     fn a_powered_wither_sheds_dim_effect_particles_one_tick_in_four() {
         use crate::mobs::sensor_scan_tests::kind;
         use std::sync::Arc;
-        use sunrise_core::geometry::trig::Mth;
+        use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
         use sunrise_core::random::LegacyRandom;
         let mut kind = kind();
         let k = Arc::make_mut(&mut kind);
@@ -954,7 +967,7 @@ mod upstream_sync_tests {
             let h = if i == 0 {
                 [4.0, 67.0, -2.0]
             } else {
-                let a = (180.0 * (i as f32 - 1.0)).to_radians();
+                let a = (180.0 * (i as f32 - 1.0)) * DEG_TO_RAD;
                 [
                     4.0 + f64::from(a.mcos()) * 1.3,
                     64.0 + 2.2,

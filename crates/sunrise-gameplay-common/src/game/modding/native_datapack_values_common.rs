@@ -25,7 +25,7 @@ use sunrise_core::geometry::{Aabb, Direction, Vec3, VoxelShape};
 use sunrise_core::identifier::Identifier;
 use sunrise_core::position::BlockPos;
 use sunrise_core::random::{
-    InvalidBound, LegacyRandom, PositionalRandom, RandomSource as EngineRandomSource,
+    InvalidBound, LegacyRandom, LevelRandom, PositionalRandom, RandomSource as EngineRandomSource,
 };
 use sunrise_items::blocks::BlockFacts;
 use sunrise_level::biome::Biomes;
@@ -58,8 +58,8 @@ pub struct DatapackVanillaValues {
     int_providers: Vec<IntProvider>,
     block_state_providers: Vec<BlockStateProvider>,
     block_predicates: Vec<BlockPredicate>,
-    block_holder_sets: Vec<BTreeSet<BlockStateId>>,
-    biome_ids: BTreeMap<String, BiomeId>,
+    block_holder_sets: Vec<BTreeSet<BlockStateId>>, // LOOKUP
+    biome_ids: BTreeMap<String, BiomeId>,           // LOOKUP
 }
 
 impl DatapackVanillaValues {
@@ -115,12 +115,12 @@ pub struct VanillaValueTableBuilder<'a> {
     generation: u64,
     bindings: StateProviderBindings<'static>,
     catalog: Option<&'a StateProviderCatalog>,
-    block_tags: BTreeMap<String, Vec<String>>,
-    biome_ids: BTreeMap<String, BiomeId>,
+    block_tags: BTreeMap<String, Vec<String>>, // LOOKUP
+    biome_ids: BTreeMap<String, BiomeId>,      // LOOKUP
     int_providers: Vec<IntProvider>,
     block_state_providers: Vec<BlockStateProvider>,
     block_predicates: Vec<BlockPredicate>,
-    block_holder_sets: Vec<BTreeSet<BlockStateId>>,
+    block_holder_sets: Vec<BTreeSet<BlockStateId>>, // LOOKUP
 }
 
 impl<'a> VanillaValueTableBuilder<'a> {
@@ -135,7 +135,7 @@ impl<'a> VanillaValueTableBuilder<'a> {
     ) -> Result<Self, String> {
         let resolved_block_tags = resolve_block_tags(registry, block_tags);
         let resolved_fluid_tags = resolve_fluid_tags(fluid_tags);
-        let biome_ids: BTreeMap<String, BiomeId> = biome_names
+        let biome_ids: BTreeMap<String, BiomeId> = biome_names // LOOKUP
             .iter()
             .enumerate()
             .map(|(i, name)| ((*name).to_owned(), BiomeId(i as u32)))
@@ -185,7 +185,7 @@ pub fn resolve_block_tags(
     registry: &BlockRegistry,
     tags: &HashMap<String, HashSet<String>>,
 ) -> BTreeMap<String, Vec<String>> {
-    tags.iter()
+    tags.iter() // ORDER-FREE: collected into a BTreeMap
         .filter_map(|(tag, members)| {
             let key = Identifier::parse(tag).ok()?.to_string();
             let mut entries: Vec<String> = members
@@ -203,7 +203,7 @@ pub fn resolve_block_tags(
 }
 
 fn resolve_fluid_tags(tags: &HashMap<String, HashSet<String>>) -> BTreeMap<String, Vec<String>> {
-    tags.iter()
+    tags.iter() // ORDER-FREE: collected into a BTreeMap
         .filter_map(|(tag, members)| {
             let key = Identifier::parse(tag).ok()?.to_string();
             let mut entries: Vec<String> = members
@@ -221,10 +221,10 @@ fn resolve_fluid_tags(tags: &HashMap<String, HashSet<String>>) -> BTreeMap<Strin
 }
 
 fn resolve_biome_tags(
-    biomes: &BTreeMap<String, BiomeId>,
+    biomes: &BTreeMap<String, BiomeId>, // LOOKUP
     tags: &HashMap<String, HashSet<String>>,
 ) -> BTreeMap<String, Vec<String>> {
-    tags.iter()
+    tags.iter() // ORDER-FREE: collected into a BTreeMap
         .filter_map(|(tag, members)| {
             let key = Identifier::parse(tag).ok()?.to_string();
             let mut entries: Vec<String> = members
@@ -243,7 +243,7 @@ fn resolve_biome_tags(
 
 struct BlockHolderLookup<'a> {
     registry: &'a BlockRegistry,
-    tags: &'a BTreeMap<String, Vec<String>>,
+    tags: &'a BTreeMap<String, Vec<String>>, // LOOKUP
 }
 
 impl HolderLookup for BlockHolderLookup<'_> {
@@ -287,7 +287,7 @@ impl HolderLookup for BlockHolderLookup<'_> {
     }
 
     fn all(&self) -> Result<Vec<BlockStateId>, String> {
-        let mut defaults = BTreeSet::new();
+        let mut defaults = BTreeSet::new(); // LOOKUP
         for index in 0..self.registry.len() {
             if let Some(state) = self.registry.state(BlockStateId(index as u32))
                 && let Some(default) = self.registry.default_state(&state.name)
@@ -295,17 +295,17 @@ impl HolderLookup for BlockHolderLookup<'_> {
                 defaults.insert(default);
             }
         }
-        Ok(defaults.into_iter().collect())
+        Ok(defaults.into_iter().collect()) // ORDER-FREE: sorted keys
     }
 
     fn entry_keys(&self) -> Option<Result<Vec<String>, String>> {
-        let mut names = BTreeSet::new();
+        let mut names = BTreeSet::new(); // LOOKUP
         for index in 0..self.registry.len() {
             if let Some(state) = self.registry.state(BlockStateId(index as u32)) {
                 names.insert(state.name.clone());
             }
         }
-        Some(Ok(names.into_iter().collect()))
+        Some(Ok(names.into_iter().collect())) // ORDER-FREE: sorted keys
     }
 
     fn defined_tag_keys(&self, tag: &str) -> Option<Result<Vec<String>, String>> {
@@ -372,7 +372,7 @@ impl VanillaValueDecoder for VanillaValueTableBuilder<'_> {
             registry: self.bindings.registry(),
             tags: &self.block_tags,
         };
-        let states: BTreeSet<BlockStateId> =
+        let states: BTreeSet<BlockStateId> = // LOOKUP
             holder_set::resolve(&value, &lookup)?.into_iter().collect();
         let index = u32::try_from(self.block_holder_sets.len())
             .map_err(|_| "holder set table overflow".to_owned())?;
@@ -467,7 +467,7 @@ struct ReadOnlyLevel<'a> {
     /// Only `LevelAccess::random` asks for it. `WouldSurvivePredicate.test` calls
     /// `BlockState.canSurvive(LevelReader, BlockPos)`, which takes no random and draws none, and
     /// `can_survive` never reads this stream, so its seed is not observable.
-    random: LegacyRandom,
+    random: LevelRandom,
 }
 
 impl BlockEntityNeighbors for ReadOnlyLevel<'_> {}
@@ -485,7 +485,7 @@ impl LevelAccess for ReadOnlyLevel<'_> {
         self.world.loaded(pos.x, pos.z)
     }
 
-    fn random(&mut self) -> &mut LegacyRandom {
+    fn random(&mut self) -> &mut LevelRandom {
         &mut self.random
     }
 
@@ -649,7 +649,7 @@ pub struct DatapackReadWorld<'a, 'g, G: DatapackValuesSide<'g>> {
     registry: &'static BlockRegistry,
     facts: &'a BlockFacts,
     biomes: &'a Biomes,
-    biome_ids: &'a BTreeMap<String, BiomeId>,
+    biome_ids: &'a BTreeMap<String, BiomeId>, // LOOKUP
     block_tags: &'a HashMap<String, HashSet<String>>,
     dimension: LevelDimension,
     sea_level: i32,
@@ -695,7 +695,7 @@ impl<'g, G: DatapackValuesSide<'g>> PlacementContext for DatapackReadWorld<'_, '
             dimension: self.dimension,
             sea_level: self.sea_level,
             game_time: self.game.common().level_data.game_time,
-            random: LegacyRandom::new(0),
+            random: LevelRandom::for_level(LegacyRandom::new(0)),
         };
         let mut ticks = Ticks::default();
         Ok(self.behaviours.can_survive(

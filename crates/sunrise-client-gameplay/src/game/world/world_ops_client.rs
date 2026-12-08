@@ -1,5 +1,6 @@
 //! Client-side implementations of `side_ops::world` and client-only world/harness helpers.
 use super::*;
+use sunrise_core::geometry::trig::Mth as _;
 use sunrise_gameplay_common::game::end_common::EndGameExt as _;
 use sunrise_gameplay_common::game::native_surface::{ActorAttachments, SideMeta};
 use sunrise_gameplay_common::game::piston_carry_common::PositionChange;
@@ -623,8 +624,8 @@ impl crate::game::ClientGame<'_> {
             let (du, dv) = ((r.u1 - r.u0) / 4.0, (r.v1 - r.v0) / 4.0);
             let (u0, v0) = (r.u0 + (icon % 4) as f32 * du, r.v0 + (icon / 4) as f32 * dv);
             let t = (o.age as f32 + partial) / 2.0;
-            let red = ((t.sin() + 1.0) * 0.5 * 255.0) as u32;
-            let blue = (((t + 4.188_79).sin() + 1.0) * 0.1 * 255.0) as u32;
+            let red = ((t.msin() + 1.0) * 0.5 * 255.0) as u32;
+            let blue = (((t + 4.188_79).msin() + 1.0) * 0.1 * 255.0) as u32;
             let color = 0x8000_0000 | blue << 16 | 255 << 8 | red;
             let light = lp.common.lv.world.light(
                 pos.x.floor() as i32,

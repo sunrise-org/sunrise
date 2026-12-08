@@ -173,7 +173,7 @@ fn a_hand_egg_checks_and_spawns_the_type_named_by_its_component() {
                 };
                 let data = spawner.next_data().unwrap();
                 assert_eq!(data.id().as_deref(), Some(peaceful_tests::TRADER));
-                assert_eq!(data.entity.get(&"NoAI".into()), op.then_some(&Tag::Byte(1)));
+                assert_eq!(data.entity.get_str("NoAI"), op.then_some(&Tag::Byte(1)));
             }
         })
     });
@@ -359,6 +359,7 @@ impl crate::game::ServerGame<'_> {
         )
         .expect("a new mob's id and UUID are free in its pinned level");
         self.flush_resident_mob_parts(lp, id);
+        self.sync_and_drain_mob(lp, key);
         key
     }
 
@@ -2098,7 +2099,7 @@ impl crate::game::ServerGame<'_> {
                         self.global_level_event(lp, 1023, pos, 0);
                     } else {
                         // The client's own level random: nothing drawn from the server's.
-                        let mut r = sunrise_core::random::LegacyRandom::new(
+                        let mut r = sunrise_level::random_source::seeded_client(
                             self.level_data.game_time.wrapping_mul(341_873_128_712),
                         );
                         let pitch = (r.next_float() - r.next_float()) * spread + 1.0;
@@ -4141,6 +4142,18 @@ impl crate::game::ServerGame<'_> {
         // `Sheep.shear` adds a spread on top of the ItemEntity's own motion.
         let mut wool = false;
         let is_food = m.kind.food.contains(&item);
+        let dye_colour = self
+            .common
+            .res
+            .items()
+            .get(&item)
+            .and_then(|i| i.dye.as_deref())
+            .and_then(|dye| {
+                sunrise_level::dyes::DYE_NAMES
+                    .iter()
+                    .position(|d| *d == dye)
+            })
+            .map(|c| c as u8);
         let baby_turtle = species == Species::Turtle && m.is_baby();
         // MushroomCow.getEffectsFromItemStack: the item's block supplies them.
         let stew_effects = (species == Species::Mooshroom && m.extra.variant == 1 && !m.is_baby())
@@ -4285,34 +4298,22 @@ impl crate::game::ServerGame<'_> {
                     && m.extra.body_id().is_some()
                     && m.extra.body_damage() > 0 =>
             {
-                m.extra.set_body_damage(
-                    m.extra.body_damage()
-                        - (sunrise_sim::mobs::WOLF_ARMOR_DURABILITY as f32 * 0.125) as i32,
-                );
+                let max_damage = m
+                    .extra
+                    .body_stack()
+                    .map_or(0, |stack| world_items!(self).stack_max_damage(stack));
+                m.extra
+                    .set_body_damage(m.extra.body_damage() - (max_damage as f32 * 0.125) as i32);
                 consume = true;
                 eat = Some((Cow::Borrowed("item.wolf_armor.repair"), 1.0, 1.0));
             }
             Species::Wolf
                 if m.extra.tame
                     && m.extra.owner == Some(acting)
-                    && item.ends_with("_dye")
-                    && sunrise_level::dyes::DYE_NAMES
-                        .iter()
-                        .position(|d| {
-                            item.trim_start_matches("minecraft:")
-                                .trim_end_matches("_dye")
-                                == *d
-                        })
-                        .is_some_and(|c| c as u8 != m.extra.color) =>
+                    && dye_colour.is_some_and(|c| c != m.extra.color) =>
             {
-                let name = item
-                    .trim_start_matches("minecraft:")
-                    .trim_end_matches("_dye");
-                if let Some(c) = sunrise_level::dyes::DYE_NAMES
-                    .iter()
-                    .position(|d| *d == name)
-                {
-                    m.extra.color = c as u8;
+                if let Some(c) = dye_colour {
+                    m.extra.color = c;
                 }
                 consume = true;
             }
@@ -4355,24 +4356,10 @@ impl crate::game::ServerGame<'_> {
             Species::Cat
                 if m.extra.tame
                     && m.extra.owner == Some(acting)
-                    && item.ends_with("_dye")
-                    && sunrise_level::dyes::DYE_NAMES
-                        .iter()
-                        .position(|d| {
-                            item.trim_start_matches("minecraft:")
-                                .trim_end_matches("_dye")
-                                == *d
-                        })
-                        .is_some_and(|c| c as u8 != m.extra.color) =>
+                    && dye_colour.is_some_and(|c| c != m.extra.color) =>
             {
-                let name = item
-                    .trim_start_matches("minecraft:")
-                    .trim_end_matches("_dye");
-                if let Some(c) = sunrise_level::dyes::DYE_NAMES
-                    .iter()
-                    .position(|d| *d == name)
-                {
-                    m.extra.color = c as u8;
+                if let Some(c) = dye_colour {
+                    m.extra.color = c;
                 }
                 m.persistent = true;
                 consume = true;
@@ -6643,7 +6630,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 return Ok(thrown);
             }
-            _ if item.ends_with("_spawn_egg") => return self.use_spawn_egg(lp, stack),
+            _ if self.is_spawn_egg(stack) => return self.use_spawn_egg(lp, stack),
             _ => match sunrise_sim::projectiles::thrown_by_item(item) {
                 Some(t) => ProjectileKind::Thrown(t),
                 None => return Ok(false),
@@ -6941,8 +6928,9 @@ impl crate::game::ServerGame<'_> {
             if !taken {
                 continue;
             }
-            let r = lp.common.lv.world.random.get_mut();
-            let pitch = (r.next_float() - r.next_float()) * 1.4 + 2.0;
+            // The host's own client hears `handleTakeItemEntity` on its listener random, never the level's.
+            let mut r = sunrise_level::random_source::fresh_client_random();
+            let pitch = ((r.next_float() - r.next_float()) * 0.7 + 1.0) * 2.0;
             self.server_play_sound(
                 "minecraft:entity.item.pickup",
                 [at.x, at.y, at.z],
@@ -6964,6 +6952,15 @@ impl crate::game::ServerGame<'_> {
                 .edit_server(lp)
                 .remove(key, sunrise_sim::store::base::RemovalReason::Discarded);
         }
+    }
+    /// `stack.getItem() instanceof SpawnEggItem`: only eggs carry a default `minecraft:entity_data`.
+    pub(in crate::game) fn is_spawn_egg(&self, stack: &ItemStack) -> bool {
+        self.common
+            .res
+            .items()
+            .component_defaults
+            .get(stack.item.as_ref())
+            .is_some_and(|defaults| defaults.get_str("minecraft:entity_data").is_some())
     }
     /// `SpawnEggItem.useOn` for a block, or `use` for a fluid source.
     pub(in crate::game::server_side) fn use_spawn_egg(
@@ -8495,8 +8492,19 @@ impl crate::game::ServerGame<'_> {
         self.give_player_effect(lp, "minecraft:wither", 40, 0);
     }
 
-    /// `Projectile.tick` after `baseTick`: one turn of the projectile `key`, its motion committed before its hit lands.
+    /// One turn of the projectile `key`, then its synced slots written from the row it keeps.
     pub fn tick_projectile_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> Result<()> {
+        let result = self.tick_projectile_turn(lp, key);
+        self.sync_projectile_slots(lp, key);
+        result
+    }
+
+    /// `Projectile.tick` after `baseTick`: one turn of the projectile `key`, its motion committed before its hit lands.
+    fn tick_projectile_turn(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
@@ -9592,7 +9600,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         if !parent.alive()
-            || !stack.item.ends_with("_spawn_egg")
+            || !self.is_spawn_egg(&stack)
             || sunrise_sim::block_entity_item::item_entity_data(&stack, self.common.res.items())
                 .is_none_or(|data| data.kind != parent.kind.id)
             || self.common.ui.difficulty == 0 && !parent.kind.allowed_in_peaceful()

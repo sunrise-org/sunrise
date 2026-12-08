@@ -6,6 +6,8 @@ use sunrise_client::mobs::render::EquipmentModel;
 use sunrise_client_render::equipment_layer::EquipmentLayer;
 #[cfg(feature = "client")]
 use sunrise_client_render::equipment_layer::LayerType;
+#[cfg(feature = "client")]
+use sunrise_gameplay_common::game::tables::GameItems as _;
 use sunrise_sim::mobs::finalize::EquipmentRead;
 
 pub(in crate::game) use sunrise_client::mobs::render::ArmorSlot;
@@ -146,6 +148,14 @@ fn body_routes(mob: &Mob) -> [Option<BodyRoute>; 2] {
         S::ZombieHorse | S::SkeletonHorse => Some(("undead_horse_armor#main", L::HorseBody)),
         S::Nautilus | S::ZombieNautilus if adult => Some(("nautilus_armor#main", L::NautilusBody)),
         S::Wolf if adult => Some(("wolf_armor#main", L::WolfBody)),
+        S::HappyGhast => Some((
+            if adult {
+                "happy_ghast_harness#main"
+            } else {
+                "happy_ghast_baby_harness#main"
+            },
+            L::HappyGhastBody,
+        )),
         _ => None,
     };
     let saddle = match mob.species() {
@@ -312,7 +322,8 @@ impl crate::game::ClientGame<'_> {
                 out.push(render::Layer::equipment(route.model, name, color, 0));
             }
             if route.kind == LayerType::WolfBody
-                && let Some(cracks) = render::wolf_armor_cracks(stack)
+                && let Some(cracks) =
+                    render::wolf_armor_cracks(stack, self.items().stack_max_damage(stack) as i32)
             {
                 out.push(render::Layer::equipment(
                     route.model,
@@ -321,6 +332,35 @@ impl crate::game::ClientGame<'_> {
                     0,
                 ));
             }
+        }
+        if mob.species() == sunrise_sim::mobs::Species::HappyGhast
+            && sunrise_sim::mobs::happy_ghast::is_leash_holder(mob)
+            && mob
+                .extra
+                .slot_stack(sunrise_items::equipment::BODY)
+                .is_some_and(|stack| {
+                    self.items()
+                        .item_tags
+                        .get("minecraft:harnesses")
+                        .is_some_and(|tag| tag.contains(&*stack.item))
+                })
+            && let Some((name, _)) = self
+                .client
+                .gui
+                .atlas
+                .sprites
+                .get_key_value("entity/ghast/happy_ghast_ropes")
+        {
+            out.push(render::Layer::equipment(
+                if mob.is_baby() {
+                    "happy_ghast_baby_ropes#main"
+                } else {
+                    "happy_ghast_ropes#main"
+                },
+                name,
+                0xFFFF_FFFF,
+                0,
+            ));
         }
         out
     }

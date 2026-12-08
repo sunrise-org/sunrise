@@ -3,6 +3,7 @@
 //! with the items at hand (`StackedItemContents.canCraft` and the biggest
 //! craftable stack), where a recipe goes in a grid (`PlaceRecipeHelper`) and
 //! the book's saved settings.
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use crate::{
     crafting::{Ingredient, IngredientInput, Placement, Recipe, Recipes, ResolvedSources},
     items::{ItemStack, Items},
@@ -323,23 +324,23 @@ pub struct Book {
     pub entries: Vec<Entry>,
     /// `Recipe.placementInfo` by recipe id: what the book's craftable test
     /// and the server's placement look for.
-    pub placements: HashMap<String, Placement>,
+    pub placements: FxHashMap<String, Placement>, // LOOKUP
     /// Item id -> registry position, to order ingredient choices.
-    pub order: HashMap<String, usize>,
+    pub order: FxHashMap<String, usize>, // LOOKUP
     /// The ingredients a server's entry asks for (`craftingRequirements`), by
     /// the entry's display id; none for an entry that sent none.
-    pub server_requirements: HashMap<i32, Option<Vec<Ingredient>>>,
+    pub server_requirements: FxHashMap<i32, Option<Vec<Ingredient>>>, // LOOKUP
     /// The name each group of a server's entries goes by, by the server's group
     /// number (`1 + index`): the name of a book entry kept in that group, so
     /// that the entries taken from the packet join it.
-    pub server_groups: HashMap<i32, String>,
+    pub server_groups: FxHashMap<i32, String>, // LOOKUP
     /// The display ids the server sent an entry for that this book numbers the
     /// same way: the book's own entry there is the same recipe (`same_recipe`).
     /// Only these tie a recipe's name to the number the server knows it by.
-    confirmed: std::collections::BTreeSet<i32>,
+    confirmed: std::collections::BTreeSet<i32>, // LOOKUP
     /// The confirmed display ids of each recipe in the book's order, made when
     /// first asked and dropped whenever `confirmed` changes.
-    confirmed_by_recipe: std::sync::OnceLock<HashMap<String, std::sync::Arc<[i32]>>>,
+    confirmed_by_recipe: std::sync::OnceLock<FxHashMap<String, std::sync::Arc<[i32]>>>, // LOOKUP
 }
 pub(crate) fn crafting_category(name: &str) -> Category {
     match name {
@@ -431,7 +432,7 @@ impl Book {
             .enumerate()
             .map(|(i, id)| (id.to_string(), i))
             .collect();
-        let placements: HashMap<_, _> = entries
+        let placements: FxHashMap<_, _> = entries // LOOKUP
             .iter()
             .filter_map(|entry| {
                 let placement = recipes.placement(&entry.id)?;
@@ -443,8 +444,8 @@ impl Book {
             entries,
             placements,
             order,
-            server_requirements: HashMap::new(),
-            server_groups: HashMap::new(),
+            server_requirements: FxHashMap::default(),
+            server_groups: FxHashMap::default(),
             ..Default::default()
         }
     }
@@ -580,7 +581,7 @@ impl sunrise_core::java_hash_map::JavaKey for DisplayKey {
 #[derive(Default)]
 pub struct ClientBook {
     known: sunrise_core::java_hash_map::JavaHashMap<DisplayKey, ()>,
-    pub highlight: std::collections::HashSet<i32>,
+    pub highlight: FxHashSet<i32>, // LOOKUP
 }
 impl ClientBook {
     pub fn add(&mut self, display: i32) {
@@ -603,14 +604,14 @@ impl ClientBook {
     /// collection per entry without a group or per group, in the order the
     /// known displays iterate; the search tab lists its categories in turn.
     pub fn collections(&self, book: &Book, book_type: BookType, tab: Tab) -> Vec<Collection> {
-        let by_display: HashMap<i32, usize> = book
+        let by_display: FxHashMap<i32, usize> = book // LOOKUP
             .entries
             .iter()
             .enumerate()
             .map(|(i, e)| (e.display_id, i))
             .collect();
-        let mut by_category: HashMap<Category, Vec<Collection>> = HashMap::new();
-        let mut groups: HashMap<(Category, String), (Category, usize)> = HashMap::new();
+        let mut by_category: FxHashMap<Category, Vec<Collection>> = FxHashMap::default(); // LOOKUP
+        let mut groups: FxHashMap<(Category, String), (Category, usize)> = FxHashMap::default(); // LOOKUP
         for display in self.displays() {
             let Some(&i) = by_display.get(&display) else {
                 continue;
@@ -1101,12 +1102,13 @@ impl Book {
     /// an unknown name.
     pub fn confirmed_ids(&self, recipe_id: &str) -> std::sync::Arc<[i32]> {
         let by_recipe = self.confirmed_by_recipe.get_or_init(|| {
-            let mut ids = HashMap::<String, Vec<i32>>::new();
+            let mut ids = FxHashMap::<String, Vec<i32>>::default(); // LOOKUP
             for e in &self.entries {
                 if self.confirmed.contains(&e.display_id) {
                     ids.entry(e.id.clone()).or_default().push(e.display_id);
                 }
             }
+            // ORDER-FREE: collected into a map
             ids.into_iter().map(|(id, ids)| (id, ids.into())).collect()
         });
         static NONE: std::sync::LazyLock<std::sync::Arc<[i32]>> =
@@ -1216,7 +1218,7 @@ impl Book {
 /// displays it has (`RecipeManager.listDisplaysForRecipe`).
 #[derive(Clone, Debug, Default)]
 pub struct RecipeIndex {
-    recipes: std::collections::BTreeMap<String, Known>,
+    recipes: std::collections::BTreeMap<String, Known>, // LOOKUP
 }
 pub(crate) use crate::crafting::KnownEntry;
 #[derive(Clone, Debug)]
@@ -1306,6 +1308,7 @@ impl RecipeIndex {
     /// Build book displays directly from the already-decoded resolved cohort,
     /// sharing the exact same placement decision and display counts as `from_recipes`.
     pub(crate) fn from_resolved(sources: &crate::crafting::ResolvedSources) -> Self {
+        // ORDER-FREE: collected into an id-keyed BTreeMap
         Self::from_known_entries(sources.recipes.iter().filter_map(|recipe| {
             Some((
                 crate::crafting::qualified(&recipe.name),
@@ -1317,7 +1320,7 @@ impl RecipeIndex {
     pub(crate) fn from_known_entries(
         entries: impl IntoIterator<Item = (String, KnownEntry)>,
     ) -> Self {
-        let mut recipes: std::collections::BTreeMap<String, Known> = entries
+        let mut recipes: std::collections::BTreeMap<String, Known> = entries // LOOKUP
             .into_iter()
             .map(|(id, entry)| {
                 (
@@ -1341,6 +1344,7 @@ impl RecipeIndex {
             .collect();
         order.sort_unstable_by(|a, b| a.0.cmp(&b.0));
         let mut next = 0;
+        // ORDER-FREE: sorted by registration key above
         for (_, r) in order {
             r.first_display = next;
             next += r.displays as i32;
@@ -1402,7 +1406,7 @@ impl RecipeIndex {
     }
     /// Every recipe id, in id order.
     pub fn ids(&self) -> impl Iterator<Item = &String> {
-        self.recipes.keys()
+        self.recipes.keys() // ORDER-FREE: sorted keys
     }
     /// The display ids of a recipe (none for a special one).
     pub fn display_ids(&self, id: &str) -> std::ops::Range<i32> {
@@ -1915,10 +1919,10 @@ mod tests {
                 entry("minecraft:c", 2, None, Category::CraftingBuilding),
                 entry("minecraft:d", 3, Some("planks"), Category::CraftingMisc),
             ],
-            placements: HashMap::new(),
-            order: HashMap::new(),
-            server_requirements: HashMap::new(),
-            server_groups: HashMap::new(),
+            placements: FxHashMap::default(),
+            order: FxHashMap::default(),
+            server_requirements: FxHashMap::default(),
+            server_groups: FxHashMap::default(),
             ..Default::default()
         };
         let mut client = ClientBook::default();
@@ -1959,10 +1963,10 @@ mod tests {
                 variants: Vec::new(),
                 stacks: Vec::new(),
             }],
-            placements: HashMap::new(),
-            order: HashMap::new(),
-            server_requirements: HashMap::new(),
-            server_groups: HashMap::new(),
+            placements: FxHashMap::default(),
+            order: FxHashMap::default(),
+            server_requirements: FxHashMap::default(),
+            server_groups: FxHashMap::default(),
             ..Default::default()
         };
         let lines = |s: &ItemStack| vec![format!("Item {}", s.item), "Stick".to_owned()];
@@ -2170,10 +2174,10 @@ mod tests {
                 entry("minecraft:piston", 11, Category::CraftingRedstone),
                 entry("minecraft:stick", 12, Category::CraftingMisc),
             ],
-            placements: HashMap::new(),
-            order: HashMap::new(),
-            server_requirements: HashMap::new(),
-            server_groups: HashMap::new(),
+            placements: FxHashMap::default(),
+            order: FxHashMap::default(),
+            server_requirements: FxHashMap::default(),
+            server_groups: FxHashMap::default(),
             ..Book::default()
         }
     }

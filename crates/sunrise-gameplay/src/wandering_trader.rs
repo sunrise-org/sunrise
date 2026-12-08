@@ -3,7 +3,7 @@ use crate::custom_spawner::{CustomSpawnerLevel, SpawnerParts};
 use mod_api::EntityId;
 use sunrise_core::{
     nbt::Tag,
-    random::{LegacyRandom, RandomSource, SpawnerRandom},
+    random::{RandomSource, SpawnerRandom},
 };
 use sunrise_sim::mobs::{Species, leash::Holder, spawn_rules::Reason, trader};
 
@@ -30,9 +30,9 @@ impl Default for Spawner {
             chance: MIN_CHANCE,
             loaded: false,
             dirty: false,
-            random: Some(SpawnerRandom::for_spawner(LegacyRandom::new(
-                sunrise_level::random_source::unique_seed(),
-            ))),
+            random: Some(SpawnerRandom::for_spawner(
+                sunrise_level::random_source::create(),
+            )),
         }
     }
 }

@@ -152,7 +152,11 @@ impl crate::game::ServerGame<'_> {
                     bounds.center()
                 }
                 "dragon" => {
-                    let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                    let mut dragon = Dragon::new(
+                        Vec3::ZERO,
+                        0.0,
+                        sunrise_level::random_source::fresh_entity_random(),
+                    );
                     for part in &mut dragon.parts {
                         part.0 = Vec3::new(100.0, 100.0, 100.0);
                         part.1 = Vec3::ZERO;
@@ -219,8 +223,8 @@ impl crate::game::ServerGame<'_> {
             let dx = center.x - eye[0];
             let dy = center.y - eye[1];
             let dz = center.z - eye[2];
-            lp.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32;
-            lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32;
+            lp.common.pl.yaw = (-dx).atan2(dz).to_degrees() as f32; // java-math: probe aim geometry, no vanilla call
+            lp.common.pl.pitch = (-dy).atan2((dx * dx + dz * dz).sqrt()).to_degrees() as f32; // java-math: probe aim geometry, no vanilla call
             game.attack(lp);
             // A ray miss must not pass as an accepted hit with an unchanged cost.
             let accepted = match kind {

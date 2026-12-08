@@ -1452,7 +1452,7 @@ pub struct PackResources {
 /// A quick craft drag as the screen draws it: each dragged slot's count and
 /// whether the slot caps it (None: hidden), and what stays in hand.
 pub struct DragView {
-    pub slots: HashMap<usize, Option<(u32, bool)>>,
+    pub slots: sunrise_level::fast_hash::FxHashMap<usize, Option<(u32, bool)>>, // LOOKUP
     pub left: Option<u32>,
 }
 pub fn equipment_modifier_applies(group: &str, slot: &str) -> bool {
@@ -1666,7 +1666,7 @@ pub struct CommonGame<'a> {
     pub item_features: sunrise_items::creative_catalog::ItemFeatureRequirements,
     pub creative_contents: native_hooks::CreativeCache,
     pub entity_initialization: entity_initialization_common::EntityInitialization,
-    pub kinetic_feedback: HashMap<i32, i64>,
+    pub kinetic_feedback: sunrise_level::fast_hash::FxHashMap<i32, i64>, // LOOKUP
     pub control: Option<sunrise_sim::control::Server>,
     /// Sunrise mods (`game/modding/mods/mod.rs`), none running unless turned on.
     pub mods: mods::ModsState,
@@ -1764,8 +1764,6 @@ pub struct CommonPlayer {
     /// The inventory last seen by `inventory_changed`.
     pub adv_last_inventory: u64,
     pub potion_effects: sunrise_level::effects::PlayerEffects,
-    /// Armor the protection table was computed for.
-    pub potion_protection_for: Option<(u64, Vec<Option<ItemStack>>)>,
     /// Death message key set by the cause of death (e.g. /kill).
     pub death_cause: Option<String>,
 }
@@ -1815,7 +1813,6 @@ impl Default for CommonPlayer {
             adv_loaded: Default::default(),
             adv_last_inventory: Default::default(),
             potion_effects: Default::default(),
-            potion_protection_for: Default::default(),
             death_cause: Default::default(),
         }
     }
@@ -1831,7 +1828,6 @@ impl CommonPlayer {
     /// What `PotionState::default()` used to reset beside the thrown potions.
     pub fn reset_potions(&mut self) {
         self.potion_effects = Default::default();
-        self.potion_protection_for = Default::default();
     }
 }
 
@@ -2421,6 +2417,7 @@ impl crate::game::CommonGame<'_> {
         pos: [i32; 3],
         state: BlockStateId,
         player_context: bool,
+        // LOOKUP
         shulkers: &sunrise_level::fast_hash::FxHashMap<
             [i32; 3],
             sunrise_level::shulker_box::Shulker,
@@ -2577,6 +2574,7 @@ impl crate::game::CommonGame<'_> {
         hi: [i32; 3],
     ) -> serde_json::Value {
         let mut list = Vec::new();
+        // LOOKUP
         let mut census: std::collections::BTreeMap<String, u32> = std::collections::BTreeMap::new();
         for y in lo[1]..=hi[1] {
             for z in lo[2]..=hi[2] {
@@ -2679,6 +2677,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         world: &World,
+        // LOOKUP
         shulkers: &sunrise_level::fast_hash::FxHashMap<
             [i32; 3],
             sunrise_level::shulker_box::Shulker,
@@ -2984,6 +2983,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .map(|(p, piston)| ([p.x, p.y, p.z], piston.shape_state()))
             .collect();
         // The positions drawn by `current` or `fallback` so far.
+        // LOOKUP
         let mut drawn: FxHashSet<[i32; 3]> = current.iter().map(|(p, _)| *p).collect();
         let mut fallback: Vec<_> = previous
             .into_iter()
@@ -2994,6 +2994,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         // it placed, however many ticks that takes. Pistons share a few
         // sections, so each section is asked once.
         let older = std::mem::take(&mut lp.common.lv.world.moving_piston_fallback);
+        // LOOKUP
         let mut pending: FxHashMap<(i32, i32, i32), bool> = FxHashMap::default();
         for (pos, piston) in older {
             if drawn.contains(&pos) {
@@ -3741,7 +3742,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
         let item_features = wp.item_features;
         let creative_contents = Default::default();
         let entity_initialization = Default::default();
-        let kinetic_feedback = HashMap::new();
+        let kinetic_feedback = Default::default();
         let events = Default::default();
         let mods = mod_sources;
         let recipe_tables = Default::default();
@@ -3815,7 +3816,6 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             adv_loaded: Default::default(),
             adv_last_inventory: Default::default(),
             potion_effects: Default::default(),
-            potion_protection_for: Default::default(),
             death_cause: Default::default(),
         });
         let game = CommonGame {

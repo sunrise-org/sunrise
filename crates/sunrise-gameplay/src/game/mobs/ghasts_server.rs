@@ -28,7 +28,7 @@ impl ServerGame<'_> {
         let harnessed = m.extra.body_id().is_some();
         let sneaking = self.server_acting_sneak(lp);
         // Equippable.equipOnInteract: a harness goes on a bare adult.
-        if item.ends_with("_harness") && item.starts_with("minecraft:") && !harnessed {
+        if self.item_tagged("minecraft:harnesses", item) && !harnessed {
             let held = lp.common.pl.inventory[lp.common.pl.selected]
                 .clone()
                 .map(|mut stack| {

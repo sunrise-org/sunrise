@@ -50,7 +50,11 @@ mod pearl_hit_tests {
         use sunrise_gameplay_common::game::dragon_common::Dragon;
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 225009;
                 game.admit_dragon(lp, dragon, None);
                 let at = Vec3::new(1.5, 64.5, -0.5);
@@ -102,7 +106,11 @@ mod pearl_hit_tests {
         mod_platform::testing::with_mods(mods, || {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                    let mut dragon = Dragon::new(
+                        Vec3::ZERO,
+                        0.0,
+                        sunrise_level::random_source::fresh_entity_random(),
+                    );
                     dragon.id = 225009;
                     game.admit_dragon(lp, dragon, None);
                     let owner = mod_api::EntityRef::new(

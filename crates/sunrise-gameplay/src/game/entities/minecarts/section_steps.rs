@@ -1,4 +1,5 @@
 use super::*;
+use sunrise_gameplay_common::game::minecarts::player_cart_seat_scaled;
 use sunrise_sim::store::key::EntityKey;
 
 pub(in crate::game) fn tick(
@@ -27,6 +28,9 @@ pub(in crate::game) fn tick(
     let due = std::mem::take(&mut cart.command_due);
     index.moved(key, cart.bounds_at(to));
     let stored = game.store_cart_back(&mut lp.common, key, cart);
+    if stored {
+        game.sync_cart_slots(lp, key);
+    }
     (due, stored.then_some((from, to)))
 }
 
@@ -55,7 +59,7 @@ pub(in crate::game) fn tick_riding(
     {
         let player_from = player.position;
         game.common.previous_position = player.position;
-        player.position = player_cart_seat(at);
+        player.position = player_cart_seat_scaled(at, f64::from(player.scale));
         player.velocity = Vec3::ZERO;
         player.fall_distance = 0.0;
         player_step = Some((player_from, player.position));
@@ -70,6 +74,9 @@ pub(in crate::game) fn tick_riding(
         return Some((false, None, player_step));
     }
     let stored = game.store_cart_back(&mut lp.common, key, cart);
+    if stored {
+        game.sync_cart_slots(lp, key);
+    }
     Some((true, stored.then_some((from, to)), player_step))
 }
 

@@ -40,6 +40,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        self.refresh_codec_cache(lp);
         let codec = self.server_attachment_codec_context(lp);
         lp.lv.save.0.install_codec_context(codec.clone());
         self.server

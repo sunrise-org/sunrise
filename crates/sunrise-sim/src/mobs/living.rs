@@ -133,16 +133,7 @@ impl CurrentTarget for Pushed<'_> {
 pub(crate) fn dims_array((w, h, e): (f64, f64, f64)) -> [f32; 3] {
     [w as f32, h as f32, e as f32]
 }
-pub fn wrap(a: f32) -> f32 {
-    let mut a = a % 360.0;
-    if a >= 180.0 {
-        a -= 360.0;
-    }
-    if a < -180.0 {
-        a += 360.0;
-    }
-    a
-}
+pub use sunrise_core::mth::wrap_degrees_f32 as wrap;
 /// `LivingEntity.tick` and `tickHeadTurn` for a player, with
 /// `Player.getMaxHeadRotationRelativeToBody`'s smaller turn when blocking.
 pub fn player_body_yaw(
@@ -3396,6 +3387,10 @@ mod tests {
                 others_solid: None,
                 daylight: true,
                 monsters_burn: false,
+                env: crate::mobs::world::MobEnv {
+                    sky_darken: 0,
+                    bees_stay_in_hive: false,
+                },
                 game_time: 1000,
                 day_time: 18000,
                 raining: false,
@@ -3536,6 +3531,10 @@ mod tests {
                 others_solid: None,
                 daylight: true,
                 monsters_burn: false,
+                env: crate::mobs::world::MobEnv {
+                    sky_darken: 0,
+                    bees_stay_in_hive: false,
+                },
                 game_time: 1000,
                 day_time: 18000,
                 raining: false,
@@ -3677,6 +3676,10 @@ mod tests {
             others_solid: None,
             daylight: true,
             monsters_burn: false,
+            env: crate::mobs::world::MobEnv {
+                sky_darken: 0,
+                bees_stay_in_hive: false,
+            },
             game_time: 1000,
             day_time: 18000,
             raining: false,
@@ -3829,6 +3832,10 @@ mod tests {
                 others_solid: None,
                 daylight: true,
                 monsters_burn: false,
+                env: crate::mobs::world::MobEnv {
+                    sky_darken: 0,
+                    bees_stay_in_hive: false,
+                },
                 game_time: 1000,
                 day_time: 6000,
                 raining: false,
@@ -3857,6 +3864,7 @@ mod tests {
             let top = below.bounds(below_base).max_position().y;
             let (mut zombie, mut zombie_base) =
                 mob(1, "minecraft:zombie", Vec3::new(8.5, top + 3.0, 8.5));
+            let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
             for _ in 0..20 {
                 zombie_base.velocity = Vec3::new(0.0, -0.5, 0.0);
                 zombie.do_move(
@@ -3870,6 +3878,7 @@ mod tests {
                         Some(&items),
                         None,
                         &crate::health::DamageHooks::NONE,
+                        &damage_tags,
                     ),
                     &mut Vec::new(),
                     &mut MoveGate::new(),

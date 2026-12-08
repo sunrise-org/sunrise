@@ -119,7 +119,7 @@ pub(crate) mod tests {
                 .expect("counter handle is live");
             event.tag.insert(
                 "saved_progress".into(),
-                data.get(&"progress".into()).unwrap().clone(),
+                data.get_str("progress").unwrap().clone(),
             );
         }
     }
@@ -961,7 +961,7 @@ pub(crate) mod tests {
             else {
                 panic!("saved worldgen contains its stems");
             };
-            assert!(stems.remove(&"minecraft:the_nether".into()).is_some());
+            assert!(stems.remove_str("minecraft:the_nether").is_some());
             save::write_dat(&settings_path, settings).unwrap();
             let player_file = playerdata::path(dir.path(), owner);
             let player_bytes = std::fs::read(&player_file).unwrap();

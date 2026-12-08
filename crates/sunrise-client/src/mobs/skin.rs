@@ -40,11 +40,11 @@ struct StoredPart {
 /// else holds any more are dropped by `begin`.
 #[derive(Default)]
 pub struct SkinModels {
-    stored: FxHashMap<usize, (Arc<Part>, Placed)>,
+    stored: FxHashMap<usize, (Arc<Part>, Placed)>, // LOOKUP
     rotations: Rotations,
     rotation_cache_disabled: bool,
     /// Item models, the same way (`item_render::ItemRenderState::submit_skinned`).
-    items: FxHashMap<usize, (Arc<BakedItemModel>, Option<StoredItem>)>,
+    items: FxHashMap<usize, (Arc<BakedItemModel>, Option<StoredItem>)>, // LOOKUP
     vertices: u32,
     /// Whether the layers improved transparency would draw in its stages are
     /// posed here too (`gfx::Renderer::skins_tagged`; set each frame): the eyes

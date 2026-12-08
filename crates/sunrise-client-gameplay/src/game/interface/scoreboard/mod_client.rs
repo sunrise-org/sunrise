@@ -145,10 +145,11 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         // The faces of the players the list shows.
-        let faces: std::collections::HashSet<u128> =
+        let faces: sunrise_core::fast_hash::FxHashSet<u128> = // LOOKUP
             tab_list::sorted_players(&players, &self.common.score.board)
                 .map(|player| player.uuid)
                 .collect();
+        // ORDER-FREE: membership only, players keep their order
         for p in players.iter_mut().filter(|p| faces.contains(&p.uuid)) {
             p.skin = self.face_skin(p.uuid, &p.skin);
         }

@@ -93,7 +93,7 @@ impl crate::game::ServerGame<'_> {
                         let id = match field("item") {
                             Some(Tag::String(s)) => s.to_string_lossy(),
                             Some(Tag::Compound(c)) => {
-                                c.get(&"id".into()).and_then(string).unwrap_or_default()
+                                c.get_str("id").and_then(string).unwrap_or_default()
                             }
                             _ => String::new(),
                         };
@@ -118,9 +118,8 @@ impl crate::game::ServerGame<'_> {
                         let text = match field("block_state") {
                             Some(Tag::String(s)) => s.to_string_lossy(),
                             Some(Tag::Compound(c)) => {
-                                let name =
-                                    c.get(&"Name".into()).and_then(string).unwrap_or_default();
-                                let props: Vec<String> = match c.get(&"Properties".into()) {
+                                let name = c.get_str("Name").and_then(string).unwrap_or_default();
+                                let props: Vec<String> = match c.get_str("Properties") {
                                     Some(Tag::Compound(p)) => p
                                         .iter()
                                         .filter_map(|(k, v)| {
@@ -562,7 +561,7 @@ impl crate::game::ServerGame<'_> {
                 .enumerate()
                 .filter(|(j, _)| *j != i)
                 .map(|(_, q)| ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2)).sqrt())
-                .fold(f64::MAX, f64::min);
+                .fold(f64::MAX, sunrise_core::jmath::min_f64);
             total += closest;
         }
         let average = if targets.len() < 2 {

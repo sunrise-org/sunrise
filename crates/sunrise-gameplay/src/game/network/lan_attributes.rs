@@ -8,10 +8,11 @@ use sunrise_items::items::ItemStack;
 use sunrise_items::items::Items;
 use sunrise_protocol::packets::play::{AttributeModifier, AttributeSnapshot};
 use sunrise_sim::{
-    lan::attributes::{add_modifier, instance, operation_named, syncable_snapshots},
+    lan::attributes::{add_modifier, instance, operation_id, operation_named, syncable_snapshots},
     mobs::{
         GearKnockback, Mob, Species,
         finalize::{self, Attr, Op},
+        strider, witch,
     },
 };
 
@@ -217,6 +218,27 @@ impl ServerGame<'_> {
                     operation: 1,
                 },
             );
+        }
+        // Witch.setUsingItem / Strider.setSuffocating: their speed modifiers, added while the state lasts.
+        if let Some((a, base)) = speed {
+            let states = [
+                ("minecraft:drinking", witch::drinking_modifier(m)),
+                ("minecraft:suffocating", strider::suffocating_modifier(m)),
+            ];
+            for (id, state) in states {
+                if let Some((amount, op)) = state {
+                    add_modifier(
+                        out,
+                        a,
+                        base,
+                        AttributeModifier {
+                            id: id.into(),
+                            amount,
+                            operation: operation_id(op.into()),
+                        },
+                    );
+                }
+            }
         }
         // LivingEntity.setSprinting: SPEED_MODIFIER_SPRINTING (a dashing cat or
         // ocelot), removed and added again each time it starts, so it comes

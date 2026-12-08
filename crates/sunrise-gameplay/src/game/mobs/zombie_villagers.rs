@@ -11,22 +11,11 @@ use sunrise_sim::{
     advancements as adv,
     gossip::GossipType,
     lan::playerdata,
-    mobs::{Mob, MobEvent, Species, drops, finalize, villager, zombie_villager},
+    mobs::{Mob, MobEvent, Species, doors::is_zombie, drops, finalize, villager, zombie_villager},
     store::{base::EntityBase, key::EntityKey},
 };
 use sunrise_world::food::Difficulty;
 
-/// The `Zombie` subclasses that convert the villagers they kill.
-fn is_zombie(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Zombie
-            | Species::Husk
-            | Species::Drowned
-            | Species::ZombieVillager
-            | Species::ZombifiedPiglin
-    )
-}
 /// Whether a zombie turns the villager it killed: always on Hard, half the
 /// time on Normal (`Zombie.killedEntity`).
 fn infects(difficulty: Difficulty, coin: impl FnOnce() -> bool) -> bool {

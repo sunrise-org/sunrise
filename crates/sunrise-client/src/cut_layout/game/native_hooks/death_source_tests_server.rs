@@ -111,7 +111,6 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                     assert!(lp.common.pl.player.as_ref().unwrap().client_loaded);
                     lp.common.pl.armor[1] = Some(ItemStack::new("minecraft:iron_chestplate", 1));
                     game.apply_equipment(lp);
-                    game.refresh_armor_protection(lp);
                     mob(game, lp, 45, "minecraft:zombie", Vec3::new(5.0, 80.0, 4.5));
                     let key = entity_key(lp, 45).unwrap();
                     let zombie = lp.common.lv.bodies.mobs.get_mut(key).unwrap();

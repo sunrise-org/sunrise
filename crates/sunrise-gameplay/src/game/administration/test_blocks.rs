@@ -73,6 +73,7 @@ impl ServerGame<'_> {
         }
         if effects.log
             && let Some(b) = self.test_block_at(lp, pos)
+            // java-string: Sunrise test-block log gate, not vanilla text
             && !b.message.trim().is_empty()
         {
             log::info!(

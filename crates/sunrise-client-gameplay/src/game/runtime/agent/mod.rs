@@ -12,7 +12,7 @@ use super::event_loop::EventLoopCtl;
 use navigation::{Cell, Node, Plan, Progress};
 use serde_json::{Value, json};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::BTreeMap,
     sync::mpsc::Sender,
     time::{Duration, Instant},
 };
@@ -20,10 +20,12 @@ use sunrise_client::actions::Action;
 use sunrise_client::held::Source;
 use sunrise_client::{block_entity_anim::Ticker, widgets};
 use sunrise_core::geometry::Vec3;
+use sunrise_core::{jmath, mth};
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::integrated_link::NO_ANSWER;
 use sunrise_gameplay_common::game::owner_link::{ControlRequest, OwnerRequest};
 use sunrise_items::items::ItemStack;
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_sim::mobs::{Species, villager::VILLAGER_TYPES};
 use sunrise_world::registry::BlockStateId;
 use winit::{
@@ -81,7 +83,7 @@ pub(in crate::game) const MOVE_KEYS: [KeyCode; 7] = [
 #[derive(Debug, Default, PartialEq)]
 pub(in crate::game) struct Args<'a> {
     pub pos: Vec<&'a str>,
-    pub flags: HashMap<&'a str, Option<&'a str>>,
+    pub flags: FxHashMap<&'a str, Option<&'a str>>, // LOOKUP
 }
 /// Options that take a value (`--timeout 10` or `--timeout=10`).
 pub(in crate::game) const VALUE_FLAGS: &[&str] =
@@ -198,8 +200,8 @@ pub(in crate::game::client_side) fn yaw_pitch(eye: [f64; 3], at: [f64; 3]) -> (f
     let d = [at[0] - eye[0], at[1] - eye[1], at[2] - eye[2]];
     let horizontal = (d[0] * d[0] + d[2] * d[2]).sqrt();
     (
-        (-d[0]).atan2(d[2]).to_degrees() as f32,
-        (-d[1]).atan2(horizontal).to_degrees() as f32,
+        (mth::atan2(-d[0], d[2]) * f64::from(mth::RAD_TO_DEG)) as f32,
+        (mth::atan2(-d[1], horizontal) * f64::from(mth::RAD_TO_DEG)) as f32,
     )
 }
 
@@ -219,7 +221,7 @@ pub(in crate::game::client_side) fn command_reply(
 pub(in crate::game::client_side) fn counts(
     items: impl Iterator<Item = ItemStack>,
 ) -> BTreeMap<String, i64> {
-    let mut map = BTreeMap::new();
+    let mut map = BTreeMap::new(); // LOOKUP
     for s in items {
         *map.entry(s.item.to_string()).or_insert(0) += i64::from(s.count);
     }
@@ -227,10 +229,11 @@ pub(in crate::game::client_side) fn counts(
 }
 /// Item counts that changed between two inventories (positive: gained).
 pub(in crate::game::client_side) fn delta(
-    before: &BTreeMap<String, i64>,
-    after: &BTreeMap<String, i64>,
+    before: &BTreeMap<String, i64>, // LOOKUP
+    after: &BTreeMap<String, i64>,  // LOOKUP
 ) -> BTreeMap<String, i64> {
-    let mut out = BTreeMap::new();
+    let mut out = BTreeMap::new(); // LOOKUP
+    // ORDER-FREE: the sorted result is a sunrise-ctl JSON diff, not a vanilla order
     for key in before.keys().chain(after.keys()) {
         let d = after.get(key).copied().unwrap_or(0) - before.get(key).copied().unwrap_or(0);
         if d != 0 {
@@ -260,7 +263,7 @@ pub(in crate::game) enum TaskKind {
     Click {
         pos: Option<[i32; 3]>,
         before: Option<BlockStateId>,
-        inventory: BTreeMap<String, i64>,
+        inventory: BTreeMap<String, i64>, // LOOKUP
         report_tick: u64,
         release: Option<Instant>,
         place: bool,
@@ -328,13 +331,13 @@ pub(in crate::game) struct Goto {
 pub(in crate::game) struct Break {
     pub(in crate::game) pos: [i32; 3],
     pub(in crate::game) before: BlockStateId,
-    pub(in crate::game) items_before: HashSet<u32>,
-    pub(in crate::game) inventory: BTreeMap<String, i64>,
+    pub(in crate::game) items_before: FxHashSet<u32>, // LOOKUP
+    pub(in crate::game) inventory: BTreeMap<String, i64>, // LOOKUP
     pub(in crate::game) started_tick: u64,
     /// Set once the block changed: collect drops until this tick.
     pub(in crate::game) collect_until: Option<u64>,
     pub(in crate::game) broke_tick: u64,
-    pub(in crate::game) drops: BTreeMap<u32, ItemStack>,
+    pub(in crate::game) drops: BTreeMap<u32, ItemStack>, // LOOKUP
 }
 /// A right click made while sneaking (placing against a crafting table or a
 /// chest instead of opening it): the sneak key is held for a couple of ticks
@@ -1103,6 +1106,7 @@ impl crate::game::ClientGame<'_> {
         let d = dist(eye, centre);
         if d > self.common.reach(&lp.common) + 0.9 {
             return Err(format!(
+                // java-string: sunrise-ctl reply text, not a vanilla string
                 "block {pos:?} is {d:.1} blocks away, out of reach ({:.1}); goto it first",
                 self.reach(&lp.common)
             )
@@ -1457,7 +1461,11 @@ impl crate::game::ClientGame<'_> {
                 let near = a.num("near", 0.6)?.max(0.3);
                 let timeout = a.num("timeout", 60.0)?;
                 let p = lp.common.pl.player.as_ref().ok_or("no player")?.position;
-                let from = [p.x.floor() as i32, p.y.round() as i32, p.z.floor() as i32];
+                let from = [
+                    p.x.floor() as i32,
+                    jmath::round_f64(p.y) as i32,
+                    p.z.floor() as i32,
+                ];
                 let (path, warning) = match self.find_path(lp, from, target, near, &[]) {
                     Some(path) => (path, None),
                     None if a.has("direct") => (
@@ -1553,7 +1561,7 @@ impl crate::game::ClientGame<'_> {
                 // Turn there with the mouse instead: the shorter way round.
                 let target = (lp.common.pl.yaw, lp.common.pl.pitch);
                 (lp.common.pl.yaw, lp.common.pl.pitch) = before;
-                let dyaw = f64::from(target.0 - before.0 + 180.0).rem_euclid(360.0) - 180.0;
+                let dyaw = f64::from(mth::wrap_degrees_f32(target.0 - before.0));
                 let dpitch = f64::from(target.1 - before.1);
                 let motion =
                     sunrise_client::mouse::motion_for_turn(dyaw, dpitch, self.look_options(lp));
@@ -1784,9 +1792,11 @@ impl crate::game::ClientGame<'_> {
             }
             "click-button" => {
                 let label = line
+                    // java-string: sunrise-ctl command line, not vanilla text
                     .trim_start()
                     .strip_prefix("click-button")
                     .unwrap_or("")
+                    // java-string: sunrise-ctl command line, not vanilla text
                     .trim()
                     .trim_matches('"');
                 if label.is_empty() {
@@ -1873,6 +1883,7 @@ impl crate::game::ClientGame<'_> {
             "type" if self.client.title.0.is_some() => {
                 // type [--field name|seed] [--replace] TEXT on the title screens.
                 let mut text = line
+                    // java-string: sunrise-ctl command line, not vanilla text
                     .trim_start()
                     .strip_prefix("type")
                     .unwrap_or("")
@@ -1883,8 +1894,10 @@ impl crate::game::ClientGame<'_> {
                 loop {
                     if let Some(rest) = text.strip_prefix("--replace") {
                         replace = true;
+                        // java-string: sunrise-ctl command line, not vanilla text
                         text = rest.trim_start();
                     } else if let Some(rest) = text.strip_prefix("--field") {
+                        // java-string: sunrise-ctl command line, not vanilla text
                         let rest = rest.trim_start();
                         let (name, rest) = rest.split_once(' ').unwrap_or((rest, ""));
                         field = Some(name.to_owned());
@@ -1947,9 +1960,11 @@ impl crate::game::ClientGame<'_> {
             "command" => {
                 self.need_world()?;
                 let text = line
+                    // java-string: sunrise-ctl command line, not vanilla text
                     .trim_start()
                     .strip_prefix("command")
                     .unwrap_or("")
+                    // java-string: sunrise-ctl command line, not vanilla text
                     .trim();
                 let text = text.strip_prefix('/').unwrap_or(text);
                 if text.is_empty() {
@@ -2586,7 +2601,7 @@ impl crate::game::ClientGame<'_> {
             }
             let from = [
                 p[0].floor() as i32,
-                p[1].round() as i32,
+                jmath::round_f64(p[1]) as i32,
                 p[2].floor() as i32,
             ];
             let Some(path) = self.find_path(lp, from, g.target, g.near, &g.blocked) else {
@@ -2610,7 +2625,7 @@ impl crate::game::ClientGame<'_> {
         };
         let d = [aim[0] - p[0], aim[2] - p[2]];
         if d[0].abs() + d[1].abs() > 1e-3 {
-            lp.common.pl.yaw = (-d[0]).atan2(d[1]).to_degrees() as f32;
+            lp.common.pl.yaw = (mth::atan2(-d[0], d[1]) * f64::from(mth::RAD_TO_DEG)) as f32;
         }
         self.press_device_key(KeyCode::KeyW, Source::Agent);
         if g.sprint {
@@ -2729,6 +2744,7 @@ impl crate::game::ClientGame<'_> {
             "block_before": self.state_string(b.before),
             "block": self.state_string(state),
             "ticks": b.broke_tick - b.started_tick,
+            // ORDER-FREE: counts() folds the stacks into a sorted sunrise-ctl JSON map
             "drops": counts(b.drops.values().cloned()),
             "picked_up": delta(&b.inventory, &self.inventory_counts(lp)),
             "held": self.held(&lp.common).map(|s| self.stack_value(s)),

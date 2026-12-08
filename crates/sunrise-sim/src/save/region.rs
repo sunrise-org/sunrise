@@ -139,7 +139,7 @@ pub(super) fn write_prepared_region_records(
     sync_data: &impl Fn(&fs::File) -> std::io::Result<()>,
 ) -> RegionWriteOutcome {
     type RegionWrite<'a> = (ChunkPos, &'a Record, Option<CompressedWrite>);
-    let mut by_region: BTreeMap<(i32, i32), Vec<RegionWrite<'_>>> = BTreeMap::new();
+    let mut by_region: BTreeMap<(i32, i32), Vec<RegionWrite<'_>>> = BTreeMap::new(); // LOOKUP
     let mut outcome = RegionWriteOutcome::default();
     let failed = &mut outcome.failed_records;
     for (&((x, z), source), record) in records.iter().zip(compressed) {
@@ -154,6 +154,7 @@ pub(super) fn write_prepared_region_records(
             }
         }
     }
+    // ORDER-FREE: sorted keys
     for ((rx, rz), mut list) in by_region {
         // Clearing chunks of a region that doesn't exist changes nothing.
         let create = list.iter().any(|(_, _, r)| r.is_some());

@@ -1815,7 +1815,10 @@ impl crate::game::ServerGame<'_> {
         let carried = self.server.portals.carried_motion.remove(&id);
         // A boat or mob arrives still; a cart rolls on at the known motion it crossed with.
         let motion = ArrivalMotion::Set(if cart {
-            crate::teleport_transition::cart_known_movement(carried.unwrap_or(Vec3::ZERO))
+            crate::teleport_transition::cart_known_movement_with(
+                carried.unwrap_or(Vec3::ZERO),
+                self.minecart_improvements(),
+            )
         } else {
             Vec3::ZERO
         });
@@ -2348,3 +2351,4 @@ impl crate::game::ServerGame<'_> {
         }
     }
 }
+use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;

@@ -1,8 +1,10 @@
 //! Mob controls: `MoveControl` (with the flying and smooth-swimming
 //! variants), `LookControl`, `JumpControl` and `BodyRotationControl`.
-use super::{Mob, MobWorld, Species, living::wrap};
+use super::{Mob, MobWorld, Species};
 use crate::store::base::EntityBase;
 use sunrise_core::geometry::trig;
+pub use sunrise_core::mth::rotate_if_necessary;
+use sunrise_core::mth::{degrees_difference, wrap_degrees_f32};
 
 /// `2.5000003E-7F` widened: the squared distance controls treat as arrived.
 const ARRIVED: f64 = 2.500_000_3e-7_f32 as f64;
@@ -63,7 +65,7 @@ impl MoveControl {
 }
 /// MoveControl.rotlerp: turn at most `max` degrees, result in [0, 360].
 pub fn rotlerp(a: f32, b: f32, max: f32) -> f32 {
-    let diff = wrap(b - a).clamp(-max, max);
+    let diff = degrees_difference(a, b).clamp(-max, max);
     let mut r = a + diff;
     if r < 0.0 {
         r += 360.0;
@@ -72,14 +74,9 @@ pub fn rotlerp(a: f32, b: f32, max: f32) -> f32 {
     }
     r
 }
-/// Control.rotateTowards.
+/// `Control.rotateTowards`, and `Mob.lookAt`'s `rotlerp`: the clamped turn, no wrap of the result.
 pub fn rotate_towards(from: f32, to: f32, max: f32) -> f32 {
-    from + wrap(to - from).clamp(-max, max)
-}
-/// Mth.rotateIfNecessary.
-pub fn rotate_if_necessary(base: f32, target: f32, max: f32) -> f32 {
-    let d = wrap(target - base).clamp(-max, max);
-    target - d
+    from + degrees_difference(from, to).clamp(-max, max)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub enum LookKind {
@@ -139,8 +136,8 @@ impl Mob {
         let sd = (dx * dx + dz * dz).sqrt();
         let y_rot = trig::atan2_degrees(dz, dx) - 90.0;
         let x_rot = -trig::atan2_degrees(dy, sd);
-        self.head_pitch = rotate_toward_max(self.head_pitch, x_rot, x_max);
-        self.yaw = rotate_toward_max(self.yaw, y_rot, y_max);
+        self.head_pitch = rotate_towards(self.head_pitch, x_rot, x_max);
+        self.yaw = rotate_towards(self.yaw, y_rot, y_max);
     }
     /// MoveControl.tick (and the flying / smooth-swimming variants).
     pub fn move_control_tick(
@@ -239,7 +236,7 @@ impl Mob {
                             let sd = (xd * xd + zd * zd).sqrt();
                             if yd.abs() > EPSILON || sd.abs() > EPSILON {
                                 let x_rot = -trig::atan2_degrees(yd, sd);
-                                let x_rot = wrap(x_rot).clamp(-max_turn_x, max_turn_x);
+                                let x_rot = wrap_degrees_f32(x_rot).clamp(-max_turn_x, max_turn_x);
                                 self.head_pitch = rotate_towards(self.head_pitch, x_rot, 5.0);
                             }
                             let angle = f64::from(self.head_pitch * trig::DEG_TO_RAD);
@@ -247,7 +244,7 @@ impl Mob {
                             self.ai.zza = c * speed;
                             self.ai.yya = -s * speed;
                         } else {
-                            let left = wrap(self.yaw - y_rot).abs();
+                            let left = degrees_difference(y_rot, self.yaw).abs();
                             let factor = 1.0 - ((left - 10.0) / 50.0).clamp(0.0, 1.0);
                             self.set_speed(speed * outside * factor);
                         }
@@ -313,10 +310,12 @@ impl Mob {
                 // `getCollisionShape(level, pos).max(Y)`: a published shape's (#1666).
                 let top = w.collision_top(bx, by, bz);
                 let name = &w.facts.get(state).name;
-                let door_or_fence = name.ends_with("_door") || name.ends_with("fence");
                 if yd > self.kind.step_height
                     && xd * xd + zd * zd < f64::from(self.width().max(1.0))
-                    || top > 0.0 && position.y < top + f64::from(by) && !door_or_fence
+                    || top > 0.0
+                        && position.y < top + f64::from(by)
+                        && !w.has_tag("minecraft:doors", name)
+                        && !w.has_tag("minecraft:fences", name)
                 {
                     self.ai.jump = true;
                     self.ai.mov.operation = Operation::Jumping;
@@ -375,7 +374,7 @@ impl Mob {
                     self.head_yaw =
                         rotate_towards(self.head_yaw, self.body_yaw, look.y_max_rot_speed);
                 }
-                let diff = wrap(self.head_yaw - self.body_yaw);
+                let diff = degrees_difference(self.body_yaw, self.head_yaw);
                 if diff < -max {
                     self.body_yaw -= 4.0;
                 } else if diff > max {
@@ -498,10 +497,6 @@ impl BodyRotation {
         }
     }
 }
-/// Entity.rotlerp used by Mob.lookAt (clamped turn, no wrap of the result).
-fn rotate_toward_max(from: f32, to: f32, max: f32) -> f32 {
-    from + wrap(to - from).clamp(-max, max)
-}
 
 #[cfg(test)]
 mod goat_head_tests {
@@ -532,7 +527,7 @@ mod goat_head_tests {
             m.ai.look.x_max_rot_angle = 40.0;
             m.ai.look.cooldown = 20;
             m.mob.look_control_tick(&m.base);
-            wrap(m.head_yaw - m.body_yaw)
+            degrees_difference(m.body_yaw, m.head_yaw)
         };
         let goat = turned(Species::Goat);
         assert!(

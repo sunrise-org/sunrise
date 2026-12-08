@@ -48,8 +48,8 @@ pub struct State {
     preset_pressed: Option<usize>,
     preset_scroll: ui::Scroll,
     presets: Vec<Preset>,
-    blocks: BTreeSet<String>,
-    biomes: BTreeSet<String>,
+    blocks: BTreeSet<String>, // LOOKUP
+    biomes: BTreeSet<String>, // LOOKUP
 }
 #[derive(Clone, Debug)]
 struct Preset {
@@ -149,7 +149,7 @@ fn load(
 ) -> (Vec<Preset>, BTreeSet<String>, BTreeSet<String>) {
     let mut presets = Vec::new();
     let kind = "worldgen/flat_level_generator_preset";
-    let in_packs: BTreeMap<&str, &str> = overrides.entries(FLAT_PRESETS).collect();
+    let in_packs: BTreeMap<&str, &str> = overrides.entries(FLAT_PRESETS).collect(); // LOOKUP
     let preset_text = |id: &str| -> Option<String> {
         if let Some(json) = in_packs.get(id) {
             return Some((*json).to_owned());

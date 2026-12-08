@@ -12,7 +12,7 @@ use {
 
 const VALUE_CODEC: AttachmentCodec<i32> = AttachmentCodec {
     encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-    decode: |c, _| match c.get(&"n".into()) {
+    decode: |c, _| match c.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(mod_api::AttachmentError::Decode),
     },
@@ -20,7 +20,7 @@ const VALUE_CODEC: AttachmentCodec<i32> = AttachmentCodec {
 
 const VALUE_SYNC_CODEC: AttachmentSyncCodec<i32> = AttachmentSyncCodec {
     encode: |n, _, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-    decode: |c, _| match c.get(&"n".into()) {
+    decode: |c, _| match c.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(mod_api::AttachmentError::Decode),
     },

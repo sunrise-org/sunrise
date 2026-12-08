@@ -225,13 +225,14 @@ fn a_placed_feature_runs_its_modifiers_before_the_feature() {
 #[test]
 #[ignore = "daily"]
 fn a_biome_filter_refuses_only_when_reached() {
-    use sunrise_core::random::{LegacyRandom, RandomSource};
+    use sunrise_core::random::{LegacyRandom, LevelRandom, RandomSource};
     for (seed, reached) in [(5133, true), (0, false)] {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 ground(game, lp, false);
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
-                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(seed);
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(LegacyRandom::new(seed));
                 let before = lp.common.lv.world.chunks.clone();
                 assert_eq!(
                     level.place_placed_feature(
@@ -266,8 +267,9 @@ fn a_biome_filter_refuses_only_when_reached() {
                     expected.next_int_bound(16).unwrap();
                     expected.next_int_bound(16).unwrap();
                 }
+                let actual = lp.common.lv.world.random.get();
                 assert_eq!(
-                    <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
+                    (actual.state(), actual.cached_gaussian()),
                     <(u64, Option<f64>)>::from(&expected)
                 );
             });

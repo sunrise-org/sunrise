@@ -302,7 +302,11 @@ fn cached_language(
 }
 
 fn replay_iterated_registries(iterated: &IteratedRegistries) -> std::result::Result<(), String> {
-    let mut living = std::collections::HashMap::with_capacity(iterated.entity_types.len());
+    // LOOKUP
+    let mut living = sunrise_core::fast_hash::FxHashMap::with_capacity_and_hasher(
+        iterated.entity_types.len(),
+        Default::default(),
+    );
     for (id, is_living) in &iterated.entity_types {
         living.insert(id.as_str(), *is_living);
     }

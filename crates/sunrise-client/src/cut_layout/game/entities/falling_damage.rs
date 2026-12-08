@@ -107,7 +107,6 @@ mod tests {
             .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
         lp.common.pl.armor[0] = helmet;
         game.apply_equipment(lp);
-        game.refresh_armor_protection(lp);
         *log.lock().unwrap() = Log::default();
     }
     fn hit(
@@ -201,8 +200,6 @@ mod tests {
                 helmet.damage = game.items().get(&helmet.item).unwrap().max_damage - 1;
                 helmet.enchant("minecraft:protection", 4);
                 start(game, lp, log, Some(helmet));
-                let status = &lp.common.pl.player.as_ref().unwrap().status;
-                assert_eq!(status.protection(ANVIL), 4.0);
                 hit(game, lp);
                 assert_eq!(lp.common.pl.armor[0], None);
                 // The quarter stays: `hurtServer` takes it whatever the helmet became.

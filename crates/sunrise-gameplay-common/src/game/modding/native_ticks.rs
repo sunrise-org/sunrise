@@ -44,7 +44,7 @@ pub fn place<T>(list: &[T], from: usize, is: impl Fn(&T) -> bool) -> Option<usiz
 /// told during the loop changed the list (`places`, by id), then by its id (`slots`), if it is
 /// still there.
 pub fn slot_place(
-    places: &Option<sunrise_level::fast_hash::FxHashMap<u32, usize>>,
+    places: &Option<sunrise_level::fast_hash::FxHashMap<u32, usize>>, // LOOKUP
     slots: &[u32],
     slot: usize,
 ) -> Option<usize> {

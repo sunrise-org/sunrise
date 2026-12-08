@@ -397,8 +397,7 @@ impl crate::game::ServerGame<'_> {
         let mut updated: Vec<([i32; 3], BlockStateId)> = Vec::new();
         // Whether the filter takes a state, worked out once per state: a fill visits up to 32768 blocks of a handful
         // of states, and matching a tag is a name lookup.
-        let mut matched: std::collections::HashMap<BlockStateId, bool> =
-            std::collections::HashMap::new();
+        let mut matched = sunrise_level::fast_hash::FxHashMap::default(); // LOOKUP
         // A tag can change a block entity whose block is already in place.
         let plain = !(destroy || hollow || outline) && block.nbt.is_none();
         for y in min[1]..=max[1] {
@@ -2343,7 +2342,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn tag_entries(&self, registry: &str, tag: &str) -> Vec<String> {
         let mut out = Vec::new();
         let mut pending = vec![tag.to_owned()];
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = sunrise_level::fast_hash::FxHashSet::default(); // LOOKUP
         while let Some(t) = pending.pop() {
             if !seen.insert(t.clone()) {
                 continue;

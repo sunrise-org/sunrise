@@ -36,7 +36,7 @@ impl ComponentStack {
             item: item.to_owned(),
             count,
             map: components.contains_key(&"minecraft:map_id".into()),
-            enchantments: enchantment_levels(components.get(&"minecraft:enchantments".into())),
+            enchantments: enchantment_levels(components.get_str("minecraft:enchantments")),
             components: components
                 .iter()
                 .map(|(id, value)| (id.to_string_lossy(), Some(value.clone())))

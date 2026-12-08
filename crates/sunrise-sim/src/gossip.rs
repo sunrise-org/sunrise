@@ -98,6 +98,7 @@ impl Entry {
 /// `GossipContainer`: per target, the value of each gossip type (0: none), in `HashMap<UUID, _>` order.
 #[derive(Clone, Default)]
 pub struct Gossips {
+    // ORDER: GossipContainer.gossips
     map: JavaHashMap<JavaUuid, [i32; 5]>,
 }
 impl PartialEq for Gossips {

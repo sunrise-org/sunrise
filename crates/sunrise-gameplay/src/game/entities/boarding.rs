@@ -5,7 +5,7 @@ use super::ride_transitions::{
     VanillaRidePolicy, ride_eject, ride_input, ride_start, ride_stop, ride_take_jump,
 };
 use crate::game::ServerGame;
-use crate::game::server_side::{ServerAtRef, entity_io};
+use crate::game::server_side::{ServerAtRef, entity_io, players::ServerPlayers};
 use mod_api::{EntityId, PlayerRecord};
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::lan::{PlayerBodies as _, PlayerKey, player_record::PlayerBody};
@@ -16,6 +16,7 @@ use sunrise_sim::store::{
     level_lifetime::{LevelInstance, LevelPin, LevelRegistryPin as _},
     occupant::ServerOccupant,
     riding::RideRefusal,
+    riding_authority::is_boat_kind,
 };
 
 /// The exact handle of an occupant still admitted in `store`.
@@ -467,6 +468,10 @@ impl ServerGame<'_> {
         let first = self.common.posed_rider != riding;
         self.common.posed_rider = riding;
         if let Some(p) = lp.common.pl.player.as_mut() {
+            // The walk's `position_passenger` already seated it this tick.
+            if p.position == at {
+                return;
+            }
             self.common.previous_position = if first { at } else { p.position };
             p.position = at;
             p.velocity = Vec3::ZERO;
@@ -677,20 +682,62 @@ impl ServerGame<'_> {
         self.position_passenger(lp, vehicle, rider);
     }
 
-    /// `Entity.positionRider` for one seated entity: it takes its seat on `vehicle`; a player's seat is placed by its own turn.
+    /// `Entity.positionRider` for one seated occupant, at `tickPassenger` time: it takes its seat on `vehicle`.
     pub(in crate::game) fn position_passenger(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: ServerOccupant,
         rider: ServerOccupant,
     ) {
-        if rider.player().is_some() {
+        if let ServerOccupant::Player(body) = rider {
+            if let Some(at) = self.player_passenger_seat(lp, vehicle, rider) {
+                self.seat_player_body(lp, body.key, at);
+            }
             return;
         }
         let Some(at) = self.server_passenger_riding_position(lp, vehicle, rider) else {
             return;
         };
         self.place_riders(lp, &[(rider, Vec3::new(at.x, at.y, at.z))]);
+    }
+
+    /// The seat a player passenger takes on `vehicle`: a boat's own, else the vehicle type's override or the shared seat math.
+    fn player_passenger_seat(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        vehicle: ServerOccupant,
+        rider: ServerOccupant,
+    ) -> Option<Vec3> {
+        let (vehicle_wire, rider_wire) = (
+            self.occupant_wire(lp, vehicle)?,
+            self.occupant_wire(lp, rider)?,
+        );
+        let boat = vehicle
+            .entity_key()
+            .and_then(|key| lp.common.lv.store.view().base(key))
+            .is_some_and(|base| !base.is_removed() && is_boat_kind(base.kind));
+        if boat {
+            Some(self.server_boat_seat_of(lp, vehicle_wire, rider_wire))
+        } else {
+            self.server_general_passenger_position(lp, vehicle_wire, rider_wire)
+        }
+    }
+
+    /// Moves player `key`'s body to `at`, keeping the place it left as its previous position.
+    fn seat_player_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+        at: Vec3,
+    ) {
+        let at = [at.x, at.y, at.z];
+        let mut players =
+            ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+        let Some(mut body) = players.body_parts(key) else {
+            return;
+        };
+        body.presence.previous_position = body.body.view().position();
+        body.body.set_position(at);
     }
 }
 

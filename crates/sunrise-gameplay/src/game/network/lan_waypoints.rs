@@ -1,9 +1,10 @@
 //! The locator bar of the players on a served world (lan/waypoints.rs): what
 //! each player looks like to their level's waypoint manager this tick.
+use super::Dim;
 use super::commands::Target;
 use super::lan_crafting::NO_RECORD;
 use crate::game::server_side::players::ServerPlayersRef;
-use std::collections::{HashMap, HashSet};
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_protocol::packets::play::Clientbound;
 use sunrise_sim::lan::waypoints::{self, PLAYER_RANGE};
 use sunrise_sim::lan::{PlayerBodies as _, PlayerRecords as _};
@@ -12,11 +13,10 @@ use sunrise_sim::motion::MotionEvent;
 /// Reusable per-tick buffers for [`crate::game::ServerGame::lan_update_waypoints`].
 #[derive(Default)]
 pub(in crate::game) struct WaypointScratch {
-    players: Vec<(String, bool, waypoints::Player)>,
+    players: Vec<(mod_api::DimensionKey, bool, waypoints::Player)>,
     n_players: usize,
     respawned: Vec<u128>,
-    levels: Vec<String>,
-    n_levels: usize,
+    levels: Vec<mod_api::DimensionKey>,
     here: Vec<waypoints::Player>,
     n_here: usize,
     away: Vec<(u128, u32)>,
@@ -24,22 +24,9 @@ pub(in crate::game) struct WaypointScratch {
     sim: waypoints::TickScratch,
 }
 
-impl WaypointScratch {
-    fn push_level(&mut self, level: &str) {
-        if self.n_levels < self.levels.len() {
-            let slot = &mut self.levels[self.n_levels];
-            slot.clear();
-            slot.push_str(level);
-        } else {
-            self.levels.push(level.to_owned());
-        }
-        self.n_levels += 1;
-    }
-}
-
 fn tick_waypoint_levels(
-    waypoints: &mut HashMap<String, waypoints::Waypoints>,
-    waypoint_dead: &mut HashSet<u128>,
+    waypoints: &mut FxHashMap<mod_api::DimensionKey, waypoints::Waypoints>, // LOOKUP
+    waypoint_dead: &mut FxHashSet<u128>,                                    // LOOKUP
     scratch: &mut WaypointScratch,
     locator_bar: bool,
 ) {
@@ -53,34 +40,28 @@ fn tick_waypoint_levels(
             scratch.respawned.push(p.uuid);
         }
     }
+    // ORDER-FREE: pure membership pruning.
     waypoint_dead.retain(|uuid| players.iter().any(|(_, _, p)| p.uuid == *uuid));
-    scratch.n_levels = 0;
-    for level in waypoints.keys() {
-        scratch.push_level(level);
-    }
+    scratch.levels.clear();
+    // ORDER-FREE: sorted by canonical dimension name right below.
+    scratch.levels.extend(waypoints.keys().copied());
     for i in 0..scratch.n_players {
-        let level = scratch.players[i].0.as_str();
-        if !scratch.levels[..scratch.n_levels]
-            .iter()
-            .any(|l| l.as_str() == level)
-        {
-            if scratch.n_levels < scratch.levels.len() {
-                scratch.levels[scratch.n_levels].clone_from(&scratch.players[i].0);
-            } else {
-                scratch.levels.push(scratch.players[i].0.clone());
-            }
-            scratch.n_levels += 1;
+        let level = scratch.players[i].0;
+        if !scratch.levels.contains(&level) {
+            scratch.levels.push(level);
         }
     }
-    scratch.levels[..scratch.n_levels].sort();
+    scratch
+        .levels
+        .sort_unstable_by_key(|level| Dim::from_key(*level).id());
     scratch.out.clear();
-    for li in 0..scratch.n_levels {
-        let level = scratch.levels[li].as_str();
+    for li in 0..scratch.levels.len() {
+        let level = scratch.levels[li];
         scratch.n_here = 0;
         scratch.away.clear();
         for i in 0..scratch.n_players {
-            let (ref p_level, _, ref p) = scratch.players[i];
-            if p_level.as_str() == level {
+            let (p_level, _, ref p) = scratch.players[i];
+            if p_level == level {
                 if scratch.n_here < scratch.here.len() {
                     scratch.here[scratch.n_here].copy_from(p);
                 } else {
@@ -91,10 +72,7 @@ fn tick_waypoint_levels(
                 scratch.away.push((p.uuid, conn));
             }
         }
-        if !waypoints.contains_key(level) {
-            waypoints.insert(level.to_owned(), waypoints::Waypoints::default());
-        }
-        let manager = waypoints.get_mut(level).expect("inserted above");
+        let manager = waypoints.entry(level).or_default();
         manager.tick_level_into(
             &scratch.here[..scratch.n_here],
             &scratch.away,
@@ -105,7 +83,7 @@ fn tick_waypoint_levels(
         );
         // Nobody left in the level: nothing to remember there.
         if scratch.n_here == 0 {
-            waypoints.remove(level);
+            waypoints.remove(&level);
         }
     }
 }
@@ -265,7 +243,7 @@ impl crate::game::ServerGame<'_> {
         let Some(guest) = host.hub.guest(conn) else {
             return;
         };
-        let level = guest.dimension.clone();
+        let level = Dim::named(&guest.dimension).key();
         if !host.waypoints.contains_key(&level) {
             return;
         }
@@ -273,7 +251,7 @@ impl crate::game::ServerGame<'_> {
         let players: Vec<_> = host
             .hub
             .online_players()
-            .filter(|g| g.dimension == level)
+            .filter(|g| Dim::named(&g.dimension).key() == level)
             .map(|g| self.waypoint_player(lp, g))
             .collect();
         let locator_bar = self
@@ -310,15 +288,16 @@ impl crate::game::ServerGame<'_> {
         let players_ref = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
         for g in host.hub.online_players() {
             let dead = players_ref.body_view(g.player).expect(NO_RECORD).death.dead;
+            let level = Dim::named(&g.dimension).key();
             if scratch.n_players < scratch.players.len() {
                 let slot = &mut scratch.players[scratch.n_players];
-                slot.0.clone_from(&g.dimension);
+                slot.0 = level;
                 slot.1 = dead;
                 self.fill_waypoint_player(lp, g, &mut slot.2);
             } else {
                 scratch
                     .players
-                    .push((g.dimension.clone(), dead, self.waypoint_player(lp, g)));
+                    .push((level, dead, self.waypoint_player(lp, g)));
             }
             scratch.n_players += 1;
         }
@@ -347,8 +326,8 @@ impl crate::game::ServerGame<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{Target, WaypointScratch, tick_waypoint_levels};
-    use std::collections::{HashMap, HashSet};
+    use super::{Dim, Target, WaypointScratch, tick_waypoint_levels};
+    use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
     use sunrise_protocol::packets::play::{
         Clientbound, TrackedWaypoint, WaypointId, WaypointTarget, waypoint_operation,
     };
@@ -396,14 +375,14 @@ mod tests {
     fn load_scratch(scratch: &mut WaypointScratch, entries: &[(&str, bool, &waypoints::Player)]) {
         scratch.n_players = 0;
         for &(dim, dead, p) in entries {
+            let level = Dim::named(dim).key();
             if scratch.n_players < scratch.players.len() {
                 let slot = &mut scratch.players[scratch.n_players];
-                slot.0.clear();
-                slot.0.push_str(dim);
+                slot.0 = level;
                 slot.1 = dead;
                 slot.2.copy_from(p);
             } else {
-                scratch.players.push((dim.to_owned(), dead, p.clone()));
+                scratch.players.push((level, dead, p.clone()));
             }
             scratch.n_players += 1;
         }
@@ -425,8 +404,8 @@ mod tests {
 
     #[test]
     fn waypoint_levels_preserve_packets_order_teardown_and_zero_steady_allocs() {
-        let mut map: HashMap<String, waypoints::Waypoints> = HashMap::new();
-        let mut dead: HashSet<u128> = HashSet::new();
+        let mut map: FxHashMap<mod_api::DimensionKey, waypoints::Waypoints> = FxHashMap::default();
+        let mut dead: FxHashSet<u128> = FxHashSet::default();
         let mut scratch = WaypointScratch::default();
 
         let a = make_player(1, 10, [0.5, 64.0, 0.5]);
@@ -435,8 +414,8 @@ mod tests {
         let d = make_player(4, 40, [12.5, 64.0, 0.5]);
 
         fn run_step(
-            map: &mut HashMap<String, waypoints::Waypoints>,
-            dead: &mut HashSet<u128>,
+            map: &mut FxHashMap<mod_api::DimensionKey, waypoints::Waypoints>,
+            dead: &mut FxHashSet<u128>,
             scratch: &mut WaypointScratch,
             entries: &[(&str, bool, &waypoints::Player)],
             expected: Vec<(u32, Vec<u8>)>,
@@ -595,7 +574,7 @@ mod tests {
                 expected_packet(20, 4, waypoint_operation::UNTRACK, WaypointTarget::Empty),
             ],
         );
-        assert!(!map.contains_key("minecraft:the_nether"));
+        assert!(!map.contains_key(&mod_api::DimensionKey::NETHER));
         assert_eq!(map.len(), 2);
 
         // Death records B in waypoint_dead; respawn untracks B everywhere and re-tracks C and D for B.
@@ -608,7 +587,7 @@ mod tests {
             ],
             vec![],
         );
-        assert_eq!(dead, HashSet::from([2]));
+        assert_eq!(dead, FxHashSet::from_iter([2]));
         step!(
             &[
                 ("minecraft:overworld", false, &a),
@@ -816,7 +795,10 @@ mod tests {
                 game.lan_update_waypoints(lp);
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(host.waypoint_scratch.n_players, 2);
-                assert!(host.waypoints.contains_key("minecraft:overworld"));
+                assert!(
+                    host.waypoints
+                        .contains_key(&mod_api::DimensionKey::OVERWORLD)
+                );
             });
         });
     }

@@ -250,8 +250,11 @@ fn wanted_position_names_invalid_inputs_and_refuses_unavailable_mobs() {
                 None
             );
             lp.common.lv.bodies.mobs = taken;
-            let mut dragon =
-                sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+            let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                Vec3::ZERO,
+                0.0,
+                sunrise_level::random_source::fresh_entity_random(),
+            );
             dragon.id = 15;
             game.admit_dragon(lp, dragon, None);
             let dragon = game.mob(lp, game.entity(lp, 15).unwrap()).unwrap();

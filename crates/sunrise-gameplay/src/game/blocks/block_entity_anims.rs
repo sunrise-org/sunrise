@@ -400,7 +400,7 @@ impl ServerGame<'_> {
                 }
             }
         }
-        let found_set: FxHashSet<[i32; 3]> = found.iter().copied().collect();
+        let found_set: FxHashSet<[i32; 3]> = found.iter().copied().collect(); // LOOKUP
         let stale: Vec<[i32; 3]> = lp
             .lv
             .anims

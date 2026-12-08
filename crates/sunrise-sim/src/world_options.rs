@@ -154,8 +154,8 @@ impl FlatSettings {
     /// as vanilla falls back to the preset's own settings.
     pub fn parse(
         text: &str,
-        blocks: &BTreeSet<String>,
-        biomes: &BTreeSet<String>,
+        blocks: &BTreeSet<String>, // LOOKUP
+        biomes: &BTreeSet<String>, // LOOKUP
         base: &Self,
     ) -> Option<Self> {
         let (layer_text, biome_text) = text.split_once(';').unwrap_or((text, ""));

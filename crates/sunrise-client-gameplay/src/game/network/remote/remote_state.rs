@@ -30,7 +30,7 @@ impl Remote {
     /// The server's synchronized `minecraft:timeline` registry and bound `minecraft:timeline`
     /// tags, decoded for client `Environment` construction.
     pub(in crate::game) fn synced_timelines(&self) -> sunrise_level::environment::TimelineTable {
-        let mut timelines = std::collections::BTreeMap::new();
+        let mut timelines = std::collections::BTreeMap::new(); // LOOKUP
         if let Some(entries) = self.registries.registries.get("minecraft:timeline") {
             for (name, data) in entries {
                 let Some(tag) = data else {
@@ -47,7 +47,7 @@ impl Remote {
                 }
             }
         }
-        let mut tags = std::collections::BTreeMap::new();
+        let mut tags = std::collections::BTreeMap::new(); // LOOKUP
         if let Some(tag_map) = self.registries.tags.get("minecraft:timeline") {
             for (tag, ids) in tag_map {
                 let members = ids

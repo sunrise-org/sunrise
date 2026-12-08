@@ -37,9 +37,10 @@ impl crate::game::ServerGame<'_> {
         speeds: &mut super::super::lan_attributes::SpeedByType,
         e: &mut sunrise_sim::lan::entity::EntityState,
     ) {
-        // HappyGhast.aiStep: requiresPrecisePosition while on a still timeout.
-        e.precise = m.species() == sunrise_sim::mobs::Species::HappyGhast
-            && sunrise_sim::mobs::happy_ghast::on_still_timeout(m);
+        // HappyGhast.aiStep: precise while on a still timeout; the tracker syncs its 0 -> >0 edge at once.
+        let ghast = m.species() == sunrise_sim::mobs::Species::HappyGhast;
+        e.precise = ghast && sunrise_sim::mobs::happy_ghast::on_still_timeout(m);
+        e.sync_when_precise = ghast;
         self.mob_attributes(m, speeds, &mut e.attributes);
     }
 }

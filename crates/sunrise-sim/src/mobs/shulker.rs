@@ -14,10 +14,10 @@ use super::{
 use crate::projectiles::{Projectile, ProjectileWorld, STEPS};
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::{
     geometry::{Aabb, Direction, ShapeOp, Vec3, VoxelShape},
-    random::{LegacyRandom, RandomSource},
+    random::{LevelRandom, RandomSource},
 };
 
 // Shulker state: `variant3` the attach face (3D data value), `counter` the
@@ -658,6 +658,14 @@ pub(super) fn set_pos(m: &mut Mob, base: &mut EntityBase, at: Vec3) -> bool {
     changed
 }
 
+/// `Shulker.setPos` on a client-recreated shulker: the block centre, no old slide, and `yBodyRot` 0.
+pub fn snap_spawn(m: &mut Mob, base: &mut EntityBase) {
+    set_pos(m, base, base.position());
+    m.previous = base.position();
+    m.body_yaw = 0.0;
+    m.previous_body_yaw = 0.0;
+}
+
 /// `Shulker.setPos`. A shulker's interpolation handler is `NO_OP`, so a move
 /// packet lands here instead of being stepped. Not a passenger: the position
 /// snaps to the block centre. A block change after the first tick closes the
@@ -744,7 +752,7 @@ pub fn run_pending_teleports(
     m: &mut Mob,
     base: &mut EntityBase,
     w: &MobWorld,
-    level_random: &mut LegacyRandom,
+    level_random: &mut LevelRandom,
     events: &mut Vec<MobEvent>,
 ) {
     hurt_teleport(m, base, w, events);
@@ -759,7 +767,7 @@ pub fn ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
     w: &MobWorld,
-    level_random: &mut LegacyRandom,
+    level_random: &mut LevelRandom,
     events: &mut Vec<MobEvent>,
 ) {
     run_pending_teleports(m, base, w, level_random, events);
@@ -772,7 +780,7 @@ fn hit_by_shulker_bullet(
     m: &mut Mob,
     base: &mut EntityBase,
     w: &MobWorld,
-    level_random: &mut LegacyRandom,
+    level_random: &mut LevelRandom,
     events: &mut Vec<MobEvent>,
 ) {
     let old_position = base.position();
@@ -1021,8 +1029,8 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     } else {
         0.0
     };
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", (s.y_rot - 180.0).to_radians());
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", (s.y_rot - 180.0) * DEG_TO_RAD);
 }
 
 #[cfg(test)]
@@ -1036,6 +1044,7 @@ mod tests {
     use crate::mobs::sensor_scan_tests::kind;
     use std::sync::Arc;
     use sunrise_core::nbt::Tag;
+    use sunrise_core::random::LegacyRandom;
 
     use sunrise_world::{
         attribute_map::ValueKind,

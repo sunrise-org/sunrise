@@ -102,16 +102,16 @@ impl Drop for Telling<'_, '_> {
 /// One level's share of a root commit: what finalizing settled and what publication has already done.
 struct LevelRun {
     key: LevelKey,
-    blocks: indexmap::IndexMap<Pos, KeptBlock, FxBuild>,
-    now: FxHashMap<Pos, BlockStateId>,
-    absent: FxHashSet<Pos>,
-    detached: FxHashMap<Pos, RemovedRow>,
+    blocks: indexmap::IndexMap<Pos, KeptBlock, FxBuild>, // ORDER: first-write replay order (no vanilla field)
+    now: FxHashMap<Pos, BlockStateId>,                   // LOOKUP
+    absent: FxHashSet<Pos>,                              // LOOKUP
+    detached: FxHashMap<Pos, RemovedRow>,                // LOOKUP
     clean_groups: Vec<(Pos, ConnectionCell)>,
-    cells: HashSet<Pos>,
-    told: HashSet<Result<Pos, Pos>>,
-    told_silent: FxHashSet<Pos>,
-    told_holders: FxHashSet<(BlockEntityIdentity, bool)>,
-    biome_columns: HashSet<(i32, i32)>,
+    cells: FxHashSet<Pos>,                                // LOOKUP
+    told: FxHashSet<Result<Pos, Pos>>,                    // LOOKUP
+    told_silent: FxHashSet<Pos>,                          // LOOKUP
+    told_holders: FxHashSet<(BlockEntityIdentity, bool)>, // LOOKUP
+    biome_columns: FxHashSet<(i32, i32)>,                 // LOOKUP
 }
 
 impl LevelRun {
@@ -123,11 +123,11 @@ impl LevelRun {
             absent: Default::default(),
             detached: Default::default(),
             clean_groups: Vec::new(),
-            cells: HashSet::new(),
-            told: HashSet::new(),
+            cells: FxHashSet::default(),
+            told: FxHashSet::default(),
             told_silent: FxHashSet::default(),
             told_holders: FxHashSet::default(),
-            biome_columns: HashSet::new(),
+            biome_columns: FxHashSet::default(),
         }
     }
 }
@@ -225,7 +225,7 @@ fn mob_mut(
 
 fn apply_body_rows(
     level: &mut sunrise_gameplay_common::game::CommonLevel,
-    died: &mut FxHashSet<u32>,
+    died: &mut FxHashSet<u32>, // LOOKUP
     catalog: &Arc<sunrise_world::attributes::entity::Catalog>,
     id: u32,
     rows: BodyRows,
@@ -1262,8 +1262,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn committed_block_items_before(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        block_entities: &indexmap::IndexMap<Pos, Kept, FxBuild>,
-        slots: &FxHashMap<(Pos, usize), KeptSlot>,
+        block_entities: &indexmap::IndexMap<Pos, Kept, FxBuild>, // ORDER: first-write replay order (no vanilla field)
+        slots: &FxHashMap<(Pos, usize), KeptSlot>,               // LOOKUP
         pos: Pos,
     ) -> Option<Vec<Option<ItemStack>>> {
         #[cfg(any(test, feature = "test-support"))]
@@ -1279,6 +1279,7 @@ impl crate::game::ServerGame<'_> {
         };
         let mut before = entity.items.clone();
         let mut patched = false;
+        // ORDER-FREE: distinct keys, each writes its own slot
         for (&(slot_pos, slot), kept) in slots {
             if slot_pos == pos {
                 if before.len() <= slot {
@@ -1430,6 +1431,7 @@ impl crate::game::ServerGame<'_> {
                 for (index, journal) in journals.iter().enumerate() {
                     let dim = journal.key.dim.id();
                     let touched = journal.block_entities.keys().copied();
+                    // ORDER-FREE: collected then sorted below
                     for pos in touched.chain(journal.slots.keys().map(|&(pos, _)| pos)) {
                         if super::slot_changes::block_menu_viewed(
                             &host.hub.guests,
@@ -1842,6 +1844,7 @@ impl crate::game::ServerGame<'_> {
             if let Some((PhysicalLevel { level, .. }, directory, lives)) =
                 self.server.levels.0.physical_level_edit(lp, key)
             {
+                // LOOKUP
                 let doomed: FxHashSet<u32> = (targets.iter())
                     .filter_map(|target| match target {
                         Target::Mob(id) => Some(*id),
@@ -2069,6 +2072,7 @@ impl crate::game::ServerGame<'_> {
             };
         }
         restore_energy_only(&mut level.world, &mut journal.energy_only);
+        // ORDER-FREE: distinct keys, each restores its own slot
         for ((pos, slot), kept) in journal.slots.drain() {
             if level.world.block_entities.generation(&pos) != kept.generation {
                 continue;

@@ -14,7 +14,12 @@ use std::{
     path::Path,
     sync::Arc,
 };
-use sunrise_core::{identifier::Identifier, nbt::Tag, random::RandomSource};
+use sunrise_core::{
+    fast_hash::{FxHashMap, FxHashSet},
+    identifier::Identifier,
+    nbt::Tag,
+    random::RandomSource,
+};
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
 use sunrise_world::{
     item_defaults::ItemDefaults,
@@ -423,7 +428,7 @@ pub struct ItemInfo {
     /// The ids of the item's default components (its prototype's keys).
     pub components: Vec<String>,
     /// Opaque native component defaults, keyed by their registered name.
-    pub custom_components: std::collections::BTreeMap<String, sunrise_core::nbt::Tag>,
+    pub custom_components: std::collections::BTreeMap<String, sunrise_core::nbt::Tag>, // LOOKUP
     /// A content mod's item: the vanilla item it copies (its `template`), whose
     /// behaviour it has where Sunrise follows the template (`ItemInfo::is`).
     /// None for vanilla's items.
@@ -631,7 +636,7 @@ fn registry_order(root: &Path, order: &[Arc<str>]) -> Vec<Arc<str>> {
     if listed.is_empty() {
         return order.to_vec();
     }
-    let known: HashSet<&str> = order.iter().map(|i| &**i).collect();
+    let known: FxHashSet<&str> = order.iter().map(|i| &**i).collect(); // LOOKUP
     listed
         .iter()
         .filter(|i| known.contains(i.as_str()))
@@ -692,10 +697,11 @@ impl BlockTagFlags {
     /// A member of several flags is marked with all of them, as testing each
     /// tag's set does.
     pub fn build(tags: &HashMap<String, HashSet<String>>, names: Arc<[Arc<str>]>) -> Self {
-        let mut by_name: HashMap<&str, u16> = HashMap::new();
+        let mut by_name: FxHashMap<&str, u16> = FxHashMap::default(); // LOOKUP
         for (flag, tag) in Self::ALL {
             if let Some(members) = tags.get(tag) {
                 for member in members {
+                    // ORDER-FREE: bitwise OR per member
                     *by_name.entry(member.as_str()).or_default() |= flag;
                 }
             }
@@ -740,7 +746,7 @@ type StewEffects = Arc<[(Arc<str>, i32)]>;
 #[derive(Default, serde::Deserialize)]
 struct BlockBindings {
     #[serde(default)]
-    items: HashMap<String, BlockItemBinding>,
+    items: FxHashMap<String, BlockItemBinding>, // LOOKUP
     #[serde(default)]
     blocks: Vec<BlockBinding>,
 }
@@ -774,6 +780,7 @@ impl BlockBindings {
     }
 
     fn item_blocks(&self) -> impl Iterator<Item = (&str, &str)> {
+        // ORDER-FREE: unique item keys
         self.items.iter().filter_map(|(item, binding)| {
             let block = binding.fields.block.as_deref()?;
             binding
@@ -784,8 +791,8 @@ impl BlockBindings {
         })
     }
 
-    fn stew_effects_by_item(&self) -> HashMap<String, StewEffects> {
-        let mut holders: HashMap<&str, StewEffects> = crate::flowers::FLOWER_STEW_EFFECTS
+    fn stew_effects_by_item(&self) -> FxHashMap<String, StewEffects> {
+        let mut holders: FxHashMap<&str, StewEffects> = crate::flowers::FLOWER_STEW_EFFECTS // LOOKUP
             .iter()
             .map(|&(block, id, ticks)| (block, Arc::from([(Arc::from(id), ticks)])))
             .collect();
@@ -812,14 +819,14 @@ pub struct Items {
     /// Shared Block.getItem snapshot, including blocks sharing another block's item.
     pub block_items: Arc<HashMap<String, String>>,
     // The item -> its BlockItem block -> effect holder lookup, resolved once at load.
-    suspicious_stew_effects: Arc<HashMap<String, StewEffects>>,
+    suspicious_stew_effects: Arc<FxHashMap<String, StewEffects>>, // LOOKUP
     /// Registry snapshot used to validate ingredient component payloads.
     pub component_registry: Arc<sunrise_game_data::registries::Registries>,
     /// Loaded component prototypes for concrete ingredient predicates.
     pub component_defaults: Arc<HashMap<String, sunrise_core::nbt::Compound>>,
     /// Default `minecraft:mob_visibility` by item id, with the `equippable`
     /// slot it applies in (`LivingEntity.getVisibilityPercent`).
-    mob_visibility: Arc<HashMap<Arc<str>, (String, MobVisibility)>>,
+    mob_visibility: Arc<FxHashMap<Arc<str>, (String, MobVisibility)>>, // LOOKUP
     pub order: Arc<Vec<Arc<str>>>,
     /// The same items in item registry (network id) order, as vanilla lists
     /// them; sorted by name when the registry export is missing.
@@ -871,8 +878,8 @@ pub struct Items {
 }
 /// Rows of the catalog's own registries for its first loot bind; the server rebinds with live rows.
 struct CatalogSources {
-    rows: [HashMap<String, u32>; 4],
-    block_tags: HashSet<String>,
+    rows: [FxHashMap<String, u32>; 4], // LOOKUP
+    block_tags: FxHashSet<String>,     // LOOKUP
 }
 
 impl CatalogSources {
@@ -881,7 +888,7 @@ impl CatalogSources {
             ids.into_iter()
                 .enumerate()
                 .map(|(row, id)| (id.to_owned(), row as u32))
-                .collect::<HashMap<_, _>>()
+                .collect::<FxHashMap<_, _>>() // LOOKUP
         };
         let mut blocks: Vec<&str> = items.block_items.keys().map(String::as_str).collect();
         blocks.sort_unstable();
@@ -902,7 +909,7 @@ impl CatalogSources {
         ];
         Self {
             rows,
-            block_tags: items.block_tags.keys().cloned().collect(),
+            block_tags: items.block_tags.keys().cloned().collect(), // ORDER-FREE: collected into a set
         }
     }
 }
@@ -1448,7 +1455,7 @@ impl Items {
         defaults: &ItemDefaults,
         entity_tags: LoadEntityTags<'_>,
     ) -> Result<Self> {
-        let mut block_for_item: HashMap<&str, BlockStateId> = HashMap::new();
+        let mut block_for_item: FxHashMap<&str, BlockStateId> = FxHashMap::default(); // LOOKUP
         for (i, s) in facts.states.iter().enumerate() {
             let default = registry.default_state(&s.name);
             if default == Some(BlockStateId(i as u32)) && &*s.item != "minecraft:air" {
@@ -1574,7 +1581,7 @@ impl Items {
         let bindings = BlockBindings::load(root)?;
         let items = Self::load_with(
             root,
-            &HashMap::new(),
+            &FxHashMap::default(),
             &bindings,
             overlay,
             defaults,
@@ -1586,7 +1593,7 @@ impl Items {
 
     fn load_with(
         root: &Path,
-        block_for_item: &HashMap<&str, BlockStateId>,
+        block_for_item: &FxHashMap<&str, BlockStateId>, // LOOKUP
         bindings: &BlockBindings,
         overlay: &PackOverlay,
         defaults: &ItemDefaults,
@@ -1596,28 +1603,29 @@ impl Items {
         let (component_registry, entity_type_tags) =
             ingredient_defaults::component_tables(root, overlay, entity_tags)?;
         let entity_tags = entity_type_tags.members();
-        let by_item = |name: &str| -> Result<HashMap<String, String>> {
+        let by_item = |name: &str| -> Result<FxHashMap<String, String>> {
+            // LOOKUP
             let path = root.join(name);
             match fs::read(&path) {
                 Ok(bytes) => Ok(serde_json::from_slice(&bytes)
                     .map_err(|e| format!("{}: {e}", path.display()))?),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(HashMap::new()),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(FxHashMap::default()),
                 Err(e) => Err(format!("{}: {e}", path.display()).into()),
             }
         };
         let mod_remainders = by_item(MOD_CRAFT_REMAINDERS)?;
         let mod_templates = by_item(MOD_ITEM_TEMPLATES)?;
         let path = root.join(MOD_ITEM_ARM_POSES);
-        let mod_arm_poses: HashMap<String, sunrise_core::arm_pose::ArmPose> =
+        let mod_arm_poses: FxHashMap<String, sunrise_core::arm_pose::ArmPose> = // LOOKUP
             match fs::read(&path) {
                 Ok(bytes) => serde_json::from_slice(&bytes)
                     .map_err(|e| format!("{}: {e}", path.display()))?,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => HashMap::new(),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => FxHashMap::default(),
                 Err(e) => return Err(format!("{}: {e}", path.display()).into()),
             };
         let mut items = HashMap::new();
         let mut order = Vec::new();
-        let mut mob_visibility = HashMap::new();
+        let mut mob_visibility = FxHashMap::default(); // LOOKUP
         for (name, c) in defaults.entries() {
             let id: Arc<str> = Arc::from(name.as_str());
             let tool = c["minecraft:tool"]["rules"]
@@ -1922,7 +1930,7 @@ impl Items {
 
     /// Bind `enchantment` tags against the currently installed enchantment definitions.
     pub fn bind_enchantment_tags(&mut self, root: &Path, overlay: &PackOverlay) -> Result<()> {
-        let known: HashSet<&str> = self
+        let known: FxHashSet<&str> = self // LOOKUP
             .enchantments
             .list
             .iter()
@@ -4002,9 +4010,9 @@ mod tests {
         let Some(sunrise_core::nbt::Tag::Compound(saved)) = saved else {
             panic!("the empty list is saved");
         };
-        assert_eq!(saved.get(&"!minecraft:banner_patterns".into()), None);
+        assert_eq!(saved.get_str("!minecraft:banner_patterns"), None);
         assert_eq!(
-            saved.get(&"minecraft:banner_patterns".into()),
+            saved.get_str("minecraft:banner_patterns"),
             Some(&sunrise_core::nbt::Tag::List(Vec::new()))
         );
         let (_, back) =
@@ -4047,9 +4055,9 @@ mod tests {
         let Some(sunrise_core::nbt::Tag::Compound(saved)) = saved else {
             panic!("the removal is saved");
         };
-        assert_eq!(saved.get(&"minecraft:damage".into()), None);
+        assert_eq!(saved.get_str("minecraft:damage"), None);
         assert_eq!(
-            saved.get(&"!minecraft:damage".into()).cloned(),
+            saved.get_str("!minecraft:damage").cloned(),
             removal_marker()
         );
     }

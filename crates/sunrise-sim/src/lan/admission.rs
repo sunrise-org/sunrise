@@ -1,6 +1,6 @@
 use super::{LoginStage, NetEvent, Shared};
+use crate::fast_hash::FxHashMap;
 use std::{
-    collections::HashMap,
     io,
     net::SocketAddr,
     sync::{Arc, atomic::Ordering},
@@ -21,8 +21,8 @@ pub(super) const SHUTDOWN: &str = "multiplayer.disconnect.server_shutdown";
 #[derive(Default)]
 pub(super) struct Admission {
     placed: Vec<Placed>,
-    pending: HashMap<u32, Pending>,
-    waiters: HashMap<u32, (u128, Arc<mio::Waker>)>,
+    pending: FxHashMap<u32, Pending>,                 // LOOKUP
+    waiters: FxHashMap<u32, (u128, Arc<mio::Waker>)>, // LOOKUP
 }
 
 struct Placed {
@@ -285,6 +285,7 @@ impl Admission {
     }
 
     fn wake_waiters(&self, matches: impl Fn(u128) -> bool) {
+        // ORDER-FREE: each matching waiter wakes independently
         for (uuid, wake) in self.waiters.values() {
             if matches(*uuid) {
                 let _ = wake.wake();

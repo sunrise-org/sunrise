@@ -682,7 +682,11 @@ pub mod tests {
         admit(game, lp, 13, "minecraft:armor_stand", |bodies, key| {
             bodies.armor_stands.insert(key, stand);
         });
-        let dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+        let dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+            Vec3::ZERO,
+            0.0,
+            sunrise_level::random_source::fresh_entity_random(),
+        );
         admit(game, lp, 14, "minecraft:ender_dragon", |bodies, key| {
             bodies.dragons.insert(key, dragon);
         });

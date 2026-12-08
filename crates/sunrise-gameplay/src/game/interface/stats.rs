@@ -5,7 +5,7 @@
 use super::Dim;
 #[cfg(any(test, feature = "test-support"))]
 use std::path::PathBuf;
-use sunrise_core::{geometry::Vec3, identifier::Identifier, random::RandomSource};
+use sunrise_core::{geometry::Vec3, identifier::Identifier, jmath, random::RandomSource};
 use sunrise_gameplay_common::game::PhantomSpawnResult;
 
 pub use sunrise_gameplay_common::stats::{Stats, locate_player_json, player_json};
@@ -331,8 +331,8 @@ impl crate::game::ServerGame<'_> {
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
-        let horizontal = ((d.x * d.x + d.z * d.z).sqrt() * 100.0).round() as i32;
-        let total = ((d.x * d.x + d.y * d.y + d.z * d.z).sqrt() * 100.0).round() as i32;
+        let horizontal = jmath::round_f32((d.x * d.x + d.z * d.z).sqrt() as f32 * 100.0);
+        let total = jmath::round_f32((d.x * d.x + d.y * d.y + d.z * d.z).sqrt() as f32 * 100.0);
         // Teleports are not travel.
         if total <= 0 || total > 1000 {
             return;
@@ -435,7 +435,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             None if climbing => {
-                self.award_custom_stat(lp, "climb_one_cm", (d.y * 100.0).round() as i32)
+                self.award_custom_stat(lp, "climb_one_cm", jmath::round_f64(d.y * 100.0) as i32)
             }
             None if on_ground => {
                 if horizontal > 0 {

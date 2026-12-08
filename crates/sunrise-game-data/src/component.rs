@@ -96,7 +96,7 @@ pub fn discard_component(value: Value) {
     while let Some(value) = pending.pop() {
         match value {
             Value::Array(values) => pending.extend(values),
-            Value::Object(values) => pending.extend(values.into_values()),
+            Value::Object(values) => pending.extend(values.into_values()), // ORDER-FREE: drop only, JSON map
             _ => {}
         }
     }
@@ -538,7 +538,7 @@ type Node = *const Value;
 /// Stack-machine results needed by a parent. A finished sibling must fit before
 /// another starts. A transfer removes the old charge before adding the new one.
 struct ComponentResults {
-    values: std::collections::HashMap<Node, (Piece, Style)>,
+    values: sunrise_core::fast_hash::FxHashMap<Node, (Piece, Style)>, // LOOKUP
     live: Option<OutputSize>,
 }
 
@@ -580,8 +580,8 @@ impl ComponentResults {
 /// that same context, but must not change how the cycle is cut elsewhere.
 #[derive(Default)]
 struct Expansion {
-    active: std::collections::HashSet<Node>,
-    memo: std::collections::HashMap<(Node, Option<usize>), std::rc::Rc<CachedPiece>>,
+    active: sunrise_core::fast_hash::FxHashSet<Node>, // LOOKUP
+    memo: sunrise_core::fast_hash::FxHashMap<(Node, Option<usize>), std::rc::Rc<CachedPiece>>, // LOOKUP
     path: usize,
     next_path: usize,
     cuts: usize,
@@ -644,7 +644,7 @@ fn build(
         expansion.active.insert(std::ptr::from_ref(v));
     }
     let mut done = ComponentResults {
-        values: std::collections::HashMap::new(),
+        values: sunrise_core::fast_hash::FxHashMap::default(),
         live: language.map(|_| OutputSize::default()),
     };
     while let Some(work) = pending.pop() {
@@ -1024,9 +1024,9 @@ pub fn validated_component(tag: &Tag) -> Option<Tag> {
     }
     match tag {
         Tag::Compound(map)
-            if map.len() == 1 && matches!(map.get(&"text".into()), Some(Tag::String(_))) =>
+            if map.len() == 1 && matches!(map.get_str("text"), Some(Tag::String(_))) =>
         {
-            map.get(&"text".into()).cloned()
+            map.get_str("text").cloned()
         }
         Tag::List(items) if items.len() == 1 => validated_component(&items[0]),
         _ => Some(tag.clone()),
@@ -1058,12 +1058,12 @@ fn is_valid_component_tag(tag: &Tag, depth: usize) -> bool {
                         | Tag::Double(_)
                 )
             };
-            let valid_content = match map.get(&"type".into()) {
+            let valid_content = match map.get_str("type") {
                 Some(Tag::String(ty)) => match ty.to_string_lossy().as_ref() {
                     "text" => is_str("text"),
                     "translatable" => is_str("translate"),
                     "keybind" => is_str("keybind"),
-                    "score" => matches!(map.get(&"score".into()), Some(Tag::Compound(_))),
+                    "score" => matches!(map.get_str("score"), Some(Tag::Compound(_))),
                     "selector" => is_str("selector"),
                     "nbt" => is_str("nbt"),
                     "object" => map.contains_key(&"player".into()) || is_str("sprite"),
@@ -1074,7 +1074,7 @@ fn is_valid_component_tag(tag: &Tag, depth: usize) -> bool {
                     is_str("text")
                         || is_str("translate")
                         || is_str("keybind")
-                        || matches!(map.get(&"score".into()), Some(Tag::Compound(_)))
+                        || matches!(map.get_str("score"), Some(Tag::Compound(_)))
                         || is_str("selector")
                         || is_str("nbt")
                         || map.contains_key(&"player".into())
@@ -1084,7 +1084,7 @@ fn is_valid_component_tag(tag: &Tag, depth: usize) -> bool {
             if !valid_content {
                 return false;
             }
-            if let Some(extra) = map.get(&"extra".into()) {
+            if let Some(extra) = map.get_str("extra") {
                 let Tag::List(items) = extra else {
                     return false;
                 };
@@ -1096,7 +1096,7 @@ fn is_valid_component_tag(tag: &Tag, depth: usize) -> bool {
                     return false;
                 }
             }
-            if let Some(color) = map.get(&"color".into()) {
+            if let Some(color) = map.get_str("color") {
                 let Tag::String(s) = color else {
                     return false;
                 };

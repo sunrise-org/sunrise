@@ -8,21 +8,7 @@ use super::commands::{Target, body_by_id};
 use mod_api::{EntityRef, SoundSource};
 use sunrise_sim::mobs::Species;
 
-/// `Monster`'s sound source is hostile, and so are a few mobs that are not
-/// `Monster`s: `Hoglin`, `Ghast`, `Phantom`, `Shulker` and the slimes
-/// (`AbstractCubeMob`).
-pub(in crate::game::server_side) fn hostile_species(species: Species) -> bool {
-    sunrise_sim::mobs::ai::is_monster(species)
-        || matches!(
-            species,
-            Species::Hoglin
-                | Species::Ghast
-                | Species::Phantom
-                | Species::Shulker
-                | Species::Slime
-                | Species::MagmaCube
-        )
-}
+pub(in crate::game::server_side) use sunrise_gameplay_common::game::creatures::hostile_species;
 
 impl crate::game::ServerGame<'_> {
     /// The level in place holds the entity: events and game events are

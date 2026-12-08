@@ -45,7 +45,7 @@
 //! ```ignore
 //! use sunrise_world::level::{self, Behaviours, LevelAccess, LevelEvent, PlaceContext, PlacementSource, Ticks, flags};
 //!
-//! struct GameLevel { chunks: Chunks, random: LegacyRandom, time: i64, events: Vec<LevelEvent> }
+//! struct GameLevel { chunks: Chunks, random: LevelRandom, time: i64, events: Vec<LevelEvent> }
 //! impl level::BlockEntityNeighbors for GameLevel {}
 //! impl LevelAccess for GameLevel {
 //!     fn block_state(&self, pos: BlockPos) -> BlockStateId { self.chunks.get(pos) }
@@ -54,7 +54,7 @@
 //!         Some(old)
 //!     }
 //!     fn is_loaded(&self, pos: BlockPos) -> bool { self.chunks.contains(pos.chunk()) }
-//!     fn random(&mut self) -> &mut LegacyRandom { &mut self.random }
+//!     fn random(&mut self) -> &mut LevelRandom { &mut self.random }
 //!     fn game_time(&self) -> i64 { self.time }
 //!     fn block_light(&self, pos: BlockPos) -> i32 { self.chunks.block_light(pos) }
 //!     fn sky_light(&self, pos: BlockPos) -> i32 { self.chunks.sky_light(pos) }
@@ -94,11 +94,12 @@ use crate::{
     registry::{BlockRegistry, BlockStateId},
 };
 use std::{collections::HashMap, io, path::Path, sync::Arc, sync::RwLock};
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::{
     LevelKey,
     geometry::{Aabb, Direction, VoxelShape},
     position::{BlockPos, ChunkPos},
-    random::LegacyRandom,
+    random::LevelRandom,
 };
 use sunrise_core::{
     connection_kind::ConnectionKind, dimension::Dimension, neighbour_update::NeighbourUpdate,
@@ -236,7 +237,7 @@ pub fn vanilla_sea_level(level: LevelKey) -> i32 {
 }
 
 #[derive(Default)]
-struct SeaLevels(HashMap<LevelKey, i32>);
+struct SeaLevels(FxHashMap<LevelKey, i32>); // LOOKUP
 
 impl SeaLevels {
     fn set(&mut self, levels: Vec<(LevelKey, i32)>) {
@@ -1108,7 +1109,7 @@ pub trait LevelAccess: BlockEntityNeighbors {
         false
     }
     /// Vanilla `level.random` (a `LegacyRandomSource`).
-    fn random(&mut self) -> &mut LegacyRandom;
+    fn random(&mut self) -> &mut LevelRandom;
     fn game_time(&self) -> i64;
     fn block_light(&self, _pos: BlockPos) -> i32 {
         0
@@ -1556,6 +1557,7 @@ pub struct Behaviours {
     pub props: Props,
     pub named: Named,
     pub tags: Tags,
+    pub item_axes: Arc<FxHashSet<String>>, // LOOKUP
     all_tags: HashMap<String, Arc<data::BlockSet>>,
     facts: Vec<StateFacts>,
     shapes: Vec<VoxelShape>,
@@ -2487,7 +2489,7 @@ mod liquid_container_tests {
         fn is_loaded(&self, pos: BlockPos) -> bool {
             self.base.is_loaded(pos)
         }
-        fn random(&mut self) -> &mut LegacyRandom {
+        fn random(&mut self) -> &mut LevelRandom {
             self.base.random()
         }
         fn game_time(&self) -> i64 {
@@ -2687,7 +2689,7 @@ mod entity_inside_state_tests {
         fn is_loaded(&self, pos: BlockPos) -> bool {
             self.base.is_loaded(pos)
         }
-        fn random(&mut self) -> &mut LegacyRandom {
+        fn random(&mut self) -> &mut LevelRandom {
             self.base.random()
         }
         fn game_time(&self) -> i64 {

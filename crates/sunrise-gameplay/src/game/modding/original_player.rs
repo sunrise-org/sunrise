@@ -250,7 +250,6 @@ impl crate::game::ServerGame<'_> {
         if was_death && let Some(portal) = self.guest_portal(conn) {
             *portal = Default::default();
         }
-        self.refresh_parked_guest_protection(conn);
         self.with_cloning_player(lp, conn, CloneScope::LendBody, |game, lp| {
             if let Some(original) = &mut original {
                 game.transactions

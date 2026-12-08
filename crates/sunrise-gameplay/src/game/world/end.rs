@@ -468,6 +468,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         // getHeightmapPos(MOTION_BLOCKING_NO_LEAVES, podium location).below()
+        let leaves = self.common.res.items().block_tags.get("minecraft:leaves");
         let mut y = (0..256)
             .rev()
             .find(|&y| {
@@ -477,7 +478,7 @@ impl crate::game::ServerGame<'_> {
                     .facts()
                     .get(lp.common.lv.world.block(0, y, 0));
                 (f.full_collision || f.fluid != sunrise_items::blocks::Fluid::None)
-                    && !f.name.ends_with("_leaves")
+                    && !leaves.is_some_and(|tag| tag.contains(&*f.name))
             })
             .unwrap_or(0);
         while &*self.block_name(lp, [0, y, 0]) == "minecraft:bedrock" && y > 63 {
@@ -557,9 +558,9 @@ impl crate::game::ServerGame<'_> {
         let index = f64::from(gateways[gateways.len() - 1]);
         let angle = 2.0 * (-std::f64::consts::PI + std::f64::consts::PI / 20.0 * index);
         [
-            (GATEWAY_RADIUS * angle.cos()).floor() as i32,
+            (GATEWAY_RADIUS * sunrise_core::jmath::cos(angle)).floor() as i32,
             GATEWAY_Y,
-            (GATEWAY_RADIUS * angle.sin()).floor() as i32,
+            (GATEWAY_RADIUS * sunrise_core::jmath::sin(angle)).floor() as i32,
         ]
     }
 
@@ -1077,7 +1078,9 @@ impl crate::game::ServerGame<'_> {
                 (id, allowed, ticks, family == Family::Projectile)
             })
             .collect();
-        let mut present: std::collections::HashSet<u32> = ids.iter().map(|&(id, ..)| id).collect();
+        // LOOKUP
+        let mut present: sunrise_level::fast_hash::FxHashSet<u32> =
+            ids.iter().map(|&(id, ..)| id).collect();
         // A traveller waiting for its exit keeps its portal cooldown.
         present.extend(self.common.end.arrivals.iter().map(|a| a.traveller));
         self.common

@@ -45,7 +45,7 @@ pub(crate) mod player_leave_tests {
                     mod_api::AttachmentDescriptor::new("leave_test:value", || 0i32).serialize(
                         AttachmentCodec {
                             encode: |n, _| Ok(Some(Compound::from([("n".into(), Tag::Int(*n))]))),
-                            decode: |data, _| match data.get(&"n".into()) {
+                            decode: |data, _| match data.get_str("n") {
                                 Some(Tag::Int(n)) => Ok(*n),
                                 _ => Err(AttachmentError::Decode),
                             },

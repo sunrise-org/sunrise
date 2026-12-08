@@ -15,7 +15,10 @@ use super::{
 };
 use crate::projectiles::{Projectile, ProjectileKind};
 use crate::store::base::EntityBase;
-use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_core::{
+    geometry::{Vec3, trig::DEG_TO_RAD},
+    random::RandomSource,
+};
 
 /// `Enemy` monsters an iron golem goes after (never creepers).
 pub(super) fn golem_prey(s: &super::Seen) -> bool {
@@ -566,8 +569,8 @@ pub fn iron_anim(m: &Mob, s: &State, p: &mut Poses) {
         p.xrot("right_arm", (-0.2 + 1.5 * triangle_wave(pos, 13.0)) * speed);
         p.xrot("left_arm", (-0.2 - 1.5 * triangle_wave(pos, 13.0)) * speed);
     }
-    p.yrot("head", s.y_rot.to_radians());
-    p.xrot("head", s.x_rot.to_radians());
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
     p.xrot("right_leg", -1.5 * triangle_wave(pos, 13.0) * speed);
     p.xrot("left_leg", 1.5 * triangle_wave(pos, 13.0) * speed);
     p.yrot("right_leg", 0.0);

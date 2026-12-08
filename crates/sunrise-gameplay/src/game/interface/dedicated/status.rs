@@ -15,6 +15,7 @@ use std::{
     sync::atomic::Ordering,
     time::{Duration, Instant},
 };
+use sunrise_core::java_string::java_trim;
 
 /// The window the tick rate is measured over.
 const TPS_WINDOW: Duration = Duration::from_secs(5);
@@ -65,13 +66,14 @@ impl ServerGame<'_> {
         while let Some(request) = self.common.control.as_ref().and_then(|c| c.try_recv()) {
             // A `console stop` just before stops this server for the next request too.
             self.note_stopping(state.lists.lock().unwrap().stop);
-            let reply = match request.line.trim().split_once(' ') {
-                _ if request.line.trim() == "server-status" => self.server_status(lp, state),
-                _ if request.line.trim() == "server-mods" => server_mods(),
+            let line = java_trim(&request.line);
+            let reply = match line.split_once(' ') {
+                _ if line == "server-status" => self.server_status(lp, state),
+                _ if line == "server-mods" => server_mods(),
                 // A proxy reading whether it may send players here (transfer.rs).
-                _ if request.line.trim() == "transfer-status" => self.transfer_status(),
+                _ if line == "transfer-status" => self.transfer_status(),
                 Some(("server-events", since)) => {
-                    super::events::since(since.trim().parse().unwrap_or(0))
+                    super::events::since(java_trim(since).parse().unwrap_or(0))
                 }
                 Some(("management", rest)) => self.management(lp, state, rest),
                 // A proxy moving a player here or away (transfer.rs, lan/arrivals.rs).

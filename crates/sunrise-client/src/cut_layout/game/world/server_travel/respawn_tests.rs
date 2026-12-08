@@ -6,7 +6,10 @@ use mod_api::{
     Registrar, RegistrationContext, RespawnPositionEvent, ServerHost,
 };
 use std::sync::{Arc, Mutex, mpsc};
-use sunrise_core::{dimension::Dimension, random::LegacyRandom};
+use sunrise_core::{
+    dimension::Dimension,
+    random::{LegacyRandom, LevelRandom},
+};
 use sunrise_gameplay::game::native_entity_refs::tests::run_with_game_stack;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::world_biomes;
@@ -672,7 +675,8 @@ fn with_anchor_death(
             let game = fixture.game_mut();
             let other = game.with_turn(|game, lp| {
                 light_spawn_chunks(game, lp);
-                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(12345);
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(LegacyRandom::new(12345));
                 if matches!(rules, AnchorRules::SetInCompletion) {
                     game.set_root_dim(lp, Dim::End).unwrap();
                     let [x, y, z] = LATE_ANCHOR;

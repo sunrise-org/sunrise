@@ -48,7 +48,7 @@ pub struct RowMap {
 
 impl RowMap {
     pub(super) fn bind(ids: &[Identifier], row_of: impl Fn(&Identifier) -> Option<u32>) -> Self {
-        let mut by_id = FxHashMap::default();
+        let mut by_id = FxHashMap::default(); // LOOKUP
         let mut by_row: Vec<Option<Identifier>> = Vec::new();
         for id in ids {
             let Some(row) = row_of(id) else {
@@ -96,7 +96,7 @@ pub struct RegistryRowMaps {
 impl RegistryRowMaps {
     pub(super) fn new(
         maps: [RowMap; 4],
-        entity_keys: FxHashMap<EntityTypeKey, EntityTypeRow>,
+        entity_keys: FxHashMap<EntityTypeKey, EntityTypeRow>, // LOOKUP
     ) -> Self {
         Self { maps, entity_keys }
     }

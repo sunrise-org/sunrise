@@ -6,12 +6,13 @@ use super::{
     menu::{self, BlockOpeners, Menu, NativeMenuEvent, Rules, Slots, View},
     player_parts::NO_RECORD,
 };
+use crate::fast_hash::FxHashMap;
 use crate::{
     containers::{BlockEntity, ModContainerInsertRule, ModMenuType},
     items::ItemStack,
     world::World,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use sunrise_core::nbt::Tag;
 use sunrise_core::random::RandomSource;
 use sunrise_protocol::{
@@ -1592,7 +1593,7 @@ impl Hub {
         slot_changed: impl Fn(usize) -> bool,
         players: &mut impl PlayerRecords,
     ) -> Vec<usize> {
-        let claimed: HashMap<_, _> = p.changed.iter().map(|(s, h)| (*s as usize, h)).collect();
+        let claimed: FxHashMap<_, _> = p.changed.iter().map(|(s, h)| (*s as usize, h)).collect(); // LOOKUP
         let mut corrected = Vec::new();
         for (slot, item) in items.iter().enumerate() {
             let net = match claimed.get(&slot) {

@@ -2,7 +2,9 @@
 use super::Dim;
 use sunrise_client::{gfx::CelestialBody, mesher::Vertex};
 #[cfg(feature = "client")]
-use sunrise_core::random::RandomSource;
+use sunrise_core::geometry::{Aabb, Vec3};
+#[cfg(feature = "client")]
+use sunrise_core::{jmath, random::RandomSource};
 #[cfg(feature = "client")]
 use sunrise_items::items::ItemStack;
 #[cfg(feature = "client")]
@@ -253,14 +255,14 @@ impl crate::game::ClientGame<'_> {
         };
         let alpha = self.common.clock.fraction();
         let (yaw, pitch) = (
-            lp.common.pl.yaw.to_radians(),
-            lp.common.pl.pitch.to_radians(),
+            jmath::to_radians(f64::from(lp.common.pl.yaw)),
+            jmath::to_radians(f64::from(lp.common.pl.pitch)),
         );
-        let right = glam::Vec3::new(-yaw.cos(), 0.0, -yaw.sin()) * 0.25;
+        let right = glam::Vec3::new(-jmath::cos(yaw) as f32, 0.0, -jmath::sin(yaw) as f32) * 0.25;
         let up = glam::Vec3::new(
-            -yaw.sin() * pitch.sin(),
-            pitch.cos(),
-            yaw.cos() * pitch.sin(),
+            (-jmath::sin(yaw) * jmath::sin(pitch)) as f32,
+            jmath::cos(pitch) as f32,
+            (jmath::cos(yaw) * jmath::sin(pitch)) as f32,
         ) * 0.25;
         for eye in &self.common.end.eyes {
             if self.hides_as_camera(lp, eye.id) {
@@ -336,7 +338,7 @@ impl crate::game::ClientGame<'_> {
         let portal = ParticleOptions::simple(ParticleType::Portal);
         let mut angle = 0.0f64;
         while angle < std::f64::consts::PI * 2.0 {
-            let (c, s) = (angle.cos(), angle.sin());
+            let (c, s) = (jmath::cos(angle), jmath::sin(angle));
             let at = [x + c * 5.0, y - 0.4, z + s * 5.0];
             self.client
                 .particles
@@ -348,6 +350,38 @@ impl crate::game::ClientGame<'_> {
                 .add(&portal, at, [c * -7.0, 0.0, s * -7.0]);
             angle += std::f64::consts::PI / 20.0;
         }
+    }
+    /// `EyeOfEnder.tick` on a server's client: the fluid currents push each eye's last known motion (`Entity.updateFluidInteraction`), then it moves by it; only the server steers it.
+    pub(in crate::game::client_side) fn tick_remote_eyes(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+    ) {
+        let side = self.client_mob_side(lp);
+        let actors = crate::game::client_side::scoreboard_client::ClientActors::new(
+            &self.client,
+            &lp.common.lv,
+        );
+        let world = self.client_mob_world_base(lp, &[], &side, &actors);
+        // EntityType.EYE_OF_ENDER is 0.25 x 0.25.
+        let pushed: Vec<Vec3> = self
+            .common
+            .end
+            .eyes
+            .iter()
+            .map(|e| {
+                let (at, half) = (e.position, 0.125);
+                let bounds = Aabb::new(
+                    Vec3::new(at.x - half, at.y, at.z - half),
+                    Vec3::new(at.x + half, at.y + 0.25, at.z + half),
+                );
+                world
+                    .pushed_by_currents(bounds, Vec3::new(e.velocity.x, e.velocity.y, e.velocity.z))
+            })
+            .collect();
+        for (eye, v) in self.common.end.eyes.iter_mut().zip(pushed) {
+            eye.velocity = glam::DVec3::new(v.x, v.y, v.z);
+        }
+        self.common.end.step_remote_eyes();
     }
     /// `EyeOfEnder.tick` on a client: behind each eye (a quarter of its last
     /// move back), four bubbles in water, else a portal particle.

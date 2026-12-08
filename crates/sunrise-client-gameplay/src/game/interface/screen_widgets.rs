@@ -211,12 +211,14 @@ pub(in crate::game) struct ActiveEngineTarget {
 pub(in crate::game) struct MountedWidgetsInner {
     pub(in crate::game) order: Vec<ScreenWidgetId>,
     pub(in crate::game) engine_children: Vec<EngineChildSlot>,
-    pub(in crate::game) engine_id_by_key: HashMap<widgets::EngineWidgetKey, ScreenWidgetId>,
+    pub(in crate::game) engine_id_by_key:
+        sunrise_core::fast_hash::FxHashMap<widgets::EngineWidgetKey, ScreenWidgetId>, // LOOKUP
     pub(in crate::game) engine_overrides: widgets::EngineOverrideMaps,
     pub(in crate::game) engine_hits: Vec<widgets::EngineHitEntry>,
     pub(in crate::game) engine_hovered: HashMap<widgets::EngineWidgetKey, bool>,
     pub(in crate::game) pending_tooltip: Option<widgets::PendingWidgetTooltip>,
-    pub(in crate::game) mounted_hover_since: HashMap<ScreenWidgetId, Instant>,
+    pub(in crate::game) mounted_hover_since:
+        sunrise_core::fast_hash::FxHashMap<ScreenWidgetId, Instant>, // LOOKUP
     pub(in crate::game) entries: Vec<Option<MountedWidgetEntry>>,
     pub(in crate::game) discovered: bool,
     pub(in crate::game) needs_engine_resync: bool,
@@ -250,12 +252,12 @@ impl Default for MountedScreenWidgets {
             inner: RefCell::new(MountedWidgetsInner {
                 order: Vec::new(),
                 engine_children: Vec::new(),
-                engine_id_by_key: HashMap::new(),
+                engine_id_by_key: sunrise_core::fast_hash::FxHashMap::default(),
                 engine_overrides: widgets::EngineOverrideMaps::default(),
                 engine_hits: Vec::new(),
                 engine_hovered: HashMap::new(),
                 pending_tooltip: None,
-                mounted_hover_since: HashMap::new(),
+                mounted_hover_since: sunrise_core::fast_hash::FxHashMap::default(),
                 entries: Vec::new(),
                 discovered: false,
                 needs_engine_resync: false,
@@ -1387,7 +1389,11 @@ impl crate::game::ClientGame<'_> {
             let collected = self.discover_screen_widgets(lp);
             let mut new_slots = Vec::with_capacity(collected.len());
             let mut new_ids = Vec::with_capacity(collected.len());
-            let mut id_by_key = HashMap::with_capacity(collected.len());
+            // LOOKUP
+            let mut id_by_key = sunrise_core::fast_hash::FxHashMap::with_capacity_and_hasher(
+                collected.len(),
+                Default::default(),
+            ); // LOOKUP
             for item in collected {
                 let id = self.alloc_widget_id();
                 let default_message = item.message.as_ref().and_then(|t| t.try_into_api().ok());
@@ -2640,7 +2646,11 @@ impl crate::game::ClientGame<'_> {
         } else {
             build_engine_hits(&engine_children, &engine_overrides)
         };
-        let engine_id_by_key: HashMap<widgets::EngineWidgetKey, ScreenWidgetId> = engine_children
+        // LOOKUP
+        let engine_id_by_key: sunrise_core::fast_hash::FxHashMap<
+            widgets::EngineWidgetKey,
+            ScreenWidgetId,
+        > = engine_children
             .iter()
             .map(|slot| (slot.key.clone(), slot.id))
             .collect();
@@ -2882,7 +2892,7 @@ impl crate::game::ClientGame<'_> {
         let partial_tick = self.common.clock.fraction() as f32;
         let focused_idx = self.client.screen_state.0.widgets.focused_index();
         let generation = self.client.screen_state.0.widgets.generation();
-        let mut next_hover_since = HashMap::new();
+        let mut next_hover_since = sunrise_core::fast_hash::FxHashMap::default(); // LOOKUP
         let prev_hover_since = self
             .client
             .screen_state

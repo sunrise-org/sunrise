@@ -30,7 +30,7 @@ struct EntityFrame {
     player_pre: bool,
     living_post: bool,
     player_post: bool,
-    canceled: FxHashSet<u32>,
+    canceled: FxHashSet<u32>, // LOOKUP
 }
 
 thread_local! {
@@ -193,7 +193,7 @@ pub fn entity_render_state(
 /// camera), turned with the body so +z is the way it faces, +x its left and +y
 /// up, in blocks.
 pub(in crate::game) fn mob_pose(at: DVec3, body_yaw: f32) -> Mat4 {
-    Mat4::from_translation(at.as_vec3()) * Mat4::from_rotation_y((-body_yaw).to_radians())
+    Mat4::from_translation(at.as_vec3()) * Mat4::from_rotation_y((-body_yaw).to_radians()) // java-math: mod model pose, not vanilla
 }
 
 impl crate::game::ClientGame<'_> {

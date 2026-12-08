@@ -267,8 +267,8 @@ impl Drop for ScopeGuard {
 
 /// Copy a generator's 48-bit state and cached gaussian without marking it as the live level stream.
 #[inline]
-pub fn untracked_copy(random: &LegacyRandom) -> LegacyRandom {
-    random.clone().with_level_owned(false)
+pub fn untracked_copy(random: &super::LevelRandom) -> LegacyRandom {
+    LegacyRandom::from((random.state(), random.cached_gaussian())).with_level_owned(false)
 }
 
 pub fn sum_phases(consumers: &[u64; Consumer::COUNT]) -> [u64; Phase::COUNT] {

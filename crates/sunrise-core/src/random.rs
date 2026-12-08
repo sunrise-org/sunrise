@@ -55,7 +55,7 @@ pub mod trace {
         let mut name = "";
         let mut n = 0;
         for raw in text.lines() {
-            let raw = raw.trim();
+            let raw = raw.trim(); // java-string: Rust backtrace lines, a debug trace
             match raw.strip_prefix("at ") {
                 Some(at) if at.contains("sunrise-client/src/") && n < 7 => {
                     let file = at.rsplit('/').next().unwrap_or(at);

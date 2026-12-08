@@ -8,19 +8,23 @@ use sunrise_core::{
     geometry::{Aabb, Vec3},
     random::RandomSource,
 };
+use sunrise_game_data::scoreboard::json_to_tag;
 use sunrise_gameplay_common::game::{
     native_ticks::NativeTicksGameExt1 as _, resident_state::LevelBodies,
     transactions::entities::EntityRemovalGameExt as _,
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::random_source;
+use sunrise_protocol::entity_data::{PaintingHolder, PaintingVariant as WireVariant};
 use sunrise_sim::entities::Painting;
 use sunrise_sim::store::{
-    base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+    base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason, SHARED_FLAG_INVISIBLE},
+    classes_generated::{HangingEntityC, PaintingC},
     cold::ColdBase,
     entity_store::ServerEdit,
     key::EntityKey,
     occupant::ServerOccupant,
+    synced::types::{SlotDirection, SlotPaintingVariant},
 };
 
 #[allow(unused_imports)]
@@ -151,7 +155,12 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return true;
         };
+        let variant = painting_variant_slot(world_paintings!(self), &candidate);
+        let direction = painting_direction_slot(candidate.facing);
         lp.common.lv.bodies.paintings.insert(key, candidate);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            write_painting_slots(edit, key, direction, variant)
+        });
         self.native_joins_flush(lp, false, 0);
         lp.common
             .lv
@@ -306,6 +315,26 @@ impl crate::game::ServerGame<'_> {
         edit.commit()?;
         Some(key)
     }
+    /// Runs `f` on a store edit and the level's legacy bodies together, then commits the edit; `None` when the level's lifetime is closed.
+    pub(in crate::game) fn edit_server_with_bodies<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        f: impl FnOnce(&mut ServerEdit<'_>, &mut LevelBodies) -> R,
+    ) -> Option<R> {
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .ok()?;
+        let lv = &mut lp.common.lv;
+        let mut edit = lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        let out = f(&mut edit, &mut lv.bodies);
+        edit.commit();
+        Some(out)
+    }
     /// `Entity.discard` or `kill` of the hanging entity `key`: out of the store, scoreboard and tables told. Its column row is the caller's.
     pub(in crate::game) fn remove_hanging_key(
         &mut self,
@@ -360,6 +389,85 @@ pub(in crate::game) fn hanging_box((lo, hi): ([f64; 3], [f64; 3])) -> Aabb {
         Vec3::new(lo[0], lo[1], lo[2]),
         Vec3::new(hi[0], hi[1], hi[2]),
     )
+}
+
+/// `Entity.DATA_SHARED_FLAGS_ID` with its invisible bit set or cleared.
+pub(in crate::game) fn with_invisible(shared: i8, invisible: bool) -> i8 {
+    let bit = SHARED_FLAG_INVISIBLE as i8;
+    if invisible {
+        shared | bit
+    } else {
+        shared & !bit
+    }
+}
+
+/// `HangingEntity.DATA_DIRECTION` for a painting's `Direction.get2DDataValue` (south 0, west 1, north 2, east 3).
+pub(in crate::game) fn painting_direction_slot(facing: u8) -> SlotDirection {
+    SlotDirection([3, 4, 2, 5][usize::from(facing & 3)])
+}
+
+/// `Painting.DATA_PAINTING_VARIANT_ID` for `p`: the registry holder its key names, else an inline holder of its size and asset.
+pub(in crate::game) fn painting_variant_slot(
+    variants: &PaintingVariants,
+    p: &Painting,
+) -> SlotPaintingVariant {
+    let registered = p
+        .variant
+        .as_deref()
+        .and_then(|name| variants.all.iter().position(|v| &*v.id == name));
+    let (width, height, title, author, asset) = match registered.map(|i| &variants.all[i]) {
+        Some(v) => (
+            v.width,
+            v.height,
+            v.title.as_ref(),
+            v.author.as_ref(),
+            v.asset.as_str(),
+        ),
+        None => (
+            p.width,
+            p.height,
+            None,
+            None,
+            p.asset.as_deref().unwrap_or("kebab"),
+        ),
+    };
+    let variant = WireVariant {
+        width,
+        height,
+        asset_id: if asset.contains(':') {
+            asset.to_owned()
+        } else {
+            format!("minecraft:{asset}")
+        },
+        title: title.map(json_to_tag),
+        author: author.map(json_to_tag),
+    };
+    SlotPaintingVariant(match (registered, p.variant.as_deref()) {
+        (Some(id), Some(name)) => PaintingHolder::Reference {
+            id: id as i32,
+            name: name.to_owned(),
+            variant,
+        },
+        _ => PaintingHolder::Direct(variant),
+    })
+}
+
+/// Writes a painting's `HangingEntity.DATA_DIRECTION` and `Painting.DATA_PAINTING_VARIANT_ID` through the store.
+fn write_painting_slots(
+    edit: &mut ServerEdit<'_>,
+    key: EntityKey,
+    direction: SlotDirection,
+    variant: SlotPaintingVariant,
+) {
+    let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+        return;
+    };
+    if let Some(mut view) = synced.view::<HangingEntityC>() {
+        let _ = view.set(HangingEntityC::DATA_DIRECTION, direction);
+    }
+    if let Some(mut view) = synced.view::<PaintingC>() {
+        let _ = view.set(PaintingC::DATA_PAINTING_VARIANT_ID, variant);
+    }
 }
 
 /// `HangingEntity.recalculateBoundingBox` after a synched change: the box of the painting or frame `at`.

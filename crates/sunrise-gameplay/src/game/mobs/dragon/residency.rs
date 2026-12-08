@@ -1,6 +1,7 @@
 //! Dragon-owned identity and attachment metadata.
 use super::*;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
+use sunrise_sim::store::classes_generated::{EnderDragonC, LivingEntityC, MobC};
 
 /// The key of the level's one dragon body, if it holds one.
 pub(in crate::game) fn dragon_key(lp: &crate::game::server_side::ServerTurn) -> Option<EntityKey> {
@@ -114,10 +115,42 @@ impl crate::game::ServerGame<'_> {
         for (part, bounds) in boxes.into_iter().enumerate() {
             edit.set_dragon_part_bounds(key, part as u8, bounds);
         }
+        drop(edit);
+        self.sync_dragon_synced(lp);
     }
 
-    /// Physical retirement must forget sidecar data before IDs can be reused,
-    /// not merely unregister the attachment index when the parts are dropped.
+    /// Files `DATA_PHASE`, `DATA_HEALTH_ID` and `DATA_MOB_FLAGS_ID` of the dragon into its store row.
+    pub(in crate::game) fn sync_dragon_synced(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let Some(key) = dragon_key(lp) else {
+            return;
+        };
+        let Some(d) = dragon_ref(lp) else {
+            return;
+        };
+        let (phase, health, flags) = (
+            d.phase.id(),
+            d.health.max(0.0),
+            sunrise_gameplay_common::game::dragon_common::mob_flags(d),
+        );
+        let mut edit = self.edit_server(lp);
+        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+            return;
+        };
+        if let Some(mut view) = synced.view::<EnderDragonC>() {
+            view.set(EnderDragonC::DATA_PHASE, phase);
+        }
+        if let Some(mut view) = synced.view::<LivingEntityC>() {
+            view.set(LivingEntityC::DATA_HEALTH_ID, health);
+        }
+        if let Some(mut view) = synced.view::<MobC>() {
+            view.set(MobC::DATA_MOB_FLAGS_ID, flags);
+        }
+    }
+
+    /// Physical retirement must forget sidecar data before IDs can be reused, not merely unregister the attachment index when the parts are dropped.
     pub fn discard_resident_dragon(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -152,9 +185,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The dragon the level holds and the index (`getSubEntities` order) of
-    /// its part with that entity id, while the dragon is there, dying or
-    /// not: a part is an entity for as long as its parent is.
+    /// The dragon the level holds and the index (`getSubEntities` order) of its part with that entity id, while the dragon is there, dying or not: a part is an entity for as long as its parent is.
     pub(in crate::game::server_side) fn resident_dragon_part_source<'a>(
         &self,
         lp: &'a crate::game::server_side::ServerTurn,
@@ -191,7 +222,11 @@ mod departure_order_tests {
     fn dragon_discard_forgets_part_sidecars_while_the_dragon_is_present() {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 100;
                 game.replace_resident_dragon(lp, dragon);
                 let ids = (0..8).map(|part| dragon_part_id(100, part)).chain([100]);

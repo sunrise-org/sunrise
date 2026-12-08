@@ -1,4 +1,5 @@
 use mod_api::EntityId;
+use sunrise_game_data::tags::DamageTypeTag;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::creatures::{Vec3, source_damage_type};
 use sunrise_gameplay_common::game::tables::GameItems;
@@ -120,8 +121,15 @@ fn h169_added_actual_wall_collision_uses_mob_damage_source() {
         assert_eq!(m.health, 3.0, "(2 - 0) * 10 - 3, bypassing the real armor");
         let damage = m.last_damage.unwrap().0;
         assert_eq!(damage.kind, sunrise_sim::mobs::DamageKind::FlyIntoWall);
-        assert!(damage.bypasses_armor() && damage.no_knockback());
-        assert!(!damage.is_fire() && !damage.is_projectile());
+        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
+        assert!(
+            damage.has(DamageTypeTag::BypassesArmor, &damage_tags)
+                && damage.has(DamageTypeTag::NoKnockback, &damage_tags)
+        );
+        assert!(
+            !damage.has(DamageTypeTag::IsFire, &damage_tags)
+                && !damage.has(DamageTypeTag::IsProjectile, &damage_tags)
+        );
         assert_eq!(source_damage_type(damage), "minecraft:fly_into_wall");
         assert_eq!(game.uuid_for(lp, id), [169, 0, 0, 4]);
     });

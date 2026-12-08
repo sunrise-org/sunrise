@@ -145,7 +145,11 @@ mod tests {
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(distant_x >> 4, 0));
                 let distant_position = Vec3::new(f64::from(distant_x), 64.0, 0.0);
                 admit_mob(game, lp, 90, Mob::new(kind.clone(), 0.0), distant_position);
-                let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::new(0.0, 80.0, 0.0),
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 20;
                 game.replace_resident_dragon(lp, dragon);
                 admit_mob(game, lp, 3, Mob::new(kind, 0.0), Vec3::ZERO);
@@ -211,7 +215,11 @@ mod tests {
             game.with_turn(|game, lp| {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 admit_mob(game, lp, 12, Mob::new(kind, 0.0), Vec3::ZERO);
-                let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::new(0.0, 80.0, 0.0),
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 20;
                 game.replace_resident_dragon(lp, dragon);
                 let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
@@ -262,7 +270,11 @@ mod tests {
                         ticks: 0,
                     },
                 );
-                let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::new(0.0, 80.0, 0.0),
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 20;
                 game.replace_resident_dragon(lp, dragon);
 
@@ -469,7 +481,11 @@ mod tests {
                     query(game, lp, [-10.0, 60.0, -10.0], [10.0, 100.0, 10.0]),
                     vec![12]
                 );
-                let mut dragon = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::new(0.0, 80.0, 0.0),
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 20;
                 game.replace_resident_dragon(lp, dragon);
                 assert_eq!(

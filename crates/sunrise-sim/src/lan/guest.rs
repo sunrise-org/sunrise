@@ -292,7 +292,7 @@ pub struct Guest {
     pub moved: bool,
     /// The players a native mod hid from it (`Hub::hidden`) that its player
     /// list no longer has.
-    pub tab_hidden: crate::fast_hash::FxHashSet<u128>,
+    pub tab_hidden: crate::fast_hash::FxHashSet<u128>, // LOOKUP
     /// The client finished loading terrain (ServerboundPlayerLoadedPacket).
     pub loaded: bool,
     /// Since it joined or respawned, the client hasn't said it loaded the level
@@ -308,10 +308,10 @@ pub struct Guest {
     /// View distance changed since `update_view` last ran, so the next view pass
     /// must prune/requeue even when `center` stayed the same.
     pub(super) view_dirty: bool,
-    pub sent_chunks: crate::fast_hash::FxHashSet<(i32, i32)>,
+    pub sent_chunks: crate::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     /// The near chunks the mods were told this player watches
     /// (`lan::chunk_watch`); empty while no mod listens.
-    pub watched: crate::fast_hash::FxHashSet<(i32, i32)>,
+    pub watched: crate::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     /// `PlayerChunkSender.pendingChunks`: the tracked chunks that are ready and not sent yet, packed
     /// (`ChunkPos.pack`), in a `LongOpenHashSet`'s order (the order equally near ones are sent in).
     pub pending_chunks: crate::fastutil_order::LongOpenOrder,
@@ -1064,9 +1064,7 @@ impl Guest {
         motion.flying = abilities.flying;
         motion.flying_speed = abilities.flying_speed;
         motion.invulnerable = abilities.invulnerable || self.handover.is_some();
-        let mut status = progress.effects.status();
-        status.protection = std::mem::take(&mut motion.status.protection);
-        motion.status = status;
+        motion.status = progress.effects.status();
     }
 
     /// A new player at `at` (`ChunkMap.addEntity`; the tickets start there).

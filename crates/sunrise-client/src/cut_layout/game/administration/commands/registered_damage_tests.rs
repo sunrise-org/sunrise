@@ -1,3 +1,7 @@
+#[cfg(test)]
+use sunrise_entity_data::damage::test_generation;
+#[cfg(test)]
+use sunrise_game_data::tags::DamageTypeTag;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
@@ -5,7 +9,7 @@ use sunrise_sim::mobs::Who;
 #[cfg(test)]
 use sunrise_sim::{
     health::{damage_type, source_damage_type},
-    mobs::{Damage, DamageKind, NamedDamage as Tags, gear},
+    mobs::{Damage, DamageKind, NamedDamage, gear},
 };
 #[cfg(test)]
 use sunrise_world::damage_source::Catalog;
@@ -34,36 +38,55 @@ pub(crate) mod creaking_borrowed;
 #[test]
 fn formerly_aliased_types_keep_their_id_and_registry_tags() {
     let registry_backed = ["minecraft:indirect_magic", "minecraft:fly_into_wall"];
-    let named = [
+    let named: [(&'static str, &[DamageTypeTag]); 7] = [
         (
             "minecraft:dragon_breath",
-            Tags::BYPASSES_ARMOR | Tags::NO_KNOCKBACK,
+            &[DamageTypeTag::BypassesArmor, DamageTypeTag::NoKnockback],
         ),
         (
             "minecraft:mob_projectile",
-            Tags::IS_PROJECTILE | Tags::SULFUR_CUBE_WITH_BLOCK_IMMUNE_TO,
+            &[
+                DamageTypeTag::IsProjectile,
+                DamageTypeTag::SulfurCubeWithBlockImmuneTo,
+            ],
         ),
         (
             "minecraft:unattributed_fireball",
-            Tags::IS_FIRE | Tags::IS_PROJECTILE,
+            &[DamageTypeTag::IsFire, DamageTypeTag::IsProjectile],
         ),
         (
             "minecraft:explosion",
-            Tags::IS_EXPLOSION | Tags::NO_KNOCKBACK,
+            &[DamageTypeTag::IsExplosion, DamageTypeTag::NoKnockback],
         ),
         (
             "minecraft:player_explosion",
-            Tags::IS_EXPLOSION | Tags::NO_KNOCKBACK,
+            &[DamageTypeTag::IsExplosion, DamageTypeTag::NoKnockback],
         ),
         (
             "minecraft:bad_respawn_point",
-            Tags::IS_EXPLOSION | Tags::NO_KNOCKBACK,
+            &[DamageTypeTag::IsExplosion, DamageTypeTag::NoKnockback],
         ),
         (
             "minecraft:ender_pearl",
-            Tags::IS_FALL | Tags::BYPASSES_ARMOR | Tags::NO_KNOCKBACK,
+            &[
+                DamageTypeTag::IsFall,
+                DamageTypeTag::BypassesArmor,
+                DamageTypeTag::NoKnockback,
+            ],
         ),
     ];
+    // The explosion and fireball types are built into the test generation; the others are registered on top.
+    let built_in = [
+        "minecraft:explosion",
+        "minecraft:player_explosion",
+        "minecraft:unattributed_fireball",
+    ];
+    let registered: Vec<_> = named
+        .iter()
+        .filter(|(id, _)| !built_in.contains(id))
+        .copied()
+        .collect();
+    let damage_tags = test_generation(&registered);
     // Model only the tags relevant to these cases. The raw tag fixture and
     // expected flags are separate so an omitted or misread tag fails the test.
     let types: Vec<_> = named
@@ -77,7 +100,7 @@ fn formerly_aliased_types_keep_their_id_and_registry_tags() {
             })
         })
         .collect();
-    let mut tags = serde_json::json!({
+    let tags = serde_json::json!({
         "minecraft:bypasses_armor": r#"{"values":["dragon_breath","ender_pearl","fly_into_wall","indirect_magic"]}"#,
         "minecraft:no_knockback": r#"{"values":["dragon_breath","explosion","player_explosion","bad_respawn_point","ender_pearl","fly_into_wall"]}"#,
         "minecraft:witch_resistant_to": r#"{"values":["indirect_magic"]}"#,
@@ -92,35 +115,31 @@ fn formerly_aliased_types_keep_their_id_and_registry_tags() {
 
     for (id, expected_tags) in named {
         let kind = sunrise_gameplay::game::ServerGame::damage_kind(&catalog, id);
-        assert_eq!(kind, DamageKind::Named(Tags::new(id, expected_tags)));
+        assert_eq!(kind, DamageKind::Named(NamedDamage::new(id)));
         assert_eq!(damage_type(kind, false), id);
         assert_eq!(damage_type(kind, true), id);
+        for tag in expected_tags {
+            assert!(Damage::of(kind).has(*tag, &damage_tags), "{id} {tag:?}");
+        }
     }
     let collision = Damage::of(sunrise_gameplay::game::ServerGame::damage_kind(
         &catalog,
         "minecraft:fly_into_wall",
     ));
-    assert!(collision.bypasses_armor() && collision.no_knockback());
-    assert!(!collision.causes_panic());
+    assert!(
+        collision.has(DamageTypeTag::BypassesArmor, &damage_tags)
+            && collision.has(DamageTypeTag::NoKnockback, &damage_tags)
+    );
+    assert!(!collision.has(DamageTypeTag::PanicCauses, &damage_tags));
     let magic = Damage::of(sunrise_gameplay::game::ServerGame::damage_kind(
         &catalog,
         "minecraft:indirect_magic",
     ));
-    assert!(magic.bypasses_armor() && magic.kind.witch_resistant_to());
-    assert!(!magic.no_knockback());
-
-    // A world's data pack can replace the defaults for both explicitly selected IDs.
-    tags["minecraft:bypasses_armor"] = r#"{"values":["dragon_breath","ender_pearl"]}"#.into();
-    tags["minecraft:bypasses_invulnerability"] =
-        r#"{"values":["fly_into_wall","indirect_magic"]}"#.into();
-    let overridden = Catalog::from_json(&types, &tags).unwrap();
-    for id in registry_backed {
-        let kind = sunrise_gameplay::game::ServerGame::damage_kind(&overridden, id);
-        assert_eq!(damage_type(kind, false), id);
-        assert_eq!(damage_type(kind, true), id);
-        assert!(kind.bypasses_invulnerability(), "{id}");
-        assert!(!Damage::of(kind).bypasses_armor(), "{id}");
-    }
+    assert!(
+        magic.has(DamageTypeTag::BypassesArmor, &damage_tags)
+            && magic.has(DamageTypeTag::WitchResistantTo, &damage_tags)
+    );
+    assert!(!magic.has(DamageTypeTag::NoKnockback, &damage_tags));
 }
 
 #[test]

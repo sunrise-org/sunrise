@@ -3,14 +3,14 @@
 use super::{
     Mob, MobEvent, MobWorld,
     anim::{Poses, State},
+    body_anim::Animations,
     goals::{
         Breed, Cx, Float, FollowParent, Goal, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll,
         Tempt, goal_clone,
     },
 };
 use crate::store::base::EntityBase;
-use std::collections::HashMap;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_core::random::RandomSource;
 use sunrise_world::native_load_context::LoopContext;
@@ -256,20 +256,22 @@ fn body_anchor_y(m: &Mob, front: bool, height: f32, scale: f32) -> f64 {
     }
     base_sit_offset
 }
+/// `Camel.getAgeScale`.
+fn age_scale(m: &Mob) -> f32 {
+    if m.is_baby() { 0.6 } else { 1.0 }
+}
 /// `Camel.getLeashOffset` at the partial tick 0: the lead hangs from the
 /// front body anchor (sinking while the camel sits) less 0.2 scaled, and
 /// 0.56 of the width ahead.
 pub fn leash_offset(m: &Mob) -> [f64; 3] {
-    let scale = if m.is_baby() { 0.6 } else { 1.0 };
+    let scale = age_scale(m);
     [
         0.0,
         body_anchor_y(m, true, m.height(), scale) - f64::from(0.2_f32 * scale),
         f64::from(m.width() * 0.56),
     ]
 }
-/// `Camel.getPassengerAttachmentPoint` of the first (driver) seat, before
-/// the camel's yaw turns it: half a block ahead (scaled by `getAgeScale`, 0.6
-/// for a baby) at the body anchor, which sinks while the camel sits.
+/// `Camel.getPassengerAttachmentPoint` of the driver seat before the yaw turns it, in `getScale() * getAgeScale()`.
 pub fn passenger_attachment(m: &Mob) -> [f64; 3] {
     passenger_attachment_at(m, 0, 1, false)
 }
@@ -277,7 +279,7 @@ pub fn passenger_attachment(m: &Mob) -> [f64; 3] {
 /// (`getPassengers().indexOf`): with more than one aboard the second seat is
 /// 0.7 behind the middle, and an `Animal` sits 0.2 further ahead.
 pub fn passenger_attachment_at(m: &Mob, index: usize, count: usize, animal: bool) -> [f64; 3] {
-    let scale = if m.is_baby() { 0.6 } else { 1.0 };
+    let scale = m.model_scale() * age_scale(m);
     let driver = index == 0;
     let height = body_anchor_y(m, driver, m.height(), scale) as f32;
     let mut offset = 0.5_f32;
@@ -423,7 +425,7 @@ impl Goal for RandomSitting {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if sitting(m) {
             stand_up(m, cx.base, cx.events);
-        } else if !super::goals::should_panic(m) {
+        } else if !super::goals::should_panic(m, cx.level.damage_tags()) {
             sit_down(m, cx.base, cx.events);
             m.ai.nav.stop();
         }
@@ -514,7 +516,7 @@ pub fn dash(
     if !m.ground.on_ground {
         return false;
     }
-    let yaw = m.yaw.to_radians();
+    let yaw = m.yaw * DEG_TO_RAD;
     let (dx, dz) = (f64::from(-yaw.msin()), f64::from(yaw.mcos()));
     let speed = m.movement_speed();
     let a = f64::from(amount);
@@ -528,21 +530,16 @@ pub fn dash(
     true
 }
 /// `CamelModel.setupAnim`.
-pub fn anim(
-    m: &Mob,
-    s: &State,
-    p: &mut Poses,
-    animations: &HashMap<String, super::keyframes::Animation>,
-) {
+pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &Animations) {
     let mut y = s.y_rot.clamp(-30.0, 30.0);
     let mut x = s.x_rot.clamp(-25.0, 45.0);
     let cooldown = (m.extra.anim_ticks as f32 - s.partial).max(0.0);
     if cooldown > 0.0 {
         x = (x + 45.0 * cooldown / 55.0).clamp(-25.0, 70.0);
     }
-    y = y.to_radians();
+    y *= DEG_TO_RAD;
     p.yrot("head", y);
-    p.xrot("head", x.to_radians());
+    p.xrot("head", x * DEG_TO_RAD);
     let prefix = if m.is_baby() {
         "CamelBabyAnimation.CAMEL_BABY_"
     } else {
@@ -578,6 +575,7 @@ mod tests {
     use super::*;
     use crate::mobs::{Anim, Brain, Flags, MobType, Species, TestMob};
     use crate::mobs::{leash::Holder, world::with_test_world};
+    use std::collections::HashMap;
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
 

@@ -1376,6 +1376,8 @@ pub(in crate::game) mod pickup_xp_tests {
             health: 5,
             no_gravity: true,
             following: None,
+            first_tick: true,
+            stuck: Vec3::ZERO,
         }
     }
 

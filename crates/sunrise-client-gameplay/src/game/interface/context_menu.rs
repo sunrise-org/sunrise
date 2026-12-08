@@ -11,7 +11,6 @@ use crate::{
     input_trace::InputOrigin,
 };
 use mod_api::{__private::game::CallbackOwner, DrawContext, client::widgets::ContextMenuEntry};
-use std::collections::HashSet;
 use sunrise_client::{held::Source, hud::HudBatch};
 use sunrise_gameplay_common::game::api_values::TryIntoEngine;
 use winit::{event::MouseButton, keyboard::KeyCode};
@@ -75,9 +74,9 @@ impl From<Source> for KeySource {
 /// screen replacement so releases and repeats never leak to the screen underneath.
 #[derive(Default)]
 pub(super) struct ContextMenuInput {
-    owned_buttons: HashSet<(MouseSource, MouseButton)>,
-    owned_keys: HashSet<(KeySource, KeyCode)>,
-    unowned_keys: HashSet<(KeySource, KeyCode)>,
+    owned_buttons: sunrise_core::fast_hash::FxHashSet<(MouseSource, MouseButton)>, // LOOKUP
+    owned_keys: sunrise_core::fast_hash::FxHashSet<(KeySource, KeyCode)>,          // LOOKUP
+    unowned_keys: sunrise_core::fast_hash::FxHashSet<(KeySource, KeyCode)>,        // LOOKUP
 }
 
 impl ContextMenuInput {
@@ -117,11 +116,11 @@ impl ContextMenuInput {
         let releasing: KeySource = releasing.into();
         self.owned_keys
             .iter()
-            .any(|&(s, k)| k == key && s != releasing)
+            .any(|&(s, k)| k == key && s != releasing) // ORDER-FREE: any()
             || self
                 .unowned_keys
                 .iter()
-                .any(|&(s, k)| k == key && s != releasing)
+                .any(|&(s, k)| k == key && s != releasing) // ORDER-FREE: any()
     }
 
     #[inline(always)]
@@ -1026,6 +1025,7 @@ impl ClientGame<'_> {
     #[inline(always)]
     pub(super) fn context_menu_restore_sources(&self, key: KeyCode) -> Option<u8> {
         let input = &self.client.screen_state.0.context_menu_input;
+        // ORDER-FREE: any()
         if input.owned_keys.is_empty() || !input.owned_keys.iter().any(|(_, k)| *k == key) {
             return None;
         }
@@ -1105,6 +1105,7 @@ impl ClientGame<'_> {
                 if !input.unowned_keys.is_empty() {
                     input.unowned_keys.clear();
                 }
+                // ORDER-FREE: any()
             } else if input.owned_keys.iter().any(|(_, k)| *k == key) {
                 input.unowned_keys.insert(owned);
             }

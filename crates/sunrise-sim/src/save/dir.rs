@@ -554,7 +554,7 @@ impl SaveDir {
         let Some(Tag::List(tickets)) = root.get("data").and_then(|data| data.get("tickets")) else {
             return Vec::new();
         };
-        let mut dropped = std::collections::BTreeSet::new();
+        let mut dropped = std::collections::BTreeSet::new(); // LOOKUP
         let loaded = tickets
             .iter()
             .filter_map(|tag| {
@@ -572,6 +572,7 @@ impl SaveDir {
                 })
             })
             .collect();
+        // ORDER-FREE: sorted keys
         for controller in dropped {
             log::warn!(
                 "Dropping the saved chunk tickets of ticket controller {controller}: no loaded mod registers it"

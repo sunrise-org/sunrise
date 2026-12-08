@@ -34,11 +34,12 @@ impl SaveDir {
             Err(e) => return Err(e.into()),
         };
         let entries: Vec<([i32; 3], [i32; 3], bool)> = serde_json::from_slice(&bytes)?;
-        // The old in-memory map kept the last entry for a position.
-        let entries: BTreeMap<_, _> = entries.into_iter().map(|(p, e, x)| (p, (e, x))).collect();
-        let mut chunks = BTreeMap::new();
+        // ORDER-FREE: keyed collect; the old in-memory map kept the last entry for a position.
+        let entries: BTreeMap<_, _> = entries.into_iter().map(|(p, e, x)| (p, (e, x))).collect(); // LOOKUP
+        let mut chunks = BTreeMap::new(); // LOOKUP
         let mut changed = HashSet::new();
         let mut migrated = 0;
+        // ORDER-FREE: sorted keys
         for (p, (exit, exact)) in entries {
             let pos = BlockPos::new(p[0], p[1], p[2]);
             let key = (p[0] >> 4, p[2] >> 4);
@@ -106,7 +107,7 @@ impl SaveDir {
             if exact {
                 entity.insert("ExactTeleport".into(), Tag::Byte(1));
             } else {
-                entity.remove(&"ExactTeleport".into());
+                entity.remove_str("ExactTeleport");
             }
             changed.insert(key);
             migrated += 1;

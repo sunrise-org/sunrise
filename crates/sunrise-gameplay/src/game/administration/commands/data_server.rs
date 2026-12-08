@@ -23,6 +23,10 @@ use sunrise_sim::{
     },
 };
 
+fn key_is(key: &JavaString, name: &str) -> bool {
+    key.0.iter().copied().eq(name.encode_utf16())
+}
+
 /// The saved fields `Entity.load` and `AreaEffectCloud.readAdditionalSaveData`
 /// read, including common fields Sunrise does not model for clouds. A command
 /// may change these; any other top-level key is not saved entity data.
@@ -768,16 +772,14 @@ impl crate::game::ServerGame<'_> {
                 let mut raw = old_raw;
                 if let Tag::Compound(fields) = &tag {
                     for key in old_keys {
-                        if key.to_string_lossy().as_str() != "Passengers"
-                            && !fields.contains_key(&key)
-                        {
+                        if !key_is(&key, "Passengers") && !fields.contains_key(&key) {
                             raw.remove(&key);
                         }
                     }
                     for (key, value) in fields {
-                        let name = key.to_string_lossy();
-                        if name.as_str() != "Passengers"
-                            && (CLOUD_SAVED_KEYS.contains(&name.as_str()) || raw.contains_key(key))
+                        if !key_is(key, "Passengers")
+                            && (CLOUD_SAVED_KEYS.iter().any(|name| key_is(key, name))
+                                || raw.contains_key(key))
                         {
                             raw.insert(key.clone(), value.clone());
                         }
@@ -810,7 +812,7 @@ impl crate::game::ServerGame<'_> {
                     Tag::Compound(fields) => fields.clone(),
                     _ => Compound::new(),
                 };
-                if !fields.contains_key(&"Pos".into()) {
+                if fields.get_str("Pos").is_none() {
                     fields.insert(
                         "Pos".into(),
                         Tag::List(
@@ -875,7 +877,7 @@ impl crate::game::ServerGame<'_> {
                         c.insert("Passengers".into(), passengers);
                     }
                     None => {
-                        c.remove(&"Passengers".into());
+                        c.remove_str("Passengers");
                     }
                 }
             }
@@ -1277,7 +1279,7 @@ impl crate::game::ServerGame<'_> {
                     );
                 }
                 None => {
-                    c.remove(&"Tags".into());
+                    c.remove_str("Tags");
                 }
             }
         }
@@ -1285,7 +1287,7 @@ impl crate::game::ServerGame<'_> {
             && !matches!(t, Target::Mob(_) | Target::Stand(_) | Target::Other(_))
             && let Tag::Compound(c) = &mut tag
         {
-            c.remove(&"id".into());
+            c.remove_str("id");
         }
         Some(tag)
     }

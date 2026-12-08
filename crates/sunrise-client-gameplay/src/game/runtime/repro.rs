@@ -1314,7 +1314,7 @@ impl crate::game::ClientGame<'_> {
         let device_id = DeviceId::dummy();
         match event.kind {
             TraceKind::Command { line } => {
-                let name = line.split_whitespace().next().unwrap_or("");
+                let name = line.split_whitespace().next().unwrap_or(""); // java-string: input recording line, not vanilla
                 // A recording travels between machines: only input and movement
                 // lines may run on someone else's game.
                 if !REPLAY_COMMANDS.contains(&name) {
@@ -1687,7 +1687,7 @@ pub(in crate::game::client_side) fn read_events(path: &Path) -> Result<Vec<Trace
     let mut events = Vec::new();
     let mut skipped = 0;
     for (number, line) in text.lines().enumerate() {
-        let line = line.trim();
+        let line = line.trim(); // java-string: recording file line, not vanilla
         if line.is_empty() {
             continue;
         }

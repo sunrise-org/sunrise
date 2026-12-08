@@ -52,7 +52,11 @@ impl crate::game::ServerGame<'_> {
         feet: [f64; 3],
         height: f64,
     ) {
-        self.award_custom_stat(lp, "damage_dealt", (actual * 10.0).round() as i32);
+        self.award_custom_stat(
+            lp,
+            "damage_dealt",
+            sunrise_core::jmath::round_f32(actual * 10.0),
+        );
         if actual > 2.0 {
             // The players a server serves are sent them too (the window of the server thread).
             self.server_send_particles(

@@ -18,6 +18,7 @@ use sunrise_core::{
     geometry::{Aabb, Vec3},
     random::RandomSource,
 };
+use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 use sunrise_world::native_load_context::LoopContext;
 
 pub fn register(m: &mut Mob) {
@@ -304,26 +305,26 @@ fn play_stare_sound(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) 
 }
 /// Whether a hit teleports the enderman away instead of hurting it: any
 /// projectile, unless it rides something (`!isPassenger()`).
-pub fn dodges(m: &Mob, source: &Damage) -> bool {
-    source.is_projectile() && !m.extra.passenger
+pub fn dodges(m: &Mob, source: &Damage, tags: &TagGeneration) -> bool {
+    source.has(DamageTypeTag::IsProjectile, tags) && !m.extra.passenger
 }
 /// Enderman.hurtServer: projectiles miss (teleport away), others may teleport.
-pub fn on_damage(m: &mut Mob, source: &Damage) -> bool {
-    if dodges(m, source) {
+pub fn on_damage(m: &mut Mob, source: &Damage, tags: &TagGeneration) -> bool {
+    if dodges(m, source, tags) {
         // repeatedlyTryToTeleport is applied by the next AI step.
         m.extra.counter2 = 64;
         return false;
     }
     true
 }
-pub fn after_hurt(m: &mut Mob, source: &Damage, explicit_direct: bool) {
+pub fn after_hurt(m: &mut Mob, source: &Damage, explicit_direct: bool, tags: &TagGeneration) {
     // The built-in potion factory supplies a position and leaves the direct
     // entity to `damage_by` to handle. A sourced command or a hit with no
     // source at all is not inferred to be a potion based on its type alone.
     let infer_potion = source.kind == super::DamageKind::IndirectMagic
         && !explicit_direct
         && source.from.is_some();
-    if !dodges(m, source) && !infer_potion {
+    if !dodges(m, source, tags) && !infer_potion {
         teleport_chance(m, source);
     }
 }
@@ -674,16 +675,17 @@ mod tests {
 
     #[test]
     fn explicit_indirect_magic_is_not_assumed_to_be_a_thrown_potion() {
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
         let (mut m, _) = enderman();
         m.random = sunrise_core::random::LegacyRandom::new(1);
         let positioned = Damage::indirect_magic("minecraft:splash_potion", None, [0.0; 3]);
-        after_hurt(&mut m, &positioned, false);
+        after_hurt(&mut m, &positioned, false, &tags);
         assert_eq!(m.extra.counter2, 0, "the built-in potion path handles this");
-        after_hurt(&mut m, &positioned, true);
+        after_hurt(&mut m, &positioned, true, &tags);
         assert_eq!(m.extra.counter2, 1, "an explicit hit at a position rolls");
         m.extra.counter2 = 0;
         m.random = sunrise_core::random::LegacyRandom::new(1);
-        after_hurt(&mut m, &Damage::of(DamageKind::IndirectMagic), false);
+        after_hurt(&mut m, &Damage::of(DamageKind::IndirectMagic), false, &tags);
         assert_eq!(m.extra.counter2, 1, "a hit without a source also rolls");
     }
 
@@ -691,18 +693,19 @@ mod tests {
     /// unhurt, but one that rides something (`isPassenger`) takes the hit.
     #[test]
     fn projectiles_hit_a_seated_enderman() {
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
         for kind in [DamageKind::Arrow, DamageKind::Thrown, DamageKind::Fireball] {
             let (mut free, _) = enderman();
-            assert!(!on_damage(&mut free, &Damage::of(kind)), "{kind:?}");
+            assert!(!on_damage(&mut free, &Damage::of(kind), &tags), "{kind:?}");
             assert_eq!(free.extra.counter2, 64);
             // The arrow handler keeps the arrow flying when the enderman dodges.
-            assert!(dodges(&free, &Damage::of(kind)), "{kind:?}");
+            assert!(dodges(&free, &Damage::of(kind), &tags), "{kind:?}");
 
             let (mut seated, _) = enderman();
             seated.extra.passenger = true;
-            assert!(on_damage(&mut seated, &Damage::of(kind)), "{kind:?}");
+            assert!(on_damage(&mut seated, &Damage::of(kind), &tags), "{kind:?}");
             assert_eq!(seated.extra.counter2, 0, "no teleport while seated");
-            assert!(!dodges(&seated, &Damage::of(kind)), "{kind:?}");
+            assert!(!dodges(&seated, &Damage::of(kind), &tags), "{kind:?}");
         }
     }
 

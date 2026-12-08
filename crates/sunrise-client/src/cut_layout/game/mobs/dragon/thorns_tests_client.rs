@@ -94,7 +94,13 @@ fn dragon_takes_player_thorns_through_its_body() {
                     .set_live(PlayerMotion::new(g.motion, Vec3::new(30.0, 64.0, 0.5)));
                 lp.common.pl.player.as_mut().unwrap().entity_id = 77;
                 lp.common.pl.armor[1] = Some(thorny());
-                let mut d = Dragon::new(Vec3::new(0.0, 70.0, 0.0), 0.0, 1);
+                let mut d = Dragon::new(
+                    Vec3::new(0.0, 70.0, 0.0),
+                    0.0,
+                    sunrise_core::random::EntityRandom::own(
+                        sunrise_core::random::LegacyRandom::new(1),
+                    ),
+                );
                 d.id = SPECIAL;
                 g.replace_resident_dragon(lp, d);
                 g.server.pending_sounds.clear();

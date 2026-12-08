@@ -23,7 +23,7 @@ use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant};
 /// its count and a quarantined record keeps it in its bytes.
 const COUNTER_CODEC: AttachmentCodec<i32> = AttachmentCodec {
     encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-    decode: |tag: &Compound, _| match tag.get(&"n".into()) {
+    decode: |tag: &Compound, _| match tag.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },

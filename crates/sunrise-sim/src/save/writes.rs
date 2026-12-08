@@ -1509,7 +1509,7 @@ mod tests {
             .load(key.0, key.1, &registry, &biomes)
             .expect("load B, not generation");
         assert_eq!(
-            loaded.saved.as_ref().unwrap().root.get(&"marker".into()),
+            loaded.saved.as_ref().unwrap().root.get_str("marker"),
             Some(&Tag::Int(42))
         );
         assert_eq!(save.record_save_failures(), 1);

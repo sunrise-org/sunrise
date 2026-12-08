@@ -77,6 +77,7 @@ pub(in crate::game) fn usage_nodes(
     let mut optional_seen = false;
     let mut greedy_seen = false;
     for (index, word) in usage.split_whitespace().enumerate() {
+        // java-string: mod command usage, not vanilla text
         if greedy_seen {
             return Err(format!("`{usage}`: a text argument must be last"));
         }

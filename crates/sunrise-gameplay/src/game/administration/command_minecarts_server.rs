@@ -15,6 +15,11 @@ impl crate::game::ServerGame<'_> {
             c.synced_command.clone_from(&c.command.command);
             c.sync_command_output();
         });
+        if let Some(key) =
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+        {
+            self.sync_cart_slots(lp, key);
+        }
     }
 
     /// `BaseCommandBlock.performCommand` for the cart: false when it already ran this game tick.

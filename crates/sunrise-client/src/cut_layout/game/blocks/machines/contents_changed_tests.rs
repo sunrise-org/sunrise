@@ -46,7 +46,7 @@ impl BlockPart for Changes {
         let version = host
             .block_entity(event.level, pos)
             .and_then(|entity| entity.data(host))
-            .and_then(|data| match data.get(&"Version".into()) {
+            .and_then(|data| match data.get_str("Version") {
                 Some(Tag::Int(value)) => Some(*value),
                 _ => None,
             });

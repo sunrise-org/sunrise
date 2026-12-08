@@ -15,14 +15,14 @@ const HOLDERS: u32 = 10_000;
 const ROUNDS: u32 = 1000;
 const VALUE_CODEC: AttachmentCodec<u32> = AttachmentCodec {
     encode: |value, _| Ok(Some([("n".into(), Tag::Int(*value as i32))].into())),
-    decode: |saved, _| match saved.get(&"n".into()) {
+    decode: |saved, _| match saved.get_str("n") {
         Some(Tag::Int(value)) => Ok(*value as u32),
         _ => Err(AttachmentError::Decode),
     },
 };
 const VALUE_RAW_CODEC: runtime::AttachmentCodec<u32> = runtime::AttachmentCodec {
     encode: |value, _| Ok(Some([("n".into(), Tag::Int(*value as i32))].into())),
-    decode: |saved, _| match saved.get(&"n".into()) {
+    decode: |saved, _| match saved.get_str("n") {
         Some(Tag::Int(value)) => Ok(*value as u32),
         _ => Err(AttachmentError::Decode),
     },

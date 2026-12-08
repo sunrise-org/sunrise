@@ -163,16 +163,7 @@ pub(in crate::game) struct CameraAlignment {
     pub(in crate::game) interpolating_minecart: bool,
 }
 
-pub(in crate::game::client_side) fn wrap(d: f32) -> f32 {
-    let d = d % 360.0;
-    if d >= 180.0 {
-        d - 360.0
-    } else if d < -180.0 {
-        d + 360.0
-    } else {
-        d
-    }
-}
+pub(in crate::game::client_side) use sunrise_core::mth::wrap_degrees_f32 as wrap;
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     /// `key.togglePerspective`: the next camera type, as a mod's `camera_type_cycle` leaves it.
@@ -1172,8 +1163,10 @@ impl crate::game::ClientGame<'_> {
             return;
         }
         let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
-        let x_angle = ((cx - self.client.cursor.0) / 40.0).atan();
-        let y_angle = ((cy - self.client.cursor.1) / 40.0).atan();
+        let x_angle =
+            sunrise_core::jmath::atan(f64::from((cx - self.client.cursor.0) / 40.0)) as f32;
+        let y_angle =
+            sunrise_core::jmath::atan(f64::from((cy - self.client.cursor.1) / 40.0)) as f32;
         let mut m = m.clone();
         // `extractEntityInInventory` divides the size by the entity's scale: the
         // preview is the same size whatever the player's scale.
@@ -1309,7 +1302,7 @@ impl crate::game::ClientGame<'_> {
             * glam::Mat4::from_scale(glam::Vec3::new(size, size, -size))
             * glam::Mat4::from_translation(glam::Vec3::new(0.0, height / 2.0 + offset_y, 0.0))
             * glam::Mat4::from_rotation_z(std::f32::consts::PI)
-            * glam::Mat4::from_rotation_x((y_angle * 20.0).to_radians());
+            * glam::Mat4::from_rotation_x(y_angle * 20.0 * sunrise_core::mth::DEG_TO_RAD);
         let fire = lp
             .common
             .pl
@@ -1785,7 +1778,7 @@ impl crate::game::ClientGame<'_> {
                     .and_then(|i| i.parse::<u8>().ok())
                 {
                     let angle = age * -(45.0 + f32::from(i + 1) * 5.0);
-                    p[4] = wrap(angle).to_radians();
+                    p[4] = wrap(angle) * sunrise_core::mth::DEG_TO_RAD;
                 }
                 p
             },

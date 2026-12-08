@@ -4,7 +4,7 @@ use sunrise_world::level::{BlockId, LevelAccess, PlacementContext, Ticks};
 
 use crate::game::mod_api_host::{FireOddsLevel, PredictedLevel};
 use crate::game::side_ops::world::WorldSideGameExt as _;
-use std::{cell::RefCell, collections::HashSet};
+use std::cell::RefCell;
 
 /// The live level behind a prediction, providing mod dispatch when it has a game host.
 pub trait PredictionBase: LevelAccess {
@@ -21,10 +21,11 @@ pub trait PredictionBase: LevelAccess {
 pub struct DryLevel<'w> {
     pub(in crate::game) base: &'w dyn PredictionBase,
     pub changed: sunrise_world::level::PreviewBlocks,
-    pub(in crate::game) removed_entities: HashSet<BlockPos>,
+    // LOOKUP
+    pub(in crate::game) removed_entities: sunrise_level::fast_hash::FxHashSet<BlockPos>,
     /// For a predicted break, the order in which the simulation reaches the after-shape notices.
     pub notice_order: Option<RefCell<Vec<BlockPos>>>,
-    pub(in crate::game) random: sunrise_core::random::LegacyRandom,
+    pub(in crate::game) random: sunrise_core::random::LevelRandom,
     /// The sounds the use plays (a door's creak).
     pub sounds: Vec<DrySound>,
     /// The server owns liquid-container writes, including a part's replacement.
@@ -46,7 +47,7 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         state: BlockStateId,
     ) -> (
         Vec<sunrise_world::level::ticks::PlacementOperation>,
-        sunrise_core::random::LegacyRandom,
+        sunrise_core::random::LevelRandom,
     ) {
         self.side_with_level_access(lp, true, |behaviours, level, ticks| {
             let random = level.random().clone();
@@ -69,9 +70,10 @@ pub trait DryLevelGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         block: BlockId,
         context: &PlacementContext,
     ) -> std::result::Result<Option<BlockStateId>, sunrise_world::level::DirectionalRefusal> {
-        self.with_placement_preview_level(lp, |behaviours, level, ticks| {
+        self.side_with_level_access(lp, true, |behaviours, level, ticks| {
+            let random = level.random().clone();
             let mut dry = DryLevel::new(level);
-            dry.random = (**level.world.random.get()).clone();
+            dry.random = random;
             dry.reads = Some(ticks);
             behaviours.state_for_resolved_placement(&mut dry, ticks, block, context)
         })
@@ -506,7 +508,7 @@ impl sunrise_world::level::LevelAccess for DryLevel<'_> {
             .flatten()
     }
     #[inline]
-    fn random(&mut self) -> &mut sunrise_core::random::LegacyRandom {
+    fn random(&mut self) -> &mut sunrise_core::random::LevelRandom {
         &mut self.random
     }
     /// A mod's bone meal answer is read, never grown here: the preview asks
@@ -636,9 +638,11 @@ impl<'w> DryLevel<'w> {
         Self {
             base,
             changed: HashMap::new(),
-            removed_entities: HashSet::new(),
+            removed_entities: Default::default(),
             notice_order: None,
-            random: sunrise_core::random::LegacyRandom::new(0),
+            random: sunrise_core::random::LevelRandom::for_level(
+                sunrise_core::random::LegacyRandom::new(0),
+            ),
             sounds: Vec::new(),
             filled_container: false,
             reads: None,

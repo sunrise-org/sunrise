@@ -460,7 +460,10 @@ fn wrap(font: &Font, t: &Text, width: f32) -> Vec<Text> {
         .collect()
 }
 fn widest(font: &Font, lines: &[Text]) -> f32 {
-    lines.iter().map(|l| font.width_text(l)).fold(0.0, f32::max)
+    lines
+        .iter()
+        .map(|l| font.width_text(l))
+        .fold(0.0, sunrise_core::jmath::max_f32)
 }
 /// Centred MultiLineTextWidget lines: each centred on `mid` from `top`, 9 apart.
 fn centred_lines(font: &Font, lines: Vec<Text>, mid: f32, top: f32) -> Vec<(Text, f32, f32)> {
@@ -488,7 +491,10 @@ impl Popup {
             wrap(font, message, POPUP_CONTENT),
         ];
         let row = 2.0 * POPUP_BUTTON + 6.0;
-        let lw = blocks.iter().map(|b| widest(font, b)).fold(row, f32::max);
+        let lw = blocks
+            .iter()
+            .map(|b| widest(font, b))
+            .fold(row, sunrise_core::jmath::max_f32);
         let lh = blocks
             .iter()
             .map(|b| 9.0 * b.len() as f32 + 12.0)

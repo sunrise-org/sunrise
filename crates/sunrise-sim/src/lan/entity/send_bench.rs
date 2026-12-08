@@ -13,7 +13,7 @@ struct Scene {
     entities: Vec<EntityState>,
     trackers: Vec<Tracker>,
     out: Vec<Vec<super::super::Body>>,
-    chunks: crate::fast_hash::FxHashSet<(i32, i32)>,
+    chunks: crate::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     active: Vec<usize>,
 }
 

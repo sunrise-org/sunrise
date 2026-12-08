@@ -12,8 +12,8 @@ pub fn timelines_and_markers(
     BTreeMap<String, (String, Option<i64>)>,
     BTreeMap<(String, String), TimeMarker>,
 ) {
-    let mut timelines = BTreeMap::new();
-    let mut markers = BTreeMap::new();
+    let mut timelines = BTreeMap::new(); // LOOKUP
+    let mut markers = BTreeMap::new(); // LOOKUP; ORDER-FREE: inserts into sorted maps
     for (id, timeline) in &table.timelines {
         let period = timeline.period.map(i64::from);
         timelines.insert(id.clone(), (timeline.clock.clone(), period));
@@ -69,7 +69,7 @@ pub trait CommandRegistriesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         common.ui.timelines = timelines;
         common.ui.markers = markers;
         let reg = &mut common.ui.registries;
-        let timeline_ids: Vec<String> = common.ui.timelines.keys().cloned().collect();
+        let timeline_ids: Vec<String> = common.ui.timelines.keys().cloned().collect(); // ORDER-FREE: sorted keys
         reg.timelines.clone_from(&timeline_ids);
         reg.by_registry
             .entry("minecraft:timeline".into())

@@ -57,7 +57,6 @@ impl crate::game::ServerGame<'_> {
         if let Some(damage) = hit.helmet_damage() {
             let hit_source = hit.source(attack);
             self.hurt_helmet(lp, &hit_source, damage);
-            self.refresh_armor_protection(lp);
         }
         let armor_damage = {
             crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision => lend);
@@ -81,7 +80,6 @@ impl crate::game::ServerGame<'_> {
         if let Some(damage) = armor_damage {
             let hit_source = hit.source(attack);
             self.hurt_armor(lp, &hit_source, damage);
-            self.refresh_armor_protection(lp);
         }
         crate::game::server_side::entity_server::player_victim_causer!(lp; self, decision => lend);
         lp.common

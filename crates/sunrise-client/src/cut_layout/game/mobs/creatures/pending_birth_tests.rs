@@ -739,9 +739,9 @@ fn clearing_the_baby_without_cancel_leaves_parents_and_credit_untouched() {
             seen.fetch_add(1, Ordering::Relaxed);
             for id in [event.parent, event.partner] {
                 let nbt = host.entity(id).unwrap().nbt(host).unwrap();
-                assert_eq!(nbt.get(&"Age".into()), Some(&mod_api::Tag::Int(0)));
+                assert_eq!(nbt.get_str("Age"), Some(&mod_api::Tag::Int(0)));
                 // BreedGoal.tick runs before Animal.aiStep decrements the love clock.
-                assert_eq!(nbt.get(&"InLove".into()), Some(&mod_api::Tag::Int(600)));
+                assert_eq!(nbt.get_str("InLove"), Some(&mod_api::Tag::Int(600)));
             }
             assert!(event.child.take().is_some());
             Flow::Continue
@@ -1333,7 +1333,7 @@ fn a_noop_birth_listener_leaves_goal_position_age_and_random_unchanged() {
     with_baby(
         |host, event| {
             let nbt = host.entity(event.parent).unwrap().nbt(host).unwrap();
-            assert_eq!(nbt.get(&"InLove".into()), Some(&mod_api::Tag::Int(600)));
+            assert_eq!(nbt.get_str("InLove"), Some(&mod_api::Tag::Int(600)));
             Flow::Continue
         },
         |game| assert_eq!(Some(game.with_turn(|game, lp| tick(game, lp))), ordinary),
@@ -1792,11 +1792,8 @@ fn split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn(
                     let nbt = handle
                         .nbt(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                         .unwrap();
-                    assert_eq!(nbt.get(&"NoAI".into()), Some(&mod_api::Tag::Byte(1)));
-                    assert_eq!(
-                        nbt.get(&"Invulnerable".into()),
-                        Some(&mod_api::Tag::Byte(1))
-                    );
+                    assert_eq!(nbt.get_str("NoAI"), Some(&mod_api::Tag::Byte(1)));
+                    assert_eq!(nbt.get_str("Invulnerable"), Some(&mod_api::Tag::Byte(1)));
                 }
             });
         },

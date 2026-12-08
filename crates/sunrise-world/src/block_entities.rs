@@ -4,6 +4,7 @@ use std::{
     collections::{HashMap, HashSet},
     io,
 };
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::position::{BlockPos, ChunkPos};
 use {crate::compression::invalid, sunrise_core::nbt::Tag};
 
@@ -34,14 +35,14 @@ pub fn position_from_tag(chunk: ChunkPos, tag: &Tag) -> io::Result<BlockPos> {
 pub struct ProtoBlockEntities<E> {
     position: ChunkPos,
     pending: HashMap<BlockPos, Tag>,
-    active: HashMap<BlockPos, E>,
+    active: FxHashMap<BlockPos, E>, // LOOKUP
 }
 impl<E> ProtoBlockEntities<E> {
     pub fn new(position: ChunkPos) -> Self {
         Self {
             position,
             pending: HashMap::new(),
-            active: HashMap::new(),
+            active: FxHashMap::default(),
         }
     }
     /// Ignore a pending record when an active entity already owns its resolved
@@ -75,7 +76,7 @@ impl<E> ProtoBlockEntities<E> {
     pub fn positions(&self) -> HashSet<BlockPos> {
         self.pending
             .keys()
-            .chain(self.active.keys())
+            .chain(self.active.keys()) // ORDER-FREE: collected into a set
             .copied()
             .collect()
     }

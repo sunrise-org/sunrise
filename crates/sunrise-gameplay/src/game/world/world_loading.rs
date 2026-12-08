@@ -235,8 +235,8 @@ impl WorldRequest {
             let old = sunrise_protocol::crypto::offline_uuid(&player);
             (old != account).then(|| {
                 if !created
-                    && sunrise_sim::lan::playerdata::migrate_owner(
-                        &save_root,
+                    && sunrise_sim::lan::playerdata::migrate_owner_bound(
+                        session.root(),
                         &mut level,
                         old,
                         account,
@@ -438,7 +438,7 @@ impl PreparedWorld {
         if options.execution_role != execution_role::ExecutionRole::IntegratedServer
             && !save_root.join("level.dat").exists()
         {
-            level.write(save_root, res.items())?;
+            sunrise_sim::lan::playerdata::write_level_bound(&root, level, res.items())?;
         }
         // The clock table is seeded from these two totals at open, before the world's clock file is read.
         level.day_time = options.time.unwrap_or(level.day_time);

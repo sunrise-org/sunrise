@@ -336,7 +336,7 @@ impl WornEquipment {
 /// of base values. An invalidated map still has its current seed values.
 pub struct ModifierSnapshot {
     worn: Option<Box<WornEquipment>>,
-    rows: BTreeMap<(String, String), ModifierState>,
+    rows: BTreeMap<(String, String), ModifierState>, // LOOKUP
 }
 
 #[derive(Clone)]
@@ -409,6 +409,7 @@ impl ModifierSnapshot {
             worn_before: (self.worn != after.worn).then(|| self.worn.clone()),
             ..Default::default()
         };
+        // ORDER-FREE: sorted keys
         for (key, before) in &self.rows {
             let after = after.rows.get(key);
             if Some(before) != after {
@@ -421,6 +422,7 @@ impl ModifierSnapshot {
                 });
             }
         }
+        // ORDER-FREE: sorted keys
         for (key, after) in &after.rows {
             if !self.rows.contains_key(key) {
                 let (attribute, id) = key.clone();

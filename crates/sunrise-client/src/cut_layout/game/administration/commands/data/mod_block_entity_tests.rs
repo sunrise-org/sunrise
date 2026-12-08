@@ -209,9 +209,9 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
         let loaded = entity(game, lp);
         assert_eq!(loaded.id(), ENTITY);
         assert_eq!(loaded.data.as_ptr(), transient_allocation);
-        assert_eq!(loaded.nbt.get(&"fuel".into()), Some(&Tag::Int(41)));
+        assert_eq!(loaded.nbt.get_str("fuel"), Some(&Tag::Int(41)));
         assert_eq!(
-            loaded.nbt.get(&"Opaque".into()),
+            loaded.nbt.get_str("Opaque"),
             Some(&Tag::compound([
                 ("typed", Tag::LongArray(vec![7, -9])),
                 ("added", Tag::Short(9)),
@@ -236,7 +236,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
         let before = run(game, lp, "data remove block 2 64 2 Opaque.typed");
         changed(game, lp, before);
         assert_eq!(
-            entity(game, lp).nbt.get(&"Opaque".into()),
+            entity(game, lp).nbt.get_str("Opaque"),
             Some(&Tag::compound([("added", Tag::Short(9))]))
         );
         assert_eq!(entity(game, lp).items[1].as_ref().unwrap().count, 3);
@@ -275,7 +275,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
         changed(game, lp, before);
         assert!(entity(game, lp).items.iter().all(Option::is_none));
         assert_eq!(
-            entity(game, lp).nbt.get(&"Items".into()),
+            entity(game, lp).nbt.get_str("Items"),
             Some(&Tag::compound([("opaque", Tag::Byte(5))]))
         );
         let before = run(game, lp, "data remove block 2 64 2 Items");
@@ -291,7 +291,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
         assert_ne!(entity(game, lp).revision(), before);
         assert!(entity(game, lp).data.is_empty());
         assert_eq!(entity(game, lp).id(), "fixture:replacement");
-        assert_eq!(entity(game, lp).nbt.get(&"fuel".into()), Some(&Tag::Int(12)));
+        assert_eq!(entity(game, lp).nbt.get_str("fuel"), Some(&Tag::Int(12)));
         assert_eq!(lp.common.lv.world.block(POS[0], POS[1], POS[2]), state);
 
         // Persistence/chunk loading still constructs a fresh live entity; neither
@@ -317,7 +317,7 @@ fn actual_data_commands_preserve_same_mod_entity_runtime_state() {
             Ok(true)
         );
         assert_eq!(
-            handle.data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }).unwrap().get(&"count".into()),
+            handle.data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }).unwrap().get_str("count"),
             Some(&mod_api::Tag::Int(3))
         );});
     });

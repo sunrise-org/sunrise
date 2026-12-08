@@ -424,7 +424,7 @@ fn a_projectile_removed_in_its_impact_hook_stays_removed_after_replay() {
 
 #[cfg(test)]
 pub(crate) fn terminal_egg(action: Action, abort: bool) {
-    use sunrise_core::random::LegacyRandom;
+    use sunrise_core::random::{LegacyRandom, LevelRandom};
 
     with_probe(action, true, |game, observed| {
         game.with_turn(|game, lp| {
@@ -442,7 +442,7 @@ pub(crate) fn terminal_egg(action: Action, abort: bool) {
             let handle = game.entity(lp, egg_id).unwrap();
             game.native_joins_skip(lp);
             game.start_audio_capture();
-            **lp.common.lv.world.random.get_mut() = LegacyRandom::new(4135);
+            *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(4135));
             let random = lp.common.lv.world.random.get().state();
             game.tick_projectiles(lp).unwrap();
             game.native_leaves_flush(lp);

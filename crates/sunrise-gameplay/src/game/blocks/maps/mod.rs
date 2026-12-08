@@ -288,7 +288,8 @@ impl ServerGame<'_> {
         };
         let dim = self.dimension_id(lp);
         let zoom = lp.lv.streaming.biome_zoom;
-        let watery_biomes: std::collections::HashSet<String> = self
+        // LOOKUP
+        let watery_biomes: sunrise_level::fast_hash::FxHashSet<String> = self
             .tag_entries("worldgen/biome", "minecraft:water_on_map_outlines")
             .into_iter()
             .collect();

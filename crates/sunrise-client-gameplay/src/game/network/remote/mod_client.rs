@@ -5,8 +5,8 @@ use super::{Dim, Hit, Mining, Screen};
 use mod_api::InteractionKey;
 pub(in crate::game) use session_state::{
     BACKLOG_LIMIT, CHUNK_PACKETS_PER_FRAME, ClientMenu, ConstructingClientLevel, ItemUseAim,
-    NoTerrain, OwnProfile, PendingCauldron, PendingItem, PlayerTextures, Remote,
-    RemoteDimensionEntry, ServicesKeys, TICK_DECODE_WAIT, Tracked, client_millis, skin_entries,
+    NoTerrain, OwnProfile, PendingCauldron, PlayerTextures, Remote, RemoteDimensionEntry,
+    ServicesKeys, TICK_DECODE_WAIT, Tracked, client_millis, skin_entries,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -379,6 +379,12 @@ impl sunrise_client::interaction_input::InteractionWorld for RemoteInputWorld<'_
     }
 }
 
+/// `Mth.clamp(v, -3.0E7, 3.0E7)` of `Entity.absSnapTo`.
+#[cfg(feature = "client")]
+fn clamp_to_level_edge(v: f64) -> f64 {
+    v.clamp(-3.0e7, 3.0e7) // fallback: Entity.absSnapTo clamps a coordinate, it is not a wire id
+}
+
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
     pub fn apply_packet(&mut self, lp: &mut crate::game::ClientTurn, packet: C) -> Result<()> {
@@ -600,7 +606,9 @@ impl crate::game::ClientGame<'_> {
             C::UpdateMobEffect(p) => self.remote_effect(lp, &p),
             C::RemoveMobEffect(p) => self.apply_remove_mob_effect_packet(lp, p),
             C::ChangeDifficulty(p) => {
-                self.common.ui.difficulty = p.difficulty.clamp(0, 3) as u8;
+                // `Difficulty.byId` wraps an id out of range.
+                self.common.ui.difficulty =
+                    sunrise_core::jmath::floor_mod_i32(p.difficulty, 4) as u8;
                 self.common.level.difficulty_locked = p.locked;
                 self.remote_world_options_difficulty(self.common.ui.difficulty, p.locked);
             }
@@ -1202,47 +1210,12 @@ impl crate::game::ClientGame<'_> {
         let Some(stack) = self.to_stack(stack) else {
             return;
         };
-        let pending = self.client.remote.as_mut().and_then(|r| {
-            let pending = r.pending_items.remove(&id)?;
-            // NoGravity may have arrived before the stack made the item body.
-            Some((pending, r.entities.get(&id)?.no_gravity))
-        });
         let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
             return;
         };
         if let Some(item) = lp.common.lv.bodies.items.get_mut(key) {
             item.stack = stack;
-            return;
         }
-        let Some((
-            PendingItem {
-                position: [x, y, z],
-                velocity,
-            },
-            no_gravity,
-        )) = pending
-        else {
-            return;
-        };
-        let at = Vec3::new(x, y, z);
-        // ItemEntity's constructor draws bobOffs from the item's own random.
-        let mut random = EntityRandom::own(sunrise_sim::motion::entity_random(id as u32, at));
-        let bob = crate::game::client_side::item_entities_client::bob_offset(
-            at,
-            random.next_float(),
-            self.common.clock.still(),
-        );
-        if let Some(slot) = self.client.replica_store.random_mut(key) {
-            *slot = random;
-        }
-        let mut item = ItemEntity::new(stack, at, bob);
-        item.no_gravity = no_gravity;
-        lp.common.lv.bodies.items.insert(key, item);
-        let mut edit = self.client.replica_store.edit();
-        if let Some((mut live, _)) = edit.turn_view(key) {
-            live.set_velocity(velocity);
-        }
-        edit.commit();
     }
     /// `AbstractMinecartRenderer.newExtractState`: sample the same weighted
     /// steps at the frame's partial tick, including corners within one tick.
@@ -1435,9 +1408,11 @@ impl crate::game::ClientGame<'_> {
         let Some(player) = lp.common.pl.player.as_mut() else {
             return;
         };
-        let x = at[0].clamp(-3.0e7, 3.0e7);
-        let z = at[2].clamp(-3.0e7, 3.0e7);
-        player.position = Vec3::new(x, at[1], z);
+        player.position = Vec3::new(
+            clamp_to_level_edge(at[0]),
+            at[1],
+            clamp_to_level_edge(at[2]),
+        );
     }
     /// A stack from the server, decoded as the saved and command item NBT
     /// are, so tooltips and models see every field.

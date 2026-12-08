@@ -91,7 +91,7 @@ fn a_shield_faces_the_dragons_origin_not_the_wing_push() {
             let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
                 Vec3::new(0.0, 0.0, 4.0),
                 0.0,
-                1,
+                sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(1)),
             );
             dragon.id = 900;
             g.replace_resident_dragon(lp, dragon);

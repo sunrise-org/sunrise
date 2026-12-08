@@ -15,7 +15,7 @@ use crate::{
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3, VoxelShape, border::BorderGeometry},
     position::BlockPos,
-    random::{EntityRandom, LegacyRandom, RandomSource},
+    random::{EntityRandom, RandomSource},
 };
 use sunrise_world::{
     block_collision::BlockCollisionRegistry,
@@ -713,9 +713,7 @@ pub(crate) mod placed {
                 self.body
                     .update_fluids(self.pos, &mut self.vel, world, fluids, context);
             self.body.water_entry(
-                self.id,
                 self.pos,
-                self.ticks,
                 &mut self.fall_distance,
                 water > 0.0,
                 self.ticks == 0,
@@ -760,9 +758,7 @@ pub(crate) mod placed {
                 self.body
                     .update_fluids(self.pos, &mut self.vel, world, fluids, context);
             self.body.water_entry(
-                self.id,
                 self.pos,
-                self.ticks,
                 &mut self.fall_distance,
                 water > 0.0,
                 false,
@@ -878,12 +874,9 @@ impl ItemEntity {
     /// `Entity.updateFluidInteraction`: water resets the fall, and entering
     /// it after the first tick runs `doWaterSplashEffect` at `velocity`, the
     /// motion before the fluids' currents push it.
-    #[allow(clippy::too_many_arguments)]
     pub fn water_entry<F: FnMut(ItemSplash)>(
         &mut self,
-        id: u32,
         pos: Vec3,
-        tick_count: u32,
         fall_distance: &mut f64,
         in_water: bool,
         first_tick: bool,
@@ -894,11 +887,7 @@ impl ItemEntity {
             *fall_distance = 0.0;
         }
         if in_water && !self.was_touching_water && !first_tick {
-            let mut random = LegacyRandom::new(
-                (id as i64)
-                    .wrapping_mul(0x5DEECE66D)
-                    .wrapping_add(tick_count as i64),
-            );
+            let mut random = sunrise_level::random_source::fresh_entity_random();
             let width = Self::WIDTH as f32;
             water_splash_effect(pos, velocity, width, &mut random, splash);
         }
@@ -1146,6 +1135,10 @@ pub struct ExperienceOrb {
     /// `ExperienceOrb.followingPlayer`: the followed player's entity id, kept
     /// until they are gone or further than 8 blocks. Never saved.
     pub following: Option<u32>,
+    /// `Entity.firstTick`: true until the orb's first tick, which a remote orb skips.
+    pub first_tick: bool,
+    /// `Entity.stuckSpeedMultiplier`: set after a move by a cobweb or powder snow, scales the next move once.
+    pub stuck: Vec3,
     /// What `entity_size` answered at its last size refresh (`EntityEvent.Size`): its box takes
     /// the answer while it holds for its vanilla size.
     pub size_answer: Option<crate::pose::SizeAnswer>,
@@ -1174,10 +1167,13 @@ pub struct OrbTickMove {
     pub step: OrbMove,
     pub movement: crate::motion::BodyMove,
     pub burnt_out: bool,
+    /// `double fallSpeed = getDeltaMovement().y` before the move.
+    pub fall_speed: f64,
 }
 
-/// Server-side effects of an orb's contact with lava after a move.
+/// Server-side effects of an orb's contact with lava and bubble columns after a move.
 pub struct OrbLavaEffects<'a, W> {
+    pub bubble_tops: &'a mut Vec<BlockPos>,
     pub next_float: &'a mut dyn FnMut() -> f32,
     pub on_sound: &'a mut dyn FnMut([f64; 3], f32),
     pub invulnerable: &'a mut dyn FnMut(&mut W) -> bool,
@@ -1199,6 +1195,8 @@ impl ExperienceOrb {
             air: 300,
             no_gravity: false,
             following: None,
+            first_tick: true,
+            stuck: Vec3::ZERO,
         }
     }
     /// `ExperienceOrb.hurtServer`: the damage comes off the health as an
@@ -1400,11 +1398,12 @@ impl ExperienceOrb {
         let stays = self.finish_tick(
             &mut base,
             &mut &*world,
-            (collision, facts, context, side),
+            (collision, facts, context, side, blocks),
             fluids,
             tick,
             server,
             OrbLavaEffects {
+                bubble_tops: &mut Vec::new(),
                 next_float,
                 on_sound,
                 invulnerable: &mut |_| false,
@@ -1433,6 +1432,7 @@ impl ExperienceOrb {
             ..
         } = motion;
         *base.tick_count += 1;
+        self.first_tick = false;
         self.previous = *base.pos;
         // `Entity.baseTick`'s fluid step, whose `updateFluidOnEyes` answer the
         // water branch below reads: the orb's eye, not its feet, decides.
@@ -1486,21 +1486,11 @@ impl ExperienceOrb {
             );
         }
         if let Some(p) = player {
-            let d = [
-                (p[0] - base.pos.x) / 8.0,
-                (p[1] - base.pos.y) / 8.0,
-                (p[2] - base.pos.z) / 8.0,
-            ];
-            let length = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt();
-            let power = 1.0 - length;
-            if power > 0.0 && length > 1e-6 {
-                let power = power * power;
-                *base.vel = Vec3::new(
-                    base.vel.x + d[0] / length * power * 0.1,
-                    base.vel.y + d[1] / length * power * 0.1,
-                    base.vel.z + d[2] / length * power * 0.1,
-                );
-            }
+            let delta = Vec3::new(p[0] - base.pos.x, p[1] - base.pos.y, p[2] - base.pos.z);
+            let power = 1.0 - delta.length_squared().sqrt() / 8.0;
+            *base.vel = base
+                .vel
+                .add_vector(delta.normalize().scale(power * power * 0.1));
         }
         if player.is_none() && server && colliding {
             // `followingPlayer == null && !level().isClientSide() && colliding`: an orb that would still
@@ -1514,6 +1504,7 @@ impl ExperienceOrb {
         }
         // `double fallSpeed = getDeltaMovement().y`, taken after the stuck
         // push and before the move.
+        let fall_speed = base.vel.y;
         let wanted = *base.vel;
         // The orb's Entity.move goes through the move gate (#2414); PR 1a
         // records the movement unchanged.
@@ -1524,7 +1515,13 @@ impl ExperienceOrb {
             sunrise_world::entity_move::MoverType::SelfMovement,
             wanted,
         );
-        let wanted = gate.delta();
+        let mut wanted = gate.delta();
+        // Entity.move: a block the orb sat in (cobweb, powder snow) scales this move once and stops it.
+        if self.stuck.length_squared() > 1.0e-7 {
+            wanted = wanted.multiply(self.stuck);
+            self.stuck = Vec3::ZERO;
+            *base.vel = Vec3::ZERO;
+        }
         // Entity.collide: the world border's walls and the entities that
         // `canBeCollidedWith` it (a boat, a shulker) stop the orb too.
         let border = border.map(|b| (b, [base.pos.x, base.pos.z]));
@@ -1540,7 +1537,9 @@ impl ExperienceOrb {
         )
         .unwrap_or(Vec3::ZERO);
         let from = *base.pos;
-        *base.pos = Vec3::new(from.x + moved.x, from.y + moved.y, from.z + moved.z);
+        if move_applies(wanted, moved) {
+            *base.pos = Vec3::new(from.x + moved.x, from.y + moved.y, from.z + moved.z);
+        }
         if !gate.skipped() {
             motion.record_move(
                 crate::motion::BodyCollision {
@@ -1566,6 +1565,7 @@ impl ExperienceOrb {
                 effect,
             },
             burnt_out,
+            fall_speed,
         }
     }
 
@@ -1591,11 +1591,12 @@ impl ExperienceOrb {
         &mut self,
         base: &mut OrbBase<'_>,
         world: &mut W,
-        (collision, facts, context, side): (
+        (collision, facts, context, side, blocks): (
             &BlockCollisionRegistry<'_>,
             &BlockFacts,
             &sunrise_world::native_load_context::LoopContext,
             &dyn crate::motion::SideLevel,
+            Option<&BoundMovementProperties>,
         ),
         fluids: &crate::motion::FluidResources,
         tick: OrbTickMove,
@@ -1603,8 +1604,9 @@ impl ExperienceOrb {
         lava: OrbLavaEffects<'_, W>,
     ) -> bool {
         let OrbTickMove {
-            movement: crate::motion::BodyMove { wanted, .. },
+            movement: crate::motion::BodyMove { wanted, moved, .. },
             burnt_out,
+            fall_speed,
             ..
         } = tick;
         // ExperienceOrb.tick applies block effects after moving, before drag.
@@ -1620,11 +1622,27 @@ impl ExperienceOrb {
                 lava.on_sound,
                 lava.invulnerable,
             );
+        if !discarded && !burnt_out {
+            self.apply_block_effects(
+                base,
+                &**world,
+                (collision, facts),
+                (wanted, moved),
+                lava.bubble_tops,
+            );
+        }
         // `float friction = getAirDrag()` (0.98F), the ground's block
         // friction multiplied in as a float, widened once for the scale.
         let mut friction = 0.98_f32;
         if self.ground.on_ground {
-            let below = BlockPos::containing(base.pos.subtract(Vec3::new(0.0, 0.999_999, 0.0)));
+            // `getBlockPosBelowThatAffectsMyMovement`: `getOnPos(0.999999F)`.
+            let below = crate::motion::block_support_at(
+                &**world,
+                blocks,
+                *base.pos,
+                self.ground.supporting_block,
+                0.999_999,
+            );
             let kind = "minecraft:experience_orb";
             friction *= block_friction(
                 context,
@@ -1647,12 +1665,50 @@ impl ExperienceOrb {
         // `if (verticalCollisionBelow && fallSpeed < -getGravity())`: the
         // landing bounce is 0.4 of the pre-move speed, not a fixed
         // restitution.
-        if self.ground.on_ground && wanted.y < -0.03 {
-            base.vel.y = -wanted.y * 0.4;
+        if self.ground.on_ground && fall_speed < -self.get_gravity() {
+            base.vel.y = -fall_speed * 0.4;
         }
         // `++age` on a Java int.
         self.age = self.age.wrapping_add(1);
         !discarded && !burnt_out && self.age < 6000
+    }
+    /// `Entity.applyEffectsFromBlocks` for the move: cobweb and powder snow make the orb stuck, a bubble column lifts or drags it.
+    fn apply_block_effects(
+        &mut self,
+        base: &mut OrbBase<'_>,
+        world: &World,
+        (collision, facts): (&BlockCollisionRegistry<'_>, &BlockFacts),
+        (wanted, moved): (Vec3, Vec3),
+        tops: &mut Vec<BlockPos>,
+    ) {
+        use crate::falling_block::Inside;
+        let this = &*self;
+        let stuck = crate::falling_block::apply_effects_from_blocks_of(
+            crate::falling_block::Effects {
+                bounds: |at: Vec3| this.bounds_at(at),
+                from: this.previous,
+                to: *base.pos,
+                original: move_applies(wanted, moved).then_some(wanted),
+            },
+            &mut *base.vel,
+            &mut *base.fall_distance,
+            tops,
+            |p| match &*facts.get(world.block(p.x, p.y, p.z)).name {
+                "minecraft:cobweb" => Inside::Cobweb,
+                "minecraft:powder_snow" => Inside::PowderSnow,
+                _ => crate::motion::bubble_column_at(
+                    world,
+                    collision.registry(),
+                    facts,
+                    collision,
+                    p,
+                )
+                .map_or(Inside::Nothing, Inside::BubbleColumn),
+            },
+        );
+        if let Some(multiplier) = stuck {
+            self.stuck = multiplier;
+        }
     }
     /// `LavaFluid.entityInside` on the server: `Entity.lavaIgnite` (300 ticks),
     /// then `Entity.lavaHurt`, four damage through the orb's existing hurt/discard
@@ -3400,6 +3456,7 @@ mod destroyed_bundle_environment_tests {
             legacy_solid: false,
             sturdy_full: 0,
             classes: std::sync::Arc::from([text("AirBlock"), text("Block")]),
+            class_bits: Default::default(),
             outline: std::sync::Arc::from([]),
             outline_edges: std::sync::Arc::from([]),
             map_color: 0,
@@ -3979,6 +4036,8 @@ mod world_border_tests {
                     health: 5,
                     air: 300,
                     following: None,
+                    first_tick: true,
+                    stuck: Vec3::ZERO,
                 },
                 2,
                 Vec3::new(24.0, 4.0, 20.5),
@@ -5377,6 +5436,8 @@ mod orb_underwater_tests {
                         health: 5,
                         air: 300,
                         following: None,
+                        first_tick: true,
+                        stuck: Vec3::ZERO,
                     },
                     1,
                     Vec3::ZERO,
@@ -5413,6 +5474,8 @@ mod render_light_tests {
                 health: 5,
                 air: 300,
                 following: None,
+                first_tick: true,
+                stuck: Vec3::ZERO,
             },
             1,
             Vec3::new(0.5, y, 0.5),
@@ -5612,6 +5675,8 @@ mod orb_lava_tests {
                 health,
                 air: 300,
                 following: None,
+                first_tick: true,
+                stuck: Vec3::ZERO,
             },
             1,
             at,
@@ -5795,11 +5860,12 @@ mod orb_lava_tests {
             assert!(body.finish_tick(
                 &mut base,
                 &mut &mut *world,
-                (collision, facts, context, side),
+                (collision, facts, context, side, None),
                 fluids,
                 tick,
                 true,
                 OrbLavaEffects {
+                    bubble_tops: &mut Vec::new(),
                     next_float: &mut || 0.0,
                     on_sound: &mut |_, _| sounds += 1,
                     invulnerable: &mut |_| {
@@ -6118,6 +6184,27 @@ pub fn fluid_height(
     })
 }
 
+thread_local! {
+    // LOOKUP: membership only, never iterated
+    static FLUID_VISITED: std::cell::RefCell<crate::fast_hash::FxHashSet<BlockPos>> =
+        std::cell::RefCell::new(Default::default());
+}
+
+struct FluidVisited(crate::fast_hash::FxHashSet<BlockPos>);
+
+impl FluidVisited {
+    fn take() -> Self {
+        Self(FLUID_VISITED.with(|set| std::mem::take(&mut *set.borrow_mut())))
+    }
+}
+
+impl Drop for FluidVisited {
+    fn drop(&mut self) {
+        self.0.clear();
+        FLUID_VISITED.with(|set| *set.borrow_mut() = std::mem::take(&mut self.0));
+    }
+}
+
 /// `Entity.checkInsideBlocks` and `collidedWithFluid`: the cells whose fluid box
 /// (`height`'s, None where there is none) the entity's box (`bounds_at`) touches
 /// over its move, each visited once.
@@ -6131,7 +6218,7 @@ pub fn fluid_contacts(
     mut height: impl FnMut(BlockPos) -> Option<f64>,
 ) -> usize {
     let delta = to.subtract(from);
-    let mut visited = std::collections::HashSet::new();
+    let mut visited = FluidVisited::take();
     let mut contacts = 0;
     let mut remaining = 16;
     let mut segment = |start: Vec3, end: Vec3, budget: i32| {
@@ -6148,14 +6235,14 @@ pub fn fluid_contacts(
                     return false;
                 }
                 iterations = step;
-                if visited.contains(&p) {
+                if visited.0.contains(&p) {
                     return true;
                 }
                 if let Some(height) = height(p) {
                     let min = Vec3::new(f64::from(p.x), f64::from(p.y), f64::from(p.z));
                     let fluid = Aabb::new(min, min.add_vector(Vec3::new(1.0, height, 1.0)));
                     if bounds_at(start).collided_along_vector(end.subtract(start), &[fluid]) {
-                        visited.insert(p);
+                        visited.0.insert(p);
                         contacts += 1;
                     }
                 }

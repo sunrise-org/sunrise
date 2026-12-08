@@ -527,6 +527,8 @@ mod invulnerability_tests {
     use super::*;
     use crate::mobs::with_species;
     use crate::mobs::{DamageKind, TestMob, sensor_scan_tests::kind};
+    use sunrise_entity_data::damage::test_generation;
+    use sunrise_game_data::tags::DamageTypeTag;
 
     fn test_breeze(id: u32) -> TestMob {
         let mut kind = kind();
@@ -695,7 +697,10 @@ mod invulnerability_tests {
 
         // GenericKill bypasses invulnerability flag
         let kill_damage = Damage::of(DamageKind::GenericKill);
-        assert!(kill_damage.kind.bypasses_invulnerability());
+        assert!(kill_damage.has(
+            DamageTypeTag::BypassesInvulnerability,
+            &test_generation(&[])
+        ));
         assert!(
             b.damage(&mut level, 1.0, kill_damage),
             "GenericKill bypasses invulnerability flag"

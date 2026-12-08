@@ -30,6 +30,7 @@ use sunrise_core::{
     geometry::{Aabb, Axis, ShapeOp, Vec3, VoxelShape},
     random::RandomSource,
 };
+use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 use sunrise_world::native_load_context::{LoopContext, LoopSide};
 
 #[cfg(test)]
@@ -993,17 +994,7 @@ pub fn register(m: &mut Mob) {
     // FloatGoal's constructor lets the navigation float, as do the
     // constructors of these brain-driven and flying mobs. A floater rises
     // 0.04 a tick in Mob.jumpInLiquid, the others 0.3 (the bounce of #542).
-    if m.ai.goals.has("Float")
-        || matches!(
-            m.species(),
-            Species::Allay
-                | Species::Armadillo
-                | Species::Camel
-                | Species::Goat
-                | Species::Parrot
-                | Species::Wither
-        )
-    {
+    if m.ai.goals.has("Float") || FLOATERS.contains(&m.species()) {
         m.ai.nav.can_float = true;
     }
 }
@@ -1558,6 +1549,7 @@ fn tick_until_pause(
     let known_speed = base.position().subtract(m.previous);
     m.previous = base.position();
     m.previous_yaw = m.yaw;
+    face_body_to_yaw(m);
     m.previous_body_yaw = m.body_yaw;
     m.previous_head_yaw = m.head_yaw;
     m.previous_head_pitch = m.head_pitch;
@@ -1842,7 +1834,7 @@ pub(super) fn resume_after_equipment(
     if super::villager::sleeping(m)
         && !sleep_answer.unwrap_or_else(|| {
             super::villager::sleeping_pos(m)
-                .is_some_and(|p| w.block_name(p[0], p[1], p[2]).ends_with("_bed"))
+                .is_some_and(|p| w.has_tag("minecraft:beds", w.block_name(p[0], p[1], p[2])))
         })
     {
         super::villager::stop_sleeping(m, base, w, events);
@@ -1958,7 +1950,9 @@ fn ai_and_finish_tick(
         let far = m
             .target_info(w)
             .is_some_and(|t| t.position.distance_squared(base.position()) > 121.0);
-        if let Some(stack) = super::witch::ai_step_until_drink(m, base, events, far) {
+        if let Some(stack) =
+            super::witch::ai_step_until_drink(m, base, events, far, level.damage_tags())
+        {
             return TickProgress::Paused(Pause::Drink {
                 stack,
                 resume: DrinkResume::Witch,
@@ -2356,6 +2350,76 @@ pub(super) fn resume_movement(
     finish_ai_progress(m, base, w, level, events, Some(movement), progress)
 }
 
+/// The constructors that set `setCanFloat` on a navigation (a floater rises 0.04 a tick, the others 0.3).
+const FLOATERS: [Species; 6] = [
+    Species::Allay,
+    Species::Armadillo,
+    Species::Camel,
+    Species::Goat,
+    Species::Parrot,
+    Species::Wither,
+];
+/// `WebBlock.entityInside` leaves these free of `makeStuckInBlock` (a spider, and a wither always).
+const COBWEB_IGNORERS: [Species; 3] = [Species::Spider, Species::CaveSpider, Species::Wither];
+/// The mobs whose `Brain.tick` start runs the memory expiry and sensors before their goals.
+const BRAIN_START_MOBS: [Species; 3] = [Species::Piglin, Species::PiglinBrute, Species::Hoglin];
+/// `playEatingSound` of these plays through `Level.playSound(null, this, ...)`, bound to the animal.
+const EATING_SOUND_BOUND: [Species; 3] = [Species::Frog, Species::Goat, Species::Sniffer];
+/// `getWalkTargetValue` of `AbstractNautilus`, `Axolotl` and `Creaking`: everywhere alike.
+const UNIFORM_WALK_TARGETS: [Species; 4] = [
+    Species::Nautilus,
+    Species::ZombieNautilus,
+    Species::Axolotl,
+    Species::Creaking,
+];
+/// `getWalkTargetValue` of `Enderman`, `Pillager` and `Warden`: every position scores the same.
+const UNIFORM_STROLLERS: [Species; 3] = [Species::Enderman, Species::Pillager, Species::Warden];
+/// The `Monster`s whose `getWalkTargetValue` ignores the light.
+const LIGHT_BLIND_HOSTILES: [Species; 4] = [
+    Species::Slime,
+    Species::MagmaCube,
+    Species::Ghast,
+    Species::Phantom,
+];
+/// `Silverfish.tick` and `Endermite.tick`: the body faces `yRot` before the tick's AI turns it.
+pub fn face_body_to_yaw(m: &mut Mob) {
+    if matches!(m.species(), Species::Silverfish | Species::Endermite) {
+        m.body_yaw = m.yaw;
+    }
+}
+/// `Mob.tickHeadTurn` as a client replica runs it, `face_body_to_yaw` first; false for a `Mannequin`, whose `LivingEntity.tickHeadTurn` the caller applies.
+pub fn client_body_control(m: &mut Mob, base: &EntityBase) -> bool {
+    face_body_to_yaw(m);
+    body_control(m, base)
+}
+/// The species' `BodyRotationControl.clientTick`; false for a `Mannequin`.
+fn body_control(m: &mut Mob, base: &EntityBase) -> bool {
+    if m.species() == Species::Mannequin {
+        return false;
+    }
+    if !m.alive() {
+        return true;
+    }
+    match m.species() {
+        Species::Phantom => {
+            m.head_yaw = m.body_yaw;
+            m.body_yaw = m.yaw;
+        }
+        Species::HappyGhast => {
+            if super::equine::is_vehicle(m) {
+                m.head_yaw = m.yaw;
+                m.body_yaw = m.head_yaw;
+            }
+            m.body_rotation_tick(base);
+        }
+        Species::Creaking if !super::creaking::can_move(m) => {}
+        Species::Armadillo if super::armadillo::scared(m) => {}
+        Species::Camel | Species::CamelHusk if super::camel::refuse_to_move(m) => {}
+        _ => m.body_rotation_tick(base),
+    }
+    true
+}
+
 /// Resume the living tick after species AI (and the block walk and freezing
 /// in `LivingEntity.aiStep`), before animation.
 /// Kept as one continuation so an inline action can regain its owning host and
@@ -2377,12 +2441,8 @@ pub fn finish_tick(
     if m.species() == Species::Rabbit {
         super::rabbit::post_tick(m);
     }
-    // Mob.tickHeadTurn -> BodyRotationControl.clientTick (a frozen
-    // creaking's waits).
-    if m.alive()
-        && (!super::creaking::is_creaking(m) || super::creaking::can_move(m))
-        && !super::armadillo::scared(m)
-    {
+    // A mannequin keeps the generic turn here until its server tick routes `LivingEntity.tickHeadTurn`.
+    if !body_control(m, base) && m.alive() {
         m.body_rotation_tick(base);
     }
     events.append(&mut m.outbox);
@@ -2406,7 +2466,7 @@ pub fn finish_tick(
                 super::bee::tick(m, random);
             }
         }
-        Species::Allay => super::allay::tick(m, base, w, events),
+        Species::Allay => super::allay::tick(m, base, w, level.damage_tags(), events),
         Species::Panda => super::panda::tick(m, base, w, events),
         Species::Villager => super::villager::tick(m, w.game_time),
         // Vex.tick: gravity off on every tick, AI or not.
@@ -2638,7 +2698,7 @@ struct MobBlockWalk {
     stationary: Option<crate::block_contact::BoxCellSweep>,
     stationary_done: bool,
     travel: crate::block_contact::MovementSweep,
-    visited: crate::fast_hash::FxHashSet<i64>,
+    visited: crate::fast_hash::FxHashSet<i64>, // LOOKUP
     effects: mod_api::InsideEffects,
     temperature: InsideTemperature,
 }
@@ -3041,12 +3101,7 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
             }
             // WebBlock.entityInside -> makeStuckInBlock, which a
             // spider ignores for cobwebs and a wither always.
-            "minecraft:cobweb"
-                if !matches!(
-                    self.m.species(),
-                    Species::Spider | Species::CaveSpider | Species::Wither
-                ) =>
-            {
+            "minecraft:cobweb" if !COBWEB_IGNORERS.contains(&self.m.species()) => {
                 self.m.fall_distance = 0.0;
                 self.m.stuck_multiplier = if self.m.has_effect("minecraft:weaving") {
                     Vec3::new(0.5, 0.25, 0.5)
@@ -5380,10 +5435,7 @@ fn server_ai_step(
     m.ai.no_action_time = m.ai.no_action_time.wrapping_add(1);
     // The start of the piglin's, brute's and hoglin's `Brain.tick`: memories that
     // run out, then the sensors, before the goals that stand in for its behaviours.
-    if matches!(
-        m.species(),
-        Species::Piglin | Species::PiglinBrute | Species::Hoglin
-    ) {
+    if BRAIN_START_MOBS.contains(&m.species()) {
         super::piglin::brain_start(m, base, w, events);
     }
     // The piglin brain's `StartCelebratingIfTargetDead`, before the target goals
@@ -5684,7 +5736,7 @@ fn species_ai_step(
                 super::wither::ai_step(m, base, w, random, events);
             }
         }
-        Species::Allay => super::allay::ai_step(m, base, w),
+        Species::Allay => super::allay::ai_step(m, base, w, level.damage_tags()),
         Species::Bee => super::bee::ai_step(m, base, w),
         Species::PolarBear => super::polar_bear::ai_step(m, base, w),
         Species::Breeze => super::breeze::ai_step(m, base),
@@ -5820,19 +5872,19 @@ fn feline_removed_when_far(s: Species, tamed: bool, ticks: u32) -> bool {
 /// shulkers; `Allay`, `Warden`), and the wither, whose `checkDespawn` never
 /// removes it for distance.
 fn never_removed_when_far(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Villager
-            | Species::WanderingTrader
-            | Species::IronGolem
-            | Species::SnowGolem
-            | Species::CopperGolem
-            | Species::Shulker
-            | Species::Allay
-            | Species::Warden
-            | Species::Wither
-    )
+    NEVER_REMOVED_WHEN_FAR.contains(&s)
 }
+const NEVER_REMOVED_WHEN_FAR: [Species; 9] = [
+    Species::Villager,
+    Species::WanderingTrader,
+    Species::IronGolem,
+    Species::SnowGolem,
+    Species::CopperGolem,
+    Species::Shulker,
+    Species::Allay,
+    Species::Warden,
+    Species::Wither,
+];
 /// The ambient, hurt and death sounds of species that pick them by state
 /// (`getHurtSound` / `getDeathSound` overrides); the type's otherwise.
 /// `Goat.getAmbientSound`, `Goat.getHurtSound`, and `Goat.getDeathSound`
@@ -6247,7 +6299,7 @@ pub fn eating_sound_with_variants(
 /// goat's and the sniffer's are `level().playSound(null, this, ..., NEUTRAL,
 /// ...)`, the others `Entity.playSound` at its position.
 pub fn eating_sound_is_bound(species: Species) -> bool {
-    matches!(species, Species::Frog | Species::Goat | Species::Sniffer)
+    EATING_SOUND_BOUND.contains(&species)
 }
 /// `LivingEntity.getSoundVolume`: a content type's declared `sounds.volume`, else its template's.
 pub fn sound_volume(m: &Mob) -> f32 {
@@ -6320,10 +6372,7 @@ pub fn walk_target_value(m: &Mob, w: &MobWorld, p: [i32; 3]) -> f32 {
         };
     }
     // AbstractNautilus, Axolotl and Creaking.getWalkTargetValue: everywhere alike.
-    if matches!(
-        m.species(),
-        Species::Nautilus | Species::ZombieNautilus | Species::Axolotl | Species::Creaking
-    ) {
+    if UNIFORM_WALK_TARGETS.contains(&m.species()) {
         return 0.0;
     }
     // Silverfish.getWalkTargetValue: a block sitting on an infested host is
@@ -6335,18 +6384,10 @@ pub fn walk_target_value(m: &Mob, w: &MobWorld, p: [i32; 3]) -> f32 {
     }
     // Enderman.getWalkTargetValue, Pillager's and Warden's: every position scores
     // the same, so their strolls pick one of the ten at random.
-    if matches!(
-        m.species(),
-        Species::Enderman | Species::Pillager | Species::Warden
-    ) {
+    if UNIFORM_STROLLERS.contains(&m.species()) {
         return 0.0;
     }
-    if m.hostile()
-        && !matches!(
-            m.species(),
-            Species::Slime | Species::MagmaCube | Species::Ghast | Species::Phantom
-        )
-    {
+    if m.hostile() && !LIGHT_BLIND_HOSTILES.contains(&m.species()) {
         return -light();
     }
     // MushroomCow.getWalkTargetValue replaces Animal's: mycelium is the best
@@ -6373,14 +6414,15 @@ pub fn accepts_damage(
     source: &Damage,
     _amount: f32,
     attack: &crate::health::Attack,
+    tags: &TagGeneration,
 ) -> bool {
     match m.species() {
         Species::Breeze => super::breeze::accepts_damage(m, base, source),
         Species::Allay => !attack
             .player_uuid
             .is_some_and(|uuid| super::allay::is_liked_player(m, source.attacker, uuid)),
-        Species::Wither => super::wither::accepts(m, base, source, attack, false),
-        Species::Warden => super::warden::accepts_damage(m, source),
+        Species::Wither => super::wither::accepts(m, base, source, attack, tags),
+        Species::Warden => super::warden::accepts_damage(m, source, tags),
         Species::Shulker => super::shulker::accepts(m, source, attack),
         // Bat.hurtServer: a hit wakes it.
         Species::Bat => {
@@ -6407,9 +6449,9 @@ pub fn accepts_damage(
             super::hostile::silverfish_hurt(m, source);
             true
         }
-        Species::Enderman => super::enderman::on_damage(m, source),
+        Species::Enderman => super::enderman::on_damage(m, source, tags),
         Species::WitherSkeleton | Species::Blaze | Species::MagmaCube | Species::Strider
-            if source.is_fire() =>
+            if source.has(DamageTypeTag::IsFire, tags) =>
         {
             false
         }
@@ -6417,9 +6459,9 @@ pub fn accepts_damage(
     }
 }
 /// Reactions after taking damage (sounds, anger).
-pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage) {
+pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage, tags: &TagGeneration) {
     match m.species() {
-        Species::Armadillo => super::armadillo::after_hurt(m, base, source),
+        Species::Armadillo => super::armadillo::after_hurt(m, base, source, tags),
         Species::Nautilus | Species::ZombieNautilus => super::nautilus::after_hurt(m, source),
         Species::Zombie
         | Species::Husk
@@ -6862,18 +6904,18 @@ pub fn emits_movement(m: &Mob) -> bool {
 /// swim strokes quiet while `Entity.vibrationAndSoundEffectsFromBlock` still
 /// sends the step game event. Every other type is `ALL`.
 pub fn movement_sounds(m: &Mob) -> bool {
-    !matches!(
-        m.species(),
-        Species::Silverfish
-            | Species::Endermite
-            | Species::Bat
-            | Species::Squid
-            | Species::GlowSquid
-            | Species::Guardian
-            | Species::ElderGuardian
-            | Species::Breeze
-    )
+    !EVENTS_ONLY_MOVERS.contains(&m.species())
 }
+const EVENTS_ONLY_MOVERS: [Species; 8] = [
+    Species::Silverfish,
+    Species::Endermite,
+    Species::Bat,
+    Species::Squid,
+    Species::GlowSquid,
+    Species::Guardian,
+    Species::ElderGuardian,
+    Species::Breeze,
+];
 /// `getSwimSound`. A skeleton horse's own override counts the steps it takes
 /// through the water, so it needs the mob, not just its species.
 pub fn swim_sound(m: &mut Mob) -> &'static str {

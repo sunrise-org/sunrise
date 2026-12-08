@@ -782,7 +782,7 @@ impl crate::game::ServerGame<'_> {
     /// `ServerPlayer.openDialog`'s dialog: an entry of the `minecraft:dialog`
     /// registry, or the dialog an inline `ResourceOrIdArgument` carries.
     pub(in crate::game) fn dialog_holder(&self, dialog: &str) -> Option<DialogHolder> {
-        let text = dialog.trim();
+        let text = dialog.trim(); // java-string: command arg, not vanilla
         if text.starts_with('{') {
             return sunrise_command::snbt::parse_fully(text)
                 .ok()

@@ -1220,7 +1220,8 @@ fn explicit_seed_is_position_independent() {
                     lp,
                     "setblock 8 64 8 minecraft:chest{LootTable:\"test:left\"}"
                 ));
-                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(seed);
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(LegacyRandom::new(seed));
                 g.unpack_loot(lp, LootTarget::Block(POS), None);
                 level_results.push(snapshot(g, lp, POS));
             }
@@ -1251,11 +1252,11 @@ fn explicit_seed_is_position_independent() {
             }
             assert_eq!(snapshot(g, lp, POS), snapshot(g, lp, other));
             place(g, lp, POS, TABLE, 37);
-            **lp.common.lv.world.random.get_mut() = LegacyRandom::new(1);
+            *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(1));
             g.unpack_loot(lp, LootTarget::Block(POS), None);
             let contents = lp.common.lv.world.block_entities[&POS].slots().to_vec();
             place(g, lp, other, TABLE, 37);
-            **lp.common.lv.world.random.get_mut() = LegacyRandom::new(2);
+            *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(2));
             g.unpack_loot(lp, LootTarget::Block(other), None);
             assert_eq!(contents, lp.common.lv.world.block_entities[&other].slots());
         });
@@ -1355,13 +1356,13 @@ fn container_fill_listener_contract() {
         // Compare the seedless roll from the same closed menu and RNG state too.
         g.guest_close_all(lp, 12);
         place(g, lp, POS, TABLE, 0);
-        **lp.common.lv.world.random.get_mut() = LegacyRandom::new(123);
+        *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(123));
         open(g, lp, POS, 0.0);
         let seedless_slots = lp.common.lv.world.block_entities[&POS].slots().to_vec();
         let seedless_random = lp.common.lv.world.random.get().state();
         g.guest_close_all(lp, 12);
         place(g, lp, POS, TABLE, 0);
-        **lp.common.lv.world.random.get_mut() = LegacyRandom::new(123);
+        *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(123));
         mod_platform::testing::with_mods(mods(0), || {
             open(g, lp, POS, 0.0);
             assert_eq!(lp.common.lv.world.block_entities[&POS].slots(), seedless_slots);

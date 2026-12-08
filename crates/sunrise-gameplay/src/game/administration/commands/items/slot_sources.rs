@@ -55,7 +55,7 @@ pub(in crate::game) fn expand(store: &DataStore, source: &Value) -> Result<Value
     fn resolve(
         store: &DataStore,
         source: &Value,
-        active: &mut BTreeSet<String>,
+        active: &mut BTreeSet<String>, // LOOKUP
     ) -> Result<Value, String> {
         if let Some(name) = source.as_str() {
             if let Some(tag) = name.strip_prefix('#') {

@@ -4,13 +4,14 @@
 //! side of them.
 use super::Dim;
 use super::spawner::{open_level_random, settle_level_random};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use sunrise_core::nbt::Tag;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay::village_siege::{SiegeLevel, VillageSiege};
 use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_level::{
     effects::{EffectInstance, OmenTick, TickingEffect},
+    fast_hash::{FxHashMap, FxHashSet},
     random_source,
 };
 use sunrise_sim::mobs::villager as mobs_villager;
@@ -36,10 +37,10 @@ pub struct RaidLevelState {
     /// (their ids and positions in the file).
     pub(in crate::game) unseeded: Option<Vec<(i32, usize)>>,
     /// The last raider hurt each raid's bar has seen (`Raider.hurtServer`).
-    pub(in crate::game) bar_hurts: HashMap<i32, u64>,
+    pub(in crate::game) bar_hurts: FxHashMap<i32, u64>, // LOOKUP
     /// Beds near each raid's centre, rescanned now and then (`HOME` points
     /// of interest for `RaiderMoveThroughVillageGoal`).
-    pub(in crate::game) homes: HashMap<i32, (i64, std::sync::Arc<Vec<[i32; 3]>>)>,
+    pub(in crate::game) homes: FxHashMap<i32, (i64, std::sync::Arc<Vec<[i32; 3]>>)>, // LOOKUP
 }
 
 impl RaidLevelState {
@@ -734,8 +735,8 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn raider_infos(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-    ) -> HashMap<i32, Vec<RaiderInfo>> {
-        let mut out: HashMap<i32, Vec<RaiderInfo>> = HashMap::new();
+    ) -> FxHashMap<i32, Vec<RaiderInfo>> {
+        let mut out: FxHashMap<i32, Vec<RaiderInfo>> = FxHashMap::default(); // LOOKUP
         let lv = &lp.common.lv;
         for (key, m) in lv.bodies.mobs.iter() {
             let Some(base) = lv.store.base(key).filter(|b| !b.is_removed()) else {
@@ -823,7 +824,7 @@ impl crate::game::ServerGame<'_> {
         }
         let centers = self.village_centers(lp);
         let infos = self.raider_infos(lp);
-        let old_states: HashMap<_, _> = lp
+        let old_states: Vec<_> = lp
             .lv
             .raiding
             .raids
@@ -1125,7 +1126,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let now = self.level_data.game_time;
         let lv = &lp.common.lv;
-        let golems: HashSet<u32> = lv
+        let golems: FxHashSet<u32> = lv // LOOKUP
             .bodies
             .mobs
             .iter()
@@ -1133,8 +1134,8 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|(key, _)| lv.store.base(key).map(|b| b.id.get()))
             .collect();
         // Living leaders and carried riders.
-        let mut leaders: HashSet<(i32, i32)> = HashSet::new();
-        let mut ridden: HashSet<u32> = HashSet::new();
+        let mut leaders: FxHashSet<(i32, i32)> = FxHashSet::default(); // LOOKUP
+        let mut ridden: FxHashSet<u32> = FxHashSet::default(); // LOOKUP
         let mut positions: Vec<(EntityKey, u32, Vec3, bool)> = Vec::new();
         for (key, m) in lv.bodies.mobs.iter() {
             let Some(s) = raider::state(m) else { continue };
@@ -1374,8 +1375,9 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn raid_homes(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> HashMap<i32, std::sync::Arc<Vec<[i32; 3]>>> {
+    ) -> FxHashMap<i32, std::sync::Arc<Vec<[i32; 3]>>> {
         let now = self.level_data.game_time;
+        let bed_tag = self.common.res.items().block_tags.get("minecraft:beds");
         let ids: Vec<(i32, [i32; 3])> = lp
             .lv
             .raiding
@@ -1385,6 +1387,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|(_, r)| r.active && !r.is_over() && r.started)
             .map(|(id, r)| (*id, r.center))
             .collect();
+        // ORDER-FREE: the predicate is a pure membership test.
         lp.lv
             .raiding
             .homes
@@ -1400,7 +1403,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let mut beds = Vec::new();
-            let mut known: HashMap<u32, bool> = HashMap::new();
+            let mut known: FxHashMap<u32, bool> = FxHashMap::default(); // LOOKUP
             for y in c[1] - 32..=c[1] + 32 {
                 for z in c[2] - 64..=c[2] + 64 {
                     for x in c[0] - 64..=c[0] + 64 {
@@ -1410,13 +1413,13 @@ impl crate::game::ServerGame<'_> {
                         }
                         let bed =
                             *known.entry(state.0).or_insert_with(|| {
-                                self.common.res.facts().get(state).name.ends_with("_bed")
-                                    && self.common.pack.assets.registry.state(state).is_some_and(
-                                        |s| {
-                                            s.properties.get("part").map(String::as_str)
-                                                == Some("head")
-                                        },
-                                    )
+                                bed_tag.is_some_and(|tag| {
+                                    tag.contains(&*self.common.res.facts().get(state).name)
+                                }) && self.common.pack.assets.registry.state(state).is_some_and(
+                                    |s| {
+                                        s.properties.get("part").map(String::as_str) == Some("head")
+                                    },
+                                )
                             });
                         if bed {
                             beds.push([x, y, z]);
@@ -1479,7 +1482,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn sync_villager_raids(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        infos: &HashMap<i32, Vec<RaiderInfo>>,
+        infos: &FxHashMap<i32, Vec<RaiderInfo>>, // LOOKUP
     ) {
         let raids = &lp.lv.raiding.raids;
         let mut ongoing = Vec::new();

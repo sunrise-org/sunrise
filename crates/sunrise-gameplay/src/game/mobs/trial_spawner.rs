@@ -9,8 +9,8 @@ use crate::game::ServerGame;
 use crate::game::loot_facts::loot_operands_with;
 use crate::game::server_side::ServerTurn;
 use mod_api::EntityId;
-use std::collections::HashMap;
 use sunrise_core::{
+    fast_hash::FxHashMap,
     geometry::Vec3,
     identifier::Identifier,
     random::{LegacyRandom, LevelRandom, RandomSource, SeededLootRandom},
@@ -332,18 +332,12 @@ impl crate::game::ServerGame<'_> {
                     };
                     // TrialSpawner.ejectReward: throw loot items out (accuracy 2).
                     let mut eject = |table: &str, random: &mut LevelRandom| {
-                        let drops = roll_reward(
-                            game,
-                            lp,
-                            &mut sequences.borrow_mut(),
-                            table,
-                            &mut *random,
-                            true,
-                        );
+                        let drops =
+                            roll_reward(game, lp, &mut sequences.borrow_mut(), table, random, true);
                         let any = !drops.is_empty();
                         for stack in drops {
                             // The power, which only scales the direction's x and z (0 going up).
-                            sunrise_core::random::RandomSource::next_double(&mut *random);
+                            sunrise_core::random::RandomSource::next_double(random);
                             let spread = 0.017_227_5 * 2.0;
                             let v = [
                                 random.triangle(0.0, spread),
@@ -377,7 +371,7 @@ impl crate::game::ServerGame<'_> {
         let (next, created, rides, planned, uuids, ejected, events) =
             settle_level_random(scope, ran)?;
         let ids = self.add_planned(lp, planned, created, rides);
-        let mut by_uuid = HashMap::new();
+        let mut by_uuid = FxHashMap::default(); // LOOKUP
         for (provisional, uuid) in uuids {
             if let Some(id) = EntityId::new(provisional).and_then(|key| ids.get(&key)) {
                 by_uuid.insert(uuid, *id);

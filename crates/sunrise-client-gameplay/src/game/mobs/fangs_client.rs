@@ -1,4 +1,5 @@
 use crate::game::ClientGame;
+use sunrise_core::geometry::trig::{self, Mth as _};
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::fangs_common::fang_attack_pitch;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
@@ -69,7 +70,7 @@ impl ClientGame<'_> {
             let pi = std::f32::consts::PI;
             p_zrot(&mut poses, "upper_jaw", pi - amount * 0.35 * pi);
             p_zrot(&mut poses, "lower_jaw", pi + amount * 0.35 * pi);
-            poses.get("base")[1] -= (bite + (bite * 2.7).sin()) * 7.2;
+            poses.get("base")[1] -= (bite + (bite * 2.7).msin()) * 7.2;
             let pre = if bite > 0.9 { (1.0 - bite) / 0.1 } else { 1.0 };
             let root = poses.get("root");
             root[1] = 24.0 - 20.0 * pre;
@@ -86,7 +87,7 @@ impl ClientGame<'_> {
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
             let base_matrix =
                 glam::Mat4::from_translation((glam::DVec3::from_array(at) - camera).as_vec3())
-                    * glam::Mat4::from_rotation_y((90.0 - base.yaw).to_radians())
+                    * glam::Mat4::from_rotation_y((90.0 - base.yaw) * trig::DEG_TO_RAD)
                     * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
                     * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
             sunrise_client::mobs::render::draw(

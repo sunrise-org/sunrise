@@ -563,23 +563,23 @@ impl crate::game::ServerGame<'_> {
             items.entity_type_tags.ids().iter().cloned().collect(),
         );
         let mut pack_tags = sunrise_sim::lan::data::PackTags::new();
-        let mut banner_tags = std::collections::BTreeMap::new();
+        let mut banner_tags = std::collections::BTreeMap::new(); // LOOKUP
         let gameplay_tags = WorldTables::PACK_TAG_REGISTRIES
             .into_iter()
             .chain(sunrise_sim::neoforge_mob_maps::MAPS.map(|definition| definition.directory))
             .filter(|directory| !matches!(*directory, "item" | "entity_type" | "damage_type"))
             .collect::<std::collections::BTreeSet<_>>();
-        let mut timeline_tags = std::collections::BTreeMap::new();
+        let mut timeline_tags = std::collections::BTreeMap::new(); // LOOKUP
         let mut record_bound_tags =
             |registry: &str,
-             tags: std::collections::BTreeMap<String, Vec<String>>,
+             tags: std::collections::BTreeMap<String, Vec<String>>, // LOOKUP
              view: &mut load_conditions::RegistryView| {
                 if registry == "minecraft:timeline" {
                     timeline_tags = tags.clone();
                 }
                 view.tags.insert(
                     registry.to_owned(),
-                    tags.iter()
+                    tags.iter() // ORDER-FREE: sorted keys
                         .map(|(tag, members)| (tag.clone(), !members.is_empty()))
                         .collect(),
                 );
@@ -592,19 +592,20 @@ impl crate::game::ServerGame<'_> {
                 {
                     pack_tags.insert(
                         (*directory).to_owned(),
-                        tags.into_iter()
+                        tags.into_iter() // ORDER-FREE: collected into keyed map
                             .map(|(tag, members)| (tag, members.into_iter().collect()))
                             .collect(),
                     );
                 } else if !registry.starts_with("minecraft:") {
                     pack_tags.insert(
                         registry.to_owned(),
-                        tags.into_iter()
+                        tags.into_iter() // ORDER-FREE: collected into keyed map
                             .map(|(tag, members)| (tag, members.into_iter().collect()))
                             .collect(),
                     );
                 }
             };
+        // ORDER-FREE: keyed inserts only
         for (registry, tags) in static_layer.tags {
             record_bound_tags(&registry, tags, &mut view);
         }
@@ -750,7 +751,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(generator) = generator {
             const STRUCTURES: &str = "minecraft:worldgen/structure";
-            let mut holders = std::collections::BTreeSet::new();
+            let mut holders = std::collections::BTreeSet::new(); // LOOKUP
             if generator
                 .visit_registry_ids(STRUCTURES, &mut |id| {
                     holders.insert(id.to_owned());
@@ -804,7 +805,7 @@ impl crate::game::ServerGame<'_> {
         {
             view.tags.insert(
                 "minecraft:villager_trade".to_owned(),
-                tags.into_iter()
+                tags.into_iter() // ORDER-FREE: collected into keyed map
                     .map(|(tag, members)| (tag, !members.is_empty()))
                     .collect(),
             );

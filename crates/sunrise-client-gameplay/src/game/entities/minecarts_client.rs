@@ -1,12 +1,11 @@
 use crate::game::ClientGame;
 use crate::game::client_side::replicas::LivePose;
-use std::collections::HashMap;
 use sunrise_client::{
     mesher::Vertex,
     mobs::Part,
     sound_engine::{CartSound, PlayResult, SoundInstance},
 };
-use sunrise_core::geometry::Vec3;
+use sunrise_core::{geometry::Vec3, jmath, mth};
 use sunrise_gameplay_common::game::minecarts::CartKind;
 use sunrise_gameplay_common::game::minecarts::HEIGHT;
 use sunrise_gameplay_common::game::minecarts::TNT_PRIME_EVENT;
@@ -19,6 +18,7 @@ use sunrise_gameplay_common::game::{
     api_values::TryIntoApi, cart_rails::dispatch_cart_rail_direction,
     native_level_signals::ReadLevel,
 };
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_level::random_source;
 use sunrise_sim::mobs::anim::Poses;
 use sunrise_sim::store::{base::EntityBase, key::EntityKey};
@@ -26,7 +26,8 @@ use sunrise_world::registry::BlockStateId;
 
 #[cfg_attr(test, derive(Clone))]
 pub(in crate::game) struct CartModels {
-    pub models: HashMap<CartKind, Part>,
+    // LOOKUP
+    pub models: FxHashMap<CartKind, Part>,
 }
 impl CartModels {
     pub fn load(document: Option<&sunrise_client::mobs::EntityModelDocument>) -> Self {
@@ -216,14 +217,14 @@ impl ClientGame<'_> {
     /// state's, or a standalone model).
     pub(in crate::game) fn baked_model_vertices<'m>(
         &self,
-        models: impl IntoIterator<Item = &'m sunrise_client::models::catalog::BakedModel>,
+        baked: impl IntoIterator<Item = &'m sunrise_client::models::catalog::BakedModel>,
         m: glam::Mat4,
         light: impl Fn(&sunrise_assets::bake::ModelQuad) -> u32,
         diffuse: bool,
         tint: impl Fn(i32) -> Option<u32>,
         out: &mut Vec<Vertex>,
     ) {
-        let faces = models.into_iter().flat_map(|model| {
+        let faces = baked.into_iter().flat_map(|model| {
             model.faces.iter().filter_map(|face| {
                 let sprite = self
                     .client
@@ -463,8 +464,7 @@ impl ClientGame<'_> {
                     }
                 }
             }
-            let mut yaw =
-                pose.old_yaw + ((base.yaw - pose.old_yaw + 180.0).rem_euclid(360.0) - 180.0) * a;
+            let mut yaw = mth::rot_lerp_f32(a, pose.old_yaw, base.yaw);
             let mut pitch = 0.0f32;
             let mut offset = glam::DVec3::ZERO;
             if new_render {
@@ -483,8 +483,8 @@ impl ClientGame<'_> {
                     glam::DVec3::new(back[0] - front[0], back[1] - front[1], back[2] - front[2]);
                 if d.length() != 0.0 {
                     let d = d.normalize();
-                    yaw = d.z.atan2(d.x).to_degrees() as f32;
-                    pitch = (d.y.atan() * 73.0) as f32;
+                    yaw = (jmath::atan2(d.z, d.x) * 180.0 / std::f64::consts::PI) as f32;
+                    pitch = (jmath::atan(d.y) * 73.0) as f32;
                 }
             }
             let render_position = Vec3::new(x + offset.x, y + offset.y, z + offset.z);
@@ -529,19 +529,21 @@ impl ClientGame<'_> {
                 // AbstractMinecartRenderer.newRender translates the model
                 // after rotating, so the seat follows the pitched cart.
                 glam::Mat4::from_translation(jittered)
-                    * glam::Mat4::from_rotation_y(yaw.to_radians())
-                    * glam::Mat4::from_rotation_z((-pitch).to_radians())
+                    * glam::Mat4::from_rotation_y(yaw * mth::DEG_TO_RAD)
+                    * glam::Mat4::from_rotation_z(-pitch * mth::DEG_TO_RAD)
                     * glam::Mat4::from_translation(glam::Vec3::new(0.0, 0.375, 0.0))
             } else {
                 glam::Mat4::from_translation(jittered + glam::Vec3::new(0.0, 0.375, 0.0))
-                    * glam::Mat4::from_rotation_y((180.0 - yaw).to_radians())
-                    * glam::Mat4::from_rotation_z((-pitch).to_radians())
+                    * glam::Mat4::from_rotation_y((180.0 - yaw) * mth::DEG_TO_RAD)
+                    * glam::Mat4::from_rotation_z(-pitch * mth::DEG_TO_RAD)
             };
             let hurt = c.hurt_time as f32 - a;
             if hurt > 0.0 {
                 let damage = (c.damage - a).max(0.0);
                 matrix *= glam::Mat4::from_rotation_x(
-                    (hurt.sin() * hurt * damage / 10.0 * c.hurt_dir as f32).to_radians(),
+                    mth::sin(f64::from(hurt)) * hurt * damage / 10.0
+                        * c.hurt_dir as f32
+                        * mth::DEG_TO_RAD,
                 );
             }
             let at = base.position();
@@ -559,7 +561,7 @@ impl ClientGame<'_> {
                         (display_offset(c) as f32 - 8.0) / 16.0,
                         0.5,
                     ))
-                    * glam::Mat4::from_rotation_y(90f32.to_radians());
+                    * glam::Mat4::from_rotation_y(90.0 * mth::DEG_TO_RAD);
                 if c.kind == CartKind::Chest {
                     self.special_block_model(lp, state, display, l, out);
                 } else {
@@ -752,6 +754,7 @@ impl ClientGame<'_> {
                         .sqrt(),
                     new_behavior: improved,
                     on_rails: c.on_rails,
+                    silent: base.synced().silent(),
                 })
             })
             .collect();
@@ -759,7 +762,10 @@ impl ClientGame<'_> {
             .cart_sounds
             .retain(|id| carts.iter().any(|c| c.id == *id));
         for cart in &carts {
-            if !self.client.cart_sounds.contains(&cart.id) {
+            if cart.silent {
+                // `MinecartSoundInstance.canPlaySound` refuses a silent cart's loop once, at its spawn.
+                self.client.cart_sounds.insert(cart.id);
+            } else if !self.client.cart_sounds.contains(&cart.id) {
                 let instance = SoundInstance::minecart(cart, random_source::create());
                 let (_, res) = self.play_audio_instance(lp, instance, false);
                 if res != PlayResult::NotStarted {
@@ -804,7 +810,7 @@ impl ClientGame<'_> {
         tint: impl Fn(i32) -> Option<u32>,
         out: &mut Vec<Vertex>,
     ) {
-        let Ok(models) = self
+        let Ok(seeded) = self
             .client
             .client_pack
             .render
@@ -813,8 +819,8 @@ impl ClientGame<'_> {
         else {
             return;
         };
-        let models = models.into_iter().map(|(_, model)| model);
-        self.baked_model_vertices(models, m, light, diffuse, tint, out);
+        let baked = seeded.into_iter().map(|(_, model)| model);
+        self.baked_model_vertices(baked, m, light, diffuse, tint, out);
     }
 }
 

@@ -38,6 +38,8 @@ fn orb(at: Vec3) -> ExperienceOrb {
         health: 5,
         air: 300,
         following: None,
+        first_tick: true,
+        stuck: Vec3::ZERO,
     }
 }
 

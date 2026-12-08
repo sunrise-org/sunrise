@@ -79,7 +79,7 @@ impl RespawnConfig {
         Self {
             dim,
             pos,
-            yaw: wrap_degrees(f64::from(yaw)) as f32,
+            yaw: sunrise_core::mth::wrap_degrees_f64(f64::from(yaw)) as f32,
             pitch: 0.0,
             forced,
         }
@@ -491,9 +491,17 @@ impl crate::game::ServerGame<'_> {
         let f = self.common.res.facts().get(state);
         let name = &*f.name;
         let liquid = self.common.res.behaviours().facts(state).flags & state_flags::LIQUID != 0;
-        name.ends_with("_banner")
+        let tagged = |tag: &str| {
+            self.common
+                .res
+                .items()
+                .block_tags
+                .get(tag)
+                .is_some_and(|members| members.contains(name))
+        };
+        tagged("minecraft:banners")
             || f.sign_form().is_some()
-            || name.ends_with("_pressure_plate")
+            || tagged("minecraft:pressure_plates")
             || !(f.legacy_solid || liquid)
     }
     /// `RespawnAnchorBlock.findStandUpPosition`: a safe spot around the
@@ -680,18 +688,7 @@ pub fn look_at_yaw(position: Vec3, block: [i32; 3]) -> f32 {
     let degrees = sunrise_core::geometry::trig::atan2(d.z, d.x)
         * f64::from(sunrise_core::geometry::trig::RAD_TO_DEG)
         - 90.0;
-    wrap_degrees(degrees) as f32
-}
-/// `Mth.wrapDegrees(double)`.
-pub(in crate::game::server_side) fn wrap_degrees(degrees: f64) -> f64 {
-    let mut d = degrees % 360.0;
-    if d >= 180.0 {
-        d -= 360.0;
-    }
-    if d < -180.0 {
-        d += 360.0;
-    }
-    d
+    sunrise_core::mth::wrap_degrees_f64(degrees) as f32
 }
 
 impl crate::game::ServerGame<'_> {

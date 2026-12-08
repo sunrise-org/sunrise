@@ -369,7 +369,7 @@ impl crate::game::ServerGame<'_> {
         .map(|mut c| {
             self.attach_save_data(lp, &mut c);
             if mod_api::__private::has_part_hook(mod_api::HookId::BlockEntitySaveAdditional) {
-                let edits: std::collections::BTreeMap<_, _> = c
+                let edits: std::collections::BTreeMap<_, _> = c // LOOKUP: keyed by block pos, field type is BTreeMap in sunrise-sim
                     .block_entities
                     .iter()
                     .filter_map(|(pos, entity)| {

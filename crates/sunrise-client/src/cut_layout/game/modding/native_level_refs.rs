@@ -1694,9 +1694,8 @@ mod tests {
     }
 
     #[cfg(feature = "client")]
-    fn level_random_state(random: &sunrise_core::random::LegacyRandom) -> (u64, Option<u64>) {
-        let (seed, gaussian) = <(u64, Option<f64>)>::from(random);
-        (seed, gaussian.map(f64::to_bits))
+    fn level_random_state(random: &sunrise_core::random::LevelRandom) -> (u64, Option<u64>) {
+        (random.state(), random.cached_gaussian().map(f64::to_bits))
     }
 
     #[cfg(feature = "client")]
@@ -1795,8 +1794,14 @@ mod tests {
                         );
                     }
                     let advanced = [
-                        level_random_state(&expected_active),
-                        level_random_state(&expected_parked),
+                        (
+                            expected_active.state(),
+                            expected_active.cached_gaussian().map(f64::to_bits),
+                        ),
+                        (
+                            expected_parked.state(),
+                            expected_parked.cached_gaussian().map(f64::to_bits),
+                        ),
                     ];
                     assert_eq!(states(game, lp), advanced);
 
@@ -3216,8 +3221,7 @@ mod tests {
                 );
                 // The cap itself: no player within 128 blocks of the chunk.
                 let players: Vec<SpawnPlayer> = game
-                    .level_players(lp)
-                    .iter()
+                    .level_players_iter(lp)
                     .map(|p| SpawnPlayer {
                         position: [p.position.x, p.position.y, p.position.z],
                         spectator: p.spectator,
@@ -4612,7 +4616,7 @@ pub(crate) mod environment_read_tests {
     #[cfg(feature = "client")]
     pub(crate) fn run_level_environment_reads_match_vanilla_vectors() {
         use serde_json::{Value, json};
-        use std::collections::HashMap;
+        use sunrise_sim::fast_hash::FxHashMap;
         use sunrise_sim::vanillagen::{TerrainResources, VanillaTerrain};
 
         let fixture = |name: &str, variable: &str| {
@@ -4626,7 +4630,7 @@ pub(crate) mod environment_read_tests {
             std::fs::read_to_string(&path)
                 .unwrap_or_else(|error| panic!("{}: {error}", path.display()))
                 .lines()
-                .filter(|line| !line.trim().is_empty())
+                .filter(|line| !line.trim().is_empty()) // java-string: JSONL fixture line, not vanilla text
                 .map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .collect::<Vec<_>>()
         };
@@ -4641,7 +4645,7 @@ pub(crate) mod environment_read_tests {
             |value: &Value| std::array::from_fn::<_, 3, _>(|i| value[i].as_i64().unwrap() as i32);
         with_game(|game| {
             game.with_turn(|game, lp| {
-            let mut generators = HashMap::new();
+            let mut generators = FxHashMap::default(); // LOOKUP
             for (input, expected) in inputs.iter().zip(&expected) {
                 assert_eq!(input["name"], expected["name"]);
                 let dimension = input["dimension"].as_str().unwrap_or("minecraft:overworld");

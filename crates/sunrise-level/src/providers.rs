@@ -12,8 +12,8 @@ pub struct Providers(Arc<Definitions>);
 
 #[derive(Default)]
 struct Definitions {
-    ints: BTreeMap<String, Value>,
-    floats: BTreeMap<String, Value>,
+    ints: BTreeMap<String, Value>,   // LOOKUP
+    floats: BTreeMap<String, Value>, // LOOKUP
 }
 fn load_dir(dir: &Path, namespace: &str, out: &mut BTreeMap<String, Value>) {
     let Ok(folder) = sunrise_world::json_folder::read(dir) else {
@@ -30,9 +30,9 @@ fn load_dir(dir: &Path, namespace: &str, out: &mut BTreeMap<String, Value>) {
 }
 impl Definitions {
     fn load(root: &Path) -> Self {
-        let mut ints = BTreeMap::new();
-        let mut floats = BTreeMap::new();
-        let mut namespaces: std::collections::BTreeSet<String> =
+        let mut ints = BTreeMap::new(); // LOOKUP
+        let mut floats = BTreeMap::new(); // LOOKUP
+        let mut namespaces: std::collections::BTreeSet<String> = // LOOKUP
             std::iter::once("minecraft".to_owned())
                 .chain(sunrise_items::content_namespaces::namespaces(root))
                 .collect();
@@ -44,7 +44,9 @@ impl Definitions {
                 .filter(|entry| entry.path().is_dir())
                 .map(|entry| entry.file_name().to_string_lossy().into_owned()),
         );
+        // ORDER-FREE: sorted keys
         for namespace in namespaces {
+            // ORDER-FREE: sorted keys
             let data = root.join("data").join(&namespace);
             load_dir(&data.join("context_int_provider"), &namespace, &mut ints);
             load_dir(

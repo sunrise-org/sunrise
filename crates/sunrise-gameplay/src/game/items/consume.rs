@@ -1,7 +1,4 @@
-//! Finishing a consumable (`Consumable.onConsume` and the use remainder),
-//! its particles and sounds, and `TeleportRandomlyConsumeEffect` (chorus
-//! fruit) for players and foxes. The level random stands in for the player's
-//! own, as for every other player draw.
+//! Finishing a consumable, its particles and sounds, and chorus-fruit teleports, drawing the consumer's own random.
 use super::Dim;
 use crate::game::server_side::acting_state::{entity_key_of, mob_key_of};
 use std::convert::Infallible;
@@ -469,6 +466,7 @@ impl crate::game::ServerGame<'_> {
             loop_context: &self.common.loop_context,
             damage_hooks: &self.common.damage_hooks,
             tag_items: Some(server_world_items!(self)),
+            damage_tags: server_damage_tags!(self),
             block_registries: Some(&self.common.pack.block_registries),
         }
         .no_player_collision(bounds)

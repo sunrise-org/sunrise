@@ -85,7 +85,7 @@ pub struct BakedFrameNode {
 /// A final model tree flattened in preorder, with root at index zero.
 pub struct BakedFrameModel {
     nodes: Vec<BakedFrameNode>,
-    by_name: FxHashMap<Arc<str>, usize>,
+    by_name: FxHashMap<Arc<str>, usize>, // LOOKUP
     // The immutable tree lives at these addresses for the lifetime of the drawing model.
     // Used for identity only; it is never dereferenced through this table.
     part_index: Arc<anim::FramePartIndex>,
@@ -94,8 +94,8 @@ pub struct BakedFrameModel {
 impl BakedFrameModel {
     pub fn bake(root: &Part) -> Self {
         let mut nodes = Vec::new();
-        let mut by_name = FxHashMap::default();
-        let mut by_part = FxHashMap::default();
+        let mut by_name = FxHashMap::default(); // LOOKUP
+        let mut by_part = FxHashMap::default(); // LOOKUP
         Self::append(root, None, &mut nodes, &mut by_name, &mut by_part);
         let part_index = Arc::new(anim::FramePartIndex::new(nodes.len(), by_part));
         Self {
@@ -109,8 +109,8 @@ impl BakedFrameModel {
         part: &Part,
         parent: Option<usize>,
         nodes: &mut Vec<BakedFrameNode>,
-        by_name: &mut FxHashMap<Arc<str>, usize>,
-        by_part: &mut FxHashMap<usize, usize>,
+        by_name: &mut FxHashMap<Arc<str>, usize>, // LOOKUP
+        by_part: &mut FxHashMap<usize, usize>,    // LOOKUP
     ) -> usize {
         let index = nodes.len();
         let name: Arc<str> = part.name.as_str().into();
@@ -158,7 +158,7 @@ impl anim::FrameLayoutIndex for BakedFrameModel {
 #[derive(Default)]
 pub struct BakedFrameModels {
     // Retain each root so its address cannot be reused by a different model.
-    by_model: FxHashMap<usize, (Arc<Part>, Arc<BakedFrameModel>)>,
+    by_model: FxHashMap<usize, (Arc<Part>, Arc<BakedFrameModel>)>, // LOOKUP
 }
 
 impl BakedFrameModels {

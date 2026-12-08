@@ -1,6 +1,7 @@
 use crate::game::ClientGame;
 use sunrise_client::actions::Action;
 use sunrise_client::mesher::Vertex;
+use sunrise_core::geometry::trig;
 use sunrise_sim::{
     mobs::leash::{self, Holder},
     pose::Pose,
@@ -22,8 +23,11 @@ pub(in crate::game) fn rope_hold_angles(
         f64::from(lerp(now.1, old.1) * (std::f32::consts::PI / 180.0)),
     )
 }
+fn sin_cos(angle: f64) -> (f64, f64) {
+    (f64::from(trig::sin(angle)), f64::from(trig::cos(angle)))
+}
 fn rot_y(v: glam::DVec3, angle: f64) -> glam::DVec3 {
-    let (s, c) = (angle.sin(), angle.cos());
+    let (s, c) = sin_cos(angle);
     glam::DVec3::new(v.x * c + v.z * s, v.y, v.z * c - v.x * s)
 }
 /// `Entity.getRopeHoldPosition` of a boat: 0.7 of its eye height (0.5625) up.
@@ -77,12 +81,14 @@ impl ClientGame<'_> {
                 a.z + (b.z - a.z) * alpha,
             )
         };
-        let mut knots: Vec<[i32; 3]> = Vec::new();
+        let mut knots: Vec<[i32; 3]> = self.client.remote_knots.values().copied().collect();
         // EntityRenderer.extractRenderState: a leashed mob or boat (an
         // `AbstractBoat` is `Leashable` too) with where it hangs.
         let body_of = |previous: f32, current: f32| {
-            f64::from(previous + sunrise_sim::mobs::living::wrap(current - previous) * alpha as f32)
-                .to_radians()
+            f64::from(
+                (previous + sunrise_sim::mobs::living::wrap(current - previous) * alpha as f32)
+                    * trig::DEG_TO_RAD,
+            )
         };
         let mut ropes: Vec<Rope> = Vec::new();
         let replicas = &self.client.replicas;
@@ -339,7 +345,7 @@ impl ClientGame<'_> {
             );
             let v = glam::DVec3::new(0.39 * hand_dir, -0.6, 0.3);
             // Vec3.xRot(-pitch) then yRot(-yaw).
-            let (s, c) = ((-pitch).sin(), (-pitch).cos());
+            let (s, c) = sin_cos(-pitch);
             let v = glam::DVec3::new(v.x, v.y * c + v.z * s, v.z * c - v.y * s);
             // Entity.getEyePosition(partialTick).
             let feet = self.common.previous_position.lerp(p.position, alpha);
@@ -368,7 +374,7 @@ impl ClientGame<'_> {
         let pos = glam::DVec3::new(feet.x, feet.y, feet.z);
         let x_rotated = |v: glam::DVec3| {
             // Vec3.xRot(-xRot).
-            let (s, c) = ((-x_rot).sin(), (-x_rot).cos());
+            let (s, c) = sin_cos(-x_rot);
             glam::DVec3::new(v.x, v.y * c + v.z * s, v.z * c - v.y * s)
         };
         if p.fall_flying || p.auto_spin_attack_ticks > 0 {
@@ -398,7 +404,7 @@ impl ClientGame<'_> {
             };
             // Vec3(xOff, -0.11, 0.85).zRot(-zRot).xRot(-xRot).yRot(-yRot).
             let v = glam::DVec3::new(0.22 * hand_dir, -0.11, 0.85);
-            let (s, c) = ((-z_rot).sin(), (-z_rot).cos());
+            let (s, c) = sin_cos(-z_rot);
             let v = glam::DVec3::new(v.x * c + v.y * s, v.y * c - v.x * s, v.z);
             return pos + rot_y(x_rotated(v), -y_rot);
         }

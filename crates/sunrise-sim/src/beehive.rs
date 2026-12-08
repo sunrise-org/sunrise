@@ -7,7 +7,7 @@ pub use crate::chunk::block_entity::{Beehive, Occupant};
 use crate::mobs::{Mob, Species, bee};
 use crate::store::base::EntityBase;
 use sunrise_core::nbt::{Compound, Tag};
-use sunrise_core::random::{LegacyRandom, RandomSource};
+use sunrise_core::random::RandomSource;
 
 pub const MAX_OCCUPANTS: usize = 3;
 /// `BeehiveBlockEntity.IGNORED_BEE_TAGS`: dropped from a bee going in, and
@@ -50,8 +50,9 @@ pub enum Release {
 
 /// What a hive needs from the level it is in.
 pub trait HiveHost {
+    type Random: RandomSource;
     /// `level.getRandom()`.
-    fn random(&mut self) -> &mut LegacyRandom;
+    fn random(&mut self) -> &mut Self::Random;
     /// `EnvironmentAttributes.BEES_STAY_IN_HIVE` at a position.
     fn bees_stay_in_hive(&self, at: [i32; 3]) -> bool;
     /// A non-empty collision shape at a block.

@@ -1,5 +1,6 @@
 //! Observe base/species invulnerability once per living hit attempt, before equipment.
 use super::*;
+use sunrise_game_data::tags::{DamageTypeTag, EntityTypeTag, TagGeneration};
 
 impl Mob {
     pub(super) fn remember_accepted_hit(
@@ -15,10 +16,10 @@ impl Mob {
         }
     }
     /// WitherBoss refuses its friends after asking isInvulnerableTo, not at the caller.
-    pub(super) fn attacker_allows_damage(&self, source: &Damage) -> bool {
+    pub(super) fn attacker_allows_damage(&self, source: &Damage, tags: &TagGeneration) -> bool {
         !source
             .attacker_species
-            .is_some_and(|attacker| wither::shielded_from_id(self.species(), attacker))
+            .is_some_and(|attacker| wither::shielded_from_id(self.species(), attacker, tags))
     }
 
     /// Observe the complete attempt once; an explicit allow overrides an initial refusal.
@@ -38,13 +39,14 @@ impl Mob {
     pub(super) fn base_damage_immune(&self, level: &DamageLevel<'_>, source: &Damage) -> bool {
         use sunrise_world::damage_immunity::ImmunityTag;
 
-        let bypasses = source.kind.bypasses_invulnerability();
+        let tags = level.damage_tags();
+        let bypasses = source.has(DamageTypeTag::BypassesInvulnerability, tags);
         let reflected = self.reflected_fireball(source, level.attack());
-        let items = level.tags();
         let digging =
             self.species() == Species::Warden && warden::digging_or_emerging(self) && !bypasses;
         // Ghast.isInvulnerableTo can short-circuit the shared living predicate.
-        let flagged_ghast = self.species() == Species::Ghast && self.is_invulnerable_to(source);
+        let flagged_ghast =
+            self.species() == Species::Ghast && self.is_invulnerable_to(source, tags);
         digging
             || if reflected || flagged_ghast {
                 self.removed || flagged_ghast
@@ -54,19 +56,11 @@ impl Mob {
                     invulnerable: self.is_invulnerable(),
                     creative_source: self.creative_attacker,
                     fire_immune: self.fire_immune(),
-                    fall_immune: items.is_some_and(|items| {
-                        items.entity_type_tags.has_bit(
-                            self.kind.flags.entity_tag_slot,
-                            crate::items::EntityTypeTags::FALL_DAMAGE_IMMUNE,
-                        )
-                    }),
+                    fall_immune: self.in_entity_tag(EntityTypeTag::FallDamageImmune, tags),
                     source_has_tag: |tag| match tag {
                         ImmunityTag::BypassesInvulnerability => bypasses,
-                        ImmunityTag::Fire => source.is_fire(),
-                        ImmunityTag::Fall => match source.kind {
-                            DamageKind::Named(named) => named.has(NamedDamage::IS_FALL),
-                            kind => matches!(kind, DamageKind::Fall | DamageKind::Stalagmite),
-                        },
+                        ImmunityTag::Fire => source.has(DamageTypeTag::IsFire, tags),
+                        ImmunityTag::Fall => source.has(DamageTypeTag::IsFall, tags),
                         _ => false,
                     },
                 }

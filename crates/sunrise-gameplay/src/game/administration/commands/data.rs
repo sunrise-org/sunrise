@@ -67,7 +67,7 @@ pub(in crate::game) fn place_summoned(tag: &mut Tag, pos: [f64; 3]) {
         );
     }
     if let Tag::Compound(c) = tag
-        && let Some(Tag::List(riders)) = c.get_mut(&"Passengers".into())
+        && let Some(Tag::List(riders)) = c.get_str_mut("Passengers")
     {
         for r in riders {
             if matches!(r, Tag::Compound(_)) {
@@ -130,7 +130,7 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(mut stack) = held {
             if let Tag::Compound(c) = &mut stack {
-                c.remove(&"Slot".into());
+                c.remove_str("Slot");
             }
             set_key(&mut tag, "SelectedItem", stack);
         }
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(value) = tag.get("OutputSignal") {
             set_key(&mut input, "OutputSignal", value.clone());
         } else if let Tag::Compound(map) = &mut input {
-            map.remove(&"OutputSignal".into());
+            map.remove_str("OutputSignal");
         }
         let Some(normalized) = sunrise_game_data::block_entity_nbt::canonical(&input) else {
             return Some(None);
@@ -1165,7 +1165,7 @@ impl crate::game::ServerGame<'_> {
     /// input; the shared loader must still restore those entities from saves.
     pub(in crate::game::server_side) fn prune_peaceful_summon_passengers(&self, tag: &mut Tag) {
         let Tag::Compound(compound) = tag else { return };
-        if let Some(Tag::List(riders)) = compound.get_mut(&"Passengers".into()) {
+        if let Some(Tag::List(riders)) = compound.get_str_mut("Passengers") {
             riders.retain_mut(|rider| {
                 if let Some(kind) = entity_nbt::kind(rider)
                     && self
@@ -1187,8 +1187,8 @@ impl crate::game::ServerGame<'_> {
 /// Reserve worldgen's `sunrise:finalize` by stripping it from NBT trees supplied by `/summon`, `LevelRef::summon`, `/data` and `minecraft:entity_data`.
 pub(in crate::game::server_side) fn strip_finalize_tree(tag: &mut Tag) {
     let Tag::Compound(c) = tag else { return };
-    c.remove(&"sunrise:finalize".into());
-    if let Some(Tag::List(passengers)) = c.get_mut(&"Passengers".into()) {
+    c.remove_str("sunrise:finalize");
+    if let Some(Tag::List(passengers)) = c.get_str_mut("Passengers") {
         for passenger in passengers {
             strip_finalize_tree(passenger);
         }

@@ -34,6 +34,7 @@ pub use sunrise_items::{
     blocks::Fluid,
     items::{ItemStack, Items},
 };
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 #[allow(unused_imports)]
 pub use sunrise_sim::{
     crafting::Recipes,
@@ -286,26 +287,26 @@ pub struct Creatures {
     pub event_buf: Vec<MobEvent>,
     pub keep_buf: Vec<bool>,
     pub seen_grid: sunrise_sim::mobs::seen_grid::SeenGrid,
-    pub seen_index: sunrise_level::fast_hash::FxHashMap<u32, u32>,
+    pub seen_index: FxHashMap<u32, u32>, // LOOKUP
     pub villager_slots_buf: Vec<u32>,
     pub solid_slots_buf: Vec<u32>,
     pub pickable_projectile_targets: Vec<sunrise_sim::projectiles::TargetCandidate>,
     pub arrow_hit_scratch: sunrise_sim::entities::arrows::ArrowHitScratch,
-    pub pending: std::collections::HashMap<&'static str, PendingMobBatch>,
+    pub pending: FxHashMap<&'static str, PendingMobBatch>, // LOOKUP
     /// The mobs whose own tick ran in the last `tick_creature_entities`:
     /// `ServerLevel.tick` ticks only the entities in entity-ticking range, so
     /// what the passes after the loop do for a mob's `aiStep`, goals or brain
     /// (pickups, item searches) is for these alone.
-    pub ticked: sunrise_level::fast_hash::FxHashSet<u32>,
+    pub ticked: FxHashSet<u32>, // LOOKUP
     pub deferred_hits: bool,
     /// The game time of the spear rows below, and for each attacker the latest contact
     /// whose `setLastHurtMob` was applied then. A player's row is delivered after the
     /// attacker's other rows, so an earlier contact never overwrites a later one.
-    pub(in crate::game) stab_memory: (i64, sunrise_level::fast_hash::FxHashMap<u32, usize>),
+    pub(in crate::game) stab_memory: (i64, FxHashMap<u32, usize>), // LOOKUP
     /// When each player last put a parrot on a shoulder (`timeEntitySatOnShoulder`).
-    pub shoulder_time: std::collections::HashMap<[i32; 4], i64>,
+    pub shoulder_time: FxHashMap<[i32; 4], i64>, // LOOKUP
     /// Each level's custom spawners, built when the level opens and dropped on unload.
-    pub custom_spawners: std::collections::HashMap<super::Dim, mod_api::__private::CustomSpawners>,
+    pub custom_spawners: FxHashMap<super::Dim, mod_api::__private::CustomSpawners>, // LOOKUP
     /// True while `ask_level_sound` is running `play_level_sound_at_*` listeners so sounds emitted
     /// from inside a listener are not re-dispatched to level-sound hooks.
     pub asking_level_sound: bool,
@@ -963,8 +964,23 @@ pub fn dye_color_mix_in_recipes(
     u8::try_from(index).ok()
 }
 
+/// `Entity.getSoundSource` is hostile for `Monster` and for `Hoglin`, `Ghast`, `Phantom`, `Shulker` and `AbstractCubeMob`.
+const HOSTILE_NON_MONSTERS: [sunrise_sim::mobs::Species; 6] = [
+    sunrise_sim::mobs::Species::Hoglin,
+    sunrise_sim::mobs::Species::Ghast,
+    sunrise_sim::mobs::Species::Phantom,
+    sunrise_sim::mobs::Species::Shulker,
+    sunrise_sim::mobs::Species::Slime,
+    sunrise_sim::mobs::Species::MagmaCube,
+];
+
+/// Whether a mob of `species` plays under the hostile sound source (a killer rabbit is hostile by variant).
+pub fn hostile_species(species: sunrise_sim::mobs::Species) -> bool {
+    sunrise_sim::mobs::ai::is_monster(species) || HOSTILE_NON_MONSTERS.contains(&species)
+}
+
 pub fn breeding_credit(
-    love_cause: &mut std::collections::HashMap<u32, Option<u32>>,
+    love_cause: &mut FxHashMap<u32, Option<u32>>, // LOOKUP
     parent: u32,
     partner: u32,
 ) -> Option<Option<u32>> {

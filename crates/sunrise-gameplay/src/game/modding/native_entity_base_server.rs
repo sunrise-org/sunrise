@@ -82,7 +82,17 @@ impl ServerGame<'_> {
         if saved != 0 && !self.with_saved_entity_mut(lp, t, |tag| write_saved(&new, tag, saved)) {
             return false;
         }
-        self.store_owned_base(lp, t, &view.base, &new)
+        if !self.store_owned_base(lp, t, &view.base, &new) {
+            return false;
+        }
+        let synced_mask =
+            new.differing(&view.base) & (owned::NO_GRAVITY | owned::SILENT | owned::GLOWING);
+        if synced_mask != 0
+            && let Some(id) = synced_entity_base_id(t)
+        {
+            self.write_entity_synced_base(lp, id, &new, synced_mask);
+        }
+        true
     }
 
     /// Writes the store's fire ticks of the entity `key` names through a journaled edit.
@@ -125,11 +135,11 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        let mut edit = lp
-            .common
-            .lv
+        let lv = &mut lp.common.lv;
+        let mut edit = lv
             .store
             .edit_server(self.server.levels.0.directory_mut(), pin);
+        let at = ServerOccupant::Entity(key);
         let done = match edit.turn_view(key) {
             Some((mut actor, _)) => {
                 actor
@@ -141,7 +151,7 @@ impl ServerGame<'_> {
             None => false,
         };
         let done = done
-            && match edit.synced(ServerOccupant::Entity(key)) {
+            && match edit.synced(at) {
                 Some(mut synced) => match synced.view::<EntityC>() {
                     Some(mut view) => {
                         let _ = view.set(EntityC::DATA_NO_GRAVITY, new.no_gravity);
@@ -160,8 +170,66 @@ impl ServerGame<'_> {
                 },
                 None => false,
             };
+        if done {
+            crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches(
+                &mut edit,
+                &mut lv.bodies,
+                at,
+            );
+        }
         edit.commit();
         done
+    }
+
+    fn write_entity_synced_base(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        new: &EntityBase,
+        mask: u8,
+    ) {
+        let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+            return;
+        };
+        let Ok(pin) = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+        else {
+            return;
+        };
+        let lv = &mut lp.common.lv;
+        let mut edit = lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        let at = ServerOccupant::Entity(key);
+        if let Some(mut synced) = edit.synced(at)
+            && let Some(mut view) = synced.view::<EntityC>()
+        {
+            if mask & owned::NO_GRAVITY != 0 {
+                let _ = view.set(EntityC::DATA_NO_GRAVITY, new.no_gravity);
+            }
+            if mask & owned::SILENT != 0 {
+                let _ = view.set(EntityC::DATA_SILENT, new.silent);
+            }
+            if mask & owned::GLOWING != 0 {
+                let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                let glow = SHARED_FLAG_GLOWING as i8;
+                let next = if new.glowing {
+                    shared | glow
+                } else {
+                    shared & !glow
+                };
+                let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, next);
+            }
+        }
+        crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches(
+            &mut edit,
+            &mut lv.bodies,
+            at,
+        );
+        edit.commit();
     }
 
     /// Edits or creates the saved compound for kinds that keep one, returning false for other kinds.
@@ -393,6 +461,9 @@ impl ServerGame<'_> {
                 m.silent = new.silent;
                 m.glowing = new.glowing;
                 m.needs_sync |= sync;
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id) {
+                    self.sync_and_drain_mob(lp, key);
+                }
             }
             Target::Stand(id) => {
                 let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
@@ -554,5 +625,37 @@ impl ServerGame<'_> {
 fn write_saved(base: &EntityBase, tag: &mut Tag, mask: u8) {
     if let Tag::Compound(map) = tag {
         base.write(map, mask);
+    }
+}
+
+fn synced_entity_base_id(t: Target) -> Option<u32> {
+    match t {
+        Target::Stand(id)
+        | Target::Item(id)
+        | Target::Orb(id)
+        | Target::Boat(id)
+        | Target::Cart(id)
+        | Target::Projectile(id)
+        | Target::Trident(id)
+        | Target::Tnt(id)
+        | Target::Falling(id)
+        | Target::Crystal(id)
+        | Target::Rocket(id)
+        | Target::Fangs(id)
+        | Target::Dragon(id)
+        | Target::Cloud(id)
+        | Target::General(id)
+        | Target::Hook(id)
+        | Target::Knot(id)
+        | Target::Frame(id)
+        | Target::Painting(id)
+        | Target::Cushion(id)
+        | Target::Other(id)
+        | Target::Spawner(id) => Some(id),
+        Target::Player
+        | Target::Guest(_)
+        | Target::Mob(_)
+        | Target::Bolt(_)
+        | Target::DragonPart(_) => None,
     }
 }

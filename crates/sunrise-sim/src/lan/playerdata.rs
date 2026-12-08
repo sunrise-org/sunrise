@@ -669,46 +669,17 @@ pub fn migrate_owner(
         return false;
     }
     let (old_ints, new_ints) = (uuid_ints(old), uuid_ints(new));
-    let old_file = path(world, old);
-    let old_old = old_file.with_extension("dat_old");
-    let new_file = path(world, new);
-    // `PlayerDataStorage.load`: the owner's file, else its `.dat_old` (what a save cut
-    // off between its two renames leaves).
-    let old_data = read_dat(&old_file).or_else(|| read_dat(&old_old));
-    // Only this owner's world: level.dat names the offline profile (its `singleplayer_uuid`
-    // or the file's own `UUID`), or a world without an owner yet (a server world, a Realms
-    // download) holds the owner's player file by that name. Another account's world names
-    // neither and is left alone.
-    let owns_named_file = level.player_uuid == Some(old_ints);
-    let ownerless = level.player_uuid.is_none() && old_data.is_some();
-    if !owns_named_file && !ownerless {
+    let offline = OwnerFile::offline(world, old);
+    if !owns_offline_world(level, old_ints, &offline) {
         return false;
     }
-    let new_data = read_dat(&new_file);
-    // Both files: the one written more recently is the player's data. When their
-    // times cannot be compared, the file level.dat names (the old one) wins.
-    let prefer_new = match (&old_data, &new_data) {
-        (Some(_), Some(_)) => {
-            let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-            matches!(
-                (modified(&old_file), modified(&new_file)),
-                (Some(old), Some(new)) if new > old
-            )
-        }
-        (Some(_), None) => false,
-        (None, Some(_)) => true,
-        (None, None) => false,
-    };
-    let source = if prefer_new { new_data } else { old_data };
-    // No player data anywhere: nothing to move, and the owner's first save names the new
-    // file. (`level.dat`'s old `singleplayer_uuid` then names no data, as before.)
+    let source = migration_source(offline, OwnerFile::account(world, new));
     if source.is_none() && level.player_extra.is_none() {
         return false;
     }
-    if let Some(mut tag) = source {
-        crate::save::adopt_horizon_player(&mut tag);
-        // The player file is named after its `UUID` (`PlayerDataStorage.save`).
-        put(&mut tag, "UUID", uuid_tag(new_ints));
+    if let Some(tag) = source {
+        let tag = migrated_tag(tag, new_ints);
+        let new_file = path(world, new);
         back_up_unreadable_player(&new_file);
         if let Err(e) = write_dat(&new_file, tag.clone()) {
             log::warn!(
@@ -717,26 +688,158 @@ pub fn migrate_owner(
             );
             return false;
         }
-        // The player this open gives the account is the file that won, not the older one
-        // `Level::read` loaded from `singleplayer_uuid`.
-        level.read_player(&tag);
-        level.player_extra = Some(tag);
-        level.singleplayer_file = true;
-        // The same data is under the account's name now. The offline files are kept
-        // beside it as `.dat_offline` / `.dat_old_offline` rather than deleted, so a
-        // migration that went wrong never costs the player their inventory.
-        let _ = std::fs::rename(&old_file, old_file.with_extension("dat_offline"));
-        let _ = std::fs::rename(&old_old, old_file.with_extension("dat_old_offline"));
+        adopt_migrated(level, tag);
+        set_aside_offline(world, old);
     }
     level.player_uuid = Some(new_ints);
-    // `saveDataTag`: `singleplayer_uuid` is the profile the world's player file is named
-    // after. Written before the account's first session saves, so an interrupted first
-    // open still finds the file written above.
+    // `saveDataTag`: written before the account's first session saves, so an interrupted first open still finds the file.
     if let Err(e) = level.write(world, items) {
         log::warn!("Sunrise: cannot save the migrated owner: {e}");
         return false;
     }
     true
+}
+
+/// [`migrate_owner`] for the live session's bound world: both files are read behind its reader fence and every record publishes through `root`.
+pub fn migrate_owner_bound(
+    root: &RootHandle,
+    level: &mut Level,
+    old: u128,
+    new: u128,
+    items: &crate::items::Items,
+) -> bool {
+    if old == new {
+        return false;
+    }
+    let (old_ints, new_ints) = (uuid_ints(old), uuid_ints(new));
+    let offline = match root.with_settled(&SaveFile::Player(old_ints), |world| {
+        OwnerFile::offline(world, old)
+    }) {
+        Ok(file) => file,
+        Err(e) => {
+            log::warn!("Sunrise: cannot read the offline owner's playerdata: {e}");
+            return false;
+        }
+    };
+    if !owns_offline_world(level, old_ints, &offline) {
+        return false;
+    }
+    let account = match root.with_settled(&SaveFile::Player(new_ints), |world| {
+        OwnerFile::account(world, new)
+    }) {
+        Ok(file) => file,
+        Err(e) => {
+            log::warn!("Sunrise: cannot read the account's playerdata: {e}");
+            return false;
+        }
+    };
+    let source = migration_source(offline, account);
+    if source.is_none() && level.player_extra.is_none() {
+        return false;
+    }
+    if let Some(tag) = source {
+        let tag = migrated_tag(tag, new_ints);
+        if let Err(e) = root.write_dat(&player_rel(new), tag.clone()) {
+            log::warn!("Sunrise: cannot move the owner's playerdata: {e}");
+            return false;
+        }
+        adopt_migrated(level, tag);
+        if let Err(e) = root.with_settled(&SaveFile::Player(old_ints), |world| {
+            set_aside_offline(world, old)
+        }) {
+            log::warn!("Sunrise: the offline owner's files stay in place: {e}");
+        }
+    }
+    level.player_uuid = Some(new_ints);
+    if let Err(e) = write_level_bound(root, level, items) {
+        log::warn!("Sunrise: cannot save the migrated owner: {e}");
+        return false;
+    }
+    true
+}
+
+/// [`Level::write`] for the live session's bound world: the owner's file through [`write_owner`], then `level.dat` naming it.
+pub fn write_level_bound(
+    root: &RootHandle,
+    level: &mut Level,
+    items: &crate::items::Items,
+) -> crate::Result<()> {
+    write_owner(root, level, items)?;
+    level.write_without_player_bound(root)
+}
+
+/// One owner player file a migration weighs, with the modification time of its `.dat`.
+struct OwnerFile {
+    data: Option<Tag>,
+    modified: Option<std::time::SystemTime>,
+}
+
+impl OwnerFile {
+    /// `PlayerDataStorage.load`: the offline file, else its `.dat_old` (a save cut off between its two renames).
+    fn offline(world: &Path, old: u128) -> Self {
+        let file = path(world, old);
+        Self {
+            data: read_dat(&file).or_else(|| read_dat(&file.with_extension("dat_old"))),
+            modified: modified(&file),
+        }
+    }
+
+    fn account(world: &Path, new: u128) -> Self {
+        let file = path(world, new);
+        Self {
+            data: read_dat(&file),
+            modified: modified(&file),
+        }
+    }
+}
+
+fn modified(file: &Path) -> Option<std::time::SystemTime> {
+    std::fs::metadata(file).and_then(|m| m.modified()).ok()
+}
+
+/// Level.dat names the offline profile, or an ownerless world (server, Realms download) holds its file; another account's world is left alone.
+fn owns_offline_world(level: &Level, old_ints: [i32; 4], offline: &OwnerFile) -> bool {
+    level.player_uuid == Some(old_ints) || (level.player_uuid.is_none() && offline.data.is_some())
+}
+
+/// The newer file when both exist; when their times cannot be compared, the one level.dat names (the offline one).
+fn migration_source(offline: OwnerFile, account: OwnerFile) -> Option<Tag> {
+    let prefer_account = match (&offline.data, &account.data) {
+        (Some(_), Some(_)) => matches!(
+            (offline.modified, account.modified),
+            (Some(old), Some(new)) if new > old
+        ),
+        (old, new) => old.is_none() && new.is_some(),
+    };
+    if prefer_account {
+        account.data
+    } else {
+        offline.data
+    }
+}
+
+/// The winning compound named after the account's `UUID` (`PlayerDataStorage.save`).
+fn migrated_tag(mut tag: Tag, new_ints: [i32; 4]) -> Tag {
+    crate::save::adopt_horizon_player(&mut tag);
+    put(&mut tag, "UUID", uuid_tag(new_ints));
+    tag
+}
+
+/// The account's player is the file that won, not the one `Level::read` loaded from `singleplayer_uuid`.
+fn adopt_migrated(level: &mut Level, tag: Tag) {
+    level.read_player(&tag);
+    level.player_extra = Some(tag);
+    level.singleplayer_file = true;
+}
+
+/// Keeps the offline files as `.dat_offline` / `.dat_old_offline` so a migration gone wrong never costs the inventory.
+fn set_aside_offline(world: &Path, old: u128) {
+    let file = path(world, old);
+    let _ = std::fs::rename(&file, file.with_extension("dat_offline"));
+    let _ = std::fs::rename(
+        file.with_extension("dat_old"),
+        file.with_extension("dat_old_offline"),
+    );
 }
 
 /// A player new to the world faces the world spawn's angle (`PrepareSpawnTask`:
@@ -2259,7 +2362,7 @@ mod tests {
             default: || 0,
             codec: Some(AttachmentCodec {
                 encode: |n: &i32, _| Ok(Some([("count".into(), Tag::Int(*n))].into())),
-                decode: |c, _| match c.get(&"count".into()) {
+                decode: |c, _| match c.get_str("count") {
                     Some(Tag::Int(n)) => Ok(*n),
                     _ => Err(AttachmentError::Decode),
                 },
@@ -2492,7 +2595,7 @@ mod tests {
         level.write(&dir, &Default::default()).unwrap();
         let mut root = read_dat(&dir.join("level.dat")).unwrap();
         if let Tag::Compound(root) = &mut root
-            && let Some(Tag::Compound(data)) = root.get_mut(&"Data".into())
+            && let Some(Tag::Compound(data)) = root.get_str_mut("Data")
         {
             data.remove(&"singleplayer_uuid".into());
         }

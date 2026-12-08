@@ -302,16 +302,14 @@ pub mod tests {
                     "minecraft:brush" => UseAnimation::Brush,
                     "minecraft:wooden_spear"
                         if event.stack.components().is_none_or(|d| {
-                            d.as_nbt()
-                                .get(&"!minecraft:kinetic_weapon".into())
-                                .is_none()
+                            d.as_nbt().get_str("!minecraft:kinetic_weapon").is_none()
                         }) =>
                     {
                         UseAnimation::Spear
                     }
                     "minecraft:stick"
                         if event.stack.components().is_some_and(|d| {
-                            d.as_nbt().get(&"minecraft:kinetic_weapon".into()).is_some()
+                            d.as_nbt().get_str("minecraft:kinetic_weapon").is_some()
                         }) =>
                     {
                         UseAnimation::Spear
@@ -321,11 +319,11 @@ pub mod tests {
                 assert_eq!(*event.animation, expected);
                 *event.animation = if mod_api::__private::item_key_id(event.stack.item()).unwrap()
                     == "minecraft:stick"
-                    || event.stack.components().is_some_and(|d| {
-                        d.as_nbt()
-                            .get(&"!minecraft:kinetic_weapon".into())
-                            .is_some()
-                    }) {
+                    || event
+                        .stack
+                        .components()
+                        .is_some_and(|d| d.as_nbt().get_str("!minecraft:kinetic_weapon").is_some())
+                {
                     UseAnimation::Spear
                 } else {
                     UseAnimation::Drink

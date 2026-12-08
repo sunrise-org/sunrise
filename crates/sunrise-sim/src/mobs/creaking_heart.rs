@@ -11,7 +11,8 @@ use crate::{collisions::SceneCollisions, containers::CreakingHeart};
 use std::sync::Arc;
 use sunrise_core::{
     geometry::{Aabb, Vec3},
-    random::{LegacyRandom, RandomSource},
+    mth,
+    random::RandomSource,
 };
 use sunrise_world::registry::BlockStateId;
 
@@ -208,7 +209,7 @@ fn emit_particles(
     pos: [i32; 3],
     count: i32,
     towards: bool,
-    lr: &mut LegacyRandom,
+    lr: &mut impl RandomSource,
     host: &impl HeartHost,
     out: &mut Vec<HeartEvent>,
 ) {
@@ -243,7 +244,7 @@ fn emit_particles(
     }
 }
 /// `Util.shuffledCopy(Direction.values(), random)`.
-fn shuffled_directions(lr: &mut LegacyRandom) -> [usize; 6] {
+fn shuffled_directions(lr: &mut impl RandomSource) -> [usize; 6] {
     let mut order = [0, 1, 2, 3, 4, 5];
     for i in (2..=6).rev() {
         let j = lr.next_int_bound(i as i32).unwrap_or(0) as usize;
@@ -263,7 +264,7 @@ fn offset(p: [i32; 3], d: usize) -> [i32; 3] {
 fn spread_resin(
     b: &mut Blocks,
     pos: [i32; 3],
-    lr: &mut LegacyRandom,
+    lr: &mut impl RandomSource,
     out: &mut Vec<HeartEvent>,
 ) -> Option<[i32; 3]> {
     let mut visited: Vec<[i32; 3]> = Vec::new();
@@ -321,7 +322,7 @@ pub fn creaking_hurt(
     heart: &mut CreakingHeart,
     pos: [i32; 3],
     w: &MobWorld,
-    lr: &mut LegacyRandom,
+    lr: &mut impl RandomSource,
     host: &mut impl HeartHost,
     out: &mut Vec<HeartEvent>,
 ) {
@@ -382,7 +383,7 @@ fn can_spawn_on(b: &Blocks, pos: [i32; 3], state: BlockStateId, above: BlockStat
 fn spawn_protector(
     pos: [i32; 3],
     w: &MobWorld,
-    lr: &mut LegacyRandom,
+    lr: &mut impl RandomSource,
     host: &mut impl HeartHost,
     out: &mut Vec<HeartEvent>,
 ) -> Option<u32> {
@@ -441,7 +442,7 @@ fn spawn_protector(
         let entity = mod_api::EntityId::new(id).expect("a created mob's id is not zero");
         let max_air = crate::store::base::DEFAULT_MAX_AIR;
         let mut base = EntityBase::new(entity, kind.type_key, uuid, at, max_air);
-        let yaw = wrap_degrees(lr.next_float() * 360.0);
+        let yaw = mth::wrap_degrees_f32(lr.next_float() * 360.0);
         m.yaw = yaw;
         m.previous_yaw = yaw;
         m.head_yaw = yaw;
@@ -489,22 +490,12 @@ fn spawn_protector(
 }
 /// `Mob.finalizeSpawn`: the follow range's random spawn bonus and the
 /// handedness, from the level random.
-pub fn finalize_spawn(m: &mut Mob, lr: &mut LegacyRandom) {
+pub fn finalize_spawn(m: &mut Mob, lr: &mut impl RandomSource) {
     let bonus = lr.triangle(0.0, 0.114_850_000_000_000_01);
     // ADD_MULTIPLIED_BASE on the base value.
     m.attrs.follow_range += m.kind.follow_range * bonus;
     m.update_max_visited_nodes();
     let _left_handed = lr.next_float() < 0.05;
-}
-fn wrap_degrees(angle: f32) -> f32 {
-    let mut w = angle % 360.0;
-    if w >= 180.0 {
-        w -= 360.0;
-    }
-    if w < -180.0 {
-        w += 360.0;
-    }
-    w
 }
 fn liquid_in(w: &MobWorld, b: Aabb) -> bool {
     let (lo, hi) = (b.min_position(), b.max_position());
@@ -532,7 +523,7 @@ pub fn server_tick(
     heart: &mut CreakingHeart,
     pos: [i32; 3],
     w: &MobWorld,
-    lr: &mut LegacyRandom,
+    lr: &mut impl RandomSource,
     host: &mut impl HeartHost,
     out: &mut Vec<HeartEvent>,
 ) {
@@ -546,7 +537,7 @@ pub fn server_tick(
 pub fn server_tick_start(
     heart: &mut CreakingHeart,
     pos: [i32; 3],
-    lr: &mut LegacyRandom,
+    lr: &mut impl RandomSource,
     host: &mut impl HeartHost,
     out: &mut Vec<HeartEvent>,
 ) -> bool {
@@ -601,7 +592,7 @@ pub fn server_tick_update(
     heart: &mut CreakingHeart,
     pos: [i32; 3],
     w: &MobWorld,
-    lr: &mut LegacyRandom,
+    lr: &mut impl RandomSource,
     host: &mut impl HeartHost,
     out: &mut Vec<HeartEvent>,
 ) {

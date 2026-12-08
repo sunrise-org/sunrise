@@ -1,6 +1,7 @@
 use sunrise_core::geometry::Vec3;
 use sunrise_core::random::EntityRandom;
 use sunrise_core::random::LegacyRandom;
+use sunrise_core::random::LevelRandom;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::fishing_common::Hook;
 use sunrise_gameplay_common::game::fishing_common::HookLerp;
@@ -65,6 +66,8 @@ fn bobbing_hook() -> Hook {
         tick_count: 0,
         life: 0,
         ground: Default::default(),
+        fall_distance: 0.0,
+        stuck: Vec3::ZERO,
         nibble: 1,
         time_until_lured: 0,
         time_until_hooked: 0,
@@ -158,7 +161,8 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
                 game.server.players.forged_actor().uuid = Some(7);
                 game.server.next_entity = 1000;
                 game.level.seed = 12345;
-                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(12345);
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(LegacyRandom::new(12345));
                 let advancement = scratch.path().join("test/advancement/catch.json");
                 std::fs::create_dir_all(advancement.parent().unwrap()).unwrap();
                 std::fs::write(

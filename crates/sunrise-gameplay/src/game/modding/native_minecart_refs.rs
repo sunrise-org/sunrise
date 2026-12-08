@@ -32,8 +32,8 @@ impl crate::game::ServerGame<'_> {
             .get(self.native_minecart_key(lp, cart)?)
     }
 
-    /// Edits a cart, of one kind if `kind` is given. False for another kind
-    /// or a handle that no longer resolves.
+    /// Edits a cart, of one kind if `kind` is given, then mirrors it into its synced slots.
+    /// False for another kind or a handle that no longer resolves.
     fn native_minecart_edit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -51,6 +51,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         edit(body);
+        self.sync_cart_slots(lp, key);
         true
     }
 

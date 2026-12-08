@@ -221,6 +221,7 @@ impl crate::game::ClientGame<'_> {
         let at = Vec3::new(position[0], position[1], position[2]);
         let tracked_yaw = if yaw.is_finite() { yaw } else { 0.0 };
         let tracked_pitch = if pitch.is_finite() {
+            // fallback: Entity.setXRot clamps to -90..90 and discards a non-finite value
             (pitch % 360.0).clamp(-90.0, 90.0)
         } else {
             0.0
@@ -233,12 +234,6 @@ impl crate::game::ClientGame<'_> {
         } else {
             self.common.res.mob_types().get(kind).cloned()
         };
-        let replaced_item = self
-            .client
-            .remote
-            .as_ref()
-            .and_then(|r| r.entities.get(&id))
-            .is_some_and(|old| old.kind == "minecraft:item");
         self.retire_replica(lp, id);
         let mob = mob_type.map(|t| {
             // The window's copy of the server's mob: no mod part goals —
@@ -286,29 +281,55 @@ impl crate::game::ClientGame<'_> {
                     .orbs
                     .insert(key, ExperienceOrb::new(at, 1));
             }
-            if let Some(mob) = mob {
+            if kind == "minecraft:item" {
+                self.spawn_item_body(lp, key, id, at);
+            }
+            if let Some(mut mob) = mob {
+                if mob.species() == sunrise_sim::mobs::Species::Shulker
+                    && let Some(mut base) = self.client.replica_store.base(key).copied()
+                {
+                    sunrise_sim::mobs::shulker::snap_spawn(&mut mob, &mut base);
+                    self.client
+                        .replica_store
+                        .edit()
+                        .set_position(ClientOccupant(key), base.position());
+                }
                 lp.common.lv.bodies.mobs.insert(key, mob);
             }
         }
         if let Some(r) = self.client.remote.as_mut() {
             r.synced_attributes.remove(&id);
-            if replaced_item {
-                r.pending_items.remove(&id);
-            }
-            if kind == "minecraft:item" {
-                r.pending_items.insert(
-                    id,
-                    PendingItem {
-                        position,
-                        velocity: Vec3::ZERO,
-                    },
-                );
-            }
             r.entities.insert(
                 id,
                 Tracked::new(kind.to_owned(), position, tracked_yaw, tracked_pitch),
             );
         }
+    }
+
+    /// `ItemEntity(EntityType, Level)` on `recreateFromPacket`: the body exists from AddEntity with an empty stack, and its data sets the stack.
+    fn spawn_item_body(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        key: EntityKey,
+        id: i32,
+        at: Vec3,
+    ) {
+        // ItemEntity's constructor draws bobOffs from the item's own random.
+        let mut random = EntityRandom::own(sunrise_sim::motion::entity_random(id as u32, at));
+        let bob = crate::game::client_side::item_entities_client::bob_offset(
+            at,
+            random.next_float(),
+            self.common.clock.still(),
+        );
+        if let Some(slot) = self.client.replica_store.random_mut(key) {
+            *slot = random;
+        }
+        let empty = ItemStack::new("minecraft:air", 0);
+        lp.common
+            .lv
+            .bodies
+            .items
+            .insert(key, ItemEntity::new(empty, at, bob));
     }
 
     /// The feet position of the replica under storage key `key`, as the store holds it.

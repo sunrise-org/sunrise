@@ -1,7 +1,7 @@
 //! Stateful 26.3 underground fluid and pressure selection.
 use super::{AquiferField, AquiferSamplers, FluidPicker, FluidStatus};
 use crate::registry::{BlockRegistry, BlockStateId};
-use std::collections::HashMap;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::{
     density::{SampleError, SamplerContext},
     noise::{DensityError, DensityVolume},
@@ -147,7 +147,7 @@ pub struct NoiseBasedAquifer<P, F, B> {
     locations: Vec<i64>,
     /// Each drawn location as `BlockPos.getX/Y/Z` read it back.
     points: Vec<[i32; 3]>,
-    surfaces: HashMap<i64, i32>,
+    surfaces: FxHashMap<i64, i32>, // LOOKUP
     /// The anchor `cells` holds, once all 12 of its cells are in the grid.
     anchor: Option<[i32; 3]>,
     /// The column `cells.horizontal` was computed for.
@@ -220,7 +220,7 @@ impl<P: FluidPicker, F: PositionalRandom, B: AquiferBlockStates> NoiseBasedAquif
             statuses,
             locations,
             points,
-            surfaces: HashMap::new(),
+            surfaces: FxHashMap::default(),
             anchor: None,
             column: [0; 2],
             cells: Cells {
@@ -256,7 +256,7 @@ impl<P: FluidPicker, F: PositionalRandom, B: AquiferBlockStates> NoiseBasedAquif
             .zip(self.statuses.iter().copied())
     }
     pub fn cached_surfaces(&self) -> impl Iterator<Item = (i64, i32)> + '_ {
-        self.surfaces.iter().map(|(key, value)| (*key, *value))
+        self.surfaces.iter().map(|(key, value)| (*key, *value)) // ORDER-FREE: callers sort
     }
     pub fn should_schedule_fluid_update(&self) -> bool {
         self.schedule

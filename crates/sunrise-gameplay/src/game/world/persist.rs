@@ -35,6 +35,7 @@ use std::{
     sync::Arc,
 };
 use sunrise_core::{
+    fast_hash::{FxHashMap, FxHashSet},
     geometry::{Direction, Vec3},
     position::{BlockPos, ChunkPos},
     random::RandomSource,
@@ -51,7 +52,7 @@ use sunrise_sim::{
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         classes_generated::kind_spec,
-        codec::{BaseCodec, EntityBaseCodec, TopEncode},
+        codec::{BaseCodec, EntityBaseCodec, FamilyCodec, TopEncode},
         cold::ColdBase,
         column::SlotColumn,
         entity_store::FamilyBody,
@@ -339,129 +340,14 @@ fn pair_box((lo, hi): ([f64; 3], [f64; 3])) -> Aabb {
     )
 }
 
-const FANGS_KEYS: &[&str] = &["Warmup", "Owner", "invulnerable_time", "Team"];
-const ARMOR_STAND_KEYS: &[&str] = &[
-    "NoAI",
-    "PersistenceRequired",
-    "Health",
-    "HurtTime",
-    "DeathTime",
-    "AbsorptionAmount",
-    "current_impulse_context_reset_grace_time",
-    "current_explosion_impact_pos",
-    "attributes",
-    "active_effects",
-    "FallFlying",
-    "sleeping_pos",
-    "Brain",
-    "last_hurt_by_player",
-    "last_hurt_by_player_memory_time",
-    "last_hurt_by_mob",
-    "ticks_since_last_hurt_by_mob",
-    "equipment",
-    "locator_bar_icon",
-    "Invisible",
-    "Small",
-    "ShowArms",
-    "DisabledSlots",
-    "NoBasePlate",
-    "Marker",
-    "Pose",
-    "invulnerable_time",
-    "Team",
-];
-const DRAGON_KEYS: &[&str] = &[
-    "Health",
-    "DragonPhase",
-    "DragonDeathTime",
-    "PersistenceRequired",
-    "NoAI",
-    "LeftHanded",
-    "sitting_damage_received",
-    "equipment",
-    "attributes",
-    "invulnerable_time",
-    "Team",
-];
-const CRYSTAL_KEYS: &[&str] = &["ShowBottom", "beam_target", "invulnerable_time", "Team"];
-const ITEM_FRAME_KEYS: &[&str] = &[
-    "Facing",
-    "block_pos",
-    "ItemRotation",
-    "ItemDropChance",
-    "Invisible",
-    "Fixed",
-    "Item",
-    "invulnerable_time",
-    "Team",
-];
-const CUSHION_KEYS: &[&str] = &["block_pos", "color", "invulnerable_time", "Team"];
-const PAINTING_KEYS: &[&str] = &[
-    "facing",
-    "block_pos",
-    "variant",
-    "invulnerable_time",
-    "Team",
-];
-const DISPLAY_KEYS: &[&str] = &[
-    "transformation",
-    "billboard",
-    "brightness",
-    "start_interpolation",
-    "interpolation_duration",
-    "teleport_duration",
-    "view_range",
-    "shadow_radius",
-    "shadow_strength",
-    "width",
-    "height",
-    "glow_color_override",
-    "invulnerable_time",
-    "Team",
-];
-const TEXT_DISPLAY_KEYS: &[&str] = &[
-    "transformation",
-    "billboard",
-    "brightness",
-    "start_interpolation",
-    "interpolation_duration",
-    "teleport_duration",
-    "view_range",
-    "shadow_radius",
-    "shadow_strength",
-    "width",
-    "height",
-    "glow_color_override",
-    "text",
-    "line_width",
-    "background",
-    "text_opacity",
-    "shadow",
-    "see_through",
-    "default_background",
-    "alignment",
-    "invulnerable_time",
-    "Team",
-];
-const INTERACTION_KEYS: &[&str] = &[
-    "width",
-    "height",
-    "attack",
-    "interaction",
-    "response",
-    "invulnerable_time",
-    "Team",
-];
-const EYE_OF_ENDER_KEYS: &[&str] = &["Item", "invulnerable_time", "Team"];
-const OTHER_KEYS: &[&str] = &["invulnerable_time", "Team"];
-
 fn other_known_keys(kind: &str) -> &'static [&'static str] {
     match kind {
-        "minecraft:text_display" => TEXT_DISPLAY_KEYS,
-        "minecraft:block_display" | "minecraft:item_display" => DISPLAY_KEYS,
-        "minecraft:interaction" | "interaction" => INTERACTION_KEYS,
-        "minecraft:eye_of_ender" => EYE_OF_ENDER_KEYS,
-        _ => OTHER_KEYS,
+        "minecraft:text_display" => entity_nbt::TextDisplayCodec::OWNS,
+        "minecraft:block_display" => entity_nbt::BlockDisplayCodec::OWNS,
+        "minecraft:item_display" => entity_nbt::ItemDisplayCodec::OWNS,
+        "minecraft:interaction" | "interaction" => entity_nbt::InteractionCodec::OWNS,
+        "minecraft:eye_of_ender" => entity_nbt::EyeOfEnderCodec::OWNS,
+        _ => entity_nbt::OtherEntityCodec::OWNS,
     }
 }
 
@@ -672,7 +558,7 @@ impl crate::game::ServerGame<'_> {
         // ChunkAccess.inhabitedTime as saved.
         if let Some(Tag::Long(t)) = saved
             .as_deref()
-            .and_then(|s| s.root.get(&"InhabitedTime".into()))
+            .and_then(|s| s.root.get_str("InhabitedTime"))
         {
             lp.common.lv.world.inhabited.insert(key, *t);
         }
@@ -875,7 +761,7 @@ impl crate::game::ServerGame<'_> {
             .admit_loaded(
                 lp,
                 &tag,
-                FANGS_KEYS,
+                entity_nbt::EvokerFangsCodec::OWNS,
                 id,
                 "minecraft:evoker_fangs",
                 uuid,
@@ -927,7 +813,7 @@ impl crate::game::ServerGame<'_> {
         let admitted = self.admit_loaded(
             lp,
             &tag,
-            ARMOR_STAND_KEYS,
+            entity_nbt::ArmorStandCodec::OWNS,
             id,
             "minecraft:armor_stand",
             uuid,
@@ -959,15 +845,14 @@ impl crate::game::ServerGame<'_> {
         uuid: Option<[i32; 4]>,
         from_disk: bool,
     ) {
-        // The loaded dragon's own random (`Entity.random`): loading draws
-        // nothing from the level's.
-        let seed = random_source::unique_seed();
+        // The loaded dragon's own random (`Entity.random`): loading draws nothing from the level's.
         if lp.common.lv.bodies.dragons.iter().next().is_some() {
             return;
         }
-        let Some(mut d) =
-            sunrise_gameplay_common::game::dragon_common::Dragon::from_nbt(&tag, seed)
-        else {
+        let Some(mut d) = sunrise_gameplay_common::game::dragon_common::Dragon::from_nbt(
+            &tag,
+            random_source::fresh_entity_random(),
+        ) else {
             return;
         };
         // EnderDragon's constructor takes its id and its parts' from the entity counter.
@@ -1004,7 +889,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
-            DRAGON_KEYS,
+            entity_nbt::EnderDragonCodec::OWNS,
             id,
             "minecraft:ender_dragon",
             uuid,
@@ -1042,7 +927,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
-            CRYSTAL_KEYS,
+            entity_nbt::EndCrystalCodec::OWNS,
             id,
             "minecraft:end_crystal",
             uuid,
@@ -1080,7 +965,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
-            ITEM_FRAME_KEYS,
+            entity_nbt::ItemFrameCodec::OWNS,
             id,
             &kind,
             uuid,
@@ -1110,7 +995,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
-            CUSHION_KEYS,
+            entity_nbt::CushionCodec::OWNS,
             id,
             "minecraft:cushion",
             uuid,
@@ -1169,7 +1054,7 @@ impl crate::game::ServerGame<'_> {
         self.admit_loaded(
             lp,
             &tag,
-            PAINTING_KEYS,
+            entity_nbt::PaintingCodec::OWNS,
             id,
             "minecraft:painting",
             uuid,
@@ -1191,7 +1076,8 @@ impl crate::game::ServerGame<'_> {
         };
         tags.retain(|tag| matches!(tag, Tag::String(_)));
         tags.truncate(1024);
-        let mut seen = HashSet::new();
+        // LOOKUP
+        let mut seen = FxHashSet::default();
         tags.retain(|tag| seen.insert(tag.clone()));
         if !tags.is_empty() {
             raw.insert("Tags".into(), Tag::List(tags));
@@ -2206,8 +2092,8 @@ impl crate::game::ServerGame<'_> {
     ) -> (Vec<(ChunkKey, Vec<Tag>)>, HashSet<ChunkKey>) {
         self.eject_player_riders(lp, None);
         let structure = matches!(purpose, EntitySnapshot::Structure);
-        // A native discard takes effect before the physical removal sweep.
-        let removed: HashSet<u32> = lp
+        // LOOKUP: a native discard takes effect before the physical removal sweep.
+        let removed: FxHashSet<u32> = lp
             .common
             .lv
             .persist
@@ -2237,7 +2123,9 @@ impl crate::game::ServerGame<'_> {
                 .collect()
         };
         roots.sort_unstable_by_key(|&(_, order, _)| order);
-        let mut out: HashMap<ChunkKey, Vec<Tag>> = keys.iter().map(|k| (*k, Vec::new())).collect();
+        // LOOKUP
+        let mut out: FxHashMap<ChunkKey, Vec<Tag>> =
+            keys.iter().map(|k| (*k, Vec::new())).collect();
         for (chunk, _, key) in roots {
             if let Some(tag) =
                 entity_io::encode_entity_with_children(self, lp, key, TopEncode::Save, None)
@@ -2253,16 +2141,15 @@ impl crate::game::ServerGame<'_> {
                 dest.extend(list.iter().cloned());
             }
         }
-        let refused: HashSet<ChunkKey> = HashSet::new();
         if matches!(purpose, EntitySnapshot::Unload) {
-            let unloading = keys.difference(&refused).copied().collect();
-            self.remove_unloading_entities(lp, &unloading);
+            self.remove_unloading_entities(lp, keys);
         }
+        // ORDER-FREE: each column is its own record; structure captures are sorted below.
         let mut chunks: Vec<_> = out.into_iter().collect();
         if structure {
             sort_structure_entity_columns(&mut chunks);
         }
-        (chunks, refused)
+        (chunks, Default::default())
     }
 
     /// `Entity.saveWithoutId` of one live entity without its passengers, by family; `None` for a kind that never saves.
@@ -2457,7 +2344,8 @@ impl crate::game::ServerGame<'_> {
         self.spawn_loaded_entities(lp);
         let mut keys: HashSet<_> = lp.common.lv.world.chunks.keys().copied().collect();
         keys.extend(lp.common.lv.persist.hidden_entity_sections.iter().copied());
-        let mut failed = HashSet::new();
+        // LOOKUP
+        let mut failed = FxHashSet::default();
         loop {
             let mut queued = false;
             for key in self.occupied_entity_chunks(lp) {
@@ -2538,7 +2426,7 @@ impl crate::game::ServerGame<'_> {
                     .lv
                     .persist
                     .dragon_death_canceled
-                    .get_or_insert_with(HashSet::new)
+                    .get_or_insert_with(Default::default)
                     .insert(uuid);
             } else if let Some(set) = lp.common.lv.persist.dragon_death_canceled.as_mut() {
                 set.remove(&uuid);
@@ -2551,11 +2439,11 @@ impl crate::game::ServerGame<'_> {
                 .persist
                 .dragon_death_canceled
                 .as_ref()
-                .is_none_or(HashSet::is_empty)
+                .is_none_or(|set| set.is_empty())
         {
             return Ok(());
         }
-        let empty = HashSet::new();
+        let empty = Default::default();
         let set = lp
             .common
             .lv
@@ -2637,7 +2525,8 @@ impl crate::game::ServerGame<'_> {
     /// while no entity holds a score or a team.
     pub fn score_destroyed_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let board = &self.common.score.board;
-        let held: HashSet<[i32; 4]> = board
+        // LOOKUP
+        let held: FxHashSet<[i32; 4]> = board
             .scores
             .keys()
             .map(String::as_str)

@@ -31,7 +31,7 @@ pub struct ClientMobVisuals {
     pub model: Arc<Part>,
     /// Every baked layer of this entity's models keyed by `model#layer`
     /// (e.g. `sheep#wool`, `zombie_baby#main`, `player_slim#main`, `player#cape`, `player#ears`).
-    pub layers: FxHashMap<String, Arc<Part>>,
+    pub layers: FxHashMap<String, Arc<Part>>, // LOOKUP
     pub texture: String,
 }
 
@@ -75,7 +75,7 @@ impl ClientMobModels {
             let Some(mut part) = document.model(&model_key) else {
                 continue;
             };
-            let mut layers = FxHashMap::default();
+            let mut layers = FxHashMap::default(); // LOOKUP
             for prefix in def.layer_prefixes() {
                 let start = format!("minecraft:{prefix}#");
                 for (k, v) in document.0.iter().filter(|(k, _)| k.starts_with(&start)) {

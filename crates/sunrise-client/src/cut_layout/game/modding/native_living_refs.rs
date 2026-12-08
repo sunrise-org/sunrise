@@ -747,8 +747,11 @@ pub(crate) mod tests {
                         ArmorStand::new(Vec3::ZERO, 0.0),
                     );
                 }
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 // The eight dragon parts must not overlap the player at ID 20.
                 dragon.id = 40;
                 let dragon_key = game.admit_dragon(lp, dragon, None).unwrap();
@@ -2102,8 +2105,11 @@ pub(crate) mod tests {
                     Some(ItemStack::new("minecraft:air", 1))
                 ));
                 expect_slot(game, lp, horse, EquipmentSlot::Body, None);
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 // Reserve the dragon's eight consecutive part IDs away from the stand.
                 dragon.id = 40;
                 let dragon_key = game.admit_dragon(lp, dragon, None).unwrap();
@@ -2139,9 +2145,11 @@ pub(crate) mod tests {
                     None,
                     &Default::default(),
                 );
-                let loaded =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::from_nbt(&saved, 0)
-                        .unwrap();
+                let loaded = sunrise_gameplay_common::game::dragon_common::Dragon::from_nbt(
+                    &saved,
+                    sunrise_level::random_source::fresh_entity_random(),
+                )
+                .unwrap();
                 assert_eq!(
                     loaded.equipment,
                     lp.common
@@ -2308,8 +2316,9 @@ pub(crate) mod tests {
                 );
                 lp.common.pl.yaw = 37.0;
                 lp.common.pl.pitch = -21.0;
-                **lp.common.lv.world.random.get_mut() =
-                    sunrise_core::random::LegacyRandom::new(12345);
+                *lp.common.lv.world.random.get_mut() = sunrise_core::random::LevelRandom::for_level(
+                    sunrise_core::random::LegacyRandom::new(12345),
+                );
                 let item = ItemStack::new("minecraft:apple", 1);
                 lp.common.pl.inventory[lp.common.pl.selected] = Some(item.clone());
                 let player_random = lp.common.pl.player.as_ref().unwrap().random.clone();
@@ -2325,8 +2334,9 @@ pub(crate) mod tests {
                     .last()
                     .unwrap();
                 let key_velocity = lp.common.lv.store.base(key_item).unwrap().velocity;
-                **lp.common.lv.world.random.get_mut() =
-                    sunrise_core::random::LegacyRandom::new(12345);
+                *lp.common.lv.world.random.get_mut() = sunrise_core::random::LevelRandom::for_level(
+                    sunrise_core::random::LegacyRandom::new(12345),
+                );
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 42, 123,
                 );
@@ -3097,8 +3107,11 @@ pub(crate) mod tests {
                     ColdBase::new(),
                     sunrise_sim::entities::ArmorStand::new(Vec3::ZERO, 0.0),
                 );
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 17;
                 let dragon_key = game.admit_dragon(lp, dragon, None).unwrap();
                 let stand = game.living(lp, game.entity(lp, 16).unwrap()).unwrap();

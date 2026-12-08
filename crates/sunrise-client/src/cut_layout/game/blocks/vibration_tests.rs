@@ -267,6 +267,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
                     game.common.level.enabled_features.as_arc(),
                     session_lock.then(|| game.common.res.items())
                 );
+                let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                 let mut world = MotionWorld {
                     side: &side,
                     entities: &[],
@@ -279,6 +280,7 @@ fn a_landing_posts_the_block_game_event_its_rule_posts() {
                     health_rules: game.common.level_data.health_rules,
                     health: &game.common.health_resources,
                     tag_items: Some(game.common.res.items()),
+                    damage_tags: &damage_tags,
                     loop_context: &game.common.loop_context,
                     damage_hooks: &game.common.damage_hooks,
                     block_registries: Some(&game.common.ui.registries),

@@ -1,10 +1,10 @@
 use super::{entity_culling::at, view_vector};
-use std::collections::HashMap;
 use std::{f32::consts::PI, sync::Arc};
 use sunrise_client::mesher::Vertex;
 use sunrise_client::mobs::Part;
 use sunrise_core::{
-    geometry::Vec3,
+    fast_hash::FxHashMap,
+    geometry::{Vec3, trig},
     random::{EntityRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::boats_common::{
@@ -16,8 +16,10 @@ use sunrise_sim::store::occupant::ClientOccupant;
 
 #[cfg_attr(test, derive(Clone))]
 pub(in crate::game) struct BoatModels {
-    pub models: HashMap<String, Part>,
-    pub chest_models: HashMap<String, Part>,
+    // LOOKUP: keyed by wood name
+    pub models: FxHashMap<String, Part>,
+    // LOOKUP: keyed by wood name
+    pub chest_models: FxHashMap<String, Part>,
     /// `ModelLayers.BOAT_WATER_PATCH`, shared by every boat (not rafts).
     pub water_patch: Option<Part>,
 }
@@ -31,8 +33,10 @@ impl BoatModels {
         }
     }
     pub fn load(document: Option<&sunrise_client::mobs::EntityModelDocument>) -> Self {
-        let mut models = HashMap::new();
-        let mut chest_models = HashMap::new();
+        // LOOKUP: keyed by wood name
+        let mut models = FxHashMap::default();
+        // LOOKUP: keyed by wood name
+        let mut chest_models = FxHashMap::default();
         if let Some(document) = document {
             for key in document.keys() {
                 if let Some(wood) = key
@@ -318,10 +322,12 @@ impl crate::game::ClientGame<'_> {
             let damage = (b.damage - a).max(0.0);
             let mut base =
                 glam::Mat4::from_translation(p.as_vec3() + glam::Vec3::new(0.0, 0.375, 0.0))
-                    * glam::Mat4::from_rotation_y((180.0 - yaw).to_radians());
+                    * glam::Mat4::from_rotation_y((180.0 - yaw) * trig::DEG_TO_RAD);
             if hurt > 0.0 {
                 base *= glam::Mat4::from_rotation_x(
-                    (hurt.sin() * hurt * damage / 10.0 * b.hurt_dir as f32).to_radians(),
+                    trig::sin(f64::from(hurt)) * hurt * damage / 10.0
+                        * b.hurt_dir as f32
+                        * trig::DEG_TO_RAD,
                 );
             }
             // AbstractBoatRenderer.extractRenderState: bubbleAngle.
@@ -335,7 +341,7 @@ impl crate::game::ClientGame<'_> {
                 );
             }
             base *= glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
-                * glam::Mat4::from_rotation_y(90f32.to_radians());
+                * glam::Mat4::from_rotation_y(90.0 * trig::DEG_TO_RAD);
             let mut poses = Poses::new(model);
             // AbstractBoatModel.animatePaddle
             for (side, name) in [(0usize, "left_paddle"), (1, "right_paddle")] {
@@ -345,8 +351,16 @@ impl crate::game::ClientGame<'_> {
                 let t = b.rowing_time(side, a);
                 let lerp = |f: f32, lo: f32, hi: f32| lo + f.clamp(0.0, 1.0) * (hi - lo);
                 let pose = poses.get(name);
-                pose[3] = lerp(((-t).sin() + 1.0) / 2.0, -PI / 3.0, -PI / 12.0);
-                pose[4] = lerp(((-t + 1.0).sin() + 1.0) / 2.0, -PI / 4.0, PI / 4.0);
+                pose[3] = lerp(
+                    (trig::sin(f64::from(-t)) + 1.0) / 2.0,
+                    -PI / 3.0,
+                    -PI / 12.0,
+                );
+                pose[4] = lerp(
+                    (trig::sin(f64::from(-t + 1.0)) + 1.0) / 2.0,
+                    -PI / 4.0,
+                    PI / 4.0,
+                );
                 if side == 1 {
                     pose[4] = PI - pose[4];
                 }

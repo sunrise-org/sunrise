@@ -1,6 +1,9 @@
 use std::{collections::HashMap, sync::Arc};
 use sunrise_core::{
-    geometry::Vec3,
+    geometry::{
+        Vec3,
+        trig::{self, Mth},
+    },
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_level::containers::BlockEntity;
@@ -141,7 +144,7 @@ impl EndFlash {
         self.old_intensity = self.intensity;
         let t = clock.rem_euclid(600) as i32;
         self.intensity = if t >= self.offset && t <= self.offset + self.duration {
-            ((t - self.offset) as f32 * std::f32::consts::PI / self.duration as f32).sin()
+            ((t - self.offset) as f32 * std::f32::consts::PI / self.duration as f32).msin()
         } else {
             0.0
         };
@@ -160,8 +163,8 @@ impl EndFlash {
 }
 
 pub fn flash_pose(x_angle: f32, y_angle: f32) -> glam::Mat4 {
-    glam::Mat4::from_rotation_y((180.0 - y_angle).to_radians())
-        * glam::Mat4::from_rotation_x((-90.0 - x_angle).to_radians())
+    glam::Mat4::from_rotation_y((180.0 - y_angle) * trig::DEG_TO_RAD)
+        * glam::Mat4::from_rotation_x((-90.0 - x_angle) * trig::DEG_TO_RAD)
 }
 
 impl EndState {
@@ -261,11 +264,11 @@ impl SummonedEye {
         let fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(tag);
         let has_visual_fire = sunrise_sim::entity_nbt::flag(tag, "HasVisualFire");
         if let Tag::Compound(c) = tag {
-            let mut item = match c.remove(&"Item".into()) {
+            let mut item = match c.remove_str("Item") {
                 Some(Tag::Compound(item)) => item,
                 _ => Default::default(),
             };
-            let id = match item.get(&"id".into()) {
+            let id = match item.get_str("id") {
                 Some(Tag::String(s)) => {
                     sunrise_game_data::identifier::normalize_id(&s.to_string_lossy())
                 }

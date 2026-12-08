@@ -484,7 +484,7 @@ impl crate::game::ServerGame<'_> {
                     .collect();
                 if named.is_empty() {
                     // No player has that name: the one going by it as a nickname (`~` optional).
-                    let bare = |s: &str| s.strip_prefix('~').unwrap_or(s).to_ascii_lowercase();
+                    let bare = |s: &str| s.strip_prefix('~').unwrap_or(s).to_ascii_lowercase(); // java-string: nickname match, not vanilla text
                     let wanted = bare(name);
                     let nicknamed = |k: &usize| {
                         host.hub

@@ -271,7 +271,8 @@ impl ServerGame<'_> {
         let created = std::mem::take(&mut cx.created);
         *lp.common.lv.world.random.get_mut() = random;
         for (base, cold, mob) in created {
-            self.admit_new_mob(lp, base, cold, mob);
+            let key = self.admit_new_mob(lp, base, cold, mob);
+            self.sync_and_drain_mob(lp, key);
         }
     }
 }

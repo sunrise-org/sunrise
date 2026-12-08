@@ -338,9 +338,10 @@ impl crate::game::ServerGame<'_> {
         for (index, ammo) in charged.iter().enumerate() {
             let angle = offset + direction * index.div_ceil(2) as f32 * step;
             direction = -direction;
+            // `angle * (float) (Math.PI / 180.0)` in floats.
+            let radians = angle * sunrise_core::jmath::to_radians(1.0) as f32;
             let dir =
-                glam::DQuat::from_axis_angle(up.normalize_or_zero(), f64::from(angle.to_radians()))
-                    * view;
+                glam::DQuat::from_axis_angle(up.normalize_or_zero(), f64::from(radians)) * view;
             // createProjectile: a rocket shot at an angle from 0.15 under the
             // eyes, spread by its own random; three durability.
             let rocket = &*ammo.item == FIREWORK_ROCKET;
@@ -379,7 +380,12 @@ impl crate::game::ServerGame<'_> {
                 let mut random = sunrise_level::random_source::fresh_entity_random();
                 let mut velocity = Vec3::ZERO;
                 arrow.shoot(&mut velocity, &mut random, dir.to_array(), power, 1.0);
-                self.spawn_projectile(lp, arrow, velocity, random, ammo);
+                if let Some(key) = self
+                    .spawn_projectile(lp, arrow, velocity, random, ammo)
+                    .and_then(|id| Self::live_key(lp, id))
+                {
+                    self.sync_projectile_slots(lp, key);
+                }
             }
             // Ordinary arrows post from ArrowState on their first tick.
             let pitch = if index == 0 {

@@ -562,12 +562,12 @@ impl crate::game::ClientGame<'_> {
             .map_or(String::new(), |share| {
                 format!(
                     " ({} fps FSR 3.1)",
-                    (self.client.fps * (1.0 + share)).round() as i32
+                    (self.client.fps * (1.0 + share)).round() as i32 // java-math: debug overlay text
                 )
             });
         d.priority(format!(
             "{} fps{generated} T: {}{present} @{refresh}Hz{}",
-            self.client.fps.round() as i32,
+            self.client.fps.round() as i32, // java-math: debug overlay text
             match (limit, cap) {
                 (260, _) => "inf".into(),
                 // Sunrise: which of its settings caps it, where one does (#7242).
@@ -690,8 +690,8 @@ impl crate::game::ClientGame<'_> {
                     "system",
                     [format!(
                         "Window: {}x{} ({}x pixel density)",
-                        logical.width.round() as i32,
-                        logical.height.round() as i32,
+                        logical.width.round() as i32, // java-math: debug overlay text
+                        logical.height.round() as i32, // java-math: debug overlay text
                         sunrise_core::java_number::format_fixed2(f64::from(density as f32))
                     )],
                 );
@@ -719,9 +719,9 @@ impl crate::game::ClientGame<'_> {
                     format!(
                         "{:?} {}",
                         info.backend,
-                        driver.trim().lines().next().unwrap_or("")
+                        driver.trim().lines().next().unwrap_or("") // java-string: GPU driver text, not vanilla
                     )
-                    .trim_end()
+                    .trim_end() // java-string: GPU backend label, not vanilla
                     .to_owned(),
                 ],
             );
@@ -1740,8 +1740,8 @@ impl crate::game::ClientGame<'_> {
 fn step_view(step: [i32; 3]) -> (f32, f32) {
     let [x, y, z] = step.map(f64::from);
     (
-        (-y).asin().to_degrees() as f32,
-        (-x.atan2(z)).to_degrees() as f32,
+        (-y).asin().to_degrees() as f32, // java-math: debug view direction, not vanilla
+        (-x.atan2(z)).to_degrees() as f32, // java-math: debug view direction, not vanilla
     )
 }
 

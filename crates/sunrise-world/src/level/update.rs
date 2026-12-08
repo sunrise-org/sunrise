@@ -8,7 +8,7 @@ use crate::{fluid::FluidState, registry::BlockStateId};
 use sunrise_core::{
     geometry::Direction,
     position::BlockPos,
-    random::{LegacyRandom, RandomSource},
+    random::{LevelRandom, RandomSource},
     ticks::{ScheduleResult, TickPriority},
 };
 
@@ -258,7 +258,7 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
     pub fn fluid_at(&self, pos: BlockPos) -> FluidState {
         self.b.fluid(self.state(pos))
     }
-    pub fn random(&mut self) -> &mut LegacyRandom {
+    pub fn random(&mut self) -> &mut LevelRandom {
         self.level.random()
     }
     pub fn emit(&mut self, event: LevelEvent) {

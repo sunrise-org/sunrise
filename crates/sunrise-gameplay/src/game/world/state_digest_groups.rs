@@ -47,7 +47,7 @@ use sunrise_sim::{
 pub(super) struct EntityGroups {
     pub(super) identity: DefaultHasher,
     pub(super) shared: DefaultHasher,
-    visited: BTreeSet<u32>,
+    visited: BTreeSet<u32>, // LOOKUP
 }
 
 #[path = "state_digest_bodies.rs"]
@@ -1284,12 +1284,13 @@ fn hash_seats(
 ) -> Group {
     let mut edges: Vec<_> = edges.into_iter().collect();
     edges.sort_unstable();
-    let vehicles: BTreeSet<_> = edges.iter().map(|&(_, vehicle)| vehicle).collect();
+    let vehicles: BTreeSet<_> = edges.iter().map(|&(_, vehicle)| vehicle).collect(); // LOOKUP
     let mut group = Group::default();
     for (rider, vehicle) in edges {
         vehicle.hash(group.row(rider));
     }
     vehicles.len().hash(&mut group.hash);
+    // ORDER-FREE: sorted keys
     for vehicle in vehicles {
         vehicle.hash(&mut group.hash);
         let mut seats = passengers(vehicle);

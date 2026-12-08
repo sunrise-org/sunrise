@@ -118,7 +118,7 @@ fn item_boxes<O: OccupantKey>(store: &EntityStore<O>) -> impl Iterator<Item = Aa
 #[derive(Default)]
 pub struct ItemColumns {
     built_at: Option<u32>,
-    cells: sunrise_level::fast_hash::FxHashSet<(i32, i32)>,
+    cells: sunrise_level::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
 }
 impl ItemColumns {
     /// Whether an item's box may reach into column (x, z); `newest` is the id of the level's newest entity.

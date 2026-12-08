@@ -119,11 +119,11 @@ pub struct ChunkMap {
     /// In-range coordinates already uniquely index their ring slots. Only hidden occupants
     /// need a modulo index. They retain their blocks, attachments and light, but none of
     /// the normal map reads (including mesh/tick membership) can see them.
-    hidden: FxHashMap<(i64, i64), Arc<Chunk>>,
+    hidden: FxHashMap<(i64, i64), Arc<Chunk>>, // LOOKUP
     cache_range: Option<ClientChunkRange>,
     /// Columns a server keeps on this client past the cache's view (`sunrise:levels` `far`): a
     /// centre move never hides one, and one is admitted wherever it is.
-    far: FxHashSet<Key>,
+    far: FxHashSet<Key>, // LOOKUP
     /// Bumped each time `far` changes, for the consumers that cache what it held.
     far_changes: u64,
     revision: u64,
@@ -137,17 +137,17 @@ pub struct ChunkMap {
     /// nothing about this one's keys.
     recent_deltas: VecDeque<(u64, ChunkMembershipDelta)>,
     /// The resident chunks generation has not placed its animals in yet.
-    fresh: FxHashSet<Key>,
+    fresh: FxHashSet<Key>, // LOOKUP
     attachment_observer: Option<Arc<dyn AttachmentObserver>>,
     group_residency: Option<GroupResidency>,
     /// For each column, how many of the 3×3 columns around it (itself
     /// included) are resident; absent when none is. `surrounded` asks one
     /// map instead of nine every tick, for every ticking chunk.
-    near: FxHashMap<Key, u8>,
+    near: FxHashMap<Key, u8>, // LOOKUP
     /// Resident columns whose `near < 9` (the outer 1-chunk perimeter).
     /// Far smaller than `near`, so `is_ticking_ready` checks an L1-resident
     /// set instead of probing the full `near` map after `columns.get`.
-    not_surrounded: FxHashSet<Key>,
+    not_surrounded: FxHashSet<Key>, // LOOKUP
     /// While a server sends this level to players (`track_send_ready`): the columns ready to send
     /// as far as this map can tell, and those that became so, in the order they did.
     send_ready: Option<SendReady>,
@@ -157,7 +157,7 @@ pub struct ChunkMap {
 /// resident and lit (`ChunkHolder.getChunkToSend` waits for the light). Its neighbours and its ticket
 /// level, the other parts, are the sender's to check.
 struct SendReady {
-    ready: FxHashSet<Key>,
+    ready: FxHashSet<Key>, // LOOKUP
     /// Taken through a shared map (`take_send_ready`): a server polls them where vanilla polls the
     /// chunk source's executor, a move packet's handling included, which holds the level shared.
     became: std::sync::Mutex<Vec<Key>>,
@@ -218,7 +218,7 @@ impl ChunkMap {
             0,
             self.columns
                 .values()
-                .chain(self.hidden.values())
+                .chain(self.hidden.values()) // ORDER-FREE: sum of lengths
                 .map(|c| c.connection_groups.len())
                 .sum(),
         );
@@ -684,7 +684,7 @@ impl ChunkMap {
         if self.fresh.is_empty() {
             Vec::new()
         } else if self.fresh.len() == 1 {
-            self.fresh.iter().copied().collect()
+            self.fresh.iter().copied().collect() // ORDER-FREE: one element
         } else {
             self.columns
                 .keys()
@@ -823,7 +823,7 @@ mod tests {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-            decode: |form, _| match form.get(&"n".into()) {
+            decode: |form, _| match form.get_str("n") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },

@@ -63,7 +63,10 @@ impl DemoIntro {
             .iter()
             .flatten()
             .map(|line| atlas.font.width_text(line).ceil())
-            .fold(2.0 * BUTTON_WIDTH + BUTTON_SPACE, f32::max);
+            .fold(
+                2.0 * BUTTON_WIDTH + BUTTON_SPACE,
+                sunrise_core::jmath::max_f32,
+            );
         let button_y =
             sections.iter().map(Vec::len).sum::<usize>() as f32 * LINE_HEIGHT + 3.0 * SECTION_SPACE;
         let content_height = button_y + BUTTON_HEIGHT;

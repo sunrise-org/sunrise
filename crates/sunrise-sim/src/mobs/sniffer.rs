@@ -9,6 +9,7 @@ use super::{
 };
 use crate::store::base::EntityBase;
 use std::collections::HashMap;
+use sunrise_core::geometry::trig;
 
 // Sniffer state: `variant` the state (below), `scratch[0]` the state the
 // animations last saw, `positions` the explored positions (newest first),
@@ -183,8 +184,8 @@ pub fn ambient(m: &Mob) -> Option<&'static str> {
 /// `SnifferModel.setupAnim` (and `SniffletModel`'s baby transform).
 pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &HashMap<String, Animation>) {
     let get = |n: &str| animations.get(&format!("SnifferAnimation.{n}"));
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * trig::DEG_TO_RAD);
+    p.yrot("head", s.y_rot * trig::DEG_TO_RAD);
     let walk = if state(m) == SEARCHING {
         "SNIFFER_SNIFF_SEARCH"
     } else {

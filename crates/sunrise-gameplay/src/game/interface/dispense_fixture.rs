@@ -5,9 +5,9 @@
 //! changed in the format of `VanillaDispenserOracle`.
 use super::dispenser::{Slot, body_equipment_species, mob_set_slot, mob_slot_item};
 use serde_json::Value;
-use std::{cell::RefCell, collections::HashMap, fmt::Write as _, io::Write as _, sync::Arc};
+use std::{cell::RefCell, fmt::Write as _, io::Write as _, sync::Arc};
 use sunrise_command::args::GameMode;
-use sunrise_core::{position::BlockPos, random::RandomSource};
+use sunrise_core::{fast_hash::FxHashMap, position::BlockPos, random::RandomSource};
 use sunrise_game_data::{Result, gamerules::Value as RuleValue};
 use sunrise_items::{
     item_data::{canon_stack, parse_stack},
@@ -320,7 +320,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        let mut before: HashMap<(i32, i32, i32), u32> = HashMap::new();
+        let mut before: FxHashMap<(i32, i32, i32), u32> = FxHashMap::default(); // LOOKUP
         for cell in case["cells"].as_array().into_iter().flatten() {
             let p = (
                 cell[0].as_i64().unwrap_or(0) as i32,
@@ -509,7 +509,7 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.world.block_log.take().unwrap_or_default();
         // Quiet edits such as a sapling advancing its stage do not send a client update.
         // Compare the input cells too, rather than using network notifications as all edits.
-        changed.extend(before.keys().copied());
+        changed.extend(before.keys().copied()); // ORDER-FREE: changed is sorted below
         changed.sort_unstable();
         changed.dedup();
         for p in changed {

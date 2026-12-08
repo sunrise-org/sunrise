@@ -65,21 +65,23 @@ pub fn copy_components<'a>(
     source: impl FnOnce(&str) -> Option<Cow<'a, Compound>>,
     mut apply: impl FnMut(String, &Tag),
 ) {
-    let filter =
-        |field| -> Option<Option<std::collections::HashSet<sunrise_core::nbt::JavaString>>> {
-            let Some(value) = function.get(field) else {
-                return Some(None);
-            };
-            value
-                .as_array()?
-                .iter()
-                .map(|value| {
-                    let id = sunrise_core::identifier::Identifier::parse(value.as_str()?).ok()?;
-                    Some(id.to_string().as_str().into())
-                })
-                .collect::<Option<_>>()
-                .map(Some)
+    let filter = |field| -> Option<
+        Option<sunrise_core::fast_hash::FxHashSet<sunrise_core::nbt::JavaString>>,
+    > {
+        // LOOKUP
+        let Some(value) = function.get(field) else {
+            return Some(None);
         };
+        value
+            .as_array()?
+            .iter()
+            .map(|value| {
+                let id = sunrise_core::identifier::Identifier::parse(value.as_str()?).ok()?;
+                Some(id.to_string().as_str().into())
+            })
+            .collect::<Option<_>>()
+            .map(Some)
+    };
     let (Some(includes), Some(excludes)) = (filter("include"), filter("exclude")) else {
         return;
     };

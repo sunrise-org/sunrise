@@ -100,7 +100,7 @@ impl Mob {
         base: &mut EntityBase,
         level: &mut DamageLevel<'_>,
         paused: PausedMobHurt,
-        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LegacyRandom) -> f32>,
+        armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LevelRandom) -> f32>,
     ) -> bool {
         let PausedMobHurt {
             hit,

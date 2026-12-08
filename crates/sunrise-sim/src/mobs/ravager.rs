@@ -9,7 +9,8 @@ use super::{
 };
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{self, Mth};
+use sunrise_core::jmath;
 use sunrise_core::random::RandomSource;
 
 // Ravager state: `counter` attackTick, `counter2` stunnedTick,
@@ -190,7 +191,7 @@ pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<Mo
     if m.extra.counter2 > 0 {
         m.extra.counter2 -= 1;
         if m.random.next_int_bound(6).unwrap_or(1) == 0 {
-            let yaw = m.body_yaw.to_radians();
+            let yaw = m.body_yaw * trig::DEG_TO_RAD;
             let width = f64::from(m.width());
             events.push(MobEvent::Particles {
                 kind: "entity_effect",
@@ -343,14 +344,14 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
         neck[3] = x_rot;
         p.xrot("mouth", PI * if is_stunned { 0.05 } else { 0.01 });
         if is_stunned {
-            p.get("neck")[0] = ((f64::from(stunned) / 40.0) * 10.0).sin() as f32 * 3.0;
+            p.get("neck")[0] = jmath::sin((f64::from(stunned) / 40.0) * 10.0) as f32 * 3.0;
         } else if m.extra.anim_ticks > 0 {
             let roar = (20.0 - m.extra.anim_ticks as f32 + s.partial) / 20.0;
             p.xrot("mouth", PI / 2.0 * (roar * PI * 0.25).msin());
         }
     }
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * trig::DEG_TO_RAD);
+    p.yrot("head", s.y_rot * trig::DEG_TO_RAD);
     let (pos, leg) = (s.pos, 0.4 * s.speed);
     p.xrot("right_hind_leg", (pos * 0.6662).mcos() * leg);
     p.xrot("left_hind_leg", (pos * 0.6662 + PI).mcos() * leg);

@@ -1324,7 +1324,7 @@ impl LevelAccess for GameLevel<'_> {
         self.world.shape.max_y()
     }
     #[inline]
-    fn random(&mut self) -> &mut sunrise_core::random::LegacyRandom {
+    fn random(&mut self) -> &mut sunrise_core::random::LevelRandom {
         self.world.random.get_mut()
     }
     #[inline]

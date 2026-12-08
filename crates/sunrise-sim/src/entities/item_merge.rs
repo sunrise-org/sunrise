@@ -4,6 +4,7 @@ use super::{Aabb, ItemEntity, ItemStack, Vec3};
 /// search around an item. Holds indexes into the tick's item list.
 #[derive(Default)]
 pub struct ItemCells {
+    // LOOKUP: read by cell key, never in map order
     cells: crate::fast_hash::FxHashMap<(i32, i32, i32), Vec<u32>>,
     free_lists: Vec<Vec<u32>>,
     vacated: Vec<(i32, i32, i32)>,
@@ -17,6 +18,7 @@ impl ItemCells {
     }
     /// Refill the grid from `positions`, keeping occupied cell buffers and pooling vacated ones.
     pub fn rebuild(&mut self, positions: &[Vec3]) {
+        // ORDER-FREE: clears every list, independent of visiting order
         for list in self.cells.values_mut() {
             list.clear();
         }
@@ -27,6 +29,7 @@ impl ItemCells {
     }
     /// Refill the grid from live (non-`removed`) entries of `positions`, pooling vacated buffers.
     pub fn rebuild_live(&mut self, positions: &[Vec3], removed: &[bool]) {
+        // ORDER-FREE: clears every list, independent of visiting order
         for list in self.cells.values_mut() {
             list.clear();
         }
@@ -39,6 +42,7 @@ impl ItemCells {
     }
     fn recycle_empty(&mut self) {
         self.vacated.clear();
+        // ORDER-FREE: only the pooling order of empty buffers changes, never item order
         for (&key, list) in &self.cells {
             if list.is_empty() {
                 self.vacated.push(key);

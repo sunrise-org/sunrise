@@ -1,6 +1,6 @@
 //! Client-side spawner display mobs, spinning geometry, and particles.
 use crate::game::ClientGame;
-use std::collections::HashMap;
+use indexmap::IndexMap;
 use sunrise_client_render::block_entity_reach::Reach;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_gameplay_common::game::native_hooks::spawner_active::GameHooks as _;
@@ -18,7 +18,8 @@ type Pos = sunrise_level::block_entities::Pos;
 #[derive(Default)]
 pub(in crate::game) struct SpawnerState {
     /// Each spawner's shown mob, its id and render base (`getOrCreateDisplayEntity`).
-    pub(in crate::game) displays: HashMap<Pos, (String, Mob, EntityBase)>,
+    // ORDER: BaseSpawner.displayEntity per spawner, drawn in insertion order
+    pub(in crate::game) displays: IndexMap<Pos, (String, Mob, EntityBase)>,
 }
 
 impl ClientGame<'_> {
@@ -145,7 +146,7 @@ impl ClientGame<'_> {
         key: Pos,
     ) -> bool {
         let Some(kind) = self.spawner_display_kind(lp, key) else {
-            self.client.spawners.0.displays.remove(&key);
+            self.client.spawners.0.displays.shift_remove(&key);
             return false;
         };
         if self
@@ -258,9 +259,9 @@ impl ClientGame<'_> {
             };
             let origin = glam::Mat4::from_translation(
                 (at - camera).as_vec3() + glam::Vec3::new(0.5, 0.4, 0.5),
-            ) * glam::Mat4::from_rotation_y(spin.to_radians())
+            ) * glam::Mat4::from_rotation_y(spin * sunrise_core::mth::DEG_TO_RAD)
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.2, 0.0))
-                * glam::Mat4::from_rotation_x((-30.0_f32).to_radians())
+                * glam::Mat4::from_rotation_x(-30.0 * sunrise_core::mth::DEG_TO_RAD)
                 * glam::Mat4::from_scale(glam::Vec3::splat(scale));
             let light = lp.common.lv.world.light(key.0, key.1, key.2);
             let packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);

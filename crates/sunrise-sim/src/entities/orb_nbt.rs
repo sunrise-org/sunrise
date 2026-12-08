@@ -58,5 +58,7 @@ pub fn orb_from_nbt(tag: &Tag, position: Vec3) -> ExperienceOrb {
         air: number(tag.get("Air")).map_or(300, |air| air as i32), // getIntOr("Air", max)
         // ExperienceOrb's transient followingPlayer is never saved, so a loaded orb starts without one.
         following: None,
+        first_tick: true,
+        stuck: Vec3::ZERO,
     }
 }

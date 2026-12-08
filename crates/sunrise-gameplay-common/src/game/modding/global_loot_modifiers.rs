@@ -6,7 +6,6 @@ use mod_api::{
 };
 use std::{
     any::{Any, TypeId},
-    collections::HashMap,
     path::Path,
     sync::Arc,
 };
@@ -16,6 +15,7 @@ use sunrise_items::{
     items::Items,
     loot_caps::{ItemCaps, LootCandidateList},
 };
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_world::{
     loot::{
         self,
@@ -35,7 +35,7 @@ use sunrise_world::{
     native_load_context::LoadContext,
 };
 
-pub struct Serializers(HashMap<String, Arc<dyn GlobalLootModifierSerializer>>);
+pub struct Serializers(FxHashMap<String, Arc<dyn GlobalLootModifierSerializer>>); // LOOKUP
 impl Serializers {
     pub fn capture() -> Self {
         Self(
@@ -115,7 +115,7 @@ impl Serializers {
         String,
     > {
         use mod_api::__private::game::GlobalLootModifierManagerNew;
-        let instances = std::cell::RefCell::new(HashMap::new());
+        let instances = std::cell::RefCell::new(FxHashMap::default()); // LOOKUP
         let generation = Arc::new(GlobalLootModifiers::load(
             files,
             conditions,

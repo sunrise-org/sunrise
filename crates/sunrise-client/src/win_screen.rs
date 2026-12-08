@@ -2,12 +2,12 @@
 //! under the logo, after the player leaves the End for the first time (with
 //! the poem) or from Credits & Attribution (the credits alone). The texts come
 //! from the resource root, so resource packs can replace them.
+use crate::fast_hash::FxHashSet;
 use crate::{
     font::Font,
     hud::{Blend, EndPortalFill, HudAtlas, HudBatch},
     text::{self, Style, Text},
 };
-use std::collections::HashSet;
 use sunrise_assets::resource_source::ResourceSource;
 use sunrise_core::random::{LegacyRandom, RandomSource};
 
@@ -43,11 +43,11 @@ impl Key {
 pub struct WinScreen {
     pub poem: bool,
     lines: Vec<Text>,
-    centered: HashSet<usize>,
+    centered: FxHashSet<usize>, // LOOKUP
     total_scroll_length: i32,
     scroll: f32,
     speedup_active: bool,
-    speedup_modifiers: HashSet<Key>,
+    speedup_modifiers: FxHashSet<Key>, // LOOKUP
     unmodified_scroll_speed: f32,
     scroll_speed: f32,
     direction: i32,
@@ -64,11 +64,11 @@ impl WinScreen {
         let mut screen = Self {
             poem,
             lines: Vec::new(),
-            centered: HashSet::new(),
+            centered: FxHashSet::default(),
             total_scroll_length: 0,
             scroll: 0.0,
             speedup_active: false,
-            speedup_modifiers: HashSet::new(),
+            speedup_modifiers: FxHashSet::default(),
             unmodified_scroll_speed: speed,
             scroll_speed: speed,
             direction: 1,

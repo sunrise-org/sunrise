@@ -185,20 +185,19 @@ impl crate::game::ServerGame<'_> {
         let key = edit
             .spawn(base, ColdBase::new(), knot_bounds(fence), true)
             .expect("a fresh entity id cannot clash");
+        let knot = Knot {
+            attachment_lifetime: Default::default(),
+            fence,
+            check_interval: 0,
+            fire_ticks: 0,
+            invulnerable: false,
+            no_gravity: false,
+            silent: false,
+            glowing: false,
+        };
+        knot.write_base_slots(&mut edit, key);
         edit.commit().expect("a knot spawn commits");
-        lp.common.lv.bodies.knots.insert(
-            key,
-            Knot {
-                attachment_lifetime: Default::default(),
-                fence,
-                check_interval: 0,
-                fire_ticks: 0,
-                invulnerable: false,
-                no_gravity: false,
-                silent: false,
-                glowing: false,
-            },
-        );
+        lp.common.lv.bodies.knots.insert(key, knot);
         self.native_joins_flush(lp, false, 0);
         id
     }

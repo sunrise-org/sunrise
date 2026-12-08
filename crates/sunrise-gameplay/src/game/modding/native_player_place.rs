@@ -209,7 +209,12 @@ impl crate::game::ServerGame<'_> {
         use sunrise_world::level::ticks::PlacementOperation;
         let [x, y, z] = pos;
         let (operations, random) = self.capture_placed_by(lp, BlockPos::new(x, y, z), state);
-        if <(u64, Option<f64>)>::from(&random) != (&**lp.common.lv.world.random.get()).into() {
+        if (random.state(), random.cached_gaussian())
+            != (
+                lp.common.lv.world.random.get().state(),
+                lp.common.lv.world.random.get().cached_gaussian(),
+            )
+        {
             self.journal_set_level_random(lp, random);
         }
         for operation in operations {

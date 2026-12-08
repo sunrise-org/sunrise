@@ -105,11 +105,8 @@ impl crate::game::ServerGame<'_> {
         };
         let xd = player.position.x - (f64::from(pos.0) + centre.0);
         let zd = player.position.z - (f64::from(pos.2) + centre.1);
-        let player_y_rot = (zd.atan2(xd).to_degrees() - 90.0) as f32;
-        // Mth.degreesDifferenceAbs.
-        let diff = (player_y_rot - y_rot).rem_euclid(360.0);
-        let diff = if diff >= 180.0 { 360.0 - diff } else { diff };
-        diff <= 90.0
+        let player_y_rot = sunrise_core::geometry::trig::atan2_degrees(zd, xd) - 90.0;
+        sunrise_core::mth::degrees_difference_abs(y_rot, player_y_rot) <= 90.0
     }
     /// `SignBlockEntity.canExecuteClickCommands` for the side the acting player faces.
     pub(in crate::game) fn sign_can_execute_click_commands(
@@ -268,15 +265,12 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let item = &*stack.item;
-        let dye = if item.ends_with("_dye") {
-            self.common
-                .res
-                .items()
-                .get(&stack.item)
-                .and_then(|i| i.dye.clone())
-        } else {
-            None
-        };
+        let dye = self
+            .common
+            .res
+            .items()
+            .get(&stack.item)
+            .and_then(|i| i.dye.as_deref());
         let colour = dye.and_then(|d| DYE_TEXT.iter().position(|(n, _)| *n == d));
         if !matches!(
             item,

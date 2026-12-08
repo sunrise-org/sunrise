@@ -375,7 +375,7 @@ pub(crate) mod tests {
             assert_eq!(game.entity_uuid(lp, entity), Some(uuid));
             let nbt = game.entity_nbt(lp, entity).unwrap();
             assert_eq!(
-                nbt.get(&"NoAI".into()),
+                nbt.get_str("NoAI"),
                 Some(&sunrise_core::nbt::Tag::Byte(1))
             );
             assert!(!nbt.contains_key(&"id".into()));
@@ -5637,8 +5637,11 @@ pub(crate) mod tests {
                     sunrise_sim::store::cold::ColdBase::new(),
                     ArmorStand::new(Vec3::ZERO, 0.0),
                 );
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 14;
                 game.admit_dragon(lp, dragon, None).unwrap();
                 for (id, max) in [(12, 20.0), (13, 20.0), (14, 200.0)] {

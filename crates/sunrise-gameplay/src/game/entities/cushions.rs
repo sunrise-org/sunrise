@@ -14,7 +14,14 @@ use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt 
 use sunrise_items::items::ItemStack;
 use sunrise_sim::cushion::blocks_in;
 use sunrise_sim::entities::{Cushion, dye_index};
-use sunrise_sim::store::{base::RemovalReason, key::EntityKey, riding::RideRefusal};
+use sunrise_sim::store::{
+    base::RemovalReason,
+    classes_generated::{CushionC, EntityC},
+    key::EntityKey,
+    occupant::ServerOccupant,
+    riding::RideRefusal,
+    synced::types::{SlotComponent, SlotDyeColor},
+};
 
 pub(in crate::game::server_side) fn overlaps(a: Aabb, b: Aabb) -> bool {
     a.intersects(b)
@@ -26,6 +33,30 @@ impl crate::game::ServerGame<'_> {
     fn cushion_key(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
         let lv = &lp.common.lv;
         entity_key_of(&lv.store, id).filter(|&key| lv.bodies.cushions.contains(key))
+    }
+
+    /// Writes the cushion `key`'s colour and custom name into its synced slots.
+    pub(in crate::game) fn sync_cushion_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(c) = lp.common.lv.bodies.cushions.get(key) else {
+            return;
+        };
+        let color = SlotDyeColor(i32::from(c.color));
+        let name = c.custom_name.clone().map(SlotComponent);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+                return;
+            };
+            if let Some(mut view) = synced.view::<EntityC>() {
+                let _ = view.set(EntityC::DATA_CUSTOM_NAME, name);
+            }
+            if let Some(mut view) = synced.view::<CushionC>() {
+                let _ = view.set(CushionC::DATA_COLOR, color);
+            }
+        });
     }
 
     /// The cushion under the crosshair, its distance and the hit point.
@@ -152,6 +183,7 @@ impl crate::game::ServerGame<'_> {
             return true;
         };
         lp.common.lv.bodies.cushions.insert(key, cushion);
+        self.sync_cushion_slots(lp, key);
         self.native_joins_flush(lp, false, 0);
         lp.common
             .lv
@@ -569,10 +601,13 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let lv = &lp.common.lv;
-        let (Some(base), Some(c)) = (lv.store.base(key), lv.bodies.cushions.get(key)) else {
+        let (Some(base), true) = (lv.store.base(key), lv.bodies.cushions.contains(key)) else {
             return false;
         };
-        let seat = c.seat_at(base.position());
+        let at = base.position();
+        let scale = lp.common.pl.player.as_ref().map_or(1.0, |p| p.scale);
+        // `Avatar.DEFAULT_VEHICLE_ATTACHMENT` is taken off at the rider's scale.
+        let seat = Vec3::new(at.x, (at.y + 0.25) - 0.6 * f64::from(scale), at.z);
         if let Some(p) = lp.common.pl.player.as_mut() {
             self.common.previous_position = p.position;
             p.position = seat;

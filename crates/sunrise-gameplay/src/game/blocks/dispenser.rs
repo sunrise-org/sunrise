@@ -80,8 +80,9 @@ thread_local! {
     /// that leave it unset on some paths (brush, TNT, honeycomb, chest).
     /// Vanilla keeps one behaviour instance per item for the whole run, so
     /// there the flag carries over from that item's previous dispense.
-    pub(in crate::game) static SUCCESS: std::cell::RefCell<std::collections::HashMap<&'static str, bool>> =
-        std::cell::RefCell::new(std::collections::HashMap::new());
+    // LOOKUP
+    pub(in crate::game) static SUCCESS: std::cell::RefCell<sunrise_level::fast_hash::FxHashMap<&'static str, bool>> =
+        std::cell::RefCell::new(sunrise_level::fast_hash::FxHashMap::default());
 }
 pub(in crate::game) fn set_success(behaviour: &'static str, success: bool) {
     SUCCESS.with(|s| s.borrow_mut().insert(behaviour, success));
@@ -771,7 +772,7 @@ impl crate::game::ServerGame<'_> {
             }
             return Ok((self.default_execute(lp, pos, facing, stack), CLICK));
         }
-        if stack.item.ends_with("_spawn_egg") {
+        if self.is_spawn_egg(&stack) {
             return self.dispense_spawn_egg(lp, pos, facing, stack);
         }
         Ok((self.default_execute(lp, pos, facing, stack), CLICK))
@@ -1328,10 +1329,8 @@ impl crate::game::ServerGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
-            if matches!(
-                m.species(),
-                Species::Donkey | Species::Mule | Species::Llama | Species::TraderLlama
-            ) && m.alive()
+            if sunrise_sim::mobs::equine::is_chested(m.species())
+                && m.alive()
                 && m.extra.tame
                 && !m.extra.chested
             {

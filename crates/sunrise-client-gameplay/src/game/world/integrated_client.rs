@@ -125,11 +125,14 @@ impl Integrated {
                     if Instant::now() >= deadline {
                         log::warn!(
                             "Sunrise: the server thread did not answer within {} s (running: {}, \
-                             autosaving: {}, smoothed tick {:.1} ms)",
+                             autosaving: {}, smoothed tick {} ms)",
                             CALL_TIMEOUT.as_secs(),
                             !self.stopped(),
                             self.is_saving(),
-                            self.smoothed_tick_ms()
+                            sunrise_core::java_number::format_fixed(
+                                f64::from(self.smoothed_tick_ms()),
+                                1
+                            )
                         );
                         return None;
                     }

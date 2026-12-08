@@ -56,7 +56,9 @@ impl crate::game::ClientGame<'_> {
             let entity_start = out.len();
             let p = glam::DVec3::new(at.x, at.y, at.z) - camera;
             let pose = glam::Mat4::from_translation(p.as_vec3())
-                * glam::Mat4::from_rotation_y((180.0 - snap_yaw(c.yaw)).to_radians())
+                * glam::Mat4::from_rotation_y(
+                    (180.0 - snap_yaw(c.yaw)) * sunrise_core::geometry::trig::DEG_TO_RAD,
+                )
                 * glam::Mat4::from_rotation_x(std::f32::consts::PI)
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.25, 0.0));
             // `EntityRenderer.getPackedLightCoords` probes at the eye height.

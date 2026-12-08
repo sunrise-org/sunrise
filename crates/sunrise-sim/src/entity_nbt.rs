@@ -19,7 +19,7 @@ use crate::{
 use std::{collections::HashMap, sync::Arc};
 use sunrise_core::{geometry::Vec3, nbt::JavaString};
 mod boat_load;
-pub use boat_load::boat_from_nbt;
+pub use boat_load::{BoatCodec, BoatFields, boat_from_nbt};
 #[path = "entities/item_nbt.rs"]
 mod item_nbt;
 pub use item_nbt::{item_entity_from_nbt, item_entity_to_nbt};
@@ -27,14 +27,19 @@ pub use item_nbt::{item_entity_from_nbt, item_entity_to_nbt};
 mod orb_nbt;
 pub use orb_nbt::{orb_from_nbt, orb_to_nbt};
 mod armor_stand_nbt;
-pub use armor_stand_nbt::{armor_stand_from_nbt, armor_stand_tag, armor_stand_to_nbt};
+pub use armor_stand_nbt::{
+    ArmorStandCodec, ArmorStandFields, armor_stand_from_nbt, armor_stand_tag, armor_stand_to_nbt,
+};
 mod cushion_nbt;
-pub use cushion_nbt::{cushion_from_nbt, cushion_to_nbt};
+pub use cushion_nbt::{CushionCodec, CushionFields, cushion_from_nbt, cushion_to_nbt};
 mod falling_block_nbt;
-pub use falling_block_nbt::{falling_block_from_nbt, falling_block_to_nbt};
+pub use falling_block_nbt::{
+    FallingBlockCodec, FallingBlockFields, falling_block_from_nbt, falling_block_to_nbt,
+};
 mod tnt_nbt;
-pub use tnt_nbt::{tnt_owner, tnt_power, tnt_to_nbt};
+pub use tnt_nbt::{TntCodec, TntFields, tnt_owner, tnt_power, tnt_to_nbt};
 mod projectile_fields;
+pub use projectile_fields::PassthroughKeys;
 use projectile_fields::{load_projectile_entity_fields, put_projectile_entity_fields};
 mod ai_pause;
 pub use ai_pause::write_ai_paused;
@@ -84,9 +89,18 @@ impl EntityTagWriter {
         self.fields.get(key).or_else(|| self.saved.get(key))
     }
 
+    pub fn get_str(&self, key: &str) -> Option<&Tag> {
+        self.fields.get_str(key).or_else(|| self.saved.get_str(key))
+    }
+
     pub fn remove(&mut self, key: &JavaString) -> Option<Tag> {
         let saved = self.saved.remove(key);
         self.fields.remove(key).or(saved)
+    }
+
+    pub fn remove_str(&mut self, key: &str) -> Option<Tag> {
+        let saved = self.saved.remove_str(key);
+        self.fields.remove_str(key).or(saved)
     }
 
     pub fn entry(&mut self, key: JavaString) -> EntityField<'_> {
@@ -95,7 +109,7 @@ impl EntityTagWriter {
 
     pub fn finish(mut self) -> Tag {
         // Recursive persistence appends the live riders after this writer.
-        let passengers = self.saved.remove(&"Passengers".into());
+        let passengers = self.saved.remove_str("Passengers");
         self.fields.extend(self.saved);
         if let Some(passengers) = passengers {
             self.fields.insert("Passengers".into(), passengers);
@@ -194,7 +208,7 @@ impl Base<'_> {
         out.flag("Glowing", false);
         out.retain("TicksFrozen");
         out.flag("HasVisualFire", false);
-        if matches!(out.saved.get(&"Tags".into()), Some(Tag::List(tags)) if tags.is_empty()) {
+        if matches!(out.saved.get_str("Tags"), Some(Tag::List(tags)) if tags.is_empty()) {
             out.remove(&"Tags".into());
         }
         out.retain("Tags");
@@ -283,13 +297,13 @@ pub fn write_passenger_tree<C>(
 /// loading (`Entity.saveWithoutId`).
 pub fn add_passengers(tag: &mut Tag, riders: Vec<Tag>) {
     if let Tag::Compound(c) = tag {
-        let mut list = match c.get(&"Passengers".into()) {
+        let mut list = match c.get_str("Passengers") {
             Some(Tag::List(l)) => l.clone(),
             _ => Vec::new(),
         };
         list.extend(riders);
         if list.is_empty() {
-            c.remove(&"Passengers".into());
+            c.remove_str("Passengers");
         } else {
             c.insert("Passengers".into(), Tag::List(list));
         }
@@ -665,7 +679,7 @@ const MOB_ONLY_KEYS: [&str; 10] = [
 /// The live map's instances and the loaded attributes nothing else models,
 /// over the saved `attributes` list (`AttributeMap.pack`).
 pub fn put_live_attributes(map: &mut Compound, live: &crate::living_attributes::LivingAttributes) {
-    let mut list = match map.get(&"attributes".into()) {
+    let mut list = match map.get_str("attributes") {
         Some(Tag::List(l)) => l.clone(),
         _ => Vec::new(),
     };
@@ -719,7 +733,7 @@ pub fn attribute_entries(m: &Mob) -> Vec<(String, Tag)> {
 /// `AttributeMap.pack` for the attributes with a base or permanent modifier
 /// finalizeSpawn set, over the saved list.
 fn put_attributes(map: &mut EntityTagWriter, m: &Mob) {
-    let mut list = match map.get(&"attributes".into()) {
+    let mut list = match map.get_str("attributes") {
         Some(Tag::List(l)) => l.clone(),
         _ => Vec::new(),
     };
@@ -756,7 +770,7 @@ fn put_sulfur_attributes(map: &mut EntityTagWriter, m: &Mob) {
     let Some(attributes) = m.extra.generic_attributes.as_deref() else {
         return;
     };
-    let mut list = match map.get(&"attributes".into()) {
+    let mut list = match map.get_str("attributes") {
         Some(Tag::List(l)) => l.clone(),
         _ => Vec::new(),
     };
@@ -833,10 +847,10 @@ pub fn decode_custom_name_text(tag: &Tag) -> Option<crate::text::Text> {
 /// (`Entity.load`: `input.read("CustomName", ComponentSerialization.CODEC).orElse(null)`).
 pub fn sanitize_custom_name(tag: &mut Tag) {
     if let Tag::Compound(map) = tag
-        && let Some(raw) = map.get(&"CustomName".into())
+        && let Some(raw) = map.get_str("CustomName")
         && !valid_custom_name_tag(raw)
     {
-        map.remove(&"CustomName".into());
+        map.remove_str("CustomName");
     }
 }
 pub use sunrise_game_data::component::{name_text, validated_component};
@@ -979,16 +993,16 @@ pub fn ominous_item_spawner_to_nbt(
     let mut tag = base.tag(raw);
     // `ItemStack.CODEC` can't encode `ItemStack.EMPTY`: an empty item writes no key.
     if let Tag::Compound(map) = &mut tag {
-        map.remove(&"item".into());
+        map.remove_str("item");
+        let fields = OminousItemSpawnerFields {
+            item: (&*item.item != "minecraft:air").then(|| item_to_nbt(item, items)),
+            spawn_item_after_ticks: spawn_item_after,
+            extras: EntityExtras::default(),
+        };
+        <OminousItemSpawnerCodec as crate::store::codec::FamilyCodec<_>>::write_fields(
+            &fields, map,
+        );
     }
-    if &*item.item != "minecraft:air" {
-        put(&mut tag, "item", item_to_nbt(item, items));
-    }
-    put(
-        &mut tag,
-        "spawn_item_after_ticks",
-        Tag::Long(spawn_item_after),
-    );
     put(&mut tag, "Fire", Tag::Short(fire_ticks as i16));
     tag
 }
@@ -996,19 +1010,28 @@ pub fn ominous_item_spawner_to_nbt(
 /// and `spawn_item_after_ticks` (0 when absent). None without an item:
 /// such a spawner would spawn nothing.
 pub fn ominous_item_spawner_from_nbt(tag: &Tag) -> Option<(crate::items::ItemStack, Vec3, i64)> {
+    use crate::store::codec::{Decoded, FamilyCodec};
+    let Tag::Compound(map) = tag else {
+        return None;
+    };
+    let Decoded::Known(fields) = OminousItemSpawnerCodec::read_fields(map) else {
+        return None;
+    };
     // `readAdditionalSaveData`: `ItemStack.EMPTY` when it has none.
-    let item = tag
-        .get("item")
+    let item = fields
+        .item
+        .as_ref()
         .and_then(item_from_nbt)
         .unwrap_or_else(|| crate::items::ItemStack::new("minecraft:air", 1));
-    let after = number(tag.get("spawn_item_after_ticks")).unwrap_or(0);
-    Some((item, position(tag)?, after))
+    Some((item, position(tag)?, fields.spawn_item_after_ticks))
 }
 
 include!("entity_nbt/projectiles.rs");
 
 mod trident;
-pub use trident::{TRIDENT_HIT_GROUND, TridentNbt, TridentSave, trident_from_nbt, trident_to_nbt};
+pub use trident::{
+    TRIDENT_HIT_GROUND, TridentCodec, TridentNbt, TridentSave, trident_from_nbt, trident_to_nbt,
+};
 mod hanging;
 pub use hanging::*;
 
@@ -1061,20 +1084,20 @@ pub fn boat_to_nbt(
     }
     .non_mob_tag(raw);
     if let Tag::Compound(map) = &mut tag {
-        map.remove(&"Items".into());
+        map.remove_str("Items");
         if let Some(items) = items {
-            let table = crate::save::text(map.get(&"LootTable".into()))
+            let table = crate::save::text(map.get_str("LootTable"))
                 .and_then(|id| sunrise_game_data::identifier::normalize_id(&id));
             if let Some(table) = table {
                 map.insert("LootTable".into(), Tag::String(table.as_str().into()));
             } else {
-                map.remove(&"LootTable".into());
-                map.remove(&"LootTableSeed".into());
+                map.remove_str("LootTable");
+                map.remove_str("LootTableSeed");
                 map.insert("Items".into(), crate::save::encode_items(items, catalog));
             }
         } else {
-            map.remove(&"LootTable".into());
-            map.remove(&"LootTableSeed".into());
+            map.remove_str("LootTable");
+            map.remove_str("LootTableSeed");
         }
     }
     tag
@@ -3536,7 +3559,7 @@ mod tests {
                 );
                 assert_eq!(saved.get("InLove"), Some(&Tag::Int(expected)));
                 if let Tag::Compound(map) = &mut saved {
-                    map.remove(&"InLove".into());
+                    map.remove_str("InLove");
                 }
                 let cleared = mob_from_nbt(&saved, &types, 2, None).unwrap().1;
                 assert_eq!(cleared.extra.in_love, 0);
@@ -3939,7 +3962,7 @@ mod tests {
         let Tag::Compound(map) = &mut tag else {
             unreachable!()
         };
-        map.remove(&"Fire".into());
+        map.remove_str("Fire");
         assert_eq!(fire_ticks_from_nbt(&tag), 0);
     }
 }
@@ -4621,3 +4644,1065 @@ mod camel_inherited_saved_tests;
 
 #[cfg(test)]
 mod equine_temper_preservation_tests;
+
+/// Leaf `FamilyCodec` bodies for the families whose fields this file owns: each reads and writes only its `OWNS` keys.
+mod leaf_codecs {
+    use super::{
+        Compound, Tag, clamp_loaded_position, float, item_from_nbt, number, read_doubles, text,
+    };
+    use crate::{
+        entities::ItemEntity,
+        nbt_path::int_value,
+        store::codec::{Decoded, FamilyCodec},
+    };
+    use mod_api::{Billboard, ItemDisplayContext, TextAlignment};
+
+    fn int(tag: &Compound, key: &str) -> Option<i32> {
+        tag.get_str(key).and_then(int_value)
+    }
+    fn short(tag: &Compound, key: &str) -> Option<i16> {
+        int(tag, key).map(|v| v as i16)
+    }
+    fn byte(tag: &Compound, key: &str) -> Option<i8> {
+        int(tag, key).map(|v| v as i8)
+    }
+    fn long(tag: &Compound, key: &str) -> Option<i64> {
+        number(tag.get_str(key))
+    }
+    fn single(tag: &Compound, key: &str) -> Option<f32> {
+        float(tag.get_str(key)).map(|v| v as f32)
+    }
+    fn double(tag: &Compound, key: &str) -> Option<f64> {
+        float(tag.get_str(key))
+    }
+    fn boolean(tag: &Compound, key: &str) -> Option<bool> {
+        byte(tag, key).map(|v| v != 0)
+    }
+    fn string(tag: &Compound, key: &str) -> Option<String> {
+        text(tag.get_str(key))
+    }
+    fn raw(tag: &Compound, key: &str) -> Option<Tag> {
+        tag.get_str(key).cloned()
+    }
+    /// `Util.fixedSize` over `NbtOps.getIntStream`: a longer stream keeps its first `N`, a shorter one fails.
+    fn ints<const N: usize>(tag: &Compound, key: &str) -> Option<[i32; N]> {
+        sunrise_world::datafix::dynamic::as_int_stream(tag.get_str(key))?
+            .get(..N)?
+            .try_into()
+            .ok()
+    }
+
+    fn set(out: &mut Compound, key: &str, value: Tag) {
+        out.insert(key.into(), value);
+    }
+    fn set_some(out: &mut Compound, key: &str, value: Option<Tag>) {
+        if let Some(value) = value {
+            set(out, key, value);
+        }
+    }
+    fn bool_tag(value: bool) -> Tag {
+        Tag::Byte(i8::from(value))
+    }
+    /// `FloatTag.valueOf`: a zero, either sign, is the shared `+0.0`.
+    fn float_tag(value: f32) -> Tag {
+        Tag::Float(if value == 0.0 { 0 } else { value.to_bits() })
+    }
+    /// `DoubleTag.valueOf`: a zero, either sign, is the shared `+0.0`.
+    fn double_tag(value: f64) -> Tag {
+        Tag::Double(if value == 0.0 { 0 } else { value.to_bits() })
+    }
+    fn ints_tag(values: &[i32]) -> Tag {
+        Tag::IntArray(values.to_vec())
+    }
+
+    const fn concat<const A: usize, const B: usize, const N: usize>(
+        a: [&'static str; A],
+        b: [&'static str; B],
+    ) -> [&'static str; N] {
+        assert!(A + B == N);
+        let mut out = [""; N];
+        let mut i = 0;
+        while i < A {
+            out[i] = a[i];
+            i += 1;
+        }
+        while i < N {
+            out[i] = b[i - A];
+            i += 1;
+        }
+        out
+    }
+
+    /// `Entity`'s `invulnerable_time` (saved only while positive) and `Team`, which `Entity.load` reads and no save writes.
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct EntityExtras {
+        pub invulnerable_time: i32,
+        pub team: Option<String>,
+    }
+
+    impl EntityExtras {
+        const KEYS: [&'static str; 2] = ["invulnerable_time", "Team"];
+
+        fn read(tag: &Compound) -> Self {
+            Self {
+                invulnerable_time: int(tag, "invulnerable_time").unwrap_or(0),
+                team: string(tag, "Team"),
+            }
+        }
+
+        fn write(&self, out: &mut Compound) {
+            if self.invulnerable_time > 0 {
+                set(out, "invulnerable_time", Tag::Int(self.invulnerable_time));
+            }
+        }
+    }
+
+    macro_rules! leaf_codec {
+        ($codec:ident, $fields:ty, $owns:expr) => {
+            #[derive(Clone, Copy, Debug, Default)]
+            pub struct $codec;
+
+            impl FamilyCodec<$fields> for $codec {
+                const OWNS: &'static [&'static str] = $owns;
+
+                fn write_fields(value: &$fields, out: &mut Compound) {
+                    value.write(out);
+                }
+
+                fn read_fields(tag: &Compound) -> Decoded<$fields> {
+                    match <$fields>::read(tag) {
+                        Some(mut value) => {
+                            Self::finalize(&mut value);
+                            Decoded::Known(value)
+                        }
+                        None => Decoded::Invalid,
+                    }
+                }
+
+                fn finalize(value: &mut $fields) {
+                    value.finalize();
+                }
+            }
+        };
+    }
+
+    macro_rules! default_from_empty {
+        ($($fields:ty),* $(,)?) => {
+            $(impl Default for $fields {
+                fn default() -> Self {
+                    Self::read(&Compound::new()).expect("an empty compound reads as the vanilla defaults")
+                }
+            })*
+        };
+    }
+
+    /// `EvokerFangs`: `Warmup` and the `Owner` reference.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EvokerFangsFields {
+        pub warmup: i32,
+        pub owner: Option<[i32; 4]>,
+        pub extras: EntityExtras,
+    }
+
+    impl EvokerFangsFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                warmup: int(tag, "Warmup").unwrap_or(0),
+                owner: ints(tag, "Owner"),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set(out, "Warmup", Tag::Int(self.warmup));
+            set_some(out, "Owner", self.owner.map(|o| ints_tag(&o)));
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    leaf_codec!(
+        EvokerFangsCodec,
+        EvokerFangsFields,
+        &["Warmup", "Owner", "invulnerable_time", "Team"]
+    );
+
+    /// `OminousItemSpawner`: its `item` as `ItemStack.CODEC` NBT (`None` is `ItemStack.EMPTY`) and `spawn_item_after_ticks`.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct OminousItemSpawnerFields {
+        pub item: Option<Tag>,
+        pub spawn_item_after_ticks: i64,
+        pub extras: EntityExtras,
+    }
+
+    impl OminousItemSpawnerFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                item: raw(tag, "item"),
+                spawn_item_after_ticks: long(tag, "spawn_item_after_ticks").unwrap_or(0),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set_some(out, "item", self.item.clone());
+            set(
+                out,
+                "spawn_item_after_ticks",
+                Tag::Long(self.spawn_item_after_ticks),
+            );
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    leaf_codec!(
+        OminousItemSpawnerCodec,
+        OminousItemSpawnerFields,
+        &[
+            "spawn_item_after_ticks",
+            "item",
+            "invulnerable_time",
+            "Team",
+        ]
+    );
+
+    /// `ItemEntity`: an entity whose `Item` does not decode is discarded on load, so it reads as `Invalid`.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ItemEntityFields {
+        pub item: Tag,
+        pub age: i16,
+        pub pickup_delay: i16,
+        pub health: i16,
+        pub owner: Option<[i32; 4]>,
+        pub thrower: Option<[i32; 4]>,
+        pub lifespan: i32,
+        pub extras: EntityExtras,
+    }
+
+    impl ItemEntityFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            let item = tag
+                .get_str("Item")
+                .filter(|item| item_from_nbt(item).is_some())?
+                .clone();
+            Some(Self {
+                item,
+                age: short(tag, "Age").unwrap_or(0),
+                pickup_delay: short(tag, "PickupDelay").unwrap_or(0),
+                health: short(tag, "Health").unwrap_or(5),
+                owner: ints(tag, "Owner"),
+                thrower: ints(tag, "Thrower"),
+                lifespan: int(tag, "Lifespan").unwrap_or(ItemEntity::LIFETIME),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set(out, "Health", Tag::Short(self.health));
+            set(out, "Age", Tag::Short(self.age));
+            set(out, "PickupDelay", Tag::Short(self.pickup_delay));
+            set_some(out, "Thrower", self.thrower.map(|t| ints_tag(&t)));
+            set_some(out, "Owner", self.owner.map(|o| ints_tag(&o)));
+            set(out, "Item", self.item.clone());
+            if self.lifespan != ItemEntity::LIFETIME {
+                set(out, "Lifespan", Tag::Int(self.lifespan));
+            }
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    leaf_codec!(
+        ItemEntityCodec,
+        ItemEntityFields,
+        &[
+            "Item",
+            "Age",
+            "PickupDelay",
+            "Health",
+            "Owner",
+            "Thrower",
+            "Lifespan",
+            "invulnerable_time",
+            "Team",
+        ]
+    );
+
+    /// `ExperienceOrb`: `Count` reads through `ExtraCodecs.POSITIVE_INT`, else 1.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ExperienceOrbFields {
+        pub health: i16,
+        pub age: i16,
+        pub value: i16,
+        pub count: i32,
+        pub extras: EntityExtras,
+    }
+
+    impl ExperienceOrbFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                health: short(tag, "Health").unwrap_or(5),
+                age: short(tag, "Age").unwrap_or(0),
+                value: short(tag, "Value").unwrap_or(0),
+                count: long(tag, "Count").map_or(1, |n| n as i32),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set(out, "Health", Tag::Short(self.health));
+            set(out, "Age", Tag::Short(self.age));
+            set(out, "Value", Tag::Short(self.value));
+            set(out, "Count", Tag::Int(self.count));
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {
+            if self.count < 1 {
+                self.count = 1;
+            }
+        }
+    }
+    leaf_codec!(
+        ExperienceOrbCodec,
+        ExperienceOrbFields,
+        &[
+            "Health",
+            "Age",
+            "Value",
+            "Count",
+            "invulnerable_time",
+            "Team",
+        ]
+    );
+
+    /// `EndCrystal`: the `beam_target` block and `ShowBottom` (true when absent).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EndCrystalFields {
+        pub beam_target: Option<[i32; 3]>,
+        pub show_bottom: bool,
+        pub extras: EntityExtras,
+    }
+
+    impl EndCrystalFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                beam_target: ints(tag, "beam_target"),
+                show_bottom: boolean(tag, "ShowBottom").unwrap_or(true),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set_some(out, "beam_target", self.beam_target.map(|p| ints_tag(&p)));
+            set(out, "ShowBottom", bool_tag(self.show_bottom));
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    leaf_codec!(
+        EndCrystalCodec,
+        EndCrystalFields,
+        &["ShowBottom", "beam_target", "invulnerable_time", "Team"]
+    );
+
+    /// `AreaEffectCloud`: `custom_particle` and `potion_contents` stay their codecs' NBT.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct AreaEffectCloudFields {
+        pub age: i32,
+        pub duration: i32,
+        pub wait_time: i32,
+        pub reapplication_delay: i32,
+        pub duration_on_use: i32,
+        pub radius_on_use: f32,
+        pub radius_per_tick: f32,
+        pub radius: f32,
+        pub owner: Option<[i32; 4]>,
+        pub custom_particle: Option<Tag>,
+        pub potion_contents: Option<Tag>,
+        pub potion_duration_scale: f32,
+        pub extras: EntityExtras,
+    }
+
+    impl AreaEffectCloudFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                age: int(tag, "Age").unwrap_or(0),
+                duration: int(tag, "Duration").unwrap_or(-1),
+                wait_time: int(tag, "WaitTime").unwrap_or(20),
+                reapplication_delay: int(tag, "ReapplicationDelay").unwrap_or(20),
+                duration_on_use: int(tag, "DurationOnUse").unwrap_or(0),
+                radius_on_use: single(tag, "RadiusOnUse").unwrap_or(0.0),
+                radius_per_tick: single(tag, "RadiusPerTick").unwrap_or(0.0),
+                radius: single(tag, "Radius").unwrap_or(3.0),
+                owner: ints(tag, "Owner"),
+                custom_particle: raw(tag, "custom_particle"),
+                potion_contents: raw(tag, "potion_contents"),
+                potion_duration_scale: single(tag, "potion_duration_scale").unwrap_or(1.0),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set(out, "Age", Tag::Int(self.age));
+            set(out, "Duration", Tag::Int(self.duration));
+            set(out, "WaitTime", Tag::Int(self.wait_time));
+            set(
+                out,
+                "ReapplicationDelay",
+                Tag::Int(self.reapplication_delay),
+            );
+            set(out, "DurationOnUse", Tag::Int(self.duration_on_use));
+            set(out, "RadiusOnUse", float_tag(self.radius_on_use));
+            set(out, "RadiusPerTick", float_tag(self.radius_per_tick));
+            set(out, "Radius", float_tag(self.radius));
+            set_some(out, "custom_particle", self.custom_particle.clone());
+            set_some(out, "Owner", self.owner.map(|o| ints_tag(&o)));
+            set_some(out, "potion_contents", self.potion_contents.clone());
+            if self.potion_duration_scale != 1.0 {
+                set(
+                    out,
+                    "potion_duration_scale",
+                    float_tag(self.potion_duration_scale),
+                );
+            }
+            self.extras.write(out);
+        }
+        /// `AreaEffectCloud.setRadius`: `Mth.clamp(radius, 0, 32)`, which keeps a NaN.
+        fn finalize(&mut self) {
+            self.radius = self.radius.clamp(0.0, 32.0);
+        }
+    }
+    leaf_codec!(
+        AreaEffectCloudCodec,
+        AreaEffectCloudFields,
+        &[
+            "Age",
+            "Duration",
+            "WaitTime",
+            "ReapplicationDelay",
+            "DurationOnUse",
+            "RadiusOnUse",
+            "RadiusPerTick",
+            "Radius",
+            "Owner",
+            "custom_particle",
+            "potion_contents",
+            "potion_duration_scale",
+            "invulnerable_time",
+            "Team",
+        ]
+    );
+
+    /// The ender dragon's own keys: `Health` and `DragonPhase` are `None` when the save has none (max health, the constructor's phase).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EnderDragonFields {
+        pub health: Option<f32>,
+        pub phase: Option<i32>,
+        pub death_time: i32,
+        pub persistence_required: bool,
+        pub no_ai: bool,
+        pub left_handed: bool,
+        pub sitting_damage_received: f32,
+        pub equipment: Option<Tag>,
+        pub attributes: Option<Tag>,
+        pub extras: EntityExtras,
+    }
+
+    impl EnderDragonFields {
+        const PHASE_COUNT: i32 = 11;
+        const HOLDING_PATTERN: i32 = 0;
+
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                health: single(tag, "Health"),
+                phase: int(tag, "DragonPhase"),
+                death_time: int(tag, "DragonDeathTime").unwrap_or(0),
+                persistence_required: boolean(tag, "PersistenceRequired").unwrap_or(false),
+                no_ai: boolean(tag, "NoAI").unwrap_or(false),
+                left_handed: boolean(tag, "LeftHanded").unwrap_or(false),
+                sitting_damage_received: single(tag, "sitting_damage_received").unwrap_or(0.0),
+                equipment: raw(tag, "equipment"),
+                attributes: raw(tag, "attributes"),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set_some(out, "Health", self.health.map(float_tag));
+            set_some(out, "attributes", self.attributes.clone());
+            set_some(out, "equipment", self.equipment.clone());
+            set(
+                out,
+                "PersistenceRequired",
+                bool_tag(self.persistence_required),
+            );
+            set(out, "LeftHanded", bool_tag(self.left_handed));
+            if self.no_ai {
+                set(out, "NoAI", bool_tag(true));
+            }
+            set_some(out, "DragonPhase", self.phase.map(Tag::Int));
+            set(out, "DragonDeathTime", Tag::Int(self.death_time));
+            set(
+                out,
+                "sitting_damage_received",
+                float_tag(self.sitting_damage_received),
+            );
+            self.extras.write(out);
+        }
+        /// `EnderDragonPhase.getById`: an id outside the phase table is `HOLDING_PATTERN`.
+        fn finalize(&mut self) {
+            if let Some(phase) = &mut self.phase
+                && !(0..Self::PHASE_COUNT).contains(phase)
+            {
+                *phase = Self::HOLDING_PATTERN;
+            }
+        }
+    }
+    leaf_codec!(
+        EnderDragonCodec,
+        EnderDragonFields,
+        &[
+            "Health",
+            "DragonPhase",
+            "DragonDeathTime",
+            "PersistenceRequired",
+            "NoAI",
+            "LeftHanded",
+            "sitting_damage_received",
+            "equipment",
+            "attributes",
+            "invulnerable_time",
+            "Team",
+        ]
+    );
+
+    /// `EyeOfEnder`: its `Item` NBT; `None` is the default ender eye the caller supplies.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct EyeOfEnderFields {
+        pub item: Option<Tag>,
+        pub extras: EntityExtras,
+    }
+
+    impl EyeOfEnderFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                item: raw(tag, "Item"),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set_some(out, "Item", self.item.clone());
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    leaf_codec!(
+        EyeOfEnderCodec,
+        EyeOfEnderFields,
+        &["Item", "invulnerable_time", "Team"]
+    );
+
+    /// `Interaction`: its box (1 by 1 when absent), the `PlayerAction` NBT of the last `attack` and `interaction`, and `response`.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct InteractionFields {
+        pub width: f32,
+        pub height: f32,
+        pub attack: Option<Tag>,
+        pub interaction: Option<Tag>,
+        pub response: bool,
+        pub extras: EntityExtras,
+    }
+
+    impl InteractionFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                width: single(tag, "width").unwrap_or(1.0),
+                height: single(tag, "height").unwrap_or(1.0),
+                attack: raw(tag, "attack"),
+                interaction: raw(tag, "interaction"),
+                response: boolean(tag, "response").unwrap_or(false),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set(out, "width", float_tag(self.width));
+            set(out, "height", float_tag(self.height));
+            set_some(out, "attack", self.attack.clone());
+            set_some(out, "interaction", self.interaction.clone());
+            set(out, "response", bool_tag(self.response));
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    leaf_codec!(
+        InteractionCodec,
+        InteractionFields,
+        &[
+            "width",
+            "height",
+            "attack",
+            "interaction",
+            "response",
+            "invulnerable_time",
+            "Team",
+        ]
+    );
+
+    const DISPLAY_OWNS: [&str; 14] = [
+        "transformation",
+        "billboard",
+        "brightness",
+        "start_interpolation",
+        "interpolation_duration",
+        "teleport_duration",
+        "view_range",
+        "shadow_radius",
+        "shadow_strength",
+        "width",
+        "height",
+        "glow_color_override",
+        "invulnerable_time",
+        "Team",
+    ];
+    const TEXT_DISPLAY_OWNS: [&str; 22] = concat(
+        DISPLAY_OWNS,
+        [
+            "text",
+            "line_width",
+            "background",
+            "text_opacity",
+            "shadow",
+            "see_through",
+            "default_background",
+            "alignment",
+        ],
+    );
+    const BLOCK_DISPLAY_OWNS: [&str; 15] = concat(DISPLAY_OWNS, ["block_state"]);
+    const ITEM_DISPLAY_OWNS: [&str; 16] = concat(DISPLAY_OWNS, ["item", "item_display"]);
+
+    /// `Display`: `transformation` and `brightness` stay their codecs' NBT; `start_interpolation` is read, never saved.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct DisplayFields {
+        pub transformation: Option<Tag>,
+        pub billboard: Billboard,
+        pub brightness: Option<Tag>,
+        pub start_interpolation: i32,
+        pub interpolation_duration: i32,
+        pub teleport_duration: i32,
+        pub view_range: f32,
+        pub shadow_radius: f32,
+        pub shadow_strength: f32,
+        pub width: f32,
+        pub height: f32,
+        pub glow_color_override: i32,
+        pub extras: EntityExtras,
+    }
+
+    impl DisplayFields {
+        const MAX_TELEPORT_DURATION: i32 = 59;
+
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                transformation: raw(tag, "transformation"),
+                billboard: string(tag, "billboard")
+                    .and_then(|name| Billboard::from_name(&name))
+                    .unwrap_or(Billboard::Fixed),
+                brightness: raw(tag, "brightness"),
+                start_interpolation: int(tag, "start_interpolation").unwrap_or(0),
+                interpolation_duration: int(tag, "interpolation_duration").unwrap_or(0),
+                teleport_duration: int(tag, "teleport_duration").unwrap_or(0),
+                view_range: single(tag, "view_range").unwrap_or(1.0),
+                shadow_radius: single(tag, "shadow_radius").unwrap_or(0.0),
+                shadow_strength: single(tag, "shadow_strength").unwrap_or(1.0),
+                width: single(tag, "width").unwrap_or(0.0),
+                height: single(tag, "height").unwrap_or(0.0),
+                glow_color_override: int(tag, "glow_color_override").unwrap_or(-1),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            set_some(out, "transformation", self.transformation.clone());
+            set(out, "billboard", Tag::String(self.billboard.name().into()));
+            set(
+                out,
+                "interpolation_duration",
+                Tag::Int(self.interpolation_duration),
+            );
+            set(out, "teleport_duration", Tag::Int(self.teleport_duration));
+            set(out, "view_range", float_tag(self.view_range));
+            set(out, "shadow_radius", float_tag(self.shadow_radius));
+            set(out, "shadow_strength", float_tag(self.shadow_strength));
+            set(out, "width", float_tag(self.width));
+            set(out, "height", float_tag(self.height));
+            set(
+                out,
+                "glow_color_override",
+                Tag::Int(self.glow_color_override),
+            );
+            set_some(out, "brightness", self.brightness.clone());
+            self.extras.write(out);
+        }
+        /// `Display.readAdditionalSaveData`: `Mth.clamp(teleport_duration, 0, 59)`.
+        fn finalize(&mut self) {
+            self.teleport_duration = self.teleport_duration.clamp(0, Self::MAX_TELEPORT_DURATION);
+        }
+    }
+    leaf_codec!(DisplayCodec, DisplayFields, &DISPLAY_OWNS);
+
+    /// `Display.TextDisplay`: `text` stays its component NBT; the three style flags and the alignment are separate keys.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TextDisplayFields {
+        pub display: DisplayFields,
+        pub text: Option<Tag>,
+        pub line_width: i32,
+        pub background: i32,
+        pub text_opacity: i8,
+        pub shadow: bool,
+        pub see_through: bool,
+        pub default_background: bool,
+        pub alignment: TextAlignment,
+    }
+
+    impl TextDisplayFields {
+        const DEFAULT_BACKGROUND: i32 = 0x4000_0000;
+
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                display: DisplayFields::read(tag)?,
+                text: raw(tag, "text"),
+                line_width: int(tag, "line_width").unwrap_or(200),
+                background: int(tag, "background").unwrap_or(Self::DEFAULT_BACKGROUND),
+                text_opacity: byte(tag, "text_opacity").unwrap_or(-1),
+                shadow: boolean(tag, "shadow").unwrap_or(false),
+                see_through: boolean(tag, "see_through").unwrap_or(false),
+                default_background: boolean(tag, "default_background").unwrap_or(false),
+                alignment: match string(tag, "alignment").as_deref() {
+                    Some("left") => TextAlignment::Left,
+                    Some("right") => TextAlignment::Right,
+                    _ => TextAlignment::Center,
+                },
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            self.display.write(out);
+            set_some(out, "text", self.text.clone());
+            set(out, "line_width", Tag::Int(self.line_width));
+            set(out, "background", Tag::Int(self.background));
+            set(out, "text_opacity", Tag::Byte(self.text_opacity));
+            set(out, "shadow", bool_tag(self.shadow));
+            set(out, "see_through", bool_tag(self.see_through));
+            set(out, "default_background", bool_tag(self.default_background));
+            set(out, "alignment", Tag::String(self.alignment.name().into()));
+        }
+        fn finalize(&mut self) {
+            self.display.finalize();
+        }
+    }
+    leaf_codec!(TextDisplayCodec, TextDisplayFields, &TEXT_DISPLAY_OWNS);
+
+    /// `Display.BlockDisplay`: its `block_state` NBT; `None` is air.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct BlockDisplayFields {
+        pub display: DisplayFields,
+        pub block_state: Option<Tag>,
+    }
+
+    impl BlockDisplayFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                display: DisplayFields::read(tag)?,
+                block_state: raw(tag, "block_state"),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            self.display.write(out);
+            set_some(out, "block_state", self.block_state.clone());
+        }
+        fn finalize(&mut self) {
+            self.display.finalize();
+        }
+    }
+    leaf_codec!(BlockDisplayCodec, BlockDisplayFields, &BLOCK_DISPLAY_OWNS);
+
+    /// `Display.ItemDisplay`: its `item` NBT (`None` is `ItemStack.EMPTY`) and `item_display` transform.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct ItemDisplayFields {
+        pub display: DisplayFields,
+        pub item: Option<Tag>,
+        pub item_display: ItemDisplayContext,
+    }
+
+    impl ItemDisplayFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                display: DisplayFields::read(tag)?,
+                item: raw(tag, "item"),
+                item_display: string(tag, "item_display")
+                    .and_then(|name| ItemDisplayContext::from_name(&name))
+                    .unwrap_or(ItemDisplayContext::None),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            self.display.write(out);
+            set_some(out, "item", self.item.clone());
+            set(
+                out,
+                "item_display",
+                Tag::String(self.item_display.name().into()),
+            );
+        }
+        fn finalize(&mut self) {
+            self.display.finalize();
+        }
+    }
+    leaf_codec!(ItemDisplayCodec, ItemDisplayFields, &ITEM_DISPLAY_OWNS);
+
+    /// Every minecart subclass's keys; a key the save lacks stays `None`, so each kind writes only its own.
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct MinecartFields {
+        pub items: Option<Tag>,
+        pub custom_display_tile: Option<bool>,
+        pub display_state: Option<Tag>,
+        pub display_offset: Option<i32>,
+        pub tracked_movements: Option<Tag>,
+        pub command: Option<String>,
+        pub last_output: Option<Tag>,
+        pub success_count: Option<i32>,
+        pub track_output: Option<bool>,
+        pub fuel: Option<i16>,
+        pub push_x: Option<f64>,
+        pub push_z: Option<f64>,
+        pub enabled: Option<bool>,
+        pub transfer_cooldown: Option<i32>,
+        pub loot_table: Option<String>,
+        pub loot_table_seed: Option<i64>,
+        pub spawn_data: Option<Tag>,
+        pub spawn_count: Option<i16>,
+        pub spawn_range: Option<i16>,
+        pub delay: Option<i16>,
+        pub min_spawn_delay: Option<i16>,
+        pub max_spawn_delay: Option<i16>,
+        pub max_nearby_entities: Option<i16>,
+        pub required_player_range: Option<i16>,
+        pub extras: EntityExtras,
+    }
+
+    impl MinecartFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                items: raw(tag, "Items"),
+                custom_display_tile: boolean(tag, "CustomDisplayTile"),
+                display_state: raw(tag, "DisplayState"),
+                display_offset: int(tag, "DisplayOffset"),
+                tracked_movements: raw(tag, "TrackedMovements"),
+                command: string(tag, "Command"),
+                last_output: raw(tag, "LastOutput"),
+                success_count: int(tag, "SuccessCount"),
+                track_output: boolean(tag, "TrackOutput"),
+                fuel: short(tag, "Fuel"),
+                push_x: double(tag, "PushX"),
+                push_z: double(tag, "PushZ"),
+                enabled: boolean(tag, "Enabled"),
+                transfer_cooldown: int(tag, "TransferCooldown"),
+                loot_table: string(tag, "LootTable"),
+                loot_table_seed: long(tag, "LootTableSeed"),
+                spawn_data: raw(tag, "SpawnData"),
+                spawn_count: short(tag, "SpawnCount"),
+                spawn_range: short(tag, "SpawnRange"),
+                delay: short(tag, "Delay"),
+                min_spawn_delay: short(tag, "MinSpawnDelay"),
+                max_spawn_delay: short(tag, "MaxSpawnDelay"),
+                max_nearby_entities: short(tag, "MaxNearbyEntities"),
+                required_player_range: short(tag, "RequiredPlayerRange"),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            let as_short = |v: Option<i16>| v.map(Tag::Short);
+            set_some(
+                out,
+                "CustomDisplayTile",
+                self.custom_display_tile.map(bool_tag),
+            );
+            set_some(out, "DisplayState", self.display_state.clone());
+            set_some(out, "DisplayOffset", self.display_offset.map(Tag::Int));
+            set_some(out, "TrackedMovements", self.tracked_movements.clone());
+            set_some(
+                out,
+                "LootTable",
+                self.loot_table.as_deref().map(|t| Tag::String(t.into())),
+            );
+            set_some(out, "LootTableSeed", self.loot_table_seed.map(Tag::Long));
+            set_some(out, "Items", self.items.clone());
+            set_some(
+                out,
+                "Command",
+                self.command.as_deref().map(|c| Tag::String(c.into())),
+            );
+            set_some(out, "SuccessCount", self.success_count.map(Tag::Int));
+            set_some(out, "LastOutput", self.last_output.clone());
+            set_some(out, "TrackOutput", self.track_output.map(bool_tag));
+            set_some(out, "PushX", self.push_x.map(double_tag));
+            set_some(out, "PushZ", self.push_z.map(double_tag));
+            set_some(out, "Fuel", as_short(self.fuel));
+            set_some(out, "Enabled", self.enabled.map(bool_tag));
+            set_some(
+                out,
+                "TransferCooldown",
+                self.transfer_cooldown.map(Tag::Int),
+            );
+            set_some(out, "Delay", as_short(self.delay));
+            set_some(out, "MinSpawnDelay", as_short(self.min_spawn_delay));
+            set_some(out, "MaxSpawnDelay", as_short(self.max_spawn_delay));
+            set_some(out, "SpawnCount", as_short(self.spawn_count));
+            set_some(out, "MaxNearbyEntities", as_short(self.max_nearby_entities));
+            set_some(
+                out,
+                "RequiredPlayerRange",
+                as_short(self.required_player_range),
+            );
+            set_some(out, "SpawnRange", as_short(self.spawn_range));
+            set_some(out, "SpawnData", self.spawn_data.clone());
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    leaf_codec!(
+        MinecartCodec,
+        MinecartFields,
+        &[
+            "Items",
+            "CustomDisplayTile",
+            "DisplayState",
+            "DisplayOffset",
+            "TrackedMovements",
+            "Command",
+            "LastOutput",
+            "SuccessCount",
+            "TrackOutput",
+            "Fuel",
+            "PushX",
+            "PushZ",
+            "Enabled",
+            "TransferCooldown",
+            "LootTable",
+            "LootTableSeed",
+            "SpawnData",
+            "SpawnCount",
+            "SpawnRange",
+            "Delay",
+            "MinSpawnDelay",
+            "MaxSpawnDelay",
+            "MaxNearbyEntities",
+            "RequiredPlayerRange",
+            "invulnerable_time",
+            "Team",
+        ]
+    );
+
+    /// `LeashFenceKnotEntity` saves nothing of its own: its block is `BlockPos.containing` the clamped loaded `Pos`, and a stale `block_pos` is consumed.
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct LeashKnotFields {
+        pub block_pos: [i32; 3],
+        pub extras: EntityExtras,
+    }
+
+    impl LeashKnotFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            let [x, y, z] = read_doubles::<3>(tag.get_str("Pos")).unwrap_or([0.0; 3]);
+            let pos = clamp_loaded_position(super::Vec3::new(x, y, z));
+            Some(Self {
+                block_pos: [pos.x, pos.y, pos.z].map(|v| v.floor() as i32),
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+
+        /// `LeashFenceKnotEntity.recalculateBoundingBox`: the knot sits at its block's x/z centre, 0.375 up.
+        pub fn position(&self) -> super::Vec3 {
+            let [x, y, z] = self.block_pos.map(f64::from);
+            super::Vec3::new(x + 0.5, y + 0.375, z + 0.5)
+        }
+    }
+    leaf_codec!(
+        LeashKnotCodec,
+        LeashKnotFields,
+        &["block_pos", "invulnerable_time", "Team"]
+    );
+
+    /// A family that saves only `Entity`'s keys (`LightningBolt`, `FishingHook`, the unmodelled kinds).
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct EntityOnlyFields {
+        pub extras: EntityExtras,
+    }
+
+    impl EntityOnlyFields {
+        fn read(tag: &Compound) -> Option<Self> {
+            Some(Self {
+                extras: EntityExtras::read(tag),
+            })
+        }
+        fn write(&self, out: &mut Compound) {
+            self.extras.write(out);
+        }
+        fn finalize(&mut self) {}
+    }
+    pub type LightningBoltFields = EntityOnlyFields;
+    pub type FishingHookFields = EntityOnlyFields;
+    pub type OtherEntityFields = EntityOnlyFields;
+    leaf_codec!(LightningBoltCodec, LightningBoltFields, &EntityExtras::KEYS);
+    leaf_codec!(FishingHookCodec, FishingHookFields, &EntityExtras::KEYS);
+    leaf_codec!(OtherEntityCodec, OtherEntityFields, &EntityExtras::KEYS);
+
+    default_from_empty!(
+        EvokerFangsFields,
+        OminousItemSpawnerFields,
+        ExperienceOrbFields,
+        EndCrystalFields,
+        AreaEffectCloudFields,
+        EnderDragonFields,
+        EyeOfEnderFields,
+        InteractionFields,
+        DisplayFields,
+        TextDisplayFields,
+        BlockDisplayFields,
+        ItemDisplayFields,
+        LeashKnotFields,
+    );
+
+    /// The `OWNS` keys of the leaf codec this file holds for `kind`; `None` for kinds whose codec lives in a sibling module.
+    pub fn known_keys_for_kind(kind: &str) -> Option<&'static [&'static str]> {
+        let kind = kind.strip_prefix("minecraft:").unwrap_or(kind);
+        Some(match kind {
+            "evoker_fangs" => EvokerFangsCodec::OWNS,
+            "ominous_item_spawner" => OminousItemSpawnerCodec::OWNS,
+            "item" => ItemEntityCodec::OWNS,
+            "experience_orb" => ExperienceOrbCodec::OWNS,
+            "end_crystal" => EndCrystalCodec::OWNS,
+            "area_effect_cloud" => AreaEffectCloudCodec::OWNS,
+            "ender_dragon" => EnderDragonCodec::OWNS,
+            "eye_of_ender" => EyeOfEnderCodec::OWNS,
+            "interaction" => InteractionCodec::OWNS,
+            "text_display" => TextDisplayCodec::OWNS,
+            "block_display" => BlockDisplayCodec::OWNS,
+            "item_display" => ItemDisplayCodec::OWNS,
+            "minecart"
+            | "chest_minecart"
+            | "command_block_minecart"
+            | "furnace_minecart"
+            | "hopper_minecart"
+            | "spawner_minecart"
+            | "tnt_minecart" => MinecartCodec::OWNS,
+            "lightning_bolt" => LightningBoltCodec::OWNS,
+            "leash_knot" => LeashKnotCodec::OWNS,
+            "fishing_bobber" => FishingHookCodec::OWNS,
+            "marker" | "mannequin" | "player" => OtherEntityCodec::OWNS,
+            _ => return None,
+        })
+    }
+}
+pub use leaf_codecs::{
+    AreaEffectCloudCodec, AreaEffectCloudFields, BlockDisplayCodec, BlockDisplayFields,
+    DisplayCodec, DisplayFields, EndCrystalCodec, EndCrystalFields, EnderDragonCodec,
+    EnderDragonFields, EntityExtras, EntityOnlyFields, EvokerFangsCodec, EvokerFangsFields,
+    ExperienceOrbCodec, ExperienceOrbFields, EyeOfEnderCodec, EyeOfEnderFields, FishingHookCodec,
+    FishingHookFields, InteractionCodec, InteractionFields, ItemDisplayCodec, ItemDisplayFields,
+    ItemEntityCodec, ItemEntityFields, LeashKnotCodec, LeashKnotFields, LightningBoltCodec,
+    LightningBoltFields, MinecartCodec, MinecartFields, OminousItemSpawnerCodec,
+    OminousItemSpawnerFields, OtherEntityCodec, OtherEntityFields, TextDisplayCodec,
+    TextDisplayFields, known_keys_for_kind,
+};

@@ -105,6 +105,7 @@ impl crate::game::ServerGame<'_> {
             health_rules: self.common.level_data.health_rules,
             health: &self.common.health_resources,
             tag_items: Some(server_world_items!(self)),
+            damage_tags: server_damage_tags!(self),
             loop_context: &self.common.loop_context,
             damage_hooks: &self.common.damage_hooks,
             block_registries: Some(&self.common.pack.block_registries),

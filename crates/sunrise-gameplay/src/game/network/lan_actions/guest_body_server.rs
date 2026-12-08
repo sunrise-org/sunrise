@@ -24,7 +24,6 @@ impl crate::game::ServerGame<'_> {
         }
         let play = self.server.players.by_conn_mut(host, conn)?;
         play.server.last_equipment = None;
-        play.common.potion_protection_for = Default::default();
         play.server.potion_enchant_modifiers = Default::default();
         play.server.sculk_steps = Default::default();
         play.server.sculk_last_health = Default::default();
@@ -32,44 +31,6 @@ impl crate::game::ServerGame<'_> {
         play.server.score_recorded = Default::default();
         play.server.combat.0 = Default::default();
         Some(())
-    }
-
-    /// Saved equipment protects the player before they run their first turn.
-    pub(in crate::game) fn refresh_parked_guest_protection(&mut self, conn: u32) {
-        use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
-        let Some(key) = self
-            .server
-            .lan
-            .as_ref()
-            .and_then(|host| host.hub.guest(conn))
-            .map(|guest| guest.player)
-        else {
-            return;
-        };
-        let armor = self
-            .server
-            .players
-            .get(key)
-            .expect("a parked guest has its record in its slot")
-            .common
-            .armor
-            .clone();
-        let generation = self.common.damage_tag_generation;
-        let protection = self.armor_damage_protection(&armor);
-        let play = self
-            .server
-            .players
-            .get_mut(key)
-            .expect("a parked guest has its record in its slot");
-        let set = play
-            .body_parts()
-            .body
-            .motion_mut()
-            .map(|motion| motion.status.protection = protection)
-            .is_some();
-        if set {
-            play.common.potion_protection_for = Some((generation, armor.to_vec()));
-        }
     }
 }
 
@@ -90,6 +51,7 @@ macro_rules! motion_world {
             health_rules: $game.common.level_data.health_rules,
             health: &$game.common.health_resources,
             tag_items: Some(server_world_items!($game)),
+            damage_tags: server_damage_tags!($game),
             loop_context: &$game.common.loop_context,
             damage_hooks: &$game.common.damage_hooks,
             block_registries: Some(&$game.common.pack.block_registries),
@@ -1177,7 +1139,7 @@ impl mod_api::InsideEntityAccess for GamePlayerInsideAccess<'_, '_> {
                 let Some(p) = self.lp.common.pl.player.as_mut() else {
                     return;
                 };
-                p.fire_ignite_contact(self.lp.common.lv.world.random.get_mut());
+                p.fire_ignite_contact();
             }
             mod_api::InsideEffect::LavaIgnite => {
                 if let Some(p) = self.lp.common.pl.player.as_mut()

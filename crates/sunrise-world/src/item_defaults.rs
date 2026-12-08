@@ -12,6 +12,7 @@ use std::{
         atomic::{AtomicU64, Ordering},
     },
 };
+use sunrise_core::fast_hash::FxHashMap;
 mod component_text;
 pub use component_text::{strip_transient_component_map_tag, strip_transient_component_tag};
 pub use component_text::{
@@ -31,11 +32,10 @@ struct InFlight {
     result: Mutex<Option<Result<Arc<ItemDefaults>, (io::ErrorKind, String)>>>,
     ready: Condvar,
 }
-static IN_FLIGHT: OnceLock<Mutex<std::collections::HashMap<PathBuf, Arc<InFlight>>>> =
-    OnceLock::new();
+static IN_FLIGHT: OnceLock<Mutex<FxHashMap<PathBuf, Arc<InFlight>>>> = OnceLock::new(); // LOOKUP
 
-fn in_flight() -> &'static Mutex<std::collections::HashMap<PathBuf, Arc<InFlight>>> {
-    IN_FLIGHT.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+fn in_flight() -> &'static Mutex<FxHashMap<PathBuf, Arc<InFlight>>> {
+    IN_FLIGHT.get_or_init(|| Mutex::new(FxHashMap::default()))
 }
 
 /// `DataComponentType.codec`: these vanilla types have no persistent data form.
@@ -435,7 +435,7 @@ impl ItemData {
 /// One resource generation's default components. The owning loader applies
 /// native changes before publishing this; consumers only borrow its entries.
 pub struct ItemDefaults {
-    entries: BTreeMap<String, Value>,
+    entries: BTreeMap<String, Value>, // LOOKUP
     generation: u64,
 }
 
@@ -443,7 +443,8 @@ impl ItemDefaults {
     /// Decode the same default-component report accepted by [`read`], from in-memory bytes.
     /// This codec does not run native load events.
     pub fn decode(bytes: &[u8]) -> io::Result<Self> {
-        let mut entries: BTreeMap<String, Value> = serde_json::from_slice(bytes)?;
+        let mut entries: BTreeMap<String, Value> = serde_json::from_slice(bytes)?; // LOOKUP
+        // ORDER-FREE: sorted keys
         for (item, components) in &mut entries {
             validate_pack_ints(item, components)?;
         }
@@ -464,6 +465,7 @@ impl ItemDefaults {
 
     /// Apply the registration-time event before the snapshot is shared.
     pub(crate) fn apply_native(&mut self, context: &LoadContext) {
+        // ORDER-FREE: sorted keys
         for (item, components) in &mut self.entries {
             let Value::Object(components) = components else {
                 continue;

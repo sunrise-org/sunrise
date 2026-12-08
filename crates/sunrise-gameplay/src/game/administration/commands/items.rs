@@ -758,14 +758,14 @@ pub(in crate::game) fn edit_components(
 /// `SetCustomDataFunction.run`: `CustomData.update(stack, tag -> tag.merge(value))`.
 pub(in crate::game) fn set_custom_data(stack: &mut ItemStack, value: &Tag) {
     edit_components(stack, |c| {
-        let mut data = match c.get(&"minecraft:custom_data".into()) {
+        let mut data = match c.get_str("minecraft:custom_data") {
             Some(t @ Tag::Compound(_)) => sunrise_core::nbt::copy_tag(t),
             _ => Tag::Compound(Default::default()),
         };
         merge_compound(&mut data, value);
         // Vanilla CustomData.update removes the component when the result is empty.
         if matches!(&data, Tag::Compound(m) if m.is_empty()) {
-            c.remove(&"minecraft:custom_data".into());
+            c.remove_str("minecraft:custom_data");
         } else {
             c.insert("minecraft:custom_data".into(), data);
         }

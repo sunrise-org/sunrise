@@ -19,7 +19,7 @@ static PROJECTILE_VALUE: AttachmentType<i32> = AttachmentType {
     default: || 0,
     codec: Some(AttachmentCodec {
         encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-        decode: |tag, _| match tag.get(&"n".into()) {
+        decode: |tag, _| match tag.get_str("n") {
             Some(Tag::Int(n)) => Ok(*n),
             _ => Err(AttachmentError::Decode),
         },
@@ -125,7 +125,7 @@ fn projectile_descriptor() -> AttachmentDescriptor<i32> {
     AttachmentDescriptor::new("saved_projectile:value", PROJECTILE_VALUE.default).serialize(
         mod_api::AttachmentCodec {
             encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-            decode: |tag, _| match tag.get(&"n".into()) {
+            decode: |tag, _| match tag.get_str("n") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },

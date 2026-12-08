@@ -14,6 +14,7 @@ use super::{
 };
 use crate::store::base::EntityBase;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_game_data::tags::{DamageTypeTag, EntityTypeTag, TagGeneration};
 
 pub const IDLE: u8 = 0;
 pub const ROLLING: u8 = 1;
@@ -223,11 +224,7 @@ pub fn state(m: &Mob) -> u8 {
 }
 /// `Armadillo.switchToState` and `onSyncedDataUpdated(ARMADILLO_STATE)`.
 pub fn set_state(m: &mut Mob, state: u8) {
-    let a = &mut m.extra.armadillo;
-    if a.state != state {
-        a.state = state;
-        a.in_state_ticks = 0;
-    }
+    m.extra.armadillo.state = state;
 }
 /// `ArmadilloState`'s name (`StringRepresentable`, which its `CODEC` writes):
 /// what `Armadillo.addAdditionalSaveData` stores under `state`.
@@ -310,7 +307,7 @@ pub fn reduce_damage(m: &Mob, amount: f32) -> f32 {
 }
 /// `Armadillo.actuallyHurt`: a hit by a living thing curls it up (and keeps
 /// the danger in mind for 80 ticks), a hit by fire and the like unrolls it.
-pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage) {
+pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage, tags: &TagGeneration) {
     if m.no_ai || m.health <= 0.0 {
         return;
     }
@@ -320,27 +317,14 @@ pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage) {
         if can_stay_rolled_up(m) {
             roll_up(m, base, &mut events);
         }
-    } else if environmental(source.kind) {
+    } else if environmental(source, tags) {
         roll_out(m, base, &mut events);
     }
     m.outbox.append(&mut events);
 }
 /// `DamageTypeTags.PANIC_ENVIRONMENTAL_CAUSES`.
-pub fn environmental(kind: DamageKind) -> bool {
-    if let DamageKind::Named(named) = kind {
-        return named.has(super::NamedDamage::PANIC_ENVIRONMENTAL_CAUSES);
-    }
-    matches!(
-        kind,
-        DamageKind::Cactus
-            | DamageKind::OnFire
-            | DamageKind::InFire
-            | DamageKind::Lava
-            | DamageKind::LightningBolt
-            | DamageKind::HotFloor
-            | DamageKind::Freeze
-            | DamageKind::SulfurCubeHot
-    )
+pub fn environmental(source: &Damage, tags: &TagGeneration) -> bool {
+    source.has(DamageTypeTag::PanicEnvironmentalCauses, tags)
 }
 /// The hurt sound: a ball's is muffled, and it has no ambient sound
 /// (`getAmbientSound`, `getHurtSound`); empty is none.
@@ -353,29 +337,6 @@ pub fn sounds(m: &Mob) -> [&'static str; 3] {
     }
 }
 
-/// `EntityTypeTags.UNDEAD`.
-fn undead(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Skeleton
-            | Species::Stray
-            | Species::WitherSkeleton
-            | Species::SkeletonHorse
-            | Species::Bogged
-            | Species::Parched
-            | Species::ZombieHorse
-            | Species::CamelHusk
-            | Species::Zombie
-            | Species::ZombieVillager
-            | Species::ZombifiedPiglin
-            | Species::Zoglin
-            | Species::Drowned
-            | Species::Husk
-            | Species::ZombieNautilus
-            | Species::Wither
-            | Species::Phantom
-    )
-}
 /// `Armadillo.isScaredBy` for the nearby living entities: within 7 blocks
 /// sideways and 2 up and down, an undead mob, the last attacker, or a
 /// player who sprints or rides.
@@ -396,7 +357,8 @@ fn scared_by_someone(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
         s.id != base.id.get()
             && s.alive
             && s.bounds.intersects(area)
-            && (undead(s.species) || attacker == Some(Who::Mob(s.id)))
+            && (w.entity_type_has(EntityTypeTag::Undead, s.kind.type_key)
+                || attacker == Some(Who::Mob(s.id)))
     })
 }
 
@@ -496,7 +458,6 @@ fn peek(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
         event: 64,
         at,
     });
-    events.push(MobEvent::Sound("entity.armadillo.peek", at, 1.0, 1.0));
 }
 /// `Armadillo.handleEntityEvent`: 64 is a peek.
 pub fn entity_event(m: &mut Mob, event: u8) {
@@ -715,7 +676,13 @@ mod tests {
         // keeps the danger in mind for 80 ticks, so the model shows the
         // shell instead of the armadillo (#2759).
         let mut m = armadillo();
-        after_hurt(&mut m.mob, &mut m.base, &Damage::player([0.0, 0.0, 0.0]));
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
+        after_hurt(
+            &mut m.mob,
+            &mut m.base,
+            &Damage::player([0.0, 0.0, 0.0]),
+            &tags,
+        );
         assert_eq!(state(&m), ROLLING);
         // Armadillo.rollUp: the roll sound.
         assert!(
@@ -944,10 +911,11 @@ mod tests {
         // `campfire` is in #is_fire and #no_knockback, but in neither
         // #panic_causes nor #panic_environmental_causes (#4037).
         let source = Damage::of(DamageKind::Campfire);
-        assert!(source.is_fire());
-        assert!(source.no_knockback());
-        assert!(!source.causes_panic());
-        assert!(!environmental(DamageKind::Campfire));
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
+        assert!(source.has(DamageTypeTag::IsFire, &tags));
+        assert!(source.has(DamageTypeTag::NoKnockback, &tags));
+        assert!(!source.has(DamageTypeTag::PanicCauses, &tags));
+        assert!(!environmental(&source, &tags));
     }
     /// `Armadillo.addAdditionalSaveData` writes `state` (the `ArmadilloState`
     /// name, always) and `readAdditionalSaveData` switches to it, `idle` when
@@ -1046,10 +1014,11 @@ mod panic_environmental_tests {
             ("minecraft:sulfur_cube_hot", DamageKind::SulfurCubeHot),
         ];
         assert_eq!(ids, kinds.map(|(id, _)| id).to_vec());
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
         for (id, kind) in kinds {
-            assert!(environmental(kind), "{id}");
+            assert!(environmental(&Damage::of(kind), &tags), "{id}");
         }
-        assert!(!environmental(DamageKind::Drown));
+        assert!(!environmental(&Damage::of(DamageKind::Drown), &tags));
     }
 }
 

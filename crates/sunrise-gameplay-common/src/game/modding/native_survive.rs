@@ -11,7 +11,10 @@ use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 use crate::game::side_ops::world::WorldSideGameExt as _;
 use crate::game::tables::WorldTablesExt as _;
 use mod_api::{BlockState, LevelHost, LevelReadError, LevelRef};
-use sunrise_core::{position::BlockPos, random::LegacyRandom};
+use sunrise_core::{
+    position::BlockPos,
+    random::{LegacyRandom, LevelRandom},
+};
 use sunrise_level::world::World;
 use sunrise_world::{
     level::{LevelAccess, Ticks, signal_access::SignalAccess},
@@ -23,7 +26,7 @@ use sunrise_world::{
 struct SurvivalReadLevel<'a, 'g, G: crate::game::SideGame<'g>> {
     read: ReadLevel<'a, 'g, G>,
     signal_ticks: &'a Ticks,
-    random: LegacyRandom,
+    random: LevelRandom,
     pub lp: &'a crate::game::Turn<G::TurnSide>,
 }
 
@@ -235,7 +238,7 @@ impl<'g, G: crate::game::SideGame<'g>> LevelAccess for SurvivalReadLevel<'_, 'g,
     fn is_loaded(&self, pos: BlockPos) -> bool {
         self.read.world().is_loaded_at(pos.x, pos.y, pos.z)
     }
-    fn random(&mut self) -> &mut LegacyRandom {
+    fn random(&mut self) -> &mut LevelRandom {
         &mut self.random
     }
     fn game_time(&self) -> i64 {
@@ -508,7 +511,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
-            random: LegacyRandom::new(0),
+            random: LevelRandom::for_level(LegacyRandom::new(0)),
             lp,
         };
         Ok(self
@@ -568,7 +571,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
-            random: (**world.random.get()).clone(),
+            random: world.random.get().clone(),
             lp,
         };
         self.res
@@ -613,7 +616,7 @@ pub trait NativeSurviveGameExt<'g>: crate::game::SideGame<'g> {
         let mut query = SurvivalReadLevel {
             read,
             signal_ticks: ticks,
-            random: LegacyRandom::new(0),
+            random: LevelRandom::for_level(LegacyRandom::new(0)),
             lp,
         };
         Ok(self

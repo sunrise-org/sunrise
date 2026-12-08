@@ -196,8 +196,8 @@ pub fn ridden(m: &mut Mob, base: &mut EntityBase) {
     m.ai.mov.operation = Operation::Wait;
     let (mut forward, mut up) = (0.0, 0.0);
     if r.forward != 0.0 {
-        let mut f = r.pitch.to_radians().cos();
-        let mut u = -r.pitch.to_radians().sin();
+        let mut f = (r.pitch * sunrise_core::geometry::trig::DEG_TO_RAD).cos();
+        let mut u = -(r.pitch * sunrise_core::geometry::trig::DEG_TO_RAD).sin();
         if r.forward < 0.0 {
             f *= -0.5;
             u *= -0.5;
@@ -238,7 +238,10 @@ pub fn on_player_jump(m: &mut Mob, data: i32) -> bool {
 /// look, 1.2 in water and 0.5 on land.
 fn dash(m: &mut Mob, base: &mut EntityBase, amount: f32) {
     let Some(r) = m.rider else { return };
-    let (yaw, pitch) = (r.yaw.to_radians(), r.pitch.to_radians());
+    let (yaw, pitch) = (
+        r.yaw * sunrise_core::geometry::trig::DEG_TO_RAD,
+        r.pitch * sunrise_core::geometry::trig::DEG_TO_RAD,
+    );
     let look = Vec3::new(
         f64::from(-yaw.sin() * pitch.cos()),
         f64::from(-pitch.sin()),
@@ -377,8 +380,8 @@ fn bubbles(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
         return;
     }
     let (yaw, pitch) = (
-        m.yaw.to_radians(),
-        m.head_pitch.clamp(-10.0, 10.0).to_radians(),
+        m.yaw * sunrise_core::geometry::trig::DEG_TO_RAD,
+        m.head_pitch.clamp(-10.0, 10.0) * sunrise_core::geometry::trig::DEG_TO_RAD,
     );
     let dir = [
         f64::from(-yaw.sin() * pitch.cos()),
@@ -688,7 +691,7 @@ pub fn to_nbt(
     if let Some(owner) = m.extra.owner {
         map.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
     } else {
-        map.remove(&"Owner".into());
+        map.remove_str("Owner");
     }
     map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
     if zombie(m)

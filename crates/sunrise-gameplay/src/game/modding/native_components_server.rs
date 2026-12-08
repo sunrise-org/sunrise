@@ -1,4 +1,5 @@
 use crate::game::ServerGame;
+use sunrise_core::random::{EntityRandom, LegacyRandom};
 use sunrise_items::items::ItemStack;
 
 impl ServerGame<'_> {
@@ -156,10 +157,17 @@ impl ServerGame<'_> {
         };
         let effective = self.common.item_combat_stack(stack);
         let levels = effective.all_enchantments();
-        let mut level_random = (**lp.common.lv.world.random.get()).clone();
+        let world_random = lp.common.lv.world.random.get();
+        let mut level_random =
+            LegacyRandom::from((world_random.state(), world_random.cached_gaussian()));
         let mut victim_random = self
             .damage_victim_random_copy(lp, victim.id().get())
-            .unwrap_or_else(|| level_random.clone());
+            .unwrap_or_else(|| {
+                EntityRandom::own(LegacyRandom::from((
+                    level_random.state(),
+                    level_random.cached_gaussian(),
+                )))
+            });
         Some(self.item_enchantments().modify_entity_value(
             &levels,
             "minecraft:knockback",

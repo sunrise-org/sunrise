@@ -563,7 +563,7 @@ pub(super) fn tick_until_birth(
     }
     // forgetOutdatedMemories
     mem(m).tick();
-    tick_sensors(m, base, w);
+    tick_sensors(m, base, w, level.damage_tags());
     let mut list = std::mem::take(&mut brain_mut(m).list);
     let mut cx = Bx {
         w,
@@ -707,7 +707,12 @@ const EXPLORED_MAX: usize = 20;
 
 // ---- Sensors ------------------------------------------------------------
 
-fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn tick_sensors(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    tags: &sunrise_game_data::tags::TagGeneration,
+) {
     let n = brain_mut(m).sensors.len();
     for i in 0..n {
         let (sensor, fire) = {
@@ -735,7 +740,7 @@ fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
                 });
                 mem(m).nearest_visible_adult.set_opt(found);
             }
-            Sensor::HurtBy => sense_hurt(m, w),
+            Sensor::HurtBy => sense_hurt(m, w, tags),
             Sensor::Players => sense_players(m, base, w),
             Sensor::Tempting => sense_tempting(m, base, w),
             Sensor::AdultAnyType => sense_adult(m, base, w),
@@ -838,13 +843,18 @@ fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
         .set_opt(attackable.first().copied());
 }
 /// `HurtBySensor`: the last damage (forgotten 40 ticks after) and who did it.
-fn sense_hurt(m: &mut Mob, w: &MobWorld) {
+fn sense_hurt(m: &mut Mob, w: &MobWorld, tags: &sunrise_game_data::tags::TagGeneration) {
     let age = i64::from(m.age);
     let last = m
         .last_damage
         .as_ref()
         .filter(|(_, t)| age - t <= 40)
-        .map(|(d, _)| (d.attacker, d.causes_panic()));
+        .map(|(d, _)| {
+            (
+                d.attacker,
+                d.has(sunrise_game_data::tags::DamageTypeTag::PanicCauses, tags),
+            )
+        });
     let mm = mem(m);
     if let Some((by, panic)) = last {
         mm.hurt_by.set(panic);

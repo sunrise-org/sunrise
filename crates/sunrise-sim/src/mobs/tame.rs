@@ -13,9 +13,10 @@ use super::{
 use crate::items::BlockTagFlags;
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::{
     geometry::{Aabb, Axis, Vec3},
+    mth,
     random::RandomSource,
 };
 
@@ -303,7 +304,7 @@ fn teleport_to_owner(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
 fn can_teleport_to(m: &Mob, w: &MobWorld, p: [i32; 3]) -> bool {
     let below = w.facts.get(w.world.block(p[0], p[1] - 1, p[2]));
     let flies = m.species() == Species::Parrot;
-    if !below.full_collision || (!flies && below.name.ends_with("_leaves")) {
+    if !below.full_collision || (!flies && w.has_tag("minecraft:leaves", &below.name)) {
         return false;
     }
     let here = w.facts.get(w.world.block(p[0], p[1], p[2]));
@@ -1112,8 +1113,8 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
             p.zrot("real_tail", body_roll(shake, -0.2));
         }
     }
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
     p.xrot("tail", tail_angle(m));
 }
 /// `Wolf.getWetShade` as a vertex colour.
@@ -1877,7 +1878,7 @@ pub fn cat_rotations(m: &Mob, partial: f32) -> glam::Mat4 {
     }
     let on_top = if m.extra.on_sleeper { 0.15 * lie } else { 0.0 };
     glam::Mat4::from_translation(glam::Vec3::new(0.4 * lie, 0.15 * lie, 0.1 * lie))
-        * glam::Mat4::from_rotation_z((90.0 * lie).to_radians())
+        * glam::Mat4::from_rotation_z(lie * 90.0 * DEG_TO_RAD)
         * glam::Mat4::from_translation(glam::Vec3::new(on_top, 0.0, 0.0))
 }
 /// `Cat.handleLieDown`'s `isLyingOnTopOfSleepingPlayer`: a lying cat with a
@@ -1899,10 +1900,6 @@ pub fn cat_lying_on_sleeper(
         Vec3::new(x + 3.0, y + 3.0, z + 3.0),
     );
     m.extra.on_sleeper = sleepers.iter().any(|b| b.intersects(area));
-}
-/// `Mth.rotLerp`: degrees-wrapping, applied by the feline models to radians.
-fn rot_lerp(t: f32, from: f32, to: f32) -> f32 {
-    from + t * super::living::wrap(to - from)
 }
 /// `FelineRenderState` values the feline models read.
 #[derive(Clone, Copy, Debug, Default)]
@@ -1964,8 +1961,8 @@ pub fn feline(p: &mut Poses, s: &State, st: &Feline) {
         p.xrot("tail1", PI / 2.0);
         p.xrot("tail2", PI / 2.0);
     }
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
     let (pos, sp) = (s.pos, s.speed);
     if !sitting {
         if !baby {
@@ -2017,9 +2014,9 @@ pub fn feline(p: &mut Poses, s: &State, st: &Feline) {
     if lie > 0.0 && baby {
         add(p, "body", 1.0, 0.0, 0.0);
         let hx = p.get("head")[3];
-        p.xrot("head", rot_lerp(lie, hx, PI / 18.0));
+        p.xrot("head", mth::rot_lerp_f32(lie, hx, PI / 18.0));
         let hz = p.get("head")[5];
-        p.zrot("head", rot_lerp(lie, hz, -PI * 5.0 / 12.0));
+        p.zrot("head", mth::rot_lerp_f32(lie, hz, -PI * 5.0 / 12.0));
         add(p, "head", 1.5, 0.75, -0.5);
         p.xrot("right_front_leg", -PI / 4.0);
         add(p, "right_front_leg", 3.5, -0.5, 0.0);
@@ -2032,14 +2029,14 @@ pub fn feline(p: &mut Poses, s: &State, st: &Feline) {
         add(p, "left_hind_leg", 1.5, 0.0, -1.0);
         let t = p.get("tail1");
         let (tx, ty, tz) = (t[3], t[4], t[5]);
-        p.xrot("tail1", tx + rot_lerp(lie_tail, tx, -PI / 6.0));
-        p.yrot("tail1", ty + rot_lerp(lie_tail, ty, 0.0));
-        p.zrot("tail1", tz + rot_lerp(lie_tail, tz, -PI / 18.0));
+        p.xrot("tail1", tx + mth::rot_lerp_f32(lie_tail, tx, -PI / 6.0));
+        p.yrot("tail1", ty + mth::rot_lerp_f32(lie_tail, ty, 0.0));
+        p.zrot("tail1", tz + mth::rot_lerp_f32(lie_tail, tz, -PI / 18.0));
         add(p, "tail1", 1.0, 0.5, -0.25);
     } else if lie > 0.0 {
         let (hz, hy) = (p.get("head")[5], p.get("head")[4]);
-        p.zrot("head", rot_lerp(lie, hz, -1.270_796_3));
-        p.yrot("head", rot_lerp(lie, hy, 1.270_796_3));
+        p.zrot("head", mth::rot_lerp_f32(lie, hz, -1.270_796_3));
+        p.yrot("head", mth::rot_lerp_f32(lie, hy, 1.270_796_3));
         p.xrot("left_front_leg", -1.270_796_3);
         p.xrot("right_front_leg", -0.470_796_35);
         p.zrot("right_front_leg", -0.2);
@@ -2049,13 +2046,13 @@ pub fn feline(p: &mut Poses, s: &State, st: &Feline) {
         p.zrot("right_hind_leg", -0.5);
         add(p, "right_hind_leg", 0.8 * age, 2.0 * age, 0.0);
         let (t1, t2) = (p.get("tail1")[3], p.get("tail2")[3]);
-        p.xrot("tail1", rot_lerp(lie_tail, t1, 0.8));
-        p.xrot("tail2", rot_lerp(lie_tail, t2, -0.4));
+        p.xrot("tail1", mth::rot_lerp_f32(lie_tail, t1, 0.8));
+        p.xrot("tail2", mth::rot_lerp_f32(lie_tail, t2, -0.4));
     }
     let relax = st.relax_one;
     if relax > 0.0 {
         let hx = p.get("head")[3];
-        p.xrot("head", rot_lerp(relax, hx, -0.581_776_44));
+        p.xrot("head", mth::rot_lerp_f32(relax, hx, -0.581_776_44));
     }
 }
 

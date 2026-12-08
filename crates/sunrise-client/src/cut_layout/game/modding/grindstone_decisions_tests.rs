@@ -639,7 +639,7 @@ fn non_positive_take_xp_awards_no_orbs_and_fires_sound() {
 #[ignore = "daily"]
 fn an_outer_abort_undoes_an_accepted_grindstone_take() {
     use std::sync::{Arc, mpsc};
-    use sunrise_core::random::{LegacyRandom, RandomSource};
+    use sunrise_core::random::{LegacyRandom, LevelRandom, RandomSource};
     use sunrise_sim::lan::PlayerSender;
 
     with_mod(|| {
@@ -669,7 +669,8 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                 script(Script::default());
 
                 for commit in [false, true] {
-                    **lp.common.lv.world.random.get_mut() = LegacyRandom::new(23);
+                    *lp.common.lv.world.random.get_mut() =
+                        LevelRandom::for_level(LegacyRandom::new(23));
                     game.storage_scope(lp, |game, lp, _| {
                         click(game, lp, window, 2, 0);
                         assert_eq!(slot(game, lp, 0), None);
@@ -694,7 +695,7 @@ fn an_outer_abort_undoes_an_accepted_grindstone_take() {
                         let orb = lp.common.lv.bodies.orbs.get(key).unwrap();
                         assert_eq!((orb.count, orb.age), (1, 42));
                         assert_ne!(
-                            (**lp.common.lv.world.random.get()).clone().next_int(),
+                            lp.common.lv.world.random.get().clone().next_int(),
                             LegacyRandom::new(23).next_int()
                         );
                         assert!(rx.try_recv().is_err(), "published station content on abort");

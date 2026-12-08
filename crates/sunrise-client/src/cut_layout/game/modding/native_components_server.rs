@@ -29,7 +29,7 @@ pub(crate) mod item_resource_property_tests {
             });
         let rows = |text: &str| {
             text.lines()
-                .filter(|line| !line.trim().is_empty())
+                .filter(|line| !line.trim().is_empty()) // java-string: test NDJSON fixture, not vanilla text
                 .map(|line| serde_json::from_str::<Value>(line).unwrap())
                 .collect::<Vec<_>>()
         };

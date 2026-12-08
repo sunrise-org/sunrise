@@ -716,14 +716,14 @@ fn a_denied_break_restores_wall_sign_text_and_synced_attachments() {
 
     const VALUE_CODEC: AttachmentCodec<i32> = AttachmentCodec {
         encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-        decode: |c, _| match c.get(&"n".into()) {
+        decode: |c, _| match c.get_str("n") {
             Some(Tag::Int(n)) => Ok(*n),
             _ => Err(mod_api::AttachmentError::Decode),
         },
     };
     const VALUE_SYNC_CODEC: AttachmentSyncCodec<i32> = AttachmentSyncCodec {
         encode: |n, _, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-        decode: |c, _| match c.get(&"n".into()) {
+        decode: |c, _| match c.get_str("n") {
             Some(Tag::Int(n)) => Ok(*n),
             _ => Err(mod_api::AttachmentError::Decode),
         },
@@ -1175,7 +1175,7 @@ fn a_placement_view_hides_block_entity_data_at_replaced_positions() {
 /// the live ticks it reads; a look that asks no mods asks none.
 #[test]
 fn a_prediction_asks_the_live_level_over_its_writes() {
-    use sunrise_core::{position::BlockPos, random::LegacyRandom};
+    use sunrise_core::{position::BlockPos, random::LevelRandom};
     use sunrise_world::level::{LevelAccess, PreviewBlocks, Ticks};
 
     struct Live;
@@ -1193,7 +1193,7 @@ fn a_prediction_asks_the_live_level_over_its_writes() {
         fn is_client_side(&self) -> bool {
             true
         }
-        fn random(&mut self) -> &mut LegacyRandom {
+        fn random(&mut self) -> &mut LevelRandom {
             panic!("the guess must not draw from the live level");
         }
         fn game_time(&self) -> i64 {

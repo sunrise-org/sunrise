@@ -7,8 +7,8 @@
 //! holds empty maps, so nothing else in the game pays for them.
 use super::{Dim, commands::Target};
 use mod_api::{Collider, ColliderError, ColliderPose, EntityRef};
-use std::collections::{HashMap, HashSet};
 use std::ops::ControlFlow;
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::{geometry::Vec3, nbt::Tag};
 use sunrise_gameplay_common::game::native_collider_state::{
     Placement, PlacementKey, SAVE_KEY, origin_bits,
@@ -22,7 +22,7 @@ use sunrise_world::moving_colliders::History;
 /// collider carries.
 #[derive(Default)]
 pub(in crate::game) struct Histories(
-    pub(in crate::game) HashMap<Dim, std::rc::Rc<std::cell::RefCell<History>>>,
+    pub(in crate::game) FxHashMap<Dim, std::rc::Rc<std::cell::RefCell<History>>>, // LOOKUP
 );
 
 /// What the server sends about one entity's collider this tick.
@@ -367,7 +367,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn flush_collider_sync(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        fresh: &HashSet<(u128, u32)>,
+        fresh: &FxHashSet<(u128, u32)>, // LOOKUP
     ) {
         let changes = std::mem::take(&mut self.server.collider_changes);
         for change in changes {
@@ -482,7 +482,8 @@ impl crate::game::ServerGame<'_> {
     /// to track. Marks the pairs so the change flush skips them.
     pub(in crate::game) fn fresh_collider_pairs(
         snapshots: &[(u128, Holder)],
-    ) -> HashSet<(u128, u32)> {
+    ) -> FxHashSet<(u128, u32)> {
+        // LOOKUP
         snapshots
             .iter()
             .filter_map(|(player, holder)| match holder {

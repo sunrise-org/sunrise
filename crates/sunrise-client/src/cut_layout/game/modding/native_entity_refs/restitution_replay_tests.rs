@@ -65,6 +65,7 @@ fn replayed_landing_reads_restitution_again_and_moves_identically() {
                         game.common.level.enabled_features.as_arc(),
                         meta.session_lock.then(|| game.common.res.items())
                     );
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     let mut world = MotionWorld {
                         side: &side,
                         entities: &[],
@@ -79,6 +80,7 @@ fn replayed_landing_reads_restitution_again_and_moves_identically() {
                         loop_context: &game.common.loop_context,
                         damage_hooks: &game.common.damage_hooks,
                         tag_items: Some(game.common.res.items()),
+                        damage_tags: &damage_tags,
                         block_registries: Some(&game.common.pack.block_registries),
                     };
                     if replay {

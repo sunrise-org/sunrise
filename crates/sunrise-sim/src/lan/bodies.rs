@@ -99,7 +99,7 @@ pub enum BodyResolution {
 #[derive(Default)]
 pub struct BodyDirectory {
     retained: Vec<RetainedBody>,
-    links: FxHashMap<u32, PlayerBodyId>,
+    links: FxHashMap<u32, PlayerBodyId>, // LOOKUP
 }
 
 impl BodyDirectory {

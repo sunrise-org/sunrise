@@ -84,8 +84,11 @@ pub(crate) mod tests {
     fn pose_regression_dragon_dimensions() {
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                let mut dragon =
-                    sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 55;
                 game.admit_dragon(lp, dragon, None).unwrap();
                 let living = game.living(lp, game.entity(lp, 55).unwrap()).unwrap();

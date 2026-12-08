@@ -10,6 +10,19 @@ macro_rules! server_world_items {
 }
 
 #[allow(unused_macros)]
+macro_rules! server_damage_tags {
+    ($s:expr) => {
+        &**$s
+            .server
+            .world_tables
+            .0
+            .as_ref()
+            .expect("a hit lands in a world with tables")
+            .tag_generation()
+    };
+}
+
+#[allow(unused_macros)]
 macro_rules! server_world_recipes {
     ($s:expr) => {
         match $s.server.world_tables.0.as_ref() {

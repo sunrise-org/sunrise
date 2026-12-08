@@ -1,4 +1,5 @@
 use super::billboard_axes;
+use mod_api::__private::entity_types as vt;
 use sunrise_client::{gizmos::Line, mesher::Vertex};
 use sunrise_core::{
     geometry::{Vec3, trig},
@@ -166,8 +167,8 @@ impl crate::game::ClientGame<'_> {
         // client follows what it hooked (`FishingHook.onSyncedDataUpdated`).
         let time = self.level_data.game_time;
         let hooked = |value: &Value| match value {
-            Value::Int(v) if *v > 0 => State::Hooked(*v as u32 - 1),
-            _ => State::Flying,
+            Value::Int(v) if *v > 0 => Some(State::Hooked(*v as u32 - 1)),
+            _ => None,
         };
         if let Some(key) = self
             .own_hook_for_wire(lp, id)
@@ -188,8 +189,10 @@ impl crate::game::ClientGame<'_> {
                         }
                     }
                     value if *index == FishingHookC::DATA_HOOKED_ENTITY.index() => {
-                        if let Some(hook) = lp.common.lv.bodies.hooks.get_mut(key) {
-                            hook.state = hooked(value);
+                        if let Some(state) = hooked(value)
+                            && let Some(hook) = lp.common.lv.bodies.hooks.get_mut(key)
+                        {
+                            hook.state = state;
                         }
                     }
                     _ => {}
@@ -199,12 +202,15 @@ impl crate::game::ClientGame<'_> {
             for (index, _, value) in values {
                 match value {
                     Value::Bool(biting) if *index == FishingHookC::DATA_BITING.index() => {
+                        h.biting = *biting;
                         if *biting {
                             h.velocity.y = bite_impulse(&mut synchronized_random(h.uuid, time));
                         }
                     }
                     value if *index == FishingHookC::DATA_HOOKED_ENTITY.index() => {
-                        h.state = hooked(value);
+                        if let Some(state) = hooked(value) {
+                            h.state = state;
+                        }
                     }
                     _ => {}
                 }
@@ -276,6 +282,64 @@ impl crate::game::ClientGame<'_> {
             return false;
         }
         true
+    }
+    /// `FishingHook.handleEntityEvent` 31: `pullEntity(hookedIn)` drags what the hook holds towards the owner, if this client simulates it.
+    pub(in crate::game::client_side) fn remote_hook_pull(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+    ) {
+        if self.client.remote.is_none() {
+            return;
+        }
+        let view = self.client.replica_store.view();
+        let (hooked, at, owner) = if let Some(key) = self.own_hook_for_wire(lp, id) {
+            let state = lp.common.lv.bodies.hooks.get(key).map(|h| h.state);
+            let at = view.base(key).map(|b| b.position());
+            let owner = lp.common.pl.player.as_ref().map(|p| p.position);
+            (state, at, owner)
+        } else if let Some(h) = self.client.remote_hooks.iter().find(|h| h.id == id) {
+            let owner = self
+                .client
+                .replicas
+                .key_by_wire_i32(h.owner as i32)
+                .and_then(|key| view.base(key))
+                .map(|b| b.position());
+            (Some(h.state), Some(h.position), owner)
+        } else {
+            return;
+        };
+        let (Some(State::Hooked(hooked)), Some(at), Some(owner)) = (hooked, at, owner) else {
+            return;
+        };
+        if !self.client_can_simulate_movement(lp, hooked) {
+            return;
+        }
+        let pull = Vec3::new(
+            (owner.x - at.x) * 0.1,
+            (owner.y - at.y) * 0.1,
+            (owner.z - at.z) * 0.1,
+        );
+        let local = self.client.remote.as_ref().map(|r| r.entity_id);
+        if local == Some(hooked as i32) {
+            if let Some(p) = lp.common.pl.player.as_mut() {
+                p.velocity = p.velocity.add_vector(pull);
+            }
+        } else if let Some(key) = self.client.replicas.key_by_wire_i32(hooked as i32) {
+            self.add_replica_velocity(key, pull);
+        }
+    }
+    fn add_replica_velocity(&mut self, key: EntityKey, delta: Vec3) {
+        let Some(velocity) = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(|b| b.velocity)
+        else {
+            return;
+        };
+        self.set_hook_velocity(key, velocity.add_vector(delta));
     }
     pub(in crate::game::client_side) fn remove_remote_hook(
         &mut self,
@@ -357,7 +421,7 @@ impl crate::game::ClientGame<'_> {
             let mut hook = Hook::remote(at);
             hook.owner_ref = self.client_own_profile_uuid().map(EntityOwner::new);
             lp.common.lv.bodies.hooks.insert(key, hook);
-        } else {
+        } else if self.is_loaded_player(owner) {
             push_remote_hook(
                 &mut self.client.remote_hooks,
                 id,
@@ -368,12 +432,21 @@ impl crate::game::ClientGame<'_> {
             );
         }
     }
+    /// `FishingHook.getPlayerOwner`: the owner `wire` is a loaded player.
+    fn is_loaded_player(&self, wire: i32) -> bool {
+        self.client
+            .replicas
+            .key_by_wire_i32(wire)
+            .and_then(|key| self.client.replica_store.view().base(key))
+            .is_some_and(|base| !base.is_removed() && base.kind == vt::PLAYER)
+    }
     /// `FishingHook.tick` for this player's hook; its store random is copied out and back in order.
     fn tick_own_hook(&mut self, lp: &mut crate::game::ClientTurn, key: EntityKey) {
         let Some(base) = self.client.replica_store.view().base(key) else {
             return;
         };
-        let (id, position, velocity) = (base.id.get(), base.position(), base.velocity);
+        let (id, uuid, position, velocity) =
+            (base.id.get(), base.uuid, base.position(), base.velocity);
         let Some(mut hook) = lp.common.lv.bodies.hooks.remove(key) else {
             return;
         };
@@ -386,6 +459,8 @@ impl crate::game::ClientGame<'_> {
             .random_mut(key)
             .expect("a live hook has its random")
             .clone();
+        let mut sync =
+            (hook.nibble > 0).then(|| synchronized_random(uuid, self.level_data.game_time));
         let (at, motion, state, ground) = self.client_hook_step(
             lp,
             id,
@@ -398,6 +473,7 @@ impl crate::game::ClientGame<'_> {
                 std::mem::take(&mut hook.ground),
             ),
             &mut random,
+            sync.as_mut(),
         );
         *self
             .client
@@ -439,6 +515,17 @@ impl crate::game::ClientGame<'_> {
             self.tick_own_hook(lp, key);
         }
         self.with_lifted_remote_hooks(lp, |game, lp, hooks| {
+            let expired: Vec<u32> = hooks
+                .iter_mut()
+                .filter_map(|h| {
+                    h.life = if h.ground.on_ground { h.life + 1 } else { 0 };
+                    (!game.is_loaded_player(h.owner as i32) || h.life >= HOOK_LIFE).then_some(h.id)
+                })
+                .collect();
+            for id in expired {
+                remove_remote_hook_from(hooks, id);
+            }
+            let time = game.level_data.game_time;
             for h in hooks {
                 h.previous = h.position;
                 h.position = h.lerp.step(h.position);
@@ -457,6 +544,7 @@ impl crate::game::ClientGame<'_> {
                     false,
                     (h.position, h.velocity, h.state, h.ground),
                     &mut h.random,
+                    h.biting.then(|| synchronized_random(h.uuid, time)).as_mut(),
                 );
                 h.lerp.moved(h.position.subtract(before));
             }
@@ -599,7 +687,14 @@ pub(in crate::game) struct RemoteHook {
     pub(in crate::game) ground: sunrise_world::ground_support::GroundState,
     pub(in crate::game) lerp: HookLerp,
     pub(in crate::game) random: LegacyRandom,
+    /// `FishingHook.biting`, from the server's DATA_BITING.
+    pub(in crate::game) biting: bool,
+    /// `FishingHook.life`: the ticks it has rested on the ground.
+    pub(in crate::game) life: u16,
 }
+
+/// `FishingHook.tick` discards a hook that has rested on the ground this many ticks.
+const HOOK_LIFE: u16 = 1200;
 
 impl RemoteHook {
     pub(in crate::game) fn id(&self) -> u32 {
@@ -635,6 +730,8 @@ pub(in crate::game) fn push_remote_hook(
         ground: Default::default(),
         lerp: HookLerp::default(),
         random: random_source::entity(),
+        biting: false,
+        life: 0,
     });
 }
 

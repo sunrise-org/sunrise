@@ -1,6 +1,8 @@
 //! The immutable world view used by mob simulation.
 use super::*;
 use crate::game::GameGameExt1 as _;
+use sunrise_sim::mobs::world::{BEES_STAY_IN_HIVE, MONSTERS_BURN, MobEnv};
+use sunrise_world::environment_attributes::Attribute;
 
 /// Side-specific inputs supplied to [`Game::mob_world_base_with`] by server or client.
 pub struct MobWorldSideParams<'s> {
@@ -34,8 +36,22 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: 's,
     {
-        let (rain, thunder) = self.weather_levels(lp, 1.0);
-        let weather = self.can_have_weather(lp);
+        let levels = self.weather_levels(lp, 1.0);
+        let (raining, thundering) = sunrise_level::world::weather_flags(levels);
+        let environment = self.dim_environment(lp);
+        let clock = |name: &str| {
+            self.side_state()
+                .side_remote_named_clock_time(name)
+                .unwrap_or_else(|| self.ui.clocks.total_by_name(name).unwrap_or(0))
+        };
+        let dimension_bool = |attribute: &Attribute| {
+            sunrise_sim::mobs::world::dimension_bool(environment, attribute, levels, &clock)
+        };
+        let monsters_burn = dimension_bool(&MONSTERS_BURN);
+        let env = MobEnv {
+            sky_darken: self.sky_darken(lp),
+            bees_stay_in_hive: dimension_bool(&BEES_STAY_IN_HIVE),
+        };
         let nearest_player = params
             .player
             .as_ref()
@@ -73,14 +89,13 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             passenger_objects: &[],
             others_villagers: None,
             others_solid: None,
-            daylight: lp.common.lv.dim() != Dim::Nether && self.sky_darken(lp) < 4,
-            // day.json: false from tick 12542, true from 23460 (a step track).
-            monsters_burn: self.dimension_type(lp).has_timeline("minecraft:day")
-                && !(12542..23460).contains(&self.day_time(&lp.common.lv).rem_euclid(24000)),
+            daylight: env.sky_darken < 4,
+            monsters_burn,
+            env,
             game_time: self.level_data.game_time,
             day_time: self.day_time(&lp.common.lv),
-            raining: weather && rain > 0.2,
-            thundering: weather && thunder > 0.9,
+            raining,
+            thundering,
             level: self.level_key(&lp.common),
             block_tags: &self.items().block_tags,
             block_tag_flags: self.items().block_tag_flags.bits(),
@@ -171,3 +186,7 @@ use crate::game::tables::WorldTablesExt as _;
 use crate::game::weather::WeatherGameExt as _;
 
 use crate::game::side_ops::tables::TablesSideGameExt as _;
+
+use crate::game::end_common::EndGameExt as _;
+
+use crate::game::side_ops::world::SideOps as _;

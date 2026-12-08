@@ -48,6 +48,10 @@ pub struct EntityState {
     pub attributes: Vec<AttributeSnapshot>,
     /// `Entity.getRequiresPrecisePosition`: moves are sent as full position syncs.
     pub precise: bool,
+    /// `HappyGhast.setServerStillTimeout`: `precise` turning on sends a position sync at once.
+    pub sync_when_precise: bool,
+    /// `AbstractHurtingProjectile.accelerationPower`, sent with each velocity update; None for any other entity.
+    pub acceleration: Option<f64>,
     /// `Entity.verticalCollision` of the last move.
     pub vertical_collision: bool,
     /// `Entity.horizontalCollision` of the last move.
@@ -97,6 +101,8 @@ impl Default for EntityState {
             equipment: Vec::new(),
             attributes: Vec::new(),
             precise: false,
+            sync_when_precise: false,
+            acceleration: None,
             vertical_collision: false,
             horizontal_collision: false,
             needs_sync: false,
@@ -133,6 +139,8 @@ impl EntityState {
         self.equipment.clear();
         self.attributes.clear();
         self.precise = false;
+        self.sync_when_precise = false;
+        self.acceleration = None;
         self.vertical_collision = false;
         self.horizontal_collision = false;
         self.needs_sync = false;
@@ -240,32 +248,17 @@ fn is_arrow(kind: EntityTypeKey) -> bool {
         || kind == entity_types::TRIDENT
 }
 
-/// `AbstractHurtingProjectile.accelerationPower`, sent with each velocity update.
-fn acceleration_power(kind: EntityTypeKey) -> Option<f64> {
-    if kind == entity_types::FIREBALL
-        || kind == entity_types::SMALL_FIREBALL
-        || kind == entity_types::DRAGON_FIREBALL
-        || kind == entity_types::WITHER_SKULL
-    {
-        Some(0.1)
-    } else if kind == entity_types::WIND_CHARGE || kind == entity_types::BREEZE_WIND_CHARGE {
-        Some(0.0)
-    } else {
-        None
-    }
-}
-
 /// Who rides what this tick (`Entity.getPassengers`, `isPassenger`).
 #[derive(Default)]
 pub struct Riding {
     /// Each vehicle's passengers, in order.
-    pub passengers: crate::fast_hash::FxHashMap<i32, Vec<i32>>,
+    pub passengers: crate::fast_hash::FxHashMap<i32, Vec<i32>>, // LOOKUP
     /// Each passenger's vehicle.
-    pub vehicle: crate::fast_hash::FxHashMap<i32, i32>,
+    pub vehicle: crate::fast_hash::FxHashMap<i32, i32>, // LOOKUP
     /// The passengers each vehicle player's own client was last told it
     /// carries (a mob a mod seated on it): no tracker tells a client of its
     /// own entity. Kept across `clear`; empty in every vanilla game.
-    pub told_self: crate::fast_hash::FxHashMap<i32, Vec<i32>>,
+    pub told_self: crate::fast_hash::FxHashMap<i32, Vec<i32>>, // LOOKUP
 }
 
 impl Riding {
@@ -318,10 +311,12 @@ struct ServerEntity {
     clock: TrackClock,
     /// Whether it is an `AbstractArrow`.
     arrow: bool,
-    /// Its `AbstractHurtingProjectile.accelerationPower`.
-    power: Option<f64>,
     /// VecDeltaCodec's base: the last position sent.
     base: [f64; 3],
+    /// What the clients were last told `Entity.getRequiresPrecisePosition` was.
+    precise: bool,
+    /// What the clients were last sent of each attribute instance (`AttributeMap.getSyncableAttributes`).
+    attributes: Vec<AttributeSnapshot>,
     /// lastSentYRot / lastSentXRot.
     rotation: (i8, i8),
     /// lastSentYHeadRot.
@@ -408,6 +403,21 @@ fn delta_axes(delta: &VecDelta) -> [i64; 3] {
             0,
             i64::from(steps.iter().any(|(d, _)| d[2] != 0)),
         ],
+    }
+}
+
+/// `ClientboundEntityPositionSyncPacket.of`: the position, or the stepped path when `steps` is not empty.
+fn position_sync(e: &EntityState, steps: &[([f64; 3], i32)]) -> EntityPositionSync {
+    EntityPositionSync {
+        id: e.id,
+        path: if steps.is_empty() {
+            PositionPath::Linear(e.position)
+        } else {
+            PositionPath::Stepped(steps.to_vec())
+        },
+        yaw: e.yaw,
+        pitch: e.pitch,
+        on_ground: e.on_ground,
     }
 }
 
@@ -505,8 +515,9 @@ impl ServerEntity {
             range,
             clock,
             arrow: is_arrow(e.kind),
-            power: acceleration_power(e.kind),
             base: e.position,
+            precise: e.precise,
+            attributes: e.attributes.clone(),
             rotation: (pack_degrees(e.pitch), pack_degrees(e.yaw)),
             head: pack_degrees(e.head_yaw),
             velocity: e.velocity,
@@ -645,15 +656,20 @@ impl ServerEntity {
         mut self_out: Option<&mut Staged>,
     ) -> bool {
         for value in &e.dirty_attributes {
-            match self
-                .pending_attributes
-                .iter_mut()
-                .find(|kept| kept.attribute == value.attribute)
-            {
-                Some(kept) => kept.clone_from(value),
-                None => self.pending_attributes.push(value.clone()),
-            }
+            self.queue_attribute(value);
         }
+        if e.attributes != self.attributes {
+            for value in &e.attributes {
+                if !self.attributes.contains(value) {
+                    self.queue_attribute(value);
+                }
+            }
+            self.attributes.clone_from(&e.attributes);
+        }
+        if e.precise && !self.precise && e.sync_when_precise {
+            self.force_position_sync(e, out);
+        }
+        self.precise = e.precise;
         if let Some(steps) = &e.minecart_steps {
             self.minecart_steps.extend_from_slice(steps);
         } else {
@@ -737,17 +753,6 @@ impl ServerEntity {
             if e.stepped {
                 self.add_step(e.position);
             }
-            let make_sync = |steps: &[([f64; 3], i32)]| EntityPositionSync {
-                id: e.id,
-                path: if steps.is_empty() {
-                    PositionPath::Linear(e.position)
-                } else {
-                    PositionPath::Stepped(steps.to_vec())
-                },
-                yaw: e.yaw,
-                pitch: e.pitch,
-                on_ground: e.on_ground,
-            };
             // ServerEntity.createMovePacket.
             let packet = if e.precise
                 || self.teleport_delay > 400
@@ -757,7 +762,8 @@ impl ServerEntity {
                 self.was_on_ground = e.on_ground;
                 self.teleport_delay = 0;
                 self.was_riding = false;
-                Some(play::Clientbound::EntityPositionSync(make_sync(
+                Some(play::Clientbound::EntityPositionSync(position_sync(
+                    e,
                     &self.tracked_steps,
                 )))
             } else if send_position {
@@ -776,7 +782,8 @@ impl ServerEntity {
                         play::Clientbound::MoveEntityPos(MoveEntityPos(m))
                     })
                 } else {
-                    Some(play::Clientbound::EntityPositionSync(make_sync(
+                    Some(play::Clientbound::EntityPositionSync(position_sync(
+                        e,
                         &self.tracked_steps,
                     )))
                 }
@@ -805,7 +812,7 @@ impl ServerEntity {
                         id: e.id,
                         velocity: e.velocity,
                     });
-                    match self.power {
+                    match e.acceleration {
                         // A bundle: the motion and the projectile's power.
                         Some(power) => out.packets.extend([
                             play::Clientbound::BundleDelimiter(sunrise_protocol::packets::Empty),
@@ -843,6 +850,24 @@ impl ServerEntity {
         self.clock.step_tick();
         self.send_equipment(e, out);
         drained
+    }
+
+    /// Keeps the newest snapshot of each attribute instance until the clients are sent it.
+    fn queue_attribute(&mut self, value: &AttributeSnapshot) {
+        match self
+            .pending_attributes
+            .iter_mut()
+            .find(|kept| kept.attribute == value.attribute)
+        {
+            Some(kept) => kept.clone_from(value),
+            None => self.pending_attributes.push(value.clone()),
+        }
+    }
+
+    /// `HappyGhast.setServerStillTimeout`: `syncPacketPositionCodec`, then the position to every tracker at once.
+    fn force_position_sync(&mut self, e: &EntityState, out: &mut Staged) {
+        self.base = e.position;
+        out.push(play::Clientbound::EntityPositionSync(position_sync(e, &[])));
     }
 
     /// Leashable.setLeashedTo / dropLeash: sendToTrackingPlayers at once.
@@ -999,7 +1024,7 @@ pub struct TrackEvent {
 /// the events.
 #[derive(Default)]
 pub struct Tracker {
-    seen: crate::fast_hash::FxHashMap<i32, Arc<Tracked>>,
+    seen: crate::fast_hash::FxHashMap<i32, Arc<Tracked>>, // LOOKUP
     events: Vec<TrackEvent>,
 }
 
@@ -1014,12 +1039,14 @@ impl Tracker {
         self.seen.contains_key(&id)
     }
     pub fn ids(&self) -> Vec<i32> {
+        // ORDER-FREE: every caller removes each id from the client alike
         self.seen.keys().copied().collect()
     }
     /// Stop tracking everything without a packet: the caller removes them
     /// from the client.
     pub fn clear(&mut self) {
         let events = &mut self.events;
+        // ORDER-FREE: each stop is its own event and the caller removes every entity alike
         events.extend(self.seen.drain().map(|(entity, tracked)| TrackEvent {
             start: false,
             entity,
@@ -1086,7 +1113,7 @@ pub struct Viewer<'a> {
     pub moved: bool,
     pub position: [f64; 3],
     pub view_distance: i32,
-    pub chunks: &'a crate::fast_hash::FxHashSet<(i32, i32)>,
+    pub chunks: &'a crate::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     /// A client that views this level from another (#3716): its areas here, centre and radius in
     /// chunks, which it tracks from in place of its position (`viewed_levels::entities`), and at
     /// most `MAX_ENTITIES` entities. None for a player in the level.
@@ -1191,7 +1218,7 @@ pub struct Entities {
     /// [`TRACKS`]), kept between ticks.
     probes: Vec<Probe>,
     chunks: Vec<(i32, i32)>,
-    chunk_index: crate::fast_hash::FxHashMap<(i32, i32), u32>,
+    chunk_index: crate::fast_hash::FxHashMap<(i32, i32), u32>, // LOOKUP
     /// The entities in each of `chunks` (indices into `probes`): a client
     /// that moved checks only the chunks within its view distance.
     chunk_members: Vec<Vec<u32>>,
@@ -1776,8 +1803,7 @@ impl Entities {
                 general: e.general.is_some(),
             });
         }
-        // TrackedEntity.getEffectiveRange: a vehicle is tracked as far as its
-        // widest indirect passenger, so a rider never leaves before its mount.
+        // ORDER-FREE: a vehicle takes its widest indirect passenger's range (TrackedEntity.getEffectiveRange) into its own probe
         for (&vehicle, passengers) in &riding.passengers {
             let Some(own) = self.states.get(vehicle as u32).filter(|s| s.seen == now) else {
                 continue;
@@ -1846,6 +1872,7 @@ impl Entities {
                             (v.position[0].floor() as i32) >> 4,
                             (v.position[2].floor() as i32) >> 4,
                         );
+                        // ORDER-FREE: the chunk list is a slice, and each member sets only its own flag
                         for (&(cx, cz), members) in chunks.iter().zip(members) {
                             if v.sources.is_none()
                                 && ((cx - vx).abs() > reach || (cz - vz).abs() > reach)
@@ -1895,6 +1922,7 @@ impl Entities {
                     } else {
                         // One tracking little of it, from what it tracks.
                         flags.resize(probes.len(), 0);
+                        // ORDER-FREE: each tracked entity sets only its own flag
                         for id in v.tracker.seen.keys() {
                             if let Some(s) = states.get(*id as u32).filter(|s| s.seen == now) {
                                 flags[s.index] = SEES | TRACKS;
@@ -1919,6 +1947,7 @@ impl Entities {
                     let mut removed = Vec::new();
                     if kept != v.tracker.seen.len() {
                         let Tracker { seen, events, .. } = &mut *v.tracker;
+                        // ORDER-FREE: the client drops every id of the one removal packet alike
                         seen.retain(|id, tracked| match states.get(*id as u32) {
                             Some(s) if s.seen == now && flags[s.index] & TRACKS != 0 => true,
                             _ => {
@@ -2516,7 +2545,9 @@ mod tests {
         let mut e = state(0.0);
         e.kind = entity_types::FIREBALL;
         e.on_ground = false;
+        e.acceleration = Some(0.1);
         let mut s = added(&e);
+        e.acceleration = Some(0.05);
         e.velocity = [0.0, 0.0, 0.5];
         let out = changes(&mut s, &e);
         assert!(matches!(
@@ -2527,7 +2558,48 @@ mod tests {
                 play::Clientbound::ProjectilePower(play::ProjectilePower { power, .. }),
                 play::Clientbound::BundleDelimiter(_),
                 play::Clientbound::MoveEntityPos(_),
-            ] if power == 0.1
+            ] if power == 0.05
+        ));
+    }
+
+    #[test]
+    fn a_still_timeout_syncs_the_position_at_once() {
+        let mut e = state(0.0);
+        e.sync_when_precise = true;
+        let mut s = added(&e);
+        changes(&mut s, &e);
+        e.precise = true;
+        assert!(matches!(
+            changes(&mut s, &e)[..],
+            [play::Clientbound::EntityPositionSync(_)]
+        ));
+        assert!(changes(&mut s, &e).is_empty());
+    }
+
+    #[test]
+    fn a_changed_attribute_modifier_is_sent_without_dirt() {
+        let speed = |modifiers| AttributeSnapshot {
+            attribute: 26,
+            base: 0.23,
+            modifiers,
+        };
+        let drinking = play::AttributeModifier {
+            id: "minecraft:drinking".into(),
+            amount: -0.25,
+            operation: 0,
+        };
+        let mut e = state(0.0);
+        e.attributes = vec![speed(Vec::new())];
+        let mut s = added(&e);
+        changes(&mut s, &e);
+        e.attributes = vec![speed(vec![drinking])];
+        for _ in 0..2 {
+            assert!(changes(&mut s, &e).is_empty());
+        }
+        let out = changes(&mut s, &e);
+        assert!(matches!(
+            &out[..],
+            [play::Clientbound::UpdateAttributes(p)] if p.values == e.attributes
         ));
     }
 

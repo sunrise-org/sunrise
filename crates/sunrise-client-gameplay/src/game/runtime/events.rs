@@ -106,7 +106,8 @@ pub(in crate::game::client_side) fn diff(
     }
     if before.world == now.world {
         let names = before.counts.keys().chain(now.counts.keys());
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = std::collections::BTreeSet::new(); // LOOKUP
+        // ORDER-FREE: sorted keys
         for item in names.filter(|n| seen.insert(*n)) {
             let delta = now.counts.get(item).unwrap_or(&0) - before.counts.get(item).unwrap_or(&0);
             if delta != 0 {

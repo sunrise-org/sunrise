@@ -673,10 +673,11 @@ impl<L: LevelAccess + ?Sized> Sim<'_, L> {
         }
     }
     fn sponge_remove_water(&mut self, start: BlockPos) -> bool {
-        use std::collections::{HashSet, VecDeque};
+        use std::collections::VecDeque;
+        use sunrise_core::fast_hash::FxHashSet;
         let b = self.b;
         let mut queue = VecDeque::from([(start, 0)]);
-        let mut visited = HashSet::new();
+        let mut visited = FxHashSet::default(); // LOOKUP
         let mut count = 0;
         while let Some((pos, depth)) = queue.pop_front() {
             if !visited.insert(pos) {

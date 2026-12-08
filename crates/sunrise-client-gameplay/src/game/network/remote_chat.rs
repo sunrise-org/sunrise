@@ -327,7 +327,7 @@ impl crate::game::ClientGame<'_> {
         let command = match kind {
             PendingClientCommandKind::Signed => input,
             PendingClientCommandKind::Unattended => {
-                let input = input.trim();
+                let input = sunrise_core::java_string::java_trim(input);
                 let command = input.strip_prefix('/').unwrap_or(input);
                 if command.is_empty() || !self.chat_abilities().allows(&format!("/{command}")) {
                     return Ok((None, false));

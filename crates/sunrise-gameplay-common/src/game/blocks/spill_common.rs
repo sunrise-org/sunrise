@@ -2,7 +2,7 @@ use super::GameLevel;
 use super::api_values::{TryIntoApi, TryIntoEngine};
 use crate::game::container_loot_level::{BlockRollKind, BlockTableRoll};
 use crate::game::transactions::RemovedRow;
-use std::collections::HashMap;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::position::BlockPos;
 use sunrise_core::random::RandomSource;
 use sunrise_game_data::block_entity_nbt;
@@ -20,9 +20,9 @@ use {
 /// Sources retained before removal; the table alone decides which components copy.
 #[derive(Default)]
 pub struct Pending {
-    sources: HashMap<[i32; 3], std::sync::Arc<sunrise_world::loot::copy::BlockSource>>,
+    sources: FxHashMap<[i32; 3], std::sync::Arc<sunrise_world::loot::copy::BlockSource>>, // LOOKUP
     /// A decorated pot's sherds for its dynamic drop, not component-copy policy.
-    pub(in crate::game) pot: HashMap<[i32; 3], [Option<ItemStack>; 4]>,
+    pub(in crate::game) pot: FxHashMap<[i32; 3], [Option<ItemStack>; 4]>, // LOOKUP
 }
 
 pub fn source_snapshot(
@@ -41,7 +41,7 @@ pub fn source_snapshot(
     let mut nbt = block_entity_nbt::canonical(&saved).unwrap_or(saved);
     // `saveWithFullMetadata` writes no chunk bookkeeping: `keepPacked` is the chunk's.
     if let Tag::Compound(fields) = &mut nbt {
-        fields.remove(&"keepPacked".into());
+        fields.remove_str("keepPacked");
     }
     let components = block_entity_item::collected_components(&nbt);
     sunrise_world::loot::copy::BlockSource { nbt, components }
@@ -672,7 +672,7 @@ pub fn saved_entity(
 pub fn saved_full_metadata(world: &sunrise_level::world::World, pos: [i32; 3]) -> Option<Tag> {
     let mut tag = saved_entity(world, pos)?;
     if let Tag::Compound(fields) = &mut tag {
-        fields.remove(&"keepPacked".into());
+        fields.remove_str("keepPacked");
     }
     Some(tag)
 }
@@ -682,7 +682,7 @@ pub fn packed_block_entity_payload(tag: Tag) -> Option<Compound> {
     let Tag::Compound(mut data) = tag else {
         return None;
     };
-    data.remove(&"keepPacked".into());
+    data.remove_str("keepPacked");
     Some(crate::game::api_values_common::block_entity_payload(data))
 }
 

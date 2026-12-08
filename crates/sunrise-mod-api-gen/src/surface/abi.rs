@@ -40,8 +40,20 @@ pub struct ReplaceableAbi {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SlotAbi {
     pub signature: String,
-    /// The types its signature names, by value or reference, as keys of `types`.
+    /// The types its signature names, by value or reference, as keys of `types`, which record each one's visibility.
     pub uses: Vec<String>,
+    /// Per parameter in order (a receiver is parameter 0) and then the return type: the visibility of each type it names; empty in an export that predates it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub param_visibilities: Vec<ParamVisibility>,
+}
+
+/// The types one parameter or the return type names, each with its visibility.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParamVisibility {
+    /// The parameter's position, or `return`.
+    pub param: String,
+    /// By key of `types`.
+    pub types: BTreeMap<String, String>,
 }
 
 /// One reached definition: fields in order, `repr`, generic parameters, variants and discriminants.
@@ -53,6 +65,12 @@ pub struct TypeAbi {
     pub definition: String,
     /// The types its fields name, as keys of `types`: a slot reaches the closure of its `uses`.
     pub uses: Vec<String>,
+    /// The item's visibility as written: `pub`, `pub(crate)`, `pub(in path)` or `private`; empty in an export that predates it.
+    #[serde(default)]
+    pub visibility: String,
+    /// Each struct or union field's visibility by its label (name or position, `#[cfg]` prefixed); an enum's variants share its visibility.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub field_visibilities: BTreeMap<String, String>,
 }
 
 impl ReplaceableAbi {
@@ -68,14 +86,23 @@ struct Described {
     kind: String,
     fingerprint: String,
     definition: String,
+    visibility: String,
+    field_visibilities: BTreeMap<String, String>,
     deps: Vec<ItemId>,
+}
+
+/// A slot's resolved signature, the types it names, and those each parameter and the return type name.
+struct Resolved {
+    signature: String,
+    reach: HashSet<ItemId>,
+    params: Vec<(String, HashSet<ItemId>)>,
 }
 
 struct Collector<'i, 'a> {
     index: &'i mut Index<'a>,
     unresolved: BTreeSet<String>,
     described: HashMap<ItemId, Described>,
-    /// Canonical path to the fingerprint that took it, so a cfg-gated twin gets its own key.
+    /// Canonical path to the identity (definition and visibilities) that took it, so a cfg-gated twin gets its own key.
     taken: HashMap<String, String>,
 }
 
@@ -110,25 +137,39 @@ pub(super) fn collect(
                 .ok_or_else(|| format!("{file} has no bytes {start}..{end} for `{key}`"))?;
             let item: syn::ImplItemFn =
                 syn::parse_str(source).map_err(|error| format!("{key}: {error}"))?;
-            let (signature, ids) = collector.slot(functions, key, function, &item.sig);
-            raw.push((key.clone(), signature, ids));
+            let resolved = collector.slot(functions, key, function, &item.sig);
+            raw.push((key.clone(), resolved));
         }
     }
     let mut roots = HashSet::new();
-    for (_, _, ids) in &raw {
-        roots.extend(ids.iter().copied());
+    for (_, resolved) in &raw {
+        roots.extend(resolved.reach.iter().copied());
     }
     collector.close(roots);
     let key_of = |id: &ItemId| collector.described.get(id).map(|done| done.key.clone());
     let slots = raw
         .iter()
-        .map(|(key, signature, ids)| {
-            let uses: BTreeSet<String> = ids.iter().filter_map(key_of).collect();
+        .map(|(key, resolved)| {
+            let uses: BTreeSet<String> = resolved.reach.iter().filter_map(key_of).collect();
+            let param_visibilities = resolved
+                .params
+                .iter()
+                .filter(|(_, ids)| !ids.is_empty())
+                .map(|(param, ids)| ParamVisibility {
+                    param: param.clone(),
+                    types: ids
+                        .iter()
+                        .filter_map(|id| collector.described.get(id))
+                        .map(|done| (done.key.clone(), done.visibility.clone()))
+                        .collect(),
+                })
+                .collect();
             (
                 key.clone(),
                 SlotAbi {
-                    signature: signature.clone(),
+                    signature: resolved.signature.clone(),
                     uses: uses.into_iter().collect(),
+                    param_visibilities,
                 },
             )
         })
@@ -145,6 +186,8 @@ pub(super) fn collect(
                     fingerprint: done.fingerprint.clone(),
                     definition: done.definition.clone(),
                     uses: uses.into_iter().collect(),
+                    visibility: done.visibility.clone(),
+                    field_visibilities: done.field_visibilities.clone(),
                 },
             )
         })
@@ -158,14 +201,14 @@ pub(super) fn collect(
 }
 
 impl Collector<'_, '_> {
-    /// The slot's resolved signature and the ids of the types it names.
+    /// The slot's resolved signature and the ids of the types it names, in all and per parameter.
     fn slot(
         &mut self,
         functions: &FunctionIndex,
         key: &str,
         function: &Function,
         sig: &syn::Signature,
-    ) -> (String, HashSet<ItemId>) {
+    ) -> Resolved {
         let krate = function.module.split("::").next().unwrap_or_default();
         let library = functions
             .crates
@@ -181,7 +224,11 @@ impl Collector<'_, '_> {
             Ok(module) => module,
             Err(error) => {
                 self.unresolved.insert(format!("{key}: {error}"));
-                return (print(sig.to_token_stream()), HashSet::new());
+                return Resolved {
+                    signature: print(sig.to_token_stream()),
+                    reach: HashSet::new(),
+                    params: Vec::new(),
+                };
             }
         };
         let mut canon = Canon::new(
@@ -196,7 +243,9 @@ impl Collector<'_, '_> {
             canon.owner = Some(owner);
         }
         let mut inputs = Vec::new();
-        for argument in &sig.inputs {
+        let mut reach = HashSet::new();
+        let mut params = Vec::new();
+        for (position, argument) in sig.inputs.iter().enumerate() {
             match argument {
                 FnArg::Receiver(receiver) => {
                     let Some(owner) = canon.owner.clone() else {
@@ -220,6 +269,9 @@ impl Collector<'_, '_> {
                     inputs.push(print(ty.to_token_stream()));
                 }
             }
+            let named = std::mem::take(&mut canon.reach);
+            reach.extend(named.iter().copied());
+            params.push((position.to_string(), named));
         }
         let output = match &sig.output {
             ReturnType::Default => String::new(),
@@ -229,6 +281,9 @@ impl Collector<'_, '_> {
                 format!(" -> {}", print(ty.to_token_stream()))
             }
         };
+        let named = std::mem::take(&mut canon.reach);
+        reach.extend(named.iter().copied());
+        params.push(("return".to_owned(), named));
         let mut generics = sig.generics.clone();
         generics.params = std::mem::take(&mut generics.params)
             .into_iter()
@@ -247,7 +302,12 @@ impl Collector<'_, '_> {
                 ))
         );
         let signature = format!("fn{bounds}({}){output}", inputs.join(", "));
-        (signature, canon.reach)
+        reach.extend(canon.reach);
+        Resolved {
+            signature,
+            reach,
+            params,
+        }
     }
 
     /// Describes every definition reachable from `roots`; a cycle is described once.
@@ -274,10 +334,10 @@ impl Collector<'_, '_> {
         };
         let path = path.join("::");
         let item = self.index.item(id).clone();
-        let (kind, generics, attrs) = match &item {
-            Item::Struct(item) => ("struct", &item.generics, &item.attrs),
-            Item::Enum(item) => ("enum", &item.generics, &item.attrs),
-            Item::Union(item) => ("union", &item.generics, &item.attrs),
+        let (kind, generics, attrs, vis) = match &item {
+            Item::Struct(item) => ("struct", &item.generics, &item.attrs, &item.vis),
+            Item::Enum(item) => ("enum", &item.generics, &item.attrs, &item.vis),
+            Item::Union(item) => ("union", &item.generics, &item.attrs, &item.vis),
             _ => return,
         };
         let mut canon = Canon::new(
@@ -315,17 +375,20 @@ impl Collector<'_, '_> {
         }
         let deps: Vec<ItemId> = canon.reach.into_iter().collect();
         let fingerprint = crate::functions::sha256(text.as_bytes());
+        let visibility = visibility(vis);
+        let field_visibilities = field_visibilities(&item);
+        let access: String = field_visibilities
+            .iter()
+            .map(|(label, vis)| format!("\n{label}={vis}"))
+            .collect();
+        let identity = crate::functions::sha256(format!("{text}{visibility}{access}").as_bytes());
         let mut key = path.clone();
         let mut copy = 1;
-        while self
-            .taken
-            .get(&key)
-            .is_some_and(|taken| *taken != fingerprint)
-        {
+        while self.taken.get(&key).is_some_and(|taken| *taken != identity) {
             copy += 1;
             key = format!("{path}#{copy}");
         }
-        self.taken.insert(key.clone(), fingerprint.clone());
+        self.taken.insert(key.clone(), identity);
         self.described.insert(
             id,
             Described {
@@ -333,6 +396,8 @@ impl Collector<'_, '_> {
                 kind: kind.to_owned(),
                 fingerprint,
                 definition: text,
+                visibility,
+                field_visibilities,
                 deps,
             },
         );
@@ -348,16 +413,43 @@ fn write_fields<'f>(
     for (position, field) in fields.enumerate() {
         let mut ty = field.ty.clone();
         canon.visit_type_mut(&mut ty);
-        let name = field
-            .ident
-            .as_ref()
-            .map_or_else(|| position.to_string(), ToString::to_string);
         text.push_str(&format!(
-            "{indent}{}{name}: {}\n",
-            cfg_prefix(&field.attrs),
+            "{indent}{}: {}\n",
+            field_label(field, position),
             print(ty.to_token_stream())
         ));
     }
+}
+
+/// A field's name or position, after its `#[cfg]` attributes.
+fn field_label(field: &syn::Field, position: usize) -> String {
+    let name = field
+        .ident
+        .as_ref()
+        .map_or_else(|| position.to_string(), ToString::to_string);
+    format!("{}{name}", cfg_prefix(&field.attrs))
+}
+
+/// `pub`, `pub(crate)`, `pub(in path)` as written, or `private` for none.
+fn visibility(vis: &syn::Visibility) -> String {
+    match vis {
+        syn::Visibility::Inherited => "private".to_owned(),
+        _ => print(vis.to_token_stream()),
+    }
+}
+
+/// The visibility of each field of a struct or union, by label; empty for an enum.
+fn field_visibilities(item: &Item) -> BTreeMap<String, String> {
+    let fields: Vec<&syn::Field> = match item {
+        Item::Struct(item) => item.fields.iter().collect(),
+        Item::Union(item) => item.fields.named.iter().collect(),
+        _ => Vec::new(),
+    };
+    fields
+        .into_iter()
+        .enumerate()
+        .map(|(position, field)| (field_label(field, position), visibility(&field.vis)))
+        .collect()
 }
 
 /// The `#[cfg]` attributes of a field or variant, each followed by a space.
@@ -708,29 +800,35 @@ mod tests {
         "pub fn lost(thing: &Missing) {}",
         "pub fn direct(out: &mut Vec<MobEvent>, pos: Option<Pos>, kind: Result<Kind, MobEvent>) {}",
         "pub fn defaulted(list: Defaulted) {}",
+        "pub fn hide(thing: Hidden) {}",
     ];
 
-    fn library(extra_field: &str) -> String {
+    fn library(extra_field: &str, item_vis: &str, field_vis: &str) -> String {
         format!(
             "pub struct Cx {{ pub events: Vec<MobEvent>, pub pos: Pos, pub kind: Kind }}\n\
              pub enum MobEvent {{ Spawn(u32), Hurt {{ amount: f32 }} }}\n\
              #[repr(C)] pub struct Pos {{ pub x: f32,{extra_field} pub next: Option<Box<Pos>> }}\n\
              #[repr(u8)] pub enum Kind {{ A = 1, B = 5 }}\n\
+             {item_vis}struct Hidden {{ {field_vis}id: u32, pub tag: u8 }}\n\
              pub type Events = Vec<MobEvent>;\n\
              pub type Defaulted<T = Kind> = Vec<T>;\n\
              {}\n\
              impl Cx {{\n{}\n}}\n\
-             {}\n{}\n{}\n",
-            FUNCTIONS[0], FUNCTIONS[1], FUNCTIONS[2], FUNCTIONS[3], FUNCTIONS[4]
+             {}\n{}\n{}\n{}\n",
+            FUNCTIONS[0], FUNCTIONS[1], FUNCTIONS[2], FUNCTIONS[3], FUNCTIONS[4], FUNCTIONS[5]
         )
     }
 
     fn export(extra_field: &str) -> ReplaceableAbi {
+        export_with(extra_field, "pub ", "pub ")
+    }
+
+    fn export_with(extra_field: &str, item_vis: &str, field_vis: &str) -> ReplaceableAbi {
         let tree = tempfile::tempdir().unwrap();
         let file = "crates/fixture/src/lib.rs";
         let path = tree.path().join(file);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let text = library(extra_field);
+        let text = library(extra_field, item_vis, field_vis);
         fs::write(&path, &text).unwrap();
         let mut functions = FunctionIndex::default();
         functions.crates.insert(
@@ -746,6 +844,7 @@ mod tests {
             ("fixture::lost", FUNCTIONS[2]),
             ("fixture::direct", FUNCTIONS[3]),
             ("fixture::defaulted", FUNCTIONS[4]),
+            ("fixture::hide", FUNCTIONS[5]),
         ] {
             let start = text.find(source).unwrap();
             functions.functions.insert(
@@ -781,6 +880,7 @@ mod tests {
             abi.types.keys().map(String::as_str).collect::<Vec<_>>(),
             [
                 "fixture::Cx",
+                "fixture::Hidden",
                 "fixture::Kind",
                 "fixture::MobEvent",
                 "fixture::Pos"
@@ -851,6 +951,68 @@ mod tests {
             before.types["fixture::MobEvent"].fingerprint,
             after.types["fixture::MobEvent"].fingerprint
         );
+    }
+
+    #[test]
+    fn a_non_public_parameter_type_is_reached_with_its_visibilities() {
+        let abi = export_with("", "pub(crate) ", "");
+        let hide = &abi.slots["fixture::hide"];
+        assert_eq!(hide.signature, "fn(fixture::Hidden)");
+        assert_eq!(hide.uses, ["fixture::Hidden"]);
+        assert_eq!(
+            hide.param_visibilities,
+            [ParamVisibility {
+                param: "0".into(),
+                types: BTreeMap::from([("fixture::Hidden".into(), "pub(crate)".into())]),
+            }]
+        );
+        let hidden = &abi.types["fixture::Hidden"];
+        assert_eq!(hidden.visibility, "pub(crate)");
+        assert_eq!(hidden.field_visibilities["id"], "private");
+        assert_eq!(hidden.field_visibilities["tag"], "pub");
+        let pos = &abi.types["fixture::Pos"];
+        assert_eq!(pos.visibility, "pub");
+        assert_eq!(pos.field_visibilities["next"], "pub");
+        assert!(abi.types["fixture::MobEvent"].field_visibilities.is_empty());
+    }
+
+    #[test]
+    fn a_visibility_only_change_moves_the_export_and_leaves_signature_and_layout() {
+        let before = export_with("", "pub ", "pub ");
+        let cases = [
+            ("pub(crate) ", "pub "),
+            ("pub ", ""),
+            ("pub(super) ", "pub(crate) "),
+        ];
+        for (item_vis, field_vis) in cases {
+            let after = export_with("", item_vis, field_vis);
+            let (old, new) = (
+                &before.slots["fixture::hide"],
+                &after.slots["fixture::hide"],
+            );
+            assert_eq!((&old.signature, &old.uses), (&new.signature, &new.uses));
+            let (old, new) = (
+                &before.types["fixture::Hidden"],
+                &after.types["fixture::Hidden"],
+            );
+            assert_eq!(old.fingerprint, new.fingerprint);
+            assert_eq!(old.definition, new.definition);
+            assert_ne!(old, new, "{item_vis:?} {field_vis:?}");
+            assert_ne!(before.to_json(), after.to_json());
+        }
+        let item_only = export_with("", "pub(crate) ", "pub ");
+        assert_ne!(
+            before.slots["fixture::hide"].param_visibilities,
+            item_only.slots["fixture::hide"].param_visibilities
+        );
+    }
+
+    #[test]
+    fn an_older_export_without_visibilities_still_reads() {
+        let json = r#"{"schema":1,"slots":{},"types":{"a::T":{"kind":"struct","fingerprint":"f","definition":"d","uses":[]}},"unresolved":[]}"#;
+        let parsed: ReplaceableAbi = serde_json::from_str(json).unwrap();
+        assert_eq!(parsed.types["a::T"].visibility, "");
+        assert!(parsed.types["a::T"].field_visibilities.is_empty());
     }
 
     #[test]

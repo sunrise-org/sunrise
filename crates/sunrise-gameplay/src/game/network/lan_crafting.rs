@@ -16,6 +16,7 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_items::items::{ItemStack, Items};
 use sunrise_level::containers::{BlockEntity, ModMenuType};
+use sunrise_level::fast_hash::FxHashSet;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::recipes;
 use sunrise_sim::{
@@ -51,7 +52,7 @@ impl MenuRemoval {
 #[derive(Default)]
 pub(in crate::game) struct LinkScratch {
     asked: Vec<[i32; 3]>,
-    seen: std::collections::HashSet<(i32, i32, i32)>,
+    seen: FxHashSet<(i32, i32, i32)>, // LOOKUP
     links: Vec<(i32, i32, i32)>,
 }
 
@@ -2372,7 +2373,7 @@ impl<'g> crate::game::ServerGame<'g> {
         };
         self.native_recipe_sources(lp, uuid, t.id, [pos.0, pos.1, pos.2], &mut asked);
         let mut sources = Vec::new();
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = FxHashSet::default(); // LOOKUP
         for [x, y, z] in asked {
             let at = (x, y, z);
             if at == pos || !seen.insert(at) {

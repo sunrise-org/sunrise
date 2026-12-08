@@ -785,14 +785,10 @@ impl super::MobWorld<'_> {
     }
 
     /// Reads the sky layer used by spawn checks. The light read is deferred
-    /// so levels whose sky is treated as dark do not look up a chunk.
+    /// so levels without sky light do not look up a chunk.
     #[inline]
     pub fn spawn_sky_light(&self, light: impl FnOnce() -> u8) -> i32 {
-        // Kept as before: vanilla's End has sky light, but Sunrise reads 0 there.
-        if matches!(
-            self.dimension_type.id.as_str(),
-            "minecraft:the_nether" | "minecraft:the_end"
-        ) {
+        if !self.dimension_type.height.has_skylight {
             return 0;
         }
         i32::from(light() >> 4)
@@ -1118,6 +1114,7 @@ mod mod_spawn_rule_tests {
             legacy_solid: full,
             sturdy_full: 0,
             classes: Arc::from([]),
+            class_bits: Default::default(),
             outline: Arc::from([]),
             outline_edges: Arc::from([]),
             map_color: 0,

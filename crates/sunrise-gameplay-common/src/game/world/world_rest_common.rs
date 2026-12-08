@@ -115,7 +115,7 @@ pub fn load_world_rest<P: RestPresentation + Sync>(
             &mut items, root, overlay, overlay, biomes,
         )?;
         api_values::resolve_item_registry(&items)?;
-        log::info!("load items: {:.2}s", started.elapsed().as_secs_f32());
+        log::info!("load items: {:.2}s", started.elapsed().as_secs_f32()); // java-string: startup log, not vanilla text
         progress.set(7);
         let static_view =
             sunrise_sim::lan::data::bind_static_layer(root, overlay, items.bound_tags())?;
@@ -298,6 +298,7 @@ pub fn load_world_rest<P: RestPresentation + Sync>(
             &mod_api::GameTestFunctions::default(),
         );
     log::info!(
+        // java-string: startup log, not vanilla text
         "Sunrise: resources loaded in {:.1}s; {} block states, {} items, {} biomes; {} worker threads",
         started.elapsed().as_secs_f32(),
         facts.states.len(),

@@ -192,7 +192,7 @@ fn resolve_runs(
     filters: usize,
     mut height: impl FnMut(Heightmap, i32, i32) -> i32,
 ) -> Result<Vec<Run>, BlockEditError> {
-    let mut heights: FxHashMap<(i32, i32, u8), i32> = FxHashMap::default();
+    let mut heights: FxHashMap<(i32, i32, u8), i32> = FxHashMap::default(); // LOOKUP
     let mut runs = Vec::with_capacity(edit.runs.len());
     for r in &edit.runs {
         let Some(&state) = usize::try_from(r.block).ok().and_then(|b| palette.get(b)) else {
@@ -241,7 +241,7 @@ fn make_block_entities<S: Eq + std::hash::Hash>(
     states: &[S],
     mut make: impl FnMut(&S) -> Option<BlockEntity>,
 ) -> Vec<Option<BlockEntity>> {
-    let mut none: FxHashSet<&S> = FxHashSet::default();
+    let mut none: FxHashSet<&S> = FxHashSet::default(); // LOOKUP
     states
         .iter()
         .map(|n| {

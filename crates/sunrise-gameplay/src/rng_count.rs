@@ -78,9 +78,9 @@ pub fn in_consumer<T>(_consumer: Consumer, f: impl FnOnce() -> T) -> T {
 #[cfg(not(feature = "rng-count"))]
 #[inline(always)]
 pub fn untracked_copy(
-    random: &sunrise_core::random::LegacyRandom,
+    random: &sunrise_core::random::LevelRandom,
 ) -> sunrise_core::random::LegacyRandom {
-    random.clone()
+    sunrise_core::random::LegacyRandom::from((random.state(), random.cached_gaussian()))
 }
 
 #[cfg(feature = "rng-count")]
@@ -208,6 +208,7 @@ mod tests {
             let mut lent = LentLevel::take(&mut world).expect("the level random is not lent");
             assert!(world.random.is_lent());
             {
+                let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                 let mut damage_level = DamageLevel::lent(
                     &world,
                     0,
@@ -216,6 +217,7 @@ mod tests {
                     None,
                     None,
                     &DamageHooks::NONE,
+                    &damage_tags,
                 );
                 let random = damage_level
                     .random()

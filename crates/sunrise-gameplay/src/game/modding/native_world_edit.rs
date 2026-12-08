@@ -33,7 +33,7 @@ impl ServerGame<'_> {
             .is_some_and(|threshold| ms > threshold)
         {
             log::info!(
-                "Sunrise: slow mod block edit {ms:.1} ms ({} runs, {changed} blocks)",
+                "Sunrise: slow mod block edit {ms:.1} ms ({} runs, {changed} blocks)", // java-string: spike diagnostic log, not vanilla text
                 edit.runs.len()
             );
         }

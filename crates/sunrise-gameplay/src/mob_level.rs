@@ -21,7 +21,7 @@ pub struct MobParts<'a> {
     pub mobs: &'a mut SlotColumn<Mob>,
     pub dropped: &'a mut SlotColumn<ItemEntity>,
     pub next_entity: u32,
-    pub ticked: &'a sunrise_level::fast_hash::FxHashSet<u32>,
+    pub ticked: &'a sunrise_level::fast_hash::FxHashSet<u32>, // LOOKUP
     pub items: &'a Items,
     pub facts: &'a sunrise_items::blocks::BlockFacts,
     pub world: &'a mut sunrise_level::world::World,

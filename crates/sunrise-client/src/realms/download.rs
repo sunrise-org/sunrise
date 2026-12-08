@@ -105,7 +105,7 @@ pub fn content_length(link: &str) -> u64 {
     match agent().request("HEAD", link).call() {
         Ok(response) => response
             .header("Content-Length")
-            .and_then(|value| value.trim().parse().ok())
+            .and_then(|value| value.trim().parse().ok()) // java-string: HTTP header value, not Java text
             .unwrap_or(0),
         Err(e) => {
             log::warn!("Realms: could not read the download's size: {e}");
@@ -190,7 +190,7 @@ fn fetch_to(link: &str, target: &Path, progress: &DownloadProgress) -> Result<()
     }
     let total = response
         .header("Content-Length")
-        .and_then(|value| value.trim().parse().ok())
+        .and_then(|value| value.trim().parse().ok()) // java-string: HTTP header value, not Java text
         .unwrap_or(0);
     progress.begin_file(total);
     let mut reader = response.into_reader();
@@ -342,7 +342,7 @@ fn rename_and_drop_player(world: &Path, name: &str) {
         "LevelName".into(),
         Tag::String(java_string::java_trim(name).into()),
     );
-    data.remove(&"singleplayer_uuid".into());
+    data.remove_str("singleplayer_uuid");
     if let Err(e) = crate::save::write_dat(&path, root) {
         log::warn!("Realms: could not name the downloaded world: {e}");
     }
@@ -602,7 +602,7 @@ fn parse_size(field: &[u8]) -> u64 {
         .map(|byte| *byte as char)
         .take_while(|c| *c == ' ' || c.is_ascii_digit())
         .collect::<String>();
-    let trimmed = text.trim();
+    let trimmed = text.trim(); // java-string: tar octal field, only spaces and digits
     if trimmed.is_empty() {
         0
     } else {
@@ -745,7 +745,7 @@ mod tests {
             panic!("level data");
         };
         assert_eq!(
-            data.get(&"LevelName".into()),
+            data.get_str("LevelName"),
             Some(&Tag::String("Friends".into()))
         );
         assert!(!data.contains_key(&"singleplayer_uuid".into()));

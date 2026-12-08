@@ -23,7 +23,7 @@ pub(in crate::game::server_side) fn breach_modifier<'a>(
     source: DamageKind,
     items: &'a Items,
     enchantments: &'a Enchantments,
-) -> impl FnMut(f32, &mut sunrise_core::random::LegacyRandom) -> f32 + use<'a> {
+) -> impl FnMut(f32, &mut sunrise_core::random::LevelRandom) -> f32 + use<'a> {
     let ctx = EffectContext {
         this: Some(target),
         attacker: Some("minecraft:player"),
@@ -58,14 +58,7 @@ pub(in crate::game) const KNOCKBACK_POWER: f32 = 0.7;
 /// without teams: `TamableAnimal.considersEntityAsAlly` (a pet it tamed) and
 /// `Allay.considersEntityAsAlly` (an allay that likes it).
 pub(in crate::game::server_side) fn ally_of_player(m: &Mob, player: Option<[i32; 4]>) -> bool {
-    let tamable = matches!(
-        m.species(),
-        Species::Wolf
-            | Species::Cat
-            | Species::Parrot
-            | Species::Nautilus
-            | Species::ZombieNautilus
-    );
+    let tamable = m.is_tamable_animal();
     tamable && m.extra.tame && m.extra.owner.is_some() && m.extra.owner == player
         || m.species() == Species::Allay && m.extra.tame
 }

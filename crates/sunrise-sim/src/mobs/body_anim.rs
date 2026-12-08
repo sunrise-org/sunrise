@@ -11,7 +11,7 @@ use super::{
 };
 use crate::store::base::EntityBase;
 use std::{collections::HashMap, f64::consts::PI};
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 
 pub type Animations = HashMap<String, Animation>;
 const FPI: f32 = PI as f32;
@@ -34,8 +34,8 @@ fn rot_lerp_rad(a: f32, from: f32, to: f32) -> f32 {
     from + a * diff
 }
 fn head_look(p: &mut Poses, s: &State) {
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
 }
 /// `KeyframeAnimation.apply(AnimationState, ageInTicks)`.
 fn run(animations: &Animations, name: &str, state: &AnimationState, s: &State, p: &mut Poses) {
@@ -265,8 +265,8 @@ pub fn strider(p: &mut Poses, s: &State, ridden: bool) {
     let pos = s.pos;
     let speed = s.speed.min(0.25);
     if !ridden {
-        p.xrot("body", s.x_rot.to_radians());
-        p.yrot("body", s.y_rot.to_radians());
+        p.xrot("body", s.x_rot * DEG_TO_RAD);
+        p.yrot("body", s.y_rot * DEG_TO_RAD);
     } else {
         p.xrot("body", 0.0);
         p.yrot("body", 0.0);

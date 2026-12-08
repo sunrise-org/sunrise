@@ -809,7 +809,13 @@ impl ServerGame<'_> {
         let (id, kind) = (base.id.get(), m.kind.id.clone());
         let uuid = sunrise_sim::lan::playerdata::ints_uuid(self.uuid_for(lp, id));
         let bed = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
-        let bed_exists = self.common.res.facts().get(bed).name.ends_with("_bed");
+        let bed_exists = self
+            .common
+            .res
+            .items()
+            .block_tags
+            .get("minecraft:beds")
+            .is_some_and(|tag| tag.contains(&*self.common.res.facts().get(bed).name));
         let problem = self.sleep_problem(lp, bed_exists, false);
         let mut may_continue = None;
         self.native_can_continue_sleeping(lp, uuid, "", &kind, pos, problem, &mut may_continue);

@@ -1,6 +1,7 @@
 //! Tags as resource packs' files name them (`#minecraft:logs`): the ids
 //! `data/<namespace>/tags/<registry>/<path>.json` holds, nested tags included, read from a pack
 //! overlay root (which links the vanilla data) and kept once read.
+use crate::fast_hash::FxHashMap;
 use serde_json::Value as Json;
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -44,13 +45,13 @@ pub fn bind(
     TagLayers::bind(registry, &raw, contains)
 }
 
-type TagsByName = HashMap<String, Arc<HashSet<String>>>;
+type TagsByName = FxHashMap<String, Arc<HashSet<String>>>; // LOOKUP
 
 /// The tags under one root, bound on first use of a registry.
 #[derive(Debug)]
 pub struct Tags {
     root: ResourceSource,
-    cache: Mutex<HashMap<String, TagsByName>>,
+    cache: Mutex<FxHashMap<String, TagsByName>>, // LOOKUP
     report: Json,
     empty: Arc<HashSet<String>>,
 }

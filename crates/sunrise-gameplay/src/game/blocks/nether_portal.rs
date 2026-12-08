@@ -12,12 +12,11 @@ use crate::game::entity_server::ServerEntity as _;
 use crate::game::server_side::transfer::{TransferCause, TransferIntent};
 use crate::game::{server_side::levels::LevelId, state_seam::LevelWrite};
 use mod_api::EntityId;
-use std::collections::HashMap;
 use sunrise_core::{
     geometry::{Aabb, Axis, Vec3},
     position::BlockPos,
 };
-use sunrise_gameplay::teleport_transition::{TeleportMotion, Transition, cart_known_movement};
+use sunrise_gameplay::teleport_transition::{TeleportMotion, Transition, cart_known_movement_with};
 use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_sim::mobs::{Species, spawn_rules};
@@ -196,32 +195,32 @@ struct TransferNote {
 #[derive(Default)]
 pub struct PortalLevelState {
     /// Items and mobs, by entity id.
-    pub entities: HashMap<u32, PortalState>,
+    pub entities: FxHashMap<u32, PortalState>, // LOOKUP
 }
 
 /// The server's entity portal state.
 #[derive(Default)]
 pub struct Portals {
     /// Positions before this tick's moves, by entity id.
-    pub(in crate::game) before: FxHashMap<u32, Vec3>,
+    pub(in crate::game) before: FxHashMap<u32, Vec3>, // LOOKUP
     pub pending: Vec<PendingPortal>,
-    transfers: HashMap<ActorRef, TransferNote>,
+    transfers: FxHashMap<ActorRef, TransferNote>, // LOOKUP
     /// The vehicles server players ride that went through a portal this
     /// tick, in their level, with their entry: they carry their riders
     /// (`tick_server_travel`).
     pub(in crate::game) carrying: Vec<(Dim, u32, BlockPos)>,
     /// What a carrying minecart moved by when its portal was handled, at the
     /// start of its tick: its motion is what crosses (`arrive_vehicle`).
-    pub(in crate::game) carried_motion: HashMap<u32, Vec3>,
+    pub(in crate::game) carried_motion: FxHashMap<u32, Vec3>, // LOOKUP
     /// The cooldown a carrying vehicle left with. Vanilla's copy arrives in
     /// the same tick (`Entity.restoreFrom`), so the source level ticking
     /// while the destination loads must not run it down.
-    pub carried_cooldown: HashMap<u32, i32>,
+    pub carried_cooldown: FxHashMap<u32, i32>, // LOOKUP
     /// Where a carrying vehicle stood then: its plan is taken from there
     /// (`vehicle_plan`), as vanilla's is, not from where its rider's own tick
     /// has moved it on to since.
-    pub(in crate::game) carried_at: HashMap<u32, Vec3>,
-    pub(in crate::game) present: FxHashSet<u32>,
+    pub(in crate::game) carried_at: FxHashMap<u32, Vec3>, // LOOKUP
+    pub(in crate::game) present: FxHashSet<u32>, // LOOKUP
 }
 
 impl Portals {
@@ -299,7 +298,7 @@ impl Portals {
 
 pub(in crate::game::server_side) fn rotate_y(v: Vec3, degrees: f32) -> Vec3 {
     // Vec3.yRot((float)Math.toRadians(degrees))
-    let angle = f64::from(degrees.to_radians());
+    let angle = f64::from(sunrise_core::jmath::to_radians(f64::from(degrees)) as f32);
     let (cos, sin) = (
         f64::from(sunrise_core::geometry::trig::cos(angle)),
         f64::from(sunrise_core::geometry::trig::sin(angle)),
@@ -1030,10 +1029,13 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         tag: &mut Tag,
     ) {
-        sunrise_sim::nether_portal::put_portal_cooldown(
-            tag,
-            sunrise_sim::nether_portal::portal_cooldown(&lp.lv.portal_states.entities, id),
-        );
+        let cooldown = lp
+            .lv
+            .portal_states
+            .entities
+            .get(&id)
+            .map_or(0, |s| s.cooldown);
+        sunrise_sim::nether_portal::put_portal_cooldown(tag, cooldown);
     }
     /// `Entity.saveWithoutId`: the modeled non-arrow projectile codecs
     /// share the live cooldown between command reads and chunk writes.
@@ -1604,7 +1606,7 @@ impl crate::game::ServerGame<'_> {
             let cart = family == Some(Family::Cart);
             // `PositionMoveRotation.of(this)` takes a cart's `getKnownMovement`.
             let known = if cart {
-                cart_known_movement(velocity)
+                cart_known_movement_with(velocity, self.minecart_improvements())
             } else {
                 velocity
             };
@@ -1949,6 +1951,8 @@ impl crate::game::ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::tables::GameItems as _;
+
+use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
 

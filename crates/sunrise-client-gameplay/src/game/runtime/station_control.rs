@@ -316,7 +316,14 @@ impl crate::game::ClientGame<'_> {
                         .extra
                         .chested = true;
                 }
-                self.open_mount_menu(lp, key);
+                let tags = self
+                    .client
+                    .remote
+                    .as_ref()
+                    .and_then(|r| r.tag_generation())
+                    .cloned()
+                    .ok_or("the world has no synced tags")?;
+                self.open_mount_menu(lp, key, &tags);
                 ok()
             }
             "close" => {

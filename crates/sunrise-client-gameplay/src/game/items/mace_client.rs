@@ -1,5 +1,5 @@
 use crate::game::ClientGame;
-use sunrise_core::{position::BlockPos, random::RandomSource};
+use sunrise_core::{jmath, position::BlockPos, random::RandomSource};
 use sunrise_gameplay_common::game::mace_common::KNOCKBACK_RADIUS;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 
@@ -41,8 +41,8 @@ impl ClientGame<'_> {
         while (i as f32) < count as f32 / 1.5 {
             let r = self.client.particles.0.random();
             let angle = f64::from(i);
-            let x = center[0] + KNOCKBACK_RADIUS * angle.cos() + r.next_gaussian() / 2.0;
-            let z = center[2] + KNOCKBACK_RADIUS * angle.sin() + r.next_gaussian() / 2.0;
+            let x = center[0] + KNOCKBACK_RADIUS * jmath::cos(angle) + r.next_gaussian() / 2.0;
+            let z = center[2] + KNOCKBACK_RADIUS * jmath::sin(angle) + r.next_gaussian() / 2.0;
             let v = [
                 r.next_gaussian() * far,
                 r.next_gaussian() * far,

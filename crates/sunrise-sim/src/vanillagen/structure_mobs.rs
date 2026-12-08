@@ -5,6 +5,7 @@
 use crate::{
     enchant::Enchantments,
     entity_nbt,
+    fast_hash::{FxHashMap, FxHashSet},
     items::Items,
     mobs::{
         Mob, MobType, MobTypes,
@@ -19,7 +20,7 @@ use crate::{
 };
 use mod_api::EntityId;
 use std::{
-    collections::{HashMap, HashSet},
+    collections::HashMap,
     path::PathBuf,
     sync::{
         Arc, Mutex, OnceLock, Weak,
@@ -40,8 +41,8 @@ use {
 
 struct Data {
     types: HashMap<String, Arc<MobType>>,
-    biome_tags: HashMap<String, HashSet<String>>,
-    structure_tags: HashMap<String, HashSet<String>>,
+    biome_tags: FxHashMap<String, FxHashSet<String>>, // LOOKUP
+    structure_tags: FxHashMap<String, FxHashSet<String>>, // LOOKUP
     variants: crate::mobs::variants::VariantTables,
     enchantments: Enchantments,
     items: Arc<Items>,
@@ -80,20 +81,17 @@ fn load(root: &std::path::Path, defaults: &ItemDefaults, items: &MobItems) -> Op
     let types = MobTypes::load(root).ok()?.types;
     let camel = types.get("minecraft:camel_husk")?;
     let camel_husk = (camel.width as f32, camel.height as f32);
+    let tags = |kind: &str| {
+        crate::items::load_tags(root, kind, &sunrise_world::loot::PackOverlay::NONE)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(k, v)| (k, v.into_iter().collect::<FxHashSet<_>>()))
+            .collect::<FxHashMap<_, _>>()
+    };
     Some(Data {
         types: types.into_iter().map(|(k, t)| (k, Arc::new(t))).collect(),
-        biome_tags: crate::items::load_tags(
-            root,
-            "worldgen/biome",
-            &sunrise_world::loot::PackOverlay::NONE,
-        )
-        .unwrap_or_default(),
-        structure_tags: crate::items::load_tags(
-            root,
-            "worldgen/structure",
-            &sunrise_world::loot::PackOverlay::NONE,
-        )
-        .unwrap_or_default(),
+        biome_tags: tags("worldgen/biome"),
+        structure_tags: tags("worldgen/structure"),
         variants: crate::mobs::variants::VariantTables::load_prepared(root),
         enchantments: Enchantments::load(root, defaults).ok()?,
         // Prepared tags preserve spawn enchantment selection across server overlays.
@@ -369,7 +367,7 @@ fn tree(
 ) -> Compound {
     let (base, m, raw) = &mobs[i];
     let mut c = saved_mob(m, base, raw.as_ref(), dimension, items, variants);
-    c.remove(&"UUID".into());
+    c.remove_str("UUID");
     let riders: Vec<Tag> = (0..mobs.len())
         .filter(|&j| mobs[j].1.extra.mount == Some(base.id.get()))
         .map(|j| Tag::Compound(tree(mobs, j, dimension, items, variants)))
@@ -393,7 +391,7 @@ impl StructureMobs for StructureMobFinalizer {
         };
         let mut raw = Tag::Compound(nbt.clone());
         if let Tag::Compound(c) = &mut raw {
-            c.remove(&"sunrise:finalize".into());
+            c.remove_str("sunrise:finalize");
         }
         let Some(body) =
             entity_nbt::mob_from_nbt_with_variants(&raw, &data.types, 1, None, &data.variants)
@@ -909,7 +907,7 @@ mod tests {
         let Some(Tag::Compound(mut nbt)) = entities[0].get("nbt").cloned() else {
             panic!("no nbt");
         };
-        nbt.remove(&"UUID".into());
+        nbt.remove_str("UUID");
         let item_data =
             crate::test_resources::item_data(&root, DataLoadOrigin::ServerDataLoad).unwrap();
         let hook = StructureMobFinalizer::new(root, "minecraft:the_nether", item_data);

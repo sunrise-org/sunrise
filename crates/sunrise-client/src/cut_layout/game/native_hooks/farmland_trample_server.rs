@@ -50,6 +50,7 @@ pub(crate) mod tests {
                             {
                                 let host = sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 };
                                 let view = host.mob_world_base(&[]);
+                                let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                                 let mut level = DamageLevel::lent(
                                     &lp2.common.lv.world,
                                     game.level_data.game_time,
@@ -60,6 +61,7 @@ pub(crate) mod tests {
                                     )),
                                     Some(&game.pack.block_registries),
                                     &game.damage_hooks,
+                                    &damage_tags,
                                 );
                                 for walking in [false, true] {
                                     let (start_y, velocity) = if walking {
@@ -124,6 +126,7 @@ pub(crate) mod tests {
                                 (None, Some(tables)) => &tables.items,
                                 (None, None) => game.common.res.items(),
                             };
+                            let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                             let mut motion = MotionWorld {
                                 side: &side,
                                 entities: &[],
@@ -136,6 +139,7 @@ pub(crate) mod tests {
                                 health_rules: game.common.level_data.health_rules,
                                 health: &game.common.health_resources,
                                 tag_items: Some(items),
+                                damage_tags: &damage_tags,
                                 loop_context: &game.common.loop_context,
                                 damage_hooks: &game.common.damage_hooks,
                                 block_registries: Some(&game.common.pack.block_registries),

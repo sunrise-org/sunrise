@@ -2,9 +2,11 @@
 //! breezes shoot, and the burst they make (`ServerExplosion` with
 //! `TRIGGER_BLOCK`: no damage, only knockback and the blocks that react).
 use crate::game::ServerGame;
-use std::collections::BTreeSet;
+use std::cmp::Ordering;
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3},
+    java_hash_map::JavaKey,
+    java_hash_set::JavaHashSet,
     position::BlockPos,
     random::RandomSource,
 };
@@ -27,7 +29,7 @@ use sunrise_sim::{
         query::{QueryControl, QueryHit, QueryRoute},
     },
 };
-use sunrise_world::level::{PlayerContext, classes::Class};
+use sunrise_world::level::{BlockData, PlayerContext, classes::Class};
 
 /// `WindCharge.RADIUS` and the knockback multiplier of its damage calculator.
 pub(in crate::game) const PLAYER_RADIUS: f32 = 1.2;
@@ -157,14 +159,34 @@ fn wind_rule<E: Entity>(
 pub fn above_the_top(shape: LevelShape, y: f64) -> bool {
     y >= f64::from(shape.max_y() + 30)
 }
-/// Whether a block reacts to a wind charge's burst by being used.
-pub(in crate::game::server_side) fn triggers(name: &str) -> bool {
-    let n = name.trim_start_matches("minecraft:");
-    // Doors and trapdoors open unless iron; buttons, levers and bells react.
-    (n.ends_with("_door") || n.ends_with("_trapdoor")) && !n.starts_with("iron_")
-        || n.ends_with("_button")
-        || n == "lever"
-        || n == "bell"
+/// `BlockPos` with Java `Vec3i.hashCode` / `compareTo`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PosKey([i32; 3]);
+impl JavaKey for PosKey {
+    fn java_hash(&self) -> i32 {
+        let [x, y, z] = self.0;
+        y.wrapping_add(z.wrapping_mul(31))
+            .wrapping_mul(31)
+            .wrapping_add(x)
+    }
+    fn comparable_compare(&self, other: &Self) -> Option<Ordering> {
+        let ([x, y, z], [ox, oy, oz]) = (self.0, other.0);
+        Some(y.cmp(&oy).then(z.cmp(&oz)).then(x.cmp(&ox)))
+    }
+    fn tie_break(&self, _other: &Self) -> Ordering {
+        Ordering::Less
+    }
+}
+/// `onExplosionHit` for a wind charge: doors and trapdoors whose set type `canOpenByWindCharge`, buttons, levers and bells.
+pub(in crate::game::server_side) fn triggers(data: &BlockData) -> bool {
+    ((data.is(Class::Door) || data.is(Class::TrapDoor))
+        && data
+            .set_type
+            .as_ref()
+            .is_some_and(|set| set.can_open_by_wind_charge))
+        || data.is(Class::Button)
+        || data.is(Class::Lever)
+        || data.is(Class::Bell)
 }
 impl ServerGame<'_> {
     /// `WindChargeItem.use`.
@@ -543,7 +565,7 @@ impl ServerGame<'_> {
             .cloned()
             .unwrap_or_default();
         let (min_y, max_y) = (lp.common.lv.world.bottom_y(), lp.common.lv.world.top_y());
-        let mut set: BTreeSet<[i32; 3]> = BTreeSet::new();
+        let mut set: JavaHashSet<PosKey> = JavaHashSet::default(); // ORDER: ServerExplosion.calculateExplodedPositions toBlowSet
         for xx in 0..16 {
             for yy in 0..16 {
                 for zz in 0..16 {
@@ -581,7 +603,7 @@ impl ServerGame<'_> {
                             power -= (3_600_000.0_f32 + 0.3) * 0.3;
                         }
                         if power > 0.0 {
-                            set.insert(pos);
+                            set.insert(PosKey(pos));
                         }
                         for i in 0..3 {
                             at[i] += d[i] * f64::from(0.3_f32);
@@ -591,7 +613,7 @@ impl ServerGame<'_> {
                 }
             }
         }
-        set.into_iter().collect()
+        set.iter().map(|key| key.0).collect()
     }
     /// `ServerExplosion.hurtEntities` for a calculator that damages nothing:
     /// knockback scaled by distance, exposure and the multiplier. Returns the
@@ -1071,15 +1093,16 @@ impl ServerGame<'_> {
         pos: [i32; 3],
     ) -> Result<()> {
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let data = self.common.res.behaviours().data(state);
+        let (gate, candle, door, reacts) = (
+            data.is(Class::FenceGate),
+            data.is(Class::AbstractCandle),
+            data.is(Class::Door),
+            triggers(data),
+        );
         // FenceGateBlock.onExplosionHit tests power and toggles the gate
         // without turning it towards anyone, as a click would.
-        if self
-            .common
-            .res
-            .behaviours()
-            .data(state)
-            .is(Class::FenceGate)
-        {
+        if gate {
             if self.with_level(lp, |b, level, ticks| {
                 b.fence_gate_exploded(level, ticks, BlockPos::new(pos[0], pos[1], pos[2]))
             }) {
@@ -1095,7 +1118,7 @@ impl ServerGame<'_> {
                 .state(state)
                 .and_then(|s| s.properties.get(key).cloned())
         };
-        if name.ends_with("candle") || name.ends_with("candle_cake") {
+        if candle {
             // AbstractCandleBlock.onExplosionHit: extinguish(null, ...), the
             // candle's own sound and a block-change game event (the smoke is a
             // client-level particle, which a server level never draws).
@@ -1105,7 +1128,7 @@ impl ServerGame<'_> {
             self.server_process_level_events(lp)?;
             return Ok(());
         }
-        if !triggers(&name) {
+        if !reacts {
             return Ok(());
         }
         // BellBlock.onExplosionHit: attemptToRing with no direction, so the bell
@@ -1120,7 +1143,7 @@ impl ServerGame<'_> {
         }
         // Doors react in their lower half only; powered ones and pressed
         // buttons stay as they are.
-        if name.ends_with("_door") && prop(self, "half").as_deref() != Some("lower") {
+        if door && prop(self, "half").as_deref() != Some("lower") {
             return Ok(());
         }
         if prop(self, "powered").as_deref() == Some("true") && &*name != "minecraft:lever" {
@@ -1170,17 +1193,6 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 pub(in crate::game) mod tests {
     use super::*;
 
-    #[test]
-    fn a_burst_opens_wooden_doors_but_not_iron_ones() {
-        assert!(triggers("minecraft:oak_door"));
-        assert!(triggers("minecraft:copper_trapdoor"));
-        assert!(!triggers("minecraft:iron_door"));
-        assert!(!triggers("minecraft:iron_trapdoor"));
-        assert!(triggers("minecraft:lever"));
-        assert!(triggers("minecraft:stone_button"));
-        assert!(triggers("minecraft:bell"));
-        assert!(!triggers("minecraft:stone"));
-    }
     #[test]
     fn a_deflected_projectile_turns_around_at_half_speed() {
         let mut p = Projectile::new(ProjectileKind::Snowball, Vec3::ZERO, None);

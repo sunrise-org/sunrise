@@ -15,15 +15,41 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::boats_common::{
     BUBBLE_DOWN_EVENT, BUBBLE_TIME, BUBBLE_UP_EVENT, Boat, WIDTH, reached_cells,
 };
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_items::{blocks::Fluid, items::ItemStack};
 use sunrise_sim::motion::RiddenBoat;
 use sunrise_sim::store::{
     base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase},
+    classes_generated::{AbstractBoatC, EntityC, VehicleEntityC},
     cold::ColdBase,
-    entity_store::FamilyBody,
+    entity_store::{FamilyBody, ServerEdit},
     key::EntityKey,
     occupant::ServerOccupant,
 };
+
+/// Writes the synced slots of the boat `key` from its row.
+fn write_boat_slots(edit: &mut ServerEdit<'_>, bodies: &LevelBodies, key: EntityKey) {
+    let Some(b) = bodies.boats.get(key) else {
+        return;
+    };
+    let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+        return;
+    };
+    if let Some(mut view) = synced.view::<EntityC>() {
+        let _ = view.set(EntityC::DATA_TICKS_FROZEN, b.ticks_frozen);
+        let _ = view.set(EntityC::DATA_NO_GRAVITY, b.no_gravity);
+    }
+    if let Some(mut view) = synced.view::<VehicleEntityC>() {
+        let _ = view.set(VehicleEntityC::DATA_ID_HURT, b.hurt_time);
+        let _ = view.set(VehicleEntityC::DATA_ID_HURTDIR, b.hurt_dir);
+        let _ = view.set(VehicleEntityC::DATA_ID_DAMAGE, b.damage);
+    }
+    if let Some(mut view) = synced.view::<AbstractBoatC>() {
+        let _ = view.set(AbstractBoatC::DATA_ID_PADDLE_LEFT, b.paddling[0]);
+        let _ = view.set(AbstractBoatC::DATA_ID_PADDLE_RIGHT, b.paddling[1]);
+        let _ = view.set(AbstractBoatC::DATA_ID_BUBBLE_TIME, b.bubble_time);
+    }
+}
 
 /// The base and boat body of the live boat `key`.
 fn boat_row(
@@ -57,6 +83,15 @@ pub(in crate::game::server_side) fn saved_fire(tag: &Tag) -> i32 {
     i32::from(sunrise_sim::save::number(tag.get("Fire")).unwrap_or(0) as i16)
 }
 impl crate::game::ServerGame<'_> {
+    /// Mirrors the boat `key`'s row into its synced slots; unchanged values write nothing.
+    pub(in crate::game) fn sync_boat_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        self.edit_server_with_bodies(lp, |edit, bodies| write_boat_slots(edit, bodies, key));
+    }
+
     pub(in crate::game) fn record_boat_lid_movement(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -109,6 +144,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
             b.wear_off_hurt();
         }
+        self.sync_boat_slots(lp, key);
         let driven = !self.server_boat_can_simulate_movement(lp, id);
         if !driven {
             let from = pos;
@@ -122,6 +158,7 @@ impl crate::game::ServerGame<'_> {
                 (b.yaw, b.pitch, b.ground.on_ground, b.fall_distance);
             let stored = self.store_boat_back(&mut lp.common, key, id, b);
             if stored {
+                self.sync_boat_slots(lp, key);
                 let mut edit = self.edit_server(lp);
                 let _ = edit.set_position(ServerOccupant::Entity(key), pos);
                 if let Some((mut actor, _)) = edit.turn_view(key) {
@@ -153,7 +190,7 @@ impl crate::game::ServerGame<'_> {
     ) -> EntityKey {
         let bounds = boat.bounds_at(base.position());
         let kind = base.kind;
-        crate::game::server_side::entity_io::admit_loaded_body(
+        let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,
             base,
@@ -166,7 +203,9 @@ impl crate::game::ServerGame<'_> {
                 bodies.boats.insert(key, boat);
             },
         )
-        .expect("a new boat's id and UUID are free in its pinned level")
+        .expect("a new boat's id and UUID are free in its pinned level");
+        self.sync_boat_slots(lp, key);
+        key
     }
 
     /// The rest of `AbstractBoat.tick` for the boat `key`: lava, fire, snow, ejection, bubble columns and contacts.
@@ -233,6 +272,7 @@ impl crate::game::ServerGame<'_> {
         if b.bubble_time == 0 {
             b.bubble_time = BUBBLE_TIME;
         }
+        self.sync_boat_slots(lp, key);
         if !self.common.boat_splash_roll(&mut lp.common, key) {
             return;
         }
@@ -276,14 +316,15 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         vel: &mut Vec3,
     ) {
-        let Some(down) = lp
+        let counted = lp
             .common
             .lv
             .bodies
             .boats
             .get_mut(key)
-            .and_then(Boat::tick_bubble_countdown)
-        else {
+            .and_then(Boat::tick_bubble_countdown);
+        self.sync_boat_slots(lp, key);
+        let Some(down) = counted else {
             return;
         };
         let Some((base, _)) = boat_row(lp, key) else {
@@ -476,6 +517,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 now
             });
+            self.sync_boat_slots(lp, key);
             if before > 0 && now <= 0 {
                 self.extinguish_sound([at.x, at.y, at.z]);
             }
@@ -717,6 +759,7 @@ impl crate::game::ServerGame<'_> {
             b.paddling = paddles;
             b.paddle_controller = true;
         }
+        self.sync_boat_slots(lp, boat);
     }
     /// `handleMoveVehicle` for a boat once its client move is applied: its previous pose, ground and fall (`AbstractBoat.checkFallDamage`).
     pub(in crate::game) fn server_boat_after_client_move(
@@ -1062,6 +1105,7 @@ impl crate::game::ServerGame<'_> {
         b.damage += damage * 10.0;
         let destroyed = creative || b.damage > 40.0;
         let (item, slots) = (b.entity_type(), b.items.len());
+        self.sync_boat_slots(lp, key);
         let at = lp.common.lv.store.base(key)?.position().components();
         if destroyed {
             self.native_vehicle_destroy(lp, "boat", at);

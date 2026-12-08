@@ -104,12 +104,6 @@ impl Tracked {
     }
 }
 
-/// An item has joined the client level, but has no stack to draw yet.
-pub(in crate::game) struct PendingItem {
-    pub(in crate::game) position: [f64; 3],
-    pub(in crate::game) velocity: Vec3,
-}
-
 /// `Minecraft.services()` trust keys, fetched once per connection off the game thread.
 pub enum ServicesKeys {
     Pending,
@@ -420,8 +414,6 @@ pub struct Remote {
     /// `Entity.tickCount` of the local player: its ticks in the client level since the player
     /// was made (Login or Respawn, then the server's first teleport).
     pub(in crate::game) own_tick_count: i32,
-    /// Item entities waiting for their item data: where they are and their motion.
-    pub(in crate::game) pending_items: HashMap<i32, PendingItem>,
     pub health: (f32, i32, f32),
     /// `LocalPlayer.flashOnSetHealth`: set by the first health the server
     /// sends; from then on a drop starts the hurt animation.

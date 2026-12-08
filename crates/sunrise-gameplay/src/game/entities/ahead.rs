@@ -116,16 +116,7 @@ impl ItemTables<'_> {
             &self.motion.fluids,
             self.context,
         );
-        item.water_entry(
-            id,
-            *pos,
-            *ticks,
-            fall,
-            water > 0.0,
-            *ticks == 0,
-            before,
-            splash,
-        );
+        item.water_entry(*pos, fall, water > 0.0, *ticks == 0, before, splash);
         ItemEntity::lava_fall(fall, *ticks > 0 && lava > 0.0);
         let mut step = item.tick_move_before_block_effects(
             id,
@@ -238,7 +229,7 @@ impl ItemTables<'_> {
             &self.motion.fluids,
             self.context,
         );
-        item.water_entry(id, *pos, *ticks, fall, water > 0.0, false, before, splash);
+        item.water_entry(*pos, fall, water > 0.0, false, before, splash);
         alive
     }
 }

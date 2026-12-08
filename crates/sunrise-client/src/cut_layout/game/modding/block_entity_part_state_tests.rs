@@ -30,7 +30,7 @@ const PROGRESS_API_CODEC: mod_api::AttachmentCodec<i32> = mod_api::AttachmentCod
         }
         Ok(Some([("n".into(), Tag::Int(*n))].into()))
     },
-    decode: |saved: &Compound, _| match saved.get(&"n".into()) {
+    decode: |saved: &Compound, _| match saved.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },
@@ -43,7 +43,7 @@ const PROGRESS_CODEC: AttachmentCodec<i32> = AttachmentCodec {
         }
         Ok(Some([("n".into(), Tag::Int(*n))].into()))
     },
-    decode: |saved: &Compound, _| match saved.get(&"n".into()) {
+    decode: |saved: &Compound, _| match saved.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },
@@ -538,10 +538,10 @@ fn part_state_is_per_block_entity_through_ticks_transactions_and_replacement() {
             let mut raw = saved
                 .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                 .unwrap();
-            let Some(Tag::Compound(names)) = raw.get_mut(&"part_state".into()) else {
+            let Some(Tag::Compound(names)) = raw.get_str_mut("part_state") else {
                 unreachable!()
             };
-            let Some(Tag::Compound(entry)) = names.get_mut(&"progress".into()) else {
+            let Some(Tag::Compound(entry)) = names.get_str_mut("progress") else {
                 unreachable!()
             };
             entry.insert("value".into(), Tag::Compound(bad));
@@ -1361,14 +1361,14 @@ fn saved_value(
         .attachments(pos)?
         .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
         .unwrap();
-    let Some(Tag::Compound(names)) = saved.get(&"part_state_fixture".into()) else {
+    let Some(Tag::Compound(names)) = saved.get_str("part_state_fixture") else {
         return None;
     };
     let Some(Tag::Compound(entry)) = names.get(&name.into()) else {
         return None;
     };
-    match entry.get(&"value".into()) {
-        Some(Tag::Compound(value)) => match value.get(&"n".into()) {
+    match entry.get_str("value") {
+        Some(Tag::Compound(value)) => match value.get_str("n") {
             Some(Tag::Int(n)) => Some(*n),
             _ => None,
         },
@@ -1488,12 +1488,10 @@ fn part_state_counts_ticks_across_chunk_reload() {
                         .unwrap()
                         .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                         .unwrap();
-                    let Some(Tag::Compound(names)) = raw.get_mut(&"part_state_fixture".into())
-                    else {
+                    let Some(Tag::Compound(names)) = raw.get_str_mut("part_state_fixture") else {
                         unreachable!()
                     };
-                    let Some(Tag::Compound(count)) = names.get_mut(&"part_state_count".into())
-                    else {
+                    let Some(Tag::Compound(count)) = names.get_str_mut("part_state_count") else {
                         unreachable!()
                     };
                     count.insert(
@@ -1515,15 +1513,15 @@ fn part_state_counts_ticks_across_chunk_reload() {
                         .unwrap()
                         .try_to_nbt(sunrise_mod_runtime::attachments::CodecContext::empty())
                         .unwrap();
-                    let Some(Tag::Compound(names)) = after.get(&"part_state_fixture".into()) else {
+                    let Some(Tag::Compound(names)) = after.get_str("part_state_fixture") else {
                         unreachable!()
                     };
-                    let Some(Tag::Compound(before)) = raw.get(&"part_state_fixture".into()) else {
+                    let Some(Tag::Compound(before)) = raw.get_str("part_state_fixture") else {
                         unreachable!()
                     };
                     assert_eq!(
-                        names.get(&"part_state_count".into()),
-                        before.get(&"part_state_count".into()),
+                        names.get_str("part_state_count"),
+                        before.get_str("part_state_count"),
                         "its bytes are kept"
                     );
                     assert_eq!(saved_value(game, lp, pos, "part_state_mark"), Some(1));

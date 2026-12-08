@@ -15,9 +15,9 @@ use mod_api::EquipmentSlot;
 use serde_json::Value;
 use sunrise_core::{
     geometry::Vec3,
-    jmath::round_f32,
+    jmath::{self, round_f32},
     position::BlockPos,
-    random::{LegacyRandom, RandomSource},
+    random::{EntityRandom, LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::{
     commands_common::{CommandsCommonGameExt2 as _, body_by_id_mut},
@@ -98,8 +98,8 @@ pub(in crate::game) fn look_impulse(effect: &Value, level: u32, yaw: f32, pitch:
     // the double direction. Do not replace this with double Euler rotation.
     let half_y = (-yaw * (std::f32::consts::PI / 180.0)) * 0.5;
     let half_x = (pitch * (std::f32::consts::PI / 180.0)) * 0.5;
-    let sy = f64::from(half_y).sin() as f32;
-    let sx = f64::from(half_x).sin() as f32;
+    let sy = jmath::sin(f64::from(half_y)) as f32;
+    let sx = jmath::sin(f64::from(half_x)) as f32;
     let cy = sunrise_assets::math::cos_from_sin(sy, half_y);
     let cx = sunrise_assets::math::cos_from_sin(sx, half_x);
     let (x, y, z, w) = (cy * sx, sy * cx, -sy * sx, cy * cx);
@@ -128,6 +128,7 @@ pub(in crate::game::server_side) fn block_break_speed_factor(value: Option<f64>)
 /// Says once per item that its parts' `xp_repair_ratio` answered `ratio`,
 /// which isn't finite.
 pub(in crate::game::server_side) fn refuse_xp_repair_ratio(item: &str, ratio: f32) {
+    // LOOKUP
     static REFUSED: std::sync::Mutex<std::collections::BTreeSet<String>> =
         std::sync::Mutex::new(std::collections::BTreeSet::new());
     if REFUSED
@@ -339,14 +340,17 @@ impl ServerGame<'_> {
         }
         let enchantments = self.stations().enchantments.clone();
         let mut level_random = lp.common.lv.world.random.get().clone();
-        let mut fallback = crate::rng_count::untracked_copy(&level_random);
+        let mut fallback = EntityRandom::own(LegacyRandom::from((
+            level_random.state(),
+            level_random.cached_gaussian(),
+        )));
         let authoritative = self.common.is_logical_server();
         if authoritative && ctx.this_motion.is_none() {
             ctx.this_motion = victim
                 .and_then(|id| self.enchantment_actor(lp, id as i32))
                 .and_then(|actor| actor.motion);
         }
-        let mut evaluate = |victim_random: &mut LegacyRandom| {
+        let mut evaluate = |victim_random: &mut EntityRandom| {
             enchantments.modify_entity_value(
                 &levels,
                 component,
@@ -415,7 +419,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        effect: impl FnOnce(&mut LegacyRandom) -> R,
+        effect: impl FnOnce(&mut EntityRandom) -> R,
     ) -> Option<R> {
         match self.combat_player(lp, id) {
             Some(CombatPlayer::Actor) => {
@@ -456,8 +460,8 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
-    ) -> Option<LegacyRandom> {
-        fn copy(random: &LegacyRandom) -> LegacyRandom {
+    ) -> Option<EntityRandom> {
+        fn copy(random: &EntityRandom) -> EntityRandom {
             random.clone()
         }
         match self.combat_player(lp, id) {
@@ -2393,7 +2397,7 @@ pub(in crate::game::server_side) fn repair_from_xp(
     items: Option<&Items>,
     stack: &ItemStack,
     amount: i32,
-    random: &mut LegacyRandom,
+    random: &mut LevelRandom,
 ) -> u32 {
     let ctx = EffectContext {
         tool: Some(&stack.item),
@@ -2471,7 +2475,7 @@ fn soul_speed_particle(
     position: [f64; 3],
     moved: [f64; 3],
     width: f64,
-    random: &mut LegacyRandom,
+    random: &mut EntityRandom,
 ) -> ([f64; 3], [f64; 3]) {
     let x = position[0] + (random.next_double() - 0.5) * width;
     let z = position[2] + (random.next_double() - 0.5) * width;
@@ -2484,7 +2488,7 @@ fn soul_speed_particle(
 pub(in crate::game) fn enchantment_sound<'a>(
     effect: &'a Value,
     level: u32,
-    random: &mut LegacyRandom,
+    random: &mut EntityRandom,
 ) -> Option<(&'a str, f32, f32)> {
     use super::projectile_spawned::{float_provider, level_sound};
     let sound = level_sound(effect, level)?;
@@ -2560,7 +2564,7 @@ pub(in crate::game) mod tests {
         pick_mending_slot, repair_from_xp, repaired_and_left, soul_speed_particle,
     };
 
-    use sunrise_core::random::{LegacyRandom, RandomSource};
+    use sunrise_core::random::{EntityRandom, LegacyRandom, LevelRandom, RandomSource};
     use sunrise_items::items::ItemStack;
     use sunrise_world::loot::PackOverlay;
 
@@ -2778,8 +2782,8 @@ pub(in crate::game) mod tests {
         for seed in 0..32 {
             let mut l_rng = LegacyRandom::new(seed);
             let mut expected_level = l_rng.clone();
-            let mut w_rng = LegacyRandom::new(seed + 1_000);
-            let mut expected_wearer = w_rng.clone();
+            let mut w_rng = EntityRandom::own(LegacyRandom::new(seed + 1_000));
+            let mut expected_wearer = LegacyRandom::new(seed + 1_000);
             let particle = soul_speed_particle(pos, moved, width, &mut w_rng);
             let want_x = pos[0] + (expected_wearer.next_double() - 0.5) * width;
             let want_z = pos[2] + (expected_wearer.next_double() - 0.5) * width;
@@ -2833,7 +2837,7 @@ pub(in crate::game) mod tests {
             stack.set_crafting_enchantments(vec![("pack:xp_repair".into(), 1)]);
             stack
         };
-        let mut random = LegacyRandom::new(7);
+        let mut random = LevelRandom::for_level(LegacyRandom::new(7));
         // The sword matches: 5 xp repairs 10 of the stack's 20 damage and uses
         // it all up; 2 damage would eat 1 xp (2 * 5 / 10, vanilla's integer
         // order) and leave 4.

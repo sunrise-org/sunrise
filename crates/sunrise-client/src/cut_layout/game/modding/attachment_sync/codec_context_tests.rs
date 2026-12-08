@@ -94,13 +94,13 @@ const REG_CODEC: AttachmentCodec<RegData> = AttachmentCodec {
         ])))
     },
     decode: |tag, ctx| {
-        let Some(Tag::String(block)) = tag.get(&"block".into()) else {
+        let Some(Tag::String(block)) = tag.get_str("block") else {
             return Err(AttachmentError::Decode);
         };
-        let Some(Tag::String(item)) = tag.get(&"item".into()) else {
+        let Some(Tag::String(item)) = tag.get_str("item") else {
             return Err(AttachmentError::Decode);
         };
-        let Some(Tag::String(biome)) = tag.get(&"biome".into()) else {
+        let Some(Tag::String(biome)) = tag.get_str("biome") else {
             return Err(AttachmentError::Decode);
         };
         let block = ctx
@@ -154,7 +154,7 @@ const OPTIONAL_DISK_CODEC: AttachmentCodec<i32> = AttachmentCodec {
             Ok(Some(Compound::from([("n".into(), Tag::Int(*n))])))
         }
     },
-    decode: |tag, _| match tag.get(&"n".into()) {
+    decode: |tag, _| match tag.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },
@@ -180,7 +180,7 @@ const OPTIONAL_SYNC_CODEC: AttachmentSyncCodec<i32> = AttachmentSyncCodec {
             ("init".into(), Tag::Byte(i8::from(initial))),
         ])))
     },
-    decode: |tag, _| match tag.get(&"n".into()) {
+    decode: |tag, _| match tag.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },
@@ -193,7 +193,7 @@ const FAILING_CODEC: AttachmentCodec<i32> = AttachmentCodec {
         }
         Ok(Some(Compound::from([("n".into(), Tag::Int(*n))])))
     },
-    decode: |tag, _| match tag.get(&"n".into()) {
+    decode: |tag, _| match tag.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },
@@ -201,7 +201,7 @@ const FAILING_CODEC: AttachmentCodec<i32> = AttachmentCodec {
 
 const SIBLING_CODEC: AttachmentCodec<i32> = AttachmentCodec {
     encode: |n, _| Ok(Some(Compound::from([("n".into(), Tag::Int(*n))]))),
-    decode: |tag, _| match tag.get(&"n".into()) {
+    decode: |tag, _| match tag.get_str("n") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(AttachmentError::Decode),
     },
@@ -535,7 +535,7 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
                     snapshot[0].changes[0]
                         .value
                         .as_ref()
-                        .and_then(|c| c.get(&"init".into())),
+                        .and_then(|c| c.get_str("init")),
                     Some(&Tag::Byte(1))
                 );
                 assert_eq!(*SYNC_EVENTS.lock().unwrap(), vec![(true, true, true, true)]);
@@ -588,11 +588,11 @@ fn save_time_attachment_codecs_encode_on_server_thread_with_registry_context_and
                     ));
                 assert_eq!(delta.len(), 1);
                 assert_eq!(
-                    delta[0].value.as_ref().and_then(|c| c.get(&"n".into())),
+                    delta[0].value.as_ref().and_then(|c| c.get_str("n")),
                     Some(&Tag::Int(7))
                 );
                 assert_eq!(
-                    delta[0].value.as_ref().and_then(|c| c.get(&"init".into())),
+                    delta[0].value.as_ref().and_then(|c| c.get_str("init")),
                     Some(&Tag::Byte(0))
                 );
                 assert_eq!(

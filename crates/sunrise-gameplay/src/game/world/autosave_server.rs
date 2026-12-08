@@ -93,7 +93,8 @@ impl crate::game::ServerGame<'_> {
     fn guests_to_autosave(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> std::collections::HashMap<u128, Option<sunrise_core::nbt::Tag>> {
+    ) -> sunrise_level::fast_hash::FxHashMap<u128, Option<sunrise_core::nbt::Tag>> {
+        // LOOKUP
         let Some(host) = self.server.lan.as_ref() else {
             return Default::default();
         };

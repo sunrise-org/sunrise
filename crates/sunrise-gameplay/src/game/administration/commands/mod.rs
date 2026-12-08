@@ -39,7 +39,10 @@ use sunrise_command::{
     args::{BlockInput, Coordinates, ItemInput, Selector},
     vanilla::DIFFICULTIES,
 };
-use sunrise_core::{java_number::float_to_string, random::RandomSource};
+use sunrise_core::{
+    fast_hash::FxHashMap, java_number::float_to_string, java_string::java_trim,
+    random::RandomSource,
+};
 use sunrise_game_data::gamerules::{self, Value};
 use sunrise_gameplay_common::game::api_values::block_edit::block_predicate_matches_state;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
@@ -264,9 +267,8 @@ impl crate::game::ServerGame<'_> {
         alive_only: bool,
     ) -> Vec<Target> {
         let original = self.level_candidates(lp, alive_only);
-        // The maps are never iterated to choose order; they only count and look up candidates.
-        let mut remaining = std::collections::HashMap::<Target, usize>::new();
-        let mut by_id = std::collections::HashMap::<i32, Target>::new();
+        let mut remaining = FxHashMap::<Target, usize>::default(); // LOOKUP: counts candidates
+        let mut by_id = FxHashMap::<i32, Target>::default(); // LOOKUP: finds candidates by id
         for target in &original {
             *remaining.entry(*target).or_default() += 1;
             if let Some(id) = targets::non_player_entity_id(*target) {
@@ -1515,15 +1517,15 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if let sunrise_core::nbt::Tag::Compound(map) = tag {
-            map.remove(&"LootTable".into());
-            map.remove(&"LootTableSeed".into());
+            map.remove_str("LootTable");
+            map.remove_str("LootTableSeed");
             if let Some(pending) = world
                 .chunks
                 .get(&(key.0 >> 4, key.2 >> 4))
                 .and_then(|c| c.saved.as_ref())
                 .and_then(|s| s.pending_loot.get(&key))
             {
-                let items = map.get(&"Items".into()).cloned();
+                let items = map.get_str("Items").cloned();
                 pending.write_tags(map);
                 if world
                     .block_entities
@@ -1931,7 +1933,7 @@ impl crate::game::ServerGame<'_> {
             Some(Arg::Coords(c)) => c.rotation(self.source_rotation(lp)),
             _ => [0.0, 0.0],
         };
-        let yaw = ((rot[0] + 180.0).rem_euclid(360.0)) - 180.0;
+        let yaw = wrap_degrees(rot[0]);
         let pitch = rot[1].clamp(-90.0, 90.0);
         // SetSpawnCommand: a forced point in the source's level, for each target.
         let level = lp.common.lv.dim();
@@ -2030,8 +2032,7 @@ impl crate::game::ServerGame<'_> {
         let Some(tests) = predicate.components.as_deref() else {
             return true;
         };
-        let inner = tests
-            .trim()
+        let inner = java_trim(tests)
             .strip_prefix('[')
             .and_then(|t| t.strip_suffix(']'))
             .unwrap_or("");
@@ -2040,13 +2041,13 @@ impl crate::game::ServerGame<'_> {
             _ => Default::default(),
         };
         let test = |term: &str| -> bool {
-            let term = term.trim();
+            let term = java_trim(term);
             let (negated, term) = match term.strip_prefix('!') {
-                Some(t) => (true, t.trim()),
+                Some(t) => (true, java_trim(t)),
                 None => (false, term),
             };
             let split = term.find(['=', '~']).unwrap_or(term.len());
-            let id = term[..split].trim();
+            let id = java_trim(&term[..split]);
             let id = if id.contains(':') {
                 id.to_owned()
             } else {
@@ -2057,11 +2058,11 @@ impl crate::game::ServerGame<'_> {
                 // Both count wrappers in `ItemPredicateArgument` use the live
                 // stack count and the same integer bounds matcher.
                 Some('=' | '~') if id == "minecraft:count" => {
-                    let value = sunrise_core::nbt::parse_snbt(term[split + 1..].trim());
+                    let value = sunrise_core::nbt::parse_snbt(java_trim(&term[split + 1..]));
                     value.is_ok_and(|(v, _)| item_count::matches(stack.count, &v))
                 }
                 Some('=') => {
-                    let value = sunrise_core::nbt::parse_snbt(term[split + 1..].trim())
+                    let value = sunrise_core::nbt::parse_snbt(java_trim(&term[split + 1..]))
                         .ok()
                         .map(|(t, _)| t);
                     match (present, value) {
@@ -2074,7 +2075,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Some('~') => {
                     // Component sub-predicates.
-                    let value = sunrise_core::nbt::parse_snbt(term[split + 1..].trim())
+                    let value = sunrise_core::nbt::parse_snbt(java_trim(&term[split + 1..]))
                         .ok()
                         .map(|(t, _)| t);
                     match (id.as_str(), value) {
@@ -2132,7 +2133,7 @@ impl crate::game::ServerGame<'_> {
         };
         split_top_level(inner, ',')
             .iter()
-            .filter(|t| !t.trim().is_empty())
+            .filter(|t| !java_trim(t).is_empty())
             .all(|term| split_top_level(term, '|').iter().any(|alt| test(alt)))
     }
     /// `ItemPredicateArgument.createComponentExistencePredicate`: the stack's
@@ -2281,8 +2282,7 @@ impl crate::game::ServerGame<'_> {
         };
         let from = self.source_position(lp).map(|v| v.floor() as i32);
         const RANGE: i32 = 256;
-        let mut cache: std::collections::HashMap<u32, Option<&str>> =
-            std::collections::HashMap::new();
+        let mut cache: FxHashMap<u32, Option<&str>> = FxHashMap::default(); // LOOKUP: poi type by state
         let mut best: Option<(i64, [i32; 3], &str)> = None;
         let (cx0, cz0) = ((from[0] - RANGE) >> 4, (from[2] - RANGE) >> 4);
         let (cx1, cz1) = ((from[0] + RANGE) >> 4, (from[2] + RANGE) >> 4);

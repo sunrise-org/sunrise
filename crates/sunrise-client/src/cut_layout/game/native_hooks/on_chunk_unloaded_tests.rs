@@ -37,7 +37,7 @@ impl BlockEntityPart for Pot {
     fn on_chunk_unloaded(&self, host: HostSide<'_>, event: &mut OnChunkUnloadedEvent<'_>) {
         let HostSide::Server(host) = host else {
             assert_eq!(
-                event.entity.nbt().get(&"unload_witness".into()),
+                event.entity.nbt().get_str("unload_witness"),
                 Some(&Tag::Int(event.pos[0]))
             );
             assert_eq!(event.entity.item_slot(0).unwrap().count(), 5);

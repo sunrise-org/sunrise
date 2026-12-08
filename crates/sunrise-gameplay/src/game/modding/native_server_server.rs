@@ -1906,6 +1906,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     pub fn native_server_event(&self, name: &str, uuid: u128, message: &str) -> bool {
+        // java-string: mod announce emptiness check, not vanilla text
         if !self.common.is_dedicated_server() || message.trim().is_empty() {
             return false;
         }

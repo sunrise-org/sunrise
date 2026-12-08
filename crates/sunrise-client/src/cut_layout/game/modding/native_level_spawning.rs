@@ -270,7 +270,10 @@ mod tests {
                                 )
                             })
                         };
-                        let before = <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get());
+                        let before = {
+                            let random = lp.common.lv.world.random.get();
+                            (random.state(), random.cached_gaussian())
+                        };
                         let level = game.level(lp, lp.common.lv.dim().id()).unwrap();
                         let host: &dyn Host =
                             &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -339,7 +342,10 @@ mod tests {
                             hooks.lock().unwrap().iter().map(|h| h.draw).collect();
                         assert_eq!(again, draws, "an unchanged state replays the same rolls");
                         assert_eq!(
-                            <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
+                            {
+                                let random = lp.common.lv.world.random.get();
+                                (random.state(), random.cached_gaussian())
+                            },
                             before,
                             "the level random is not moved"
                         );
@@ -462,7 +468,10 @@ mod tests {
                                 _ => panic!("the spawner is gone"),
                             };
                             after = Some((
-                                <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
+                                {
+                                    let random = lp.common.lv.world.random.get();
+                                    (random.state(), random.cached_gaussian())
+                                },
                                 delay,
                                 lp.common.lv.bodies.mobs.iter().len(),
                             ));
@@ -489,7 +498,10 @@ mod tests {
         );
         assert_ne!(
             asked.0,
-            <(u64, Option<f64>)>::from(&*LevelRandom::for_level(LegacyRandom::new(0x5eed_6042))),
+            {
+                let seeded = LevelRandom::for_level(LegacyRandom::new(0x5eed_6042));
+                (seeded.state(), seeded.cached_gaussian())
+            },
             "the tick drew from the live stream"
         );
     }

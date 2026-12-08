@@ -760,8 +760,8 @@ impl crate::game::ServerGame<'_> {
     /// (`native_block_entity_container`).
     pub fn native_containers(&self) -> FxHashMap<u32, Arc<ModContainer>> {
         let registry = self.common.pack.assets.registry;
-        let mut by_block: FxHashMap<String, Option<Arc<ModContainer>>> = FxHashMap::default();
-        let mut out = FxHashMap::default();
+        let mut by_block: FxHashMap<String, Option<Arc<ModContainer>>> = FxHashMap::default(); // LOOKUP
+        let mut out = FxHashMap::default(); // LOOKUP
         for i in 0..registry.len() as u32 {
             let Some(state) = registry.state(sunrise_world::registry::BlockStateId(i)) else {
                 continue;
@@ -790,8 +790,8 @@ impl crate::game::ServerGame<'_> {
     /// (`native_block_entity_energy`).
     pub fn native_energy_tables(&self) -> FxHashMap<u32, Arc<ModEnergyBuffer>> {
         let registry = self.common.pack.assets.registry;
-        let mut by_block: FxHashMap<String, Option<Arc<ModEnergyBuffer>>> = FxHashMap::default();
-        let mut out = FxHashMap::default();
+        let mut by_block: FxHashMap<String, Option<Arc<ModEnergyBuffer>>> = FxHashMap::default(); // LOOKUP
+        let mut out = FxHashMap::default(); // LOOKUP
         for i in 0..registry.len() as u32 {
             let Some(state) = registry.state(sunrise_world::registry::BlockStateId(i)) else {
                 continue;
@@ -814,8 +814,8 @@ impl crate::game::ServerGame<'_> {
     /// (`native_block_entity_fluids`).
     pub fn native_fluid_tables(&self) -> FxHashMap<u32, Arc<ModFluidTanks>> {
         let registry = self.common.pack.assets.registry;
-        let mut by_block: FxHashMap<String, Option<Arc<ModFluidTanks>>> = FxHashMap::default();
-        let mut out = FxHashMap::default();
+        let mut by_block: FxHashMap<String, Option<Arc<ModFluidTanks>>> = FxHashMap::default(); // LOOKUP
+        let mut out = FxHashMap::default(); // LOOKUP
         for i in 0..registry.len() as u32 {
             let Some(state) = registry.state(sunrise_world::registry::BlockStateId(i)) else {
                 continue;

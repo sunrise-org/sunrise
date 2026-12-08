@@ -215,24 +215,24 @@ pub fn build_with_conditions(
     let jobs = table_jobs(base, &overlay)?;
     tables(base, &plan, &overlay, &jobs)?;
     // Mod files, and every tag addition gathered per tag file.
-    let mut tags: BTreeMap<String, TagMerge> = BTreeMap::new();
+    let mut tags: BTreeMap<String, TagMerge> = BTreeMap::new(); // LOOKUP
     let mut warnings = Vec::new();
-    let mut worldgen: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new();
-    let mut additions: BTreeMap<&str, Vec<Addition>> = BTreeMap::new();
+    let mut worldgen: BTreeMap<&str, Vec<(String, String)>> = BTreeMap::new(); // LOOKUP
+    let mut additions: BTreeMap<&str, Vec<Addition>> = BTreeMap::new(); // LOOKUP
     #[derive(PartialEq, Eq, PartialOrd, Ord)]
     enum ModifierKey {
         Structure(String),
         Biome(String, String),
     }
-    let mut modifier_files = BTreeMap::new();
+    let mut modifier_files = BTreeMap::new(); // LOOKUP
     let mut modifier_order = 0;
-    let mut worldgen_files = BTreeMap::new();
+    let mut worldgen_files = BTreeMap::new(); // LOOKUP
     let mut worldgen_order = 0;
     // Damage type definitions by file: a later layer's file wins, as in a pack stack.
-    let mut damage_type_files = BTreeMap::new();
-    let mut namespaces: std::collections::BTreeSet<String> = mods
+    let mut damage_type_files = BTreeMap::new(); // LOOKUP
+    let mut namespaces: std::collections::BTreeSet<String> = mods // LOOKUP
         .iter()
-        .flat_map(|m| m.content.namespaces.iter().cloned())
+        .flat_map(|m| m.content.namespaces.iter().cloned()) // ORDER-FREE: collected into a BTreeSet
         .collect();
     for group in &loaded {
         let m = group.source;
@@ -298,7 +298,7 @@ pub fn build_with_conditions(
                 };
                 let replace = doc.get("replace") == Some(&J::Bool(true));
                 let ns = file.split('/').nth(1).unwrap_or_default();
-                let shared = !m.content.namespaces.iter().any(|n| n == ns);
+                let shared = !m.content.namespaces.iter().any(|n| n == ns); // ORDER-FREE: any
                 let merge = tags.entry(file.clone()).or_default();
                 warnings.extend(merge.add(&m.id, &file, replace, shared, values));
                 if let Some((_, remove)) = merge.layers.last_mut() {
@@ -311,6 +311,7 @@ pub fn build_with_conditions(
     // evaluating content-mod damage_type, modifier, and worldgen winners (`ConditionalOps`).
     let mut mod_tag_files: Vec<(String, Vec<Vec<u8>>)> = Vec::new();
     for (file, merge) in &tags {
+        // ORDER-FREE: sorted keys
         let Some((ns, rel)) = tag_file(file) else {
             continue;
         };
@@ -350,6 +351,7 @@ pub fn build_with_conditions(
     // own pack, so RegistryDataLoader still reports it when a world opens, where vanilla
     // and NeoForge report a broken registry entry, and startup isn't blocked by it.
     for (file, (owner, layer)) in &damage_type_files {
+        // ORDER-FREE: sorted keys
         let left_out = "left out of the content root; the world's registry load reports it";
         let Some(bytes) = layer.data.read(file) else {
             warnings.push(format!("mod {owner}: {file}: unreadable; {left_out}"));
@@ -370,7 +372,7 @@ pub fn build_with_conditions(
             Err(e) => warnings.push(format!("{e}; {left_out}")),
         }
     }
-    let mut winners: Vec<_> = modifier_files.into_values().collect();
+    let mut winners: Vec<_> = modifier_files.into_values().collect(); // ORDER-FREE: sorted by unique order below
     winners.sort_by_key(|(order, ..)| *order);
     let mut accepted = Vec::new();
     for (_, file, owner, layer, structure) in winners {
@@ -384,7 +386,7 @@ pub fn build_with_conditions(
             accepted.push((file, owner, text, structure));
         }
     }
-    let mut worldgen_winners: Vec<_> = worldgen_files.into_iter().collect();
+    let mut worldgen_winners: Vec<_> = worldgen_files.into_iter().collect(); // ORDER-FREE: sorted by unique order below
     worldgen_winners.sort_by_key(|(_, (order, ..))| *order);
     let mut accepted_worldgen = Vec::new();
     for (file, (_, owner, layer, bundle, id)) in worldgen_winners {
@@ -460,6 +462,7 @@ pub fn build_with_conditions(
         .map(|(id, _)| id.clone());
     let known = Known::new(base, &plan, &tags, mod_biomes)?;
     for (file, merge) in &mut tags {
+        // ORDER-FREE: sorted keys
         for (values, _) in &mut merge.layers {
             values.retain(|v| known.keeps(file, v, &mut warnings));
         }
@@ -471,6 +474,7 @@ pub fn build_with_conditions(
         }
     }
     for (file, merge) in &tags {
+        // ORDER-FREE: sorted keys
         let vanilla = fs::read_to_string(base.join(file))
             .ok()
             .filter(|_| !merge.replaced);
@@ -549,6 +553,7 @@ pub fn build_with_conditions(
         entries.sort_by(|a, b| a.0.split_once(':').cmp(&b.0.split_once(':')));
     }
     for (bundle, entries) in &worldgen {
+        // ORDER-FREE: sorted keys
         if !base.join(bundle).exists() {
             continue;
         }
@@ -654,7 +659,7 @@ pub fn build_with_conditions(
             overlay.write(name, &serde_json::to_vec(&map)?)?;
         }
     }
-    let arm_poses: BTreeMap<&str, sunrise_mod_package::content::ArmPose> = plan
+    let arm_poses: BTreeMap<&str, sunrise_mod_package::content::ArmPose> = plan // LOOKUP
         .items
         .iter()
         .filter_map(|i| Some((i.rename.to.as_str(), i.arm_pose?)))
@@ -741,7 +746,7 @@ fn is_damage_type_file(file: &str) -> bool {
 /// the key is returned as it is.
 fn without_conditions(bytes: &[u8], owner: &str, file: &str) -> Result<Vec<u8>> {
     use serde_json::value::RawValue;
-    let mut fields: BTreeMap<String, Box<RawValue>> =
+    let mut fields: BTreeMap<String, Box<RawValue>> = // LOOKUP
         serde_json::from_slice(bytes).map_err(|e| format!("mod {owner}: {file}: {e}"))?;
     if fields.remove("neoforge:conditions").is_none() {
         return Ok(bytes.to_vec());

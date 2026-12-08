@@ -242,7 +242,7 @@ pub fn level_uuids(
     let uuids: Vec<u128> = game
         .level_player_uuids(lp, lp.common.lv.dim().id())
         .collect();
-    let players: Vec<u128> = game.level_players(lp).iter().map(|p| p.uuid).collect();
+    let players: Vec<u128> = game.level_players_iter(lp).map(|p| p.uuid).collect();
     assert_eq!(uuids, players, "both enumerations select the same players");
     uuids
 }
@@ -343,11 +343,8 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
         assert!(!s.suggestion_budget && !s.left_game);
         assert_eq!(c.craft_grid.len(), 9);
     }
-    fn assert_fresh_body(
-        c: &sunrise_gameplay_common::game::CommonPlayer,
-        s: &crate::game::server_side::ServerPlayer,
-    ) {
-        assert!(s.last_equipment.is_none() && c.potion_protection_for.is_none());
+    fn assert_fresh_body(s: &crate::game::server_side::ServerPlayer) {
+        assert!(s.last_equipment.is_none());
         assert!(s.potion_enchant_modifiers.is_empty());
         assert!(
             s.sculk_steps.is_none() && s.sculk_last_health.is_none() && s.sculk_mount.is_none()
@@ -369,7 +366,6 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
                 c.use_delay = 4;
                 c.adv_last_inventory = 77;
                 c.death_cause = Some("kill".into());
-                c.potion_protection_for = Some((1, Vec::new()));
                 s.potion_enchant_modifiers.push(Default::default());
                 s.destroy_delay = 9;
                 s.chat_spam = 2;
@@ -387,7 +383,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
                 assert_eq!(c.death_cause.as_deref(), Some("kill"));
                 assert_eq!((s.destroy_delay, s.chat_spam), (9, 2));
                 assert!(s.suggestion_budget && s.left_game);
-                assert!(s.last_equipment.is_some() && c.potion_protection_for.is_some());
+                assert!(s.last_equipment.is_some());
             })
             .unwrap();
             // A new body clears what the body was given, and only that.
@@ -397,7 +393,7 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
             .unwrap();
             let host = game.server.lan.as_ref().unwrap();
             let play = game.server.players.by_conn(host, 12).unwrap();
-            assert_fresh_body(&play.common, &play.server);
+            assert_fresh_body(&play.server);
             game.as_player(lp, 12, |_, lp| {
                 assert_fresh_sculk(&lp.pl);
                 let (c, s) = (&lp.common.pl, &lp.pl);

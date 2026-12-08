@@ -291,18 +291,18 @@ mod tests {
                     panic!("declared type did not override {block}");
                 };
                 assert_eq!(entity.id(), "test:machine");
-                assert_eq!(entity.nbt.get(&"energy".into()), Some(&Tag::Long(900)));
+                assert_eq!(entity.nbt.get_str("energy"), Some(&Tag::Long(900)));
                 if block == "test:ornate_banner" {
                     assert_eq!(
-                        entity.nbt.get(&"LootTable".into()),
+                        entity.nbt.get_str("LootTable"),
                         Some(&Tag::String("test:loot".into()))
                     );
                     assert!(entity.items.is_empty());
-                    assert_eq!(entity.nbt.get(&"Items".into()), nbt.get(&"Items".into()));
+                    assert_eq!(entity.nbt.get_str("Items"), nbt.get_str("Items"));
                     continue;
                 }
                 // RandomizableContainer.tryLoadLootTable: a table leaves the payload and Items is not read.
-                assert_eq!(entity.nbt.get(&"LootTable".into()), None);
+                assert_eq!(entity.nbt.get_str("LootTable"), None);
                 assert!(entity.items.iter().all(Option::is_none));
                 let (_, loot) = generated_container(block, &nbt).unwrap();
                 assert!(loot.is_some(), "the press's table waits beside it");

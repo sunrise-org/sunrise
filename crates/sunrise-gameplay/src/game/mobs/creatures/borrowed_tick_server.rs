@@ -1,5 +1,6 @@
 use super::*;
 use smallvec::SmallVec;
+use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_gameplay_common::lan::mob_players::{GuestViews, acts_on_player};
 use sunrise_sim::mobs::{
     LiveMobs, MobRows,
@@ -7,8 +8,960 @@ use sunrise_sim::mobs::{
     player_selection::{PlayerSelection, TickPlayer},
 };
 use sunrise_sim::store::column::SlotColumn;
-use sunrise_sim::store::entity_store::EntityStore;
+use sunrise_sim::store::entity_store::{EntityStore, ServerEdit};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey, occupant::ServerOccupant};
+
+/// Drains all non-display server `EFFECT_LATCH_*` bits on `at` into their owning family effects.
+pub(crate) fn drain_effect_latches(
+    edit: &mut ServerEdit<'_>,
+    bodies: &mut LevelBodies,
+    at: ServerOccupant,
+) {
+    let ServerOccupant::Entity(_) = at else {
+        return;
+    };
+    let mask = edit.take_effect_latches(at);
+    if mask == 0 {
+        return;
+    }
+    use sunrise_sim::store::synced::effects_server::{
+        EFFECT_LATCH_ARMADILLO_STATE, EFFECT_LATCH_ARMOR_STAND_FLAGS, EFFECT_LATCH_ARROW_SHAKE,
+        EFFECT_LATCH_CAMEL_DASH, EFFECT_LATCH_CMD_CART_CMD, EFFECT_LATCH_CMD_CART_OUTPUT,
+        EFFECT_LATCH_FROG_POSE, EFFECT_LATCH_GUARDIAN_TARGET, EFFECT_LATCH_HOOK_BITING,
+        EFFECT_LATCH_HOOK_ENTITY, EFFECT_LATCH_ITEM_FRAME_ITEM, EFFECT_LATCH_MOB_DIMENSIONS,
+        EFFECT_LATCH_NAUTILUS_DASH, EFFECT_LATCH_SNIFFER_STATE, EFFECT_LATCH_SULFUR_FUSE,
+        EFFECT_LATCH_WARDEN_POSE,
+    };
+    if mask & EFFECT_LATCH_ARMADILLO_STATE != 0 {
+        sunrise_sim::mobs::server_effects::armadillo_reset_state_ticks(edit, &mut bodies.mobs, at);
+    }
+    if mask & EFFECT_LATCH_CAMEL_DASH != 0 {
+        sunrise_sim::mobs::server_effects::camel_sync_dash_cooldown(edit, &mut bodies.mobs, at);
+    }
+    if mask & EFFECT_LATCH_NAUTILUS_DASH != 0 {
+        sunrise_sim::mobs::server_effects::nautilus_sync_dash_cooldown(edit, &mut bodies.mobs, at);
+    }
+    if mask & EFFECT_LATCH_FROG_POSE != 0 {
+        sunrise_sim::mobs::server_effects::frog_pose_animations(edit, &mut bodies.mobs, at);
+    }
+    if mask & EFFECT_LATCH_SNIFFER_STATE != 0 {
+        sunrise_sim::mobs::server_effects::sniffer_sync_state_and_dimensions(
+            edit,
+            &mut bodies.mobs,
+            at,
+        );
+    }
+    if mask & EFFECT_LATCH_ARMOR_STAND_FLAGS != 0 {
+        crate::game::server_side::armor_stands::armor_stand_sync_client_flags(edit, bodies, at);
+    }
+    if mask & EFFECT_LATCH_ITEM_FRAME_ITEM != 0 {
+        crate::game::server_side::frames::item_frame_on_item_changed(edit, bodies, at);
+    }
+    if mask & EFFECT_LATCH_GUARDIAN_TARGET != 0 {
+        sunrise_sim::mobs::server_effects::guardian_reset_attack_target(edit, &mut bodies.mobs, at);
+    }
+    if mask & EFFECT_LATCH_SULFUR_FUSE != 0 {
+        sunrise_sim::mobs::server_effects::sulfur_cube_sync_fuse(edit, &mut bodies.mobs, at);
+    }
+    if mask & EFFECT_LATCH_WARDEN_POSE != 0 {
+        sunrise_sim::mobs::server_effects::warden_pose_animations(edit, &mut bodies.mobs, at);
+    }
+    if mask & EFFECT_LATCH_HOOK_ENTITY != 0 {
+        crate::game::server_side::fishing::fishing_hook_sync_hooked_entity(edit, bodies, at);
+    }
+    if mask & EFFECT_LATCH_HOOK_BITING != 0 {
+        crate::game::server_side::fishing::fishing_hook_sync_biting(edit, bodies, at);
+    }
+    if mask & EFFECT_LATCH_ARROW_SHAKE != 0 {
+        crate::game::server_side::deflect::arrow_sync_in_ground_shake(edit, bodies, at);
+    }
+    if mask & EFFECT_LATCH_CMD_CART_OUTPUT != 0 {
+        crate::game::server_side::minecarts_ops_server::command_cart_sync_last_output(
+            edit, bodies, at,
+        );
+    }
+    if mask & EFFECT_LATCH_CMD_CART_CMD != 0 {
+        crate::game::server_side::minecarts_ops_server::command_cart_sync_command(edit, bodies, at);
+    }
+    if mask & EFFECT_LATCH_MOB_DIMENSIONS != 0 {
+        sunrise_sim::mobs::server_effects::refresh_dimensions(edit, &mut bodies.mobs, at);
+    }
+}
+
+fn villager_data_slot(m: &Mob) -> sunrise_sim::store::synced::types::SlotVillagerData {
+    // Maps VILLAGER_TYPES order (plains, desert, jungle, savanna, snow, swamp, taiga) to vanilla registry ids.
+    const TYPE_IDS: [i32; 7] = [2, 0, 1, 3, 4, 5, 6];
+    let kind = TYPE_IDS[(m.extra.variant as usize) % TYPE_IDS.len()];
+    let profession = match &m.extra.profession {
+        sunrise_sim::mobs::villager::ProfessionState::None
+        | sunrise_sim::mobs::villager::ProfessionState::Unresolved(_) => 0,
+        sunrise_sim::mobs::villager::ProfessionState::Vanilla(i) => i32::from(*i),
+        sunrise_sim::mobs::villager::ProfessionState::Registered { slot, .. } => i32::from(*slot),
+    };
+    sunrise_sim::store::synced::types::SlotVillagerData {
+        kind,
+        profession,
+        level: m.extra.villager_level.max(1),
+    }
+}
+
+fn assign_effect_particles(
+    view: &mut sunrise_sim::store::synced::write::ViewMut<
+        '_,
+        ServerOccupant,
+        sunrise_sim::store::classes_generated::LivingEntityC,
+    >,
+    next: &[sunrise_protocol::entity_data::Particle],
+) {
+    use sunrise_sim::store::classes_generated::LivingEntityC;
+    use sunrise_sim::store::synced::identity::IdentityAssign;
+    use sunrise_sim::store::synced::types::{Identified, SlotParticle, SlotParticles};
+    let cur = &view
+        .get_identified(LivingEntityC::DATA_EFFECT_PARTICLES)
+        .value()
+        .0;
+    if cur.len() == next.len() && cur.iter().zip(next).all(|(a, b)| a.value().0 == *b) {
+        return;
+    }
+    let assign = if next.is_empty() {
+        IdentityAssign::CanonicalDefault
+    } else {
+        IdentityAssign::Distinct(SlotParticles(
+            next.iter()
+                .map(|p| Identified::fresh(SlotParticle(p.clone())))
+                .collect(),
+        ))
+    };
+    let _ = view.assign(LivingEntityC::DATA_EFFECT_PARTICLES, assign);
+}
+
+fn sync_living_effect_particles(
+    view: &mut sunrise_sim::store::synced::write::ViewMut<
+        '_,
+        ServerOccupant,
+        sunrise_sim::store::classes_generated::LivingEntityC,
+    >,
+    m: &Mob,
+) {
+    use sunrise_protocol::entity_data::{Particle, ParticleData, Value};
+    use sunrise_sim::store::classes_generated::LivingEntityC;
+    use sunrise_sim::store::synced::identity::IdentityAssign;
+    use sunrise_sim::store::synced::types::ENTITY_EFFECT_PARTICLE_ID;
+    if let Some(modified) = &m.extra.modified_effect_particles {
+        let mut next: SmallVec<[Particle; 4]> = SmallVec::new();
+        let mut ambient = false;
+        for (index, _, value) in &modified.meta {
+            match (*index, value) {
+                (10, Value::Particles(list)) => {
+                    next.extend(list.iter().map(std::borrow::Cow::into_owned));
+                }
+                (11, Value::Bool(flag)) => ambient = *flag,
+                _ => {}
+            }
+        }
+        let _ = view.set(LivingEntityC::DATA_EFFECT_AMBIENCE_ID, ambient);
+        assign_effect_particles(view, &next);
+        return;
+    }
+    if m.extra.effects.is_empty() {
+        let _ = view.set(LivingEntityC::DATA_EFFECT_AMBIENCE_ID, false);
+        if !view
+            .get_identified(LivingEntityC::DATA_EFFECT_PARTICLES)
+            .value()
+            .is_empty()
+        {
+            let _ = view.assign(
+                LivingEntityC::DATA_EFFECT_PARTICLES,
+                IdentityAssign::CanonicalDefault,
+            );
+        }
+        return;
+    }
+    let mut next: SmallVec<[Particle; 4]> = SmallVec::new();
+    let mut all_ambient = true;
+    for effect in &m.extra.effects {
+        if m.extra.hidden_effects.contains(&effect.id) {
+            continue;
+        }
+        let ambient = m.extra.ambient_effects.contains(&effect.id);
+        let name = effect.id.trim_start_matches("minecraft:");
+        let particle = match name {
+            "trial_omen" => Particle {
+                id: 124,
+                data: None,
+            },
+            "raid_omen" => Particle {
+                id: 123,
+                data: None,
+            },
+            "wind_charged" => Particle { id: 32, data: None },
+            "weaving" => Particle { id: 63, data: None },
+            "oozing" => Particle { id: 62, data: None },
+            "infested" => Particle { id: 40, data: None },
+            _ => {
+                let Some(def) = sunrise_game_data::potions::effect(name) else {
+                    continue;
+                };
+                let alpha = if ambient { 38 } else { 255 };
+                let argb = (alpha << 24) | def.shown_color() as i32;
+                Particle {
+                    id: ENTITY_EFFECT_PARTICLE_ID,
+                    data: Some(ParticleData::Color(argb)),
+                }
+            }
+        };
+        next.push(particle);
+        all_ambient &= ambient;
+    }
+    let _ = view.set(
+        LivingEntityC::DATA_EFFECT_AMBIENCE_ID,
+        !next.is_empty() && all_ambient,
+    );
+    assign_effect_particles(view, &next);
+}
+
+fn sync_horse_flags(
+    synced: &mut sunrise_sim::store::synced::write::SyncedMut<'_, ServerOccupant>,
+    species: Species,
+    m: &Mob,
+) {
+    use sunrise_sim::store::classes_generated::AbstractHorseC;
+    let e = &m.extra;
+    if let Some(mut v) = synced.view::<AbstractHorseC>() {
+        let grazes = sunrise_sim::mobs::equine::grazes(species);
+        let flags = (if e.tame { 2u8 } else { 0 }
+            | if grazes && e.flag { 16 } else { 0 }
+            | if grazes && e.counter > 0 { 32 } else { 0 }) as i8;
+        let _ = v.set(AbstractHorseC::DATA_ID_FLAGS, flags);
+    }
+}
+
+fn sync_tamable(
+    synced: &mut sunrise_sim::store::synced::write::SyncedMut<'_, ServerOccupant>,
+    m: &Mob,
+) {
+    use sunrise_sim::store::base::uuid_to_u128;
+    use sunrise_sim::store::classes_generated::TamableAnimalC;
+    let e = &m.extra;
+    if let Some(mut v) = synced.view::<TamableAnimalC>() {
+        let flags = (u8::from(e.sitting_pose) | if e.tame { 4 } else { 0 }) as i8;
+        let _ = v.set(TamableAnimalC::DATA_FLAGS_ID, flags);
+        let _ = v.set(TamableAnimalC::DATA_OWNERUUID_ID, e.owner.map(uuid_to_u128));
+    }
+}
+
+fn sync_mob_species_slots(
+    synced: &mut sunrise_sim::store::synced::write::SyncedMut<'_, ServerOccupant>,
+    m: &Mob,
+) {
+    use sunrise_sim::store::base::uuid_to_u128;
+    use sunrise_sim::store::classes_generated::{
+        AbstractChestedHorseC, AbstractCubeMobC, AbstractFishC, AbstractNautilusC, AbstractPiglinC,
+        AbstractVillagerC, AllayC, ArmadilloC, AvatarC, AxolotlC, BatC, BeeC, BlazeC, BoggedC,
+        CamelC, CatC, ChickenC, CopperGolemC, CowC, CreakingC, CreeperC, DolphinC, EndermanC, FoxC,
+        FrogC, GhastC, GlowSquidC, GoatC, GuardianC, HappyGhastC, HoglinC, HorseC, IronGolemC,
+        LlamaC, MannequinC, MushroomCowC, OcelotC, PandaC, ParrotC, PhantomC, PigC, PiglinC,
+        PillagerC, PolarBearC, PufferfishC, RabbitC, RaiderC, SalmonC, SheepC, ShulkerC, SkeletonC,
+        SnifferC, SnowGolemC, SpellcasterIllagerC, SpiderC, StriderC, SulfurCubeC, TadpoleC,
+        TropicalFishC, TurtleC, VexC, VillagerC, WardenC, WitchC, WitherBossC, WolfC, ZoglinC,
+        ZombieC, ZombieNautilusC, ZombieVillagerC,
+    };
+    use sunrise_sim::store::synced::types::{
+        SlotArmadilloState, SlotBlockState, SlotComponent, SlotCopperGolemState, SlotDirection,
+        SlotHumanoidArm, SlotResolvableProfile, SlotSnifferState, SlotVariantId, SlotWeatherState,
+    };
+    let species = m.species();
+    let e = &m.extra;
+    match species {
+        Species::Cod => {
+            if let Some(mut v) = synced.view::<AbstractFishC>() {
+                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
+            }
+        }
+        Species::Pufferfish => {
+            if let Some(mut v) = synced.view::<AbstractFishC>() {
+                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
+            }
+            if let Some(mut v) = synced.view::<PufferfishC>() {
+                let _ = v.set(PufferfishC::PUFF_STATE, e.size.clamp(0, 2));
+            }
+        }
+        Species::Salmon => {
+            if let Some(mut v) = synced.view::<AbstractFishC>() {
+                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
+            }
+            if let Some(mut v) = synced.view::<SalmonC>() {
+                let _ = v.set(SalmonC::DATA_TYPE, i32::from(e.variant.min(2)));
+            }
+        }
+        Species::Tadpole => {
+            if let Some(mut v) = synced.view::<AbstractFishC>() {
+                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
+            }
+            if let Some(mut v) = synced.view::<TadpoleC>() {
+                let _ = v.set(TadpoleC::AGE_LOCKED, e.age_locked);
+            }
+        }
+        Species::TropicalFish => {
+            if let Some(mut v) = synced.view::<AbstractFishC>() {
+                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
+            }
+            if let Some(mut v) = synced.view::<TropicalFishC>() {
+                let pattern = e.variant.min(11);
+                let packed = i32::from(pattern >= 6)
+                    | (i32::from(pattern % 6) << 8)
+                    | (i32::from(e.variant2 & 15) << 16)
+                    | (i32::from(e.variant3 & 15) << 24);
+                let _ = v.set(TropicalFishC::DATA_ID_TYPE_VARIANT, packed);
+            }
+        }
+        Species::PiglinBrute => {
+            if let Some(mut v) = synced.view::<AbstractPiglinC>() {
+                let _ = v.set(AbstractPiglinC::DATA_IMMUNE_TO_ZOMBIFICATION, e.flag2);
+            }
+        }
+        Species::Piglin => {
+            if let Some(mut v) = synced.view::<AbstractPiglinC>() {
+                let _ = v.set(AbstractPiglinC::DATA_IMMUNE_TO_ZOMBIFICATION, e.flag2);
+            }
+            if let Some(mut v) = synced.view::<PiglinC>() {
+                let _ = v.set(PiglinC::DATA_BABY_ID, m.is_baby());
+                let _ = v.set(PiglinC::DATA_IS_CHARGING_CROSSBOW, e.flag);
+                let _ = v.set(PiglinC::DATA_IS_DANCING, e.scratch[0] > 0);
+            }
+        }
+        Species::Slime | Species::MagmaCube => {
+            if let Some(mut v) = synced.view::<AbstractCubeMobC>() {
+                let _ = v.set(AbstractCubeMobC::ID_SIZE, e.size.clamp(1, 127));
+            }
+        }
+        Species::SulfurCube => {
+            if let Some(mut v) = synced.view::<AbstractCubeMobC>() {
+                let _ = v.set(AbstractCubeMobC::ID_SIZE, e.size.clamp(1, 127));
+            }
+            if let Some(mut v) = synced.view::<SulfurCubeC>() {
+                let _ = v.set(
+                    SulfurCubeC::MAX_FUSE,
+                    sunrise_sim::mobs::sulfur_cube::max_fuse(m),
+                );
+                let _ = v.set(SulfurCubeC::FROM_BUCKET, e.scratch[3] != 0);
+            }
+        }
+        Species::SkeletonHorse | Species::ZombieHorse => sync_horse_flags(synced, species, m),
+        Species::Donkey | Species::Mule => {
+            sync_horse_flags(synced, species, m);
+            if let Some(mut v) = synced.view::<AbstractChestedHorseC>() {
+                let _ = v.set(AbstractChestedHorseC::DATA_ID_CHEST, e.chested);
+            }
+        }
+        Species::Llama | Species::TraderLlama => {
+            sync_horse_flags(synced, species, m);
+            if let Some(mut v) = synced.view::<AbstractChestedHorseC>() {
+                let _ = v.set(AbstractChestedHorseC::DATA_ID_CHEST, e.chested);
+            }
+            if let Some(mut v) = synced.view::<LlamaC>() {
+                let _ = v.set(LlamaC::DATA_STRENGTH_ID, i32::from(e.variant2.max(1)));
+                let _ = v.set(LlamaC::DATA_VARIANT_ID, i32::from(e.variant));
+            }
+        }
+        Species::Camel | Species::CamelHusk => {
+            sync_horse_flags(synced, species, m);
+            if let Some(mut v) = synced.view::<CamelC>() {
+                let _ = v.set(CamelC::DASH, e.flag2);
+                let tick = if e.pose_epoch.is_some() {
+                    sunrise_sim::mobs::camel::synced_pose_tick(m, 0)
+                } else {
+                    e.pose_change_tick
+                };
+                let _ = v.set(CamelC::LAST_POSE_CHANGE_TICK, tick);
+            }
+        }
+        Species::Horse => {
+            sync_horse_flags(synced, species, m);
+            if let Some(mut v) = synced.view::<HorseC>() {
+                let packed = i32::from(e.variant) | (i32::from(e.variant2) << 8);
+                let _ = v.set(HorseC::DATA_ID_TYPE_VARIANT, packed);
+            }
+        }
+        Species::WanderingTrader => {
+            if let Some(mut v) = synced.view::<AbstractVillagerC>() {
+                let _ = v.set(AbstractVillagerC::DATA_UNHAPPY_COUNTER, e.ints[0].max(0));
+            }
+        }
+        Species::Villager => {
+            if let Some(mut v) = synced.view::<AbstractVillagerC>() {
+                let _ = v.set(AbstractVillagerC::DATA_UNHAPPY_COUNTER, e.ints[0].max(0));
+            }
+            if let Some(mut v) = synced.view::<VillagerC>() {
+                let _ = v.set(VillagerC::DATA_VILLAGER_DATA, villager_data_slot(m));
+            }
+        }
+        Species::Armadillo => {
+            if let Some(mut v) = synced.view::<ArmadilloC>() {
+                let _ = v.set(
+                    ArmadilloC::ARMADILLO_STATE,
+                    SlotArmadilloState(i32::from(sunrise_sim::mobs::armadillo::state(m))),
+                );
+            }
+        }
+        Species::Axolotl => {
+            if let Some(mut v) = synced.view::<AxolotlC>() {
+                let _ = v.set(AxolotlC::DATA_VARIANT, i32::from(e.variant.min(4)));
+                let _ = v.set(
+                    AxolotlC::DATA_PLAYING_DEAD,
+                    sunrise_sim::mobs::axolotl::is_playing_dead(m),
+                );
+                let _ = v.set(AxolotlC::FROM_BUCKET, e.from_bucket);
+            }
+        }
+        Species::Bee => {
+            if let Some(mut v) = synced.view::<BeeC>() {
+                let bee = sunrise_sim::mobs::bee::get(m);
+                let _ = v.set(BeeC::DATA_FLAGS_ID, bee.map_or(0, |b| b.flags as i8));
+                let _ = v.set(BeeC::DATA_ANGER_END_TIME, bee.map_or(-1, |b| b.anger_end));
+            }
+        }
+        Species::Chicken => {
+            if let Some(mut v) = synced.view::<ChickenC>() {
+                if let Some(r) = e.chicken_variant {
+                    let _ = v.set(
+                        ChickenC::DATA_VARIANT_ID,
+                        SlotVariantId(r.network_id() as i32),
+                    );
+                }
+                if let Some(r) = e.chicken_sound_variant {
+                    let _ = v.set(
+                        ChickenC::DATA_SOUND_VARIANT_ID,
+                        SlotVariantId(r.network_id() as i32),
+                    );
+                }
+            }
+        }
+        Species::Cow => {
+            if let Some(mut v) = synced.view::<CowC>() {
+                if let Some(r) = e.cow_variant {
+                    let _ = v.set(CowC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
+                }
+                if let Some(r) = e.cow_sound_variant {
+                    let _ = v.set(
+                        CowC::DATA_SOUND_VARIANT_ID,
+                        SlotVariantId(r.network_id() as i32),
+                    );
+                }
+            }
+        }
+        Species::Dolphin => {
+            if let Some(mut v) = synced.view::<DolphinC>() {
+                let _ = v.set(DolphinC::GOT_FISH, e.flag);
+                let _ = v.set(DolphinC::MOISTNESS_LEVEL, e.counter);
+            }
+        }
+        Species::Fox => {
+            if let Some(mut v) = synced.view::<FoxC>() {
+                let _ = v.set(FoxC::DATA_TYPE_ID, i32::from(e.variant));
+                let _ = v.set(FoxC::DATA_FLAGS_ID, (e.ints[0] & 0xFF) as u8 as i8);
+                let _ = v.set(FoxC::DATA_TRUSTED_ID_0, e.trusted[0].map(uuid_to_u128));
+                let _ = v.set(FoxC::DATA_TRUSTED_ID_1, e.trusted[1].map(uuid_to_u128));
+            }
+        }
+        Species::Frog => {
+            if let Some(mut v) = synced.view::<FrogC>() {
+                if let Some(r) = e.frog_variant {
+                    let _ = v.set(FrogC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
+                }
+                let _ = v.set(FrogC::DATA_TONGUE_TARGET_ID, e.frog.tongue_target);
+            }
+        }
+        Species::GlowSquid => {
+            if let Some(mut v) = synced.view::<GlowSquidC>() {
+                let _ = v.set(
+                    GlowSquidC::DATA_DARK_TICKS_REMAINING,
+                    sunrise_sim::mobs::aquatic::dark_ticks(m),
+                );
+            }
+        }
+        Species::Goat => {
+            if let Some(mut v) = synced.view::<GoatC>() {
+                let _ = v.set(GoatC::DATA_IS_SCREAMING_GOAT, e.screaming);
+                let _ = v.set(GoatC::DATA_HAS_LEFT_HORN, !e.lost_horns[0]);
+                let _ = v.set(GoatC::DATA_HAS_RIGHT_HORN, !e.lost_horns[1]);
+            }
+        }
+        Species::HappyGhast => {
+            if let Some(mut v) = synced.view::<HappyGhastC>() {
+                let _ = v.set(
+                    HappyGhastC::IS_LEASH_HOLDER,
+                    sunrise_sim::mobs::happy_ghast::is_leash_holder(m),
+                );
+                let _ = v.set(
+                    HappyGhastC::STAYS_STILL,
+                    sunrise_sim::mobs::happy_ghast::on_still_timeout(m),
+                );
+            }
+        }
+        Species::Hoglin => {
+            if let Some(mut v) = synced.view::<HoglinC>() {
+                let _ = v.set(HoglinC::DATA_IMMUNE_TO_ZOMBIFICATION, e.flag2);
+            }
+        }
+        Species::Mooshroom => {
+            if let Some(mut v) = synced.view::<MushroomCowC>() {
+                let _ = v.set(MushroomCowC::DATA_TYPE, i32::from(e.variant == 1));
+            }
+        }
+        Species::Ocelot => {
+            if let Some(mut v) = synced.view::<OcelotC>() {
+                let _ = v.set(OcelotC::DATA_TRUSTING, e.trusting);
+            }
+        }
+        Species::Panda => {
+            if let Some(mut v) = synced.view::<PandaC>() {
+                let (flags, counters) = sunrise_sim::mobs::panda::get(m)
+                    .map_or((0, [0; 3]), |s| (s.flags, [s.unhappy, s.sneeze, s.eat]));
+                let _ = v.set(PandaC::UNHAPPY_COUNTER, counters[0]);
+                let _ = v.set(PandaC::SNEEZE_COUNTER, counters[1]);
+                let _ = v.set(PandaC::EAT_COUNTER, counters[2]);
+                let _ = v.set(PandaC::MAIN_GENE_ID, e.variant as i8);
+                let _ = v.set(PandaC::HIDDEN_GENE_ID, e.variant2 as i8);
+                let _ = v.set(PandaC::DATA_ID_FLAGS, flags as i8);
+            }
+        }
+        Species::Pig => {
+            if let Some(mut v) = synced.view::<PigC>() {
+                let _ = v.set(PigC::DATA_BOOST_TIME, e.counter2.max(0));
+                if let Some(r) = e.pig_variant {
+                    let _ = v.set(PigC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
+                }
+                if let Some(r) = e.pig_sound_variant {
+                    let _ = v.set(
+                        PigC::DATA_SOUND_VARIANT_ID,
+                        SlotVariantId(r.network_id() as i32),
+                    );
+                }
+            }
+        }
+        Species::PolarBear => {
+            if let Some(mut v) = synced.view::<PolarBearC>() {
+                let _ = v.set(PolarBearC::DATA_STANDING_ID, e.flag);
+            }
+        }
+        Species::Rabbit => {
+            if let Some(mut v) = synced.view::<RabbitC>() {
+                let _ = v.set(RabbitC::DATA_TYPE_ID, i32::from(e.variant));
+            }
+        }
+        Species::Sheep => {
+            if let Some(mut v) = synced.view::<SheepC>() {
+                let wool = ((e.color & 15) | if e.sheared { 16 } else { 0 }) as i8;
+                let _ = v.set(SheepC::DATA_WOOL_ID, wool);
+            }
+        }
+        Species::Sniffer => {
+            if let Some(mut v) = synced.view::<SnifferC>() {
+                let _ = v.set(
+                    SnifferC::DATA_STATE,
+                    SlotSnifferState(i32::from(sunrise_sim::mobs::sniffer::state(m))),
+                );
+                let _ = v.set(SnifferC::DATA_DROP_SEED_AT_TICK, e.ints[3]);
+            }
+        }
+        Species::Strider => {
+            if let Some(mut v) = synced.view::<StriderC>() {
+                let _ = v.set(StriderC::DATA_BOOST_TIME, e.counter2.max(0));
+                let _ = v.set(StriderC::DATA_SUFFOCATING, e.flag);
+            }
+        }
+        Species::Turtle => {
+            if let Some(mut v) = synced.view::<TurtleC>() {
+                let _ = v.set(TurtleC::HAS_EGG, e.flag);
+                let _ = v.set(TurtleC::LAYING_EGG, e.flag2);
+            }
+        }
+        Species::Nautilus => {
+            sync_tamable(synced, m);
+            if let Some(mut v) = synced.view::<AbstractNautilusC>() {
+                let _ = v.set(AbstractNautilusC::DASH, e.flag2);
+            }
+        }
+        Species::ZombieNautilus => {
+            sync_tamable(synced, m);
+            if let Some(mut v) = synced.view::<AbstractNautilusC>() {
+                let _ = v.set(AbstractNautilusC::DASH, e.flag2);
+            }
+            if let Some(mut v) = synced.view::<ZombieNautilusC>()
+                && let Some(r) = e.zombie_nautilus_variant
+            {
+                let _ = v.set(
+                    ZombieNautilusC::DATA_VARIANT_ID,
+                    SlotVariantId(r.network_id() as i32),
+                );
+            }
+        }
+        Species::Cat => {
+            sync_tamable(synced, m);
+            if let Some(mut v) = synced.view::<CatC>() {
+                if let Some(r) = e.cat_variant {
+                    let _ = v.set(CatC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
+                }
+                let _ = v.set(CatC::IS_LYING, e.flag);
+                let _ = v.set(CatC::RELAX_STATE_ONE, e.relax_one);
+                let _ = v.set(CatC::DATA_COLLAR_COLOR, i32::from(e.color & 15));
+                if let Some(r) = e.cat_sound_variant {
+                    let _ = v.set(
+                        CatC::DATA_SOUND_VARIANT_ID,
+                        SlotVariantId(r.network_id() as i32),
+                    );
+                }
+            }
+        }
+        Species::Parrot => {
+            sync_tamable(synced, m);
+            if let Some(mut v) = synced.view::<ParrotC>() {
+                let _ = v.set(ParrotC::DATA_VARIANT_ID, i32::from(e.variant));
+            }
+        }
+        Species::Wolf => {
+            sync_tamable(synced, m);
+            if let Some(mut v) = synced.view::<WolfC>() {
+                let _ = v.set(WolfC::DATA_INTERESTED_ID, e.flag);
+                let _ = v.set(WolfC::DATA_COLLAR_COLOR, i32::from(e.color & 15));
+                let _ = v.set(WolfC::DATA_ANGER_END_TIME, e.anger_end);
+                if let Some(r) = e.wolf_variant {
+                    let _ = v.set(WolfC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
+                }
+                if let Some(r) = e.wolf_sound_variant {
+                    let _ = v.set(
+                        WolfC::DATA_SOUND_VARIANT_ID,
+                        SlotVariantId(r.network_id() as i32),
+                    );
+                }
+            }
+        }
+        Species::Ravager | Species::Vindicator => {
+            if let Some(mut v) = synced.view::<RaiderC>() {
+                let _ = v.set(
+                    RaiderC::IS_CELEBRATING,
+                    sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.celebrating),
+                );
+            }
+        }
+        Species::Pillager => {
+            if let Some(mut v) = synced.view::<RaiderC>() {
+                let _ = v.set(
+                    RaiderC::IS_CELEBRATING,
+                    sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.celebrating),
+                );
+            }
+            if let Some(mut v) = synced.view::<PillagerC>() {
+                let _ = v.set(PillagerC::IS_CHARGING_CROSSBOW, e.flag);
+            }
+        }
+        Species::Evoker | Species::Illusioner => {
+            if let Some(mut v) = synced.view::<RaiderC>() {
+                let _ = v.set(
+                    RaiderC::IS_CELEBRATING,
+                    sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.celebrating),
+                );
+            }
+            if let Some(mut v) = synced.view::<SpellcasterIllagerC>() {
+                let _ = v.set(SpellcasterIllagerC::DATA_SPELL_CASTING_ID, e.variant2 as i8);
+            }
+        }
+        Species::Witch => {
+            if let Some(mut v) = synced.view::<RaiderC>() {
+                let _ = v.set(
+                    RaiderC::IS_CELEBRATING,
+                    sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.celebrating),
+                );
+            }
+            if let Some(mut v) = synced.view::<WitchC>() {
+                let _ = v.set(WitchC::DATA_USING_ITEM, e.flag);
+            }
+        }
+        Species::Zombie | Species::Drowned | Species::Husk | Species::ZombifiedPiglin => {
+            if let Some(mut v) = synced.view::<ZombieC>() {
+                let _ = v.set(ZombieC::DATA_BABY_ID, m.is_baby());
+                let converting =
+                    (species == Species::Zombie || species == Species::Husk) && e.counter2 > 0;
+                let _ = v.set(ZombieC::DATA_DROWNED_CONVERSION_ID, converting);
+            }
+        }
+        Species::ZombieVillager => {
+            if let Some(mut v) = synced.view::<ZombieC>() {
+                let _ = v.set(ZombieC::DATA_BABY_ID, m.is_baby());
+            }
+            if let Some(mut v) = synced.view::<ZombieVillagerC>() {
+                let _ = v.set(
+                    ZombieVillagerC::DATA_CONVERTING_ID,
+                    sunrise_sim::mobs::zombie_villager::is_converting(m),
+                );
+                let _ = v.set(ZombieVillagerC::DATA_VILLAGER_DATA, villager_data_slot(m));
+            }
+        }
+        Species::Allay => {
+            if let Some(mut v) = synced.view::<AllayC>() {
+                let _ = v.set(AllayC::DATA_DANCING, e.flag);
+                let _ = v.set(AllayC::DATA_CAN_DUPLICATE, e.egg_time <= 0);
+            }
+        }
+        Species::Bat => {
+            if let Some(mut v) = synced.view::<BatC>() {
+                let flags = (u8::from(e.flag) | (e.bat_flags & !1)) as i8;
+                let _ = v.set(BatC::DATA_ID_FLAGS, flags);
+            }
+        }
+        Species::Blaze => {
+            if let Some(mut v) = synced.view::<BlazeC>() {
+                let _ = v.set(BlazeC::DATA_FLAGS_ID, i8::from(e.flag));
+            }
+        }
+        Species::Bogged => {
+            if let Some(mut v) = synced.view::<BoggedC>() {
+                let _ = v.set(BoggedC::DATA_SHEARED, e.sheared);
+            }
+        }
+        Species::CopperGolem => {
+            if let Some(mut v) = synced.view::<CopperGolemC>() {
+                let weather = SlotWeatherState(i32::from(e.variant.min(3)));
+                if v.get_forced(CopperGolemC::DATA_WEATHER_STATE) != weather {
+                    v.set_forced(CopperGolemC::DATA_WEATHER_STATE, weather);
+                }
+                let _ = v.set(
+                    CopperGolemC::COPPER_GOLEM_STATE,
+                    SlotCopperGolemState(i32::from(e.variant3.min(4))),
+                );
+            }
+        }
+        Species::Creaking => {
+            if let Some(mut v) = synced.view::<CreakingC>() {
+                let _ = v.set(CreakingC::CAN_MOVE, !e.flag2);
+                let _ = v.set(CreakingC::IS_ACTIVE, e.flag);
+                let _ = v.set(
+                    CreakingC::IS_TEARING_DOWN,
+                    sunrise_sim::mobs::creaking::tearing_down(m),
+                );
+                let _ = v.set(CreakingC::HOME_POS, e.home);
+            }
+        }
+        Species::Creeper => {
+            if let Some(mut v) = synced.view::<CreeperC>() {
+                let _ = v.set(CreeperC::DATA_SWELL_DIR, e.counter);
+                let _ = v.set(CreeperC::DATA_IS_POWERED, e.charged);
+                let _ = v.set(CreeperC::DATA_IS_IGNITED, e.flag);
+            }
+        }
+        Species::Enderman => {
+            if let Some(mut v) = synced.view::<EndermanC>() {
+                let _ = v.set(
+                    EndermanC::DATA_CARRY_STATE,
+                    e.carried.map(|s| SlotBlockState(s.0 as i32)),
+                );
+                let _ = v.set(EndermanC::DATA_CREEPY, e.flag);
+                let _ = v.set(EndermanC::DATA_STARED_AT, e.flag2);
+            }
+        }
+        Species::Ghast => {
+            if let Some(mut v) = synced.view::<GhastC>() {
+                let _ = v.set(GhastC::DATA_IS_CHARGING, e.flag);
+            }
+        }
+        Species::Guardian | Species::ElderGuardian => {
+            if let Some(mut v) = synced.view::<GuardianC>() {
+                let _ = v.set(GuardianC::DATA_ID_MOVING, e.flag2);
+                let target = if e.flag {
+                    match m.ai.target {
+                        Some(Who::Mob(id)) => id as i32,
+                        _ => 0,
+                    }
+                } else {
+                    0
+                };
+                let _ = v.set(GuardianC::DATA_ID_ATTACK_TARGET, target);
+            }
+        }
+        Species::IronGolem => {
+            if let Some(mut v) = synced.view::<IronGolemC>() {
+                let _ = v.set(IronGolemC::DATA_FLAGS_ID, i8::from(e.player_created));
+            }
+        }
+        Species::Phantom => {
+            if let Some(mut v) = synced.view::<PhantomC>() {
+                let _ = v.set(PhantomC::ID_SIZE, e.size.max(0));
+            }
+        }
+        Species::Shulker => {
+            if let Some(mut v) = synced.view::<ShulkerC>() {
+                let _ = v.set(
+                    ShulkerC::DATA_ATTACH_FACE_ID,
+                    SlotDirection(i32::from(e.variant3.min(5))),
+                );
+                let _ = v.set(ShulkerC::DATA_PEEK_ID, e.counter as i8);
+                let _ = v.set(ShulkerC::DATA_COLOR_ID, e.color as i8);
+            }
+        }
+        Species::Skeleton => {
+            if let Some(mut v) = synced.view::<SkeletonC>() {
+                let _ = v.set(SkeletonC::DATA_STRAY_CONVERSION_ID, e.counter2 > 0);
+            }
+        }
+        Species::SnowGolem => {
+            if let Some(mut v) = synced.view::<SnowGolemC>() {
+                let _ = v.set(SnowGolemC::DATA_PUMPKIN_ID, if e.sheared { 0 } else { 16 });
+            }
+        }
+        Species::Spider | Species::CaveSpider => {
+            if let Some(mut v) = synced.view::<SpiderC>() {
+                let _ = v.set(SpiderC::DATA_FLAGS_ID, i8::from(m.climbing));
+            }
+        }
+        Species::Vex => {
+            if let Some(mut v) = synced.view::<VexC>() {
+                let _ = v.set(VexC::DATA_FLAGS_ID, i8::from(e.flag));
+            }
+        }
+        Species::Warden => {
+            if let Some(mut v) = synced.view::<WardenC>() {
+                let anger = e.warden.as_ref().map_or(0, |w| w.client_anger);
+                let _ = v.set(WardenC::CLIENT_ANGER_LEVEL, anger);
+            }
+        }
+        Species::Wither => {
+            if let Some(mut v) = synced.view::<WitherBossC>() {
+                let target_a = match m.ai.target {
+                    Some(Who::Mob(id)) => id as i32,
+                    _ => 0,
+                };
+                let _ = v.set(WitherBossC::DATA_TARGET_A, target_a);
+                let _ = v.set(WitherBossC::DATA_TARGET_B, e.ints[0].max(0));
+                let _ = v.set(WitherBossC::DATA_TARGET_C, e.ints[1].max(0));
+                let _ = v.set(WitherBossC::DATA_ID_INV, e.counter.max(0));
+            }
+        }
+        Species::Zoglin => {
+            if let Some(mut v) = synced.view::<ZoglinC>() {
+                let _ = v.set(ZoglinC::DATA_BABY_ID, m.is_baby());
+            }
+        }
+        Species::Mannequin => {
+            if let Some(mut v) = synced.view::<AvatarC>() {
+                let _ = v.set(
+                    AvatarC::DATA_PLAYER_MAIN_HAND,
+                    SlotHumanoidArm(i32::from(!e.main_hand_left)),
+                );
+                let _ = v.set(
+                    AvatarC::DATA_PLAYER_MODE_CUSTOMISATION,
+                    (!e.hidden_model_parts & 0x7F) as i8,
+                );
+            }
+            if let Some(mut v) = synced.view::<MannequinC>() {
+                if let Some(profile) = &m.profile {
+                    let _ = v.set(
+                        MannequinC::DATA_PROFILE,
+                        SlotResolvableProfile(profile.clone()),
+                    );
+                }
+                let _ = v.set(MannequinC::DATA_IMMOVABLE, e.immovable);
+                let _ = v.set(
+                    MannequinC::DATA_DESCRIPTION,
+                    e.description.component().map(SlotComponent),
+                );
+            }
+        }
+        _ => {}
+    }
+}
+
+/// Mirrors live `Mob` and `Mob.extra` synced state into `edit.synced` without dirtying unchanged slots.
+pub(crate) fn sync_mob_to_edit(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mob) {
+    use sunrise_sim::store::base::{
+        SHARED_FLAG_FALL_FLYING, SHARED_FLAG_GLOWING, SHARED_FLAG_INVISIBLE, SHARED_FLAG_ON_FIRE,
+        SHARED_FLAG_SHIFT_KEY_DOWN, SHARED_FLAG_SPRINTING, SHARED_FLAG_SWIMMING,
+    };
+    use sunrise_sim::store::classes_generated::{AgeableMobC, EntityC, LivingEntityC, MobC};
+    use sunrise_sim::store::synced::types::{SlotComponent, SlotPose};
+    let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+        return;
+    };
+    let species = m.species();
+    if let Some(mut v) = synced.view::<EntityC>() {
+        let shared = (if m.is_on_fire() {
+            SHARED_FLAG_ON_FIRE
+        } else {
+            0
+        } | if m.extra.crouching {
+            SHARED_FLAG_SHIFT_KEY_DOWN
+        } else {
+            0
+        } | if m.extra.sprinting {
+            SHARED_FLAG_SPRINTING
+        } else {
+            0
+        } | if species == Species::Drowned && m.extra.flag {
+            SHARED_FLAG_SWIMMING
+        } else {
+            0
+        } | if m.is_invisible() {
+            SHARED_FLAG_INVISIBLE
+        } else {
+            0
+        } | if m.is_currently_glowing() {
+            SHARED_FLAG_GLOWING
+        } else {
+            0
+        } | if m.extra.fall_flying {
+            SHARED_FLAG_FALL_FLYING
+        } else {
+            0
+        }) as i8;
+        let _ = v.set(EntityC::DATA_SHARED_FLAGS_ID, shared);
+        let _ = v.set(EntityC::DATA_AIR_SUPPLY_ID, m.air);
+        let custom_name = if let Some(name) = m.custom_name.as_deref() {
+            Some(SlotComponent(
+                sunrise_gameplay_common::game::name_component::name_component(m, name),
+            ))
+        } else {
+            m.custom_name_text.as_ref().map(|text| {
+                SlotComponent(sunrise_game_data::scoreboard::component_tag(
+                    &text.component(),
+                ))
+            })
+        };
+        let _ = v.set(EntityC::DATA_CUSTOM_NAME, custom_name);
+        let _ = v.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, m.name_visible);
+        let _ = v.set(EntityC::DATA_SILENT, m.silent);
+        let _ = v.set(EntityC::DATA_NO_GRAVITY, m.no_gravity);
+        let pose = if species == Species::Mannequin {
+            SlotPose(m.extra.avatar_pose.id())
+        } else {
+            SlotPose(i32::from(sunrise_sim::mobs::sync::pose_id(m)))
+        };
+        let _ = v.set(EntityC::DATA_POSE, pose);
+        let _ = v.set(EntityC::DATA_TICKS_FROZEN, m.ticks_frozen);
+    }
+    if let Some(mut v) = synced.view::<LivingEntityC>() {
+        let living_flags = (u8::from(sunrise_sim::mobs::spear_use::is_using_item(m))
+            | (u8::from(m.extra.using_off_hand) << 1)
+            | (u8::from(m.extra.auto_spin_attack) << 2)) as i8;
+        let _ = v.set(LivingEntityC::DATA_LIVING_ENTITY_FLAGS, living_flags);
+        let _ = v.set(LivingEntityC::DATA_HEALTH_ID, m.health.max(0.0));
+        sync_living_effect_particles(&mut v, m);
+        let _ = v.set(LivingEntityC::DATA_ARROW_COUNT_ID, m.extra.stuck.arrows);
+        let _ = v.set(LivingEntityC::DATA_STINGER_COUNT_ID, m.extra.stuck.stingers);
+        let sleeping = sunrise_sim::mobs::villager::sleeping_pos(m).or(m.extra.sleeping_pos);
+        let _ = v.set(LivingEntityC::SLEEPING_POS_ID, sleeping);
+    }
+    if let Some(mut v) = synced.view::<MobC>() {
+        let mob_flags = (u8::from(m.no_ai)
+            | (u8::from(m.extra.left_handed) << 1)
+            | (u8::from(m.ai.aggressive) << 2)) as i8;
+        let _ = v.set(MobC::DATA_MOB_FLAGS_ID, mob_flags);
+    }
+    if let Some(mut v) = synced.view::<AgeableMobC>() {
+        let _ = v.set(AgeableMobC::DATA_BABY_ID, m.is_baby());
+        let _ = v.set(AgeableMobC::AGE_LOCKED, m.extra.age_locked);
+    }
+    sync_mob_species_slots(&mut synced, m);
+}
 
 /// Route each player event to the player selected when it was emitted.
 /// Untagged events retain the previous per-tick guest binding.
@@ -119,7 +1072,7 @@ fn guest_slot_index<T>(guests: &[(u32, T)]) -> sunrise_level::fast_hash::FxHashM
 }
 
 fn refresh_guest_slot_index<T>(
-    slots: &mut sunrise_level::fast_hash::FxHashMap<u32, usize>,
+    slots: &mut sunrise_level::fast_hash::FxHashMap<u32, usize>, // LOOKUP
     previous: &[(u32, T)],
     current: &[(u32, T)],
 ) {
@@ -135,7 +1088,7 @@ fn live_selection_view(
     player: &TickPlayer,
     seen: (Option<u32>, Option<&PlayerView>, Option<([i32; 4], u32)>),
     guests: &[(u32, PlayerView)],
-    guest_slots: &sunrise_level::fast_hash::FxHashMap<u32, usize>,
+    guest_slots: &sunrise_level::fast_hash::FxHashMap<u32, usize>, // LOOKUP
     guest_identity: impl Fn(u32) -> Option<([i32; 4], u32)>,
     host: (Option<&PlayerView>, Option<([i32; 4], u32)>),
 ) -> Option<PlayerView> {
@@ -386,7 +1339,7 @@ struct TurnState {
     events: Vec<MobEvent>,
     guest_events: Vec<(u32, u32, MobEvent)>,
     guests: GuestViews,
-    guest_slots: sunrise_level::fast_hash::FxHashMap<u32, usize>,
+    guest_slots: sunrise_level::fast_hash::FxHashMap<u32, usize>, // LOOKUP
     guest_ids: Vec<(u32, u32)>,
     spare: Option<PlayerView>,
     resume: Option<Pause>,
@@ -448,6 +1401,32 @@ impl crate::game::ServerGame<'_> {
         (damage_type, attacker)
     }
 
+    /// Syncs one mob's live fields into `Edit::synced` and drains any triggered server effect latches.
+    pub(in crate::game) fn sync_and_drain_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        if !lp.common.lv.bodies.mobs.contains(key) || lp.common.lv.store.base(key).is_none() {
+            return;
+        }
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .expect("installed level lifetime is open");
+        let lv = &mut lp.common.lv;
+        let mut edit = lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        if let Some(m) = lv.bodies.mobs.get(key) {
+            sync_mob_to_edit(&mut edit, key, m);
+        }
+        drain_effect_latches(&mut edit, &mut lv.bodies, ServerOccupant::Entity(key));
+        edit.commit();
+    }
+
     /// Writes back the rows lent out of the level's mob column and the bases their turn changed.
     fn return_lent_mobs(
         &mut self,
@@ -456,25 +1435,32 @@ impl crate::game::ServerGame<'_> {
         working: Working,
     ) {
         let mut spawned = std::mem::replace(&mut lp.common.lv.bodies.mobs, mobs);
+        let mut spawned_keys = Vec::new();
         if !spawned.is_empty() {
-            let keys: Vec<EntityKey> = spawned.iter().map(|(key, _)| key).collect();
-            for key in keys {
+            spawned_keys.extend(spawned.iter().map(|(key, _)| key));
+            for &key in &spawned_keys {
                 if let Some(mob) = spawned.remove(key) {
                     lp.common.lv.bodies.mobs.insert(key, mob);
                 }
             }
         }
         for (key, base, written) in working {
-            if written
-                && lp
-                    .common
-                    .lv
-                    .store
-                    .base(key)
-                    .is_some_and(|stored| *stored != base)
+            if !written {
+                continue;
+            }
+            if lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .is_some_and(|stored| *stored != base)
             {
                 self.commit_base(lp, key, &base);
             }
+            self.sync_and_drain_mob(lp, key);
+        }
+        for key in spawned_keys {
+            self.sync_and_drain_mob(lp, key);
         }
     }
 
@@ -817,6 +1803,7 @@ impl crate::game::ServerGame<'_> {
                 Some(world_items!(self)),
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
+                server_damage_tags!(self),
             )
             .with_variants(world_variants!(self))
             .with_mob_hurt_handoff(&mut paused_hurt)
@@ -1259,10 +2246,8 @@ impl crate::game::ServerGame<'_> {
             }
             let split = m.death_time >= 20
                 && m.extra.size > 1
-                && matches!(
-                    m.species(),
-                    Species::Slime | Species::MagmaCube | Species::SulfurCube
-                );
+                && sunrise_sim::mobs::ai::family(m.species())
+                    == sunrise_sim::mobs::ai::Family::Cube;
             let poof = (m.death_time >= 20).then(|| {
                 (
                     id,
@@ -1614,7 +2599,9 @@ impl crate::game::ServerGame<'_> {
         if let Some(poof) = poof {
             self.emit_death_poofs(lp, [poof]);
         }
-        if !kept {
+        if kept {
+            self.sync_and_drain_mob(lp, key);
+        } else {
             let killed = lp
                 .common
                 .lv
@@ -1699,6 +2686,7 @@ impl crate::game::ServerGame<'_> {
             lp: &mut *lp,
         };
         effects.apply_and_clear(&mut access);
+        self.sync_and_drain_mob(lp, key);
     }
 }
 

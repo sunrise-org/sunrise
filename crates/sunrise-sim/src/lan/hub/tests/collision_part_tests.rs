@@ -108,6 +108,7 @@ fn a_client_and_a_server_that_disagree_about_a_parts_state_get_a_correction() {
                     block_registries: None,
                     loop_context: crate::test_resources::server_loop_context(),
                     damage_hooks: &crate::health::DamageHooks::NONE,
+                    damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 }
                 .controlled_simulation_tick(forward)
                 .unwrap();

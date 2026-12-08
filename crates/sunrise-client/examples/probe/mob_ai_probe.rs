@@ -34,7 +34,7 @@ use sunrise_client::{
 };
 use sunrise_core::{
     geometry::{Aabb, Vec3},
-    random::{LegacyRandom, RandomSource},
+    random::{LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -457,7 +457,7 @@ fn summon_golem(
     w: &MobWorld,
     types: &MobTypes,
     born: &mut Vec<(Mob, EntityBase)>,
-    level_random: &mut LegacyRandom,
+    level_random: &mut impl RandomSource,
 ) {
     use sunrise_client::mobs::{villager, villager_brain};
     let Some(near) = villager::golem_summoners(&*mobs, Rows::key(a), w.game_time, needed) else {
@@ -499,7 +499,7 @@ fn villager_events(
     items: &Items,
     born: &mut Vec<(Mob, EntityBase)>,
     day_time: i64,
-    level_random: &mut LegacyRandom,
+    level_random: &mut impl RandomSource,
 ) {
     use sunrise_client::mobs::villager;
     let index = |mobs: &Rows, id: u32| {
@@ -755,7 +755,7 @@ impl HeartHost for Host<'_> {
 /// the bees let out are newcomers seeded as the oracle seeds them.
 struct ProbeHive<'a, 'w> {
     w: &'a MobWorld<'w>,
-    random: &'a mut LegacyRandom,
+    random: &'a mut LevelRandom,
     types: &'a HashMap<String, Arc<MobType>>,
     /// The index of the first newcomer of this tick.
     first: usize,
@@ -764,7 +764,8 @@ struct ProbeHive<'a, 'w> {
     events: &'a mut Vec<MobEvent>,
 }
 impl HiveHost for ProbeHive<'_, '_> {
-    fn random(&mut self) -> &mut LegacyRandom {
+    type Random = LevelRandom;
+    fn random(&mut self) -> &mut LevelRandom {
         self.random
     }
     fn bees_stay_in_hive(&self, _at: [i32; 3]) -> bool {
@@ -824,7 +825,7 @@ fn print_heart(
     world: &World,
     at: [i32; 3],
     heart: &CreakingHeart,
-    lr: &LegacyRandom,
+    lr: &LevelRandom,
 ) {
     let state = registry
         .state(world.block(at[0], at[1], at[2]))
@@ -1516,6 +1517,16 @@ pub fn main() -> sunrise_client::Result<()> {
                     others_villagers: None,
                     others_solid: None,
                     daylight: (day_time.rem_euclid(24000)) < 12000,
+                    env: sunrise_sim::mobs::world::MobEnv {
+                        sky_darken: if (day_time.rem_euclid(24000)) < 12000 {
+                            0
+                        } else {
+                            11
+                        },
+                        bees_stay_in_hive: (12542..23460).contains(&day_time.rem_euclid(24000))
+                            || s.rain
+                            || s.thunder,
+                    },
                     monsters_burn: !(12542..23460).contains(&day_time.rem_euclid(24000)),
                     game_time,
                     day_time,
@@ -2126,7 +2137,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 }
             }
             for (at, h) in &hearts {
-                print_heart(&mut out, t, registry, &world, *at, h, test_level.random());
+                print_heart(&mut out, t, registry, &world, *at, h, &*test_level.random());
             }
             for b in s.blocks.iter().filter(|b| b[0] == "chest") {
                 let n = |i: usize| b[i].parse::<i32>().unwrap();

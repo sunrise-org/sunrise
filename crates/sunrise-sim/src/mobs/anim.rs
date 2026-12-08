@@ -8,7 +8,7 @@ use mod_api::HumanoidPart;
 use std::collections::HashMap;
 use std::f32::consts::{FRAC_PI_6, PI};
 use std::sync::{Arc, LazyLock};
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::use_animation::UseAnimation;
 
 /// The setupAnim implementation a model uses.
@@ -185,7 +185,7 @@ impl<T: PosePart> PosePart for Arc<T> {
 #[derive(Clone, Debug, Default)]
 pub struct FramePartIndex {
     node_count: usize,
-    by_part: FxHashMap<usize, usize>,
+    by_part: FxHashMap<usize, usize>, // LOOKUP
 }
 
 impl FramePartIndex {
@@ -230,10 +230,10 @@ impl PoseEntry {
 /// Part poses for one draw, keyed by part name.
 #[derive(Clone, Default)]
 pub struct Poses {
-    map: FxHashMap<u64, PoseEntry>,
+    map: FxHashMap<u64, PoseEntry>, // LOOKUP
     dummy: [f32; 9],
     /// Parts with `skipDraw` set: their own cubes are not drawn, children are.
-    skipped: FxHashSet<u64>,
+    skipped: FxHashSet<u64>, // LOOKUP
     /// Number of parts with `visible` cleared by animation.
     base_hidden_count: usize,
     /// Draw-local visibility indexed by the selected tree, independent of animation names.
@@ -243,7 +243,7 @@ pub struct Poses {
     apply_frame_visibility: bool,
     /// Mods' own values per part ([`Poses::set_data`]), keyed like `map` and by the value's
     /// type; the engine never reads them.
-    data: FxHashMap<(u64, std::any::TypeId), PartData>,
+    data: FxHashMap<(u64, std::any::TypeId), PartData>, // LOOKUP
     /// Names the draw state, kept by copies ([`Poses::version`]).
     version: u64,
 }
@@ -681,8 +681,8 @@ pub fn state(m: &Mob, alpha: f32) -> State<'static> {
     }
 }
 fn head(p: &mut Poses, s: &State) {
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
 }
 /// QuadrupedModel.setupAnim
 pub(super) fn quadruped(p: &mut Poses, s: &State) {
@@ -1291,7 +1291,7 @@ pub fn setup(
             } else if t > 0 {
                 PI / 5.0
             } else {
-                s.x_rot.to_radians()
+                s.x_rot * DEG_TO_RAD
             };
             let age_scale = if s.baby { 0.5 } else { 1.0 };
             p.get("head")[1] += pos_scale * 9.0 * age_scale;

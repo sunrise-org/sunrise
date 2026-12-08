@@ -32,7 +32,7 @@ mod refused_entity_unload {
                 }
                 Ok(Some([("value".into(), Tag::Int(v.value))].into()))
             },
-            decode: |c, _| match c.get(&"value".into()) {
+            decode: |c, _| match c.get_str("value") {
                 Some(Tag::Int(value)) => Ok(Fallible {
                     value: *value,
                     fail: Arc::new(AtomicBool::new(false)),
@@ -88,7 +88,7 @@ mod refused_entity_unload {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |v: &i32, _| Ok(Some([("value".into(), Tag::Int(*v))].into())),
-            decode: |c, _| match c.get(&"value".into()) {
+            decode: |c, _| match c.get_str("value") {
                 Some(Tag::Int(value)) => Ok(*value),
                 _ => Err(AttachmentError::Decode),
             },
@@ -1259,7 +1259,7 @@ fn entity_attachment_boundary_does_not_alias_equal_uuid_passengers() {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |n: &i32, _| Ok(Some([("count".into(), Tag::Int(*n))].into())),
-            decode: |c, _| match c.get(&"count".into()) {
+            decode: |c, _| match c.get_str("count") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },
@@ -1313,7 +1313,7 @@ fn saved_attachments_read_over_a_constructed_map_but_not_a_live_one() {
             default: || 0,
             codec: Some(AttachmentCodec {
                 encode: |n: &i32, _| Ok(Some([("count".into(), Tag::Int(*n))].into())),
-                decode: |c, _| match c.get(&"count".into()) {
+                decode: |c, _| match c.get_str("count") {
                     Some(Tag::Int(n)) => Ok(*n),
                     _ => Err(AttachmentError::Decode),
                 },
@@ -1404,7 +1404,7 @@ fn an_older_save_loads_its_entities_attachments_back_onto_them() {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |n: &i32, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-            decode: |c, _| match c.get(&"n".into()) {
+            decode: |c, _| match c.get_str("n") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },

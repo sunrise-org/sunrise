@@ -8,7 +8,7 @@ use crate::game::server_side::{
 use std::sync::Arc;
 use sunrise_core::{
     geometry::Vec3,
-    random::{LegacyRandom, RandomSource},
+    random::{LevelRandom, RandomSource},
 };
 use sunrise_gameplay_common::entity_uuids::EntityUuids;
 use sunrise_sim::mobs::MobRows as _;
@@ -117,7 +117,7 @@ impl crate::game::ServerGame<'_> {
         f: impl FnOnce(
             &mut CreakingHeart,
             Option<&sunrise_sim::mobs::MobWorld>,
-            &mut LegacyRandom,
+            &mut LevelRandom,
             &mut Host,
             &mut Vec<HeartEvent>,
         ),
@@ -472,9 +472,9 @@ impl crate::game::ServerGame<'_> {
 #[derive(Default)]
 pub(in crate::game) struct CreakingLevelState {
     /// Chunks already scanned for heart blocks.
-    pub(in crate::game) scanned: sunrise_level::fast_hash::FxHashSet<(i32, i32)>,
+    pub(in crate::game) scanned: sunrise_level::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     /// Resident chunks not scanned yet (not lit yet, or just arrived).
-    pub(in crate::game) unscanned: sunrise_level::fast_hash::FxHashSet<(i32, i32)>,
+    pub(in crate::game) unscanned: sunrise_level::fast_hash::FxHashSet<(i32, i32)>, // LOOKUP
     /// The chunk map's membership revision the two sets follow.
     pub(in crate::game) revision: Option<u64>,
 }
@@ -517,6 +517,7 @@ impl CreakingLevelState {
                 }
             }
             None => {
+                // ORDER-FREE: the predicate is a pure membership test.
                 self.scanned.retain(|k| chunks.contains_key(k));
                 self.unscanned = chunks
                     .keys()

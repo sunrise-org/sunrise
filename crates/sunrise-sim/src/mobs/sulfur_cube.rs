@@ -14,7 +14,9 @@ use crate::store::base::EntityBase;
 use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
+use sunrise_core::geometry::trig::Mth;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 use sunrise_world::attributes::{Modifier, Operation};
 use sunrise_world::worldgen::value_provider::FloatProvider;
 
@@ -48,7 +50,8 @@ pub struct Archetype {
     /// The registry id (`minecraft:explosive`).
     pub id: String,
     /// `items`, resolved against the world's item tags.
-    pub items: HashSet<String>,
+    // LOOKUP
+    pub items: crate::fast_hash::FxHashSet<String>,
     pub modifiers: Vec<AttributeEntry>,
     pub buoyant: bool,
     /// `explosion`: fuse ticks, power, causes fire.
@@ -91,6 +94,7 @@ pub struct Decoded {
 /// A sound or damage type name kept for the life of the process, because the mob events carry
 /// `&'static str`. Equal names share one allocation, so a reload leaks nothing new.
 fn intern(name: &str) -> &'static str {
+    // LOOKUP
     static POOL: Mutex<BTreeSet<&'static str>> = Mutex::new(BTreeSet::new());
     let mut pool = POOL.lock().unwrap_or_else(PoisonError::into_inner);
     if let Some(&known) = pool.get(name) {
@@ -287,7 +291,7 @@ impl Decoded {
         };
         let archetype = Archetype {
             id: id.to_owned(),
-            items: HashSet::new(),
+            items: Default::default(),
             buoyant,
             explosion,
             contact_damage,
@@ -312,7 +316,10 @@ impl Decoded {
     /// (`HolderSet.Named` of a tag the world does not define holds nothing).
     pub fn resolve(self, item_tags: &HashMap<String, HashSet<String>>) -> Archetype {
         let items = match self.items {
-            ItemSet::Tag(tag) => item_tags.get(&tag).cloned().unwrap_or_default(),
+            ItemSet::Tag(tag) => item_tags
+                .get(&tag)
+                .map_or_else(Default::default, |set| set.iter().cloned().collect()),
+            // ORDER-FREE: copied into a membership set
             ItemSet::Items(items) => items.into_iter().collect(),
         };
         Archetype {
@@ -1218,36 +1225,8 @@ pub fn prime_with_fuse(m: &mut Mob, base: &EntityBase, imminent: bool, fuse: i32
 }
 /// `#sulfur_cube_with_block_immune_to`: the damage a cube with a block shrugs off and is only
 /// knocked by.
-pub fn immune_to(source: &Damage) -> bool {
-    if let DamageKind::Named(named) = source.kind {
-        return named.has(NamedDamage::SULFUR_CUBE_WITH_BLOCK_IMMUNE_TO);
-    }
-    matches!(
-        source.kind,
-        DamageKind::PlayerAttack
-            | DamageKind::MaceSmash
-            | DamageKind::Spear
-            | DamageKind::MobAttack
-            | DamageKind::MobAttackNoAggro
-            | DamageKind::Arrow
-            | DamageKind::Thrown
-            | DamageKind::Explosion
-            | DamageKind::Fireworks
-            | DamageKind::Fall
-            | DamageKind::Sting
-            | DamageKind::Cactus
-            | DamageKind::Freeze
-            | DamageKind::SweetBerryBush
-            | DamageKind::HotFloor
-            | DamageKind::FallingAnvil
-            | DamageKind::FallingBlock
-            | DamageKind::FallingStalactite
-            | DamageKind::DryOut
-            | DamageKind::Spit
-            | DamageKind::Stalagmite
-            | DamageKind::SulfurCubeHot
-            | DamageKind::WindCharge
-    )
+pub fn immune_to(source: &Damage, tags: &TagGeneration) -> bool {
+    source.has(DamageTypeTag::SulfurCubeWithBlockImmuneTo, tags)
 }
 /// `hurtServer`: fire or `#is_explosion` (a firework rocket's burst too)
 /// light an explosive cube; with a block it shrugs off blows, falls and
@@ -1265,16 +1244,17 @@ pub fn accepts_damage(
     // `SulfurCube.hurtServer` primes here, before any knockback: a fire source, or a direct
     // entity that is a burning arrow-type projectile (an arrow or a trident), lights the long
     // fuse; an explosion lights the short one (#6475).
+    let tags = level.damage_tags();
     if can_explode(m) && !primed(m) {
-        if source.is_fire() || source.direct_on_fire {
+        if source.has(DamageTypeTag::IsFire, tags) || source.direct_on_fire {
             prime(m, base, false);
-        } else if source.kind.is_explosion() {
+        } else if source.has(DamageTypeTag::IsExplosion, tags) {
             prime(m, base, true);
         }
     }
-    if immune_to(source) {
+    if immune_to(source, tags) {
         // `dealDefaultKnockback`, unless the damage type is tagged no_knockback.
-        if !source.no_knockback() {
+        if !source.has(DamageTypeTag::NoKnockback, tags) {
             deal_default_knockback(m, base, level, source, amount);
         }
         return false;
@@ -1539,7 +1519,7 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Ve
         m.ai.goals.disabled |= MOVE | LOOK | JUMP;
         m.ai.speed = 0.0;
         // SulfurCubeLookControl: square to the nearest quarter turn.
-        let close = (m.yaw + 45.0).rem_euclid(90.0) - 45.0;
+        let close = sunrise_core::mth::positive_modulo_f32(m.yaw + 45.0, 90.0) - 45.0;
         m.yaw -= close;
         m.head_yaw = m.yaw;
     } else {
@@ -1547,7 +1527,7 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Ve
     }
     // travelInFluid: a buoyant block bobs up.
     if body && m.is_in_liquid() && archetype(m).is_some_and(|a| a.buoyant) {
-        let vibe = 0.2 * (m.age as f32 * 0.4).sin();
+        let vibe = 0.2 * (m.age as f32 * 0.4).msin();
         let height = if m.fluids.in_water {
             m.fluids.water
         } else {
@@ -1944,15 +1924,27 @@ mod tnt_rule_tests {
 
     #[test]
     fn named_damage_tags_drive_block_immunity_and_explosive_fuse() {
-        let mut test_level = crate::health::TestLevel::new(0);
+        use DamageTypeTag as T;
+        let tags = sunrise_entity_data::damage::test_generation(&[
+            ("example:plain", &[]),
+            (
+                "example:hit",
+                &[
+                    T::IsExplosion,
+                    T::SulfurCubeWithBlockImmuneTo,
+                    T::NoKnockback,
+                ],
+            ),
+        ]);
+        let mut test_level = crate::health::TestLevel::with_damage_tags(0, tags);
         let level = &mut test_level.level();
-        let source = |tags| Damage::of(DamageKind::Named(NamedDamage::new("example:hit", tags)));
+        let source = |name| Damage::of(DamageKind::Named(NamedDamage::new(name)));
         let mut untagged = tnt_cube();
         assert!(accepts_damage(
             &mut untagged.mob,
             &mut untagged.base,
             level,
-            &source(0),
+            &source("example:plain"),
             5.0
         ));
         assert!(!primed(&untagged));
@@ -1961,11 +1953,7 @@ mod tnt_rule_tests {
             &mut tagged.mob,
             &mut tagged.base,
             level,
-            &source(
-                NamedDamage::IS_EXPLOSION
-                    | NamedDamage::SULFUR_CUBE_WITH_BLOCK_IMMUNE_TO
-                    | NamedDamage::NO_KNOCKBACK,
-            ),
+            &source("example:hit"),
             5.0,
         ));
         assert!(primed(&tagged));
@@ -2072,7 +2060,7 @@ mod fuse_anim_tests {
         test_archetype_items();
         let source = Damage::fireworks(Some(crate::mobs::Who::Player), [2.0, 0.0, 0.0]);
         assert_eq!(source.kind, DamageKind::Fireworks);
-        assert!(!source.no_knockback());
+        assert!(!source.has(DamageTypeTag::NoKnockback, level.damage_tags()));
         let mut m = cube();
         m.extra.set_body(Some("minecraft:tnt".into()));
         let health = m.health;

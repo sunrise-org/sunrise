@@ -44,6 +44,15 @@ impl crate::game::ClientGame<'_> {
         {
             self.apply_remove_entities_packet(lp, play::RemoveEntities { ids: vec![p.id] });
         }
+        // EntityLookup.add: an entity whose UUID another live entity holds is dropped.
+        if self.client.remote.as_ref().is_some_and(|r| {
+            r.level_uuids
+                .get(&p.uuid)
+                .is_some_and(|holder| *holder != p.id)
+        }) {
+            log::warn!("Duplicate entity UUID {:032x}: {}", p.uuid, p.id);
+            return;
+        }
         if let Some(r) = self.client.remote.as_mut() {
             r.ticked_before_player.remove(&(p.id as u32));
             r.level_player_textures.remove(&p.id);
@@ -54,12 +63,7 @@ impl crate::game::ClientGame<'_> {
             {
                 r.level_uuids.remove(&old_uuid);
             }
-            if let Some(old_id) = r.level_uuids.insert(p.uuid, p.id)
-                && old_id != p.id
-                && r.level_entity_uuids.get(&old_id) == Some(&p.uuid)
-            {
-                r.level_entity_uuids.remove(&old_id);
-            }
+            r.level_uuids.insert(p.uuid, p.id);
             if kind == "minecraft:player" {
                 r.level_players.insert(p.id, p.uuid);
                 r.level_player_infos
@@ -308,8 +312,12 @@ impl crate::game::ClientGame<'_> {
     ) {
         // handleSwingAnimation: the entity swings (LivingEntity.swing ignores a swing in its first half).
         let hand = if p.hand == 1 { Hand::Off } else { Hand::Main };
+        let Ok(kind) = u8::try_from(p.kind) else {
+            log::warn!("Swing animation kind {} is out of range", p.kind);
+            return;
+        };
         let animation = sunrise_sim::first_person_sim::SwingAnimation {
-            kind: p.kind.clamp(0, 255) as u8,
+            kind,
             duration: p.duration,
         };
         let mob = self
@@ -368,9 +376,10 @@ impl crate::game::ClientGame<'_> {
             None if collector_is_local => self.common.eye_position(&lp.common),
             None => None,
         };
+        use sunrise_core::random::RandomSource as _;
         // `ClientPacketListener.random`, the listener's own stream: never a draw of the level's.
         if let Some(o) = orb_at {
-            let mut r = sunrise_level::random_source::create();
+            let mut r = sunrise_level::random_source::fresh_client_random();
             let pitch = (r.next_float() - r.next_float()) * 0.35 + 0.9;
             self.play_audio(
                 lp,
@@ -380,7 +389,7 @@ impl crate::game::ClientGame<'_> {
                 pitch,
             );
         } else if let Some(at) = at {
-            let mut r = sunrise_level::random_source::create();
+            let mut r = sunrise_level::random_source::fresh_client_random();
             let pitch = ((r.next_float() - r.next_float()) * 0.7 + 1.0) * 2.0;
             self.play_audio(lp, "minecraft:entity.item.pickup", Some(at), 0.2, pitch);
         }
@@ -535,7 +544,7 @@ impl crate::game::ClientGame<'_> {
             } else {
                 p.pitch
             })
-            .clamp(-90.0, 90.0);
+            .clamp(-90.0, 90.0); // fallback: Entity.setXRot clamps a pitch, it is not a wire id
             PosRot {
                 position: pos,
                 yaw,

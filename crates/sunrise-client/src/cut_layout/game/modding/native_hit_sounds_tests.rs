@@ -208,19 +208,18 @@ fn check(
                     }
                     // Independently seeded expectations.
                     let mut attacker_random = if attacker == 7 {
-                        (*lp.common.pl.player.as_ref().unwrap().random).clone()
+                        lp.common.pl.player.as_ref().unwrap().random.clone()
                     } else {
                         let key = entity_key(lp, attacker as u32).unwrap();
-                        (**lp
-                            .common
+                        lp.common
                             .lv
                             .store
                             .cold(key)
                             .unwrap()
                             .random
                             .as_ref()
-                            .unwrap())
-                        .clone()
+                            .unwrap()
+                            .clone()
                     };
                     let expected_pitch = 0.8 + attacker_random.next_float() * 0.4;
                     let _ = attacker_random.next_double();

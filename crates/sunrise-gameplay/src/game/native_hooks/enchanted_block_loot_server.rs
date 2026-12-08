@@ -8,7 +8,7 @@ pub(in crate::game) mod tests {
     use mod_api::ModEntry;
     use mod_platform::testing::with_mods;
     use std::sync::{Arc, Mutex};
-    use sunrise_core::random::{LegacyRandom, RandomSource};
+    use sunrise_core::random::{LegacyRandom, LevelRandom, RandomSource};
     use sunrise_gameplay_common::game::api_values::TryIntoApi;
     use sunrise_gameplay_common::game::native_hooks::enchanted_block_loot::tests::Fortune;
     use sunrise_gameplay_common::game::native_hooks::enchanted_block_loot::tests::POS;
@@ -139,7 +139,7 @@ pub(in crate::game) mod tests {
         gravel: BlockStateId,
         tool: Option<&ItemStack>,
     ) -> (usize, i32, i32) {
-        **lp.common.lv.world.random.get_mut() = LegacyRandom::new(7);
+        *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(7));
         game.server.rand_sequences = Default::default();
         let flint = (0..ROLLS)
             .flat_map(|_| game.block_loot_at(lp, POS, gravel, tool))

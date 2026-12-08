@@ -1474,25 +1474,27 @@ pub fn ageable(s: Species) -> bool {
             | S::SkeletonHorse
     )
 }
+/// The `Zombie` class (not `#minecraft:zombies`, which adds the undead mounts and the zoglin).
+const ZOMBIE_CLASS: [Species; 5] = [
+    Species::Zombie,
+    Species::Husk,
+    Species::Drowned,
+    Species::ZombieVillager,
+    Species::ZombifiedPiglin,
+];
+/// The `AbstractSkeleton` class (not `#minecraft:skeletons`, which adds the skeleton horse).
+const SKELETON_CLASS: [Species; 5] = [
+    Species::Skeleton,
+    Species::Stray,
+    Species::Bogged,
+    Species::Parched,
+    Species::WitherSkeleton,
+];
 fn zombie(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Zombie
-            | Species::Husk
-            | Species::Drowned
-            | Species::ZombieVillager
-            | Species::ZombifiedPiglin
-    )
+    ZOMBIE_CLASS.contains(&s)
 }
 fn skeleton(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Skeleton
-            | Species::Stray
-            | Species::Bogged
-            | Species::Parched
-            | Species::WitherSkeleton
-    )
+    SKELETON_CLASS.contains(&s)
 }
 fn raider(s: Species) -> bool {
     super::raider::is_raider(s)

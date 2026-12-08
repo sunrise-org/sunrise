@@ -131,7 +131,7 @@ impl crate::game::ClientGame<'_> {
         };
         let pos = base.position();
         let (at, velocity_y) = ([pos.x, pos.y, pos.z], base.velocity.y);
-        let g = |g: &mut sunrise_core::random::LegacyRandom| g.next_gaussian() * 0.05;
+        let g = |g: &mut sunrise_core::random::LevelRandom| g.next_gaussian() * 0.05;
         let v = [
             g(lp.common.lv.world.random.get_mut()),
             -velocity_y * 0.5,

@@ -137,7 +137,7 @@ fn index(x: i32, y: i32, z: i32) -> usize {
 /// Resident biome sections shared by decoration selection and block biome zoom.
 /// The seed is already obfuscated, as for `BiomeZoom` and the client protocol.
 pub struct BiomeRegion<T> {
-    chunks: BTreeMap<(i32, i32), BiomeChunk<T>>,
+    chunks: BTreeMap<(i32, i32), BiomeChunk<T>>, // LOOKUP
     zoom: BiomeZoom,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -158,7 +158,8 @@ impl<T: Clone> BiomeRegion<T> {
         }
         let min = chunks[0].min_y;
         let height = chunks[0].height;
-        let mut stored = BTreeMap::new();
+        let mut stored = BTreeMap::new(); // LOOKUP
+        // ORDER-FREE: any bad chunk gives the same error
         for chunk in chunks {
             if chunk.min_y != min || chunk.height != height {
                 return Err(BiomeRegionError::InvalidChunks);

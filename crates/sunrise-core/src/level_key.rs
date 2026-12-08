@@ -1,10 +1,10 @@
 //! A level's key (`ResourceKey<Level>`): the three built-in levels are constants, any other id is interned.
 
-use std::collections::HashSet;
+use crate::fast_hash::FxHashSet;
 use std::fmt;
 use std::sync::{LazyLock, Mutex};
 
-static INTERNED: LazyLock<Mutex<HashSet<&'static str>>> = LazyLock::new(Mutex::default);
+static INTERNED: LazyLock<Mutex<FxHashSet<&'static str>>> = LazyLock::new(Mutex::default); // LOOKUP
 
 /// A level's full `namespace:path` id, cheap to copy and hash.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]

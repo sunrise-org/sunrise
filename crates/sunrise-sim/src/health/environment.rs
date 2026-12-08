@@ -117,7 +117,7 @@ impl ServerDamageEnvironment<Attributes> for Environment<'_> {
     #[inline]
     fn damage_protection(&mut self, _: ()) -> io::Result<f32> {
         let Some(items) = self.level.tags() else {
-            return Ok(self.status.protection(&self.source.definition().name));
+            return Err(io::Error::other("no item tags to read protection from"));
         };
         let attack = self.level.attack();
         let source = attack.player_source(&self.source.definition().name, self.causing);

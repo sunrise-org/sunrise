@@ -293,7 +293,7 @@ fn a_data_merge_keeps_a_mod_containers_waiting_table() {
                 panic!("the crate's block entity")
             };
             assert_eq!(
-                entity.nbt.get(&"LootTable".into()),
+                entity.nbt.get_str("LootTable"),
                 None,
                 "the table waits beside it"
             );
@@ -357,7 +357,7 @@ fn a_saved_mod_container_loads_its_table_before_its_items() {
         let BlockEntity::Mod(loaded_entity) = entity else {
             panic!("the crate's block entity")
         };
-        assert_eq!(loaded_entity.nbt.get(&"LootTable".into()), None);
+        assert_eq!(loaded_entity.nbt.get_str("LootTable"), None);
 
         let structure = sunrise_core::nbt::parse_snbt(
             r#"{fuel:4,Items:[{Slot:0b,id:"minecraft:stone",count:1}],LootTable:"minecraft:chests/simple_dungeon",LootTableSeed:42L}"#,
@@ -531,7 +531,7 @@ fn a_saved_sparse_mod_container_pads_to_its_declared_size() {
             let BlockEntity::Mod(loaded_entity) = entity else {
                 panic!("the crate's block entity")
             };
-            let Tag::List(rows) = loaded_entity.nbt.get(&"Items".into()).unwrap_or_else(|| {
+            let Tag::List(rows) = loaded_entity.nbt.get_str("Items").unwrap_or_else(|| {
                 panic!("the out-of-range row stays raw: {:?}", loaded_entity.nbt)
             }) else {
                 panic!("the out-of-range row stays raw: {:?}", loaded_entity.nbt)

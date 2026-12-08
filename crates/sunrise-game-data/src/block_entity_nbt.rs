@@ -222,7 +222,7 @@ pub fn component(tag: &Tag) -> Option<Tag> {
         Tag::String(_) | Tag::List(_) => Some(tag.clone()),
         Tag::Compound(c) => {
             if c.len() == 1
-                && let Some(t @ Tag::String(_)) = c.get(&"text".into())
+                && let Some(t @ Tag::String(_)) = c.get_str("text")
             {
                 return Some(t.clone());
             }
@@ -531,7 +531,7 @@ pub fn canonical_with_stack(
                 && let Some(ticks) = tag
                     .get("ticks_since_song_started")
                     .and_then(|t| long(Some(t)))
-                && let Some(Tag::Compound(c)) = f.out.get(&"RecordItem".into())
+                && let Some(Tag::Compound(c)) = f.out.get_str("RecordItem")
                 && is_record(c)
             {
                 f.put("ticks_since_song_started", Tag::Long(ticks));
@@ -556,7 +556,7 @@ pub fn canonical_with_stack(
             f.keep_compound("SpawnData");
             let potentials = match tag.get("SpawnPotentials") {
                 Some(t @ Tag::List(_)) => t.clone(),
-                _ => match f.out.get(&"SpawnData".into()) {
+                _ => match f.out.get_str("SpawnData") {
                     Some(data) => Tag::List(vec![Tag::compound([
                         ("data", data.clone()),
                         ("weight", Tag::Int(1)),
@@ -846,12 +846,12 @@ fn listener() -> Compound {
 /// Whether a stack plays a song (`JukeboxSong.fromStack`): a music disc or an item
 /// with the `jukebox_playable` component.
 fn is_record(item: &Compound) -> bool {
-    let id = match item.get(&"id".into()) {
+    let id = match item.get_str("id") {
         Some(Tag::String(s)) => s.to_string_lossy(),
         _ => return false,
     };
     id.starts_with("minecraft:music_disc_")
-        || matches!(item.get(&"components".into()), Some(Tag::Compound(c)) if c.contains_key(&"minecraft:jukebox_playable".into()))
+        || matches!(item.get_str("components"), Some(Tag::Compound(c)) if c.contains_key(&"minecraft:jukebox_playable".into()))
 }
 
 /// Three-way merge of a block entity: `original` is the NBT it was loaded from,
@@ -1307,7 +1307,7 @@ mod pot_template_tests {
             let Tag::Compound(root) = &mut tag else {
                 unreachable!()
             };
-            let Some(Tag::Compound(sides)) = root.get_mut(&"sherds".into()) else {
+            let Some(Tag::Compound(sides)) = root.get_str_mut("sherds") else {
                 unreachable!()
             };
             sides.insert("front".into(), parse(front));

@@ -6,11 +6,9 @@ use crate::game::ServerGame;
 use crate::game::server_side::ServerTurn;
 use crate::game::server_side::levels::{LevelId, Levels};
 use mod_api::{__private::entity_types as vt, EntityId};
-use std::{
-    collections::{HashMap, HashSet, VecDeque},
-    marker::PhantomData,
-};
+use std::{collections::VecDeque, marker::PhantomData};
 use sunrise_core::{
+    fast_hash::{FxHashMap, FxHashSet},
     geometry::{Aabb, Vec3},
     java_hash_set::JavaHashSet,
     nbt::{Compound, JavaString, Tag},
@@ -144,24 +142,24 @@ impl RelativePose {
 
 /// Vanilla `Entity.restoreFrom` on the tag set: source traversal order loaded into a fresh 16-bucket set.
 pub(in crate::game) fn rebuild_tags_for_restore_from(
-    src: &JavaHashSet<JavaString>,
+    src: &JavaHashSet<JavaString>, // ORDER: Entity.tags
 ) -> JavaHashSet<JavaString> {
-    let mut fresh = JavaHashSet::default();
-    fresh.extend(src.iter().cloned());
+    let mut fresh = JavaHashSet::default(); // ORDER: Entity.tags
+    fresh.extend(src.iter().cloned()); // ORDER: Entity.tags
     fresh
 }
 
 /// One entity's `saveWithoutId` payload and rebuilt tag set, taken only from post-veto state.
 pub(in crate::game) struct TransferredState {
     saved: Compound,
-    tags: JavaHashSet<JavaString>,
+    tags: JavaHashSet<JavaString>, // ORDER: Entity.tags
 }
 
 impl TransferredState {
     pub(in crate::game) fn capture(
         _scope: &AdmissionScope<'_>,
         saved: Compound,
-        source_tags: &JavaHashSet<JavaString>,
+        source_tags: &JavaHashSet<JavaString>, // ORDER: Entity.tags
     ) -> Self {
         Self {
             saved,
@@ -251,7 +249,7 @@ pub(in crate::game) trait PlayerRecordTransit {
 /// Concrete player-record home authority consumed by `admit` and `commit`.
 #[derive(Default)]
 pub(in crate::game) struct PlayerRecordHomes {
-    homes: HashMap<PlayerKey, PlayerRecordHome>,
+    homes: FxHashMap<PlayerKey, PlayerRecordHome>, // LOOKUP
 }
 
 impl PlayerRecordHomes {
@@ -918,7 +916,7 @@ impl<'a> TransferCommitOperand<'a> {
     fn alloc_contiguous_entity_ids(
         &mut self,
         count: usize,
-        reserved: &HashSet<EntityId>,
+        reserved: &FxHashSet<EntityId>, // LOOKUP
     ) -> Vec<EntityId> {
         let span = u32::try_from(count).expect("entity id span fits u32");
         let mut start = (*self.next_entity_id).max(1);
@@ -1010,10 +1008,10 @@ pub(in crate::game) fn admit(
     }
 
     let node_count = plan.nodes.len();
-    let mut reserved_uuids: HashSet<u128> = HashSet::new();
-    let mut reserved_ids: HashSet<EntityId> = HashSet::new();
-    let mut reserved_player_bodies: HashSet<PlayerBody> = HashSet::new();
-    let mut reserved_player_keys: HashSet<PlayerKey> = HashSet::new();
+    let mut reserved_uuids: FxHashSet<u128> = FxHashSet::default(); // LOOKUP
+    let mut reserved_ids: FxHashSet<EntityId> = FxHashSet::default(); // LOOKUP
+    let mut reserved_player_bodies: FxHashSet<PlayerBody> = FxHashSet::default(); // LOOKUP
+    let mut reserved_player_keys: FxHashSet<PlayerKey> = FxHashSet::default(); // LOOKUP
     let mut source_poses: Vec<Option<Pose>> = vec![None; node_count];
     let mut dest_poses: Vec<Option<Pose>> = vec![None; node_count];
     let mut admitted: Vec<AdmittedNode> = Vec::with_capacity(node_count);

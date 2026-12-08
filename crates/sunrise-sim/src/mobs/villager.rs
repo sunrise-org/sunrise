@@ -9,7 +9,7 @@ use crate::items::{ItemStack, Items};
 use crate::store::base::EntityBase;
 use crate::store::key::EntityKey;
 use std::f32::consts::PI;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::random::RandomSource;
 
 // Villager state: `variant` type, `profession` identity (index into
@@ -18,6 +18,7 @@ use sunrise_core::random::RandomSource;
 // counter, `ints[1]` the bed's facing while asleep (1 north, 2 south,
 // 3 west, 4 east), `trade` the offers, experience and restocks.
 
+const BEDS: &str = "minecraft:beds";
 pub const NONE: u8 = 0;
 pub const NITWIT: u8 = 11;
 pub const VILLAGER_TYPES: [&str; 7] = [
@@ -222,9 +223,12 @@ pub fn wake(
     level: Option<&crate::stand_up::StandUpLevel<'_, '_>>,
     observer: Option<super::living::section_writes::Observer>,
 ) -> Option<[i32; 3]> {
-    let bed = level
-        .zip(sleeping_pos(m))
-        .filter(|(level, p)| level.name(*p).ends_with("_bed"));
+    let bed = level.zip(sleeping_pos(m)).filter(|(level, p)| {
+        level
+            .block_tags
+            .get(BEDS)
+            .is_some_and(|beds| beds.contains(level.name(*p)))
+    });
     if let Some((level, p)) = bed {
         let state = level.world.block(p[0], p[1], p[2]);
         let forward = crate::stand_up::bed_forward(level.prop(state, "facing"));
@@ -314,7 +318,7 @@ pub fn tick(m: &mut Mob, now: i64) {
 /// A sleeper lies the way its bed faces (`getBedOrientation`).
 pub fn ai_step(m: &mut Mob, w: &MobWorld) {
     if sleeping(m) {
-        let bed = sleeping_pos(m).filter(|p| w.block_name(p[0], p[1], p[2]).ends_with("_bed"));
+        let bed = sleeping_pos(m).filter(|p| w.has_tag(BEDS, w.block_name(p[0], p[1], p[2])));
         if let Some(p) = bed {
             m.extra.ints[1] = bed_facing_code(w.prop(p[0], p[1], p[2], "facing"));
         }
@@ -334,8 +338,8 @@ pub fn set_unhappy(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
 /// `VillagerModel.setupAnim`.
 pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     let awake = !sleeping(m);
-    p.yrot("head", if awake { s.y_rot.to_radians() } else { 0.0 });
-    p.xrot("head", if awake { s.x_rot.to_radians() } else { 0.0 });
+    p.yrot("head", if awake { s.y_rot * DEG_TO_RAD } else { 0.0 });
+    p.xrot("head", if awake { s.x_rot * DEG_TO_RAD } else { 0.0 });
     if m.extra.ints[0] > 0 {
         p.zrot("head", 0.3 * (0.45 * s.age).msin());
         p.xrot("head", 0.4);
@@ -426,9 +430,16 @@ pub fn ext(m: &Mob) -> Option<&Ext> {
 }
 /// `Villager.setLastHurtByMob`: gossip names the accepted hit's causing entity.
 /// The anger and the hitting player's offers are delivered by the owning game.
-pub fn hurt_by(m: &mut Mob, source: &super::Damage, uuid: [i32; 4]) {
+pub fn hurt_by(
+    m: &mut Mob,
+    source: &super::Damage,
+    uuid: [i32; 4],
+    tags: &sunrise_game_data::tags::TagGeneration,
+) {
     let Some(who) = source.attacker else { return };
-    if m.species() != Species::Villager || source.kind.no_anger() {
+    if m.species() != Species::Villager
+        || source.has(sunrise_game_data::tags::DamageTypeTag::NoAnger, tags)
+    {
         return;
     }
     let alive = m.alive();

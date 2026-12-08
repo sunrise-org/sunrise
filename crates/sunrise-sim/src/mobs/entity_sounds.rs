@@ -86,10 +86,11 @@ pub fn full_id(id: &str) -> Cow<'_, str> {
 }
 
 pub(crate) fn intern_full_id(id: &str) -> &'static str {
-    use std::{collections::HashSet, sync::Mutex};
-    static IDS: Mutex<Option<HashSet<&'static str>>> = Mutex::new(None);
+    use crate::fast_hash::FxHashSet;
+    use std::sync::Mutex;
+    static IDS: Mutex<Option<FxHashSet<&'static str>>> = Mutex::new(None); // LOOKUP
     let mut ids = IDS.lock().unwrap_or_else(|e| e.into_inner());
-    let ids = ids.get_or_insert_with(HashSet::new);
+    let ids = ids.get_or_insert_with(FxHashSet::default); // LOOKUP
     if let Some(id) = ids.get(id) {
         return id;
     }

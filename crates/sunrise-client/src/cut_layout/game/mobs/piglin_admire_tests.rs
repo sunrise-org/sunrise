@@ -224,10 +224,12 @@ fn piglin_admire_hit_keeps_baby_gold_and_cancels_adult_barter() {
                         item_stack(lp.common.lv.bodies.mobs.get(key).unwrap(), OFFHAND).is_some()
                     );
                     let mut base = *lp.common.lv.store.base(key).unwrap();
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     sunrise_sim::mobs::ai::after_hurt(
                         lp.common.lv.bodies.mobs.get_mut(key).unwrap(),
                         &mut base,
                         &sunrise_sim::mobs::Damage::player([1.0, 100.0, 0.0]),
+                        &damage_tags,
                     );
                     let events =
                         std::mem::take(&mut lp.common.lv.bodies.mobs.get_mut(key).unwrap().outbox);

@@ -2580,9 +2580,9 @@ fn piglin_pose_humanoid(
     h.charge = (max_charge, ticks);
     humanoid(p, s, &h);
     ears(p, s);
-    let (hy, hx) = (s.y_rot.to_radians(), s.x_rot.to_radians());
-    let rad = |v: f64| v as f32;
     let deg = sunrise_core::geometry::trig::DEG_TO_RAD;
+    let (hy, hx) = (s.y_rot * deg, s.x_rot * deg);
+    let rad = |v: f64| v as f32;
     match pose {
         PiglinPose::Dancing => {
             let dance = s.age / 60.0;
@@ -2641,7 +2641,7 @@ pub(crate) fn hoglin_anim(m: &Mob, s: &State, p: &mut Poses) {
     let (pos, sp) = (s.pos, s.speed);
     p.zrot("right_ear", -PI * 2.0 / 9.0 - sp * pos.msin());
     p.zrot("left_ear", PI * 2.0 / 9.0 + sp * pos.msin());
-    p.yrot("head", s.y_rot.to_radians());
+    p.yrot("head", s.y_rot * sunrise_core::geometry::trig::DEG_TO_RAD);
     let remaining = m.extra.anim_ticks as f32;
     let f = 1.0 - (10.0 - 2.0 * remaining).abs() / 10.0;
     p.xrot("head", 0.872_664_63 + (-PI / 9.0 - 0.872_664_63) * f);
@@ -2687,7 +2687,7 @@ pub(crate) fn write_guarded_anger(m: &Mob, map: &mut crate::entity_nbt::EntityTa
             ]),
         );
     } else {
-        memories.remove(&"minecraft:angry_at".into());
+        memories.remove_str("minecraft:angry_at");
     }
 }
 

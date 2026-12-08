@@ -51,6 +51,7 @@ impl crate::game::ServerGame<'_> {
             self.discard_rocket(lp, key);
             return None;
         }
+        self.sync_rocket_slots(lp, key);
         let r = lp.common.lv.bodies.rockets.remove(key)?;
         let base = lp.common.lv.store.base(key)?;
         (*pos, *vel) = (base.position(), base.velocity);

@@ -71,9 +71,9 @@ pub enum SurvivalRule {
 /// Version-specific definition inputs, independent of evaluated survival results.
 #[derive(Clone, Debug, Default)]
 pub struct SurvivalDefinitions {
-    pub rules: BTreeMap<String, SurvivalRule>,
-    pub ignition_odds: BTreeMap<String, i32>,
-    pub fence_gates: BTreeSet<String>,
+    pub rules: BTreeMap<String, SurvivalRule>, // LOOKUP
+    pub ignition_odds: BTreeMap<String, i32>,  // LOOKUP
+    pub fence_gates: BTreeSet<String>,         // LOOKUP
 }
 #[derive(Clone, Copy)]
 enum Rule {
@@ -165,7 +165,7 @@ impl<E: std::error::Error + 'static> std::error::Error for SurvivalError<E> {}
 fn rule_or_skip(
     name: &str,
     built: io::Result<Rule>,
-    skipped: &mut BTreeSet<String>,
+    skipped: &mut BTreeSet<String>, // LOOKUP
 ) -> io::Result<Option<Rule>> {
     match built {
         Ok(rule) => Ok(Some(rule)),
@@ -185,36 +185,36 @@ pub struct BlockSurvivalRegistry<'r> {
     solid: BoundBlockProperty,
     liquid: BoundBlockProperty,
     solid_render: BoundBlockProperty,
-    flammable: BTreeSet<BlockStateId>,
-    fence_gates: BTreeSet<BlockStateId>,
-    cactus_support: BTreeSet<BlockStateId>,
-    mushroom_light_override: BTreeSet<BlockStateId>,
+    flammable: BTreeSet<BlockStateId>,               // LOOKUP
+    fence_gates: BTreeSet<BlockStateId>,             // LOOKUP
+    cactus_support: BTreeSet<BlockStateId>,          // LOOKUP
+    mushroom_light_override: BTreeSet<BlockStateId>, // LOOKUP
     rules: Vec<Option<Rule>>,
-    unstable_bottom_center: BTreeSet<BlockStateId>,
-    supports_bamboo: BTreeSet<BlockStateId>,
-    bound_tags: Vec<BTreeSet<BlockStateId>>,
-    cactus_flower: BTreeSet<BlockStateId>,
-    no_seagrass: BTreeSet<BlockStateId>,
-    vegetation: BTreeSet<BlockStateId>,
-    dripleaf: BTreeSet<BlockStateId>,
-    maintains_farmland: BTreeSet<BlockStateId>,
-    cocoa: BTreeSet<BlockStateId>,
-    crops: BTreeSet<BlockStateId>,
-    no_snow: BTreeSet<BlockStateId>,
-    snow_override: BTreeSet<BlockStateId>,
-    mangrove: BTreeSet<BlockStateId>,
-    hanging_mangrove: BTreeSet<BlockStateId>,
-    no_kelp: BTreeSet<BlockStateId>,
-    chorus_plant: BTreeSet<BlockStateId>,
-    chorus_flower: BTreeSet<BlockStateId>,
-    lily_pad: BTreeSet<BlockStateId>,
-    frogspawn: BTreeSet<BlockStateId>,
-    small_dripleaf: BTreeSet<BlockStateId>,
-    sugar_cane: BTreeSet<BlockStateId>,
-    sugar_cane_adjacent: BTreeSet<BlockStateId>,
+    unstable_bottom_center: BTreeSet<BlockStateId>, // LOOKUP
+    supports_bamboo: BTreeSet<BlockStateId>,        // LOOKUP
+    bound_tags: Vec<BTreeSet<BlockStateId>>,        // LOOKUP
+    cactus_flower: BTreeSet<BlockStateId>,          // LOOKUP
+    no_seagrass: BTreeSet<BlockStateId>,            // LOOKUP
+    vegetation: BTreeSet<BlockStateId>,             // LOOKUP
+    dripleaf: BTreeSet<BlockStateId>,               // LOOKUP
+    maintains_farmland: BTreeSet<BlockStateId>,     // LOOKUP
+    cocoa: BTreeSet<BlockStateId>,                  // LOOKUP
+    crops: BTreeSet<BlockStateId>,                  // LOOKUP
+    no_snow: BTreeSet<BlockStateId>,                // LOOKUP
+    snow_override: BTreeSet<BlockStateId>,          // LOOKUP
+    mangrove: BTreeSet<BlockStateId>,               // LOOKUP
+    hanging_mangrove: BTreeSet<BlockStateId>,       // LOOKUP
+    no_kelp: BTreeSet<BlockStateId>,                // LOOKUP
+    chorus_plant: BTreeSet<BlockStateId>,           // LOOKUP
+    chorus_flower: BTreeSet<BlockStateId>,          // LOOKUP
+    lily_pad: BTreeSet<BlockStateId>,               // LOOKUP
+    frogspawn: BTreeSet<BlockStateId>,              // LOOKUP
+    small_dripleaf: BTreeSet<BlockStateId>,         // LOOKUP
+    sugar_cane: BTreeSet<BlockStateId>,             // LOOKUP
+    sugar_cane_adjacent: BTreeSet<BlockStateId>,    // LOOKUP
     fluid_tags: [u8; 5],
-    bubble_up: BTreeSet<BlockStateId>,
-    bubble_down: BTreeSet<BlockStateId>,
+    bubble_up: BTreeSet<BlockStateId>,   // LOOKUP
+    bubble_down: BTreeSet<BlockStateId>, // LOOKUP
 }
 impl<'r> BlockSurvivalRegistry<'r> {
     pub fn new(
@@ -223,8 +223,8 @@ impl<'r> BlockSurvivalRegistry<'r> {
         support: Arc<BlockSupportRegistry<'r>>,
         collision: Arc<BlockCollisionRegistry<'r>>,
         definitions: &SurvivalDefinitions,
-        tags: &BTreeMap<String, Vec<String>>,
-        fluid_tags: &BTreeMap<String, Vec<String>>,
+        tags: &BTreeMap<String, Vec<String>>,       // LOOKUP
+        fluid_tags: &BTreeMap<String, Vec<String>>, // LOOKUP
     ) -> io::Result<Self> {
         if !std::ptr::eq(registry, properties.registry())
             || !std::ptr::eq(registry, support.registry())
@@ -235,17 +235,18 @@ impl<'r> BlockSurvivalRegistry<'r> {
         for name in definitions
             .rules
             .keys()
-            .chain(definitions.ignition_odds.keys())
+            .chain(definitions.ignition_odds.keys()) // ORDER-FREE: sorted keys
             .chain(definitions.fence_gates.iter())
+        // ORDER-FREE: sorted keys
         {
             if registry.default_state(name).is_none() {
                 return Err(invalid("unknown block survival definition"));
             }
         }
         let mut rules = Vec::with_capacity(registry.len());
-        let mut skipped = BTreeSet::new();
+        let mut skipped = BTreeSet::new(); // LOOKUP
         let mut tag_names = Vec::<String>::new();
-        let mut tag_indices = BTreeMap::<String, usize>::new();
+        let mut tag_indices = BTreeMap::<String, usize>::new(); // LOOKUP
         for id in 0..registry.len() {
             let state = registry.state(BlockStateId(id as u32)).unwrap();
             let Some(rule) = definitions.rules.get(&state.name) else {

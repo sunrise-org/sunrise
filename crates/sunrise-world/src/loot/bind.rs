@@ -10,9 +10,10 @@ use super::tree::*;
 use crate::nbt_path::NbtPath as ParsedNbtPath;
 use crate::rows::{BlockRow, ItemRow, RegistryRows, RowRegistry};
 use serde_json::{Number, Value};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::identifier::Identifier;
 use sunrise_core::json_nbt::json_to_compound;
 use sunrise_core::nbt::{Compound, Tag, parse_snbt, snbt_whitespace};
@@ -240,7 +241,7 @@ impl NamedFamily {
 #[derive(Default)]
 pub struct NamedValues {
     maps: [BTreeMap<String, Value>; 7],
-    enchantment_effects: BTreeMap<String, Value>,
+    enchantment_effects: BTreeMap<String, Value>, // LOOKUP
 }
 
 impl NamedValues {
@@ -300,7 +301,7 @@ pub trait LootRegistry: Send + Sync {
     ) -> Result<DecodedRule<dyn LootRegisteredCondition>, String>;
 }
 
-type NameMap = HashMap<String, usize>;
+type NameMap = FxHashMap<String, usize>; // LOOKUP
 
 #[derive(Default)]
 struct NameMaps([NameMap; 7]);
@@ -355,7 +356,7 @@ pub struct LootGeneration {
     arenas: Arenas,
     names: Arc<NameMaps>,
     table_names: Arc<[Option<Identifier>]>,
-    effects: Arc<HashMap<String, EnchantmentEffects>>,
+    effects: Arc<FxHashMap<String, EnchantmentEffects>>, // LOOKUP
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -470,7 +471,8 @@ impl LootGeneration {
                 binder.named(family, id, &format!("{} {id}", family.label()))?;
             }
         }
-        let mut effects = HashMap::new();
+        let mut effects = FxHashMap::default(); // LOOKUP
+        // ORDER-FREE: sorted keys
         for (id, value) in &named.enchantment_effects {
             let bound =
                 binder.bind_enchantment_effects(value, &format!("enchantment {id}.effects"))?;
@@ -479,6 +481,7 @@ impl LootGeneration {
         let Binder { arenas, local, .. } = binder;
         let mut table_names = vec![None; arenas.tables.len()];
         for (id, &index) in &local.0[NamedFamily::Table.index()] {
+            // ORDER-FREE: each id writes its own slot
             if let Some(slot) = table_names.get_mut(index) {
                 *slot = Identifier::parse(id).ok();
             }

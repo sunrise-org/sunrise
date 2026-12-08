@@ -127,7 +127,7 @@ impl ServerGame<'_> {
             return true;
         }
         let name = item;
-        let is_axe = name.ends_with("_axe");
+        let is_axe = self.common.res.items().item_in_tag("minecraft:axes", name);
         if self.held_shears(
             lp,
             sunrise_gameplay_common::game::item_abilities::ability::SHEARS_HARVEST,
@@ -478,7 +478,8 @@ impl ServerGame<'_> {
         pos: [i32; 3],
         held: Option<&ItemStack>,
     ) -> bool {
-        if !held.is_some_and(|s| s.item.ends_with("_axe")) {
+        let items = self.common.res.items();
+        if !held.is_some_and(|s| items.item_in_tag("minecraft:axes", &s.item)) {
             return false;
         }
         let registry = self.common.pack.assets.registry;
@@ -511,7 +512,7 @@ impl ServerGame<'_> {
             .get(&(pos[0], pos[1], pos[2]))
         {
             Some(BlockEntity::CopperGolemStatue(components)) => {
-                components.get(&"minecraft:custom_name".into()).cloned()
+                components.get_str("minecraft:custom_name").cloned()
             }
             _ => None,
         };

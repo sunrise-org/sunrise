@@ -150,7 +150,7 @@ pub struct VanillaTerrain {
     /// The start chunks an exploration map pointed at, by structure name: a
     /// skip check reads the set by name, without a String per candidate.
     referenced: std::sync::Mutex<
-        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashSet<(i32, i32)>>,
+        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashSet<(i32, i32)>>, // LOOKUP
     >,
     reference_file: std::sync::Mutex<Option<std::path::PathBuf>>,
     saved_references: std::sync::Mutex<Option<SavedReferences>>,
@@ -159,7 +159,7 @@ pub struct VanillaTerrain {
     /// is open, so the first map that searches past it is the last to read it
     /// (vanilla's `StructureCheck` keeps its answers for the session too).
     saved_checked: std::sync::Mutex<
-        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashMap<(i32, i32), i32>>,
+        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashMap<(i32, i32), i32>>, // LOOKUP
     >,
     /// When the last proto chunk was generated, in milliseconds since
     /// `created`: the ring search waits for a pause in generation.
@@ -842,6 +842,7 @@ impl VanillaTerrain {
         let Some(path) = guard.as_ref() else { return };
         let mut list: Vec<(String, i32, i32)> = Vec::new();
         for (name, chunks) in referenced.iter() {
+            // ORDER-FREE: list is sorted below
             list.extend(chunks.iter().map(|&(x, z)| (name.clone(), x, z)));
         }
         list.sort();

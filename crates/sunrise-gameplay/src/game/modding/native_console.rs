@@ -93,8 +93,9 @@ impl ServerGame<'_> {
             return CommandResult::default();
         }
         let line = if output.is_some() {
-            let line = line.trim();
+            let line = line.trim(); // java-string: Sunrise console command line, not vanilla text
             let line = line.strip_prefix('/').unwrap_or(line);
+            // java-string: Sunrise console command line, not vanilla text
             if line.trim().is_empty() {
                 return CommandResult::default();
             }

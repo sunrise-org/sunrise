@@ -760,7 +760,7 @@ impl Ticker<'_, '_, '_, '_> {
             &mut *self.body.vel,
             &mut self.p.yaw,
             self.st,
-            &mut *self.body.random,
+            self.body.random,
         );
     }
     /// `AbstractArrow.onHitBlock`: back off the face by 0.05 along each axis it moved on, stop, and stick.
@@ -942,7 +942,7 @@ impl ArrowScene<'_, '_> {
         mut visit: impl FnMut(BlockStateId, BlockPos, bool),
     ) -> (i32, bool) {
         let previous_fire = fire_ticks;
-        let mut visited = crate::fast_hash::FxHashSet::default();
+        let mut visited = crate::fast_hash::FxHashSet::default(); // LOOKUP
         let mut effects = Collector::default();
         let mut walk = ArrowInside {
             scene: self,

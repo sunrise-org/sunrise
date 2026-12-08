@@ -60,7 +60,7 @@ impl ClientGame<'_> {
     /// slot is drawn, and `--headless` draws nothing. The vanilla driver clicks the menu itself
     /// (`MultiPlayerGameMode.handleContainerInput`), and so does this.
     fn tick_script_click(&mut self, lp: &mut crate::game::ClientTurn, line: &str) -> bool {
-        let words: Vec<&str> = line.split_whitespace().collect();
+        let words: Vec<&str> = line.split_whitespace().collect(); // java-string: sunrise-ctl command line, not vanilla text
         let (Some(&"click-slot"), Some(Ok(slot))) =
             (words.first(), words.get(1).map(|w| w.parse()))
         else {

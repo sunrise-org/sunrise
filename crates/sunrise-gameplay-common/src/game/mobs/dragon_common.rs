@@ -4,8 +4,9 @@ use crate::game::potions_common::{PotionCloud, Victim};
 use mod_api::DragonPhase;
 use sunrise_core::geometry::{Aabb, Vec3, trig};
 use sunrise_core::{
+    mth,
     nbt::Tag,
-    random::{LegacyRandom, RandomSource},
+    random::{EntityRandom, RandomSource},
 };
 use sunrise_game_data::nbt_value;
 use sunrise_level::random_source;
@@ -52,6 +53,7 @@ impl crate::game::CommonGame<'_> {
 
     /// `getHeightmapPos(MOTION_BLOCKING_NO_LEAVES)`.
     pub fn motion_blocking_no_leaves(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> i32 {
+        let leaves = self.res.items().block_tags.get("minecraft:leaves");
         (0..256)
             .rev()
             .find(|&y| {
@@ -59,7 +61,7 @@ impl crate::game::CommonGame<'_> {
                 (f.full_collision
                     || f.legacy_solid
                     || f.fluid != sunrise_items::blocks::Fluid::None)
-                    && !f.name.ends_with("_leaves")
+                    && !leaves.is_some_and(|tag| tag.contains(&*f.name))
             })
             .map_or(0, |y| y + 1)
     }
@@ -73,8 +75,8 @@ impl crate::game::CommonGame<'_> {
     }
 
     /// `getHeadLookVector`.
-    pub fn dragon_look(&self, lp: &crate::game::CommonTurn) -> [f64; 3] {
-        let Some((_, d)) = lp.lv.bodies.dragons.iter().next() else {
+    pub fn dragon_look(&self, lp: &crate::game::CommonTurn, key: EntityKey) -> [f64; 3] {
+        let Some(d) = lp.lv.bodies.dragons.get(key) else {
             return [0.0; 3];
         };
         let pitch = match d.phase {
@@ -95,8 +97,8 @@ impl crate::game::CommonGame<'_> {
 
     /// `getHeadLookVector(1).normalize()`, which the phases' `doClientTick`s
     /// take (a look the dragon has never turned from stays the zero vector).
-    pub fn dragon_look_normalised(&self, lp: &crate::game::CommonTurn) -> [f64; 3] {
-        let look = self.dragon_look(lp);
+    pub fn dragon_look_normalised(&self, lp: &crate::game::CommonTurn, key: EntityKey) -> [f64; 3] {
+        let look = self.dragon_look(lp, key);
         let norm = (look[0] * look[0] + look[1] * look[1] + look[2] * look[2]).sqrt();
         if norm < 1.0e-5 {
             [0.0; 3]
@@ -105,56 +107,10 @@ impl crate::game::CommonGame<'_> {
         }
     }
 
-    /// The part positions from the yaw and the flight history.
+    /// The part positions of every dragon in the level, from its yaw and flight history.
     pub fn place_dragon_parts(&mut self, lp: &mut crate::game::CommonTurn) {
-        let Some((_, d)) = lp.lv.bodies.dragons.iter_mut().next() else {
-            return;
-        };
-        // Mth.sin / Mth.cos on floats, as EnderDragon.aiStep places them.
-        let msin = |a: f32| trig::sin(f64::from(a));
-        let mcos = |a: f32| trig::cos(f64::from(a));
-        let tilt = (d.sample(5).0 - d.sample(10).0) as f32 * 10.0 * trig::DEG_TO_RAD;
-        let (ct, st) = (mcos(tilt), msin(tilt));
-        let r1 = d.yaw * trig::DEG_TO_RAD;
-        let (s1, c1) = (msin(r1), mcos(r1));
-        let p = d.position;
-        let set = |d: &mut Dragon, i: usize, x: f32, y: f64, z: f32| {
-            d.parts[i].0 = Vec3::new(p.x + f64::from(x), p.y + y, p.z + f64::from(z));
-        };
-        set(d, 2, s1 * 0.5, 0.0, -c1 * 0.5);
-        set(d, 6, c1 * 4.5, 2.0, s1 * 4.5);
-        set(d, 7, c1 * -4.5, 2.0, s1 * -4.5);
-        let r2 = d.yaw * trig::DEG_TO_RAD - d.yaw_accel * 0.01;
-        let (s2, c2) = (msin(r2), mcos(r2));
-        let y_off = if d.phase.sitting() {
-            -1.0
-        } else {
-            d.sample(5).0 - d.sample(0).0
-        } as f32;
-        set(
-            d,
-            0,
-            s2 * 6.5 * ct,
-            f64::from(y_off + st * 6.5),
-            -c2 * 6.5 * ct,
-        );
-        set(
-            d,
-            1,
-            s2 * 5.5 * ct,
-            f64::from(y_off + st * 5.5),
-            -c2 * 5.5 * ct,
-        );
-        let p1 = d.sample(5);
-        for i in 0..3 {
-            let p0 = d.sample(12 + i * 2);
-            let rot = d.yaw * trig::DEG_TO_RAD + wrap(p0.1 - p1.1) * trig::DEG_TO_RAD;
-            let (ss, cc) = (msin(rot), mcos(rot));
-            let dd = (i as f32 + 1.0) * 2.0;
-            let x = -(s1 * 1.5 + ss * dd) * ct;
-            let y = p0.0 - p1.0 - f64::from((dd + 1.5) * st) + 1.5;
-            let z = (c1 * 1.5 + cc * dd) * ct;
-            set(d, 3 + i, x, y, z);
+        for (_, d) in lp.lv.bodies.dragons.iter_mut() {
+            d.place_parts();
         }
     }
 
@@ -195,6 +151,7 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Resolves a crosshair target id (including synthetic dragon-part ids) to its wire entity id.
     fn wire_entity_id(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<i32> {
         if (SPECIAL..SPECIAL + 8).contains(&id) {
+            // The synthetic ids name one dragon's parts: the level's first.
             let dragon = lp
                 .common
                 .lv
@@ -228,16 +185,15 @@ pub trait DragonCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// (`EnderDragonPart`s follow the dragon's id for its tracking lifetime).
     fn tracked_special_box(&self, lp: &crate::game::Turn<Self::TurnSide>, id: i32) -> Option<Aabb> {
         let uid = id as u32;
-        if let Some(d) = lp
+        if let Some((d, part)) = lp
             .common
             .lv
             .bodies
             .dragons
             .iter()
-            .next()
             .map(|(_, d)| d)
             .filter(|d| d.id != 0 || self.side_has_remote())
-            && let Some(part) = dragon_part_index(d.id, uid)
+            .find_map(|d| Some((d, dragon_part_index(d.id, uid)?)))
         {
             return Some(d.part_box(part));
         }
@@ -317,17 +273,6 @@ pub fn breath_expired(age: i32, duration: i32) -> bool {
     age - BREATH_WAIT >= duration
 }
 
-/// `Mth.wrapDegrees(float)`: Java's `%` (truncating, as Rust's), then one step of 360.
-pub fn wrap(d: f32) -> f32 {
-    let mut r = d % 360.0;
-    if r >= 180.0 {
-        r -= 360.0;
-    }
-    if r < -180.0 {
-        r += 360.0;
-    }
-    r
-}
 #[derive(Clone, Debug)]
 pub struct Crystal {
     /// Entity-owned registration metadata; content clones are detached.
@@ -595,7 +540,7 @@ pub struct Dragon {
     pub strafe_request: Option<FightWho>,
     /// `Mob.isNoAi` (`NoAI`): it flaps in place, with no phase or flight.
     pub no_ai: bool,
-    pub random: LegacyRandom,
+    pub random: EntityRandom,
 }
 /// A player in the fight: the window's own player, or a guest by
 /// connection (a LAN or server player).
@@ -690,7 +635,7 @@ impl Dragon {
     /// `EnderDragon`'s constructor: full health, hovering (`EnderDragonPhase.HOVERING`). Only
     /// `EnderDragonFight.createNewDragon` sets the holding pattern; a dragon from `/summon`, a
     /// spawn egg or a save without `DragonPhase` keeps hovering where it was put.
-    pub fn new(position: Vec3, yaw: f32, seed: i64) -> Self {
+    pub fn new(position: Vec3, yaw: f32, random: EntityRandom) -> Self {
         Self {
             residency: Default::default(),
             id: 0,
@@ -738,7 +683,57 @@ impl Dragon {
             nearest_crystal: None,
             strafe_request: None,
             no_ai: false,
-            random: LegacyRandom::new(seed),
+            random,
+        }
+    }
+    /// `EnderDragon.aiStep`'s part placement from the yaw and the flight history.
+    fn place_parts(&mut self) {
+        // Mth.sin / Mth.cos on floats, as EnderDragon.aiStep places them.
+        let msin = |a: f32| trig::sin(f64::from(a));
+        let mcos = |a: f32| trig::cos(f64::from(a));
+        let tilt = (self.sample(5).0 - self.sample(10).0) as f32 * 10.0 * trig::DEG_TO_RAD;
+        let (ct, st) = (mcos(tilt), msin(tilt));
+        let r1 = self.yaw * trig::DEG_TO_RAD;
+        let (s1, c1) = (msin(r1), mcos(r1));
+        let p = self.position;
+        let set = |d: &mut Dragon, i: usize, x: f32, y: f64, z: f32| {
+            d.parts[i].0 = Vec3::new(p.x + f64::from(x), p.y + y, p.z + f64::from(z));
+        };
+        set(self, 2, s1 * 0.5, 0.0, -c1 * 0.5);
+        set(self, 6, c1 * 4.5, 2.0, s1 * 4.5);
+        set(self, 7, c1 * -4.5, 2.0, s1 * -4.5);
+        let r2 = self.yaw * trig::DEG_TO_RAD - self.yaw_accel * 0.01;
+        let (s2, c2) = (msin(r2), mcos(r2));
+        let y_off = if self.phase.sitting() {
+            -1.0
+        } else {
+            self.sample(5).0 - self.sample(0).0
+        } as f32;
+        set(
+            self,
+            0,
+            s2 * 6.5 * ct,
+            f64::from(y_off + st * 6.5),
+            -c2 * 6.5 * ct,
+        );
+        set(
+            self,
+            1,
+            s2 * 5.5 * ct,
+            f64::from(y_off + st * 5.5),
+            -c2 * 5.5 * ct,
+        );
+        let p1 = self.sample(5);
+        for i in 0..3 {
+            let p0 = self.sample(12 + i * 2);
+            let rot =
+                self.yaw * trig::DEG_TO_RAD + mth::wrap_degrees_f32(p0.1 - p1.1) * trig::DEG_TO_RAD;
+            let (ss, cc) = (msin(rot), mcos(rot));
+            let dd = (i as f32 + 1.0) * 2.0;
+            let x = -(s1 * 1.5 + ss * dd) * ct;
+            let y = p0.0 - p1.0 - f64::from((dd + 1.5) * st) + 1.5;
+            let z = (c1 * 1.5 + cc * dd) * ct;
+            set(self, 3 + i, x, y, z);
         }
     }
     /// DragonFlightHistory.record.
@@ -756,7 +751,7 @@ impl Dragon {
         let partial = if self.alive() { partial } else { 0.0 };
         let a = self.sample(delay);
         let b = self.sample(delay + 1);
-        let yaw = b.1 + wrap(a.1 - b.1) * partial;
+        let yaw = b.1 + mth::wrap_degrees_f32(a.1 - b.1) * partial;
         (b.0 + (a.0 - b.0) * f64::from(partial), yaw)
     }
     pub fn alive(&self) -> bool {
@@ -933,10 +928,10 @@ impl Dragon {
         }
         tag
     }
-    pub fn from_nbt(tag: &Tag, seed: i64) -> Option<Self> {
+    pub fn from_nbt(tag: &Tag, random: EntityRandom) -> Option<Self> {
         let (position, velocity, _) = sunrise_sim::entity_nbt::boat_from_nbt(tag)?;
         let [yaw, pitch] = sunrise_sim::entity_nbt::loaded_rotation(tag);
-        let mut d = Self::new(position, yaw, seed);
+        let mut d = Self::new(position, yaw, random);
         d.pitch = pitch;
         d.velocity = velocity;
         d.apply_saved_fields(tag);
@@ -1099,7 +1094,7 @@ mod left_handed_tests {
     use super::*;
 
     fn dragon() -> Dragon {
-        Dragon::new(Vec3::ZERO, 0.0, 0)
+        Dragon::new(Vec3::ZERO, 0.0, random_source::fresh_entity_random())
     }
 
     #[test]
@@ -1108,13 +1103,14 @@ mod left_handed_tests {
         d.left_handed = true;
         let saved = d.to_nbt([0; 4], None, &Default::default());
         assert_eq!(saved.get("LeftHanded"), Some(&Tag::Byte(1)));
-        assert!(Dragon::from_nbt(&saved, 0).unwrap().left_handed);
+        let load = |saved| Dragon::from_nbt(saved, random_source::fresh_entity_random()).unwrap();
+        assert!(load(&saved).left_handed);
         // `Mob.addAdditionalSaveData` writes the flag either way.
         let mut d = dragon();
         d.left_handed = false;
         let saved = d.to_nbt([0; 4], None, &Default::default());
         assert_eq!(saved.get("LeftHanded"), Some(&Tag::Byte(0)));
-        assert!(!Dragon::from_nbt(&saved, 0).unwrap().left_handed);
+        assert!(!load(&saved).left_handed);
     }
 
     #[test]

@@ -86,7 +86,7 @@ pub trait LightEmissionGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if cells.is_empty() && !pending {
             return;
         }
-        let mut answers = FxHashMap::default();
+        let mut answers = FxHashMap::default(); // LOOKUP
         for (cell, [x, y, z], state) in cells {
             if let Some(emission) = self.ask_light_emission(lp, dimension, x, y, z, state) {
                 answers.insert(cell, emission);
@@ -157,7 +157,7 @@ pub fn apply_chunk_light_emission(
     world: &mut sunrise_level::world::World,
     key: (i32, i32),
     pending: bool,
-    answers: FxHashMap<u32, u8>,
+    answers: FxHashMap<u32, u8>, // LOOKUP
 ) {
     if let Some(chunk) = world.chunks.get_mut(&key)
         && (pending || chunk.dynamic_emission != answers)

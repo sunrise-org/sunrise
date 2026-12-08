@@ -11,19 +11,21 @@ use std::{
     sync::{Arc, Mutex, OnceLock, Weak},
 };
 use sunrise_assets::resource_source::{ResourceRoot, ResourceSource};
-use sunrise_core::{noise::SimplexNoise, position::BlockPos, random::LegacyRandom};
+use sunrise_core::{
+    fast_hash::FxHashMap, noise::SimplexNoise, position::BlockPos, random::LegacyRandom,
+};
 use sunrise_world::worldgen::biome_temperature::{
     BiomeTemperature, BiomeTemperatureSettings, Precipitation, TemperatureModifier,
 };
 
-type TemperatureCaches = HashMap<*const (), (Weak<()>, BiomeTemperature)>;
+type TemperatureCaches = FxHashMap<*const (), (Weak<()>, BiomeTemperature)>; // LOOKUP
 thread_local! {
     static TEMPERATURE_CACHES: RefCell<TemperatureCaches> = RefCell::default();
 }
 
 /// The missing saved biomes already warned about in the open world: each dimension's table
 /// keeps its own placeholders, but a name is reported once per world.
-static WARNED_MISSING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+static WARNED_MISSING: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new()); // LOOKUP
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GrassModifier {
@@ -188,9 +190,9 @@ pub struct Biomes {
     builtin: Arc<Vec<BiomeInfo>>,
     /// The data packs' biome files (new biomes and replaced built-in ones),
     /// for the tables that read more of a biome than `BiomeInfo` keeps.
-    packs: BTreeMap<String, Arc<Value>>,
+    packs: BTreeMap<String, Arc<Value>>, // LOOKUP
     /// The built-in biomes' own files, to tell a server's data that differs.
-    files: Arc<BTreeMap<String, Value>>,
+    files: Arc<BTreeMap<String, Value>>, // LOOKUP
     /// Biome names read from saved chunks that this table lacks (a removed mod's biome), in
     /// first-read order: placeholder `i` has id `list.len() + i`. A placeholder plays as
     /// plains, but a chunk saves its name back unchanged. Shared by clones (recoloured
@@ -199,7 +201,7 @@ pub struct Biomes {
     /// Biomes a server's registry names that carry no data and this game does not define: each
     /// has a slot after the others, plays as plains and keeps its key, so what reads the stored
     /// biome reports the server's identity and never plains.
-    unresolved: Arc<BTreeSet<String>>,
+    unresolved: Arc<BTreeSet<String>>, // LOOKUP
     exhausted: Arc<std::sync::atomic::AtomicBool>,
 }
 /// The grass, foliage and dry foliage colormaps.
@@ -345,6 +347,7 @@ pub fn mod_biome_files(prepared: &std::path::Path) -> Vec<(String, Value)> {
     let Ok(bytes) = std::fs::read(prepared.join("worldgen/biomes.json")) else {
         return Vec::new();
     };
+    // LOOKUP
     let bundle: BTreeMap<String, Value> = serde_json::from_slice(&bytes).unwrap_or_else(|e| {
         log::warn!("worldgen/biomes.json: {e}");
         Default::default()
@@ -391,7 +394,7 @@ impl Biomes {
         include_mods: bool,
     ) -> Result<Self> {
         let mut list = Vec::new();
-        let mut files_by_name = BTreeMap::new();
+        let mut files_by_name = BTreeMap::new(); // LOOKUP
         // The folder's own files (not its subfolders'), by file name: through `json_folder`,
         // from the prepared data file when there is one.
         let folder = match sunrise_world::json_folder::read(
@@ -529,7 +532,7 @@ impl Biomes {
     pub fn with_admitted_packs<'a>(
         &self,
         files: impl IntoIterator<Item = (&'a str, &'a Value)>,
-        omitted: &std::collections::BTreeSet<String>,
+        omitted: &std::collections::BTreeSet<String>, // LOOKUP
     ) -> Result<Self> {
         if omitted.is_empty() {
             return self.with_packs(files);

@@ -143,6 +143,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
                 .block(block)?
                 .ok_or("section has no block-state data")?;
             print!("{}", state.name);
+            // ORDER-FREE: stored slice of pairs, not a hash
             for (name, value) in state.properties {
                 print!(" {name}={value}");
             }

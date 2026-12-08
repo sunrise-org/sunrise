@@ -177,6 +177,7 @@ impl MotionWorld<'_, '_, '_> {
                             self.tag_items,
                             self.block_registries,
                             self.damage_hooks,
+                            self.damage_tags,
                         )
                         .with_player_equipment(self.side.player_equipment())
                         .with_reads(self.side.hit_reads()),
@@ -238,6 +239,7 @@ mod tests {
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,
@@ -327,6 +329,7 @@ mod tests {
                 block_registries: None,
                 loop_context: &context,
                 damage_hooks: &crate::health::DamageHooks::NONE,
+                damage_tags: &crate::motion::TEST_DAMAGE_TAGS,
                 entities: &[],
                 player: &mut player,
                 scene: &mut scene,

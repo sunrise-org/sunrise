@@ -13,7 +13,7 @@ mod tests {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |n, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-            decode: |tag, _| match tag.get(&"n".into()) {
+            decode: |tag, _| match tag.get_str("n") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },

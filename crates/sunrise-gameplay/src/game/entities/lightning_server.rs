@@ -1,6 +1,7 @@
 use super::{commands::Target, minecarts_server::CartHit};
 use mod_api::EntityId;
 use sunrise_core::{
+    fast_hash::FxHashMap,
     geometry::{Aabb, Vec3},
     nbt::{Compound, Tag},
     position::BlockPos,
@@ -25,8 +26,7 @@ use sunrise_world::level::Ticks;
 /// Top-level keys a lightning bolt owns on load beyond `BASE_KNOWN_KEYS`.
 const LIGHTNING_BOLT_KEYS: &[&str] = &["Tags", "data", "Team"];
 
-/// The box `LightningBolt.tick` collects the `LightningStrikeTrigger` bystanders from: 15 blocks
-/// around the bolt, 15 down and `6 + 15` up.
+/// The box `LightningBolt.tick` collects the `LightningStrikeTrigger` bystanders from: 15 blocks around the bolt, 15 down and `6 + 15` up.
 pub(in crate::game) fn in_viewer_box(bolt: [f64; 3], p: [f64; 3]) -> bool {
     (p[0] - bolt[0]).abs() <= 15.0
         && (p[2] - bolt[2]).abs() <= 15.0
@@ -34,8 +34,7 @@ pub(in crate::game) fn in_viewer_box(bolt: [f64; 3], p: [f64; 3]) -> bool {
         && p[1] <= bolt[1] + 21.0
 }
 
-/// `ServerLevel.tickThunder` -> `Level.getBlockRandomPos(minX, 0, minZ, 15)`:
-/// picks the strike column from the level's separate `randValue` LCG.
+/// `ServerLevel.tickThunder` -> `Level.getBlockRandomPos(minX, 0, minZ, 15)`: picks the strike column from the level's separate `randValue` LCG.
 pub(in crate::game) fn thunder_strike_column(ticks: &mut Ticks, cx: i32, cz: i32) -> (i32, i32) {
     let r = ticks.block_random_pos(cx * 16, 0, cz * 16, 15);
     (r.x, r.z)
@@ -128,11 +127,7 @@ fn advance_flash(b: &mut Bolt, random: &mut EntityRandom) -> Step {
 }
 
 impl crate::game::ServerGame<'_> {
-    /// `ServerLevel.findLightningRod`: `PoiManager.findClosest` over the
-    /// lightning rod points of interest within 128 blocks of `center` whose
-    /// block is the top (`WORLD_SURFACE`) of its column; the strike lands one
-    /// above it. Sunrise keeps no point-of-interest index, so this scans the
-    /// loaded chunks the way `/locate poi` does.
+    /// `ServerLevel.findLightningRod`: `PoiManager.findClosest` over the lightning rod points of interest within 128 blocks of `center` whose block is the top (`WORLD_SURFACE`) of its column; the strike lands one above it. Sunrise keeps no point-of-interest index, so this scans the loaded chunks the way `/locate poi` does.
     pub(in crate::game::server_side) fn find_lightning_rod(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -140,7 +135,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<[i32; 3]> {
         const RANGE: i32 = 128;
         let facts = self.common.res.facts();
-        let mut is_rod: std::collections::HashMap<u32, bool> = std::collections::HashMap::new();
+        let mut is_rod: FxHashMap<u32, bool> = FxHashMap::default(); // LOOKUP
         let mut best: Option<(i64, [i32; 3])> = None;
         let (cx0, cz0) = ((center[0] - RANGE) >> 4, (center[2] - RANGE) >> 4);
         let (cx1, cz1) = ((center[0] + RANGE) >> 4, (center[2] + RANGE) >> 4);
@@ -192,9 +187,7 @@ impl crate::game::ServerGame<'_> {
         }
         best.map(|(_, p)| [p[0], p[1] + 1, p[2]])
     }
-    /// `findLightningTargetAround`: the closest lightning rod, else a living
-    /// entity under open sky in the column (3 blocks around), else the top of
-    /// the column.
+    /// `findLightningTargetAround`: the closest lightning rod, else a living entity under open sky in the column (3 blocks around), else the top of the column.
     pub(in crate::game) fn lightning_target(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -358,10 +351,7 @@ impl crate::game::ServerGame<'_> {
         EntityBaseCodec.write_base(&(*base, cold), &mut out);
         Some(Tag::Compound(out))
     }
-    /// `spawnFire`: fire at the strike point and `extra` random neighbours
-    /// (from the bolt's own `random`), wherever `BaseFireBlock.getState` fire
-    /// can survive, when a player is within the fire-spread radius. Returns how
-    /// many blocks it set on fire.
+    /// `spawnFire`: fire at the strike point and `extra` random neighbours (from the bolt's own `random`), wherever `BaseFireBlock.getState` fire can survive, when a player is within the fire-spread radius. Returns how many blocks it set on fire.
     pub(in crate::game) fn bolt_fire(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -375,8 +365,7 @@ impl crate::game::ServerGame<'_> {
             at[1].floor() as i32,
             at[2].floor() as i32,
         ];
-        // ServerLevel.canSpreadFireAround at the bolt: no fire at all, and no
-        // draws for the extra sources, away from every player (#11376).
+        // ServerLevel.canSpreadFireAround at the bolt: no fire at all, and no draws for the extra sources, away from every player (#11376).
         let origin = BlockPos::new(base[0], base[1], base[2]);
         if !self.with_level(lp, |_, level, _| {
             sunrise_world::level::LevelAccess::can_spread_fire_around(level, origin)
@@ -526,12 +515,9 @@ impl crate::game::ServerGame<'_> {
             if let Some(powered) = registry.id(&s) {
                 let _ = self.level_set(lp, p, powered);
                 self.with_level(lp, |b, level, ticks| {
-                    // `level.scheduleTick(pos, this, 8)`: the unpowering. A rod struck
-                    // is the same block as before, so its placement does not schedule
-                    // it, and without this it stayed powered for good.
+                    // `level.scheduleTick(pos, this, 8)`: the unpowering. A rod struck is the same block as before, so its placement does not schedule it, and without this it stayed powered for good.
                     b.schedule_tick(level, ticks, BlockPos::new(p[0], p[1], p[2]), 8);
-                    // `updateNeighbours`: unconditional; the experiments only decide
-                    // whether the update carries an orientation.
+                    // `updateNeighbours`: unconditional; the experiments only decide whether the update carries an orientation.
                     b.lightning_rod_update_neighbors(
                         level,
                         ticks,
@@ -565,8 +551,7 @@ impl crate::game::ServerGame<'_> {
         });
         let _ = self.server_process_level_events(lp);
     }
-    /// `LightningStrikeTrigger` at the bolt's discard: every player within 256
-    /// blocks, with the mobs in its 30-block box that it did not hit.
+    /// `LightningStrikeTrigger` at the bolt's discard: every player within 256 blocks, with the mobs in its 30-block box that it did not hit.
     pub(in crate::game::server_side) fn lightning_strike_triggers(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -613,8 +598,7 @@ impl crate::game::ServerGame<'_> {
                 })
                 .map(|(e, base)| self.item_entity_view(e, base)),
         );
-        // The players are entities in that box too, unless the bolt struck
-        // them (`thunderHit` reaches 3 blocks, 9 up: `hitEntities`).
+        // The players are entities in that box too, unless the bolt struck them (`thunderHit` reaches 3 blocks, 9 up: `hitEntities`).
         let struck = |p: [f64; 3]| {
             (p[0] - at[0]).abs() <= 3.0
                 && (p[2] - at[2]).abs() <= 3.0
@@ -657,9 +641,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Vec<EntityView> {
         self.thunder_hit_state(lp, bolt, at, &mut b.strike)
     }
-    /// `EntityStruckByLightningEvent`, before `thunderHit` on entity `entity`
-    /// from bolt `bolt`: false when a mod cancelled the hit. The entity still
-    /// counts as struck (`hitEntities`).
+    /// `EntityStruckByLightningEvent`, before `thunderHit` on entity `entity` from bolt `bolt`: false when a mod cancelled the hit. The entity still counts as struck (`hitEntities`).
     pub(in crate::game) fn lightning_may_strike(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -771,8 +753,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(at[0] - 3.0, at[1] - 3.0, at[2] - 3.0),
             Vec3::new(at[0] + 3.0, at[1] + 9.0, at[2] + 3.0),
         );
-        // Whether the box of an entity standing at `p` (half width `w`,
-        // height `h`) meets the strike box.
+        // Whether the box of an entity standing at `p` (half width `w`, height `h`) meets the strike box.
         let meets = move |p: [f64; 3], w: f64, h: f64| {
             strike.intersects(Aabb::new(
                 Vec3::new(p[0] - w, p[1], p[2] - w),
@@ -800,8 +781,7 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             struck.push(self.mob_entity(lp, mob, &base));
-            // LivingConversionEvent.Pre: a canceled conversion leaves the
-            // mob to the lightning's fire and damage, as `super.thunderHit`.
+            // LivingConversionEvent.Pre: a canceled conversion leaves the mob to the lightning's fire and damage, as `super.thunderHit`.
             let outcome = match mob.species() {
                 Species::Pig if !peaceful => Some("minecraft:zombified_piglin"),
                 Species::Villager if !peaceful => Some("minecraft:witch"),
@@ -867,9 +847,7 @@ impl crate::game::ServerGame<'_> {
                     m.extra.charged = true;
                     powered.push(id);
                 }
-                // CopperGolem.thunderHit (after Entity.thunderHit's fire and
-                // damage): once per bolt, an oxidized golem goes back one step
-                // and its weathering timer (or wax, -2) is reset to -1.
+                // CopperGolem.thunderHit (after Entity.thunderHit's fire and damage): once per bolt, an oxidized golem goes back one step and its weathering timer (or wax, -2) is reset to -1.
                 Species::CopperGolem if !state.converted.contains(&id) => {
                     state.converted.push(id);
                     if m.extra.variant > 0 {
@@ -905,8 +883,7 @@ impl crate::game::ServerGame<'_> {
         for entity in powered {
             self.native_creeper_power(lp, entity, [at[0], at[1], at[2]]);
         }
-        // Cushion.thunderHit: a cushion whose box meets the strike box breaks and drops its item
-        // (the bolt is no player, so no creative spare).
+        // Cushion.thunderHit: a cushion whose box meets the strike box breaks and drops its item (the bolt is no player, so no creative spare).
         for key in keys_of(&hits, Family::Cushion).into_iter().rev() {
             let Some(id) = lp
                 .common
@@ -935,10 +912,7 @@ impl crate::game::ServerGame<'_> {
                     .filter(|&item| item > last_id),
             );
         }
-        // Vehicles, then orbs: `VehicleEntity.hurtServer` for 5 damage (x 10
-        // over the 40 a vehicle takes) destroys them. Lightning is no fire
-        // source, so a TNT cart does not prime. `ExperienceOrb.hurtServer`:
-        // 5 damage off 5 health.
+        // Vehicles, then orbs: `VehicleEntity.hurtServer` for 5 damage (x 10 over the 40 a vehicle takes) destroys them. Lightning is no fire source, so a TNT cart does not prime. `ExperienceOrb.hurtServer`: 5 damage off 5 health.
         let vehicles: Vec<(EntityKey, Family)> = hits
             .iter()
             .copied()
@@ -1059,15 +1033,12 @@ impl crate::game::ServerGame<'_> {
         self.native_leaves_flush(lp);
         struck
     }
-    /// `ServerChunkCache.tickSpawningChunk`: one `tickThunder` roll per
-    /// spawning chunk (within 128 blocks of a player) that is in entity
-    /// ticking range.
+    /// `ServerChunkCache.tickSpawningChunk`: one `tickThunder` roll per spawning chunk (within 128 blocks of a player) that is in entity ticking range.
     pub(in crate::game::server_side) fn tick_thunder(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        // isRaining (rain level > 0.2) and isThundering (> 0.9) both need
-        // Level.canHaveWeather: sky light, no ceiling and not the End.
+        // isRaining (rain level > 0.2) and isThundering (> 0.9) both need Level.canHaveWeather: sky light, no ceiling and not the End.
         let (rain, thunder) = lp.common.lv.world.weather.levels(1.0);
         let weather = lp.common.lv.world.shape.sky_light
             && !lp.common.lv.world.shape.has_ceiling
@@ -1104,8 +1075,7 @@ impl crate::game::ServerGame<'_> {
             if !self.with_level(lp, |b, level, _| b.is_raining_at(level, p)) {
                 continue;
             }
-            // Skeleton trap: the local effective difficulty / 100
-            // (`getCurrentDifficultyAt(pos)`).
+            // Skeleton trap: the local effective difficulty / 100 (`getCurrentDifficultyAt(pos)`).
             let difficulty = f64::from(
                 self.common
                     .local_difficulty(
@@ -1167,8 +1137,7 @@ mod fire_radius_tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_core::random::{EntityRandom, LegacyRandom, RandomSource};
 
-    /// `LightningBolt.spawnFire` places nothing, and draws no extra sources,
-    /// unless `canSpreadFireAround` passes at the bolt (#11376).
+    /// `LightningBolt.spawnFire` places nothing, and draws no extra sources, unless `canSpreadFireAround` passes at the bolt (#11376).
     #[test]
     #[ignore = "daily"]
     fn a_bolt_away_from_players_starts_no_fire() {
@@ -1271,9 +1240,7 @@ mod strike_tests {
         assert!(!in_viewer_box(bolt, [0.0, 48.5, 0.0]));
         assert!(!in_viewer_box(bolt, [15.5, 64.0, 0.0]));
     }
-    /// `ServerLevel.tickThunder` picks its strike column from `Level.randValue`
-    /// (`Ticks::block_random_pos`), using bits `2..=5` for X and `10..=13` for Z
-    /// rather than drawing from `Level.random`.
+    /// `ServerLevel.tickThunder` picks its strike column from `Level.randValue` (`Ticks::block_random_pos`), using bits `2..=5` for X and `10..=13` for Z rather than drawing from `Level.random`.
     #[test]
     fn thunder_strike_column_uses_block_random_pos_lcg_bits() {
         let mut ticks = Ticks::new(12345);
@@ -1285,9 +1252,7 @@ mod strike_tests {
             assert_eq!(thunder_strike_column(&mut ticks, cx, cz), expected);
         }
     }
-    /// `EntityStruckByLightningEvent`: each struck pig is asked with the bolt;
-    /// the spared one stays a pig, the other becomes a zombified piglin, and
-    /// both still count as hit.
+    /// `EntityStruckByLightningEvent`: each struck pig is asked with the bolt; the spared one stays a pig, the other becomes a zombified piglin, and both still count as hit.
     #[test]
     #[ignore = "daily"]
     fn a_mod_spares_one_pig_from_the_bolt() {

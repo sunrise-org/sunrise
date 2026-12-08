@@ -49,7 +49,7 @@ impl ItemPart for Move {
                         .components()
                         .unwrap()
                         .as_nbt()
-                        .get(&"minecraft:custom_name".into()),
+                        .get_str("minecraft:custom_name"),
                     Some(&Tag::String("Marker".into()))
                 );
             }

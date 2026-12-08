@@ -39,17 +39,17 @@ struct PendingChunkRequest {
 pub(in crate::game) struct AsyncChunkRequests {
     next_id: u64,
     last_mods_switched: u64,
-    pending: FxHashMap<Dim, VecDeque<PendingChunkRequest>>,
+    pending: FxHashMap<Dim, VecDeque<PendingChunkRequest>>, // LOOKUP
     /// Index of active pending requests by `(dim, request)` -> `(mod_id, pos)` so `cancel` is
     /// O(1) (lazy tombstoning on `pending` queues avoids O(N) linear scan and shift).
-    pending_by_handle: FxHashMap<(Dim, ChunkRequestRef), (&'static str, (i32, i32))>,
+    pending_by_handle: FxHashMap<(Dim, ChunkRequestRef), (&'static str, (i32, i32))>, // LOOKUP
     /// Active pending request count per `(dim, chunk)` so overlapping requests from multiple mods
     /// (or repeated requests from one mod) release the level-33 ticket only when the last holder
     /// completes or cancels.
-    holders: FxHashMap<(Dim, (i32, i32)), usize>,
+    holders: FxHashMap<(Dim, (i32, i32)), usize>, // LOOKUP
     /// Count of active (non-tombstoned) pending requests per dimension.
-    active_counts: FxHashMap<Dim, usize>,
-    completed: FxHashMap<(&'static str, LevelRef), Vec<CompletedChunkRequest>>,
+    active_counts: FxHashMap<Dim, usize>, // LOOKUP
+    completed: FxHashMap<(&'static str, LevelRef), Vec<CompletedChunkRequest>>, // LOOKUP
 }
 
 impl AsyncChunkRequests {
@@ -307,6 +307,7 @@ impl ServerGame<'_> {
         let mut empty_dims: Vec<Dim> = Vec::new();
         let pending_by_handle = &mut self.server.async_chunk_requests.pending_by_handle;
         let active_counts = &mut self.server.async_chunk_requests.active_counts;
+        // ORDER-FREE: per-dim retain, releases are keyed counters
         for (&dim, queue) in &mut self.server.async_chunk_requests.pending {
             queue.retain(|req| {
                 let handle = mod_api::__private::game::chunk_request_ref(req.level, req.id);

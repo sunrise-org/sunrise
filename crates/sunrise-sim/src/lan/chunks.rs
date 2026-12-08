@@ -8,12 +8,9 @@ use crate::{
     mobs::spawner::{SpawnDataExt, SpawnerExt},
     section_mask::SectionMask,
 };
-use std::{
-    collections::HashMap,
-    sync::{
-        Arc, OnceLock,
-        atomic::{AtomicUsize, Ordering},
-    },
+use std::sync::{
+    Arc, OnceLock,
+    atomic::{AtomicUsize, Ordering},
 };
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_core::vanilla_bytes::Writer;
@@ -63,9 +60,9 @@ pub struct ChunkEncoder {
     /// The save's tables, for the heightmaps.
     pub tables: Option<Arc<crate::save::SaveTables>>,
     /// Sections already looked at, by address (see `Encoded`).
-    cache: std::sync::Mutex<FxHashMap<usize, Encoded>>,
+    cache: std::sync::Mutex<FxHashMap<usize, Encoded>>, // LOOKUP
     /// Each column's heightmaps, with the sections they were made from.
-    heights: std::sync::Mutex<HashMap<(i32, i32), Heights>>,
+    heights: std::sync::Mutex<FxHashMap<(i32, i32), Heights>>, // LOOKUP
 }
 
 /// Section range, column geometry, and sky-light flag derived from a [`LevelShape`].
@@ -122,7 +119,7 @@ type ColumnHeightmaps = Arc<Vec<(i32, Vec<i64>)>>;
 /// A column's cached heightmaps, while it holds the sections and shape they were made
 /// from.
 fn cached_heights(
-    heights: &HashMap<(i32, i32), Heights>,
+    heights: &FxHashMap<(i32, i32), Heights>, // LOOKUP
     shape: LevelShape,
     chunk: &Chunk,
 ) -> Option<ColumnHeightmaps> {
@@ -139,14 +136,14 @@ fn cached_heights(
 /// Cache a column's heightmaps with the sections and shape they were made from,
 /// dropping the columns whose sections are gone once there are many.
 fn keep_heights(
-    heights: &mut HashMap<(i32, i32), Heights>,
+    heights: &mut FxHashMap<(i32, i32), Heights>, // LOOKUP
     key: (i32, i32),
     shape: LevelShape,
     sections: &[Arc<Section>],
     maps: &ColumnHeightmaps,
 ) {
     if heights.len() >= CACHE_SWEEP / 4 {
-        heights.retain(|_, h| h.sections.iter().all(|w| w.strong_count() > 0));
+        heights.retain(|_, h| h.sections.iter().all(|w| w.strong_count() > 0)); // ORDER-FREE: sweep by liveness only
         if heights.len() >= CACHE_SWEEP / 8 {
             heights.clear();
         }
@@ -715,11 +712,11 @@ impl ChunkEncoder {
     /// A section's entry in the locked cache, made with `non_air` when missing.
     fn entry<'a>(
         &self,
-        cache: &'a mut FxHashMap<usize, Encoded>,
+        cache: &'a mut FxHashMap<usize, Encoded>, // LOOKUP
         section: &Arc<Section>,
     ) -> &'a mut Encoded {
         if cache.len() >= CACHE_SWEEP {
-            cache.retain(|_, e| e.section.strong_count() > 0);
+            cache.retain(|_, e| e.section.strong_count() > 0); // ORDER-FREE: sweep by liveness only
             if cache.len() >= CACHE_SWEEP / 2 {
                 cache.clear();
             }
@@ -977,7 +974,7 @@ impl ChunkEncoder {
         let stale: Vec<((i32, i32), Vec<Arc<Section>>)> = match &self.tables {
             Some(_) => {
                 let heights = self.heights.lock().unwrap();
-                let mut seen = crate::fast_hash::FxHashSet::default();
+                let mut seen = crate::fast_hash::FxHashSet::default(); // LOOKUP
                 columns
                     .iter()
                     .filter(|c| {
@@ -1005,7 +1002,7 @@ impl ChunkEncoder {
         if sections.len() + stale.len() < WARM_MIN {
             return None;
         }
-        let mut seen = crate::fast_hash::FxHashSet::default();
+        let mut seen = crate::fast_hash::FxHashSet::default(); // LOOKUP
         sections.retain(|s| seen.insert(Arc::as_ptr(s)));
         let (min_y, height) = layout.level();
         Some(Warm {
@@ -1045,7 +1042,7 @@ impl ChunkEncoder {
         &self,
         layout: &Layout,
         chunk: &Chunk,
-        block_entities: &HashMap<(i32, i32, i32), BlockEntity, impl std::hash::BuildHasher>,
+        block_entities: &FxHashMap<(i32, i32, i32), BlockEntity>, // LOOKUP
         around: SectionMask,
     ) -> sunrise_protocol::Result<Vec<u8>> {
         Ok(self.prepare(layout, chunk, block_entities, around)?.write())
@@ -1056,7 +1053,7 @@ impl ChunkEncoder {
         &self,
         layout: &Layout,
         chunk: &Chunk,
-        block_entities: &HashMap<(i32, i32, i32), BlockEntity, impl std::hash::BuildHasher>,
+        block_entities: &FxHashMap<(i32, i32, i32), BlockEntity>, // LOOKUP
         around: SectionMask,
     ) -> sunrise_protocol::Result<Prepared> {
         let (wires, entities) = self.blocks(layout, chunk, block_entities);
@@ -1189,7 +1186,7 @@ impl ChunkEncoder {
         &self,
         shape: LevelShape,
         chunk: &Chunk,
-        block_entities: &HashMap<(i32, i32, i32), BlockEntity, impl std::hash::BuildHasher>,
+        block_entities: &FxHashMap<(i32, i32, i32), BlockEntity>, // LOOKUP
     ) -> LevelChunkWithLight {
         let layout = Layout::of(shape);
         let mut packet = self.encode_blocks(&layout, chunk, block_entities);
@@ -1202,7 +1199,7 @@ impl ChunkEncoder {
         &self,
         layout: &Layout,
         chunk: &Chunk,
-        block_entities: &HashMap<(i32, i32, i32), BlockEntity, impl std::hash::BuildHasher>,
+        block_entities: &FxHashMap<(i32, i32, i32), BlockEntity>, // LOOKUP
     ) -> LevelChunkWithLight {
         let (wires, block_entities) = self.blocks(layout, chunk, block_entities);
         LevelChunkWithLight {
@@ -1237,7 +1234,7 @@ impl ChunkEncoder {
         &self,
         layout: &Layout,
         chunk: &Chunk,
-        block_entities: &HashMap<(i32, i32, i32), BlockEntity, impl std::hash::BuildHasher>,
+        block_entities: &FxHashMap<(i32, i32, i32), BlockEntity>, // LOOKUP
     ) -> (Vec<Arc<[u8]>>, Vec<BlockEntityInfo>) {
         let mut wires = Vec::with_capacity(layout.sections.len());
         let mut entity_infos = Vec::new();
@@ -1727,7 +1724,7 @@ mod tests {
             found
         };
         let sent = |chunk: &Chunk| {
-            let packet = encoder.encode(LevelShape::OVERWORLD, chunk, &HashMap::new());
+            let packet = encoder.encode(LevelShape::OVERWORLD, chunk, &FxHashMap::default());
             let infos = packet.chunk.block_entities;
             infos
                 .iter()
@@ -1823,7 +1820,7 @@ mod tests {
         let mut machine = ModBlockEntity::new("test:machine".into(), Default::default());
         machine.nbt.insert("active".into(), Tag::Byte(1));
         machine.nbt.insert("recipe".into(), Tag::Int(7));
-        let mut block_entities = HashMap::from([
+        let mut block_entities = FxHashMap::from_iter([
             (
                 (1, MIN_Y + 2, 3),
                 BlockEntity::Mod(Box::new(machine.clone())),
@@ -1921,7 +1918,7 @@ mod tests {
             })
             .unwrap(),
         )));
-        let entities = HashMap::from([(pos, BlockEntity::Mod(Box::new(machine)))]);
+        let entities = FxHashMap::from_iter([(pos, BlockEntity::Mod(Box::new(machine)))]);
         let sent = encoder
             .encode(LevelShape::OVERWORLD, &chunk, &entities)
             .chunk
@@ -2044,7 +2041,7 @@ mod tests {
             },
         );
         machine.set_client_update_fields(Compound::from([effect.clone()]));
-        let entities = HashMap::from([(pos, BlockEntity::Mod(Box::new(machine)))]);
+        let entities = FxHashMap::from_iter([(pos, BlockEntity::Mod(Box::new(machine)))]);
         let plain = Tag::Compound(Compound::from([progress.clone()]));
         for _ in 0..2 {
             let sent = encoder
@@ -2138,7 +2135,7 @@ mod tests {
             hanging: true,
             ..Default::default()
         };
-        let block_entities = HashMap::from([
+        let block_entities = FxHashMap::from_iter([
             (notice, BlockEntity::Sign(sign.clone())),
             (lantern, BlockEntity::Sign(hanging.clone())),
             (casing, BlockEntity::Sign(sign.clone())),
@@ -2176,7 +2173,7 @@ mod tests {
         assert!(
             matches!((&loaded, &entity), (BlockEntity::Sign(a), BlockEntity::Sign(b)) if a == b)
         );
-        let changed = HashMap::from([(notice, entity)]);
+        let changed = FxHashMap::from_iter([(notice, entity)]);
         for encoder in [encoder.detached(), encoder] {
             let sent = encoder
                 .encode(LevelShape::OVERWORLD, &chunk, &changed)
@@ -2293,7 +2290,7 @@ mod tests {
             let expected: Vec<u8> = c.sections.iter().flat_map(|s| fresh(&encoder, s)).collect();
             assert_eq!(
                 encoder
-                    .encode(LevelShape::OVERWORLD, c, &HashMap::new())
+                    .encode(LevelShape::OVERWORLD, c, &FxHashMap::default())
                     .chunk
                     .buffer,
                 expected
@@ -2329,7 +2326,7 @@ mod tests {
         let layout = Layout::of(LevelShape::OVERWORLD);
         let mut chunk = Chunk::empty(0, 0);
         chunk.set(1, MIN_Y + 2, 3, 1);
-        let before = encoder.encode(LevelShape::OVERWORLD, &chunk, &HashMap::new());
+        let before = encoder.encode(LevelShape::OVERWORLD, &chunk, &FxHashMap::default());
         assert_eq!(encoder.occupied(&layout, &chunk), SectionMask::single(0));
         assert_eq!(
             &*encoder.section_wire(&chunk.sections[0]).0,
@@ -2339,7 +2336,7 @@ mod tests {
         chunk.set(4, MIN_Y + 20, 4, 2);
         chunk.set(1, MIN_Y + 2, 3, 0);
         assert_eq!(encoder.occupied(&layout, &chunk), SectionMask::single(1));
-        let after = encoder.encode(LevelShape::OVERWORLD, &chunk, &HashMap::new());
+        let after = encoder.encode(LevelShape::OVERWORLD, &chunk, &FxHashMap::default());
         assert_ne!(before.chunk.buffer, after.chunk.buffer);
         let mut expected = Vec::new();
         for s in &chunk.sections {
@@ -2378,21 +2375,21 @@ mod tests {
         let mut light = Box::new([0x5Au8; 4096]);
         Arc::make_mut(&mut chunk.sections[2]).light = Light::Full(light.clone());
         let first = encoder
-            .encode(LevelShape::OVERWORLD, &chunk, &HashMap::new())
+            .encode(LevelShape::OVERWORLD, &chunk, &FxHashMap::default())
             .light;
         assert_eq!(first, light_data(&chunk.sections, SectionMask::ALL));
         // Relighting moves the section, so the cached layers aren't reused.
         light[7] = 0xF3;
         Arc::make_mut(&mut chunk.sections[2]).light = Light::Full(light);
         let second = encoder
-            .encode(LevelShape::OVERWORLD, &chunk, &HashMap::new())
+            .encode(LevelShape::OVERWORLD, &chunk, &FxHashMap::default())
             .light;
         assert_ne!(first, second);
         assert_eq!(second, light_data(&chunk.sections, SectionMask::ALL));
         // Sent again unchanged (a player coming back in range), the same light.
         assert_eq!(
             encoder
-                .encode(LevelShape::OVERWORLD, &chunk, &HashMap::new())
+                .encode(LevelShape::OVERWORLD, &chunk, &FxHashMap::default())
                 .light,
             second
         );
@@ -2505,7 +2502,7 @@ mod tests {
         layers[SECTIONS + 1].0 = Some(vec![0; 2048]);
         crate::light::light_from_layers(&mut chunk, &layers, true);
         let data = encoder()
-            .encode(LevelShape::OVERWORLD, &chunk, &HashMap::new())
+            .encode(LevelShape::OVERWORLD, &chunk, &FxHashMap::default())
             .light;
         assert!(bit(&data.block_mask, 0));
         assert_eq!(data.block[0][0], 0x33);
@@ -2573,7 +2570,7 @@ mod tests {
             sky_light: false,
             ..LevelShape::OVERWORLD
         };
-        let light = encoder.encode(no_sky, chunk, &HashMap::new()).light;
+        let light = encoder.encode(no_sky, chunk, &FxHashMap::default()).light;
         assert!(
             light.sky_mask.is_empty() && light.empty_sky_mask.is_empty() && light.sky.is_empty()
         );
@@ -2703,7 +2700,7 @@ mod tests {
             chunk.set(x, y, z, state);
         }
         // A sign's update tag goes with the column.
-        let mut entities = HashMap::new();
+        let mut entities = FxHashMap::default();
         entities.insert(
             (-7 * 16 + 8, 64, 12 * 16 + 1),
             BlockEntity::Sign(sunrise_level::signs_data::SignData::default()),
@@ -2872,8 +2869,8 @@ mod tests {
             &[],
             Default::default(),
         );
-        let overworld = encoder.encode(LevelShape::OVERWORLD, &chunk, &HashMap::new());
-        let nether = encoder.encode(LevelShape::NETHER, &chunk, &HashMap::new());
+        let overworld = encoder.encode(LevelShape::OVERWORLD, &chunk, &FxHashMap::default());
+        let nether = encoder.encode(LevelShape::NETHER, &chunk, &FxHashMap::default());
         // An all-air section is the same bytes wherever it is.
         let per_section = overworld.chunk.buffer.len() / SECTIONS;
         assert_eq!(nether.chunk.buffer.len(), per_section * 16);
@@ -2895,8 +2892,12 @@ mod tests {
         let mut chunk = Chunk::with_layout(0, 0, shape.column());
         chunk.set(3, 2000, 4, 1);
         let encoder = encoder();
-        let vanilla = encoder.encode(LevelShape::OVERWORLD, &Chunk::empty(0, 0), &HashMap::new());
-        let tall = encoder.encode(shape, &chunk, &HashMap::new());
+        let vanilla = encoder.encode(
+            LevelShape::OVERWORLD,
+            &Chunk::empty(0, 0),
+            &FxHashMap::default(),
+        );
+        let tall = encoder.encode(shape, &chunk, &FxHashMap::default());
         // 131 sections, one of them holding stone instead of air: longer than
         // 131 air sections. There are no stored pads.
         let per_section = vanilla.chunk.buffer.len() / SECTIONS;

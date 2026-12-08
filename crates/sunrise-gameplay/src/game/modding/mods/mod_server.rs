@@ -50,7 +50,7 @@ impl ServerGame<'_> {
 
     pub(in crate::game) fn server_retire_disabled_instance_groups(
         &self,
-        _effective: &std::collections::BTreeSet<String>,
+        _effective: &std::collections::BTreeSet<String>, // LOOKUP
     ) {
     }
 

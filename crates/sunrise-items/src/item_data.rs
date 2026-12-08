@@ -1940,7 +1940,7 @@ fn read_levels(t: Option<&Tag>) -> Levels {
 /// no style and no siblings is written as its string.
 fn plain_component(t: &Tag) -> Tag {
     if let Tag::Compound(c) = t
-        && let Some(text @ Tag::String(_)) = c.get(&"text".into())
+        && let Some(text @ Tag::String(_)) = c.get_str("text")
         && c.iter().all(|(k, v)| {
             k.to_string_lossy() == "text"
                 || (k.to_string_lossy() == "type"

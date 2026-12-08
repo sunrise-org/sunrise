@@ -7,7 +7,10 @@
 use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of};
 use mod_api::{EntityRef, EntityTags, MobCategory};
 use sunrise_core::nbt::{Compound, JavaString, Tag};
-use sunrise_game_data::{scoreboard::json_to_tag, text::Text};
+use sunrise_game_data::{
+    scoreboard::{component_tag, json_to_tag},
+    text::Text,
+};
 use sunrise_sim::entity_nbt::flag;
 use sunrise_sim::store::classes_generated::EntityC;
 use sunrise_sim::store::occupant::ServerOccupant;
@@ -111,6 +114,38 @@ impl crate::game::ServerGame<'_> {
         self.with_live_tags(lp, t, |live| live.remove(&JavaString::from(tag)))
             .unwrap_or(false)
     }
+    fn write_entity_synced_name(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        write: impl FnOnce(&mut sunrise_sim::store::synced::write::ViewMut<'_, ServerOccupant, EntityC>),
+    ) {
+        let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+            return;
+        };
+        let pin = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+            .expect("installed level lifetime is open");
+        let lv = &mut lp.common.lv;
+        let mut edit = lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        let at = ServerOccupant::Entity(key);
+        if let Some(mut synced) = edit.synced(at)
+            && let Some(mut view) = synced.view::<EntityC>()
+        {
+            write(&mut view);
+        }
+        crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches(
+            &mut edit,
+            &mut lv.bodies,
+            at,
+        );
+        edit.commit();
+    }
     /// Names the entity (`Entity.setCustomName`), or takes its name away
     /// with `None`: its name, its saved `CustomName` and, for a mob or an
     /// armor stand, what the players tracking it are sent. False for a
@@ -127,30 +162,24 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let saved = name.as_ref().map(|n| json_to_tag(&n.component()));
-        let bolt = entity_key_of(&lp.common.lv.store, id)
-            .filter(|&key| lp.common.lv.bodies.bolts.contains(key));
-        if let Some(key) = bolt {
-            let mut edit = self.edit_server(lp);
-            if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
-                && let Some(mut view) = synced.view::<EntityC>()
-            {
-                let _ = view.set(EntityC::DATA_CUSTOM_NAME, saved.clone().map(SlotComponent));
-            }
-            edit.commit();
-        } else {
-            let lv = &mut lp.common.lv;
-            if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
-                m.custom_name = name.as_ref().map(Text::plain);
-                m.custom_name_text = name;
-            } else if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
-                a.custom_name = name;
-            } else if let Some(f) = body_by_id_mut(&lv.store, &mut lv.bodies.item_frames, id) {
-                f.custom_name = saved.clone();
-            } else if let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) {
-                // A general row's name is saved from the row, and synced as entry 2.
-                row.custom_name = name;
-                return true;
-            }
+        let synced_name = name
+            .as_ref()
+            .map(|n| SlotComponent(component_tag(&n.component())));
+        self.write_entity_synced_name(lp, id, |view| {
+            let _ = view.set(EntityC::DATA_CUSTOM_NAME, synced_name);
+        });
+        let lv = &mut lp.common.lv;
+        if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
+            m.custom_name = name.as_ref().map(Text::plain);
+            m.custom_name_text = name;
+        } else if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
+            a.custom_name = name;
+        } else if let Some(f) = body_by_id_mut(&lv.store, &mut lv.bodies.item_frames, id) {
+            f.custom_name = saved.clone();
+        } else if let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) {
+            // A general row's name is saved from the row, and synced as entry 2.
+            row.custom_name = name;
+            return true;
         }
         self.put_saved(lp, id, "CustomName", saved);
         true
@@ -193,6 +222,9 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = self.name_holder(lp, entity) else {
             return false;
         };
+        self.write_entity_synced_name(lp, id, |view| {
+            let _ = view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, visible);
+        });
         let lv = &mut lp.common.lv;
         if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
             m.name_visible = visible;

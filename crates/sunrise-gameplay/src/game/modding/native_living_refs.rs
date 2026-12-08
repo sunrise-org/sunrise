@@ -242,6 +242,7 @@ impl ServerGame<'_> {
             Some(server_world_items!(self)),
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
+            server_damage_tags!(self),
         )
         .attacked_by(attack)
         .with_knockback_credit(&mut credit)

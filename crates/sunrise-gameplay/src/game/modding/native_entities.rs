@@ -599,14 +599,14 @@ mod tests {
                 .to_vec(),
         );
         let Tag::Compound(root) = &tag else { panic!() };
-        assert_eq!(root.get(&"Pos".into()), Some(&pos));
-        let Some(Tag::List(riders)) = root.get(&"Passengers".into()) else {
+        assert_eq!(root.get_str("Pos"), Some(&pos));
+        let Some(Tag::List(riders)) = root.get_str("Passengers") else {
             panic!("no passengers");
         };
         let Tag::Compound(rider) = &riders[0] else {
             panic!()
         };
-        assert_eq!(rider.get(&"Pos".into()), Some(&pos));
+        assert_eq!(rider.get_str("Pos"), Some(&pos));
     }
 
     #[test]

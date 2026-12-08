@@ -115,7 +115,7 @@ impl ServerGame<'_> {
         if self.server.lan.is_some() {
             self.flush_collider_sync(lp, &fresh);
         }
-        let mut delta_cutoffs = std::collections::HashMap::new();
+        let mut delta_cutoffs = sunrise_core::fast_hash::FxHashMap::default(); // LOOKUP
         for snapshot in snapshots {
             let AttachmentSnapshot {
                 player,

@@ -156,7 +156,7 @@ fn take_notice(observer: &Observer, hand: Option<Hand>, item: &str, damage: u32)
         notice
             .original
             .components()
-            .and_then(|components| components.as_nbt().get(&"minecraft:custom_name".into())),
+            .and_then(|components| components.as_nbt().get_str("minecraft:custom_name")),
         Some(&mod_api::Tag::String("Destruction snapshot".into())),
         "the snapshot keeps the literal custom name"
     );

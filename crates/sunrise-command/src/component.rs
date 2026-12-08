@@ -232,7 +232,12 @@ fn untrusted_uri(t: &Tag) -> R {
         msg: e.to_string(),
         partial: true,
     })?;
-    match uri.scheme().map(str::to_ascii_lowercase).as_deref() {
+    let scheme = uri.scheme().map(|s| {
+        s.chars()
+            .map(sunrise_core::java_string::to_lower_char)
+            .collect::<String>()
+    });
+    match scheme.as_deref() {
         None => partial(format!("Missing protocol in URI: {s}")),
         Some("http" | "https") => Ok(()),
         Some(_) => partial(format!("Unsupported protocol in URI: {s}")),

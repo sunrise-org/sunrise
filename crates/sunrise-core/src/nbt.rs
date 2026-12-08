@@ -213,13 +213,13 @@ impl Compound {
     }
     pub fn retain(&mut self, keep: impl FnMut(&JavaString, &mut Tag) -> bool) {
         if let Some(map) = self.0.as_deref_mut() {
-            map.retain(keep);
+            map.retain(keep); // ORDER: CompoundTag.tags
         }
     }
     /// Boxed header and map arrays only; key/value descendants are excluded.
     pub fn storage_bytes(&self) -> usize {
         self.0.as_deref().map_or(0, |map| {
-            size_of::<JavaHashMap<JavaString, Tag>>().saturating_add(map.storage_bytes())
+            size_of::<JavaHashMap<JavaString, Tag>>().saturating_add(map.storage_bytes()) // ORDER: CompoundTag.tags
         })
     }
     fn clone_with(&self, mut clone_value: impl FnMut(&Tag) -> Tag) -> Self {
@@ -286,7 +286,7 @@ impl FromIterator<(JavaString, Tag)> for Compound {
         } else {
             0
         };
-        let mut map = Box::new(JavaHashMap::with_reserved_nodes(capacity));
+        let mut map = Box::new(JavaHashMap::with_reserved_nodes(capacity)); // ORDER: CompoundTag.tags
         map.put(first_key, first_value);
         for (key, value) in entries {
             map.put(key, value);
@@ -1919,7 +1919,7 @@ mod tests {
         };
         let order = |map: &Compound| map.keys().map(|key| key.0.clone()).collect::<Vec<_>>();
         assert_eq!(order(&parsed), [vec![66, 66], vec![65, 97]]);
-        assert_eq!(parsed.get(&"BB".into()), Some(&Tag::Int(3)));
+        assert_eq!(parsed.get_str("BB"), Some(&Tag::Int(3)));
         let Tag::Compound(copied) = clone_tag(&Tag::Compound(parsed.clone())) else {
             panic!("compound");
         };
@@ -1936,7 +1936,7 @@ mod tests {
         };
         assert_eq!(used, wire.len());
         assert_eq!(order(&decoded), [vec![66, 66], vec![65, 97]]);
-        assert_eq!(parsed.remove(&"BB".into()), Some(Tag::Int(3)));
+        assert_eq!(parsed.remove_str("BB"), Some(Tag::Int(3)));
         parsed.insert("BB".into(), Tag::Int(3));
         assert_eq!(order(&parsed), [vec![65, 97], vec![66, 66]]);
         assert_eq!(parsed, decoded);
@@ -2477,7 +2477,7 @@ mod tests {
             order(&map),
             "AaAaBBBB,AaAaAaAa,AaAaAaBB,AaAaBBAa,AaBBAaAa,AaBBAaBB,AaBBBBAa,AaBBBBBB,BBAaAaAa,BBAaAaBB,BBAaBBAa,BBAaBBBB,BBBBAaAa,BBBBAaBB,BBBBBBAa,BBBBBBBB"
         );
-        assert_eq!(map.remove(&"AaAaBBBB".into()), Some(Tag::Int(3)));
+        assert_eq!(map.remove_str("AaAaBBBB"), Some(Tag::Int(3)));
         let expected = "AaBBAaAa,AaAaAaAa,AaAaAaBB,AaAaBBAa,AaBBAaBB,AaBBBBAa,AaBBBBBB,BBAaAaAa,BBAaAaBB,BBAaBBAa,BBAaBBBB,BBBBAaAa,BBBBAaBB,BBBBBBAa,BBBBBBBB";
         assert_eq!(order(&map), expected);
         let root = Tag::Compound(map);
@@ -2485,7 +2485,7 @@ mod tests {
             let Tag::Compound(mut retained) = retained else {
                 panic!("compound")
             };
-            assert_eq!(retained.remove(&"AaAaAaAa".into()), Some(Tag::Int(0)));
+            assert_eq!(retained.remove_str("AaAaAaAa"), Some(Tag::Int(0)));
             retained.insert("AaAaAaAa".into(), Tag::Int(0));
             assert_eq!(
                 order(&retained),
@@ -2496,7 +2496,7 @@ mod tests {
             panic!("compound")
         };
         assert_eq!(order(&copy), expected);
-        assert_eq!(copy.remove(&"AaAaAaAa".into()), Some(Tag::Int(0)));
+        assert_eq!(copy.remove_str("AaAaAaAa"), Some(Tag::Int(0)));
         copy.insert("AaAaAaAa".into(), Tag::Int(0));
         assert_eq!(
             order(&copy),
@@ -2532,12 +2532,12 @@ mod tests {
                 order(&map),
                 ["!minecraft:custom_data", "minecraft:custom_data"]
             );
-            let Some(Tag::Compound(nested)) = map.get(&"minecraft:custom_data".into()) else {
+            let Some(Tag::Compound(nested)) = map.get_str("minecraft:custom_data") else {
                 panic!("nested data");
             };
             assert_eq!(order(nested), ["BB", "Aa"]);
             assert_eq!(
-                map.get(&"!minecraft:custom_data".into()),
+                map.get_str("!minecraft:custom_data"),
                 Some(&Tag::Compound(Compound::new()))
             );
             for i in 0..31 {
@@ -2552,7 +2552,7 @@ mod tests {
     #[test]
     fn entry_after_removal_and_retain_keep_java_collision_history() {
         let mut map = Compound::from([("BB".into(), Tag::Int(1)), ("Aa".into(), Tag::Int(2))]);
-        map.remove(&"BB".into());
+        map.remove_str("BB");
         *map.entry("BB".into()).or_insert_with(|| Tag::Int(3)) = Tag::Int(4);
         *map.entry("Aa".into())
             .or_insert_with(|| panic!("occupied value")) = Tag::Int(5);

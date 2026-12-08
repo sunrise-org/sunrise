@@ -44,8 +44,8 @@ pub struct WorldCommandState {
     pub clocks: WorldClocks,
     /// Time markers by `(clock_id, marker_id)` and timelines by `timeline_id -> (clock_id, period)`
     /// from the world's `minecraft:timeline` registry.
-    pub markers: BTreeMap<(String, String), TimeMarker>,
-    pub timelines: BTreeMap<String, (String, Option<i64>)>,
+    pub markers: BTreeMap<(String, String), TimeMarker>, // LOOKUP
+    pub timelines: BTreeMap<String, (String, Option<i64>)>, // LOOKUP
     /// 0 peaceful .. 3 hard.
     pub difficulty: u8,
     /// The prepared resources before resource packs are layered on.
@@ -118,7 +118,7 @@ pub fn block_properties(registry: &BlockRegistry) -> Arc<BlockProperties> {
     if let Some((_, properties)) = cache.iter().find(|(cached, _)| *cached == key) {
         return properties.clone();
     }
-    let mut blocks: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new();
+    let mut blocks: BTreeMap<String, BTreeMap<String, Vec<String>>> = BTreeMap::new(); // LOOKUP
     for id in 0..registry.len() {
         let Some(state) = registry.state(BlockStateId(id as u32)) else {
             continue;
@@ -163,7 +163,7 @@ pub fn command_export(dir: &Path, keep: bool) -> Option<Arc<Registries>> {
 /// The ids of the `.json` files in `data/<namespace>/<kind>` of every namespace, sorted.
 pub(in crate::game) fn json_ids_of_every_namespace(root: &Path, kind: &str) -> Vec<String> {
     let data = root.join("data");
-    let mut namespaces: std::collections::BTreeSet<String> = std::fs::read_dir(&data)
+    let mut namespaces: std::collections::BTreeSet<String> = std::fs::read_dir(&data) // LOOKUP
         .into_iter()
         .flatten()
         .flatten()

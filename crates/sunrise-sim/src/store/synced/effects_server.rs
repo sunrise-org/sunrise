@@ -1,4 +1,3 @@
-use super::super::base::EntityPose;
 use super::super::classes_generated::{EffectId, SlotSpec};
 use super::super::key::Occupant;
 use std::f32::consts::PI;
@@ -20,6 +19,27 @@ pub const EFFECT_LATCH_HOOK_BITING: u32 = 1 << 14;
 pub const EFFECT_LATCH_ARROW_SHAKE: u32 = 1 << 15;
 pub const EFFECT_LATCH_CMD_CART_OUTPUT: u32 = 1 << 16;
 pub const EFFECT_LATCH_CMD_CART_CMD: u32 = 1 << 17;
+pub const EFFECT_LATCH_MOB_DIMENSIONS: u32 = 1 << 18;
+
+/// Bitmask of every non-display server effect latch (bits 3..=18), excluding display latches (0..=2).
+pub const EFFECT_LATCH_ALL_MASK: u32 = EFFECT_LATCH_ARMADILLO_STATE
+    | EFFECT_LATCH_CAMEL_DASH
+    | EFFECT_LATCH_NAUTILUS_DASH
+    | EFFECT_LATCH_FROG_POSE
+    | EFFECT_LATCH_SNIFFER_STATE
+    | EFFECT_LATCH_ARMOR_STAND_FLAGS
+    | EFFECT_LATCH_ITEM_FRAME_ITEM
+    | EFFECT_LATCH_GUARDIAN_TARGET
+    | EFFECT_LATCH_SULFUR_FUSE
+    | EFFECT_LATCH_WARDEN_POSE
+    | EFFECT_LATCH_HOOK_ENTITY
+    | EFFECT_LATCH_HOOK_BITING
+    | EFFECT_LATCH_ARROW_SHAKE
+    | EFFECT_LATCH_CMD_CART_OUTPUT
+    | EFFECT_LATCH_CMD_CART_CMD
+    | EFFECT_LATCH_MOB_DIMENSIONS;
+
+const _: () = assert!(EFFECT_LATCH_ALL_MASK == 0x0007_FFF8);
 
 /// Side marker for the dispatcher that runs `on_set` effects inside a server `Edit`.
 pub enum Server {}
@@ -243,27 +263,6 @@ pub fn painting_aabb(pos: Vec3, direction_id: i32, width_blocks: i32, height_blo
         _ => Vec3::new(wf, hf, 0.0625),
     };
     Aabb::of_size(center, size)
-}
-
-pub fn scale_aabb_for_pose(current: Aabb, pos: Vec3, pose: EntityPose) -> Aabb {
-    match pose {
-        EntityPose::Sleeping => centered_aabb(pos, 0.2, 0.2),
-        EntityPose::Swimming | EntityPose::FallFlying | EntityPose::SpinAttack => {
-            centered_aabb(pos, 0.6, 0.6)
-        }
-        EntityPose::Crouching => {
-            let size = current.size();
-            let width = (size.x as f32).max(0.0);
-            let height = (size.y as f32).max(0.0);
-            centered_aabb(pos, width, (height * 5.0) / 6.0)
-        }
-        _ => {
-            let size = current.size();
-            let width = (size.x as f32).max(0.0);
-            let height = (size.y as f32).max(0.0);
-            centered_aabb(pos, width, height)
-        }
-    }
 }
 
 #[cfg(test)]

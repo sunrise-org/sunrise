@@ -15,50 +15,50 @@ use sunrise_sim::{
 pub struct LevelJournal {
     pub key: LevelKey,
     /// Each block entity as it was before this frame first wrote it, in first-write order.
-    pub block_entities: IndexMap<Pos, Kept, FxBuild>,
+    pub block_entities: IndexMap<Pos, Kept, FxBuild>, // ORDER: first-write replay order (no vanilla field)
     /// Rows moved out of storage when their block was replaced; the first `Some` wins.
-    pub removed_block_entities: FxHashMap<Pos, Option<RemovedRow>>,
+    pub removed_block_entities: FxHashMap<Pos, Option<RemovedRow>>, // LOOKUP
     /// Cells whose empty row is deliberate, so the commit creates none: removed by a mod, or staged with no entity.
-    pub no_creation: FxHashSet<Pos>,
+    pub no_creation: FxHashSet<Pos>, // LOOKUP
     /// A decorated pot lives in its chunk's saved block-entity tags, not the slot table.
-    pub saved_pots: FxHashMap<Pos, Option<sunrise_core::nbt::Tag>>,
+    pub saved_pots: FxHashMap<Pos, Option<sunrise_core::nbt::Tag>>, // LOOKUP
     /// Each item slot a slot-only write changed, for a block entity not kept whole.
-    pub slots: FxHashMap<(Pos, usize), KeptSlot>,
+    pub slots: FxHashMap<(Pos, usize), KeptSlot>, // LOOKUP
     /// Each mod block entity's `energy` tag before energy first moved, for an entity not kept whole.
-    pub energy_only: FxHashMap<Pos, KeptEnergy>,
+    pub energy_only: FxHashMap<Pos, KeptEnergy>, // LOOKUP
     /// Each block's original state and the combined update flags of its writes, in first-write order.
-    pub blocks: IndexMap<Pos, KeptBlock, FxBuild>,
+    pub blocks: IndexMap<Pos, KeptBlock, FxBuild>, // ORDER: first-write replay order (no vanilla field)
     pub capture_placement: bool,
     /// Each position's original connection cell before this frame first changed it.
-    pub connection_groups: FxHashMap<Pos, ConnectionCell>,
+    pub connection_groups: FxHashMap<Pos, ConnectionCell>, // LOOKUP
     /// `World.random` before its first draw at this depth.
     pub random: Option<LevelRandom>,
     /// Composter-local random streams before this depth first evaluated their layers.
     pub composter_randoms: ComposterRandoms,
     /// Each quart cell before this frame first wrote it.
-    pub biomes: FxHashMap<(i32, i32, i32), u16>,
-    pub mob_health: FxHashMap<u32, KeptMobHealth>,
-    pub mob_effects: FxHashMap<u32, KeptMobEffects>,
+    pub biomes: FxHashMap<(i32, i32, i32), u16>, // LOOKUP
+    pub mob_health: FxHashMap<u32, KeptMobHealth>, // LOOKUP
+    pub mob_effects: FxHashMap<u32, KeptMobEffects>, // LOOKUP
     /// Effect-owned modifier changes in write order, so rows can return to their positions.
     pub effect_modifiers: Vec<(u32, EffectModifierUndo)>,
     /// Each entity's inventory and pending loot before this frame first wrote them.
-    pub entities: FxHashMap<u32, KeptEntitySlots>,
-    pub equipment: FxHashMap<u32, KeptEquipment>,
-    pub modifier_changes: FxHashMap<u32, ModifierChanges>,
+    pub entities: FxHashMap<u32, KeptEntitySlots>, // LOOKUP
+    pub equipment: FxHashMap<u32, KeptEquipment>, // LOOKUP
+    pub modifier_changes: FxHashMap<u32, ModifierChanges>, // LOOKUP
     /// Each chested mob's item list length before `entity_slots` first grew it.
-    pub mob_lengths: FxHashMap<u32, usize>,
-    pub item_entities: FxHashMap<EntityKey, KeptItemEntity>,
-    pub general_entities: FxHashMap<EntityKey, KeptGeneralEntity>,
+    pub mob_lengths: FxHashMap<u32, usize>, // LOOKUP
+    pub item_entities: FxHashMap<EntityKey, KeptItemEntity>, // LOOKUP
+    pub general_entities: FxHashMap<EntityKey, KeptGeneralEntity>, // LOOKUP
     /// The merge fields of resident experience orbs before the first award touched them.
-    pub orbs: FxHashMap<EntityKey, (i32, u32, i32)>,
+    pub orbs: FxHashMap<EntityKey, (i32, u32, i32)>, // LOOKUP
     /// Each entity's, chunk's and the level's attachment map before this frame first reached it.
-    pub attachments: FxHashMap<Holder, KeptAttachments>,
+    pub attachments: FxHashMap<Holder, KeptAttachments>, // LOOKUP
     /// Each chunk's unsaved mark and save queue entry before an attachment map in it was reached.
-    pub chunk_marks: FxHashMap<(i32, i32), sunrise_level::world::ChunkMark>,
+    pub chunk_marks: FxHashMap<(i32, i32), sunrise_level::world::ChunkMark>, // LOOKUP
     /// Chunks whose committed storage writes must be saved, in first-write order.
-    pub save_chunks: IndexSet<(i32, i32), FxBuild>,
+    pub save_chunks: IndexSet<(i32, i32), FxBuild>, // ORDER: first-write save order (no vanilla field)
     /// Light rechecks for journaled positions, published at commit and dropped on abort.
-    pub light_pending: IndexSet<Pos, FxBuild>,
+    pub light_pending: IndexSet<Pos, FxBuild>, // ORDER: first-write light order (no vanilla field)
     /// Held while strict edits or saved pots may leave tentative values the save gate must refuse.
     pub level_save_gate: Option<SaveGateLease>,
     /// The entities added and removed in this level, and the announcements held for them.
@@ -216,17 +216,21 @@ impl LevelJournal {
         self.level_save_gate = self.level_save_gate.take().or(child.level_save_gate.take());
         // Narrow images go up only where this frame holds no whole capture of the position.
         for (pos, kept) in child.energy_only.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             if !self.block_entities.contains_key(&pos) {
                 self.energy_only.entry(pos).or_insert(kept);
             }
         }
         for (pos, biome) in child.biomes.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.biomes.entry(pos).or_insert(biome);
         }
         for (pos, cell) in child.connection_groups.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.keep_connection_cell(pos, cell);
         }
         for ((pos, slot), kept) in child.slots.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             if !self.block_entities.contains_key(&pos) {
                 self.slots.entry((pos, slot)).or_insert(kept);
             }
@@ -235,9 +239,11 @@ impl LevelJournal {
             self.block_entities.entry(pos).or_insert(kept);
         }
         for (pos, tag) in child.saved_pots.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.saved_pots.entry(pos).or_insert(tag);
         }
         for (pos, removed) in child.removed_block_entities.drain() {
+            // ORDER-FREE: keyed merge, first Some per key
             let first = self.removed_block_entities.entry(pos).or_default();
             if first.is_none() {
                 *first = removed;
@@ -246,7 +252,7 @@ impl LevelJournal {
         for pos in child.blocks.keys() {
             self.no_creation.remove(pos);
         }
-        self.no_creation.extend(child.no_creation.drain());
+        self.no_creation.extend(child.no_creation.drain()); // ORDER-FREE: set union, order cannot reach output
         for (pos, block) in child.blocks.drain(..) {
             self.blocks
                 .entry(pos)
@@ -274,37 +280,48 @@ impl LevelJournal {
             }
         }
         for (id, kept) in child.mob_health.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.mob_health.entry(id).or_insert(kept);
         }
         for (id, kept) in child.mob_effects.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.mob_effects.entry(id).or_insert(kept);
         }
         self.effect_modifiers.append(&mut child.effect_modifiers);
         for (id, kept) in child.entities.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.entities.entry(id).or_insert(kept);
         }
         for (id, kept) in child.equipment.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.equipment.entry(id).or_insert(kept);
         }
         for (id, changes) in child.modifier_changes.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.modifier_changes.entry(id).or_default().merge(changes);
         }
         for (id, len) in child.mob_lengths.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.mob_lengths.entry(id).or_insert(len);
         }
         for (key, kept) in child.item_entities.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.item_entities.entry(key).or_default().merge(kept);
         }
         for (key, kept) in child.general_entities.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.general_entities.entry(key).or_default().merge(kept);
         }
         for (key, fields) in child.orbs.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.orbs.entry(key).or_insert(fields);
         }
         for (holder, kept) in child.attachments.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.attachments.entry(holder).or_insert(kept);
         }
         for (chunk, mark) in child.chunk_marks.drain() {
+            // ORDER-FREE: keyed merge, each key independent
             self.chunk_marks.entry(chunk).or_insert(mark);
         }
         self.save_chunks.extend(child.save_chunks.drain(..));
@@ -456,7 +473,7 @@ pub struct Frame {
     pub player_extra: HashMap<PlayerKey, Option<sunrise_core::nbt::Tag>>,
     /// A custom book's original flags, in first-write order.
     pub player_books:
-        indexmap::IndexMap<(PlayerKey, RecipeBookTypeKey), (PlayerRef, Option<BookFlags>)>,
+        indexmap::IndexMap<(PlayerKey, RecipeBookTypeKey), (PlayerRef, Option<BookFlags>)>, // ORDER: first-write order (no vanilla field)
     /// Synced player health and its unpublished update events before set_health, by record and body.
     pub player_health: HashMap<(PlayerKey, BodyGuard), KeptPlayerHealth>,
     /// Each player body's attachment map before this frame first reached it.
@@ -470,7 +487,7 @@ pub struct Frame {
     /// The first drag state written in a guest's mount window.
     pub mount_drags: HashMap<MountClickWindow, QuickCraftDrag>,
     /// Mount window identities to reconcile once the outermost transaction has settled.
-    pub mount_replies: indexmap::IndexSet<MountClickWindow>,
+    pub mount_replies: indexmap::IndexSet<MountClickWindow>, // ORDER: reply order (no vanilla field)
     pub menu_click_active: Option<u32>,
     /// Each native window's slots before the first write, by menu generation.
     pub native_menu_slots: HashMap<u64, Vec<Option<ItemStack>>>,
@@ -480,7 +497,7 @@ pub struct Frame {
     /// Held once this frame reaches an attachment map, until it closes.
     pub save_gate: Option<SaveGateLease>,
     /// New map data and its reserved IDs; neither enters the saved map table until root commit.
-    pub new_maps: BTreeMap<i32, MapData>,
+    pub new_maps: BTreeMap<i32, MapData>, // LOOKUP
     /// What the root commit does, in order, each effect tagged with where it runs.
     pub after: Vec<Tagged>,
     /// Internal decide/fire/apply state for menu actions.

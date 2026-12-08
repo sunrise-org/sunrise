@@ -604,8 +604,8 @@ const DESTROY_STAGES_OIT: [&str; 10] = [
 
 /// The sky's frame for a body at `angle`: rotated Y -90, then X by the angle.
 fn celestial_frame(angle: f32) -> glam::Mat4 {
-    glam::Mat4::from_rotation_y((-90.0f32).to_radians())
-        * glam::Mat4::from_rotation_x(angle.to_radians())
+    glam::Mat4::from_rotation_y(-90.0f32 * sunrise_core::geometry::trig::DEG_TO_RAD)
+        * glam::Mat4::from_rotation_x(angle * sunrise_core::geometry::trig::DEG_TO_RAD)
 }
 
 /// The sun's quad, then the moon's (its phase's sprite `moon`), in `color`, with what each

@@ -173,7 +173,7 @@ fn quiet_case() {
                     handle
                         .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp })
                         .unwrap()
-                        .get(&"fuel".into())
+                        .get_str("fuel")
                         .cloned()
                 };
             lp.common.lv.world.modified.clear();

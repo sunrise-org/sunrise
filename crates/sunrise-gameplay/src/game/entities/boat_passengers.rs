@@ -307,7 +307,21 @@ impl crate::game::ServerGame<'_> {
                 _ => (0, seated.len() + 1),
             },
         };
-        b.seat(pos, index, count, false, PLAYER_RIDING_OFFSET, false)
+        let scale = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .filter(|_| u32::try_from(self.own_entity_id(lp)).ok() == Some(rider_wire))
+            .map_or(1.0, |p| f64::from(p.scale));
+        b.seat(
+            pos,
+            index,
+            count,
+            false,
+            PLAYER_RIDING_OFFSET * scale,
+            false,
+        )
     }
     /// `AbstractBoat.positionRider` for the acting player: its seat, with `clampRotation` within 105 degrees of the boat.
     pub(in crate::game) fn position_boat_player(

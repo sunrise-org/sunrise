@@ -382,6 +382,7 @@ impl ClientEntityEffects<'_, '_> {
             {
                 if let Some(r) = self.game.client.remote.as_mut() {
                     let right = index == PlayerC::DATA_SHOULDER_PARROT_RIGHT.index();
+                    // fallback: Parrot.Variant.BY_ID clamps an out-of-range id (ByIdMap.OutOfBoundsStrategy.CLAMP)
                     r.own_shoulders[usize::from(right)] = (*v > 0).then(|| (*v - 1).clamp(0, 4));
                 }
             }
@@ -553,6 +554,13 @@ impl crate::game::ClientGame<'_> {
         self.remote_fangs_event(lp, p.id as u32, p.event);
         self.remote_boat_event(lp, p.id, p.event);
         self.remote_tnt_cart_event(lp, p.id, p.event);
+        self.remote_armor_stand_event(lp, p.id, p.event);
+        if p.event == 64 {
+            self.remote_armadillo_peek(lp, p.id);
+        }
+        if p.event == 31 {
+            self.remote_hook_pull(lp, p.id as u32);
+        }
         if p.event == 0 {
             self.remote_arrow_puff(lp, p.id as u32);
         }

@@ -99,6 +99,7 @@ impl crate::game::ServerGame<'_> {
             .spikes
             .is_some_and(|threshold| ms > threshold)
         {
+            // java-string: spike diagnostic log, not vanilla text
             log::info!("Sunrise: slow mod explosion resistance read {ms:.1} ms ({count} cells)");
         }
         Ok(out)

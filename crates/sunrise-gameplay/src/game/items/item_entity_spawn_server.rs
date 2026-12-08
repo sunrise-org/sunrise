@@ -44,7 +44,7 @@ impl ServerGame<'_> {
         item.pickup_delay = pickup_delay;
         let item = random.state.apply(item);
         let bounds = item.bounds_at(p);
-        crate::game::server_side::entity_io::admit_loaded_body(
+        let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,
             base,
@@ -58,6 +58,7 @@ impl ServerGame<'_> {
             },
         )
         .expect("a new item's id and UUID are free in its pinned level");
+        self.sync_item_slots(lp, key, true);
         self.wake_hoppers_near_dropped_item(lp, self.server.next_entity);
         velocity
     }

@@ -1,17 +1,17 @@
 //! Shared `entity_constructing` tracking used on both server and client roles.
 use crate::game::native_hooks::entity_constructing::GameHooks as _;
 use mod_api::Holder;
-use std::collections::{HashMap, HashSet};
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 
 #[derive(Default)]
 pub struct EntityInitialization {
     /// The object holders already told (entity IDs and separate player UUIDs). An entity is forgotten when it leaves the world (`forget_entity`:
     /// death, a chunk unloading), so the next one made from its data is
     /// told again, as vanilla constructs a new entity for each of those.
-    pub initialized: HashSet<Holder>,
+    pub initialized: FxHashSet<Holder>, // LOOKUP
     /// Each LAN guest's connection when its player was last told: a new connection is a new
     /// `ServerPlayer`.
-    pub players: HashMap<u128, u32>,
+    pub players: FxHashMap<u128, u32>, // LOOKUP
     /// The object being told now: its attachments are reachable before it is in the level.
     pub active: Option<Construction>,
 }

@@ -545,9 +545,9 @@ pub struct OwnershipLog {
     path: PathBuf,
     file: Option<File>,
     len: u64,
-    intents: BTreeSet<u64>,
-    decided: BTreeMap<u64, Decision>,
-    retired: BTreeSet<u64>,
+    intents: BTreeSet<u64>,           // LOOKUP
+    decided: BTreeMap<u64, Decision>, // LOOKUP
+    retired: BTreeSet<u64>,           // LOOKUP
 }
 
 impl OwnershipLog {
@@ -573,7 +573,7 @@ impl OwnershipLog {
         for entry in &entries {
             log.index(entry);
         }
-        let mut seen = BTreeSet::new();
+        let mut seen = BTreeSet::new(); // LOOKUP
         entries.retain(|entry| !matches!(entry, LogEntry::Retired { id } if !seen.insert(id.0)));
         log.reopen_at(valid, bytes.len())?;
         Ok((log, entries))
@@ -699,10 +699,10 @@ impl OwnershipLog {
         self.ensure_open()?;
         let bytes = fs::read(&self.path)?;
         let (entries, _) = scan(&bytes)?;
-        let mut targets = BTreeMap::new();
-        let mut rolled_back = BTreeSet::new();
-        let mut retired = BTreeSet::new();
-        let mut durable = BTreeMap::<SaveFile, u64>::new();
+        let mut targets = BTreeMap::new(); // LOOKUP
+        let mut rolled_back = BTreeSet::new(); // LOOKUP
+        let mut retired = BTreeSet::new(); // LOOKUP
+        let mut durable = BTreeMap::<SaveFile, u64>::new(); // LOOKUP
         for entry in &entries {
             match entry {
                 LogEntry::Intent(intent) => {
@@ -870,7 +870,7 @@ impl OccurrenceIndex {
     pub fn new(
         roots: impl IntoIterator<Item = (Uuid, IndexedOccurrence)>,
     ) -> Result<Self, CandidateRefusal> {
-        let mut index = BTreeMap::new();
+        let mut index = BTreeMap::new(); // LOOKUP
         for (root, at) in roots {
             if index.insert(root, at).is_some() {
                 return Err(CandidateRefusal::DuplicateRoot(root));
@@ -966,7 +966,7 @@ impl PublicationCandidate {
         authority: &OwnershipAuthority,
     ) -> Result<(), (CandidateRefusal, Self)> {
         let mut forwarded = superseded.obligations.clone();
-        let mut remap = BTreeMap::new();
+        let mut remap = BTreeMap::new(); // LOOKUP
         for receipt in &mut forwarded.receives {
             let root = receipt.dest_occurrence.root_uuid;
             let Some((occ, subtree)) = self.occurrences.occurrence(&self.target, &root) else {
@@ -1242,10 +1242,10 @@ pub struct WorldOwnership {
     layout: WorldLayout,
     log: OwnershipLog,
     authority: OwnershipAuthority,
-    unretired: BTreeSet<CommitId>,
+    unretired: BTreeSet<CommitId>, // LOOKUP
     outcomes: Vec<WriteOutcome>,
     // Bumped whenever a region header is installed through a handle other than its cached one.
-    region_epochs: BTreeMap<PhysicalSaveFile, u64>,
+    region_epochs: BTreeMap<PhysicalSaveFile, u64>, // LOOKUP
 }
 
 impl WorldOwnership {
@@ -1254,7 +1254,7 @@ impl WorldOwnership {
         let layout = WorldLayout::new(world_root);
         let (log, entries) = OwnershipLog::open(&layout.log_path())?;
         let mut authority = OwnershipAuthority::new();
-        let mut unretired = BTreeSet::new();
+        let mut unretired = BTreeSet::new(); // LOOKUP
         for entry in &entries {
             authority.replay(entry).map_err(|e| {
                 io::Error::new(
@@ -1403,7 +1403,7 @@ impl WorldOwnership {
 
     /// `settle_readers` for every record of one physical region, before its header is listed.
     pub fn settle_physical(&mut self, physical: &PhysicalSaveFile) -> io::Result<()> {
-        let files: BTreeSet<SaveFile> = self
+        let files: BTreeSet<SaveFile> = self // LOOKUP
             .authority
             .reconcile_order()
             .into_iter()
@@ -1411,6 +1411,7 @@ impl WorldOwnership {
             .map(|intent| intent.target.file.clone())
             .filter(|file| file.physical_file() == *physical)
             .collect();
+        // ORDER-FREE: sorted keys
         for file in &files {
             self.settle_readers(file)?;
         }
@@ -1420,6 +1421,7 @@ impl WorldOwnership {
     /// Every sector entry an unretired publication of `physical` still names: undecided ones keep both, decided ones until cleanup.
     fn region_pins(&self, physical: &PhysicalSaveFile) -> Vec<u32> {
         let mut pins = Vec::new();
+        // ORDER-FREE: sorted keys
         for id in &self.unretired {
             let Some(intent) = self.authority.publications().intent(*id) else {
                 continue;
@@ -2083,7 +2085,7 @@ impl WorldOwnership {
 
     /// Reconciles every intent the log left undecided, in ascending `target.seq` per file; a failed file keeps its later intents fenced.
     pub fn reconcile_open(&mut self) -> Vec<(CommitId, io::Result<Reconciled>)> {
-        let mut failed = BTreeSet::new();
+        let mut failed = BTreeSet::new(); // LOOKUP
         let mut results = Vec::new();
         for id in self.authority.reconcile_order() {
             let Some(file) = self
@@ -2214,6 +2216,7 @@ impl WorldOwnership {
             .copied()
             .filter(|id| self.authority.may_cleanup(*id))
             .collect();
+        // ORDER-FREE: sorted keys
         for id in decided {
             if let Err(e) = self.cleanup(id) {
                 log::warn!(
@@ -2227,7 +2230,7 @@ impl WorldOwnership {
         {
             log::warn!("Sunrise: the ownership log is not compacted: {e}");
         }
-        self.unretired.iter().copied().collect()
+        self.unretired.iter().copied().collect() // ORDER-FREE: sorted keys
     }
 
     /// Close: every open publication is driven to a decision; the commits that could not be are returned.

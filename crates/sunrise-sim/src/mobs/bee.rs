@@ -16,9 +16,10 @@ use super::{
     nav::NavKind,
     path::PathType,
 };
+use crate::fast_hash::FxHashMap;
 use crate::store::base::EntityBase;
 use crate::{beehive::BeehiveExt, health::DamageLevel};
-use std::{collections::HashMap, ops::ControlFlow};
+use std::ops::ControlFlow;
 use sunrise_core::random::RandomSource;
 
 const FLAG_ROLL: u8 = 2;
@@ -510,11 +511,9 @@ fn hive_near_fire(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
         })
     })
 }
-/// `EnvironmentAttributes.BEES_STAY_IN_HIVE`: the overworld's night, or rain.
+/// `EnvironmentAttributes.BEES_STAY_IN_HIVE`: the level's night and weather layers.
 pub fn bees_stay_in_hive(w: &MobWorld) -> bool {
-    let night = w.dimension_type.has_timeline("minecraft:day")
-        && (12542..23460).contains(&w.day_time.rem_euclid(24000));
-    night || w.raining
+    w.env.bees_stay_in_hive
 }
 fn tired_of_looking_for_nectar(m: &Mob) -> bool {
     get(m).is_some_and(|b| b.ticks_without_nectar > 3600)
@@ -842,7 +841,7 @@ struct Pollinate {
     ticks: i32,
     /// `unreachableFlowerCache`: flowers and the game time until which they
     /// count as out of reach.
-    unreachable: HashMap<[i32; 3], i64>,
+    unreachable: FxHashMap<[i32; 3], i64>, // LOOKUP
 }
 impl Pollinate {
     fn long_enough(&self) -> bool {
@@ -850,7 +849,7 @@ impl Pollinate {
     }
     /// `findNearbyFlower`: the first reachable flower, nearest first.
     fn find_flower(&mut self, m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<[i32; 3]> {
-        let mut cache = HashMap::new();
+        let mut cache = FxHashMap::default(); // LOOKUP
         let mut found = None;
         for p in manhattan_box(block_pos(base), 5, 5, 5) {
             if !attracts_bees(w, p) {

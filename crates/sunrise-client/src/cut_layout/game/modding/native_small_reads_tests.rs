@@ -681,7 +681,7 @@ fn client_merchant_offers_follow_the_open_menu() {
                         .components()
                         .unwrap()
                         .as_nbt()
-                        .get(&"minecraft:stored_enchantments".into()),
+                        .get_str("minecraft:stored_enchantments"),
                     Some(&Tag::compound([("minecraft:mending", Tag::Int(1))])),
                 );
                 assert_eq!((book.uses, book.max_uses, book.xp), (2, 12, 5));
@@ -812,6 +812,7 @@ fn client_player_state_reads_its_own_copy_only() {
                             &remote.features,
                             remote.tags.as_ref()
                         );
+                        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                         let mut world = MotionWorld {
                             side: &side,
                             entities: &[],
@@ -824,6 +825,7 @@ fn client_player_state_reads_its_own_copy_only() {
                             health_rules: game.common.level_data.health_rules,
                             health: &game.common.health_resources,
                             tag_items: None,
+                            damage_tags: &damage_tags,
                             loop_context: &game.common.loop_context,
                             damage_hooks: &game.common.damage_hooks,
                             block_registries: None,

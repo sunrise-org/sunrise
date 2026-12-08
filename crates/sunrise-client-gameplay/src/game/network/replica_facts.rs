@@ -73,7 +73,7 @@ pub trait ReplicaFactSource {
 /// A packet-fed table of endpoint facts keyed by replica storage key and bound to a registry witness.
 #[derive(Default)]
 pub struct EndpointFactTable {
-    by_key: FxHashMap<EntityKey, (ReplicaWitness, EndpointFact)>,
+    by_key: FxHashMap<EntityKey, (ReplicaWitness, EndpointFact)>, // LOOKUP
 }
 
 impl EndpointFactTable {

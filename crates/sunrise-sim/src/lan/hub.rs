@@ -24,10 +24,12 @@ use crate::{
     effects::{EffectInstance, PlayerEffects},
     items::ItemStack,
     text::Text,
+    ticket_levels::Occupant,
     world::World,
 };
 use std::sync::{Arc, Mutex, atomic::Ordering};
 use sunrise_core::game_mode::GameMode;
+use sunrise_core::mth::wrap_degrees_f32 as wrap_degrees;
 use sunrise_core::random::LegacyRandom;
 use sunrise_protocol::ids::play::clientbound as ids;
 use sunrise_protocol::{
@@ -121,7 +123,7 @@ pub struct HubConfig {
     pub levels: crate::chunk::LevelShapes,
     /// The own seeds of the runtime levels a mod opened with one, by id; the world's seed for
     /// the others. Kept here, not in `levels`, whose tables are leaked.
-    pub level_seeds: std::collections::BTreeMap<String, i64>,
+    pub level_seeds: std::collections::BTreeMap<String, i64>, // LOOKUP
 }
 
 /// `ChunkMap.setServerViewDistance`: bounds for chunk loading and tracking, not the advertised radius.
@@ -135,7 +137,7 @@ pub fn integrated_profile_permission(
     owner: Option<(&str, u128)>,
     allow_commands: bool,
     guest_commands: bool,
-    ops: &std::collections::HashMap<u128, u8>,
+    ops: &crate::fast_hash::FxHashMap<u128, u8>, // LOOKUP
     uuid: u128,
     name: &str,
 ) -> u8 {
@@ -416,8 +418,7 @@ pub struct Hub {
     /// A native mod listens to `player_move`: a changed report waits for the game ([`pending_move`]).
     pub moves_listened: bool,
     section_events: Vec<pending_move::GuestSection>,
-    accepted_seats:
-        std::collections::HashMap<crate::ticket_levels::Occupant, pending_move::AcceptedSeat>,
+    accepted_seats: crate::fast_hash::FxHashMap<Occupant, pending_move::AcceptedSeat>, // LOOKUP
     /// This hub's game owns the movement effects that need an acting player and a live level.
     pub dispatch_move_effects: bool,
     /// `[transfer]` on (a dedicated server's `--transfers`): the players a proxy
@@ -448,7 +449,7 @@ pub struct Hub {
     /// Players a native mod hid (`native_hide_player`), by UUID, on or off:
     /// only players of at least that permission level see them, in the
     /// player list, the world and their joining and leaving.
-    pub hidden: crate::fast_hash::FxHashMap<u128, u8>,
+    pub hidden: crate::fast_hash::FxHashMap<u128, u8>, // LOOKUP
     pub lan: Lan,
     pub config: HubConfig,
     /// What the hooks fired inside a click or a name format are given; the
@@ -497,17 +498,17 @@ pub struct Hub {
     /// Names a server mod shows for players in chat and the Tab list
     /// (`native_set_nickname`), by UUID. Their real name stays everywhere
     /// else: the log, commands, the hover of the shown name.
-    pub nicknames: std::collections::HashMap<u128, String>,
+    pub nicknames: std::collections::BTreeMap<u128, String>, // LOOKUP
     /// The name the server's user cache knew a joining player by, by UUID, looked up before the
     /// cache learns the new one (PlayerList.placeNewPlayer's `oldName`); taken by the join line.
-    pub former_names: std::collections::HashMap<u128, String>,
+    pub former_names: crate::fast_hash::FxHashMap<u128, String>, // LOOKUP
     /// The Overworld clock's total, written by every clock sync (server-global, not per level).
     pub overworld_day: i64,
     ticking: (f32, bool),
     /// The `tick_steps` count last broadcast.
     stepping: u32,
     /// Operators and their permission levels (dedicated servers).
-    pub ops: std::collections::HashMap<u128, u8>,
+    pub ops: crate::fast_hash::FxHashMap<u128, u8>, // LOOKUP
     /// `entity-broadcast-range-percentage` (dedicated servers).
     pub entity_range_percent: i32,
     /// `spawn-protection` (dedicated servers): the radius around the world
@@ -523,14 +524,17 @@ pub struct Hub {
     /// broadcastToAdmins). False keeps it to the console's log.
     pub admin_feedback_to_ops: bool,
     pub(in crate::lan) levels: levels::HubRows,
+    // LOOKUP
     level_ids: crate::fast_hash::FxHashMap<&'static str, HubLevelId>,
     /// The published clock rows every time packet reads (I-CLK.4).
     pub(in crate::lan) clocks: clock_sync::ClockWireSnapshot,
     /// Staged clock layout metadata and optional replacement snapshots, validated and installed by `commit_row`.
     staged_clocks: Vec<(HubLevelId, registration::StagedClocks)>,
     sync_generation: u64,
-    item_ids: std::collections::HashMap<Arc<str>, i32>,
-    entity_types: std::collections::HashMap<String, i32>,
+    // LOOKUP
+    item_ids: crate::fast_hash::FxHashMap<Arc<str>, i32>,
+    // LOOKUP
+    entity_types: crate::fast_hash::FxHashMap<String, i32>,
     /// The ranges of entity ids taken this tick in the phases vanilla runs
     /// before the level's ChunkMap.tick (`Entities::synced`).
     pub synced: Vec<(i32, i32)>,
@@ -541,7 +545,7 @@ pub struct Hub {
     /// Guest entity states built during entity tracking, reused across ticks.
     track_guest_states: super::entity::States,
     /// The attribute dirt each placed player's tick left, by entity id, until its tracker row reads it.
-    player_attribute_dirt: crate::fast_hash::FxHashMap<i32, Vec<play::AttributeSnapshot>>,
+    player_attribute_dirt: crate::fast_hash::FxHashMap<i32, Vec<play::AttributeSnapshot>>, // LOOKUP
     /// Server mods' commands, a root in the commands report's format, sent
     /// after vanilla's; the key the game last set them for.
     mod_commands: (serde_json::Value, Option<u64>),
@@ -700,7 +704,7 @@ impl Hub {
 
 /// An entity type's registry id, remembered once looked up; a mod's own kind names itself in `custom`.
 fn entity_type(
-    types: &mut std::collections::HashMap<String, i32>,
+    types: &mut crate::fast_hash::FxHashMap<String, i32>, // LOOKUP
     sync: &SyncData,
     kind: mod_api::EntityTypeKey,
     custom: Option<&str>,
@@ -889,6 +893,7 @@ fn arrivals(
     events: &[(i32, i32)],
     stands: impl Fn((i32, i32), &dyn Fn((i32, i32)) -> bool) -> Readiness,
 ) {
+    // LOOKUP
     let at: crate::fast_hash::FxHashMap<(i32, i32), usize> = events
         .iter()
         .enumerate()
@@ -974,6 +979,7 @@ fn readiness_before(
 struct Columns<'w> {
     chunks: Vec<&'w Chunk>,
     uses: Vec<usize>,
+    // LOOKUP
     index: crate::fast_hash::FxHashMap<(i32, i32), usize>,
 }
 
@@ -1067,7 +1073,7 @@ impl Hub {
             departing: None,
             moves_listened: false,
             section_events: Vec::new(),
-            accepted_seats: std::collections::HashMap::new(),
+            accepted_seats: Default::default(),
             dispatch_move_effects: false,
             transfers: None,
             native_tracking: Vec::new(),
@@ -1081,8 +1087,8 @@ impl Hub {
             mods_loaded: false,
             hidden: Default::default(),
             teams: Vec::new(),
-            nicknames: std::collections::HashMap::new(),
-            former_names: std::collections::HashMap::new(),
+            nicknames: std::collections::BTreeMap::new(),
+            former_names: Default::default(),
             viewed: Default::default(),
         }
     }
@@ -2670,7 +2676,7 @@ impl Hub {
         let id = self.registry_id("minecraft:particle_type", &name)?;
         // The options' RGB as an RGB colour (`ARGB.colorFromFloat` without alpha).
         let rgb_int = |c: [f32; 3]| {
-            let b = |v: f32| ((v.clamp(0.0, 1.0) * 255.0).round() as i32) & 255;
+            let b = |v: f32| sunrise_core::jmath::round_f32(v.clamp(0.0, 1.0) * 255.0) & 255;
             (b(c[0]) << 16) | (b(c[1]) << 8) | b(c[2])
         };
         let c = options.color;
@@ -2687,7 +2693,7 @@ impl Hub {
             )),
             T::Effect | T::InstantEffect => Some(ParticleData::ColorPower(rgb, options.scale)),
             T::EntityEffect | T::TintedLeaves | T::Flash => Some(ParticleData::Color(
-                (((c[3].clamp(0.0, 1.0) * 255.0).round() as i32) << 24) | rgb,
+                (sunrise_core::jmath::round_f32(c[3].clamp(0.0, 1.0) * 255.0) << 24) | rgb,
             )),
             T::DragonBreath | T::SculkCharge => Some(ParticleData::Scalar(options.scale)),
             T::Shriek => Some(ParticleData::Delay(options.scale as i32)),
@@ -2739,12 +2745,12 @@ impl Hub {
         let name = format!("minecraft:{}", p.ty.name());
         let id = self.registry_id("minecraft:particle_type", &name)?;
         let rgb_int = |c: [f32; 3]| {
-            let b = |v: f32| ((v.clamp(0.0, 1.0) * 255.0).round() as i32) & 255;
+            let b = |v: f32| sunrise_core::jmath::round_f32(v.clamp(0.0, 1.0) * 255.0) & 255;
             (b(c[0]) << 16) | (b(c[1]) << 8) | b(c[2])
         };
         let argb_int = |c: [f32; 4]| {
             let rgb = rgb_int([c[0], c[1], c[2]]);
-            (((c[3].clamp(0.0, 1.0) * 255.0).round() as i32) << 24) | rgb
+            (sunrise_core::jmath::round_f32(c[3].clamp(0.0, 1.0) * 255.0) << 24) | rgb
         };
         let data = match (p.ty, &p.data) {
             (
@@ -3813,20 +3819,6 @@ impl Hub {
     pub fn stack_from_network(&self, s: &sunrise_protocol::item::Stack) -> crate::items::ItemStack {
         crate::item_sync::from_network(s, &self.sync.builtin, &self.sync.dynamic)
     }
-}
-
-/// A packet Sunrise sends as raw bytes (no fields worth a type).
-/// multiplayer.disconnect.invalid_player_movement.
-/// `Mth.wrapDegrees(float)` for serverbound rotations.
-pub fn wrap_degrees(degrees: f32) -> f32 {
-    let mut wrapped = degrees % 360.0;
-    if wrapped >= 180.0 {
-        wrapped -= 360.0;
-    }
-    if wrapped < -180.0 {
-        wrapped += 360.0;
-    }
-    wrapped
 }
 
 /// The packets of one player handled in a tick; the rest wait for the next.

@@ -384,7 +384,7 @@ pub fn prepare_game_boot(
         let context =
             <mod_api::RegistrationContext as mod_api::__private::game::RegistrationContextNew>::new(
             );
-        let owners: std::collections::HashMap<_, _> = context
+        let owners: sunrise_core::fast_hash::FxHashMap<_, _> = context // LOOKUP
             .mods()
             .iter()
             .flat_map(|package| {

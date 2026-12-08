@@ -608,7 +608,7 @@ pub(crate) mod item_damage_range_tests {
                     }
                 );
                 assert_eq!(
-                    stack.custom_data().unwrap().get(&"marker".into()),
+                    stack.custom_data().unwrap().get_str("marker"),
                     Some(&sunrise_core::nbt::Tag::Int(195))
                 );
                 assert!(game.run_command(lp, &format!(

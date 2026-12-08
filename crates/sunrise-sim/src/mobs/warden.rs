@@ -5,19 +5,22 @@
 use super::{
     Damage, Mob, MobEvent, MobWorld, Species, TargetChange, Who,
     anim::{Poses, State},
-    keyframes::Animation,
+    body_anim::Animations,
     path::PathType,
     teams::TeamsView,
     warden_brain::{self, Brain},
 };
+use crate::fast_hash::FxHashMap;
 use crate::health::DamageLevel;
 use crate::sculk::{self, Context, Info};
 use crate::store::base::EntityBase;
-use std::{
-    collections::{BTreeMap, HashMap},
-    f32::consts::PI,
+use std::{collections::BTreeMap, f32::consts::PI};
+use sunrise_core::geometry::{
+    Vec3,
+    trig::{DEG_TO_RAD, Mth},
 };
-use sunrise_core::geometry::{Vec3, trig::Mth};
+use sunrise_core::jmath;
+use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 use sunrise_protocol::entity_data::PositionSource;
 
 pub const EMERGE_DURATION: i64 = warden_brain::EMERGE_DURATION as i64;
@@ -163,12 +166,12 @@ impl AngerLevel {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct AngerManagement {
     suspects: Vec<Who>,
-    anger: HashMap<Who, i32>,
+    anger: FxHashMap<Who, i32>, // LOOKUP
     /// `angerByUuid`: the suspects that are not in the level, kept by UUID so
     /// their anger goes on calming down while they are away and finds them
     /// again when they come back. `Who` cannot carry one of those (its mobs are
     /// live ids), which is why a save writes this half as UUIDs.
-    unloaded: BTreeMap<[i32; 4], i32>,
+    unloaded: BTreeMap<[i32; 4], i32>, // LOOKUP
     /// `conversionDelay`: the anger ticks left before `unloaded` is looked up
     /// in the level again. Vanilla draws the first value from a thread-local
     /// `RandomSource` (0..=2 ticks); a fresh anger starts at 0 here, the fastest
@@ -200,6 +203,7 @@ impl AngerManagement {
     /// save writes after the loaded ones (`createUuidAngerPairs` lists the
     /// suspects, then this map).
     pub fn unloaded(&self) -> impl Iterator<Item = ([i32; 4], i32)> + '_ {
+        // ORDER-FREE: sorted by anger below; ties keep UUID order, which only orders a save's pairs.
         let mut pairs: Vec<([i32; 4], i32)> = self.unloaded.iter().map(|(u, a)| (*u, *a)).collect();
         pairs.sort_by_key(|(_, anger)| std::cmp::Reverse(*anger));
         pairs.into_iter()
@@ -216,6 +220,7 @@ impl AngerManagement {
             self.convert_from_uuids(by_uuid);
             self.conversion_delay = CONVERSION_DELAY;
         }
+        // ORDER-FREE: every away suspect calms by one, independent of order.
         self.unloaded.retain(|_, anger| {
             if *anger <= 1 {
                 return false;
@@ -224,6 +229,7 @@ impl AngerManagement {
             true
         });
         let mut dropped = Vec::new();
+        // ORDER-FREE: each suspect calms or is dropped on its own; forgetting is order-independent.
         for (who, anger) in self.anger.iter_mut() {
             if *anger > 1 && valid(*who) {
                 *anger -= 1;
@@ -608,8 +614,8 @@ pub(crate) fn anger_level(m: &Mob) -> AngerLevel {
 // ---- damage ----
 
 /// `Warden.isInvulnerableTo`: while digging or emerging.
-pub(crate) fn accepts_damage(m: &Mob, source: &Damage) -> bool {
-    !(digging_or_emerging(m) && !source.kind.bypasses_invulnerability())
+pub(crate) fn accepts_damage(m: &Mob, source: &Damage, tags: &TagGeneration) -> bool {
+    !(digging_or_emerging(m) && !source.has(DamageTypeTag::BypassesInvulnerability, tags))
 }
 /// `Warden.hurtServer`'s reaction, handled at the warden's next tick.
 pub fn hurt(m: &mut Mob, source: &Damage, attack: &crate::health::Attack) {
@@ -1204,9 +1210,9 @@ pub(crate) fn heart_animation(m: &Mob, partial: f32) -> f32 {
 // ---- model ----
 
 /// `WardenModel.setupAnim`.
-pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &HashMap<String, Animation>) {
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &Animations) {
+    p.xrot("head", s.x_rot * DEG_TO_RAD);
+    p.yrot("head", s.y_rot * DEG_TO_RAD);
     // animateWalk
     let speed_modifier = (3.0 * s.speed).min(0.5);
     let adjusted = s.pos * 0.8662;
@@ -1244,7 +1250,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &HashMap<String, Anim
     p.xrot("body", body_x);
     // animateTendrils
     let tendril = tendril_animation(m, s.partial)
-        * ((f64::from(s.age) * 2.25).cos() * std::f64::consts::PI * f64::from(0.1f32)) as f32;
+        * (jmath::cos(f64::from(s.age) * 2.25) * std::f64::consts::PI * f64::from(0.1f32)) as f32;
     p.xrot("left_tendril", tendril);
     p.xrot("right_tendril", -tendril);
     for (slot, name) in [
@@ -1503,7 +1509,13 @@ mod tests {
         use crate::mobs::{DamageKind, NamedDamage};
         use std::sync::Arc;
 
-        let mut test_level = TestLevel::new(0);
+        let mut test_level = TestLevel::with_damage_tags(
+            0,
+            sunrise_entity_data::damage::test_generation(&[(
+                "minecraft:mob_projectile",
+                &[DamageTypeTag::IsProjectile],
+            )]),
+        );
         let warden = || {
             let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
             kind.id = "minecraft:warden".into();
@@ -1514,10 +1526,7 @@ mod tests {
             register(&mut m);
             (m, base)
         };
-        let mob_projectile = DamageKind::Named(NamedDamage::new(
-            "minecraft:mob_projectile",
-            NamedDamage::IS_PROJECTILE,
-        ));
+        let mob_projectile = DamageKind::Named(NamedDamage::new("minecraft:mob_projectile"));
 
         // 1. Vary damage type with fixed same causing & direct entity: always recorded as direct.
         let same_mob = Attack {

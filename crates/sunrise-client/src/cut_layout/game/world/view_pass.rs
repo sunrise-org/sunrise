@@ -376,7 +376,7 @@ pub(crate) mod tests {
                 };
                 let Some((level, pos, group)) = scope
                     .with_view(|view| {
-                        let Some(Tag::Long(group)) = view.nbt().get(&"group".into()) else {
+                        let Some(Tag::Long(group)) = view.nbt().get_str("group") else {
                             return None;
                         };
                         Some((view.level(), view.position(), *group as u64))

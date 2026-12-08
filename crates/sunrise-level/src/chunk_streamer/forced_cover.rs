@@ -11,7 +11,7 @@ use std::collections::HashSet;
 pub(super) struct ForcedCover {
     forced: HashSet<(i32, i32)>,
     /// None past `MOST`.
-    near: Option<FxHashMap<(i32, i32), u8>>,
+    near: Option<FxHashMap<(i32, i32), u8>>, // LOOKUP
     tiles: Tiles,
 }
 impl ForcedCover {
@@ -29,7 +29,7 @@ impl ForcedCover {
             return;
         }
         let near = (forced.len() <= Self::MOST).then(|| {
-            let mut near = FxHashMap::default();
+            let mut near = FxHashMap::default(); // LOOKUP
             for &(fx, fz) in forced.iter() {
                 for dx in -Self::REACH..=Self::REACH {
                     for dz in -Self::REACH..=Self::REACH {
@@ -66,7 +66,7 @@ impl ForcedCover {
 struct Tiles(FxHashMap<(i32, i32), u64>);
 impl Tiles {
     fn new<'a>(chunks: impl Iterator<Item = &'a (i32, i32)>) -> Self {
-        let mut tiles = FxHashMap::default();
+        let mut tiles = FxHashMap::default(); // LOOKUP
         for &(x, z) in chunks {
             *tiles.entry((x >> 3, z >> 3)).or_insert(0) |= 1u64 << ((z & 7) * 8 + (x & 7));
         }

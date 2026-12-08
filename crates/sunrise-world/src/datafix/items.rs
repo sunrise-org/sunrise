@@ -880,7 +880,10 @@ fn fix_block_predicate(text: &str) -> Tag {
     if let Some(n) = start_nbt {
         end = end.min(n);
     }
-    let mut predicate = Tag::compound([("blocks", string(text[..end].trim()))]);
+    let mut predicate = Tag::compound([(
+        "blocks",
+        string(sunrise_core::java_string::java_trim(&text[..end])),
+    )]);
     let end_props = text.find(']');
     if let (Some(start), Some(stop)) = (start_props, end_props) {
         let mut props = empty_map();
@@ -890,8 +893,8 @@ fn fix_block_predicate(text: &str) -> Tag {
                 if let Some(eq) = property.find('=') {
                     set(
                         &mut props,
-                        property[..eq].trim(),
-                        string(property[eq + 1..].trim()),
+                        sunrise_core::java_string::java_trim(&property[..eq]),
+                        string(sunrise_core::java_string::java_trim(&property[eq + 1..])),
                     );
                 }
             }
@@ -1357,7 +1360,9 @@ impl Reader {
         }
     }
     fn skip_ws(&mut self) {
-        while self.peek().is_some_and(char::is_whitespace) {
+        while self.peek().is_some_and(|c| {
+            u16::try_from(u32::from(c)).is_ok_and(sunrise_core::java_character::is_whitespace)
+        }) {
             self.pos += 1;
         }
     }

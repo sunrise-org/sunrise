@@ -11,6 +11,7 @@ use mod_api::{EntityId, SpawnCheck, SpawnFlags, SpawnLimits};
 use std::collections::HashMap;
 use std::sync::Arc;
 use sunrise_core::{
+    fast_hash::{FxHashMap, FxHashSet},
     geometry::{Aabb, COLLISION_EPSILON, Vec3, VoxelShape},
     position::BlockPos,
     random::{
@@ -182,7 +183,7 @@ pub(in crate::game::server_side) fn can_spawn_entities_in_chunk(
 pub struct SpawnScratch {
     pub candidates: Vec<(i32, i32)>,
     /// The non-spectators by the 128-block square they stand in, rebuilt every pass.
-    near: sunrise_level::fast_hash::FxHashMap<(i64, i64), Vec<usize>>,
+    near: FxHashMap<(i64, i64), Vec<usize>>, // LOOKUP
     /// The spawn state's allocations, reused across passes.
     spawn_buffers: SpawnBuffers,
     pass: NaturalPassScratch,
@@ -192,7 +193,7 @@ pub struct SpawnScratch {
 struct NaturalPassScratch {
     players: SearchPlayers,
     costed: Vec<String>,
-    ids: HashMap<EntityId, EntityId>,
+    ids: FxHashMap<EntityId, EntityId>, // LOOKUP
 }
 
 impl SpawnScratch {
@@ -295,7 +296,7 @@ pub(in crate::game::server_side) fn nearest_player(
 /// look at every player for every mob.
 pub(in crate::game) struct NearestPlayers<'p> {
     players: &'p [LevelPlayer],
-    cells: sunrise_level::fast_hash::FxHashMap<(i64, i64), Vec<usize>>,
+    cells: FxHashMap<(i64, i64), Vec<usize>>, // LOOKUP
     /// The cells' bounding box: (x0, z0, x1, z1).
     bounds: (i64, i64, i64, i64),
     /// Few players, or one too far out for cells: every question scans.
@@ -306,7 +307,7 @@ impl<'p> NearestPlayers<'p> {
     /// Further out than any world border: such positions are answered by a scan.
     const FAR: f64 = 1.0e9;
     pub(in crate::game::server_side) fn new(players: &'p [LevelPlayer]) -> Self {
-        let mut cells = sunrise_level::fast_hash::FxHashMap::<(i64, i64), Vec<usize>>::default();
+        let mut cells = FxHashMap::<(i64, i64), Vec<usize>>::default(); // LOOKUP
         let mut bounds = (i64::MAX, i64::MAX, i64::MIN, i64::MIN);
         let mut scan = players.len() <= 8;
         for (i, p) in players.iter().enumerate().filter(|(_, p)| !p.spectator) {
@@ -363,6 +364,7 @@ impl<'p> NearestPlayers<'p> {
         for ring in 0..=last {
             let mut look = |kx: i64, kz: i64| {
                 looked += 1;
+                // ORDER-FREE: min by (distance, player index), a total key.
                 for &i in self.cells.get(&(kx, kz)).into_iter().flatten() {
                     let d = self.players[i].distance_sqr(x, y, z);
                     if best.is_none_or(|(b, bd)| d < bd || d == bd && i < b) {
@@ -493,7 +495,7 @@ pub struct GameLevel<'g, 'a> {
     /// Mobs accepted during this pass, not yet inserted in the game's lists.
     pending: std::cell::RefCell<Vec<PendingMob>>,
     /// UUIDs reserved by configured spawner trees in this pass (both families).
-    pending_uuids: std::cell::RefCell<sunrise_core::fast_hash::FxHashSet<[i32; 4]>>,
+    pending_uuids: std::cell::RefCell<FxHashSet<[i32; 4]>>, // LOOKUP
     /// The mobs this pass's finalizeSpawn calls made (jockeys and mounts),
     /// and the chicken-jockey links on mobs already in the game's list, both
     /// applied by [`Game::add_spawned`].
@@ -706,7 +708,7 @@ impl Iterator for MobNearIter<'_> {
     }
 }
 impl<'g> GameLevel<'g, '_> {
-    /// Every player in the level ([`Game::level_players`]).
+    /// Every player in the level ([`Game::level_players_iter`]).
     pub(in crate::game) fn players(&self) -> &[LevelPlayer] {
         &self.search.players
     }
@@ -1701,8 +1703,8 @@ impl<'a> crate::game::ServerGame<'a> {
         lp: &mut crate::game::server_side::ServerTurn,
         mut groups: [&mut [NewMob]; 2],
         rides: &[(EntityId, EntityId)],
-    ) -> HashMap<EntityId, EntityId> {
-        let mut links = HashMap::new();
+    ) -> FxHashMap<EntityId, EntityId> {
+        let mut links = FxHashMap::default(); // LOOKUP
         self.assign_spawn_ids(
             groups.iter_mut().flat_map(|group| group.iter_mut()),
             &mut links,
@@ -1725,7 +1727,7 @@ impl<'a> crate::game::ServerGame<'a> {
     fn assign_spawn_ids<'m>(
         &mut self,
         bodies: impl Iterator<Item = &'m mut NewMob>,
-        links: &mut HashMap<EntityId, EntityId>,
+        links: &mut FxHashMap<EntityId, EntityId>, // LOOKUP
     ) {
         for body in bodies {
             advance_entity_id_counter(&mut self.server.next_entity);
@@ -1740,7 +1742,7 @@ impl<'a> crate::game::ServerGame<'a> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         rides: &[(EntityId, EntityId)],
-        links: &HashMap<EntityId, EntityId>,
+        links: &FxHashMap<EntityId, EntityId>, // LOOKUP
     ) {
         for &(vehicle, rider) in rides {
             let vehicle = links.get(&vehicle).copied().unwrap_or(vehicle);
@@ -1777,11 +1779,6 @@ impl<'a> crate::game::ServerGame<'a> {
         self.seat_spawn_rides(lp, &rides, &links);
         ids
     }
-    /// Every player in the level in place: the local player, and the LAN
-    /// guests or server players in it.
-    pub fn level_players(&self, lp: &crate::game::server_side::ServerTurn) -> Vec<LevelPlayer> {
-        self.level_players_iter(lp).collect()
-    }
     /// Refill `out` with every player in the level in place.
     pub(in crate::game::server_side) fn fill_level_players(
         &self,
@@ -1807,8 +1804,8 @@ impl<'a> crate::game::ServerGame<'a> {
             Err(payload) => std::panic::resume_unwind(payload),
         }
     }
-    /// `level_players` one at a time, without collecting them.
-    pub(in crate::game::server_side) fn level_players_iter<'b>(
+    /// Every player in the level in place, one at a time: the local player, then the LAN guests or server players in it.
+    pub fn level_players_iter<'b>(
         &'b self,
         lp: &'b crate::game::server_side::ServerTurn,
     ) -> impl Iterator<Item = LevelPlayer> + 'b {
@@ -1858,7 +1855,7 @@ impl<'a> crate::game::ServerGame<'a> {
     }
     /// The UUIDs of the players in level `dimension`, for a query that only
     /// names them: no `PlayerView`, so nothing is allocated per player. For the
-    /// level in place they are `level_players`', in its order; a parked level
+    /// level in place they are `level_players_iter`'s, in its order; a parked level
     /// has only its guests.
     pub(in crate::game::server_side) fn level_player_uuids<'s>(
         &'s self,
@@ -2309,7 +2306,7 @@ impl<'a> crate::game::ServerGame<'a> {
         candidate: spawn_selection::SpawnCandidate,
         spawn: NaturalSpawn,
         rides: &[(EntityId, EntityId)],
-        ids: &mut HashMap<EntityId, EntityId>,
+        ids: &mut FxHashMap<EntityId, EntityId>, // LOOKUP
         state: &mut SpawnState,
         costed: &[String],
     ) -> Result<(), LoanFault> {
@@ -2329,7 +2326,7 @@ impl<'a> crate::game::ServerGame<'a> {
         candidate: spawn_selection::SpawnCandidate,
         spawn: NaturalSpawn,
         rides: &[(EntityId, EntityId)],
-        ids: &mut HashMap<EntityId, EntityId>,
+        ids: &mut FxHashMap<EntityId, EntityId>, // LOOKUP
         state: &mut SpawnState,
         costed: &[String],
     ) {
@@ -2514,7 +2511,7 @@ impl<'a> crate::game::ServerGame<'a> {
         terrain: &VanillaTerrain,
         region: &mut Q,
     ) -> Vec<Vec<GeneratedMob>> {
-        let mut random = WorldgenRandom::new(LegacyRandom::new(0));
+        let mut random = WorldgenRandom::new(sunrise_level::random_source::create());
         random.set_decoration_seed(self.common.level.seed, cx * 16, cz * 16);
         let mut added = Vec::new();
         let mut group = None;
@@ -2757,7 +2754,7 @@ mod tests {
             candidate,
             spawn,
             &[],
-            &mut HashMap::new(),
+            &mut FxHashMap::default(),
             state,
             &[],
         )
@@ -3030,7 +3027,7 @@ mod tests {
     fn uncached_candidates(players: &[LevelPlayer]) -> (Vec<(i32, i32)>, Vec<(i32, i32)>) {
         let mut order = Vec::new();
         let mut close = Vec::new();
-        let mut seen = HashMap::new();
+        let mut seen = FxHashMap::default();
         for p in players {
             let pcx = (p.position.x.floor() as i32).div_euclid(16);
             let pcz = (p.position.z.floor() as i32).div_euclid(16);
@@ -3232,7 +3229,7 @@ mod tests {
             game.with_turn(|game, lp| {
                 let at = game.at_ref(lp);
                 at.with_natural_level(|level| {
-                    let placement = |random: &mut LegacyRandom| {
+                    let placement = |random: &mut LevelRandom| {
                         let ok = sunrise_sim::mobs::spawn_rules::check_spawn_rules(
                             level.mob_type("minecraft:sulfur_cube").unwrap().into(),
                             level,
@@ -3242,7 +3239,7 @@ mod tests {
                         );
                         (ok, random.next_int())
                     };
-                    let position = |random: &mut LegacyRandom| {
+                    let position = |random: &mut LevelRandom| {
                         let ok = spawn_selection::position_ok(
                             level,
                             "minecraft:sulfur_cube",
@@ -3262,8 +3259,8 @@ mod tests {
                     let run = |answer: Option<SpawnCheck>| {
                         let go = || {
                             (
-                                placement(&mut LegacyRandom::new(11)),
-                                position(&mut LegacyRandom::new(11)),
+                                placement(&mut LevelRandom::for_level(LegacyRandom::new(11))),
+                                position(&mut LevelRandom::for_level(LegacyRandom::new(11))),
                             )
                         };
                         match answer {
@@ -3562,7 +3559,7 @@ mod tests {
                     |game: &mut crate::game::ServerGame<'_>,
                      lp: &mut crate::game::server_side::ServerTurn| {
                         set_thread_uniquifier(12345).unwrap();
-                        let mut random = LegacyRandom::new(42);
+                        let mut random = LevelRandom::for_level(LegacyRandom::new(42));
                         let at = game.at_ref(lp);
                         let (pending, used) = at.with_natural_level(|natural| {
                             let players = natural
@@ -3578,7 +3575,7 @@ mod tests {
                                 SpawnState::new(natural, 289, players, &[], |_, _| true);
                             let mut pending = Vec::new();
                             let mut spawn =
-                                |l: &GameLevel, r: &SpawnRequest, rng: &mut LegacyRandom| {
+                                |l: &GameLevel, r: &SpawnRequest, rng: &mut LevelRandom| {
                                     let mob = l.finalize_spawned(&*lp, r, rng)?.primary;
                                     l.record_pending(&mob);
                                     pending.push(mob);

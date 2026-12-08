@@ -136,13 +136,13 @@ pub(crate) mod world_spawn_sync_tests {
                 assert_eq!(sent[0].pos.pos, [-7, 90, 12]);
                 assert_eq!([sent[0].yaw, sent[0].pitch], [45.0, -10.0]);
                 println!(
-                    "world-spawn\tangle\t{}\t{}\t{}\t{}\t{:.1}\t{:.1}",
+                    "world-spawn\tangle\t{}\t{}\t{}\t{}\t{}\t{}",
                     sent[0].pos.dimension,
                     sent[0].pos.pos[0],
                     sent[0].pos.pos[1],
                     sent[0].pos.pos[2],
-                    sent[0].yaw,
-                    sent[0].pitch
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].yaw), 1),
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].pitch), 1)
                 );
                 game.as_console(lp, |game, lp| {
                     assert!(game.run_command(lp, "setworldspawn -7 90 12 45 -10"))
@@ -157,13 +157,13 @@ pub(crate) mod world_spawn_sync_tests {
                 assert_eq!(game.level.world_spawn_angle, [45.0, 90.0]);
                 assert_eq!([sent[0].yaw, sent[0].pitch], [45.0, 90.0]);
                 println!(
-                    "world-spawn\tnormalized\t{}\t{}\t{}\t{}\t{:.1}\t{:.1}",
+                    "world-spawn\tnormalized\t{}\t{}\t{}\t{}\t{}\t{}",
                     sent[0].pos.dimension,
                     sent[0].pos.pos[0],
                     sent[0].pos.pos[1],
                     sent[0].pos.pos[2],
-                    sent[0].yaw,
-                    sent[0].pitch
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].yaw), 1),
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].pitch), 1)
                 );
                 for command in [
                     "setworldspawn -7 90 12 45 90",
@@ -184,13 +184,13 @@ pub(crate) mod world_spawn_sync_tests {
                 assert_eq!(game.level.world_spawn_angle, [45.0, -90.0]);
                 assert_eq!([sent[0].yaw, sent[0].pitch], [45.0, -90.0]);
                 println!(
-                    "world-spawn\tclamped\t{}\t{}\t{}\t{}\t{:.1}\t{:.1}",
+                    "world-spawn\tclamped\t{}\t{}\t{}\t{}\t{}\t{}",
                     sent[0].pos.dimension,
                     sent[0].pos.pos[0],
                     sent[0].pos.pos[1],
                     sent[0].pos.pos[2],
-                    sent[0].yaw,
-                    sent[0].pitch
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].yaw), 1),
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].pitch), 1)
                 );
             });
         });
@@ -247,13 +247,13 @@ pub(crate) mod world_spawn_sync_tests {
                     assert_eq!([point.yaw, point.pitch], [45.0, -10.0]);
                 }
                 println!(
-                    "world-spawn\trespawn\t{}\t{}\t{}\t{}\t{:.1}\t{:.1}",
+                    "world-spawn\trespawn\t{}\t{}\t{}\t{}\t{}\t{}",
                     sent[0].pos.dimension,
                     sent[0].pos.pos[0],
                     sent[0].pos.pos[1],
                     sent[0].pos.pos[2],
-                    sent[0].yaw,
-                    sent[0].pitch
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].yaw), 1),
+                    sunrise_core::java_number::format_fixed(f64::from(sent[0].pitch), 1)
                 );
             });
         });

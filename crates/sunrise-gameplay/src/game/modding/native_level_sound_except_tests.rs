@@ -1939,7 +1939,7 @@ fn cross_level_sound_listener_player_attachment_writes_rollback_to_original_and_
                                 encode: |value, _| {
                                     Ok(Some(Compound::from([("n".into(), Tag::Int(*value))])))
                                 },
-                                decode: |data, _| match data.get(&"n".into()) {
+                                decode: |data, _| match data.get_str("n") {
                                     Some(Tag::Int(n)) => Ok(*n),
                                     _ => Err(AttachmentError::Decode),
                                 },
@@ -2214,7 +2214,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                 default: || 0,
                 codec: Some(AttachmentCodec {
                     encode: |value, _| Ok(Some(Compound::from([("n".into(), Tag::Int(*value))]))),
-                    decode: |data, _| match data.get(&"n".into()) {
+                    decode: |data, _| match data.get_str("n") {
                         Some(Tag::Int(n)) => Ok(*n),
                         _ => Err(AttachmentError::Decode),
                     },
@@ -2288,7 +2288,7 @@ fn same_uuid_fake_players_across_levels_rollback_attachment_health_and_inventory
                                 encode: |value, _| {
                                     Ok(Some(Compound::from([("n".into(), Tag::Int(*value))])))
                                 },
-                                decode: |data, _| match data.get(&"n".into()) {
+                                decode: |data, _| match data.get_str("n") {
                                     Some(Tag::Int(n)) => Ok(*n),
                                     _ => Err(AttachmentError::Decode),
                                 },

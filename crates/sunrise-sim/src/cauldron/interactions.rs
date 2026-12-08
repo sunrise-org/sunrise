@@ -36,6 +36,7 @@ fn vanilla<H>() -> [std::collections::HashMap<String, Entry<H>>; 4] {
     maps
 }
 
+use crate::fast_hash::FxHashMap;
 use std::{collections::HashMap, sync::OnceLock};
 /// One entry in a prepared cauldron dispatcher.
 #[derive(Clone)]
@@ -53,14 +54,14 @@ pub struct Dispatcher<H> {
     maps: [HashMap<String, Entry<H>>; 4],
     custom: HashMap<String, HashMap<String, Entry<H>>>,
     /// Item-tag entries by block, in registration order; asked before exact item entries.
-    tagged: HashMap<String, Vec<(String, H)>>,
+    tagged: FxHashMap<String, Vec<(String, H)>>, // LOOKUP
 }
 impl<H> Default for Dispatcher<H> {
     fn default() -> Self {
         Self {
             maps: vanilla(),
             custom: HashMap::new(),
-            tagged: HashMap::new(),
+            tagged: FxHashMap::default(),
         }
     }
 }

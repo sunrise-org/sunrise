@@ -317,7 +317,7 @@ impl ServerGame<'_> {
         }
         let opening = current;
         let (before_main, main_backings, limits) = state;
-        let mut cleared_blocks = BTreeSet::new();
+        let mut cleared_blocks = BTreeSet::new(); // LOOKUP
         for &slot in plan.cleared_slots() {
             if opening.hidden.contains(&slot) {
                 return Err(R::Unavailable);
@@ -379,7 +379,7 @@ impl ServerGame<'_> {
                 return Err(refusal(reason));
             }
         };
-        let mut updated_blocks = BTreeMap::new();
+        let mut updated_blocks = BTreeMap::new(); // LOOKUP
         for &slot in plan.cleared_slots() {
             let after = menu.slot(slot).cloned();
             if before_main[slot] != after
@@ -407,7 +407,8 @@ impl ServerGame<'_> {
                 menu.load_slot(slot, stack.clone());
             }
         }
-        let mut changed_blocks = BTreeSet::new();
+        let mut changed_blocks = BTreeSet::new(); // LOOKUP
+        // ORDER-FREE: sorted keys
         for ((bpos, bslot), stack) in updated_blocks {
             if let Some(entity) = lp.common.lv.world.block_entities.get_mut(&bpos) {
                 if let BlockEntity::Mod(m) = entity
@@ -423,6 +424,7 @@ impl ServerGame<'_> {
                 }
             }
         }
+        // ORDER-FREE: sorted keys
         for bpos in changed_blocks {
             self.container_changed(lp, bpos);
         }
@@ -723,7 +725,7 @@ impl ServerGame<'_> {
             .read(&lp.common.lv.world, self.guest_view(lp, guest))
             .filter(|items| items.len() == opening.kind.slots)
             .ok_or(R::Unavailable)?;
-        let mut seen_main = BTreeSet::new();
+        let mut seen_main = BTreeSet::new(); // LOOKUP
         let mut main_backings = Vec::with_capacity(opening.kind.slots);
         let mut limits = Vec::with_capacity(opening.kind.slots);
         for slot in 0..opening.kind.slots {

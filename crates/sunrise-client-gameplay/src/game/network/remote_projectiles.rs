@@ -22,13 +22,19 @@ use mod_api::{__private::entity_types as vt, EntityId};
 #[cfg(feature = "client")]
 use sunrise_core::{geometry::Aabb, random::EntityRandom};
 #[cfg(feature = "client")]
+use sunrise_gameplay_common::game::collision_source::{CollisionSourceGameExt1 as _, Mover};
+#[cfg(feature = "client")]
 use sunrise_gameplay_common::game::fangs_common::Fangs;
 #[cfg(feature = "client")]
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 #[cfg(feature = "client")]
+use sunrise_items::equipment::{MAINHAND, OFFHAND};
+#[cfg(feature = "client")]
 use sunrise_items::items::ItemStack;
 #[cfg(feature = "client")]
 use sunrise_sim::entities::arrows::ArrowBody;
+#[cfg(feature = "client")]
+use sunrise_sim::mobs::Who;
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
     classes_generated::{
@@ -264,10 +270,82 @@ impl crate::game::ClientGame<'_> {
             .filter_map(move |(key, p)| Some((p, self.replica_at(key)?)))
     }
 
-    fn mob_position(&self, lp: &crate::game::ClientTurn, id: u32) -> Option<Vec3> {
-        let key = self.projectile_key(id)?;
-        lp.common.lv.bodies.mobs.contains(key).then_some(())?;
-        self.replica_at(key)
+    /// `ProjectileUtil.getHitResultOnMoveVector`'s candidates on a client: the replica mobs and the local player.
+    fn projectile_targets(&self, lp: &crate::game::ClientTurn) -> Vec<(Who, Aabb)> {
+        let view = self.client.replica_store.view();
+        let mut targets: Vec<(Who, Aabb)> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .filter(|(_, m)| m.alive())
+            .filter_map(|(key, m)| {
+                let id = self.client.replicas.wire_of_key(key).map(EntityId::get)?;
+                Some((Who::Mob(id), m.bounds_at(view.base(key)?.position())))
+            })
+            .collect();
+        if let Some(p) = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .filter(|p| !p.health.dead_or_dying() && !self.common.spectator(&lp.common))
+        {
+            let half = f64::from(p.dimensions.width) / 2.0;
+            targets.push((
+                Who::Player,
+                Aabb::new(
+                    Vec3::new(p.position.x - half, p.position.y, p.position.z - half),
+                    Vec3::new(
+                        p.position.x + half,
+                        p.position.y + f64::from(p.dimensions.height),
+                        p.position.z + half,
+                    ),
+                ),
+            ));
+        }
+        targets
+    }
+
+    /// `FireworkRocketEntity.tick` for a rocket attached to another player: a glide's boost of that player's replica velocity, and the rocket at the hand with that motion.
+    fn follow_other_player(
+        &mut self,
+        lp: &crate::game::ClientTurn,
+        target: u32,
+    ) -> Option<(Vec3, Vec3)> {
+        let key = self.projectile_key(target)?;
+        let m = lp.common.lv.bodies.mobs.get(key)?;
+        let (at, velocity) = {
+            let base = self.client.replica_store.view().base(key)?;
+            (base.position(), base.velocity)
+        };
+        if !m.extra.fall_flying {
+            return Some((at, velocity));
+        }
+        let look = sunrise_world::view_direction::view_vector(m.head_pitch, m.yaw);
+        let boosted = Vec3::new(
+            velocity.x + look.x * 0.1 + (look.x * 1.5 - velocity.x) * 0.5,
+            velocity.y + look.y * 0.1 + (look.y * 1.5 - velocity.y) * 0.5,
+            velocity.z + look.z * 0.1 + (look.z * 1.5 - velocity.z) * 0.5,
+        );
+        let is_rocket = |slot| {
+            m.extra
+                .slot_stack(slot)
+                .is_some_and(|s| &*s.item == "minecraft:firework_rocket")
+        };
+        let offhand_only = is_rocket(OFFHAND) && !is_rocket(MAINHAND);
+        let arm = if offhand_only == m.extra.main_hand_left {
+            80.0
+        } else {
+            -80.0
+        };
+        let side = sunrise_world::view_direction::view_vector(0.0, m.head_yaw + arm);
+        self.set_replica_velocity(key, boosted);
+        Some((
+            at.add_vector(Vec3::new(side.x * 0.5, side.y * 0.5, side.z * 0.5)),
+            boosted,
+        ))
     }
 
     /// `Arrow.handleEntityEvent(0)`: a tipped arrow stuck for 600 ticks bursts into twenty particles in its colour.
@@ -592,20 +670,32 @@ impl crate::game::ClientGame<'_> {
         self.set_replica_rotation(key, yaw, pitch);
     }
 
-    /// `Entity.getEyePosition` of a projectile's owner: this game's player or another player the server sent.
-    pub(in crate::game::client_side) fn remote_eye(
+    /// What a Loyalty trident reads off its owner: this game's player or a mob the server sent.
+    pub(in crate::game::client_side) fn remote_return_owner(
         &self,
         lp: &crate::game::ClientTurn,
         id: u32,
-    ) -> Option<Vec3> {
+    ) -> Option<crate::game::client_side::trident_client::ReturnOwner> {
+        use crate::game::client_side::trident_client::ReturnOwner;
         if self.remote_player_id() == Some(id) {
+            let player = lp.common.pl.player.as_ref()?;
             let eye = self.common.eye_position(&lp.common)?;
-            return Some(Vec3::new(eye[0], eye[1], eye[2]));
+            return Some(ReturnOwner {
+                eye: Vec3::new(eye[0], eye[1], eye[2]),
+                alive: player.health.health() > 0.0,
+                is_player: true,
+                width: player.dimensions.width,
+            });
         }
         let key = self.projectile_key(id)?;
         let m = lp.common.lv.bodies.mobs.get(key)?;
         let at = self.replica_at(key)?;
-        Some(Vec3::new(at.x, at.y + m.eye_height(), at.z))
+        Some(ReturnOwner {
+            eye: Vec3::new(at.x, at.y + m.eye_height(), at.z),
+            alive: m.alive(),
+            is_player: false,
+            width: m.width(),
+        })
     }
 
     /// This client's own player's entity id on the server.
@@ -682,7 +772,7 @@ impl crate::game::ClientGame<'_> {
         self.tick_remote_rockets(lp);
         self.tick_remote_crystals(lp, &mut step);
         self.tick_remote_hooks(lp);
-        self.common.end.step_remote_eyes();
+        self.tick_remote_eyes(lp);
         self.tick_remote_clouds(lp);
     }
 
@@ -696,6 +786,7 @@ impl crate::game::ClientGame<'_> {
             lp,
             |bodies| &mut bodies.tnts,
             |game, lp, tnts| {
+                let entities = game.entity_collisions(lp, Mover::Passive);
                 let (world, collision, assets, facts, fluids, border, blocks) = (
                     &lp.common.lv.world,
                     game.common.collision,
@@ -712,6 +803,15 @@ impl crate::game::ClientGame<'_> {
                         continue;
                     };
                     let (mut at, mut vel) = (pose.at, pose.vel);
+                    let area = t
+                        .bounds_at(at)
+                        .expand_towards(vel)
+                        .inflate(Vec3::new(1.0, 1.0, 1.0));
+                    let near: Vec<Aabb> = entities
+                        .iter()
+                        .copied()
+                        .filter(|solid| solid.intersects(area))
+                        .collect();
                     let _ = t.tick_among(
                         (pose.id, &mut at, &mut vel),
                         world,
@@ -723,7 +823,7 @@ impl crate::game::ClientGame<'_> {
                         border,
                         blocks,
                         Some(&side),
-                        &[],
+                        &near,
                     );
                     let mut retire = ClientRetire::default();
                     if t.fuse <= 0 {
@@ -787,7 +887,13 @@ impl crate::game::ClientGame<'_> {
                         rotation: None,
                         live: None,
                     }]);
-                    let _ = game.client_fall_step(lp, key, f);
+                    if game
+                        .client_fall_step(lp, key, f)
+                        .is_ok_and(|retired| retired)
+                    {
+                        falling.remove(key);
+                        continue;
+                    }
                     if let Some(at) = game.replica_at(key) {
                         game.pick_section_move(pose.id, at.components());
                     }
@@ -819,7 +925,7 @@ impl crate::game::ClientGame<'_> {
         arrow_scene: &sunrise_sim::entities::arrows::ArrowScene<'_, '_>,
         world: &impl ProjectileWorld,
         arrow_events: &mut Vec<(Vec3, sunrise_sim::entities::arrows::ArrowEvent)>,
-    ) -> Flight {
+    ) -> (Flight, bool) {
         let (mut at, mut vel) = (pose.at, pose.vel);
         let body = ArrowBody {
             id: pose.id,
@@ -827,16 +933,17 @@ impl crate::game::ClientGame<'_> {
             vel: &mut vel,
             random,
         };
-        remote_projectile_step(p, body, arrow_scene, world, arrow_events);
+        let discarded = remote_projectile_step(p, body, arrow_scene, world, arrow_events);
         self.pick_section_move(pose.id, at.components());
-        Flight {
+        let flight = Flight {
             key,
             id: pose.id,
             at,
             vel,
             rotation: Some([p.yaw, p.pitch]),
             live: None,
-        }
+        };
+        (flight, discarded)
     }
 
     fn fly_trident(
@@ -845,27 +952,32 @@ impl crate::game::ClientGame<'_> {
         key: EntityKey,
         pose: Pose,
         t: &mut ThrownTrident,
+        scene: &sunrise_sim::entities::arrows::ArrowScene<'_, '_>,
         world: &impl ProjectileWorld,
-    ) -> Option<Flight> {
+        events: &mut Vec<(Vec3, sunrise_sim::entities::arrows::ArrowEvent)>,
+    ) -> Option<(Flight, bool)> {
         let (mut at, mut vel) = (pose.at, pose.vel);
         let mut live = self.client.replicas.live_pose(key)?.clone();
-        crate::game::client_side::trident_client::remote_tick(
+        let owner = self.remote_return_owner(lp, t.owner);
+        let discarded = crate::game::client_side::trident_client::remote_tick(
             t,
             &mut live,
-            &mut at,
-            &mut vel,
+            (&mut at, &mut vel),
+            scene,
             world,
-            self.remote_eye(lp, t.owner),
+            owner,
+            events,
         );
         self.pick_section_move(pose.id, at.components());
-        Some(Flight {
+        let flight = Flight {
             key,
             id: pose.id,
             at,
             vel,
             rotation: Some([t.yaw, t.pitch]),
             live: Some(live),
-        })
+        };
+        Some((flight, discarded))
     }
 
     /// Projectiles tick on the client too and fly on between the tracker's updates; no hook is told.
@@ -884,6 +996,8 @@ impl crate::game::ClientGame<'_> {
         let trident_poses = self.begin_ticks(keys);
         let mut flights = Vec::with_capacity(drawn.len() + trident_poses.len());
         let mut randoms = Vec::with_capacity(drawn.len());
+        let mut discarded = Vec::new();
+        let targets = self.projectile_targets(lp);
         self.with_column_taken(
             lp,
             |bodies| &mut bodies.projectiles,
@@ -902,12 +1016,12 @@ impl crate::game::ClientGame<'_> {
                         let w = game.client_mob_world_base(lp, &[], &side, &actors);
                         let world = super::creatures::ProjWorld {
                             w: &w,
-                            targets: &[],
+                            targets: &targets,
                             border: Some(lp.common.lv.border.bounds()),
                         };
                         for (key, pose, mut random) in drawn.drain(..) {
                             if let Some(p) = projectiles.get_mut(key) {
-                                flights.push(game.fly_projectile(
+                                let (flight, gone) = game.fly_projectile(
                                     key,
                                     pose,
                                     p,
@@ -915,13 +1029,30 @@ impl crate::game::ClientGame<'_> {
                                     &arrow_scene,
                                     &world,
                                     arrow_events,
-                                ));
+                                );
+                                flights.push(flight);
+                                if gone {
+                                    discarded.push(pose.id);
+                                }
                             }
                             randoms.push((key, random));
                         }
                         for (key, pose) in trident_poses {
                             if let Some(t) = tridents.get_mut(key) {
-                                flights.extend(game.fly_trident(lp, key, pose, t, &world));
+                                if let Some((flight, gone)) = game.fly_trident(
+                                    lp,
+                                    key,
+                                    pose,
+                                    t,
+                                    &arrow_scene,
+                                    &world,
+                                    arrow_events,
+                                ) {
+                                    flights.push(flight);
+                                    if gone {
+                                        discarded.push(pose.id);
+                                    }
+                                }
                             }
                         }
                     },
@@ -935,6 +1066,10 @@ impl crate::game::ClientGame<'_> {
         }
         for id in visited {
             self.count_client_tick(id);
+        }
+        for id in discarded {
+            self.retire_replica(lp, id as i32);
+            self.client.client_pick.sections.get_mut().remove(id);
         }
     }
 
@@ -1028,11 +1163,17 @@ impl crate::game::ClientGame<'_> {
             } else {
                 self.count_client_tick(id);
             }
-            if let Some(flight) = self.step_told_projectile(lp, key, arrow_events) {
+            let mut discarded = false;
+            if let Some((flight, gone)) = self.step_told_projectile(lp, key, arrow_events) {
                 self.commit_flights([flight]);
+                discarded = gone;
             }
             if round.post() {
                 self.native_tick_post_one(lp, round, id, kind);
+            }
+            if discarded {
+                self.retire_replica(lp, id as i32);
+                self.client.client_pick.sections.get_mut().remove(id);
             }
         }
         for key in column_keys(&lp.common.lv.bodies.tridents) {
@@ -1054,11 +1195,17 @@ impl crate::game::ClientGame<'_> {
             } else {
                 self.count_client_tick(id);
             }
-            if let Some(flight) = self.step_told_trident(lp, key) {
+            let mut discarded = false;
+            if let Some((flight, gone)) = self.step_told_trident(lp, key, arrow_events) {
                 self.commit_flights([flight]);
+                discarded = gone;
             }
             if round.post() {
                 self.native_tick_post_one(lp, round, id, TRIDENT);
+            }
+            if discarded {
+                self.retire_replica(lp, id as i32);
+                self.client.client_pick.sections.get_mut().remove(id);
             }
         }
     }
@@ -1068,7 +1215,7 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         key: EntityKey,
         arrow_events: &mut Vec<(Vec3, sunrise_sim::entities::arrows::ArrowEvent)>,
-    ) -> Option<Flight> {
+    ) -> Option<(Flight, bool)> {
         let pose = self.begin_replica_tick(key)?;
         let mut random = self.replica_random(key)?;
         let flight = self.with_column_taken(
@@ -1083,10 +1230,11 @@ impl crate::game::ClientGame<'_> {
                     &game.client,
                     &lp.common.lv,
                 );
+                let targets = game.projectile_targets(lp);
                 let w = game.client_mob_world_base(lp, &[], &side, &actors);
                 let world = super::creatures::ProjWorld {
                     w: &w,
-                    targets: &[],
+                    targets: &targets,
                     border: Some(lp.common.lv.border.bounds()),
                 };
                 Some(game.fly_projectile(key, pose, p, &mut random, &scene, &world, arrow_events))
@@ -1100,13 +1248,16 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
         key: EntityKey,
-    ) -> Option<Flight> {
+        arrow_events: &mut Vec<(Vec3, sunrise_sim::entities::arrows::ArrowEvent)>,
+    ) -> Option<(Flight, bool)> {
         let pose = self.begin_replica_tick(key)?;
         self.with_column_taken(
             lp,
             |bodies| &mut bodies.tridents,
             |game, lp, tridents| {
                 let t = tridents.get_mut(key)?;
+                let rain = game.arrow_rain(lp);
+                let scene = game.client_arrow_scene(lp, &rain);
                 let side = game.client_mob_side(lp);
                 let actors = crate::game::client_side::scoreboard_client::ClientActors::new(
                     &game.client,
@@ -1118,7 +1269,7 @@ impl crate::game::ClientGame<'_> {
                     targets: &[],
                     border: Some(lp.common.lv.border.bounds()),
                 };
-                game.fly_trident(lp, key, pose, t, &world)
+                game.fly_trident(lp, key, pose, t, &scene, &world, arrow_events)
             },
         )
     }
@@ -1149,14 +1300,8 @@ impl crate::game::ClientGame<'_> {
                     if let Some(target) = r.attached_to {
                         if me == Some(target) {
                             sparks = false;
-                        } else if let Some(to) = game.mob_position(lp, target) {
-                            // Another player's motion is not known here: its step.
-                            vel = Vec3::new(
-                                to.x - r.previous.x,
-                                to.y - r.previous.y,
-                                to.z - r.previous.z,
-                            );
-                            at = to;
+                        } else if let Some((to, motion)) = game.follow_other_player(lp, target) {
+                            (at, vel) = (to, motion);
                         }
                     }
                     game.pick_section_move(pose.id, at.components());
@@ -1359,7 +1504,7 @@ impl crate::game::ClientGame<'_> {
                     block_state: None,
                 };
                 let key =
-                    self.admit_object_replica(lp, id, vt::TNT, at, [0.0; 2], tnt.bounds_at(at));
+                    self.admit_object_replica(lp, id, vt::TNT, at, [yaw, pitch], tnt.bounds_at(at));
                 self.set_replica_velocity(key, velocity);
                 lp.common.lv.bodies.tnts.insert(key, tnt);
             }
@@ -1371,7 +1516,7 @@ impl crate::game::ClientGame<'_> {
                     rotation: [0.0, 0.0],
                     state: BlockStateId(data.max(0) as u32),
                     blocks_building: true,
-                    start_pos: BlockPos::default(),
+                    start_pos: BlockPos::containing(at),
                     previous: at,
                     age: 0,
                     no_gravity: false,
@@ -1462,7 +1607,19 @@ impl crate::game::ClientGame<'_> {
                         .0
                         .llama_spit_burst(position, [velocity.x, velocity.y, velocity.z]);
                 }
-                let mut p = Projectile::new(k, at, None);
+                // Projectile.getAddEntityPacket: the owner's id is the data; an arrow's own scene keeps none.
+                let arrow = matches!(
+                    k,
+                    ProjectileKind::Arrow { .. } | ProjectileKind::SpectralArrow { .. }
+                );
+                let owner = (data > 0 && !arrow).then(|| {
+                    if self.remote_player_id() == Some(data as u32) {
+                        Who::Player
+                    } else {
+                        Who::Mob(data as u32)
+                    }
+                });
+                let mut p = Projectile::new(k, at, owner);
                 p.yaw = yaw;
                 p.pitch = pitch;
                 if let Some(a) = p.arrow.as_mut()
@@ -1576,6 +1733,16 @@ pub(in crate::game) mod tests {
         assert!(p.bubble_surfaces.is_empty());
     }
 
+    fn tick_remote(
+        p: &mut Projectile,
+        pos: &mut Vec3,
+        vel: &mut Vec3,
+        w: &impl ProjectileWorld,
+    ) -> bool {
+        let mut random = sunrise_core::random::LegacyRandom::new(1);
+        remote_projectile_tick(p, pos, vel, w, &mut random)
+    }
+
     /// A thrown item as a server's client tracks it: the spawn position and the motion the server gave it.
     fn thrown(kind: ProjectileKind) -> (Projectile, Vec3, Vec3) {
         let at = Vec3::new(0.0, 100.0, 0.0);
@@ -1620,11 +1787,11 @@ pub(in crate::game) mod tests {
             ProjectileKind::WindCharge,
         ] {
             let (mut p, mut pos, mut vel) = thrown(kind);
-            remote_projectile_tick(&mut p, &mut pos, &mut vel, &Empty);
+            tick_remote(&mut p, &mut pos, &mut vel, &Empty);
             assert!(pos.x > 1.0, "the projectile did not fly on: {p:?}");
             // A second tick moves it further: it keeps flying, not a hop.
             let first = pos.x;
-            remote_projectile_tick(&mut p, &mut pos, &mut vel, &Empty);
+            tick_remote(&mut p, &mut pos, &mut vel, &Empty);
             assert!(pos.x > first, "the projectile stopped: {p:?}");
         }
     }
@@ -1634,12 +1801,12 @@ pub(in crate::game) mod tests {
         // ThrowableProjectile.tick: gravity 0.03, then the air drag 0.99F widened to a double.
         let drag = f64::from(0.99_f32);
         let (mut p, mut pos, mut vel) = thrown(ProjectileKind::Egg);
-        remote_projectile_tick(&mut p, &mut pos, &mut vel, &Empty);
+        tick_remote(&mut p, &mut pos, &mut vel, &Empty);
         assert!((vel.x - 1.5 * drag).abs() < 1e-9, "{p:?}");
         assert!((vel.y - (-0.03 * drag)).abs() < 1e-9, "{p:?}");
         // A wind charge keeps its speed (AbstractWindCharge: acceleration 0, inertia 1).
         let (mut p, mut pos, mut vel) = thrown(ProjectileKind::WindCharge);
-        remote_projectile_tick(&mut p, &mut pos, &mut vel, &Empty);
+        tick_remote(&mut p, &mut pos, &mut vel, &Empty);
         assert!((vel.x - 1.5).abs() < 1e-9, "{p:?}");
         assert!((vel.y - 0.0).abs() < 1e-9, "{p:?}");
     }
@@ -1652,7 +1819,7 @@ pub(in crate::game) mod tests {
         assert_eq!(column.get(key(12)).unwrap().acceleration, 0.5);
         // AbstractHurtingProjectile.applyInertia: (1.5 + 0.5) * (double) 0.95f.
         let (_, mut pos, mut vel) = thrown(ProjectileKind::LargeFireball { power: 1 });
-        remote_projectile_tick(column.get_mut(key(12)).unwrap(), &mut pos, &mut vel, &Empty);
+        tick_remote(column.get_mut(key(12)).unwrap(), &mut pos, &mut vel, &Empty);
         assert_eq!(vel.x, 1.899_999_976_158_142);
     }
 

@@ -26,6 +26,11 @@ pub fn fresh_client_random() -> ClientRandom {
     ClientRandom::for_client(LegacyRandom::new(unique_seed()))
 }
 
+/// A client listener's cosmetic random from an explicit seed.
+pub fn seeded_client(seed: i64) -> ClientRandom {
+    ClientRandom::for_client(LegacyRandom::new(seed))
+}
+
 /// `RandomSupport.SEED_UNIQUIFIER`'s start and step.
 const UNIQUIFIER_START: i64 = 8_682_522_807_148_012;
 const UNIQUIFIER_STEP: i64 = 1_181_783_497_276_652_981;

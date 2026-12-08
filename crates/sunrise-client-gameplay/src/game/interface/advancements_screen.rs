@@ -150,7 +150,7 @@ pub struct AdvUi {
     pub cache: Option<Cache>,
     /// The selected root in this screen, if present in its tabs.
     tab: Option<String>,
-    tabs: BTreeMap<String, TabState>,
+    tabs: BTreeMap<String, TabState>, // LOOKUP
     /// The cursor at the last drag step while the left button is down.
     drag: Option<(f32, f32)>,
     scrolling: bool,
@@ -506,7 +506,7 @@ impl crate::game::ClientGame<'_> {
         let title_w = title
             .iter()
             .map(|l| font.width_text(l))
-            .fold(0.0f32, f32::max)
+            .fold(0.0f32, sunrise_core::jmath::max_f32)
             .max(80.0);
         let n = a.requirements.len();
         let progress_w = if n <= 1 {
@@ -528,7 +528,10 @@ impl crate::game::ClientGame<'_> {
         let mut best: Option<(f32, Vec<Text>)> = None;
         for margin in [0.0, 10.0, -10.0, 25.0, -25.0] {
             let lines = font.split(&desc, longest - margin);
-            let widest = lines.iter().map(|l| font.width_text(l)).fold(0.0, f32::max);
+            let widest = lines
+                .iter()
+                .map(|l| font.width_text(l))
+                .fold(0.0, sunrise_core::jmath::max_f32);
             let distance = (widest - longest).abs();
             if distance <= 10.0 {
                 best = Some((distance, lines));

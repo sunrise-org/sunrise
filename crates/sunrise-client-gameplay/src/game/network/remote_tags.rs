@@ -435,6 +435,7 @@ impl ClientGame<'_> {
         if !face_tags && !connect_tags {
             return;
         }
+        // LOOKUP
         let block_tags: std::collections::BTreeMap<String, std::collections::BTreeSet<String>> = {
             let Some(r) = self.client.remote.as_ref() else {
                 return;

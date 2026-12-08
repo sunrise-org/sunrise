@@ -227,7 +227,7 @@ pub struct Session {
     pub hero: Option<i32>,
     /// Trade set sequences the session may draw from (the next levels'), lent
     /// by the world's `RandomSequences` and given back when it closes.
-    pub sequences: std::collections::BTreeMap<String, XoroshiroRandom>,
+    pub sequences: std::collections::BTreeMap<String, XoroshiroRandom>, // LOOKUP
     pub selection_hint: usize,
     pub active: Option<usize>,
     pub future_xp: i32,
@@ -443,10 +443,10 @@ pub fn trade_update_pitch(
 /// The trade registries.
 pub struct Trades {
     pub professions: std::sync::Arc<crate::mobs::villager::ResolvedProfessions>,
-    pub trades: BTreeMap<String, Value>,
+    pub trades: BTreeMap<String, Value>, // LOOKUP
     /// villager_trade tags, ordered.
     pub tags: HashMap<String, Vec<String>>,
-    pub sets: BTreeMap<String, Value>,
+    pub sets: BTreeMap<String, Value>, // LOOKUP
     /// potion tags, ordered (`set_random_potion` options).
     pub potion_tags: HashMap<String, Vec<String>>,
 }
@@ -492,8 +492,8 @@ impl Trades {
                 sets.insert(id.to_owned(), v);
             }
         }
-        trades.retain(|id, v| overlay.conditions.allows_id(v, "villager_trade", id));
-        sets.retain(|id, v| overlay.conditions.allows_id(v, "trade_set", id));
+        trades.retain(|id, v| overlay.conditions.allows_id(v, "villager_trade", id)); // ORDER-FREE: per-entry filter
+        sets.retain(|id, v| overlay.conditions.allows_id(v, "trade_set", id)); // ORDER-FREE: per-entry filter
         // Their tags bind through the one tag loader (`TagLoader.load` and `build`).
         let registries = sunrise_world::tag_layers::builtin_ids(root)?;
         let potions = registries.get("potion");
@@ -521,7 +521,7 @@ impl Trades {
     }
     /// Every trade set's random sequence, sorted.
     pub fn sequences(&self) -> Vec<String> {
-        let mut v: Vec<String> = self.sets.keys().filter_map(|k| self.sequence(k)).collect();
+        let mut v: Vec<String> = self.sets.keys().filter_map(|k| self.sequence(k)).collect(); // ORDER-FREE: collected, then sorted
         v.sort();
         v
     }

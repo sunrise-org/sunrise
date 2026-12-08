@@ -27,6 +27,7 @@ use std::path::Path;
 use std::sync::Arc;
 use sunrise_client_render::graphics::IrisCompat;
 use sunrise_client_render::render_geometry::EntitySpan;
+use sunrise_level::fast_hash::FxHashMap;
 
 /// The values the player chose for pack `name`'s options (`shaderpacks/<name>.txt`).
 pub(in crate::game::client_side) fn chosen_shader_options(name: &str) -> BTreeMap<String, String> {
@@ -50,7 +51,7 @@ thread_local! {
 #[derive(Clone, PartialEq)]
 struct ScanKey {
     files: Option<u64>,
-    chosen: BTreeMap<String, String>,
+    chosen: BTreeMap<String, String>, // LOOKUP
     mod_programs: Vec<String>,
 }
 
@@ -62,8 +63,8 @@ type Asked = Option<String>;
 /// answer comes.
 #[derive(Default)]
 struct IdentityScans {
-    done: HashMap<std::path::PathBuf, (ScanKey, Asked)>,
-    running: HashMap<std::path::PathBuf, (ScanKey, std::sync::mpsc::Receiver<Asked>)>,
+    done: FxHashMap<std::path::PathBuf, (ScanKey, Asked)>, // LOOKUP
+    running: FxHashMap<std::path::PathBuf, (ScanKey, std::sync::mpsc::Receiver<Asked>)>, // LOOKUP
 }
 
 impl IdentityScans {
@@ -159,7 +160,7 @@ fn scan_identity(path: &Path, chosen: BTreeMap<String, String>, mod_programs: &[
 #[cfg(test)]
 fn await_identity_scans() {
     IDENTITY_SCANS.with_borrow_mut(|scans| {
-        let paths: Vec<_> = scans.running.keys().cloned().collect();
+        let paths: Vec<_> = scans.running.keys().cloned().collect(); // ORDER-FREE: each scan is awaited in turn
         for path in paths {
             scans.running(&path, true);
         }
@@ -773,18 +774,18 @@ pub struct PackIds {
     /// `blocks`' rules by the block name they reach through the world's tags
     /// (`BlockIds::by_name`), for `blockEntityId`; none while `blocks` names no tag, whose ids
     /// `BlockIds::id` finds by name.
-    block_rules: Option<HashMap<String, Vec<usize>>>,
+    block_rules: Option<FxHashMap<String, Vec<usize>>>, // LOOKUP
     /// `block.properties`' `layer.*` rules (4.2), as the terrain meshes them.
     pub(in crate::game::client_side) layers: super::pack_layers::PackLayers,
     /// `terrain_state_ids` of the loaded pack: two ids per block state, the model's then the
     /// fluid's (the renderer holds the same table).
     pub(in crate::game) terrain_states: Vec<i32>,
     /// `blockEntityId` by block state, filled as states are drawn.
-    pub(in crate::game) block_states: RefCell<HashMap<u32, i32>>,
+    pub(in crate::game) block_states: RefCell<FxHashMap<u32, i32>>, // LOOKUP
     pub(in crate::game) missing_block: i32,
     /// `currentRenderedItemId` of each block item (`StateFacts::item` of its block's default
     /// state): that state's `block.properties` id, or 0.
-    pub(in crate::game) block_items: HashMap<String, i32>,
+    pub(in crate::game) block_items: FxHashMap<String, i32>, // LOOKUP
     /// `oldHandLight` (3.2): the first held item and light are those of the brighter hand.
     pub(in crate::game) old_hand_light: bool,
     /// `vignette`: `false` hides the game's vignette over the pack's image.
@@ -1417,21 +1418,21 @@ impl crate::game::ClientGame<'_> {
                             log::warn!("shader pack {name}: block.properties: {note}");
                         }
                         let mut pack_ids = PackIds {
-                            block_items: HashMap::new(),
+                            block_items: FxHashMap::default(),
                             named,
                             item_rules: Some(items),
                             // OQ-21: on unless the pack turns it off.
                             old_hand_light: properties
                                 .get("oldHandLight")
-                                .is_none_or(|v| v.trim() != "false"),
+                                .is_none_or(|v| v.trim() != "false"), // java-string: pack .properties text (Iris format)
                             // On unless the pack turns it off (`vignette=false`).
                             vignette: properties
                                 .get("vignette")
-                                .is_none_or(|v| v.trim() != "false"),
+                                .is_none_or(|v| v.trim() != "false"), // java-string: pack .properties text (Iris format)
                             // Off unless the pack turns it on (Iris shades no faces by default).
                             old_lighting: properties
                                 .get("oldLighting")
-                                .is_some_and(|v| v.trim() == "true"),
+                                .is_some_and(|v| v.trim() == "true"), // java-string: pack .properties text (Iris format)
                             separate_ao,
                             entity_rules: Some(entities),
                             tags: None,
@@ -2037,9 +2038,9 @@ pub(in crate::game::client_side) fn block_item_ids(
     registry: &sunrise_world::registry::BlockRegistry,
     ids: &BlockIds,
     tags: &TagMembers,
-) -> HashMap<String, i32> {
+) -> FxHashMap<String, i32> {
     let by_name = ids.by_name(tags);
-    let mut out = HashMap::new();
+    let mut out = FxHashMap::default(); // LOOKUP
     for (i, state) in facts.states.iter().enumerate() {
         let id = sunrise_world::registry::BlockStateId(i as u32);
         if &*state.item == "minecraft:air" || registry.default_state(&state.name) != Some(id) {
@@ -2244,8 +2245,8 @@ pub(in crate::game) mod terrain_source_tests {
         let facts = sunrise_items::blocks::BlockFacts {
             states: Vec::new(),
             air: sunrise_world::registry::BlockStateId(0),
-            woods: HashMap::new(),
-            sign_texts: HashMap::new(),
+            woods: Default::default(),
+            sign_texts: Default::default(),
         };
         let parse = |text: &str, kind: &str| {
             BlockIds::parse_kind(&Properties::parse(text, &Macros::standard()), kind)

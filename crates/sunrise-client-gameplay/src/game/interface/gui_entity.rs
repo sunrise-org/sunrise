@@ -77,8 +77,8 @@ const FULL_BRIGHT: u32 = 240 | 240 << 8;
 fn turn(look: GuiEntityLook, centre: [f32; 2]) -> (f32, f32, f32, f32) {
     match look {
         GuiEntityLook::At([x, y]) => {
-            let x_angle = ((centre[0] - x) / 40.0).atan();
-            let y_angle = ((centre[1] - y) / 40.0).atan();
+            let x_angle = sunrise_core::jmath::atan(f64::from((centre[0] - x) / 40.0)) as f32;
+            let y_angle = sunrise_core::jmath::atan(f64::from((centre[1] - y) / 40.0)) as f32;
             let body = 180.0 + x_angle * 20.0;
             (body, body + x_angle * 20.0, -y_angle * 20.0, y_angle * 20.0)
         }
@@ -280,7 +280,7 @@ impl ClientGame<'_> {
             * Mat4::from_scale(Vec3::new(view.size, view.size, -view.size))
             * Mat4::from_translation(Vec3::new(0.0, height / 2.0 + view.offset_y, 0.0))
             * Mat4::from_rotation_z(std::f32::consts::PI)
-            * Mat4::from_rotation_x(turned.3.to_radians());
+            * Mat4::from_rotation_x(turned.3 * sunrise_core::geometry::trig::DEG_TO_RAD);
         if !gui.is_finite() {
             return Err(GuiEntityError::BadView);
         }

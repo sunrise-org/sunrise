@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Duration;
-use sunrise_core::{java_string, version};
+use sunrise_core::{fast_hash::FxHashMap, java_string, version};
 
 /// `RealmsClient.Environment.PRODUCTION`'s base URL.
 pub const DEFAULT_REALMS_HOST: &str = "https://pc.realms.minecraft.net";
@@ -81,7 +81,7 @@ pub struct RealmServer {
     pub players: Vec<PlayerInfo>,
     /// The world slots by id: only in the detail answer too (`RealmsServer.slots`).
     #[serde(default = "empty_slots", deserialize_with = "slots")]
-    pub slots: std::collections::HashMap<i32, RealmSlot>,
+    pub slots: FxHashMap<i32, RealmSlot>, // LOOKUP
     /// The settings tab's region preference (`RealmsServer.regionSelectionPreference`).
     #[serde(default)]
     pub region_selection_preference: Option<RegionSelectionPreferenceDto>,
@@ -150,9 +150,8 @@ pub struct RealmSlot {
 /// `RealmsServer.finalizeSlots`: the JSON's `slots` list (`slotList`) by slot id, each slot's
 /// options a JSON string of their own (`RealmsSlot.RealmsWorldOptionsJsonAdapter`), and the
 /// world slots 1 to 3 it lacks empty (`RealmsSlot.defaults`).
-fn slots<'de, D: Deserializer<'de>>(
-    d: D,
-) -> Result<std::collections::HashMap<i32, RealmSlot>, D::Error> {
+fn slots<'de, D: Deserializer<'de>>(d: D) -> Result<FxHashMap<i32, RealmSlot>, D::Error> {
+    // LOOKUP
     #[derive(Deserialize, Default)]
     #[serde(rename_all = "camelCase")]
     struct Raw {
@@ -184,7 +183,8 @@ fn slots<'de, D: Deserializer<'de>>(
 }
 
 /// `RealmsSlot.defaults` for world slots 1 to 3: empty, not hardcore.
-fn empty_slots() -> std::collections::HashMap<i32, RealmSlot> {
+fn empty_slots() -> FxHashMap<i32, RealmSlot> {
+    // LOOKUP
     (1..=3)
         .map(|slot_id| {
             let slot = RealmSlot {
@@ -1259,7 +1259,7 @@ impl RealmsClient {
         if status == 503 || status == 277 {
             let pause = response
                 .header("Retry-After")
-                .and_then(|s| s.trim().parse().ok())
+                .and_then(|s| s.trim().parse().ok()) // java-string: HTTP header value, not Java text
                 .unwrap_or(5);
             return Err(RealmsError::Retry(pause));
         }
@@ -1765,7 +1765,7 @@ impl RealmsClient {
             };
             let retry_after = response
                 .header("Retry-After")
-                .and_then(|s| s.trim().parse::<u64>().ok())
+                .and_then(|s| s.trim().parse::<u64>().ok()) // java-string: HTTP header value, not Java text
                 .unwrap_or(0);
             let status = response.status();
             let body = response.into_string().unwrap_or_default();
@@ -1959,7 +1959,7 @@ mod tests {
                 .find_map(|l| {
                     let (k, v) = l.split_once(':')?;
                     k.eq_ignore_ascii_case("content-length")
-                        .then(|| v.trim().parse().ok())?
+                        .then(|| v.trim().parse().ok())? // java-string: HTTP header value, not Java text
                 })
                 .unwrap_or(0usize);
             while seen.len() < head + length {
@@ -1982,7 +1982,7 @@ mod tests {
     fn header<'a>(request: &'a str, name: &str) -> Option<&'a str> {
         request.lines().find_map(|l| {
             let (k, v) = l.split_once(':')?;
-            k.eq_ignore_ascii_case(name).then(|| v.trim())
+            k.eq_ignore_ascii_case(name).then(|| v.trim()) // java-string: HTTP header value, not Java text
         })
     }
 

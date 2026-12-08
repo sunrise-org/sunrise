@@ -126,7 +126,7 @@ impl BlockPart for ChestReader {
         let data = level
             .block_entity_data(chest)
             .expect("the chest's saved data");
-        let items = match data.get(&"Items".into()) {
+        let items = match data.get_str("Items") {
             Some(mod_api::Tag::List(items)) => items.len(),
             _ => 0,
         };

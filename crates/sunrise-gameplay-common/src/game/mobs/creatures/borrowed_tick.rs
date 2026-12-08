@@ -19,7 +19,7 @@ mod projection_check {
     pub struct MobProjection<'a> {
         pub rows: &'a [Seen],
         pub positions: &'a [Option<usize>],
-        pub index: &'a FxHashMap<u32, u32>,
+        pub index: &'a FxHashMap<u32, u32>, // LOOKUP
         pub villagers: &'a [u32],
         pub solids: &'a [u32],
         pub grid: &'a SeenGrid,
@@ -30,7 +30,7 @@ mod projection_check {
         pub fn assert_rebuilt(
             &self,
             before_rows: &[Seen],
-            before_index: &FxHashMap<u32, u32>,
+            before_index: &FxHashMap<u32, u32>, // LOOKUP
             mobs: &[(&EntityBase, &Mob)],
             keep: &[bool],
             player: Option<[i32; 4]>,
@@ -73,7 +73,7 @@ mod projection_check {
             &self,
             rows: &[Seen],
             positions: &[Option<usize>],
-            index: &FxHashMap<u32, u32>,
+            index: &FxHashMap<u32, u32>, // LOOKUP
             villagers: &[u32],
             solids: &[u32],
         ) {

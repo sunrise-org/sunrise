@@ -463,8 +463,7 @@ impl crate::game::ClientGame<'_> {
             Some((p.container, format!("{MOUNT_MENU}{columns}"))),
             None,
         );
-        self.open_remote_mount_menu(lp, entity, species, items);
-        Ok(())
+        self.open_remote_mount_menu(lp, entity, species, items)
     }
     /// ClientboundOpenScreenPacket for the menus Sunrise draws.
     pub(in crate::game::client_side) fn remote_open_screen(

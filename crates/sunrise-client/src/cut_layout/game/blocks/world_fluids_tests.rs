@@ -472,7 +472,8 @@ fn journal_level_host_stages_block_entity_random_and_effect_changes() {
                     .world
                     .block_entities
                     .insert(key, BlockEntity::Skull(Default::default()));
-                let before = <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get());
+                let level_random = lp.common.lv.world.random.get();
+                let before = (level_random.state(), level_random.cached_gaussian());
                 game.storage_scope(lp, |game, lp, _| {
                     dispense_fixture::start_recording();
                     {
@@ -507,16 +508,12 @@ fn journal_level_host_stages_block_entity_random_and_effect_changes() {
                     lp.common.lv.world.block_entities.get(&key).is_none(),
                     commit
                 );
+                let level_random = lp.common.lv.world.random.get();
+                let after = (level_random.state(), level_random.cached_gaussian());
                 if commit {
-                    assert_ne!(
-                        <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
-                        before
-                    );
+                    assert_ne!(after, before);
                 } else {
-                    assert_eq!(
-                        <(u64, Option<f64>)>::from(&**lp.common.lv.world.random.get()),
-                        before
-                    );
+                    assert_eq!(after, before);
                 }
                 assert_eq!(
                     lp.common.lv.block_ticks.fluids.has_scheduled(pos, water),

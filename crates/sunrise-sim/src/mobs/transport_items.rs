@@ -13,6 +13,7 @@ use super::{
     animal_brain::{Bx, Tracker, WalkTarget, mem, mem_ref},
     copper_golem as cg,
 };
+use crate::fast_hash::FxHashMap;
 use crate::store::base::EntityBase;
 use crate::{containers::BlockEntity, items::ItemStack};
 use sunrise_core::java_hash_map::{JavaHashMap, JavaKey};
@@ -510,7 +511,7 @@ impl Transport {
         let (cx, cz) = (bx >> 4, bz >> 4);
         let r = h.div_euclid(16) + 1;
         // Each chunk's block entities in their HashMap's order.
-        let mut by_chunk: std::collections::HashMap<(i32, i32), Vec<[i32; 3]>> = Default::default();
+        let mut by_chunk: FxHashMap<(i32, i32), Vec<[i32; 3]>> = FxHashMap::default(); // LOOKUP
         for (k, e) in &w.world.block_entities {
             if matches!(e, BlockEntity::Chest(_)) {
                 by_chunk

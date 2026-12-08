@@ -70,7 +70,7 @@ fn leave_lines(rx: &Receiver<Out>) -> Vec<String> {
             let Tag::Compound(component) = &chat.content else {
                 return None;
             };
-            let Some(Tag::String(key)) = component.get(&"translate".into()) else {
+            let Some(Tag::String(key)) = component.get_str("translate") else {
                 return None;
             };
             (key.to_string_lossy() == "multiplayer.player.left")

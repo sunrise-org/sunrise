@@ -305,7 +305,7 @@ impl crate::game::ServerGame<'_> {
         let Some(species) = self.mob_object(lp, mob).map(|m| m.species()) else {
             return;
         };
-        let body = shows_body(species).then(|| menu.slot(1).cloned());
+        let body = shows_body(server_damage_tags!(self), species).then(|| menu.slot(1).cloned());
         let items = (0..columns * 3)
             .map(|k| menu.slot(2 + k).cloned())
             .collect();
@@ -426,7 +426,8 @@ impl crate::game::ServerGame<'_> {
     )> {
         let m = self.mob_object(lp, mob)?;
         let species = m.species();
-        let body = shows_body(species).then(|| m.equipment_stacks()[6].clone());
+        let body =
+            shows_body(server_damage_tags!(self), species).then(|| m.equipment_stacks()[6].clone());
         let size = mount_columns(m) * 3;
         let mut items: Vec<_> = m.extra.items.iter().take(size).cloned().collect();
         items.resize(size, None);

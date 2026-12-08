@@ -236,7 +236,8 @@ impl crate::game::ServerGame<'_> {
         let level = |dim: Dim,
                      world: &sunrise_level::world::World,
                      view: super::super::levels::EntityCountView<'_>| {
-            let mut block_entities = BTreeMap::<String, u32>::new();
+            let mut block_entities = BTreeMap::<String, u32>::new(); // LOOKUP
+            // ORDER-FREE: counts summed into a sorted map
             for entity in world.block_entities.values() {
                 *block_entities.entry(entity.id().to_owned()).or_default() += 1;
             }
@@ -244,7 +245,7 @@ impl crate::game::ServerGame<'_> {
                 dimension: dim.id().to_owned(),
                 chunks: world.chunks.len() as u32,
                 entities: view.registry_counts(),
-                block_entities: block_entities.into_iter().collect(),
+                block_entities: block_entities.into_iter().collect(), // ORDER-FREE: sorted keys
             }
         };
         std::iter::once(level(

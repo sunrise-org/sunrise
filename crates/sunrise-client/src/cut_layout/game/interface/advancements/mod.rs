@@ -712,11 +712,11 @@ pub(crate) mod custom_data_equipment_tests {
                         Some(&expected)
                     );
                     assert_eq!(
-                        stack.custom_data().unwrap().get(&"h289".into()),
+                        stack.custom_data().unwrap().get_str("h289"),
                         Some(&Tag::Byte(1))
                     );
                     assert_eq!(
-                        stack.custom_data().unwrap().get(&"wide".into()),
+                        stack.custom_data().unwrap().get_str("wide"),
                         Some(&Tag::Long(9_007_199_254_740_993))
                     );
                     // Contradictory retained raw equipment must not replace actual stack state.

@@ -168,7 +168,7 @@ fn spit(m: &mut Mob, who: Who, _power: f32, cx: &mut Cx) {
     let Some(t) = cx.w.target_info(who) else {
         return;
     };
-    let body = m.body_yaw.to_radians();
+    let body = m.body_yaw * sunrise_core::geometry::trig::DEG_TO_RAD;
     let reach = (f64::from(m.width()) + 1.0) * 0.5;
     let pos = cx.base.position();
     let start = Vec3::new(

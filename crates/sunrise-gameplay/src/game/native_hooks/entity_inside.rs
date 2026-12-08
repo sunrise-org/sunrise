@@ -65,6 +65,7 @@ pub mod sweep_tests {
             } = &mut game.common;
             let lv = &mut lp.common.lv;
             let pl = &mut lp.common.pl;
+            let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
             let entities: [sunrise_core::geometry::Aabb; 0] = [];
             sunrise_sim::block_contact::in_level(
                 sunrise_sim::parallel::TickThread::mint(),
@@ -73,6 +74,7 @@ pub mod sweep_tests {
                     let mut w = MotionWorld {
                         side: sunrise_sim::motion::dry_side(),
                         tag_items: None,
+                        damage_tags: &damage_tags,
                         block_registries: Some(&pack.block_registries),
                         loop_context,
                         damage_hooks,
@@ -107,10 +109,12 @@ pub mod sweep_tests {
             } = &mut game.common;
             let lv = &mut lp.common.lv;
             let pl = &mut lp.common.pl;
+            let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
             let entities: [sunrise_core::geometry::Aabb; 0] = [];
             let mut w = MotionWorld {
                 side: sunrise_sim::motion::dry_side(),
                 tag_items: None,
+                damage_tags: &damage_tags,
                 block_registries: Some(&pack.block_registries),
                 loop_context,
                 damage_hooks,

@@ -54,7 +54,7 @@ pub(crate) fn take_events() -> Vec<String> {
 }
 
 pub(crate) fn rpm_of(nbt: &Compound) -> i32 {
-    match nbt.get(&"rpm".into()) {
+    match nbt.get_str("rpm") {
         Some(Tag::Int(rpm)) => *rpm,
         _ => -1,
     }

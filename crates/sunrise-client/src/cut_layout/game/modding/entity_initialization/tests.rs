@@ -628,7 +628,7 @@ fn decode(
     c: &sunrise_core::nbt::Compound,
     _: &mod_api::CodecContext,
 ) -> Result<i32, mod_api::AttachmentError> {
-    match c.get(&"value".into()) {
+    match c.get_str("value") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(mod_api::AttachmentError::Decode),
     }
@@ -645,7 +645,7 @@ fn decode_raw(
     c: &sunrise_core::nbt::Compound,
     _: sunrise_mod_runtime::attachments::CodecContext<'_>,
 ) -> Result<i32, mod_api::AttachmentError> {
-    match c.get(&"value".into()) {
+    match c.get_str("value") {
         Some(Tag::Int(n)) => Ok(*n),
         _ => Err(mod_api::AttachmentError::Decode),
     }
@@ -1425,7 +1425,9 @@ fn dragon_part_constructor_first_read_indexes_payload_and_same_id_replacement_re
                     let mut d = sunrise_gameplay_common::game::dragon_common::Dragon::new(
                         at,
                         yaw,
-                        i64::from(id),
+                        sunrise_core::random::EntityRandom::own(
+                            sunrise_core::random::LegacyRandom::new(i64::from(id)),
+                        ),
                     );
                     d.id = id;
                     d.phase = sunrise_gameplay_common::game::dragon_common::Phase::from_id(10);

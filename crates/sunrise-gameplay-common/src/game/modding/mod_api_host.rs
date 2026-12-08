@@ -989,7 +989,14 @@ impl mod_api::HitHost for super::native_hooks::HitLevel<'_> {
     #[inline]
     fn lend_entity_random(&mut self, entity: mod_api::EntityRef, draw: mod_api::RandomDraw<'_>) {
         if let Some((_, _, random)) = self.0.lent_entity(entity) {
-            super::api_values::with_live_level_random(random, draw);
+            match random {
+                sunrise_sim::health::LentRandom::Mob(random) => {
+                    super::api_values::with_live_level_random(random, draw);
+                }
+                sunrise_sim::health::LentRandom::Player(random) => {
+                    super::api_values::with_live_level_random(random, draw);
+                }
+            }
         }
     }
     #[inline]

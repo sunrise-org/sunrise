@@ -24,8 +24,14 @@ play_audio_forwards! {
     fn play_audio => play(event: &str, at: Option<[f64; 3]>, volume: f32, pitch: f32);
     /// `Audio::play_distance_delayed`.
     fn play_audio_distance_delayed => play_distance_delayed(event: &str, at: [f64; 3], volume: f32, pitch: f32, camera: [f64; 3]);
+    /// `Audio::play_distance_delayed_on`.
+    fn play_audio_distance_delayed_on => play_distance_delayed_on(source: usize, event: &str, at: [f64; 3], volume: f32, pitch: f32, camera: [f64; 3]);
     /// `Audio::play_unshared`.
     fn play_audio_unshared => play_unshared(event: &str, at: Option<[f64; 3]>, volume: f32, pitch: f32);
+    /// `Audio::play_unshared_on`.
+    fn play_audio_unshared_on => play_unshared_on(source: usize, event: &str, at: Option<[f64; 3]>, volume: f32, pitch: f32);
+    /// `Audio::queue_ticking`: a tickable instance queued to start on the next sound tick.
+    fn queue_audio_ticking => queue_ticking(instance: SoundInstance) -> InstanceId;
     /// `Audio::play_seeded`.
     fn play_audio_seeded => play_seeded(event: &str, at: Option<[f64; 3]>, volume: f32, pitch: f32, seed: i64);
     /// `Audio::play_on`.

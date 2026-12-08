@@ -165,7 +165,10 @@ pub fn spring(
     own_motion: Vec3,
 ) -> Option<([f64; 3], f64)> {
     let (w, h) = size;
-    let lever = turn_y([0.0, 0.5 * h, 0.5 * w], -f64::from(yaw.to_radians()));
+    let lever = turn_y(
+        [0.0, 0.5 * h, 0.5 * w],
+        -f64::from(yaw * sunrise_core::geometry::trig::DEG_TO_RAD),
+    );
     let object = [
         position.x + lever[0],
         position.y + lever[1],
@@ -173,7 +176,7 @@ pub fn spring(
     ];
     let arm = turn_y(
         [0.0, 0.5 * holder.height, 0.0],
-        -f64::from(holder.yaw.to_radians()),
+        -f64::from(holder.yaw * sunrise_core::geometry::trig::DEG_TO_RAD),
     );
     let pivot = [
         holder.position.x + arm[0],
@@ -243,8 +246,8 @@ fn elastic_pull_with_distance(
     // for every attachment point (computeElasticInteraction), single or quad.
     let rotate = turn_y;
     let (w, h) = size;
-    let own_yaw = f64::from(yaw.to_radians());
-    let holder_yaw = f64::from(holder.yaw.to_radians());
+    let own_yaw = f64::from(yaw * sunrise_core::geometry::trig::DEG_TO_RAD);
+    let holder_yaw = f64::from(holder.yaw * sunrise_core::geometry::trig::DEG_TO_RAD);
     let mut force = [0.0; 3];
     let mut torque = 0.0;
     let mut any = false;

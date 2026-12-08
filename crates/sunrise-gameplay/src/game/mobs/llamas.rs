@@ -159,10 +159,11 @@ impl ServerGame<'_> {
         let Some((m, base)) = mob_body(lp, key) else {
             return false;
         };
-        let carpet = |i: &str| i.ends_with("_carpet") && i.starts_with("minecraft:");
         if !item.is_empty() {
             if self.held_shears(lp, ability::SHEARS_REMOVE_ARMOR)
-                && m.extra.body_id().is_some_and(carpet)
+                && m.extra
+                    .body_id()
+                    .is_some_and(|body| self.item_tagged("minecraft:wool_carpets", body))
             {
                 // Equippable.canBeSheared: the carpet comes off.
                 let (at, pos) = (m.center(base).components(), base.position().components());
@@ -180,7 +181,7 @@ impl ServerGame<'_> {
                 self.mob_equip_event(lp, id, pos, false);
                 return true;
             }
-            if carpet(item) && m.extra.body_id().is_none() {
+            if self.item_tagged("minecraft:wool_carpets", item) && m.extra.body_id().is_none() {
                 let pos = base.position().components();
                 let held =
                     lp.common.pl.inventory[lp.common.pl.selected]

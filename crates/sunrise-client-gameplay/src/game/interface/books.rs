@@ -929,7 +929,9 @@ impl ClientGame<'_> {
                     signing: true,
                     title,
                     ..
-                }) if !title.trim().is_empty() => self.save_book(lp, true),
+                }) if !sunrise_core::java_character::is_blank(title.as_str()) => {
+                    self.save_book(lp, true)
+                }
                 Some(BookScreen::Edit { .. }) => self.set_book_signing(lp, true),
                 _ => return Err("not a book and quill".into()),
             },
@@ -1049,7 +1051,7 @@ impl ClientGame<'_> {
                 // BookSignScreen: Sign and Close
                 let ok = matches!(
                     &self.client.book,
-                    Some(BookScreen::Edit { signing: true, title, .. }) if !title.trim().is_empty()
+                    Some(BookScreen::Edit { signing: true, title, .. }) if !sunrise_core::java_character::is_blank(title.as_str())
                 );
                 if ok {
                     click(self, lp);
@@ -1180,7 +1182,7 @@ impl ClientGame<'_> {
                 title,
                 ..
             }) => {
-                let blank = title.trim().is_empty();
+                let blank = sunrise_core::java_character::is_blank(title.as_str());
                 if inside(w / 2.0 - 100.0, 196.0, 98.0, 20.0) && !blank {
                     click(self, lp);
                     self.save_book(lp, true);
@@ -1529,7 +1531,7 @@ impl ClientGame<'_> {
                         w / 2.0 - 100.0,
                         98.0,
                         &tr("book.finalizeButton", "Sign and Close"),
-                        !title.trim().is_empty(),
+                        !sunrise_core::java_character::is_blank(title.as_str()),
                     );
                 });
                 widgets::with_native_action(3, || {

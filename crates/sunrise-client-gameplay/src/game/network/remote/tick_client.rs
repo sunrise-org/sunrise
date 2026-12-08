@@ -393,6 +393,12 @@ impl crate::game::ClientGame<'_> {
                     loop_context: &self.common.loop_context,
                     damage_hooks: &self.common.damage_hooks,
                     tag_items: None,
+                    damage_tags: self
+                        .client
+                        .remote
+                        .as_ref()
+                        .and_then(|r| r.tag_generation())
+                        .expect("a client level has synced tags"),
                     block_registries: None,
                 }
             };
@@ -1028,19 +1034,20 @@ impl crate::game::ClientGame<'_> {
         } else {
             Vec::new()
         };
-        // ExperienceOrb.followNearbyPlayer: the players an orb may go for,
-        // their feet and the point `eyeHeight / 2` above them.
-        let followed: Vec<([f64; 3], [f64; 3])> = {
+        // ExperienceOrb.followNearbyPlayer: the players an orb may go for, as entity id, feet and the point `eyeHeight / 2` above them.
+        let followed: Vec<(u32, [f64; 3], [f64; 3])> = {
+            let own_id = u32::try_from(self.own_entity_id(lp));
             let own = lp
                 .common
                 .pl
                 .player
                 .as_ref()
                 .filter(|p| !p.health.dead_or_dying() && !p.spectator)
-                .map(|p| {
+                .zip(own_id.ok())
+                .map(|(p, id)| {
                     let feet = [p.position.x, p.position.y, p.position.z];
                     let eye = f64::from(p.dimensions.eye_height);
-                    (feet, [feet[0], feet[1] + eye / 2.0, feet[2]])
+                    (id, feet, [feet[0], feet[1] + eye / 2.0, feet[2]])
                 });
             let this = &*self;
             let others = this.client.remote.as_ref().into_iter().flat_map(|r| {
@@ -1056,6 +1063,7 @@ impl crate::game::ClientGame<'_> {
                     let base = this.replica_base(key)?;
                     let feet = base.position().components();
                     Some((
+                        wire.get(),
                         feet,
                         [feet[0], feet[1] + (m.eye_y(&base) - feet[1]) / 2.0, feet[2]],
                     ))
@@ -1244,14 +1252,10 @@ impl crate::game::ClientGame<'_> {
             if m.species() == sunrise_sim::mobs::Species::Rabbit {
                 sunrise_sim::mobs::rabbit::base_tick(m, &base);
             }
-            if matches!(
-                m.species(),
-                sunrise_sim::mobs::Species::Horse
-                    | sunrise_sim::mobs::Species::Donkey
-                    | sunrise_sim::mobs::Species::Mule
-                    | sunrise_sim::mobs::Species::SkeletonHorse
-                    | sunrise_sim::mobs::Species::ZombieHorse
-            ) {
+            if sunrise_sim::mobs::equine::is_equine(m.species())
+                && !sunrise_sim::mobs::camel::is_camel(m.species())
+                && !sunrise_sim::mobs::llama::is_llama(m.species())
+            {
                 sunrise_sim::mobs::equine::tail_tick(m);
             }
             if m.species() == sunrise_sim::mobs::Species::Creeper {
@@ -1403,8 +1407,9 @@ impl crate::game::ClientGame<'_> {
                 }
                 m.extra.using_item += 1;
             }
-            // LivingEntity.tick's tickHeadTurn: a mob's BodyRotationControl,
-            // a player's body following its walk and look.
+            // Squid.aiStep runs before the body control reads its yaw.
+            sunrise_sim::mobs::aquatic::squid_client_step(m, &mut base, &mut mob_fx);
+            // LivingEntity.tick's tickHeadTurn: a mob's BodyRotationControl, a player's walk and look.
             if player {
                 remote_player_head_turn(m, &base);
                 // LivingEntity.tick: the glide count, wings and swim amount.
@@ -1414,11 +1419,10 @@ impl crate::game::ClientGame<'_> {
                     m.head_pitch = 0.0;
                     m.previous_head_pitch = 0.0;
                 }
-            } else if m.alive() {
-                m.body_rotation_tick(&base);
+            } else if m.alive() && !sunrise_sim::mobs::ai::client_body_control(m, &base) {
+                remote_player_head_turn(m, &base);
             }
-            // Squid.aiStep; WalkAnimationState.update from the horizontal distance.
-            sunrise_sim::mobs::aquatic::squid_client_step(m, &mut base, &mut mob_fx);
+            // WalkAnimationState.update from the horizontal distance.
             let d = sunrise_core::geometry::length(
                 base.position().x - previous_position.x,
                 base.position().z - previous_position.z,
@@ -1546,15 +1550,24 @@ impl crate::game::ClientGame<'_> {
                         + (feet[1] - pos.y).powi(2)
                         + (feet[2] - pos.z).powi(2)
                 };
-                let target = followed
-                    .iter()
-                    .filter(|(feet, _)| distance(feet) < 64.0)
-                    .min_by(|a, b| distance(&a.0).total_cmp(&distance(&b.0)))
-                    .map(|(_, target)| *target);
-                // Entity.commonTick: setOldPosAndRot, then
-                // LinearInterpolationHandler.doInterpolate moves 1/remaining of
-                // the way to the server's position, so the frame draws the step
-                // from the old position.
+                let first_tick = std::mem::take(&mut o.first_tick);
+                let target = if first_tick {
+                    None
+                } else {
+                    let held = o
+                        .following
+                        .and_then(|id| followed.iter().find(|c| c.0 == id))
+                        .filter(|c| distance(&c.1) <= 64.0);
+                    let chosen = held.or_else(|| {
+                        followed
+                            .iter()
+                            .filter(|c| distance(&c.1) < 64.0)
+                            .min_by(|a, b| distance(&a.1).total_cmp(&distance(&b.1)))
+                    });
+                    o.following = chosen.map(|c| c.0);
+                    chosen.map(|c| c.2)
+                };
+                // Entity.commonTick: setOldPosAndRot, then the interpolation step toward the server's position.
                 let old = pos;
                 if let Some(l) = self
                     .client
@@ -1574,30 +1587,35 @@ impl crate::game::ClientGame<'_> {
                 }
                 let before = pos;
                 let side = client_game_side!(lp; self, side_server; dim);
-                let kept = o.tick(
-                    sunrise_sim::entities::OrbBase {
-                        id: wire_id,
-                        pos: &mut pos,
-                        vel: &mut vel,
-                        fall_distance: &mut fall,
-                        fire_ticks: &mut fire,
-                        tick_count: &mut ticks,
-                    },
-                    world,
-                    facts,
-                    collision,
-                    target,
-                    false,
-                    &mut next_float,
-                    border,
-                    &self.common.res.motion().fluids,
-                    &self.common.loop_context,
-                    Some(&self.common.res.motion().blocks),
-                    &side,
-                    &mut |_, _| {},
-                );
-                // `tick` set `previous` to the stepped position: keep the
-                // pre-step one, as `xo` is in vanilla.
+                // ExperienceOrb.tick: a client's first tick only clears `firstTick`; `commonTick`'s count still runs.
+                let kept = if first_tick {
+                    ticks += 1;
+                    true
+                } else {
+                    o.tick(
+                        sunrise_sim::entities::OrbBase {
+                            id: wire_id,
+                            pos: &mut pos,
+                            vel: &mut vel,
+                            fall_distance: &mut fall,
+                            fire_ticks: &mut fire,
+                            tick_count: &mut ticks,
+                        },
+                        world,
+                        facts,
+                        collision,
+                        target,
+                        false,
+                        &mut next_float,
+                        border,
+                        &self.common.res.motion().fluids,
+                        &self.common.loop_context,
+                        Some(&self.common.res.motion().blocks),
+                        &side,
+                        &mut |_, _| {},
+                    )
+                };
+                // `tick` set `previous` to the stepped position: keep the pre-step one, as `xo` is in vanilla.
                 o.previous = old;
                 {
                     let mut edit = self.client.replica_store.edit();
@@ -1609,19 +1627,30 @@ impl crate::game::ClientGame<'_> {
                         *live.tick_count_mut() = ticks;
                     }
                 }
-                // AbstractInterpolationHandler.applyPredictedMovement: the orb's
-                // own move carries the target along (vanilla also checks the
-                // moved target for collisions; that check is left out here).
+                // AbstractInterpolationHandler.applyPredictedMovement: the orb's own move carries the target along while the box at the moved target is free.
                 if let Some(l) = self
                     .client
                     .remote
                     .as_mut()
                     .and_then(|r| r.lerps.get_mut(&(wire_id as i32)))
-                    .filter(|l| l.steps > 0)
+                    .filter(|l| l.steps > 0 && !first_tick)
                 {
-                    l.target[0] += pos.x - before.x;
-                    l.target[1] += pos.y - before.y;
-                    l.target[2] += pos.z - before.z;
+                    let moved_target = Vec3::new(
+                        l.target[0] + (pos.x - before.x),
+                        l.target[1] + (pos.y - before.y),
+                        l.target[2] + (pos.z - before.z),
+                    );
+                    let mut scene = sunrise_level::collisions::SceneCollisions {
+                        world,
+                        binding: collision,
+                        subject: None,
+                    };
+                    if sunrise_level::collisions::no_collision_empty(
+                        &mut scene,
+                        o.bounds_at(moved_target),
+                    ) {
+                        l.target = moved_target.components();
+                    }
                 }
                 if kept {
                     sections.move_id(wire_id, pos.components());
@@ -1667,28 +1696,7 @@ impl crate::game::ClientGame<'_> {
         if running {
             self.guardian_bubbles(lp);
             // The dragon: LivingEntity's interpolation, inside its aiStep.
-            let dragon = lp
-                .common
-                .lv
-                .bodies
-                .dragons
-                .iter()
-                .next()
-                .and_then(|(key, _)| Some((key, self.client.replicas.wire_of_key(key)?)));
-            let dragon_lerp = dragon
-                .and_then(|(_, wire)| lerps.get_mut(&(wire.get() as i32)))
-                .filter(|l| l.steps > 0)
-                .map(|l| {
-                    let steps = l.steps;
-                    l.steps -= 1;
-                    (l.target, l.rotation.map(|r| r.0), steps)
-                });
-            self.tick_remote_dragon(lp, dragon_lerp);
-            if let Some((key, wire)) = dragon
-                && let Some(base) = self.replica_base(key)
-            {
-                self.pick_section_move(wire.get(), base.position().components());
-            }
+            self.tick_remote_dragon(lp);
             // A mod's general rows: the non-living interpolation, and no mod code.
             if let Some(r) = self.client.remote.as_mut() {
                 general::tick_remote_general(&mut r.general.rows, &mut lerps);
@@ -1702,8 +1710,9 @@ impl crate::game::ClientGame<'_> {
                 .iter()
                 .map(|(key, _)| key)
                 .collect();
-            let mut stepped_carts: std::collections::HashSet<EntityKey> =
-                std::collections::HashSet::new();
+            // LOOKUP
+            let mut stepped_carts: sunrise_level::fast_hash::FxHashSet<EntityKey> =
+                sunrise_level::fast_hash::FxHashSet::default();
             for key in cart_keys {
                 let Some(wire) = self.client.replicas.wire_of_key(key) else {
                     continue;

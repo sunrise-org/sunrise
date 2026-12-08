@@ -41,6 +41,8 @@ fn orb(id: u32, x: f64, value: i32, count: u32) -> (EntityBase, ExperienceOrb) {
         air: 300,
         no_gravity: true,
         following: None,
+        first_tick: true,
+        stuck: Vec3::ZERO,
     };
     (base, body)
 }

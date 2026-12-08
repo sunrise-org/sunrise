@@ -74,6 +74,7 @@ pub(crate) mod player_status_tests {
                         &game.common.res,
                     )
                 );
+                let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                 let mut world = MotionWorld {
                     side: &side,
                     entities: &[],
@@ -86,6 +87,7 @@ pub(crate) mod player_status_tests {
                     health_rules: game.common.level_data.health_rules,
                     health: &game.common.health_resources,
                     tag_items: None,
+                    damage_tags: &damage_tags,
                     loop_context: &game.common.loop_context,
                     damage_hooks: &game.common.damage_hooks,
                     block_registries: None,

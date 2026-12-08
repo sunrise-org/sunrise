@@ -289,6 +289,6 @@ mod tests {
             root.get(&PERSISTENT_DATA.into()).is_none(),
             "nothing kept, no key"
         );
-        assert_eq!(root.get(&"Other".into()), Some(&Tag::Int(1)));
+        assert_eq!(root.get_str("Other"), Some(&Tag::Int(1)));
     }
 }

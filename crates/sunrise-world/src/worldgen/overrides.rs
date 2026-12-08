@@ -8,7 +8,7 @@
 //! entries that replace or join a bundle's (`GeneratorData::load_with`).
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     hash::{Hash, Hasher},
     sync::OnceLock,
 };
@@ -243,13 +243,13 @@ pub struct WorldgenOverrides {
     /// Bundle name → id → the highest pack's JSON text for it (except `DIMENSIONS`).
     entries: BTreeMap<String, BTreeMap<String, String>>,
     /// The winning file failed a world registry condition, including replaced base entries.
-    omitted_biomes: std::collections::BTreeSet<String>,
+    omitted_biomes: std::collections::BTreeSet<String>, // LOOKUP
     pub(super) admitted_biome_generation: Option<super::biome::AdmittedBiomeGeneration>,
     /// Winning stems, with `None` for an implicit built-in; vanilla's identity-hash order varies per run, so one fixed order stands in.
     level_stems: BTreeMap<String, Option<String>>,
     /// Winning pack id for each `(bundle, entry_id)` added by [`Self::add_file`], so
     /// condition diagnostics can name pack, file and condition ID.
-    sources: HashMap<(String, String), String>,
+    sources: sunrise_core::fast_hash::FxHashMap<(String, String), String>, // LOOKUP
     /// Tag bundle name → (tag id, pack id, tag file text), lowest pack first.
     tags: BTreeMap<String, Vec<(String, String, String)>>,
 }
@@ -286,7 +286,7 @@ impl WorldgenOverrides {
     pub fn set_biome_winners(
         &mut self,
         files: BTreeMap<String, String>,
-        omitted: std::collections::BTreeSet<String>,
+        omitted: std::collections::BTreeSet<String>, // LOOKUP
     ) {
         self.entries.remove("biomes");
         if !files.is_empty() {
@@ -322,11 +322,13 @@ impl WorldgenOverrides {
         };
         for (kind, bundle) in KINDS.iter().filter(|(kind, _)| *kind != "worldgen/biome") {
             if *bundle == DIMENSIONS {
+                // ORDER-FREE: sorted keys; each entry is decided alone
                 self.level_stems.retain(|id, stem| match stem {
                     Some(json) => admit(bundle, kind, id, json),
                     None => true,
                 });
             } else if let Some(entries) = self.entries.get_mut(*bundle) {
+                // ORDER-FREE: sorted keys; each entry is decided alone
                 entries.retain(|id, json| admit(bundle, kind, id, json));
             }
         }
@@ -439,6 +441,7 @@ impl WorldgenOverrides {
             };
             left_out.contains(&id)
         };
+        // ORDER-FREE: each tag file is edited alone
         for (_, _, json) in self.tags.get_mut("biome_tags").into_iter().flatten() {
             if let Ok(mut v) = serde_json::from_str::<Value>(json)
                 && let Some(values) = v["values"].as_array_mut()
@@ -450,6 +453,7 @@ impl WorldgenOverrides {
                 }
             }
         }
+        // ORDER-FREE: each stem is edited alone
         for (id, stem) in &mut self.level_stems {
             let Some(json) = stem else {
                 continue;
@@ -480,7 +484,7 @@ impl WorldgenOverrides {
     /// type over the vanilla one. `None` when the packs give it a range the
     /// codec refuses.
     pub fn level_height(&self, level: &str) -> Option<LevelHeight> {
-        let none = BTreeMap::new();
+        let none = BTreeMap::new(); // LOOKUP
         let types = self.entries.get(DIMENSION_TYPES).unwrap_or(&none);
         let ty = match self.level_stem(level) {
             Some(stem) => serde_json::from_str::<Value>(stem).ok()?["type"].clone(),
@@ -491,7 +495,7 @@ impl WorldgenOverrides {
     /// The id and JSON of the dimension type a mod or a pack gave `level`, resolved as `level_height`
     /// does: None when the level takes a vanilla type no pack changed.
     pub fn level_type_json(&self, level: &str) -> Option<(String, Value)> {
-        let none = BTreeMap::new();
+        let none = BTreeMap::new(); // LOOKUP
         let types = self.entries.get(DIMENSION_TYPES).unwrap_or(&none);
         let ty = match self.level_stem(level) {
             Some(stem) => serde_json::from_str::<Value>(stem).ok()?["type"].clone(),
@@ -645,6 +649,7 @@ impl WorldgenOverrides {
     pub fn retain(&mut self, bundle: &str, mut keep: impl FnMut(&str) -> bool) -> Vec<String> {
         if bundle == DIMENSIONS {
             let mut dropped = Vec::new();
+            // ORDER-FREE: sorted keys; each stem is kept or dropped alone
             self.level_stems.retain(|id, stem| {
                 if stem.is_none() || keep(id) {
                     true
@@ -658,6 +663,7 @@ impl WorldgenOverrides {
         let Some(entries) = self.entries.get_mut(bundle) else {
             return Vec::new();
         };
+        // ORDER-FREE: sorted keys; each id is kept or dropped alone
         let dropped: Vec<String> = entries.keys().filter(|id| !keep(id)).cloned().collect();
         for id in &dropped {
             entries.remove(id);
@@ -673,10 +679,12 @@ impl WorldgenOverrides {
         bundle: &str,
         mut base: BTreeMap<String, String>,
     ) -> BTreeMap<String, String> {
+        // ORDER-FREE: keyed inserts into a sorted map
         for (id, json) in self.entries(bundle) {
             base.insert(id.to_owned(), json.to_owned());
         }
         if bundle == "biomes" {
+            // ORDER-FREE: each id is kept or dropped alone
             base.retain(|id, _| !self.omitted_biomes.contains(id));
         }
         base

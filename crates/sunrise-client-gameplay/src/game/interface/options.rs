@@ -111,9 +111,9 @@ impl crate::game::ClientGame<'_> {
                 let key = words.get(1).ok_or("options-set KEY VALUE")?;
                 // The value runs to the end of the line (lists, server names).
                 let value = line
-                    .trim_start()
+                    .trim_start() // java-string: control command text, not vanilla
                     .strip_prefix("options-set")
-                    .and_then(|rest| rest.trim_start().strip_prefix(key))
+                    .and_then(|rest| rest.trim_start().strip_prefix(key)) // java-string: control command text, not vanilla
                     .map(str::trim)
                     .filter(|v| !v.is_empty())
                     .ok_or("options-set KEY VALUE: missing the value")?;

@@ -67,7 +67,7 @@ impl ServerGame<'_> {
             return;
         };
         let from = base.position().components().map(|v| v.floor() as i32);
-        let mut own = std::mem::replace(&mut zombie.random, LegacyRandom::new(0));
+        let mut own = zombie.random.clone();
         let ran = match open_level_random(self, lp) {
             Ok(mut scope) => {
                 let ran = scope.run(|game, lp, loan| {

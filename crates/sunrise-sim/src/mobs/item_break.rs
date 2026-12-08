@@ -202,12 +202,23 @@ mod tests {
     #[test]
     fn a_wolfs_armor_throws_scutes_as_it_cracks() {
         use crate::mobs::MobEvent;
+        use sunrise_core::nbt::Tag;
         let mut wolf = mob("minecraft:wolf", Species::Wolf);
-        wolf.extra.set_body(Some("minecraft:wolf_armor".into()));
+        // The item table's `wolf_armor` prototype: 64 points of durability, none lost.
+        let mut armor = ItemStack::new("minecraft:wolf_armor", 1);
+        armor
+            .data_mut()
+            .set_loot_component("minecraft:max_damage", &Some(Tag::Int(64)));
+        armor
+            .data_mut()
+            .set_loot_component("minecraft:damage", &Some(Tag::Int(0)));
+        wolf.extra.set_body_stack(Some(armor));
+        let mut test_level = crate::health::TestLevel::new(0);
         // Levels change below 95%, 69% and 32% of the 64 points left, that is
         // after 4, 20 and 44 points of wear.
-        let hurt = |wolf: &mut crate::mobs::TestMob, damage: f32| {
-            wolf.mob.hurt_wolf_armor(&wolf.base, damage);
+        let mut hurt = |wolf: &mut crate::mobs::TestMob, damage: f32| {
+            wolf.mob
+                .hurt_wolf_armor(&wolf.base, &mut test_level.level(), damage);
             std::mem::take(&mut wolf.outbox)
         };
         let scutes = |events: &[MobEvent]| {

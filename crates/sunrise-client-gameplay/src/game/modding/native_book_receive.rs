@@ -5,8 +5,8 @@ use sunrise_gameplay_common::game::native_book_displays::Resources;
 use sunrise_sim::recipe_book::{DisplayResources, ModBookIndex, placement_sync as sync};
 struct RemoteResources<'a, 'w> {
     inner: Resources<'a, 'w, crate::game::ClientGame<'w>>,
-    recipes: BTreeMap<String, String>,
-    types: BTreeSet<String>,
+    recipes: BTreeMap<String, String>, // LOOKUP
+    types: BTreeSet<String>,           // LOOKUP
 }
 impl DisplayResources for RemoteResources<'_, '_> {
     fn book(&self, key: &mod_api::RecipeBookTypeKey) -> bool {
@@ -49,7 +49,7 @@ impl crate::game::ClientGame<'_> {
         data: &sync::CatalogBytes,
     ) -> Result<ModBookIndex, sync::Refusal> {
         let declarations = sync::decode_catalogue(&data.bytes)?;
-        let mut recipes = BTreeMap::new();
+        let mut recipes = BTreeMap::new(); // LOOKUP
         for category in &declarations {
             if category.target_menu != data.identity.menu.as_str()
                 || category.book.as_str() != data.identity.book.as_str()

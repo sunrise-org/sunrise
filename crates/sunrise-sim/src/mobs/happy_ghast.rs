@@ -11,9 +11,14 @@ use super::{
 };
 use crate::store::base::EntityBase;
 use sunrise_core::{
-    geometry::{Aabb, Vec3},
+    geometry::{
+        Aabb, Vec3,
+        trig::{DEG_TO_RAD, Mth},
+    },
     random::RandomSource,
 };
+
+const HARNESSES: &str = "minecraft:harnesses";
 
 // Happy ghast state: `head` the harness, `scratch[0]` 1 once set up as a
 // baby, 2 as an adult and 3 awaiting the grown-up brain callback,
@@ -388,9 +393,16 @@ struct GhastTempt {
     calm_down: i32,
 }
 impl GhastTempt {
-    fn wants(m: &Mob, item: &Option<std::sync::Arc<str>>) -> bool {
+    fn wants(m: &Mob, w: &MobWorld, item: &Option<std::sync::Arc<str>>) -> bool {
         let Some(i) = item else { return false };
-        let harness = !wearing_harness(m) && !m.is_baby() && i.ends_with("_harness");
+        let harness = !wearing_harness(m)
+            && !m.is_baby()
+            && w.items.is_some_and(|items| {
+                items
+                    .item_tags
+                    .get(HARNESSES)
+                    .is_some_and(|t| t.contains(&**i))
+            });
         harness || m.kind.food.iter().any(|f| f.as_str() == &**i)
     }
 }
@@ -417,7 +429,9 @@ impl Goal for GhastTempt {
         // .ignoreLineOfSight().range(TEMPT_RANGE 16)): creative players too.
         // The selector (the held items) comes before the range in
         // `TargetingConditions.test`, and the range asks the visibility.
-        if !p.alive || p.spectator || !(Self::wants(m, &p.main_hand) || Self::wants(m, &p.off_hand))
+        if !p.alive
+            || p.spectator
+            || !(Self::wants(m, cx.w, &p.main_hand) || Self::wants(m, cx.w, &p.off_hand))
         {
             return false;
         }
@@ -559,8 +573,8 @@ pub fn ridden(m: &mut Mob) {
     m.ai.nav.stop();
     let (mut forward, mut up) = (0.0, 0.0);
     if r.forward != 0.0 {
-        let mut f = r.pitch.to_radians().cos();
-        let mut u = -r.pitch.to_radians().sin();
+        let mut f = (r.pitch * DEG_TO_RAD).mcos();
+        let mut u = -(r.pitch * DEG_TO_RAD).msin();
         if r.forward < 0.0 {
             f *= -0.5;
             u *= -0.5;
@@ -673,12 +687,6 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     }
     super::nether::ghast_anim(s, p);
 }
-/// Texture of the harness layer for the worn item.
-pub fn harness_texture(item: &str) -> Option<String> {
-    let name = item.strip_prefix("minecraft:")?;
-    name.ends_with("_harness")
-        .then(|| format!("entity/equipment/happy_ghast_body/{name}"))
-}
 /// Events for the player getting on or off.
 pub fn goggles(down: bool, m: &Mob, base: &EntityBase) -> MobEvent {
     MobEvent::Sound(
@@ -696,14 +704,6 @@ pub fn goggles(down: bool, m: &Mob, base: &EntityBase) -> MobEvent {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_harness_names_its_texture() {
-        assert_eq!(
-            harness_texture("minecraft:red_harness").as_deref(),
-            Some("entity/equipment/happy_ghast_body/red_harness")
-        );
-        assert_eq!(harness_texture("minecraft:saddle"), None);
-    }
     #[test]
     fn travel_speed_is_five_thirds_of_the_flying_speed() {
         assert!((f64::from(AIR_SPEED) - FLYING_SPEED * 5.0 / 3.0).abs() < 1e-7);

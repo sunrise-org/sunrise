@@ -21,6 +21,7 @@ use sunrise_level::assets::Properties;
 use sunrise_level::biome::Biomes;
 use sunrise_level::chunk::LevelShape;
 use sunrise_level::chunk_streamer::chunk_pos_is_valid;
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_level::light::LightTables;
 use sunrise_sim::vanillagen::VanillaTerrain;
 use sunrise_world::worldgen::generator::GeneratorWorker;
@@ -47,7 +48,7 @@ fn panic_message(payload: Box<dyn std::any::Any + Send>) -> String {
 /// Dropping `ServerGame` closes every remaining entry and releases its pooled `GeneratorWorker`s.
 #[derive(Default)]
 pub(in crate::game) struct DetachedGenerators(
-    std::cell::RefCell<std::collections::HashMap<Dim, Arc<DetachedGeneratorState>>>,
+    std::cell::RefCell<FxHashMap<Dim, Arc<DetachedGeneratorState>>>, // LOOKUP
 );
 
 impl DetachedGenerators {
@@ -67,6 +68,7 @@ impl DetachedGenerators {
 
     fn close_all(&self) {
         for (_, state) in self.0.borrow_mut().drain() {
+            // ORDER-FREE: each state closes independently
             state.close();
         }
     }

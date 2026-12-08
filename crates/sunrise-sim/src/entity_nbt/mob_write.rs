@@ -1,4 +1,297 @@
 // Included in entity_nbt.rs to retain its private scope.
+
+/// The mob family's codec over [`MobFields`].
+pub struct MobCodec;
+
+/// `LivingEntity` and `Mob` save fields every mob shares; species fields stay with [`write_mob`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MobFields {
+    pub health: Option<f32>,
+    pub hurt_time: i16,
+    pub death_time: i16,
+    pub absorption: f32,
+    pub impulse_grace: i32,
+    pub invulnerable_time: i32,
+    pub fall_flying: bool,
+    pub sleeping_pos: Option<[i32; 3]>,
+    pub can_pick_up_loot: Option<bool>,
+    pub persistence_required: bool,
+    pub left_handed: bool,
+    pub no_ai: bool,
+    pub death_loot_table: Option<String>,
+    pub death_loot_table_seed: i64,
+}
+
+impl MobFields {
+    /// The finalized fields of a saved mob, which every mob load route decodes.
+    fn read(tag: &Compound) -> Self {
+        let on = |key| flag_value(tag.get_str(key), false);
+        let mut fields = Self {
+            health: float(tag.get_str("Health")).map(|h| h as f32),
+            hurt_time: number(tag.get_str("HurtTime")).unwrap_or(0) as i16,
+            death_time: number(tag.get_str("DeathTime")).unwrap_or(0) as i16,
+            absorption: float(tag.get_str("AbsorptionAmount")).map_or(0.0, |h| h as f32),
+            impulse_grace: number(tag.get_str("current_impulse_context_reset_grace_time"))
+                .unwrap_or(0) as i32,
+            invulnerable_time: match tag.get_str("invulnerable_time") {
+                Some(Tag::Int(ticks)) => *ticks,
+                _ => 0,
+            },
+            fall_flying: on("FallFlying"),
+            sleeping_pos: match tag.get_str("sleeping_pos") {
+                Some(Tag::IntArray(pos)) if pos.len() == 3 => Some([pos[0], pos[1], pos[2]]),
+                _ => None,
+            },
+            can_pick_up_loot: tag
+                .get_str("CanPickUpLoot")
+                .and_then(int_value)
+                .map(|value| value as i8 != 0),
+            persistence_required: on("PersistenceRequired"),
+            left_handed: on("LeftHanded"),
+            no_ai: on("NoAI"),
+            death_loot_table: text(tag.get_str("DeathLootTable")),
+            death_loot_table_seed: number(tag.get_str("DeathLootTableSeed")).unwrap_or(0),
+        };
+        <MobCodec as crate::store::codec::FamilyCodec<Self>>::finalize(&mut fields);
+        fields
+    }
+}
+
+impl crate::store::codec::FamilyCodec<MobFields> for MobCodec {
+    const OWNS: &'static [&'static str] = &[
+        "Health",
+        "HurtTime",
+        "DeathTime",
+        "AbsorptionAmount",
+        "current_impulse_context_reset_grace_time",
+        "current_explosion_impact_pos",
+        "attributes",
+        "active_effects",
+        "FallFlying",
+        "sleeping_pos",
+        "Brain",
+        "last_hurt_by_player",
+        "last_hurt_by_player_memory_time",
+        "last_hurt_by_mob",
+        "ticks_since_last_hurt_by_mob",
+        "equipment",
+        "locator_bar_icon",
+        "invulnerable_time",
+        "Team",
+        "sunrise:death_canceled",
+        "sunrise:finalize",
+        "CanPickUpLoot",
+        "PersistenceRequired",
+        "drop_chances",
+        "leash",
+        "home_radius",
+        "home_pos",
+        "LeftHanded",
+        "DeathLootTable",
+        "DeathLootTableSeed",
+        "NoAI",
+        "HandItems",
+        "ArmorItems",
+        "HandDropChances",
+        "ArmorDropChances",
+        "Dimension",
+        "HurtByTimestamp",
+        "Leashed",
+        "Saddle",
+        "anger_end_time",
+        "angry_at",
+        "profile",
+        "hidden_layers",
+        "main_hand",
+        "pose",
+        "immovable",
+        "hide_description",
+        "description",
+        "Age",
+        "ForcedAge",
+        "AgeLocked",
+        "InLove",
+        "LoveCause",
+        "IsBaby",
+        "CanBreakDoors",
+        "DrownedConversionTime",
+        "InWaterTime",
+        "StrayConversionTime",
+        "FreezingTime",
+        "CanJoinRaid",
+        "PatrolLeader",
+        "Patrolling",
+        "patrol_target",
+        "RaidId",
+        "Wave",
+        "Offers",
+        "Inventory",
+        "Owner",
+        "Sitting",
+        "CollarColor",
+        "EggLayTime",
+        "IsChickenJockey",
+        "SkeletonTrap",
+        "SkeletonTrapTime",
+        "variant",
+        "sound_variant",
+        "Trusted",
+        "Sleeping",
+        "Type",
+        "Crouching",
+        "stew_effects",
+        "RabbitType",
+        "MoreCarrotTicks",
+        "HasLeftHorn",
+        "HasRightHorn",
+        "IsScreamingGoat",
+        "powered",
+        "Fuse",
+        "ExplosionRadius",
+        "ignited",
+        "Trusting",
+        "MainGene",
+        "HiddenGene",
+        "IsImmuneToZombification",
+        "TimeInOverworld",
+        "CannotBeHunted",
+        "CannotHunt",
+        "EatingHaystack",
+        "Bred",
+        "Temper",
+        "Tame",
+        "LastPoseTick",
+        "Variant",
+        "ChestedHorse",
+        "Items",
+        "Strength",
+        "DespawnDelay",
+        "BatFlags",
+        "has_egg",
+        "VillagerData",
+        "VillagerDataFinalized",
+        "Gossips",
+        "Xp",
+        "ConversionTime",
+        "ConversionPlayer",
+        "FoodLevel",
+        "LastGossipDecay",
+        "LastRestock",
+        "RestocksToday",
+        "GotFish",
+        "Moistness",
+        "wander_target",
+        "FromBucket",
+        "from_bucket",
+        "type",
+        "PuffState",
+        "DuplicationCooldown",
+        "listener",
+        "fuse",
+        "pickup_timer",
+        "HasNectar",
+        "HasStung",
+        "CannotEnterHiveTicks",
+        "CropsGrownSincePollination",
+        "TicksSincePollination",
+        "hive_pos",
+        "flower_pos",
+        "Invul",
+        "PlayerCreated",
+        "Pumpkin",
+        "anger",
+        "state",
+        "scute_time",
+        "AttackTick",
+        "StunTick",
+        "RoarTick",
+        "bound_pos",
+        "life_ticks",
+        "owner",
+        "Lifetime",
+        "carriedBlockState",
+        "AttachFace",
+        "Peek",
+        "Color",
+        "still_timeout",
+        "DarkTicksRemaining",
+        "anchor_pos",
+        "size",
+        "Size",
+        "wasOnGround",
+        "Sheared",
+        "sheared",
+        "next_weather_age",
+        "weather_state",
+        "ExplosionPower",
+        "SpellTicks",
+        "Johnny",
+    ];
+
+    fn write_fields(value: &MobFields, out: &mut Compound) {
+        if value.invulnerable_time > 0 {
+            out.insert(
+                "invulnerable_time".into(),
+                Tag::Int(value.invulnerable_time),
+            );
+        }
+        if let Some(health) = value.health {
+            out.insert("Health".into(), Tag::Float(health.max(0.0).to_bits()));
+        }
+        out.insert("HurtTime".into(), Tag::Short(value.hurt_time));
+        out.insert("DeathTime".into(), Tag::Short(value.death_time));
+        out.insert(
+            "AbsorptionAmount".into(),
+            Tag::Float(value.absorption.to_bits()),
+        );
+        out.insert(
+            "current_impulse_context_reset_grace_time".into(),
+            Tag::Int(value.impulse_grace),
+        );
+        out.insert("FallFlying".into(), Tag::Byte(i8::from(value.fall_flying)));
+        if let Some(pos) = value.sleeping_pos {
+            out.insert("sleeping_pos".into(), Tag::IntArray(pos.to_vec()));
+        }
+        if let Some(loot) = value.can_pick_up_loot {
+            out.insert("CanPickUpLoot".into(), Tag::Byte(i8::from(loot)));
+        }
+        out.insert(
+            "PersistenceRequired".into(),
+            Tag::Byte(i8::from(value.persistence_required)),
+        );
+        out.insert("LeftHanded".into(), Tag::Byte(i8::from(value.left_handed)));
+        if let Some(table) = &value.death_loot_table {
+            out.insert("DeathLootTable".into(), string(table));
+        }
+        if value.death_loot_table_seed != 0 {
+            out.insert(
+                "DeathLootTableSeed".into(),
+                Tag::Long(value.death_loot_table_seed),
+            );
+        }
+        if value.no_ai {
+            out.insert("NoAI".into(), Tag::Byte(1));
+        }
+    }
+
+    fn read_fields(tag: &Compound) -> crate::store::codec::Decoded<MobFields> {
+        crate::store::codec::Decoded::Known(MobFields::read(tag))
+    }
+
+    /// `LivingEntity.setHealth`'s lower clamp (a NaN stays) and `Mob`'s normalized death loot table id.
+    fn finalize(value: &mut MobFields) {
+        if let Some(health) = value.health.as_mut()
+            && *health < 0.0
+        {
+            *health = 0.0;
+        }
+        value.death_loot_table = value
+            .death_loot_table
+            .take()
+            .and_then(|table| sunrise_game_data::identifier::normalize_id(&table));
+    }
+}
+
 /// The mob's entity compound. `registry` is what writes a field holding a block
 /// state (an enderman's `carriedBlockState`): without one, a caller that has no
 /// resources (unit tests, structure templates) keeps whatever the loaded
@@ -96,7 +389,7 @@ pub fn write_mob(
             map.saved.remove(&key.into());
         }
     }
-    if m.custom_name_changed(map.saved.get(&"CustomName".into()))
+    if m.custom_name_changed(map.saved.get_str("CustomName"))
         && let Some(name) = m.custom_name_tag()
     {
         map.saved.insert("CustomName".into(), name);
@@ -138,7 +431,7 @@ pub fn write_mob(
         // entity was loaded with. When the tag had no attributes list,
         // instances are not synthesized (SummonCommand without finalizeSpawn
         // saves attributes: []).
-        if let Some(Tag::List(list)) = map.get(&"attributes".into()) {
+        if let Some(Tag::List(list)) = map.get_str("attributes") {
             let modelled = [
                 ("minecraft:max_health", f64::from(m.attrs.max_health)),
                 ("minecraft:movement_speed", m.attrs.speed),
@@ -175,7 +468,7 @@ pub fn write_mob(
         .or_insert_with(|| Tag::List(Vec::new()));
     for attr in made {
         let base = crate::mobs::finalize::made_base(m, attr);
-        let mut list = match map.get(&"attributes".into()) {
+        let mut list = match map.get_str("attributes") {
             Some(Tag::List(l)) => l.clone(),
             _ => Vec::new(),
         };
@@ -724,7 +1017,7 @@ pub fn write_mob(
                 );
             }
             if id == "minecraft:horse" {
-                let loaded = map.get(&"Variant".into()).and_then(int_value);
+                let loaded = map.get_str("Variant").and_then(int_value);
                 let look = (m.extra.variant, m.extra.variant2);
                 let v = crate::mobs::equine::saved_variant(loaded, look.0, look.1);
                 map.insert("Variant".into(), Tag::Int(v));

@@ -3,7 +3,7 @@ use mod_api::__private::game::*;
 use mod_api::__private::{ClientCommandExecutor, RetainedCallback, RetainedFailure};
 use mod_api::LevelRef;
 use mod_api::PlayerRef;
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use sunrise_command::{Arg, ArgType, Context, Dispatcher};
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::text::{RED, Text};
@@ -17,6 +17,7 @@ use sunrise_gameplay_common::game::native_server::{
     argument_kinds::{custom_value, nbt_value, parsed_type, positional_value},
 };
 use sunrise_items::items::ItemStack;
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_level::world::World;
 use sunrise_sim::lan::abilities::PlayerAbilities;
 use sunrise_sim::store::occupant::ClientOccupant;
@@ -243,7 +244,7 @@ impl crate::game::ClientGame<'_> {
         None
     }
 
-    pub(in crate::game) fn client_lid_openers(&self) -> Option<&HashMap<(i32, i32, i32), i32>> {
+    pub(in crate::game) fn client_lid_openers(&self) -> Option<&FxHashMap<(i32, i32, i32), i32>> {
         None
     }
 

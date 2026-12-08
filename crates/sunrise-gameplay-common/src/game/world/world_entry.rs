@@ -27,7 +27,7 @@ pub fn bind_world_registry_tags(
         "worldgen/biome",
         |id| biomes.contains(id),
     )?;
-    let mut structures: std::collections::HashSet<String> = items
+    let mut structures: sunrise_core::fast_hash::FxHashSet<String> = items // LOOKUP
         .component_registry
         .ids("minecraft:worldgen/structure")
         .iter()
@@ -43,7 +43,7 @@ pub fn bind_world_registry_tags(
         "worldgen/structure",
         |id| structures.contains(id),
     )?;
-    let mut clocks: std::collections::HashSet<String> = items
+    let mut clocks: sunrise_core::fast_hash::FxHashSet<String> = items // LOOKUP
         .component_registry
         .ids("minecraft:world_clock")
         .iter()

@@ -255,8 +255,8 @@ fn component_patch(
     owner: &str,
     patch: &[(String, Option<mod_api::Tag>)],
 ) -> Result<std::collections::BTreeMap<String, serde_json::Value>, String> {
-    let mut seen = std::collections::BTreeSet::new();
-    let mut result = std::collections::BTreeMap::new();
+    let mut seen = std::collections::BTreeSet::new(); // LOOKUP
+    let mut result = std::collections::BTreeMap::new(); // LOOKUP
     for (id, value) in patch {
         if id.starts_with('!') {
             return Err(format!(

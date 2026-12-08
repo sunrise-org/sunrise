@@ -944,7 +944,7 @@ impl Projectile {
         }
     }
     /// `AbstractHurtingProjectile`: the kinds with an acceleration power.
-    pub(crate) fn is_hurting(&self) -> bool {
+    pub fn is_hurting(&self) -> bool {
         matches!(
             self.kind,
             ProjectileKind::LargeFireball { .. }
@@ -1366,7 +1366,7 @@ impl Projectile {
         self
     }
     /// `ThrowableItemProjectile.getItem`: typed stack at count 1 for throwables, else `None`.
-    pub(crate) fn thrown_item_stack(&self) -> Option<crate::items::ItemStack> {
+    pub fn thrown_item_stack(&self) -> Option<crate::items::ItemStack> {
         let mut stack = match &self.kind {
             ProjectileKind::Potion(stack, _) => (**stack).clone(),
             _ => {
@@ -1844,19 +1844,23 @@ impl Projectile {
     }
     /// AbstractHurtingProjectile.applyInertia, on both server and client.
     pub(crate) fn apply_hurting_inertia(&self, vel: &mut Vec3, water: bool) {
-        // WitherSkull.getInertia: 0.73 for dangerous skulls.
-        // Vanilla returns float inertia and widens it before scaling double motion.
+        // Vanilla's float inertia, widened before it scales the double motion.
         let inertia = f64::from(match self.kind {
-            ProjectileKind::WitherSkull { dangerous: true } => 0.73_f32,
             // AbstractWindCharge.getInertia and getLiquidInertia.
             ProjectileKind::WindCharge | ProjectileKind::BreezeWindCharge => 1.0_f32,
             _ if water => 0.8_f32,
+            // WitherSkull.getInertia: 0.73 for dangerous skulls, out of water.
+            ProjectileKind::WitherSkull { dangerous: true } => 0.73_f32,
             _ => 0.95_f32,
         });
         let v = *vel;
-        *vel = v
+        let next = v
             .add_vector(v.normalize().scale(self.acceleration))
             .scale(inertia);
+        // Entity.setDeltaMovement drops a non-finite motion.
+        if next.is_finite() {
+            *vel = next;
+        }
     }
 
     /// One tick: returns whether to keep the projectile and what it hit.
@@ -1991,7 +1995,7 @@ impl Projectile {
         let eps = f64::from(1.0e-5_f32);
         let deflated = self.bounds_at(pos).deflate(Vec3::new(eps, eps, eps));
         let far = from.distance_squared(to) > 0.999_990_000_000_252_6f64 * 0.999_990_000_000_252_6;
-        let mut cells = Vec::new();
+        let mut cells = smallvec::SmallVec::<[BlockPos; 8]>::new();
         let mut used = 0;
         let _ = sunrise_core::geometry::sweep_intersected_blocks(
             from,
@@ -2332,7 +2336,7 @@ impl Projectile {
             return (false, Hit::Entity { who, at });
         }
         if impact
-            && !(spit && best.is_some())
+            && !(spit && (best.is_some() || client_side))
             && let Some((at, cell, face)) = block
         {
             *pos = at;
@@ -2348,11 +2352,11 @@ impl Projectile {
             );
         }
         if self.kind == ProjectileKind::LlamaSpit {
-            // The 0.25 box touching anything but air discards the spit.
+            // The 0.25 box with no air cell discards the spit.
             let h = 0.125;
-            let touches = [-h, h].iter().any(|dx| {
-                [-h, h].iter().any(|dy| {
-                    [-h, h].iter().any(|dz| {
+            let no_air = [-h, h].iter().all(|dx| {
+                [-h, h].iter().all(|dy| {
+                    [-h, h].iter().all(|dz| {
                         !w.empty([
                             (from.x + dx).floor() as i32,
                             (from.y + dy + h).floor() as i32,
@@ -2361,7 +2365,7 @@ impl Projectile {
                     })
                 })
             });
-            if touches {
+            if no_air {
                 return (false, Hit::None);
             }
             if !defer_spit_motion || spit_hit == Hit::None {

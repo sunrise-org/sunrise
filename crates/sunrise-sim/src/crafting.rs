@@ -1308,13 +1308,13 @@ pub struct Recipes {
     /// `mymod:crusher`), in priority order: data packs merged, load conditions held.
     pub by_type: HashMap<String, std::sync::Arc<[crate::crafting::RecipeSnapshot]>>,
     // The unique IDs of this publication, even if an ID occurs in several types.
-    registry_ids: BTreeSet<String>,
+    registry_ids: BTreeSet<String>, // LOOKUP
     /// `category` and `group` of each crafting recipe, by file name.
     pub meta: HashMap<String, (String, String)>,
     /// Shared immutable item definitions from the loaded [`crate::items::Items`] snapshot.
     items: Arc<HashMap<Arc<str>, crate::items::ItemInfo>>,
     /// Index into `sunrise_level::dyes::DYES` for items carrying a default `dye` component.
-    dyes: HashMap<Arc<str>, usize>,
+    dyes: crate::fast_hash::FxHashMap<Arc<str>, usize>, // LOOKUP
     /// The `#minecraft:curse` enchantments.
     pub(crate) curses: HashSet<String>,
     /// The first cooking recipe of each kind taking each item, built at the
@@ -2431,7 +2431,7 @@ impl Recipes {
             registry_ids: BTreeSet::new(),
             meta: HashMap::new(),
             items: Arc::default(),
-            dyes: HashMap::new(),
+            dyes: crate::fast_hash::FxHashMap::default(),
             curses: HashSet::new(),
             cook_index: std::sync::OnceLock::new(),
             property_additions: PropertyAdditions::default(),
@@ -2658,7 +2658,7 @@ impl Recipes {
     }
     /// The published recipe IDs across all types, once each, in lexical order.
     pub fn registry_ids(&self) -> impl Iterator<Item = &str> {
-        self.registry_ids.iter().map(String::as_str)
+        self.registry_ids.iter().map(String::as_str) // ORDER-FREE: sorted keys
     }
     pub fn registry_contains(&self, id: &str) -> bool {
         self.registry_ids.contains(id)
@@ -3437,7 +3437,7 @@ mod tests {
             registry_ids: BTreeSet::new(),
             meta: HashMap::new(),
             items: Arc::default(),
-            dyes: HashMap::new(),
+            dyes: crate::fast_hash::FxHashMap::default(),
             curses: HashSet::new(),
             cook_index: Default::default(),
             property_additions: PropertyAdditions::default(),
@@ -3883,7 +3883,7 @@ mod tests {
             registry_ids: BTreeSet::new(),
             meta: HashMap::new(),
             items: Arc::default(),
-            dyes: HashMap::new(),
+            dyes: crate::fast_hash::FxHashMap::default(),
             curses: HashSet::new(),
             cook_index: Default::default(),
             property_additions: PropertyAdditions::default(),

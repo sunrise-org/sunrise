@@ -19,15 +19,12 @@ use sunrise_client::{
         CameraQuads, ScreenInputs, ScreenQuad, lightmap_brightness, nausea_has_effect,
     },
 };
-use sunrise_core::{
-    position::BlockPos,
-    random::{LegacyRandom, RandomSource},
-};
+use sunrise_core::{jmath, position::BlockPos, random::RandomSource};
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::is_valid_book_shelf::GameHooks as _;
 use sunrise_gameplay_common::game::weather_height::motion_blocking_height;
-use sunrise_items::blocks::{BlockFacts, Fluid};
+use sunrise_items::blocks::Fluid;
 use sunrise_level::assets::Properties;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_level::world::World;
@@ -38,8 +35,10 @@ use sunrise_sim::{
 use sunrise_world::dimension_type::{CardinalLight, Skybox};
 use sunrise_world::{
     environment_attributes::{AMBIENT_PARTICLES, Value as AttributeValue, attribute},
+    heightmap::HeightmapType,
     particle_options::{ParticleOptions as PersistentOptions, block_state_id},
     registry::BlockStateId,
+    worldgen::terrain::TerrainBlockStates as _,
 };
 
 /// `ScreenEffectRenderer.submit`'s block overlays in the order it draws them, which
@@ -104,32 +103,15 @@ fn splash_height(world: &World, properties: &Properties, x: i32, y: i32, z: i32)
     let lo = y.wrapping_sub(10);
     (top > world.bottom_y() && top <= hi && top >= lo).then_some(top)
 }
-/// The first block at or below `from` that blocks motion (leaves only when
-/// `leaves`, as MOTION_BLOCKING_NO_LEAVES skips them) or holds a fluid, plus one.
-fn motion_blocking_leaves(
-    world: &World,
-    facts: &BlockFacts,
-    x: i32,
-    z: i32,
-    from: i32,
-    leaves: bool,
-) -> i32 {
-    let mut y = from.min(world.top_y() - 1);
-    while y > world.bottom_y() {
-        let f = facts.get(world.block(x, y, z));
-        // #minecraft:leaves block motion, but MOTION_BLOCKING_NO_LEAVES skips them
-        // (their water still counts).
-        let blocks = if f.name.ends_with("_leaves") {
-            leaves
-        } else {
-            f.full_collision
-        };
-        if blocks || f.fluid != Fluid::None {
-            return y + 1;
-        }
-        y -= 1;
-    }
-    world.bottom_y()
+/// `getHeight(Heightmap.Types.MOTION_BLOCKING_NO_LEAVES, x, z)`, from the heightmap's own block rule.
+fn motion_blocking_no_leaves(world: &World, properties: &Properties, x: i32, z: i32) -> i32 {
+    (world.bottom_y() + 1..world.top_y())
+        .rev()
+        .find(|&y| {
+            HeightmapType::MotionBlockingNoLeaves
+                .is_opaque(properties.heightmap_state(world.block(x, y, z)))
+        })
+        .map_or(world.bottom_y(), |y| y + 1)
 }
 #[cfg(feature = "client")]
 impl crate::game::ClientGame<'_> {
@@ -197,13 +179,13 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game::client_side) fn forward(&self, lp: &crate::game::ClientTurn) -> [f64; 3] {
         let (yaw, pitch) = (
-            f64::from(lp.common.pl.yaw).to_radians(),
-            f64::from(lp.common.pl.pitch).to_radians(),
+            jmath::to_radians(f64::from(lp.common.pl.yaw)),
+            jmath::to_radians(f64::from(lp.common.pl.pitch)),
         );
         [
-            -yaw.sin() * pitch.cos(),
-            -pitch.sin(),
-            yaw.cos() * pitch.cos(),
+            -jmath::sin(yaw) * jmath::cos(pitch),
+            -jmath::sin(pitch),
+            jmath::cos(yaw) * jmath::cos(pitch),
         ]
     }
     /// `Camera.getNearPlane` at the FOV option, as `getFluidInCamera` asks for it.
@@ -935,7 +917,7 @@ impl crate::game::ClientGame<'_> {
                     ) == Some(false)
             };
             let height_no_leaves =
-                |p: [i32; 3]| motion_blocking_leaves(world, facts, p[0], p[2], i32::MAX, false);
+                |p: [i32; 3]| motion_blocking_no_leaves(world, properties, p[0], p[2]);
             let tables = &self.client.client_pack.context.mesh.tables;
             let model_offset = |state, x, z| tables.offset(state, x, z);
             let client_res =
@@ -1132,13 +1114,22 @@ impl crate::game::ClientGame<'_> {
         self.tick_pickups(lp);
         laps.lap("tp_pickups");
         let camera = self.client.particles.0.camera;
-        for (name, at, volume, pitch, delayed) in
+        for (name, at, volume, pitch, delayed, source) in
             std::mem::take(&mut self.client.particles.0.sounds)
         {
-            if delayed {
-                self.play_audio_distance_delayed(lp, name, at, volume, pitch, camera);
-            } else {
-                self.play_audio(lp, name, Some(at), volume, pitch);
+            match (delayed, source) {
+                (true, Some(source)) => {
+                    self.play_audio_distance_delayed_on(
+                        lp, source, name, at, volume, pitch, camera,
+                    );
+                }
+                (true, None) => {
+                    self.play_audio_distance_delayed(lp, name, at, volume, pitch, camera);
+                }
+                (false, Some(source)) => {
+                    self.play_audio_on(lp, source, name, Some(at), volume, pitch);
+                }
+                (false, None) => self.play_audio(lp, name, Some(at), volume, pitch),
             }
         }
     }
@@ -1245,7 +1236,9 @@ pub(in crate::game::client_side) fn tick_client_weather_effects(
     let biome_zoom = game.client.streaming.biome_zoom;
     let weather_block = cam_pos.map(|v| v.floor() as i32);
     // ClientLevel.tickWeatherEffects: rain splashes around the camera, and the rain sound.
-    let mut random = LegacyRandom::new(game.level_data.game_time.wrapping_mul(312_987_231));
+    let mut random = sunrise_level::random_source::seeded_client(
+        game.level_data.game_time.wrapping_mul(312_987_231),
+    );
     let radius = game.client.settings.weather_radius;
     let diameter = 2 * radius + 1;
     let count = (0.225 * (diameter * diameter) as f32 * rain * rain) as i32

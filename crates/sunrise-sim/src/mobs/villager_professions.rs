@@ -13,8 +13,8 @@ pub struct Profession {
     pub secondary_blocks: std::collections::HashSet<String>,
     pub requested: Vec<String>,
     pub sound: Option<std::sync::Arc<str>>,
-    held_names: std::collections::HashSet<String>,
-    acquire_names: std::collections::HashSet<String>,
+    held_names: crate::fast_hash::FxHashSet<String>, // LOOKUP
+    acquire_names: crate::fast_hash::FxHashSet<String>, // LOOKUP
     trade_keys: [Option<String>; 5],
     /// Complete declarative metadata, including explicit vanilla trade-level keys.
     pub definition: Option<mod_api::ProfessionDefinition>,
@@ -26,9 +26,9 @@ pub struct Profession {
 #[derive(Debug)]
 pub struct ResolvedProfessions {
     entries: Vec<Profession>,
-    by_name: std::collections::BTreeMap<String, usize>,
-    by_parts: std::collections::HashMap<String, std::collections::HashMap<String, String>>,
-    custom_poi: std::collections::HashMap<String, usize>,
+    by_name: std::collections::BTreeMap<String, usize>, // LOOKUP
+    by_parts: crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashMap<String, String>>, // LOOKUP
+    custom_poi: crate::fast_hash::FxHashMap<String, usize>, // LOOKUP
     by_poi: [Option<u8>; 13],
     pub pois: sunrise_world::poi::PoiSnapshot,
     /// The bound `point_of_interest_type` tags (`PoiTypeTags`): tag id to POI ids.
@@ -88,15 +88,16 @@ impl ResolvedProfessions {
                 );
             }
         }
-        let by_name: std::collections::BTreeMap<String, usize> = entries
+        let by_name: std::collections::BTreeMap<String, usize> = entries // LOOKUP
             .iter()
             .enumerate()
             .map(|(i, p)| (format!("minecraft:{}", p.id), i))
             .collect();
-        let mut by_parts: std::collections::HashMap<
+        // LOOKUP
+        let mut by_parts: crate::fast_hash::FxHashMap<
             String,
-            std::collections::HashMap<String, String>,
-        > = std::collections::HashMap::new();
+            crate::fast_hash::FxHashMap<String, String>, // LOOKUP
+        > = crate::fast_hash::FxHashMap::default();
         for p in &entries {
             by_parts
                 .entry("minecraft".to_owned())
@@ -146,7 +147,7 @@ impl ResolvedProfessions {
     }
     /// Canonical identities in this world's accepted profession table, in lexical order.
     pub fn registry_ids(&self) -> impl Iterator<Item = &str> {
-        self.by_name.keys().map(String::as_str)
+        self.by_name.keys().map(String::as_str) // ORDER-FREE: sorted keys
     }
     pub fn registry_contains(&self, id: &str) -> bool {
         self.by_name.contains_key(id)
@@ -193,8 +194,8 @@ impl ResolvedProfessions {
             .sort_by_key(|(owner, definition)| (definition.key.0.to_string(), owner.clone()));
         let mut errors = Vec::new();
         let seed = Self::vanilla();
-        let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        let mut pois: BTreeMap<String, Vec<mod_api::ProfessionKey>> = BTreeMap::new();
+        let mut owners: BTreeMap<String, Vec<String>> = BTreeMap::new(); // LOOKUP
+        let mut pois: BTreeMap<String, Vec<mod_api::ProfessionKey>> = BTreeMap::new(); // LOOKUP
         for (owner, definition) in &declarations {
             owners
                 .entry(definition.key.0.to_string())
@@ -258,6 +259,7 @@ impl ResolvedProfessions {
                 }
             }
         }
+        // ORDER-FREE: sorted keys
         for (key, mut owners) in owners {
             if owners.len() > 1 {
                 owners.sort();
@@ -269,6 +271,7 @@ impl ResolvedProfessions {
                 });
             }
         }
+        // ORDER-FREE: sorted keys
         for (poi, mut professions) in pois {
             if let Some(index) =
                 sunrise_world::poi::PoiType::from_id(&poi).and_then(|poi| seed.by_poi(poi))

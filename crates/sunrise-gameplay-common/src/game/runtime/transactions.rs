@@ -5,12 +5,7 @@ use mod_api::{
     __private::TransactionFrame, TransactionContext, TransactionLifecycle, TransactionScopeError,
 };
 use std::collections::{BTreeMap, HashMap};
-use sunrise_core::{
-    fast_hash::FxHashMap,
-    geometry::Vec3,
-    position::BlockPos,
-    random::{LegacyRandom, LevelRandom},
-};
+use sunrise_core::{fast_hash::FxHashMap, geometry::Vec3, position::BlockPos, random::LevelRandom};
 use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_items::equipment::Equipment;
 use sunrise_items::items::ItemStack;
@@ -1811,7 +1806,7 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             return Vec::new();
         };
         frame.levels.entry(level).capture_placement = false;
-        let mut seen = sunrise_level::fast_hash::FxHashSet::default();
+        let mut seen = sunrise_level::fast_hash::FxHashSet::default(); // LOOKUP
         let mut writes = Vec::new();
         let mut keep = |(x, y, z)| {
             if seen.insert((x, y, z)) {
@@ -1894,10 +1889,10 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
     fn journal_set_level_random(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
-        random: LegacyRandom,
+        random: LevelRandom,
     ) {
         self.journal_level_random(lp);
-        *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(random);
+        *lp.common.lv.world.random.get_mut() = random;
     }
     fn journal_level_random(&mut self, lp: &mut crate::game::Turn<Self::TurnSide>) {
         self.journal_active_level_random(lp, LevelRandom::clone);

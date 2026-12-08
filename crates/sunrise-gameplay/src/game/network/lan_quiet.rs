@@ -6,8 +6,9 @@
 //! feedback and no failure in anyone's chat. A batch waits in a queue and runs
 //! [`PER_TICK`] lines a player a tick, so a mod can't flood a server; each
 //! finished batch is one line in the server's log.
-use std::collections::{HashMap, VecDeque};
+use std::collections::VecDeque;
 use sunrise_gameplay_common::game::lan_actions::GuestCommand;
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_protocol::quiet;
 
 /// Lines a player may have waiting at most; a batch past it loses the rest.
@@ -88,7 +89,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        let mut left: HashMap<u32, usize> = HashMap::new();
+        let mut left: FxHashMap<u32, usize> = FxHashMap::default(); // LOOKUP
         let mut i = 0;
         loop {
             let Some(host) = self.server.lan.as_mut() else {

@@ -25,8 +25,9 @@ pub struct CarvingBlocks {
 impl CarvingBlocks {
     pub fn from_registry(
         registry: &BlockRegistry,
-        uncarvable: &BTreeSet<String>,
+        uncarvable: &BTreeSet<String>, // LOOKUP
     ) -> Result<Self, TerrainError> {
+        // ORDER-FREE: sorted keys, error only
         for name in uncarvable.iter().map(String::as_str).chain([
             "minecraft:grass_block",
             "minecraft:mycelium",

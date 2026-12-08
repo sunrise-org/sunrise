@@ -1,6 +1,6 @@
 use crate::game::server_side::beehives::GameHive;
 use sunrise_core::nbt::Tag;
-use sunrise_core::random::LegacyRandom;
+use sunrise_core::random::LevelRandom;
 use sunrise_sim::{
     beehive::HiveHost,
     mobs::{Mob, bee},
@@ -11,7 +11,8 @@ use sunrise_sim::{
 };
 
 impl HiveHost for GameHive<'_, '_> {
-    fn random(&mut self) -> &mut LegacyRandom {
+    type Random = LevelRandom;
+    fn random(&mut self) -> &mut Self::Random {
         self.lp.common.lv.world.random.get_mut()
     }
     fn bees_stay_in_hive(&self, _at: [i32; 3]) -> bool {

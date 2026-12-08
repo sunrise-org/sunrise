@@ -65,8 +65,8 @@ impl Lid {
 /// The first position of each moving piston in `block_ticks.moving_pistons` and in `World::moving_pistons`, taken before a tick's pushes.
 #[derive(Default)]
 pub struct PistonIndex {
-    pub(in crate::game) ticked: sunrise_level::fast_hash::FxHashMap<BlockPos, usize>,
-    pub(in crate::game) drawn: sunrise_level::fast_hash::FxHashMap<[i32; 3], usize>,
+    pub(in crate::game) ticked: sunrise_level::fast_hash::FxHashMap<BlockPos, usize>, // LOOKUP
+    pub(in crate::game) drawn: sunrise_level::fast_hash::FxHashMap<[i32; 3], usize>,  // LOOKUP
 }
 
 /// `Entity.getStepHeight` of each body, read before the push.
@@ -128,7 +128,7 @@ impl crate::game::CommonGame<'_> {
             .get(&pos)
             .filter(|&&i| ticked.get(i).is_some_and(|(p, _)| *p == pos))
             .copied()
-            .or_else(|| ticked.iter().position(|(p, _)| *p == pos));
+            .or_else(|| ticked.iter().position(|(p, _)| *p == pos)); // ORDER-FREE: Vec position, not the FxHashMap index
         let Some(state) = found.map(|i| ticked[i].1.shape_state()) else {
             return;
         };
@@ -139,7 +139,7 @@ impl crate::game::CommonGame<'_> {
             .get(&at)
             .filter(|&&i| drawn.get(i).is_some_and(|(p, _)| *p == at))
             .copied()
-            .or_else(|| drawn.iter().position(|(p, _)| *p == at));
+            .or_else(|| drawn.iter().position(|(p, _)| *p == at)); // ORDER-FREE: Vec position, not the FxHashMap index
         if let Some(i) = slot {
             drawn[i].1 = state;
         }

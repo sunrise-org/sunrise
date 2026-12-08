@@ -181,6 +181,7 @@ mod tests {
                             game.common.level.enabled_features.as_arc(),
                             session_lock.then(|| game.common.res.items())
                         );
+                        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                         let mut world = MotionWorld {
                             side: &side,
                             entities: &[],
@@ -193,6 +194,7 @@ mod tests {
                             health_rules: game.common.level_data.health_rules,
                             health: &game.common.health_resources,
                             tag_items: Some(game.common.res.items()),
+                            damage_tags: &damage_tags,
                             loop_context: &game.common.loop_context,
                             damage_hooks: &game.common.damage_hooks,
                             block_registries: Some(&game.common.ui.registries),
@@ -601,7 +603,7 @@ mod tests {
                 let Some(data) = level.block_entity_data(entity) else {
                     return;
                 };
-                let Some(Tag::String(material)) = data.get(&"Material".into()) else {
+                let Some(Tag::String(material)) = data.get_str("Material") else {
                     panic!("the saved panel has a material");
                 };
                 let state = level.block_state_id(&material.to_string_lossy()).unwrap();
@@ -743,7 +745,7 @@ mod tests {
                 let found = view.block_entity([3, 64, 3]).unwrap();
                 assert_eq!(Some(found), game.block_entity(lp2, level, [3, 64, 3]));
                 let saved = view.block_entity_data(found).unwrap();
-                assert_eq!(saved.get(&"Items".into()), Some(&Tag::List(Vec::new())));
+                assert_eq!(saved.get_str("Items"), Some(&Tag::List(Vec::new())));
                 let fields = found.fields();
                 let other_level = game.level_ref(level.epoch(), mod_api::DimensionKey::NETHER);
                 let other_entity =

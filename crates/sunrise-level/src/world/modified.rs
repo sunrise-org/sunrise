@@ -24,9 +24,9 @@ pub struct ModifiedChunks {
     // Ordered independently of the dirty set: an autosave leaves queue entries
     // in place until the eager loop visits them, including cooled-down ones.
     order: BTreeMap<u64, Key>,
-    queued: FxHashMap<Key, u64>,
+    queued: FxHashMap<Key, u64>, // LOOKUP
     sequence: u64,
-    next_save: FxHashMap<Key, Instant>,
+    next_save: FxHashMap<Key, Instant>, // LOOKUP
     // Queued `(sequence, key)` entries parked until their save cooldown expires
     // so eager passes don't rescan thousands of cooling chunks every tick.
     cooling: BinaryHeap<Reverse<(Instant, u64, Key)>>,

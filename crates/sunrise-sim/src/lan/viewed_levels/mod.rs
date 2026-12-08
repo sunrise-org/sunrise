@@ -68,9 +68,9 @@ impl Drop for Counted {
 pub struct Viewed {
     areas: Areas,
     /// The `(loaded, ticking)` chunks the areas hold in each level they name.
-    counts: BTreeMap<String, (u32, u32)>,
+    counts: BTreeMap<String, (u32, u32)>, // LOOKUP
     /// The viewed levels open on the client, by dimension.
-    pub(super) views: BTreeMap<String, View>,
+    pub(super) views: BTreeMap<String, View>, // LOOKUP
     /// Its own level past its view.
     pub(in crate::lan) own: own::Own,
     /// The levels its client was told at Login: before revision 4 a viewed level is named by its
@@ -214,6 +214,7 @@ impl Hub {
                 v.areas.insert(owner.to_owned(), areas);
             }
             v.counts = counts;
+            // ORDER-FREE: sets a flag on every view
             for view in v.views.values_mut() {
                 view.dirty = true;
             }

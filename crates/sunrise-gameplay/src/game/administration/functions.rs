@@ -133,7 +133,7 @@ pub(in crate::game) fn creation_stack(
 
 pub(in crate::game) struct OverlayFiles {
     pub(in crate::game) files: Vec<(String, Vec<Vec<u8>>)>,
-    pub(in crate::game) read_errors: std::collections::BTreeMap<String, String>,
+    pub(in crate::game) read_errors: std::collections::BTreeMap<String, String>, // LOOKUP
     pub(in crate::game) priority_layers: Vec<sunrise_world::loot::RecipePriorityLayer>,
 }
 

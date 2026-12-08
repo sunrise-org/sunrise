@@ -203,8 +203,8 @@ pub fn blaze_anim(s: &State, p: &mut Poses) {
         part[2] = angle.msin() * 5.0;
         angle += PI / 2.0;
     }
-    p.yrot("head", s.y_rot.to_radians());
-    p.xrot("head", s.x_rot.to_radians());
+    p.yrot("head", s.y_rot * sunrise_core::geometry::trig::DEG_TO_RAD);
+    p.xrot("head", s.x_rot * sunrise_core::geometry::trig::DEG_TO_RAD);
 }
 
 /// `Ghast.explosionPower`'s `Extra::ints` slot.
@@ -405,7 +405,7 @@ impl Goal for GhastShoot {
                 }
             }
             if self.charge == 20 {
-                let yaw = m.yaw.to_radians();
+                let yaw = m.yaw * sunrise_core::geometry::trig::DEG_TO_RAD;
                 let view = [-f64::from(yaw.msin()), f64::from(yaw.mcos())];
                 let half = f64::from(m.height()) * 0.5;
                 let ty = (t.bounds.min_position().y + t.bounds.max_position().y) * 0.5;

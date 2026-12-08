@@ -322,6 +322,51 @@ impl ThrownTrident {
         self.in_ground_time = 0;
         self.needs_sync = true;
     }
+    /// `AbstractArrow.tick`'s opening: the shake counts down, and a trident stuck for over 4 ticks has dealt its damage.
+    pub fn tick_timers(&mut self) {
+        self.shake -= i32::from(self.shake > 0);
+        if self.in_ground_time > 4 {
+            self.dealt_damage = true;
+        }
+    }
+    /// `ThrownTrident.tick`'s Loyalty return towards `owner_eye`: true on a tick that pulled it, which leaves it without physics.
+    pub fn loyalty_return(
+        &mut self,
+        pos: &mut Vec3,
+        vel: &mut Vec3,
+        owner_eye: Option<Vec3>,
+    ) -> bool {
+        let Some(eye) =
+            owner_eye.filter(|_| self.loyalty > 0 && (self.dealt_damage || self.no_physics))
+        else {
+            return false;
+        };
+        self.no_physics = true;
+        self.in_ground = false;
+        self.loyalty_pull(pos, vel, eye);
+        true
+    }
+    /// `AbstractArrow.tick` for a trident with no physics: it turns along its motion, moves without a clip, then drags.
+    pub fn fly_without_physics(&mut self, pos: &mut Vec3, vel: &mut Vec3) {
+        self.in_ground_time = 0;
+        self.turn_towards_movement(*vel);
+        *pos = pos.add_vector(*vel);
+        self.finish_flight_motion(vel);
+    }
+    /// `AbstractArrow.onHitBlock` for a trident whose clip met a block at `at` along `flight`: backed off, stopped, stuck and shaking.
+    pub fn stick_in_block(&mut self, pos: &mut Vec3, vel: &mut Vec3, at: Vec3, flight: Vec3) {
+        *pos = crate::entities::arrows::back_off(at, flight);
+        *vel = Vec3::ZERO;
+        self.in_ground = true;
+        self.shake = 7;
+    }
+    /// The end of a flight tick: the 0.99 drag (air and `getWaterInertia` alike), then gravity unless stuck or without physics.
+    pub fn finish_flight_motion(&self, vel: &mut Vec3) {
+        *vel = vel.scale(f64::from(0.99_f32));
+        if !self.no_physics && !self.in_ground && !self.no_gravity {
+            *vel = vel.add_vector(Vec3::new(0.0, -0.05, 0.0));
+        }
+    }
     /// `ThrownTrident.tick`'s Loyalty return: pulled up and towards the owner's eye.
     pub fn loyalty_pull(&mut self, pos: &mut Vec3, vel: &mut Vec3, owner_eye: Vec3) {
         let v = Vec3::new(

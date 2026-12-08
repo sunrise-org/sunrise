@@ -12,7 +12,7 @@ mod owner_attachment_save_tests {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |n: &i32, _| Ok(Some([("n".into(), Tag::Int(*n))].into())),
-            decode: |c, _| match c.get(&"n".into()) {
+            decode: |c, _| match c.get_str("n") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },

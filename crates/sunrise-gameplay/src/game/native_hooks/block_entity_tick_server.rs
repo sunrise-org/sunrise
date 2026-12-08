@@ -76,7 +76,7 @@ pub(in crate::game) struct ServerBlockEntityData<'a> {
     pub(in crate::game) items: &'a Items,
     pub(in crate::game) journal: &'a mut OpenTransactions,
     pub(in crate::game) chunks: &'a ChunkMap,
-    pub(in crate::game) names: &'a FxHashMap<Pos, Tag>,
+    pub(in crate::game) names: &'a FxHashMap<Pos, Tag>, // LOOKUP
     pub(in crate::game) hoppers: &'a HashMap<Pos, HopperState>,
     pub(in crate::game) menu: Option<(&'a mut ModifiedChunks, &'a mut bool)>,
     pub(in crate::game) dirty: bool,

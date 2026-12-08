@@ -8,6 +8,11 @@ fn mob_from_nbt_at(
     authoritative: bool,
 ) -> Mob {
     let [yaw, pitch] = rotation(tag);
+    let empty = Compound::new();
+    let fields = MobFields::read(match tag {
+        Tag::Compound(saved) => saved,
+        _ => &empty,
+    });
     let mut m = if authoritative {
         Mob::with_random(kind, yaw, random)
     } else {
@@ -19,7 +24,7 @@ fn mob_from_nbt_at(
     base.pitch = pitch;
     m.head_pitch = pitch;
     // LivingEntity.readAdditionalSaveData: `setSharedFlag(7, getBooleanOr(FallFlying, false))`.
-    m.extra.fall_flying = flag(tag, "FallFlying");
+    m.extra.fall_flying = fields.fall_flying;
     read_mob_home(&mut m, tag);
     m.ground.on_ground = flag(tag, "OnGround");
     m.fall_distance = float(tag.get("fall_distance")).unwrap_or(0.0);
@@ -154,11 +159,11 @@ fn mob_from_nbt_at(
             crate::mobs::finalize::scale_changed(&mut m);
         }
     }
-    m.health = loaded_health(&m, float(tag.get("Health")));
+    m.health = loaded_health(&m, fields.health.map(f64::from));
     // LivingEntity.readAdditionalSaveData: `internalSetAbsorptionAmount`
     // stores the value as read; only `setAbsorptionAmount` clamps.
-    m.absorption = float(tag.get("AbsorptionAmount")).map_or(0.0, |h| h as f32);
-    m.hurt_time = i32::from(number(tag.get("HurtTime")).unwrap_or(0) as i16);
+    m.absorption = fields.absorption;
+    m.hurt_time = i32::from(fields.hurt_time);
     // What it holds (equipment.mainhand / offhand), when saved.
     if let Some(eq) = tag.get("equipment") {
         // The hands, armour, body and saddle: the one `equipment` codec.
@@ -184,14 +189,12 @@ fn mob_from_nbt_at(
     }
     mob_death::read(&mut m, tag);
     m.ai.ai_paused = ai_pause::read(tag);
-    m.impulse_grace_time =
-        number(tag.get("current_impulse_context_reset_grace_time")).unwrap_or(0) as i32;
+    m.impulse_grace_time = fields.impulse_grace;
     // Mob.readAdditionalSaveData overrides what the constructor set (copper
     // golems and elder guardians start persistent).
-    m.persistent = flag(tag, "PersistenceRequired");
-    m.extra.death_loot_table = text(tag.get("DeathLootTable"))
-        .and_then(|t| sunrise_game_data::identifier::normalize_id(&t));
-    m.extra.death_table_seed = number(tag.get("DeathLootTableSeed")).unwrap_or(0);
+    m.persistent = fields.persistence_required;
+    m.extra.death_loot_table = fields.death_loot_table;
+    m.extra.death_table_seed = fields.death_loot_table_seed;
     refs::read_last_hurt_by(&mut m, tag);
     // `NeutralMob.readPersistentAngerSaveData`: the anger end time and the
     // target come back with the mob.
@@ -246,18 +249,15 @@ fn mob_from_nbt_at(
         };
     }
     // AbstractPiglin.readAdditionalSaveData: getBooleanOr("CanPickUpLoot", true).
-    let piglin = matches!(
+    let abstract_piglin = matches!(
         m.species(),
         crate::mobs::Species::Piglin | crate::mobs::Species::PiglinBrute
     );
-    m.extra.pick_up_loot = tag
-        .get("CanPickUpLoot")
-        .and_then(int_value)
-        .map_or(piglin, |value| value as i8 != 0);
+    m.extra.pick_up_loot = fields.can_pick_up_loot.unwrap_or(abstract_piglin);
     let decoded_name = tag.get("CustomName").and_then(decode_custom_name_text);
     m.custom_name = decoded_name.as_ref().map(crate::text::Text::plain);
     m.custom_name_text = decoded_name;
-    m.extra.left_handed = flag(tag, "LeftHanded");
+    m.extra.left_handed = fields.left_handed;
     if let Some(Tag::Compound(c)) = tag.get("drop_chances") {
         let mut chances = [crate::mobs::drops::DEFAULT_DROP_CHANCE; 8];
         for (chance, slot) in chances.iter_mut().zip(crate::mobs::drops::SLOTS) {
@@ -278,7 +278,7 @@ fn mob_from_nbt_at(
         m.extra.love_cause = crate::save::uuid_from_tag(tag.get("LoveCause"));
     }
     m.name_visible = flag(tag, "CustomNameVisible");
-    m.no_ai = flag(tag, "NoAI");
+    m.no_ai = fields.no_ai;
     m.no_gravity = flag(tag, "NoGravity");
     m.glowing = flag(tag, "Glowing");
     m.ticks_frozen = number(tag.get("TicksFrozen")).unwrap_or(0) as i32;
@@ -319,10 +319,7 @@ fn mob_from_nbt_at(
     m.invulnerable_flag = flag(tag, "Invulnerable");
     // Entity.load: `getIntOr("invulnerable_time", 0)` — the entity-level
     // window (#916); the hurt cooldown never loads.
-    m.invulnerable_time = match tag.get("invulnerable_time") {
-        Some(Tag::Int(ticks)) => *ticks,
-        _ => 0,
-    };
+    m.invulnerable_time = fields.invulnerable_time;
     if m.species() == crate::mobs::Species::Bat {
         // Bat.readAdditionalSaveData: the raw BatFlags byte; bit 0 is resting.
         let flags = number(tag.get("BatFlags")).unwrap_or(0) as u8;
@@ -355,12 +352,8 @@ fn mob_from_nbt_at(
             .take(carrier_slots)
             .collect();
     }
-    if matches!(
-        m.species(),
-        crate::mobs::Species::Piglin
-            | crate::mobs::Species::PiglinBrute
-            | crate::mobs::Species::Hoglin
-    ) {
+    // AbstractPiglin and Hoglin.readAdditionalSaveData each read these.
+    if abstract_piglin || m.species() == crate::mobs::Species::Hoglin {
         m.extra.flag2 = flag(tag, "IsImmuneToZombification");
         m.extra.counter2 = number(tag.get("TimeInOverworld")).unwrap_or(0) as i32;
         if m.species() == crate::mobs::Species::Piglin {

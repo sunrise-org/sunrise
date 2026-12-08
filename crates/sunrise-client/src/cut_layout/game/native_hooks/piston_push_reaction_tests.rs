@@ -9,7 +9,7 @@ use std::{
 use sunrise_core::{
     geometry::Direction,
     position::{BlockPos, ChunkPos},
-    random::LegacyRandom,
+    random::{LegacyRandom, LevelRandom},
 };
 #[cfg(feature = "client")]
 use sunrise_gameplay_common::game::GameGameExt1;
@@ -104,7 +104,7 @@ pub(crate) struct Level {
     pub blocks: HashMap<BlockPos, BlockStateId>,
     pub(crate) air: BlockStateId,
     pub(crate) time: i64,
-    pub(crate) random: LegacyRandom,
+    pub(crate) random: LevelRandom,
 }
 #[cfg(feature = "client")]
 impl BlockEntityNeighbors for Level {}
@@ -119,7 +119,7 @@ impl LevelAccess for Level {
     fn is_loaded(&self, _: BlockPos) -> bool {
         true
     }
-    fn random(&mut self) -> &mut LegacyRandom {
+    fn random(&mut self) -> &mut LevelRandom {
         &mut self.random
     }
     fn game_time(&self) -> i64 {
@@ -158,7 +158,7 @@ pub(crate) fn exercise(
         blocks: HashMap::new(),
         air: registry.default_state("minecraft:air").unwrap(),
         time: 0,
-        random: LegacyRandom::new(42),
+        random: LevelRandom::for_level(LegacyRandom::new(42)),
     };
     let mut ticks = Ticks::new(0);
     for x in -1..=1 {

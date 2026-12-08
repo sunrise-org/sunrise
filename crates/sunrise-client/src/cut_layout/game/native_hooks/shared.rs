@@ -290,7 +290,7 @@ pub(in crate::game) mod tests {
                                 continue;
                             }
                             assert_eq!(entity.id(), "be_test:shared");
-                            assert_eq!(entity.nbt.get(&"energy".into()), Some(&Tag::Long(6300)));
+                            assert_eq!(entity.nbt.get_str("energy"), Some(&Tag::Long(6300)));
                             assert_eq!(
                                 handle
                                     .kind(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -356,7 +356,7 @@ pub(in crate::game) mod tests {
                             panic!("a level write did not create the declared block entity");
                         };
                         assert_eq!(entity.id(), "be_test:shared");
-                        assert_eq!(entity.nbt.get(&"energy".into()), Some(&Tag::Long(6300)));
+                        assert_eq!(entity.nbt.get_str("energy"), Some(&Tag::Long(6300)));
                     });
                 });
             },

@@ -3229,7 +3229,7 @@ type FrameKey = (usize, u128, usize);
 type Frame = Arc<std::sync::OnceLock<Result<Arc<[u8]>, String>>>;
 #[derive(Default)]
 struct FrameCache {
-    frames: crate::fast_hash::FxHashMap<FrameKey, Frame>,
+    frames: crate::fast_hash::FxHashMap<FrameKey, Frame>, // LOOKUP
     order: std::collections::VecDeque<FrameKey>,
     /// The bytes of the frames made and still here.
     bytes: usize,

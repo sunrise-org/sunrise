@@ -196,7 +196,7 @@ pub trait DensitySampler: std::fmt::Debug + Send + Sync {
 }
 /// Whether every sampler reachable from `root` is pointwise.
 pub fn is_pointwise(root: &Arc<dyn DensitySampler>) -> bool {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::fast_hash::FxHashSet::default(); // LOOKUP
     let mut stack = vec![root];
     while let Some(sampler) = stack.pop() {
         if !seen.insert(Arc::as_ptr(sampler) as *const () as usize) {

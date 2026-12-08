@@ -120,15 +120,15 @@ struct LiveTicker {
 
 #[derive(Default)]
 pub struct BlockEntities {
-    map: FxHashMap<Pos, BlockEntity>,
+    map: FxHashMap<Pos, BlockEntity>, // LOOKUP
     /// Runtime contents subscriptions, retired with their observer identity.
     pub contents_watches: ContentsWatches,
-    generations: FxHashMap<Pos, u64>,
+    generations: FxHashMap<Pos, u64>, // LOOKUP
     on_load: std::collections::VecDeque<(Pos, u64)>,
     data_load_enabled: bool,
     data_loads: std::collections::VecDeque<(Pos, u64)>,
     on_load_enabled: bool,
-    attachments: FxHashMap<Pos, Attachments>,
+    attachments: FxHashMap<Pos, Attachments>, // LOOKUP
     attachment_observer: Option<Arc<dyn AttachmentObserver<BlockEntityIdentity>>>,
     /// While a transaction is open (`defer_retirement`): the maps of block entities it
     /// removed or replaced, still bound to their index entries, by position and generation.
@@ -138,67 +138,67 @@ pub struct BlockEntities {
     /// `Level.blockEntityTickers`: positions and the slot each was given.
     tickers: Arc<Vec<(Pos, u32)>>,
     /// `LevelChunk.tickersInLevel`: the live slot of each ticking position.
-    live: FxHashMap<Pos, LiveTicker>,
+    live: FxHashMap<Pos, LiveTicker>, // LOOKUP
     /// Positions that may need a slot, in the order vanilla would have made
     /// it (`pendingBlockEntityTickers`), each with a token; decided at the
     /// next promotion from the block state then.
     added: Vec<(Pos, u32)>,
     /// The token of each position's pending entry: an entry whose token is
     /// not here any more was cancelled.
-    pending: FxHashMap<Pos, u32>,
+    pending: FxHashMap<Pos, u32>, // LOOKUP
     next_slot: u32,
     /// Whether a slot was freed since the list was last swept: otherwise
     /// every slot in it is still live, unless its block entity is `out`.
     freed: bool,
     /// Positions whose block entity `take` took and `put` has not brought
     /// back.
-    out: FxHashMap<Pos, Taken>,
+    out: FxHashMap<Pos, Taken>, // LOOKUP
     /// Positions a loaded chunk gave a new block entity over an old one: at
     /// the next tick their slot stays only if their block state ticks
     /// (`updateBlockEntityTicker`: rebind, or remove without a ticker).
-    replaced: FxHashSet<Pos>,
+    replaced: FxHashSet<Pos>, // LOOKUP
     /// `Ticking` by block state id; empty until the game builds it.
     states: Vec<Ticking>,
     mod_ticker_states: Option<Arc<ModTickerStates>>,
     /// The containers of mod blocks' block entities, by block state id;
     /// built with `states`.
-    mod_containers: FxHashMap<u32, Arc<ModContainer>>,
+    mod_containers: FxHashMap<u32, Arc<ModContainer>>, // LOOKUP
     /// The fluid tanks of mod blocks' block entities, by block state id;
     /// built with `states`, like the containers.
-    mod_fluids: FxHashMap<u32, Arc<ModFluidTanks>>,
+    mod_fluids: FxHashMap<u32, Arc<ModFluidTanks>>, // LOOKUP
     /// State-aware native factory ownership. Shared across level snapshots;
     /// an empty slice means the declarations have not yet been compiled.
     stateful_entities: Arc<[bool]>,
     /// The energy buffers of mod blocks' block entities, by block state id;
     /// built with `states`, like the containers. `None` until the game builds it: the
     /// declared-buffer table is built only by the server's block entity pass.
-    mod_energy: Option<FxHashMap<u32, Arc<ModEnergyBuffer>>>,
+    mod_energy: Option<FxHashMap<u32, Arc<ModEnergyBuffer>>>, // LOOKUP
     /// The positions of the mod block entities (`BlockEntity::Mod`) by chunk,
     /// for the renderer: the mesher lists block entities by their template,
     /// which leaves out a mod block whose template has none. One taken out
     /// (`take`) stays listed until `put` or `remove`.
-    mods: FxHashMap<(i32, i32), FxHashSet<Pos>>,
+    mods: FxHashMap<(i32, i32), FxHashSet<Pos>>, // LOOKUP
     /// Every block entity's position by chunk, taken-out ones (`take`) included until `put` or
     /// `remove`, so a column unloads without scanning the whole map.
-    columns: FxHashMap<(i32, i32), FxHashSet<Pos>>,
+    columns: FxHashMap<(i32, i32), FxHashSet<Pos>>, // LOOKUP
     /// The positions of the block entities that draw a bounding box (structure and test
     /// instance blocks, `shows_box`), so a frame looks at them without scanning the map.
     /// Like `mods`, one taken out stays listed until `put` or `remove`.
-    boxes: FxHashSet<Pos>,
+    boxes: FxHashSet<Pos>, // LOOKUP
     /// The signs a player's editor is on (`SignBlockEntity.playerWhoMayEdit`
     /// set), so the level's tick checks those alone instead of every sign.
-    sign_editors: FxHashSet<Pos>,
-    asleep: FxHashSet<Pos>,
+    sign_editors: FxHashSet<Pos>, // LOOKUP
+    asleep: FxHashSet<Pos>, // LOOKUP
     /// The sleeping positions that are hoppers, a subset of `asleep`: the item and
     /// vehicle scans look at these alone, never at another kind's sleep.
-    sleeping_hoppers: FxHashSet<Pos>,
+    sleeping_hoppers: FxHashSet<Pos>, // LOOKUP
     /// The block entities moving pistons carry, by destination column and position:
     /// out of the live map until they land.
-    carried: FxHashMap<(i32, i32), FxHashMap<Pos, carry::Carried>>,
+    carried: FxHashMap<(i32, i32), FxHashMap<Pos, carry::Carried>>, // LOOKUP
     column_unload_entries: u64,
     /// The API snapshots a client's mod block entities are ticked with
     /// (`take_client_snapshots`), by position.
-    client_snapshots: FxHashMap<Pos, ClientSnapshot>,
+    client_snapshots: FxHashMap<Pos, ClientSnapshot>, // LOOKUP
     /// Push-invalidated capability listeners notified whenever a block entity at `pos` is
     /// inserted (with new identity), removed, replaced, or cleared.
     capability_listeners: sunrise_mod_runtime::capability_generations::CapabilityListeners,
@@ -239,9 +239,9 @@ fn identity(pos: Pos, generations: &FxHashMap<Pos, u64>) -> BlockEntityIdentity 
 }
 
 fn retire_attachments(
-    maps: &mut FxHashMap<Pos, Attachments>,
+    maps: &mut FxHashMap<Pos, Attachments>, // LOOKUP
     observer: Option<&Arc<dyn AttachmentObserver<BlockEntityIdentity>>>,
-    generations: &FxHashMap<Pos, u64>,
+    generations: &FxHashMap<Pos, u64>, // LOOKUP
     pos: &Pos,
 ) {
     if let Some(previous) = maps.remove(pos) {
@@ -298,7 +298,7 @@ impl<'a> IntoIterator for &'a BlockEntities {
     type Item = (&'a Pos, &'a BlockEntity);
     type IntoIter = std::collections::hash_map::Iter<'a, Pos, BlockEntity>;
     fn into_iter(self) -> Self::IntoIter {
-        self.map.iter()
+        self.map.iter() // ORDER-FREE: no caller found by rg; read-only
     }
 }
 
@@ -442,6 +442,7 @@ impl BlockEntities {
         observer: Arc<dyn AttachmentObserver<BlockEntityIdentity>>,
     ) {
         self.unload_attachments();
+        // ORDER-FREE: bind keyed by identity; Sunrise-only
         for (pos, map) in &mut self.attachments {
             if map.has_index_entries() || map.has_index_binding() {
                 let _ = observer.bind(identity(*pos, &self.generations), map);
@@ -452,6 +453,7 @@ impl BlockEntities {
 
     fn unload_attachments(&self) {
         if let Some(observer) = &self.attachment_observer {
+            // ORDER-FREE: unload keyed by identity
             for pos in self.attachments.keys() {
                 observer.unload(identity(*pos, &self.generations));
             }
@@ -796,7 +798,7 @@ impl BlockEntities {
     }
     /// The positions of the signs a player's editor is on, in no order.
     pub fn sign_editors(&self) -> impl Iterator<Item = &Pos> {
-        self.sign_editors.iter()
+        self.sign_editors.iter() // ORDER-FREE: documented as no order; no caller
     }
     /// Drops `pos` from the signs an editor is on, for a sign that is gone or
     /// no longer holds one. `set_sign_editor` keeps the list itself.
@@ -819,12 +821,12 @@ impl BlockEntities {
     /// Whether any resident block entity is a container or mod block entity.
     pub fn has_container_candidates(&mut self) -> bool {
         if self.container_count_dirty {
-            self.container_count = self.map.values().filter(|e| is_container_entity(e)).count();
+            self.container_count = self.map.values().filter(|e| is_container_entity(e)).count(); // ORDER-FREE: count
             self.container_count_dirty = false;
         }
         debug_assert_eq!(
             self.container_count,
-            self.map.values().filter(|e| is_container_entity(e)).count()
+            self.map.values().filter(|e| is_container_entity(e)).count() // ORDER-FREE: count
         );
         self.container_count > 0
     }
@@ -848,12 +850,12 @@ impl BlockEntities {
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Pos, &mut BlockEntity)> {
         self.container_count_dirty = true;
         self.clear_asleep();
-        self.map.iter_mut()
+        self.map.iter_mut() // ORDER-FREE: per-entry edits, no order-sensitive effect
     }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut BlockEntity> {
         self.container_count_dirty = true;
         self.clear_asleep();
-        self.map.values_mut()
+        self.map.values_mut() // ORDER-FREE: per-entry edits, no order-sensitive effect
     }
     /// Lends the resident instance and the indexes needed for a journal before-image.
     /// Unlike a mutable simulation lookup, a read-only loan does not wake the row.
@@ -1149,6 +1151,7 @@ impl BlockEntities {
     }
     fn retire_taken(&mut self, mut gone: impl FnMut(&Pos) -> bool) {
         let mut out = std::mem::take(&mut self.out);
+        // ORDER-FREE: each gone entry is a keyed remove
         out.retain(|pos, _| {
             if gone(pos) {
                 self.remove(pos);
@@ -1164,6 +1167,7 @@ impl BlockEntities {
     /// sleep stay asleep (a moving player unloads chunks most ticks).
     pub fn unload(&mut self, mut gone: impl FnMut(&Pos) -> bool) {
         self.capability_listeners.invalidate_matching(&mut gone);
+        // ORDER-FREE: pure filter
         self.carried.retain(|_, payloads| {
             payloads.retain(|p, _| !gone(p));
             !payloads.is_empty()
@@ -1175,8 +1179,8 @@ impl BlockEntities {
         self.asleep = asleep;
         self.sleeping_hoppers = hoppers;
         let map = &self.map;
-        self.asleep.retain(|p| map.contains_key(p));
-        self.sleeping_hoppers.retain(|p| map.contains_key(p));
+        self.asleep.retain(|p| map.contains_key(p)); // ORDER-FREE: pure filter
+        self.sleeping_hoppers.retain(|p| map.contains_key(p)); // ORDER-FREE: pure filter
     }
     /// [`Self::unload`] of chunk `chunk`'s block entities: a column that goes, or comes again.
     pub fn unload_column(&mut self, chunk: (i32, i32)) {
@@ -1225,6 +1229,7 @@ impl BlockEntities {
         }
         self.clear_asleep();
         let mut gone = Vec::new();
+        // ORDER-FREE: each gone entry unloads keyed by position
         self.map.retain(|p, e| {
             let kept = keep(p, e);
             if !kept {
@@ -1389,6 +1394,7 @@ impl BlockEntities {
             );
             Arc::make_mut(&mut self.tickers).push((pos, slot));
         }
+        // ORDER-FREE: per-position cancel
         for pos in std::mem::take(&mut self.replaced) {
             if self.live.contains_key(&pos) && self.ticker_at(&pos, state(pos)) != Ticking::Yes {
                 self.cancel(&pos);

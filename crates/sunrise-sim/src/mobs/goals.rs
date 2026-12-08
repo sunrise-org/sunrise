@@ -11,6 +11,7 @@ use sunrise_core::{
     jmath,
     random::RandomSource,
 };
+use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 
 include!("goals/core.rs");
 
@@ -676,7 +677,7 @@ impl Mob {
                 if self.species() == Species::Breeze && *species != Species::IronGolem {
                     return false;
                 }
-                // Illager.canAttack spares a baby villager or trader.
+                // tag: minecraft:illager (Illager.canAttack spares a baby villager or trader)
                 if matches!(
                     self.species(),
                     Species::Evoker | Species::Vindicator | Species::Illusioner | Species::Pillager
@@ -868,15 +869,14 @@ impl Goal for Tempt {
                 if moved > 0.010_000_000_000_000_002 {
                     return false;
                 }
-                let (yaw, pitch) = look_angles(p.look);
+                let [pitch, yaw] = rotation(p);
                 if (pitch - self.rot[0]).abs() > 5.0 || (yaw - self.rot[1]).abs() > 5.0 {
                     return false;
                 }
             } else {
                 self.p = [p.position.x, p.position.y, p.position.z];
             }
-            let (yaw, pitch) = look_angles(p.look);
-            self.rot = [pitch, yaw];
+            self.rot = rotation(p);
         }
         self.can_use(m, cx)
     }
@@ -911,10 +911,9 @@ impl Goal for Tempt {
         }
     }
 }
-fn look_angles(look: [f64; 3]) -> (f64, f64) {
-    let yaw = (-look[0]).atan2(look[2]).to_degrees();
-    let pitch = (-look[1]).asin().to_degrees();
-    (yaw, pitch)
+/// `[getXRot, getYRot]` of the player: the yaw as stored, unwrapped like the entity's, the pitch from the look vector.
+fn rotation(p: &super::PlayerView) -> [f64; 2] {
+    [jmath::to_degrees(jmath::asin(-p.look[1])), f64::from(p.yaw)]
 }
 /// BreedGoal: walk to a partner in love and breed after 60 ticks.
 #[derive(Clone, Debug)]

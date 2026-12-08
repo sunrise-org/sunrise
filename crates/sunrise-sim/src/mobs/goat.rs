@@ -630,7 +630,7 @@ pub fn write_nbt(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
             );
         }
         None => {
-            memories.remove(&"minecraft:long_jump_cooling_down".into());
+            memories.remove_str("minecraft:long_jump_cooling_down");
         }
     }
 }

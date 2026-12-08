@@ -8,7 +8,7 @@ use std::sync::Arc;
 use sunrise_core::{
     geometry::Vec3,
     position::ChunkPos,
-    random::{LegacyRandom, RandomSource as _},
+    random::{LegacyRandom, LevelRandom, RandomSource as _},
 };
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
@@ -214,12 +214,14 @@ fn a_roll_is_the_engines_own_roll_for_the_same_seed_and_tool() {
             (ItemStack::new("minecraft:stick", 1), "minecraft:stick"),
         ] {
             for seed in 0..64 {
-                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(seed);
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(LegacyRandom::new(seed));
                 let rolled = game
                     .level_roll_loot(lp, level, "test:sift", ORIGIN, Some(&tool), None)
                     .unwrap();
                 let after = lp.common.lv.world.random.get_mut().next_long();
-                **lp.common.lv.world.random.get_mut() = LegacyRandom::new(seed);
+                *lp.common.lv.world.random.get_mut() =
+                    LevelRandom::for_level(LegacyRandom::new(seed));
                 let by_command = command_roll(game, lp, "test:sift", command_tool);
                 assert_eq!(
                     lp.common.lv.world.random.get_mut().next_long(),
@@ -246,7 +248,7 @@ fn weighted_pools_conditions_and_functions_roll_as_the_table_says() {
     let mut gravel_counts = std::collections::BTreeSet::new();
     game.with_turn(|game, lp| {
         for seed in 0..400 {
-            **lp.common.lv.world.random.get_mut() = LegacyRandom::new(seed);
+            *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(seed));
             let with_shovel = game
                 .level_roll_loot(lp, level, "test:sift", ORIGIN, Some(&shovel), None)
                 .unwrap();
@@ -302,7 +304,7 @@ fn a_table_with_a_random_sequence_draws_from_it_not_the_level() {
     let (mut game, level) = game(&mut resources, "sequence");
     game.with_turn(|game, lp| {
         let sequences = game.server.rand_sequences.clone();
-        **lp.common.lv.world.random.get_mut() = LegacyRandom::new(7);
+        *lp.common.lv.world.random.get_mut() = LevelRandom::for_level(LegacyRandom::new(7));
         let rolled = game
             .level_roll_loot(lp, level, "test:sequence", ORIGIN, None, None)
             .unwrap();

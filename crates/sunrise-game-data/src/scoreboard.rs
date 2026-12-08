@@ -810,16 +810,16 @@ pub struct Scoreboard {
     pub objectives: Vec<Objective>,
     objective_order: OpenOrder,
     /// `objectivesByCriteria`: each criteria's objectives in creation order.
-    by_criteria: BTreeMap<String, Vec<String>>,
+    by_criteria: BTreeMap<String, Vec<String>>, // LOOKUP
     /// `playerScores`: each holder's scores by objective. A holder stays
     /// tracked when its last objective is removed.
-    pub scores: BTreeMap<String, BTreeMap<String, Score>>,
+    pub scores: BTreeMap<String, BTreeMap<String, Score>>, // LOOKUP
     holder_order: OpenOrder,
-    pub display: BTreeMap<String, String>,
+    pub display: BTreeMap<String, String>, // LOOKUP
     // Kept pub in W2 while external read sites migrate to `teams()`; W3 makes it private.
     pub teams: Vec<Team>,
     team_order: OpenOrder,
-    team_of: BTreeMap<String, String>,
+    team_of: BTreeMap<String, String>, // LOOKUP
     team_revision: TeamRevision,
     team_index: TeamIndexCache,
     /// The identity the next added objective gets.
@@ -844,7 +844,7 @@ impl Default for Scoreboard {
     }
 }
 fn ranked<T>(items: &mut [T], order: &OpenOrder, name: impl Fn(&T) -> &str) {
-    let rank: BTreeMap<&str, usize> = order.iter().enumerate().map(|(i, k)| (k, i)).collect();
+    let rank: BTreeMap<&str, usize> = order.iter().enumerate().map(|(i, k)| (k, i)).collect(); // LOOKUP
     items.sort_by_key(|t| rank.get(name(t)).copied().unwrap_or(usize::MAX));
 }
 impl Scoreboard {
@@ -860,12 +860,12 @@ impl Scoreboard {
     }
     fn team_index(&self) -> &TeamIndex {
         let index = self.team_index.0.get_or_init(|| {
-            let mut by_name = FxHashMap::default();
+            let mut by_name = FxHashMap::default(); // LOOKUP
             by_name.reserve(self.teams.len());
             for (idx, team) in self.teams.iter().enumerate() {
                 by_name.insert(team.name.clone(), idx);
             }
-            let mut by_member = FxHashMap::default();
+            let mut by_member = FxHashMap::default(); // LOOKUP
             by_member.reserve(self.team_of.len());
             // ORDER-FREE: populates lookup-only FxHashMap.
             for (member, team_name) in &self.team_of {
@@ -962,11 +962,12 @@ impl Scoreboard {
         self.objective_order.remove(name);
         // Removing shifts the keys after it back.
         self.reorder_objectives();
-        self.display.retain(|_, o| o != name);
+        self.display.retain(|_, o| o != name); // ORDER-FREE: retain, no output order
         if let Some(list) = self.by_criteria.get_mut(&criteria) {
             list.retain(|n| n != name);
         }
         for s in self.scores.values_mut() {
+            // ORDER-FREE: each holder mutated independently
             s.remove(name);
         }
     }
@@ -1096,7 +1097,7 @@ impl Scoreboard {
     }
     /// Every holder on a team (`teamsByPlayer.keySet()`).
     pub fn team_members(&self) -> impl Iterator<Item = &str> {
-        self.team_of.keys().map(String::as_str)
+        self.team_of.keys().map(String::as_str) // ORDER-FREE: sorted keys
     }
 
     // teams
@@ -1413,7 +1414,7 @@ pub fn component_tag(c: &Comp) -> Tag {
 fn entity_uuids(tag: &mut Tag) {
     match tag {
         Tag::Compound(c) => {
-            let show_entity = matches!(c.get(&"action".into()), Some(Tag::String(a)) if a.to_string_lossy() == "show_entity");
+            let show_entity = matches!(c.get_str("action"), Some(Tag::String(a)) if a.to_string_lossy() == "show_entity");
             c.for_each_mut(|k, v| {
                 if show_entity && k.to_string_lossy() == "uuid" {
                     let ints = match v {

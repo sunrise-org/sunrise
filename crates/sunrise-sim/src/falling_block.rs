@@ -243,7 +243,7 @@ fn inside_blocks(
     original: Option<Vec3>,
     mut visit: impl FnMut(BlockPos, bool, Vec3, Vec3) -> bool,
 ) {
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = crate::fast_hash::FxHashSet::default(); // LOOKUP
     // checkInsideBlocks(from, to, ..): the iterations used plus one.
     let mut check = |from: Vec3, to: Vec3, max: i32| {
         let d = f64::from(1.0e-5_f32);

@@ -319,6 +319,7 @@ pub fn main() -> Result<()> {
                     .collect()
             })
             .unwrap_or_default();
+        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
         for op in f["ops"].as_array().unwrap() {
             let mut world = MotionWorld {
                 side: sunrise_client::motion::dry_side(),
@@ -332,6 +333,7 @@ pub fn main() -> Result<()> {
                 health_rules,
                 health: &resources.health,
                 tag_items: None,
+                damage_tags: &damage_tags,
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &sunrise_client::health::DamageHooks::NONE,

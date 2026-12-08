@@ -1818,6 +1818,7 @@ impl crate::game::ServerGame<'_> {
                 Some(self.items()),
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
+                server_damage_tags!(self),
             )
             .with_variants(self.world_variants())
             .with_reads(crate::game::entity_server::hit_reads_of!(lp; self))
@@ -2043,6 +2044,7 @@ impl crate::game::ServerGame<'_> {
                     loop_context: &self.common.loop_context,
                     damage_hooks: &self.common.damage_hooks,
                     tag_items: Some(server_world_items!(self)),
+                    damage_tags: server_damage_tags!(self),
                     block_registries: Some(&self.common.pack.block_registries),
                 };
                 $body

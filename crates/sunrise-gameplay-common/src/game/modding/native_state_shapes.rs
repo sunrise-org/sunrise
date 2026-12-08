@@ -78,7 +78,7 @@ pub trait NativeStateShapesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         world: &'a World,
         state: BlockStateId,
-        shulkers: &FxHashMap<[i32; 3], Shulker>,
+        shulkers: &FxHashMap<[i32; 3], Shulker>, // LOOKUP
         pos: [i32; 3],
         player_context: bool,
     ) -> (Outline<'a>, [f64; 3])
@@ -127,7 +127,7 @@ pub trait NativeStateShapesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         lp: &crate::game::Turn<Self::TurnSide>,
         world: &'a World,
         state: BlockStateId,
-        shulkers: &FxHashMap<[i32; 3], Shulker>,
+        shulkers: &FxHashMap<[i32; 3], Shulker>, // LOOKUP
         pos: [i32; 3],
         player_context: bool,
     ) -> impl Iterator<Item = [f64; 6]> + 'a
@@ -144,7 +144,7 @@ pub trait NativeStateShapesGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
         world: &World,
-        shulkers: &FxHashMap<[i32; 3], Shulker>,
+        shulkers: &FxHashMap<[i32; 3], Shulker>, // LOOKUP
         state: BlockStateId,
         pos: [i32; 3],
         kind: BlockShapeKind,

@@ -15,11 +15,11 @@ pub struct GuestList {
     rows: Vec<Guest>,
     bodies: BodyDirectory,
     simulation: Vec<usize>,
-    connections: FxHashMap<u32, usize>,
-    identities: FxHashMap<(u128, u32), usize>,
+    connections: FxHashMap<u32, usize>,        // LOOKUP
+    identities: FxHashMap<(u128, u32), usize>, // LOOKUP
     /// Block positions currently viewed through an open block-backed mod menu, mapped to row
     /// indexes in join order so external container writes can skip unviewed blocks in O(1).
-    block_mod_menus: FxHashMap<crate::block_entities::Pos, Vec<usize>>,
+    block_mod_menus: FxHashMap<crate::block_entities::Pos, Vec<usize>>, // LOOKUP
 }
 impl GuestList {
     /// The row index of the guest admitted as exactly this connection incarnation.
@@ -78,7 +78,7 @@ impl GuestList {
         players: &'a impl PlayerBodies,
     ) -> (
         Vec<super::entity::Viewer<'a>>,
-        crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>,
+        crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>, // LOOKUP
     ) {
         self.tracking_viewers_and_views(
             visible,
@@ -104,7 +104,7 @@ impl GuestList {
         players: &'a impl PlayerBodies,
     ) -> (
         Vec<super::entity::Viewer<'a>>,
-        crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>,
+        crate::fast_hash::FxHashMap<i32, (u128, &'a sunrise_mod_runtime::attachments::Attachments)>, // LOOKUP
     ) {
         use super::viewed_levels::entities::tracks_view;
         let viewing = !views.is_empty();
@@ -115,7 +115,7 @@ impl GuestList {
                 .any(|g| visible(g) && g.negotiated_attachment_sync());
         let (mut outputs, mut views) = (outputs.into_iter(), views.iter_mut());
         let mut viewers = Vec::with_capacity(outputs.size_hint().0 + views.len());
-        let mut player_attachments = crate::fast_hash::FxHashMap::default();
+        let mut player_attachments = crate::fast_hash::FxHashMap::default(); // LOOKUP
         for g in self.rows.iter_mut() {
             let mode = players
                 .mode_view(g.player)

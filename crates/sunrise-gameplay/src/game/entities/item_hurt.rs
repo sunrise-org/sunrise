@@ -112,6 +112,9 @@ impl crate::game::ServerGame<'_> {
                 self.server.item_destroyed_damage = Some((id, damage_type.to_owned()));
             } else {
                 let contents = item.hurt(self.common.res.items(), 0).unwrap_or_default();
+                if let Some(key) = item_entity_key(lp, id) {
+                    self.assign_item_stack(lp, key, &item.stack);
+                }
                 self.spawn_destroyed_contents(
                     lp,
                     contents.into_iter().map(|stack| (stack, at)).collect(),

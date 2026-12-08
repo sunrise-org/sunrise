@@ -301,7 +301,7 @@ impl Brain {
         }
     }
     /// `Sensor.randomlyDelayStart` for both sensors, from the warden's random.
-    pub fn delay_sensors(&mut self, random: &mut LegacyRandom) {
+    pub fn delay_sensors(&mut self, random: &mut impl RandomSource) {
         for s in &mut self.sensors {
             *s = i64::from(random.next_int_bound(20).unwrap_or(0));
         }

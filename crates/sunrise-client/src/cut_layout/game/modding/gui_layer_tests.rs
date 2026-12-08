@@ -356,6 +356,7 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
                         lp.common.lv.world.set(2, y, 2, water).unwrap();
                     }
                     let player = lp.common.pl.player.as_mut().unwrap();
+                    let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                     MotionWorld {
                         entities: &[],
                         player,
@@ -367,6 +368,7 @@ fn health_extraction_runs_only_in_the_vanilla_layer_body() {
                         health_rules: game.common.level_data.health_rules,
                         health: &game.common.health_resources,
                         tag_items: None,
+                        damage_tags: &damage_tags,
                         loop_context: &game.common.loop_context,
                         side: dry_side(),
                         damage_hooks: &game.common.damage_hooks,

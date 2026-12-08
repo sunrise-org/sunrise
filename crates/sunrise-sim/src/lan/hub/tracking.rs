@@ -401,6 +401,13 @@ impl Hub {
         });
     }
 
+    /// `TrackedEntity.seenBy`: whether the client of player `uuid` tracks entity `id`.
+    pub fn viewer_tracks_entity(&self, uuid: u128, id: i32) -> bool {
+        self.guests
+            .iter()
+            .any(|g| g.uuid == uuid && g.tracker.is_tracking(id))
+    }
+
     pub(in crate::lan) fn remove_guest(
         &mut self,
         i: usize,

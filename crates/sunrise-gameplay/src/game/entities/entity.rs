@@ -1158,6 +1158,7 @@ impl crate::game::ServerGame<'_> {
                 Some(server_world_items!(self)),
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
+                server_damage_tags!(self),
             )
             .no_push(),
             sunrise_sim::block_contact::Contact {
@@ -1210,6 +1211,7 @@ impl crate::game::ServerGame<'_> {
             Some(server_world_items!(self)),
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
+            server_damage_tags!(self),
         );
         step_on(StepLevel::Server(&mut level), step, velocity)
     }
@@ -1459,7 +1461,7 @@ impl crate::game::ServerGame<'_> {
         let at = motion.pos;
         let in_rain = game.rain_falls_on(&*access_lp, at, shot.bounds_at(at).max_position().y);
         if let Some(pitch) =
-            shot.finish_block_effects(&mut *motion.random, fire_before, was_on_fire, in_rain)
+            shot.finish_block_effects(motion.random, fire_before, was_on_fire, in_rain)
         {
             game.server_play_sound(
                 "minecraft:entity.generic.extinguish_fire",
@@ -1615,6 +1617,7 @@ impl crate::game::ServerGame<'_> {
             Some(server_world_items!(self)),
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
+            server_damage_tags!(self),
         )
         .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None))
         .with_reads(crate::game::entity_server::hit_reads_of!(lp; self));
@@ -1922,6 +1925,7 @@ macro_rules! damage_level_at {
                 Some(server_world_items!($game)),
                 Some(&$game.common.pack.block_registries),
                 &$game.common.damage_hooks,
+                server_damage_tags!($game),
             )
             .attacked_by($attack)
             .no_push()
@@ -1941,6 +1945,7 @@ macro_rules! damage_level_at {
                 Some(server_world_items!($game)),
                 Some(&$game.common.pack.block_registries),
                 &$game.common.damage_hooks,
+                server_damage_tags!($game),
             )
             .attacked_by($attack)
             .with_knockback_credit($credit)

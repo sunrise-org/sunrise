@@ -22,6 +22,8 @@ use sunrise_gameplay_common::game::{
     passengers_common::is_minecart_kind,
 };
 use sunrise_protocol::packets::play::{self, Serverbound as S};
+#[cfg(feature = "client")]
+use sunrise_sim::mobs::{Species, riders};
 use sunrise_sim::store::base::{BaseFlags, EntityBase};
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
@@ -78,6 +80,22 @@ impl RideRules<ClientOccupant> for ClientRideRules<'_, '_> {
     ) -> bool {
         true
     }
+}
+
+/// `Piglin.getTopPassenger`: down the first passengers from `vehicle`, to the last of the hoglin's stack of baby piglins.
+#[cfg(feature = "client")]
+fn piglin_stack_top(
+    graph: &RidingGraph<ClientOccupant>,
+    vehicle: ClientOccupant,
+) -> ClientOccupant {
+    let mut top = vehicle;
+    for _ in 1..riders::MAX_PASSENGERS_ON_ONE_HOGLIN {
+        let Some(first) = graph.first_passenger(top) else {
+            break;
+        };
+        top = first;
+    }
+    top
 }
 
 #[cfg(feature = "client")]
@@ -287,6 +305,10 @@ impl crate::game::ClientGame<'_> {
         {
             let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
             let rules = ClientRideRules { facts: &facts };
+            let mobs = &lp.common.lv.bodies.mobs;
+            let on_hoglin = mobs
+                .get(vehicle_key)
+                .is_some_and(|m| m.species() == Species::Hoglin);
             let mut edit = self.client.replica_store.edit();
             edit.eject_passengers(ClientOccupant(vehicle_key));
             for passenger in passengers {
@@ -294,14 +316,18 @@ impl crate::game::ClientGame<'_> {
                     continue;
                 };
                 edit.stop_riding(ClientOccupant(rider));
+                let baby_piglin = mobs
+                    .get(rider)
+                    .is_some_and(|m| m.species() == Species::Piglin && m.is_baby());
+                let target = if on_hoglin && baby_piglin {
+                    piglin_stack_top(edit.view().riding(), ClientOccupant(vehicle_key))
+                } else {
+                    ClientOccupant(vehicle_key)
+                };
                 if edit
-                    .start_riding(
-                        ClientOccupant(rider),
-                        ClientOccupant(vehicle_key),
-                        true,
-                        &rules,
-                    )
+                    .start_riding(ClientOccupant(rider), target, true, &rules)
                     .is_ok()
+                    && target.key() == vehicle_key
                 {
                     seated.push(passenger);
                 }
@@ -311,6 +337,10 @@ impl crate::game::ClientGame<'_> {
         self.sync_passenger_caches(vehicle as u32, &seated);
         if !was_aboard && local.is_some_and(|me| self.has_indirect_passenger(vehicle_key, me)) {
             self.board_local_player(lp, kind);
+        }
+        let own = self.client.remote.as_ref().map(|r| r.entity_id);
+        if own.is_some_and(|me| seated.contains(&me)) {
+            self.start_ridden_sound(lp, vehicle_key);
         }
     }
 
@@ -659,6 +689,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<EntityKey> {
         let root = self.driven_root()?;
         let at = Vec3::new(position[0], position[1], position[2]);
+        // fallback: Entity.absSnapRotationTo clamps a pitch, it is not a wire id
         let rotation = (yaw % 360.0, pitch.clamp(-90.0, 90.0) % 360.0);
         self.write_vehicle_state(root, Some((at, rotation)), None, None);
         Some(root)
@@ -910,6 +941,11 @@ impl crate::game::ClientGame<'_> {
             self.client.remote.as_ref().and_then(|r| r.tags.as_ref()),
             None,
             hooks,
+            self.client
+                .remote
+                .as_ref()
+                .and_then(|r| r.tag_generation())
+                .expect("a predicted mount's world has synced tags"),
         )
         .on_client(true)
     }

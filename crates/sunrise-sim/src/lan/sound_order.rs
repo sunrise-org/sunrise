@@ -16,7 +16,7 @@ use sunrise_protocol::{
 
 #[derive(Default)]
 pub(super) struct SoundOrder {
-    protected: FxHashSet<i32>,
+    protected: FxHashSet<i32>, // LOOKUP
     removed: Vec<(u32, Vec<i32>)>,
 }
 
@@ -32,6 +32,7 @@ impl Hub {
         players: &impl PlayerBodies,
     ) {
         let present: FxHashSet<i32> = if sounds.iter().any(|sound| sound.entity.is_some()) {
+            // LOOKUP
             entities
                 .iter()
                 .map(|e| e.id)

@@ -70,7 +70,7 @@ impl SectionSearch {
     /// Only occupied keys, in absolute X and then packed Z/Y order.
     fn sections<'a, T>(
         self,
-        sections: &'a BTreeMap<SectionKey, T>,
+        sections: &'a BTreeMap<SectionKey, T>, // ORDER: EntitySectionStorage.sectionIds
         after: Option<SectionKey>,
     ) -> impl Iterator<Item = (&'a SectionKey, &'a T)> + 'a {
         let lower = after.map_or(Included(SectionKey(self.min.x, i64::MIN)), Excluded);
@@ -88,9 +88,9 @@ impl SectionSearch {
 /// Sparse section map matching `EntitySectionStorage`; each section keeps members in filing order.
 #[derive(Default)]
 pub(in crate::game) struct PickSectionStorage {
-    sections: BTreeMap<SectionKey, Vec<PickMember>>,
+    sections: BTreeMap<SectionKey, Vec<PickMember>>, // ORDER: EntitySectionStorage.sectionIds
     /// Each member's kind and section.
-    by_id: FxHashMap<u32, (PickKind, SectionKey)>,
+    by_id: FxHashMap<u32, (PickKind, SectionKey)>, // LOOKUP
     initialized: bool,
     fingerprint: PickFingerprint,
     scratch_removed: Vec<u32>,
@@ -122,7 +122,6 @@ struct PickFingerprint {
     crystals: (usize, Option<EntityKey>),
     displays: (usize, Option<i32>),
     items: (usize, Option<EntityKey>),
-    pending_items: usize,
     orbs: (usize, Option<EntityKey>),
     player: Option<u32>,
     dragon: Option<EntityKey>,
@@ -172,11 +171,6 @@ impl PickFingerprint {
                 game.client.text_displays.0.last().map(|(id, _)| *id),
             ),
             items: column_fingerprint(&b.items),
-            pending_items: game
-                .client
-                .remote
-                .as_ref()
-                .map_or(0, |r| r.pending_items.len()),
             orbs: column_fingerprint(&b.orbs),
             player: game.client_section_player(lp).map(|p| p.entity_id as u32),
             dragon: b.dragons.iter().next().map(|(key, _)| key),
@@ -260,6 +254,7 @@ impl PickSectionStorage {
             self.clear();
         } else {
             self.scratch_removed.clear();
+            // ORDER-FREE: removals are order-preserving, final state is the same
             for (&id, &(kind, _)) in &self.by_id {
                 if game.pick_member_position_of_kind(lp, kind, id).is_none() {
                     self.scratch_removed.push(id);
@@ -303,6 +298,7 @@ impl PickSectionStorage {
         }
         let search = SectionSearch::new(search);
         for (_, members) in search.sections(&self.sections, None) {
+            // ORDER-FREE: sorted keys
             for &member in members {
                 visit(member);
             }
@@ -434,7 +430,7 @@ pub(in crate::game) fn visit_section_members(
         }
     }
 
-    if let Some(remote) = &game.client.remote {
+    if game.client.remote.is_some() {
         for (&id, d) in &game.client.text_displays.0 {
             consider(PickKind::RemoteDisplay, id as u32, d.position().to_array());
         }
@@ -442,9 +438,6 @@ pub(in crate::game) fn visit_section_members(
             if let Some((id, pos)) = game.pick_at(key) {
                 consider(PickKind::Item, id, pos);
             }
-        }
-        for (&id, pending) in &remote.pending_items {
-            consider(PickKind::Item, id as u32, pending.position);
         }
         for (key, _) in b.orbs.iter() {
             if let Some((id, pos)) = game.pick_at(key) {
@@ -745,15 +738,7 @@ impl crate::game::ClientGame<'_> {
                 .map(|d| d.position().to_array()),
             PickKind::Item => self
                 .pick_family_key(lp, kind, id)
-                .and_then(|key| self.pick_base_pos(key))
-                .or_else(|| {
-                    self.client
-                        .remote
-                        .as_ref()?
-                        .pending_items
-                        .get(&(id as i32))
-                        .map(|item| item.position)
-                }),
+                .and_then(|key| self.pick_base_pos(key)),
             PickKind::LocalPlayer => self
                 .client_section_player(lp)
                 .filter(|p| p.entity_id as u32 == id)

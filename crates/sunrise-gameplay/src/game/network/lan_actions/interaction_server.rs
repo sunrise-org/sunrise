@@ -4,6 +4,7 @@ use crate::game::server_side::lan_crafting::NO_RECORD;
 use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use crate::game::state_seam::{ActorInLevel, LevelView, PlayerId, active_views};
+use sunrise_core::jmath;
 use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerRecords};
 
@@ -690,7 +691,7 @@ impl crate::game::ServerGame<'_> {
         {
             return Ok(false);
         }
-        let spawn_egg = held.item.ends_with("_spawn_egg");
+        let spawn_egg = self.is_spawn_egg(held);
         if let Some((yaw, pitch)) = rotation {
             let mut players =
                 ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
@@ -1034,8 +1035,8 @@ impl crate::game::ServerGame<'_> {
         let mut players =
             ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
         let body = players.body_parts(key)?;
-        *body.yaw = (-d[0].atan2(d[2])).to_degrees() as f32;
-        *body.pitch = (-d[1].atan2(horizontal)).to_degrees() as f32;
+        *body.yaw = jmath::to_degrees(-jmath::atan2(d[0], d[2])) as f32;
+        *body.pitch = jmath::to_degrees(-jmath::atan2(d[1], horizontal)) as f32;
         Some((centre, eye))
     }
 }

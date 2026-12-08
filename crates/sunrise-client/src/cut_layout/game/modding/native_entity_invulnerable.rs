@@ -1337,7 +1337,11 @@ mod tests {
         use sunrise_sim::mobs::DamageKind;
         super::super::native_entity_refs::tests::with_resident_game(|game| {
             game.with_turn(|game, lp| {
-                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 15;
                 game.admit_dragon(lp, dragon, None).unwrap();
                 let entity = game.entity(lp, 15).unwrap();

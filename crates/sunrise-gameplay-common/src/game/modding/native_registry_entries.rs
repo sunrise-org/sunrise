@@ -459,7 +459,7 @@ pub fn load_registry_tags(
 ) -> Result<BTreeMap<String, Vec<String>>, String> {
     use sunrise_world::{damage_source::resource_files, worldgen::tags::TagDefinitions};
     let tag_folder = format!("tags/{folder}");
-    let mut files: BTreeMap<String, Vec<Vec<u8>>> = resource_files(root, &tag_folder)
+    let mut files: BTreeMap<String, Vec<Vec<u8>>> = resource_files(root, &tag_folder) // LOOKUP
         .map_err(|error| error.to_string())?
         .into_iter()
         .map(|(id, bytes)| (id, vec![bytes]))
@@ -470,13 +470,14 @@ pub fn load_registry_tags(
             .or_default()
             .extend(versions.iter().cloned());
     }
-    let mut files: Vec<_> = files.into_iter().collect();
+    let mut files: Vec<_> = files.into_iter().collect(); // ORDER-FREE: sorted keys, re-sorted below
     files.sort_by_cached_key(|(id, _)| {
         let (namespace, path) = id.split_once(':').unwrap_or(("minecraft", id));
         (format!("{path}.json"), namespace.to_owned())
     });
     let mut definitions = TagDefinitions::default();
     for (id, versions) in files {
+        // ORDER-FREE: sorted by path, namespace above
         for bytes in versions {
             if let Ok(json) = std::str::from_utf8(&bytes) {
                 // TagLoader retains lower-priority members when a tag codec fails.

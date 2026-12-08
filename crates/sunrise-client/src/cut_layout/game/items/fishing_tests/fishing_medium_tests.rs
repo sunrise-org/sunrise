@@ -534,7 +534,8 @@ fn a_client_keeps_only_the_surface_and_draws_the_bobber_floating() {
                 );
                 let mut random = LegacyRandom::new(7);
                 for tick in 0..100 {
-                    state = game.client_hook_step(lp, 1, Some(feet), true, state, &mut random);
+                    state =
+                        game.client_hook_step(lp, 1, Some(feet), true, state, &mut random, None);
                     if tick > 60 {
                         assert!((59.0..61.0).contains(&state.0.y), "client at {}", state.0.y);
                     }

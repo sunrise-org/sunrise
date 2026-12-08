@@ -278,7 +278,7 @@ pub struct Raid {
     pub status: Status,
     pub center: [i32; 3],
     /// `heroesOfTheVillage`, in Java HashSet traversal order.
-    heroes: JavaHashSet<JavaUuid>,
+    heroes: JavaHashSet<JavaUuid>, // ORDER: Raid.heroesOfTheVillage
     pub bar: Bar,
     pub celebration_ticks: i32,
     pub wave_spawn_pos: Option<[i32; 3]>,
@@ -1107,7 +1107,7 @@ impl Raid {
         raid.num_groups = fields.num_groups;
         raid.status = fields.status;
         // Sets.newHashSet(list), then addAll into the raid's own set.
-        let decoded = JavaHashSet::from_collection(fields.heroes.into_iter().map(JavaUuid));
+        let decoded = JavaHashSet::from_collection(fields.heroes.into_iter().map(JavaUuid)); // ORDER: Raid.heroesOfTheVillage
         raid.heroes.extend(decoded.iter().copied());
         raid.bar.progress = 1.0;
         raid

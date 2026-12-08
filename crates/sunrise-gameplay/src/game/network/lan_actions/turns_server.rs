@@ -735,7 +735,6 @@ impl crate::game::ServerGame<'_> {
                     if fresh {
                         // A new body starts without prior equipment, effect, sculk, or score state.
                         lp.pl.last_equipment = None;
-                        lp.common.pl.potion_protection_for = Default::default();
                         lp.pl.potion_enchant_modifiers = Default::default();
                         lp.pl.sculk_steps = Default::default();
                         lp.pl.sculk_last_health = Default::default();

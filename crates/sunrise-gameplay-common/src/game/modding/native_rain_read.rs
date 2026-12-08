@@ -1,7 +1,9 @@
 use crate::game::{Dim, mod_api_host_common::weather_for_level};
 use mod_api::{LevelDimensionShape, LevelDimensionType, LevelRef};
 use sunrise_core::{
-    dimension::Dimension as LevelDimension, position::BlockPos, random::LegacyRandom,
+    dimension::Dimension as LevelDimension,
+    position::BlockPos,
+    random::{LegacyRandom, LevelRandom},
 };
 use sunrise_level::world::World;
 use sunrise_world::{level::LevelAccess, registry::BlockStateId};
@@ -29,7 +31,7 @@ pub fn rain_at(
         dimension: dim.level(),
         raining: weather_flags(weather_for_world(world, dim == Dim::End)).0,
         game_time,
-        random: LegacyRandom::new(0),
+        random: LevelRandom::for_level(LegacyRandom::new(0)),
     };
     behaviours.is_raining_at(&view, pos)
 }
@@ -44,7 +46,7 @@ struct RainView<'a> {
     raining: bool,
     game_time: i64,
     /// `LevelAccess::random` asks for a generator; the read draws none.
-    random: LegacyRandom,
+    random: LevelRandom,
 }
 
 impl sunrise_world::level::BlockEntityNeighbors for RainView<'_> {}
@@ -59,7 +61,7 @@ impl LevelAccess for RainView<'_> {
     fn is_loaded(&self, pos: BlockPos) -> bool {
         self.world.loaded(pos.x, pos.z)
     }
-    fn random(&mut self) -> &mut LegacyRandom {
+    fn random(&mut self) -> &mut LevelRandom {
         &mut self.random
     }
     fn game_time(&self) -> i64 {

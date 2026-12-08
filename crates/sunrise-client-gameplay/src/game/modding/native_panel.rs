@@ -211,7 +211,7 @@ pub struct Panel {
     pub(in crate::game) recipes: Option<super::native_panel_recipes::Pages>,
     pub(in crate::game) transfer_warning: Option<(&'static str, &'static str)>,
     /// The mods that asked for another look than the recipe book's.
-    styles: std::collections::BTreeMap<String, PanelStyle>,
+    styles: std::collections::BTreeMap<String, PanelStyle>, // LOOKUP
     /// A left press on an item, until its release: a click or a drag.
     pub(in crate::game) held: Option<Held>,
 }

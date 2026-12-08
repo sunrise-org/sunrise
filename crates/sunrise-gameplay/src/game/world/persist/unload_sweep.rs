@@ -1,6 +1,7 @@
 //! The chunk-unload sweep: rows leave with their chunks independently
 //! of whether they wrote records to the world snapshot.
 use super::*;
+use sunrise_core::fast_hash::FxHashSet;
 use sunrise_sim::store::{
     base::{EntityBase, RemovalReason},
     classes_generated::kind_spec,
@@ -46,7 +47,8 @@ impl crate::game::ServerGame<'_> {
         let gone = |p: Vec3| keys.contains(&chunk_of(p));
         let mut removed: Vec<u32> = Vec::new();
         let riding = self.server_acting_vehicle_id(lp);
-        let ridden_roots: HashSet<_> = self
+        // LOOKUP
+        let ridden_roots: FxHashSet<_> = self
             .server
             .lan
             .iter()
@@ -67,7 +69,7 @@ impl crate::game::ServerGame<'_> {
                 .map_or(at, EntityBase::position);
             !ridden_roots.contains(&root) && gone(root_at)
         };
-        let mut leaving: HashSet<u32> = HashSet::new();
+        let mut leaving: FxHashSet<u32> = FxHashSet::default(); // LOOKUP
         {
             let lv = &lp.common.lv;
             let mobs = lv

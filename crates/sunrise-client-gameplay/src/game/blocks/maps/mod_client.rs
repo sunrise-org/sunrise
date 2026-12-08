@@ -19,7 +19,7 @@ impl ClientGame<'_> {
         light: u32,
         out: &mut Vec<Vertex>,
     ) {
-        let deg = |d: f32| d.to_radians();
+        let deg = |d: f32| d * sunrise_core::geometry::trig::DEG_TO_RAD;
         let m = m
             * glam::Mat4::from_rotation_y(deg(180.0))
             * glam::Mat4::from_rotation_z(deg(180.0))
@@ -366,7 +366,7 @@ impl ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) {
         use sunrise_core::geometry::trig::Mth;
-        let deg = |d: f32| d.to_radians();
+        let deg = |d: f32| d * sunrise_core::geometry::trig::DEG_TO_RAD;
         let base = to_world
             * sunrise_client::first_person::two_handed_map_base(
                 lp.common.pl.pitch,

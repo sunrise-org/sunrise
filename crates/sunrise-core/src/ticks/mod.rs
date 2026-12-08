@@ -94,7 +94,7 @@ impl SavedTick {
 pub struct ChunkTicks {
     queue: Heap<ScheduledTick>,
     pending: Option<Vec<SavedTick>>,
-    positions: FxHashSet<(TickTypeId, BlockPos)>,
+    positions: FxHashSet<(TickTypeId, BlockPos)>, // LOOKUP
     // Held occurrences are still scheduled, but don't occupy the runnable heap.
     // Several occurrences at one key may have come from a saved list.
     held: FxHashMap<(TickTypeId, BlockPos), Vec<ScheduledTick>>,
@@ -172,7 +172,7 @@ impl ChunkTicks {
     pub fn count(&self) -> usize {
         self.queue.values.len()
             + self.pending.as_ref().map_or(0, Vec::len)
-            + self.held.values().map(Vec::len).sum::<usize>()
+            + self.held.values().map(Vec::len).sum::<usize>() // ORDER-FREE: sum of lengths
     }
     /// Heap traversal order, as exposed by vanilla getAll, rather than sorted order.
     pub fn queued(&self) -> &[ScheduledTick] {
@@ -549,13 +549,13 @@ impl std::error::Error for TickError {}
 
 #[derive(Default)]
 pub struct LevelTicks {
-    chunks: FxHashMap<i64, ChunkTicks>,
+    chunks: FxHashMap<i64, ChunkTicks>, // LOOKUP
     deadlines: DeadlineIndex,
     held_chunks: FxHashSet<i64>,
     containers_to_tick: Heap<i64>,
     to_run: VecDeque<ScheduledTick>,
     already_run: Vec<ScheduledTick>,
-    to_run_set: FxHashSet<(TickTypeId, BlockPos)>,
+    to_run_set: FxHashSet<(TickTypeId, BlockPos)>, // LOOKUP
     collecting: bool,
 }
 impl LevelTicks {
@@ -626,12 +626,12 @@ impl LevelTicks {
         self.to_run_set.contains(&(kind, pos))
     }
     pub fn count(&self) -> usize {
-        self.chunks.values().map(ChunkTicks::count).sum()
+        self.chunks.values().map(ChunkTicks::count).sum() // ORDER-FREE: sum of counts
     }
     /// Every unpacked queued tick, including held occurrences, in no particular order.
     pub fn all_queued(&self) -> impl Iterator<Item = &ScheduledTick> {
         self.chunks
-            .values()
+            .values() // ORDER-FREE: production consumer sorts (state_digest sorted_ticks)
             .flat_map(|c| c.queued().iter().chain(c.held()))
     }
     pub fn begin_tick(

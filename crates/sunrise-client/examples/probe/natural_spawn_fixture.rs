@@ -60,7 +60,7 @@ use sunrise_core::{
     LevelKey,
     geometry::Aabb,
     identifier::Identifier,
-    random::{LegacyRandom, RandomSource},
+    random::{LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
 use sunrise_items::loot_caps::{ItemCaps, ItemRegistries};
@@ -921,9 +921,9 @@ pub fn main() -> sunrise_client::Result<()> {
                 .collect();
             (v[0], v[1])
         };
-        let mut random = LegacyRandom::new(get("seed", "0").parse()?);
+        let mut random = LevelRandom::for_level(LegacyRandom::new(get("seed", "0").parse()?));
         let mut log: Vec<String> = Vec::new();
-        let mut spawn = |l: &World, r: &SpawnRequest, _: &mut LegacyRandom| -> Option<Spawned> {
+        let mut spawn = |l: &World, r: &SpawnRequest, _: &mut LevelRandom| -> Option<Spawned> {
             let bounds = neutral_box(l, r);
             l.entities.borrow_mut().push((r.entity.to_owned(), bounds));
             Some(Spawned { school: true })
@@ -948,7 +948,7 @@ pub fn main() -> sunrise_client::Result<()> {
             let mut gen_random = LegacyRandom::new(get("gseed", "0").parse()?);
             // The level random of the spawn predicates: no creature's predicate
             // draws from it (the oracle's answers fixed values).
-            let mut rules = LegacyRandom::new(0);
+            let mut rules = LevelRandom::for_level(LegacyRandom::new(0));
             let mut spawns = Vec::new();
             let source = [chunk.0 * 16, world.max_y(), chunk.1 * 16];
             spawn_selection::spawn_mobs_for_chunk_generation(
@@ -1073,7 +1073,7 @@ pub fn main() -> sunrise_client::Result<()> {
 fn spawner_case(
     world: &World,
     get: &dyn Fn(&str, &'static str) -> String,
-    random: &mut LegacyRandom,
+    random: &mut LevelRandom,
     log: &mut Vec<String>,
 ) -> sunrise_client::Result<()> {
     let v: Vec<i32> = get("spos", "0,0,0")
@@ -1089,7 +1089,7 @@ fn spawner_case(
         let mut events = Vec::new();
         let mut spawned = std::collections::VecDeque::new();
         let mut spawn =
-            |l: &World, _: &mut LegacyRandom, r: &SpawnerSpawn| -> Option<SpawnerAdded> {
+            |l: &World, _: &mut LevelRandom, r: &SpawnerSpawn| -> Option<SpawnerAdded> {
                 let mob = l.s.types.types.get(r.id);
                 // A type that is not a mob (#6599) has its type's box.
                 let (width, height) = match mob {
@@ -1165,7 +1165,7 @@ fn trial_case(
     registry: &sunrise_world::registry::BlockRegistry,
     loot: &Rolls,
     get: &dyn Fn(&str, &'static str) -> String,
-    random: &mut LegacyRandom,
+    random: &mut LevelRandom,
     log: &mut Vec<String>,
 ) -> sunrise_client::Result<()> {
     let v: Vec<i32> = get("spos", "0,0,0")
@@ -1208,7 +1208,7 @@ fn trial_case(
         let mut events = Vec::new();
         let mut spawned = std::collections::VecDeque::new();
         let mut items = Vec::new();
-        let mut spawn = |l: &World, _: &mut LegacyRandom, r: &SpawnerSpawn| {
+        let mut spawn = |l: &World, _: &mut LevelRandom, r: &SpawnerSpawn| {
             let t = l.s.types.types.get(r.id)?;
             // Slime.readAdditionalSaveData: size Size + 1, clamped to 1..=127.
             let size = match r.entity.get(&sunrise_core::nbt::JavaString::from("Size")) {
@@ -1254,7 +1254,7 @@ fn trial_case(
             ));
             Some(uuid)
         };
-        let mut eject = |table: &str, random: &mut LegacyRandom| {
+        let mut eject = |table: &str, random: &mut LevelRandom| {
             let drops = match loot.random_sequence(table) {
                 Some(s) => loot.roll(table, sequences.get(s, seed)),
                 None => loot.roll(table, random),
@@ -1458,7 +1458,7 @@ fn vault_case(
     players: Vec<([f64; 3], String)>,
     loot: &Rolls,
     get: &dyn Fn(&str, &'static str) -> String,
-    random: &mut LegacyRandom,
+    random: &mut LevelRandom,
     log: &mut Vec<String>,
     items: &Items,
 ) -> sunrise_client::Result<()> {
@@ -1494,7 +1494,7 @@ fn vault_case(
             world.players[m[1].parse::<usize>()?].0 = [v[0], v[1], v[2]];
         }
         let mut events = Vec::new();
-        let mut roll = |table: &str, random: &mut LegacyRandom, sequence: bool| match loot
+        let mut roll = |table: &str, random: &mut LevelRandom, sequence: bool| match loot
             .random_sequence(table)
             .filter(|_| sequence)
         {

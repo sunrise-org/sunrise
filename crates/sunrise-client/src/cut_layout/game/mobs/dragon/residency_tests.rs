@@ -64,7 +64,11 @@ fn singleton_dragon_load_keeps_state_and_reserves_nine_ids() {
     with_resident_game(|game| {
         game.with_turn(|game, lp| {
             discard_dragon(game, lp);
-            let mut saved = Dragon::new(Vec3::new(2.0, 90.0, 3.0), 25.0, 0);
+            let mut saved = Dragon::new(
+                Vec3::new(2.0, 90.0, 3.0),
+                25.0,
+                sunrise_level::random_source::fresh_entity_random(),
+            );
             saved.health = 73.0;
             let uuid = [17, 0, 0, 3];
             let tag = saved.to_nbt(uuid, None, &Default::default());
@@ -128,7 +132,11 @@ fn install_server_dragon(
     id: u32,
     at: [f64; 3],
 ) {
-    let mut dragon = Dragon::new(Vec3::new(at[0], at[1], at[2]), 0.0, 0);
+    let mut dragon = Dragon::new(
+        Vec3::new(at[0], at[1], at[2]),
+        0.0,
+        sunrise_level::random_source::fresh_entity_random(),
+    );
     dragon.id = id;
     game.replace_resident_dragon(lp, dragon);
 }
@@ -136,49 +144,29 @@ fn install_server_dragon(
 #[cfg(feature = "client")]
 #[test]
 #[ignore = "daily"]
-fn singleton_client_dragon_install_explicitly_replaces_network_owner() {
+fn client_dragons_install_beside_each_other_and_leave_by_their_own_id() {
     with_client_game(|game| {
         game.with_here(|game, lp| {
+            let positions = |lp: &sunrise_client_gameplay::game::ClientTurn| {
+                let mut at: Vec<Vec3> = lp
+                    .common
+                    .lv
+                    .bodies
+                    .dragons
+                    .iter()
+                    .map(|(_, d)| d.position)
+                    .collect();
+                at.sort_by(|a, b| a.y.total_cmp(&b.y));
+                at
+            };
+            let (first, second) = (Vec3::new(1.0, 80.0, 2.0), Vec3::new(3.0, 90.0, 4.0));
             game.spawn_remote_dragon(lp, 420, [1.0, 80.0, 2.0], 45.0);
-            assert_eq!(
-                lp.common
-                    .lv
-                    .bodies
-                    .dragons
-                    .iter()
-                    .next()
-                    .map(|(_, d)| d)
-                    .unwrap()
-                    .id,
-                420
-            );
             game.spawn_remote_dragon(lp, 840, [3.0, 90.0, 4.0], 90.0);
-            let dragon = lp
-                .common
-                .lv
-                .bodies
-                .dragons
-                .iter()
-                .next()
-                .map(|(_, d)| d)
-                .unwrap();
-            assert_eq!(dragon.id, 840);
-            assert_eq!(dragon.position, Vec3::new(3.0, 90.0, 4.0));
+            assert_eq!(positions(lp), [first, second]);
             game.remove_remote_dragon(lp, 420);
-            assert_eq!(
-                lp.common
-                    .lv
-                    .bodies
-                    .dragons
-                    .iter()
-                    .next()
-                    .map(|(_, d)| d)
-                    .unwrap()
-                    .id,
-                840
-            );
+            assert_eq!(positions(lp), [second]);
             game.remove_remote_dragon(lp, 840);
-            assert!(lp.common.lv.bodies.dragons.iter().next().is_none());
+            assert!(positions(lp).is_empty());
         });
     });
 }
@@ -605,11 +593,12 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     discard_dragon(game, lp);
                     lp.common.lv.persist.dragon_death_canceled = None;
                     lp.common.lv.persist.entity_metadata_on_disk = false;
-                    let mut legacy = Dragon::new(Vec3::new(0.0, 80.0, 0.0), 0.0, 0).to_nbt(
-                        [9, 0, 0, (i + 1) as i32],
-                        None,
-                        game.res.items(),
-                    );
+                    let mut legacy = Dragon::new(
+                        Vec3::new(0.0, 80.0, 0.0),
+                        0.0,
+                        sunrise_level::random_source::fresh_entity_random(),
+                    )
+                    .to_nbt([9, 0, 0, (i + 1) as i32], None, game.res.items());
                     if let Tag::Compound(map) = &mut legacy {
                         map.insert("Health".into(), Tag::Float(0.0f32.to_bits()));
                         map.insert("sunrise:death_canceled".into(), raw_val.clone());

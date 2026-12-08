@@ -51,7 +51,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
             let _ = game.run_command(lp, "fill 6 64 3 6 66 5 minecraft:stone");
         }
 
-        let mut targets: BTreeMap<String, Target124> = BTreeMap::new();
+        let mut targets: BTreeMap<String, Target124> = BTreeMap::new(); // LOOKUP
         match case.case.as_str() {
             "oak_boat" | "oak_boat_no_star" => {
                 assert!(game.run_command(lp, "summon minecraft:oak_boat 3.5 64.0 4.5 {}"));
@@ -219,7 +219,7 @@ pub(crate) fn run_witness_firework_rocket_targets_124() {
                 ));
                 break;
             }
-            let got_alive: BTreeMap<String, bool> = targets
+            let got_alive: BTreeMap<String, bool> = targets // LOOKUP
                 .iter()
                 .map(|(k, &t)| (k.clone(), alive_124(&*game, lp, t)))
                 .collect();

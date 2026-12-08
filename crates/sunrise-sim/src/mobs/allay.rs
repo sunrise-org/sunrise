@@ -13,8 +13,9 @@ use crate::items::ItemStack;
 use crate::sculk::{self, Context, Info};
 use crate::store::base::EntityBase;
 use std::ops::ControlFlow;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_game_data::tags::TagGeneration;
 use sunrise_protocol::entity_data::PositionSource;
 
 #[cfg(test)]
@@ -113,8 +114,8 @@ pub fn hears_jukebox(m: &Mob, base: &EntityBase, pos: [f64; 3]) -> bool {
 
 /// `Allay.setDancing`: only under `isEffectiveAi()` (so `NoAI` never changes
 /// it), and a panicking allay does not start.
-fn set_dancing(m: &mut Mob, dancing: bool) {
-    if m.no_ai || dancing && super::goals::should_panic(m) {
+fn set_dancing(m: &mut Mob, dancing: bool, tags: &TagGeneration) {
+    if m.no_ai || dancing && super::goals::should_panic(m, tags) {
         return;
     }
     m.extra.flag = dancing;
@@ -124,18 +125,18 @@ fn set_dancing(m: &mut Mob, dancing: bool) {
 /// `jukebox_stop_play` at `jukebox`): a play starts a dance and keeps that
 /// jukebox while the allay is not dancing yet; a stop ends it only from the
 /// kept jukebox, or with none kept.
-pub fn set_jukebox_playing(m: &mut Mob, jukebox: [i32; 3], playing: bool) {
+pub fn set_jukebox_playing(m: &mut Mob, jukebox: [i32; 3], playing: bool, tags: &TagGeneration) {
     let Some(kept) = m.extra.allay.as_ref().map(|st| st.jukebox) else {
         return;
     };
     if playing {
         if !m.extra.flag {
             set_jukebox(m, Some(jukebox));
-            set_dancing(m, true);
+            set_dancing(m, true, tags);
         }
     } else if kept.is_none() || kept == Some(jukebox) {
         set_jukebox(m, None);
-        set_dancing(m, false);
+        set_dancing(m, false, tags);
     }
 }
 
@@ -148,7 +149,7 @@ fn set_jukebox(m: &mut Mob, jukebox: Option<[i32; 3]>) {
 /// `Allay.aiStep`'s `isDancing() && shouldStopDancing() && tickCount % 20 == 0`:
 /// the dance ends when no jukebox is kept, it is not within 10 blocks of the
 /// allay (`closerToCenterThan` its centre) or is no jukebox any more.
-fn stop_dancing_away(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn stop_dancing_away(m: &mut Mob, base: &EntityBase, w: &MobWorld, tags: &TagGeneration) {
     if !m.extra.flag || !m.age.is_multiple_of(20) {
         return;
     }
@@ -159,7 +160,7 @@ fn stop_dancing_away(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
             && &*w.facts.get(w.world.block(x, y, z)).name == "minecraft:jukebox"
     });
     if !stays {
-        set_dancing(m, false);
+        set_dancing(m, false, tags);
         set_jukebox(m, None);
     }
 }
@@ -479,7 +480,13 @@ pub fn listen(
 /// the server branch of its `tick` override does: it chooses a vibration, lets
 /// it travel to the eyes at a block a tick (the particle starts there) and
 /// hands it over on arrival.
-pub fn tick(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    tags: &TagGeneration,
+    events: &mut Vec<MobEvent>,
+) {
     let tick = m
         .extra
         .allay
@@ -506,8 +513,8 @@ pub fn tick(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEv
         receive_vibration(m, dimension(w), info);
     }
     // Allay.tick, after the vibration ticker.
-    if super::goals::should_panic(m) {
-        set_dancing(m, false);
+    if super::goals::should_panic(m, tags) {
+        set_dancing(m, false, tags);
     }
 }
 /// `Allay.travel`: `travelFlying(input, getSpeed())` — the airborne speed is
@@ -526,7 +533,7 @@ pub(super) fn travel(
     m.travel_flying_speeds(base, w, level, input, events, 0.02, 0.02, speed, pause)
 }
 /// `Allay.aiStep` / `tick`: pause the Brain's memory clocks, not passive work.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, tags: &TagGeneration) {
     if !m.ai.ai_paused {
         tick_liked_player(m);
         // `AllayAi.initCoreActivity`: both cooldowns are Brain behaviours.
@@ -538,7 +545,7 @@ pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
         set_pickup_cooldown(m, pickup_cooldown(m).filter(|t| *t > 0).map(|t| t - 1));
     }
     passive_heal(m, base, w.loop_context, w.side);
-    stop_dancing_away(m, base, w);
+    stop_dancing_away(m, base, w, tags);
     update_duplication_cooldown(m);
     animate(m);
 }
@@ -616,26 +623,26 @@ pub fn animate(m: &mut Mob) {
 pub fn anim(m: &Mob, s: &AnimState, p: &mut Poses) {
     use std::f32::consts::PI;
     let (speed, pos) = (s.speed, s.pos);
-    let flap_speed = (s.age * 20.0).to_radians() + pos;
+    let flap_speed = s.age * 20.0 * DEG_TO_RAD + pos;
     let flap = flap_speed.mcos() * PI * 0.15 + speed;
-    let idle_bob = (s.age * 9.0).to_radians();
+    let idle_bob = s.age * 9.0 * DEG_TO_RAD;
     let flying = (speed / 0.3).min(1.0);
     let idle = 1.0 - flying;
     let hold = m.anim.lerp(HOLD, s.partial) / 5.0;
     if m.extra.flag {
-        let dance = (s.age * 8.0).to_radians() + speed;
-        let freq = dance.mcos() * 16f32.to_radians();
+        let dance = s.age * 8.0 * DEG_TO_RAD + speed;
+        let freq = dance.mcos() * (16f32 * DEG_TO_RAD);
         let spin = m.anim.lerp(SPIN, s.partial) / 15.0;
         let spinning = (m.extra.ints[4] as f32 % 55.0) < 15.0;
         if spinning {
             p.yrot("root", PI * 4.0 * spin);
         }
         p.zrot("root", freq * (1.0 - spin));
-        p.yrot("head", dance.mcos() * 30f32.to_radians() * (1.0 - spin));
-        p.zrot("head", dance.mcos() * 14f32.to_radians() * (1.0 - spin));
+        p.yrot("head", dance.mcos() * (30f32 * DEG_TO_RAD) * (1.0 - spin));
+        p.zrot("head", dance.mcos() * (14f32 * DEG_TO_RAD) * (1.0 - spin));
     } else {
-        p.xrot("head", s.x_rot.to_radians());
-        p.yrot("head", s.y_rot.to_radians());
+        p.xrot("head", s.x_rot * DEG_TO_RAD);
+        p.yrot("head", s.y_rot * DEG_TO_RAD);
     }
     p.xrot("right_wing", 0.436_332_32 * (1.0 - flying));
     p.yrot("right_wing", -PI / 4.0 + flap);
@@ -644,7 +651,7 @@ pub fn anim(m: &Mob, s: &AnimState, p: &mut Poses) {
     p.xrot("body", flying * PI / 4.0);
     let arm_x = hold * (-PI / 3.0 + (-1.134_464 + PI / 3.0) * flying);
     // `(float) Math.cos`: the exact function, not `Mth.cos`.
-    p.get("root")[1] += (f64::from(idle_bob).cos() as f32) * 0.25 * idle;
+    p.get("root")[1] += (sunrise_core::jmath::cos(f64::from(idle_bob)) as f32) * 0.25 * idle;
     p.xrot("right_arm", arm_x);
     p.xrot("left_arm", arm_x);
     let arm_bob = idle * (1.0 - hold);
@@ -730,17 +737,18 @@ mod allay_parity_tests {
 
     #[test]
     fn a_no_ai_allay_does_not_dance_to_a_playing_jukebox() {
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
         let mut mob = test_allay();
         mob.no_ai = true;
-        set_jukebox_playing(&mut mob, [0, 64, 0], true);
+        set_jukebox_playing(&mut mob, [0, 64, 0], true, &tags);
         assert!(!mob.extra.flag, "NoAI");
         mob.no_ai = false;
-        set_jukebox_playing(&mut mob, [0, 64, 0], true);
+        set_jukebox_playing(&mut mob, [0, 64, 0], true, &tags);
         assert!(mob.extra.flag, "AI");
         // A burning allay panics: it does not start dancing.
         let mut burning = test_allay();
         burning.fire_ticks = 20;
-        set_jukebox_playing(&mut burning, [0, 64, 0], true);
+        set_jukebox_playing(&mut burning, [0, 64, 0], true, &tags);
         assert!(!burning.extra.flag);
     }
 
@@ -755,19 +763,20 @@ mod allay_parity_tests {
     // Added after the baseline: the kept jukebox and the listener's reach.
     #[test]
     fn only_the_kept_jukebox_stops_the_dance() {
+        let tags = sunrise_entity_data::damage::test_generation(&[]);
         let mut mob = test_allay();
-        set_jukebox_playing(&mut mob, [3, 64, 0], true);
+        set_jukebox_playing(&mut mob, [3, 64, 0], true, &tags);
         // Another jukebox plays: the first one stays the dance's.
-        set_jukebox_playing(&mut mob, [-4, 64, 0], true);
+        set_jukebox_playing(&mut mob, [-4, 64, 0], true, &tags);
         assert_eq!(mob.extra.allay.as_ref().unwrap().jukebox, Some([3, 64, 0]));
-        set_jukebox_playing(&mut mob, [-4, 64, 0], false);
+        set_jukebox_playing(&mut mob, [-4, 64, 0], false, &tags);
         assert!(mob.extra.flag, "a stop elsewhere does not end it");
-        set_jukebox_playing(&mut mob, [3, 64, 0], false);
+        set_jukebox_playing(&mut mob, [3, 64, 0], false, &tags);
         assert!(!mob.extra.flag);
         assert_eq!(mob.extra.allay.as_ref().unwrap().jukebox, None);
         // With none kept, any stop ends a dance.
         mob.extra.flag = true;
-        set_jukebox_playing(&mut mob, [9, 64, 9], false);
+        set_jukebox_playing(&mut mob, [9, 64, 9], false, &tags);
         assert!(!mob.extra.flag);
     }
 

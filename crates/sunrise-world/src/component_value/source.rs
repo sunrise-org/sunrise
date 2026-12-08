@@ -1454,7 +1454,7 @@ fn component_leaf(name: &str, id: &str, t: &Tag, source: Source<'_>) -> Result<V
                 let Tag::List(v) = v else {
                     return Err("expected list".into());
                 };
-                let mut seen = std::collections::HashSet::new();
+                let mut seen = sunrise_core::fast_hash::FxHashSet::default(); // LOOKUP
                 let mut set = vec![];
                 for entry in v {
                     let name = identifier(&string(entry)?)?;

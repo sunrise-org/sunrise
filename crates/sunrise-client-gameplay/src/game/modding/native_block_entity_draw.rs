@@ -548,7 +548,7 @@ const VIEW_DISTANCE: f64 = 64.0;
 /// once per load; states with no custom distance keep [`VIEW_DISTANCE`]. `furthest` is how far
 /// block entities are gathered.
 pub(in crate::game) struct ViewDistances {
-    by_state: FxHashMap<u32, f64>,
+    by_state: FxHashMap<u32, f64>, // LOOKUP
     rendered: Box<[bool]>,
     has_renderers: bool,
     furthest: f64,
@@ -563,9 +563,9 @@ impl ViewDistances {
         mut has_renderer: impl FnMut(&str) -> bool,
         mut ask: impl FnMut(&str) -> f64,
     ) -> Self {
-        let mut by_block: FxHashMap<&str, f64> = FxHashMap::default();
-        let mut renders_by_block: FxHashMap<&str, bool> = FxHashMap::default();
-        let mut by_state = FxHashMap::default();
+        let mut by_block: FxHashMap<&str, f64> = FxHashMap::default(); // LOOKUP
+        let mut renders_by_block: FxHashMap<&str, bool> = FxHashMap::default(); // LOOKUP
+        let mut by_state = FxHashMap::default(); // LOOKUP
         let mut rendered = Vec::new();
         let mut has_renderers = false;
         for (state, block) in states {
@@ -595,7 +595,11 @@ impl ViewDistances {
                 by_state.insert(state, distance);
             }
         }
-        let furthest = by_state.values().copied().fold(VIEW_DISTANCE, f64::max);
+        // ORDER-FREE: max of finite distances
+        let furthest = by_state
+            .values()
+            .copied()
+            .fold(VIEW_DISTANCE, sunrise_core::jmath::max_f64);
         Self {
             by_state,
             rendered: rendered.into_boxed_slice(),
@@ -929,7 +933,7 @@ impl Spin {
         Mat4::from_translation(self.pivot)
             * Mat4::from_quat(Quat::from_axis_angle(
                 self.axis,
-                (degrees as f32).to_radians(),
+                (degrees as f32) * sunrise_core::geometry::trig::DEG_TO_RAD,
             ))
             * Mat4::from_translation(-self.pivot)
     }
@@ -1303,7 +1307,10 @@ impl<'v> BlockEntityDraw<'v> {
     fn rotate_about(&mut self, axis: [f32; 3], degrees: f32, pivot: [f32; 3]) {
         let axis = Vec3::from_array(axis).normalize_or(Vec3::Y);
         let pivot = Vec3::from_array(pivot);
-        let rotation = Mat4::from_quat(Quat::from_axis_angle(axis, degrees.to_radians()));
+        let rotation = Mat4::from_quat(Quat::from_axis_angle(
+            axis,
+            degrees * sunrise_core::geometry::trig::DEG_TO_RAD,
+        ));
         self.apply(Mat4::from_translation(pivot) * rotation * Mat4::from_translation(-pivot));
         if let Some(normal) = &mut self.normal_pose {
             normal.rotate(glam::Mat3::from_mat4(rotation));
@@ -1703,7 +1710,7 @@ struct KeptEntry {
 /// moved to the camera each frame.
 #[derive(Default)]
 pub(in crate::game) struct KeptGeometry {
-    entries: FxHashMap<[i32; 3], KeptEntry>,
+    entries: FxHashMap<[i32; 3], KeptEntry>, // LOOKUP
     /// Game time of the last sweep of what is out of view.
     swept: i64,
 }

@@ -497,7 +497,7 @@ sunrise-client cut_layout::game::server_side::dispenser::tests::the_faced_block_
 sunrise-client cut_layout::game::server_side::dragon::dragon_fireball_spawn_tests::the_dragons_fireball_direction_is_normalized_twice lib daily resources
 sunrise-client cut_layout::game::server_side::dragon::dragon_fireball_spawn_tests::the_dragons_fireball_first_world_tick lib daily resources
 sunrise-client cut_layout::game::server_side::dragon::dragon_fireball_spawn_tests::the_dragons_fireball_starts_at_its_start_with_a_tenth_of_its_direction lib daily resources
-sunrise-client cut_layout::game::server_side::dragon::residency_tests::singleton_client_dragon_install_explicitly_replaces_network_owner lib daily resources
+sunrise-client cut_layout::game::server_side::dragon::residency_tests::client_dragons_install_beside_each_other_and_leave_by_their_own_id lib daily resources
 sunrise-client cut_layout::game::server_side::dragon::residency_tests::singleton_death_fight_scan_and_resets_discard_owners lib daily resources
 sunrise-client cut_layout::game::server_side::dragon::residency_tests::singleton_dragon_load_keeps_state_and_reserves_nine_ids lib daily resources
 sunrise-client cut_layout::game::server_side::dragon::residency_tests::singleton_dragon_spawn_install_refusal_and_kill lib daily resources

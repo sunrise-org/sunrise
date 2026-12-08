@@ -37,7 +37,7 @@ struct Loader<'a, 'p> {
 impl Loader<'_, '_> {
     fn encode_values<T>(
         &self,
-        values: &BTreeMap<String, T>,
+        values: &BTreeMap<String, T>, // LOOKUP
         encode: impl Fn(&T) -> Tag,
     ) -> BTreeMap<String, Tag> {
         let field = self.definition.kind.field();
@@ -57,9 +57,9 @@ impl Loader<'_, '_> {
     }
     fn install_and_encode<T>(
         &mut self,
-        values: BTreeMap<String, T>,
+        values: BTreeMap<String, T>, // LOOKUP
         applied: bool,
-        install: impl FnOnce(&mut NeoForgeMobMaps, BTreeMap<String, T>),
+        install: impl FnOnce(&mut NeoForgeMobMaps, BTreeMap<String, T>), // LOOKUP
         encode: impl Fn(&T) -> Tag,
     ) -> BTreeMap<String, Tag> {
         let encoded = self.encode_values(&values, encode);
@@ -71,7 +71,7 @@ impl Loader<'_, '_> {
     fn merge<T: Clone>(
         &mut self,
         codec: impl Fn(&Value) -> Result<T, String>,
-        install: impl FnOnce(&mut NeoForgeMobMaps, BTreeMap<String, T>),
+        install: impl FnOnce(&mut NeoForgeMobMaps, BTreeMap<String, T>), // LOOKUP
         encode: impl Fn(&T) -> Tag,
     ) -> Result<BTreeMap<String, Tag>, String> {
         let definition = self.definition;
@@ -104,7 +104,7 @@ impl Loader<'_, '_> {
     ) -> Result<BTreeMap<String, Tag>, String> {
         let definition = self.definition;
         let field = definition.kind.field();
-        let base: BTreeMap<String, T> = builtin::vanilla_layer(definition.kind)
+        let base: BTreeMap<String, T> = builtin::vanilla_layer(definition.kind) // LOOKUP
             .into_iter()
             .map(|(id, raw)| {
                 let number = serde_json::value::RawValue::from_string(raw[field].to_string())

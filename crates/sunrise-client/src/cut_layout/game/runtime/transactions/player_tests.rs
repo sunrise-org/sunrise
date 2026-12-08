@@ -17,7 +17,7 @@ const VALUE: AttachmentType<i32> = AttachmentType {
     default: || 0,
     codec: Some(AttachmentCodec {
         encode: |value, _| Ok(Some(Compound::from([("n".into(), Tag::Int(*value))]))),
-        decode: |data, _| match data.get(&"n".into()) {
+        decode: |data, _| match data.get_str("n") {
             Some(Tag::Int(n)) => Ok(*n),
             _ => Err(AttachmentError::Decode),
         },

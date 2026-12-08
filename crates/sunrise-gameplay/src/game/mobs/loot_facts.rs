@@ -277,7 +277,7 @@ pub(in crate::game) struct ServerLootSources<'a> {
     tags: &'a TagGeneration,
     generation: &'a LootGeneration,
     scores: &'a ScoreState,
-    stored: OnceCell<FxHashMap<String, StoredCompound>>,
+    stored: OnceCell<FxHashMap<String, StoredCompound>>, // LOOKUP
     location: Option<LevelLocation<'a>>,
     smelting: Option<ServerSmelting<'a>>,
 }

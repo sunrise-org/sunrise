@@ -84,7 +84,7 @@ impl ClientGame<'_> {
         let Tag::Compound(mut fields) = tag else {
             return None;
         };
-        fields.remove(&"id".into());
+        fields.remove_str("id");
         Some(fields)
     }
 
@@ -481,7 +481,7 @@ impl ClientGame<'_> {
                     self.remote_simulated_entity_position(lp, vehicle as i32)
                 };
                 if let Some([x, _, z]) = position
-                    && let Some(Tag::List(pos)) = fields.get_mut(&"Pos".into())
+                    && let Some(Tag::List(pos)) = fields.get_str_mut("Pos")
                     && let [px, _, pz] = pos.as_mut_slice()
                 {
                     *px = Tag::Double(x.to_bits());

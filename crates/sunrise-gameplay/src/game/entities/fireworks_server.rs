@@ -11,6 +11,7 @@ use sunrise_gameplay_common::game::fireworks::blast_damage;
 use sunrise_gameplay_common::game::fireworks::fireworks_of;
 use sunrise_gameplay_common::game::fireworks::rocket_draws;
 use sunrise_gameplay_common::game::fireworks::use_on_passes;
+use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 #[allow(unused_imports)]
 use {
     sunrise_game_data::text::Text,
@@ -25,6 +26,7 @@ use {
     sunrise_sim::projectiles::ProjectileWorld,
     sunrise_sim::store::{
         base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        classes_generated::{EntityC, FireworkRocketEntityC},
         cold::ColdBase,
         entity_store::FamilyBody,
         key::EntityKey,
@@ -226,7 +228,7 @@ impl crate::game::ServerGame<'_> {
         let bounds = rocket.bounds_of(base.position());
         let body = FamilyBody::for_kind(base.kind);
         let cold = ColdBase::with_random(EntityRandom::own(random));
-        crate::game::server_side::entity_io::admit_loaded_body(
+        let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,
             base,
@@ -238,7 +240,47 @@ impl crate::game::ServerGame<'_> {
             |bodies, key| {
                 bodies.rockets.insert(key, rocket);
             },
-        )
+        )?;
+        self.sync_rocket_slots(lp, key);
+        Some(key)
+    }
+    /// Writes the rocket `key`'s item (through the paired identity assignment), shot-at-angle and silent slots from its row.
+    pub(in crate::game) fn sync_rocket_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(r) = lp.common.lv.bodies.rockets.get(key) else {
+            return;
+        };
+        let (angled, silent) = (r.angled, r.silent);
+        let assign = self.display_item_assign(&Some((*r.item).clone()));
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            if let Some(mut synced) = edit.synced(at)
+                && let Some(mut view) = synced.view::<FireworkRocketEntityC>()
+            {
+                let _ = view.assign(FireworkRocketEntityC::DATA_ID_FIREWORKS_ITEM, assign);
+                let _ = view.set(FireworkRocketEntityC::DATA_SHOT_AT_ANGLE, angled);
+                let _ = view.set(EntityC::DATA_SILENT, silent);
+            }
+        });
+    }
+    /// Writes `FireworkRocketEntity.DATA_ATTACHED_TO_TARGET`: the entity id the rocket boosts, or none.
+    pub(in crate::game) fn sync_rocket_target(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        target: Option<u32>,
+    ) {
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            if let Some(mut synced) = edit.synced(at)
+                && let Some(mut view) = synced.view::<FireworkRocketEntityC>()
+            {
+                let _ = view.set(FireworkRocketEntityC::DATA_ATTACHED_TO_TARGET, target);
+            }
+        });
     }
     /// `FireworkRocketItem.use` while gliding: drop the player's leads, then a
     /// rocket attached to the player.
@@ -269,7 +311,10 @@ impl crate::game::ServerGame<'_> {
         let (base, mut rocket) = self.new_rocket(at, stack, true, &mut own);
         rocket.owner = Some(Who::Player);
         rocket.guest = self.server.players.actor_conn();
-        self.spawn_rocket(lp, base, rocket, own);
+        if let Some(key) = self.spawn_rocket(lp, base, rocket, own) {
+            let target = self.own_entity_id(lp) as u32;
+            self.sync_rocket_target(lp, key, Some(target));
+        }
         if !lp.common.pl.creative {
             self.consume_held(lp);
         }
@@ -812,38 +857,9 @@ impl crate::game::ServerGame<'_> {
             Some(&mut r.stuck),
             None,
         );
-        let length = moved.length_squared();
-        let recorded = length > 1.0e-7 || wanted.length_squared() - length < 1.0e-7;
-        let (world, facts) = (&lp.common.lv.world, self.common.res.facts());
-        let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
-        let mut tops = Vec::new();
-        let rocket = Rocket::bounds_at;
-        let effects = sunrise_sim::falling_block::Effects {
-            bounds: rocket,
-            from,
-            to: *pos,
-            original: recorded.then_some(wanted),
-        };
-        let stuck = sunrise_sim::falling_block::apply_effects_from_blocks_of(
-            effects,
-            vel,
-            &mut r.fall_distance,
-            &mut tops,
-            |p| {
-                use sunrise_sim::falling_block::Inside;
-                match &*facts.get(world.block(p.x, p.y, p.z)).name {
-                    "minecraft:cobweb" => Inside::Cobweb,
-                    "minecraft:powder_snow" => Inside::PowderSnow,
-                    _ => {
-                        sunrise_sim::motion::bubble_column_at(world, registry, facts, collision, p)
-                            .map_or(Inside::Nothing, Inside::BubbleColumn)
-                    }
-                }
-            },
-        );
-        if let Some(multiplier) = stuck {
-            r.stuck = multiplier;
-        }
+        let side = game_side!(lp; self);
+        let motion = self.common.body_motion(&lp.common, &side);
+        let tops = r.apply_block_effects(motion, (from, *pos), (wanted, moved), vel);
         for top in tops {
             self.bubble_column_particles(lp, top);
         }

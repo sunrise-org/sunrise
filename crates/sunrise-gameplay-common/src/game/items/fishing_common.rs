@@ -1,6 +1,6 @@
 use sunrise_core::{
     geometry::{Aabb, Vec3},
-    random::{HookSyncRandom, LegacyRandom, RandomSource},
+    random::{HookSyncRandom, RandomSource},
 };
 use sunrise_level::random_source;
 
@@ -36,6 +36,10 @@ pub struct Hook {
     pub tick_count: i32,
     pub life: i32,
     pub ground: sunrise_world::ground_support::GroundState,
+    /// `Entity.fallDistance`, which a powder snow block reads.
+    pub fall_distance: f64,
+    /// `Entity.stuckSpeedMultiplier`: a cobweb or powder snow it went through; the next move scales by it.
+    pub stuck: Vec3,
     pub nibble: i32,
     pub time_until_lured: i32,
     pub time_until_hooked: i32,
@@ -84,12 +88,19 @@ pub fn inside_medium(position: Vec3, medium: &mod_api::FishingMedium) -> bool {
     medium.surface.is_finite() && position.y < medium.surface.floor() + 1.0
 }
 
+/// `FishingHook.syncronizedRandom.setSeed`'s argument: the UUID's least bits xor the game time.
+pub fn synchronized_seed(uuid: [i32; 4], game_time: i64) -> i64 {
+    let least = (i64::from(uuid[2]) << 32) | i64::from(uuid[3] as u32);
+    least ^ game_time
+}
+
 /// `FishingHook.syncronizedRandom`, reseeded every tick from the hook's UUID and the game
 /// time so the server and its clients draw alike. Kept off the level's random,
 /// whose draws must stay in vanilla's order.
 pub fn synchronized_random(uuid: [i32; 4], game_time: i64) -> HookSyncRandom {
-    let least = (i64::from(uuid[2]) << 32) | i64::from(uuid[3] as u32);
-    HookSyncRandom::for_hook(LegacyRandom::new(least ^ game_time))
+    let mut random = HookSyncRandom::for_hook(random_source::create());
+    random.set_seed(synchronized_seed(uuid, game_time));
+    random
 }
 
 /// `FishingHook.onSyncedDataUpdated` on DATA_BITING: the downward plunge,
@@ -173,6 +184,47 @@ impl Hook {
     pub fn open_water(&self) -> bool {
         self.open_water
     }
+    /// `Entity.applyEffectsFromBlocks` after the bobber's move: cobwebs and powder snow make it stuck, bubble columns push; returns the columns it is at the top of.
+    pub fn apply_block_effects(
+        &mut self,
+        motion: sunrise_sim::motion::BodyMotion<'_>,
+        (from, to): (Vec3, Vec3),
+        (wanted, moved): (Vec3, Vec3),
+        vel: &mut Vec3,
+    ) -> Vec<sunrise_core::position::BlockPos> {
+        use sunrise_sim::falling_block::Inside;
+        let (world, facts) = (motion.world, motion.facts);
+        let registry = motion.collision.registry();
+        let mut tops = Vec::new();
+        let effects = sunrise_sim::falling_block::Effects {
+            bounds,
+            from,
+            to,
+            original: sunrise_sim::entities::move_applies(wanted, moved).then_some(wanted),
+        };
+        let stuck = sunrise_sim::falling_block::apply_effects_from_blocks_of(
+            effects,
+            vel,
+            &mut self.fall_distance,
+            &mut tops,
+            |p| match &*facts.get(world.block(p.x, p.y, p.z)).name {
+                "minecraft:cobweb" => Inside::Cobweb,
+                "minecraft:powder_snow" => Inside::PowderSnow,
+                _ => sunrise_sim::motion::bubble_column_at(
+                    world,
+                    registry,
+                    facts,
+                    motion.collision,
+                    p,
+                )
+                .map_or(Inside::Nothing, Inside::BubbleColumn),
+            },
+        );
+        if let Some(multiplier) = stuck {
+            self.stuck = multiplier;
+        }
+        tops
+    }
     /// A server's update of this client's own hook (`handleMoveEntity` also
     /// sets `onGround`).
     pub fn move_to(&mut self, at: Vec3, target: [f64; 3], on_ground: bool) {
@@ -197,6 +249,8 @@ impl Hook {
             tick_count: 0,
             life: 0,
             ground: Default::default(),
+            fall_distance: 0.0,
+            stuck: Vec3::ZERO,
             nibble: 0,
             time_until_lured: 0,
             time_until_hooked: 0,

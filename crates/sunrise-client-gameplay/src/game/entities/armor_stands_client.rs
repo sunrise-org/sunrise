@@ -1,7 +1,8 @@
 use crate::game::client_side::replicas::OwnedPose;
 use crate::game::{ClientGame, stock_layer_mask::StockLayerMask};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 use sunrise_assets::resource_source::ResourceSource;
+use sunrise_client::fast_hash::FxHashMap;
 use sunrise_client::trims::{TrimOverride, TrimRegistry};
 use sunrise_client::{
     cit::{Hand, Kind, Rule},
@@ -13,7 +14,10 @@ use sunrise_client::{
     },
     trims::TrimTexture,
 };
-use sunrise_core::geometry::Vec3;
+use sunrise_core::geometry::{
+    Vec3,
+    trig::{self, DEG_TO_RAD},
+};
 use sunrise_gameplay_common::game::armor_stands_common::{
     TYPE_ID, skull_kind, swap_with_equipment_slot,
 };
@@ -59,14 +63,14 @@ pub struct ArmorStandAssets {
     pub main_frame_layout: Option<Arc<sunrise_client::mobs::render::BakedFrameModel>>,
     pub small_frame_layout: Option<Arc<sunrise_client::mobs::render::BakedFrameModel>>,
     /// (slot model suffix, small) -> model.
-    pub layers: HashMap<(&'static str, bool), Arc<Part>>,
+    pub layers: FxHashMap<(&'static str, bool), Arc<Part>>, // LOOKUP
     /// The player's armour models by slot (helmet, chestplate, leggings, boots).
-    pub player: HashMap<&'static str, Arc<Part>>,
+    pub player: FxHashMap<&'static str, Arc<Part>>, // LOOKUP
     /// Asset id -> layer kind -> ordered textures with dyeability and optional undyed colour.
     pub(in crate::game) equipment: super::equipment_piece::EquipmentAssets,
     pub extensions: super::client_item_extensions::ArmorExtensions,
     /// asset id -> `trim_overrides`.
-    pub trim_overrides: HashMap<String, Vec<TrimOverride>>,
+    pub trim_overrides: FxHashMap<String, Vec<TrimOverride>>, // LOOKUP
     pub trims: TrimRegistry,
     /// The resources the trim textures are made from.
     pub root: ResourceSource,
@@ -95,8 +99,8 @@ impl ArmorStandAssets {
         document: Option<&sunrise_client::mobs::EntityModelDocument>,
     ) -> Self {
         let load = |key: &str| document.and_then(|document| document.model(key));
-        let mut layers = HashMap::new();
-        let mut player = HashMap::new();
+        let mut layers = FxHashMap::default(); // LOOKUP
+        let mut player = FxHashMap::default(); // LOOKUP
         for slot in ["helmet", "chestplate", "leggings", "boots"] {
             if let Some(part) = load(&format!("minecraft:player#{slot}")) {
                 player.insert(slot, Arc::new(part));
@@ -115,8 +119,8 @@ impl ArmorStandAssets {
                 player.insert(name, Arc::new(part));
             }
         }
-        let mut equipment = HashMap::new();
-        let mut trim_overrides = HashMap::new();
+        let mut equipment = super::equipment_piece::EquipmentAssets::default();
+        let mut trim_overrides = FxHashMap::default(); // LOOKUP
         // EquipmentAssetManager reads resolved resources in every namespace.
         for namespace in root.namespaces("assets") {
             let prefix = format!("assets/{namespace}/equipment/");
@@ -218,9 +222,9 @@ pub(in crate::game) fn apply_pose(poses: &mut Poses, pose: &[[f32; 3]; 6]) {
         for name in names {
             if poses.has(name) {
                 let part = poses.get(name);
-                part[3] = rotation[0].to_radians();
-                part[4] = rotation[1].to_radians();
-                part[5] = rotation[2].to_radians();
+                part[3] = DEG_TO_RAD * rotation[0];
+                part[4] = DEG_TO_RAD * rotation[1];
+                part[5] = DEG_TO_RAD * rotation[2];
             }
         }
     }
@@ -299,6 +303,41 @@ impl ClientGame<'_> {
             }
         }
         out
+    }
+    /// `ArmorStand.handleEntityEvent(32)`: the hit sound, heard here only, and the start of the wobble.
+    pub(in crate::game::client_side) fn remote_armor_stand_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        event: i8,
+    ) {
+        if event != 32 {
+            return;
+        }
+        let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        let Some(at) = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(|base| base.position())
+        else {
+            return;
+        };
+        let game_time = self.level_data.game_time;
+        let Some(stand) = lp.common.lv.bodies.armor_stands.get_mut(key) else {
+            return;
+        };
+        stand.last_hit = game_time;
+        self.play_audio_unshared(
+            lp,
+            "minecraft:entity.armor_stand.hit",
+            Some([at.x, at.y, at.z]),
+            0.3,
+            1.0,
+        );
     }
     /// ArmorStandRenderer: the stand with its default pose, then armor layers.
     pub(in crate::game::client_side) fn armor_stand_geometry(
@@ -401,13 +440,13 @@ impl ClientGame<'_> {
             // setupRotations: 180 - body yaw, plus the wobble for 5 ticks after a hit.
             let wiggle = (self.level_data.game_time - a.last_hit) as f32 + alpha as f32;
             let wobble = if wiggle < 5.0 {
-                (wiggle / 1.5 * std::f32::consts::PI).sin() * 3.0
+                trig::sin(f64::from(wiggle / 1.5 * std::f32::consts::PI)) * 3.0
             } else {
                 0.0
             };
             let base = glam::Mat4::from_translation(p.as_vec3())
                 * glam::Mat4::from_rotation_y(
-                    (180.0 - a.render_yaw(alpha as f32) + wobble).to_radians(),
+                    (180.0 - a.render_yaw(alpha as f32) + wobble) * DEG_TO_RAD,
                 )
                 * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
                 * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
@@ -543,7 +582,7 @@ impl ClientGame<'_> {
                 continue;
             };
             let pose = hand
-                * glam::Mat4::from_rotation_x((-90.0f32).to_radians())
+                * glam::Mat4::from_rotation_x(-90.0f32 * DEG_TO_RAD)
                 * glam::Mat4::from_rotation_y(std::f32::consts::PI)
                 * glam::Mat4::from_translation(glam::Vec3::new(
                     if left { -ox } else { ox } / 16.0,
@@ -1246,8 +1285,8 @@ impl ClientGame<'_> {
             old_pos: Vec3::ZERO,
             yaw: 210.0,
             old_yaw: 210.0,
-            pitch: 0.0,
-            old_pitch: 0.0,
+            pitch: 25.0,
+            old_pitch: 25.0,
             head_yaw: 210.0,
             old_head_yaw: 210.0,
             eye_height: 1.775,
@@ -1266,7 +1305,7 @@ impl ClientGame<'_> {
         }
         // LivingEntityRenderer: setupRotations (180 - body yaw), the flip and
         // the 1.501 drop, at full light.
-        let base = glam::Mat4::from_rotation_y((180.0 - pose.yaw).to_radians())
+        let base = glam::Mat4::from_rotation_y((180.0 - pose.yaw) * DEG_TO_RAD)
             * glam::Mat4::from_scale(glam::Vec3::new(-1.0, -1.0, 1.0))
             * glam::Mat4::from_translation(glam::Vec3::new(0.0, -1.501, 0.0));
         let mut verts = Vec::new();
@@ -1316,25 +1355,25 @@ impl ClientGame<'_> {
         let items = self.items();
         let mut wanted: Vec<TrimTexture> = Vec::new();
         use sunrise_core::equipment_slot::EquipmentSlot::{Chest, Feet, Head, Legs};
-        let layers = ["helmet", "chestplate", "leggings", "boots"];
+        let slot_names = ["helmet", "chestplate", "leggings", "boots"];
         let stacks = lp
             .common
             .pl
             .armor
             .iter()
             .map(|s| s.as_ref().map(EquipmentRead::resident))
-            .zip(layers.into_iter().cycle())
+            .zip(slot_names.into_iter().cycle())
             .chain(lp.common.lv.bodies.mobs.iter().flat_map(|(_, m)| {
                 [Head, Chest, Legs, Feet]
                     .map(|slot| finalize::equipment_slot(m, slot))
                     .into_iter()
-                    .zip(layers)
+                    .zip(slot_names)
             }))
             .chain(lp.common.lv.bodies.armor_stands.iter().flat_map(|(_, a)| {
                 [5usize, 4, 3, 2]
                     .map(|slot| a.equipment[slot].as_ref().map(EquipmentRead::resident))
                     .into_iter()
-                    .zip(layers)
+                    .zip(slot_names)
             }));
         // The smithing screen's preview stand wears the result slot's item.
         let preview = lp

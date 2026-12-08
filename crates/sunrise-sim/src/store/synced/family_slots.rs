@@ -1842,7 +1842,7 @@ impl MobSpeciesSlots {
         self.read_plain(index)
     }
 
-    pub fn is_baby(&self) -> Option<bool> {
+    pub fn ageable(&self) -> Option<&AgeableMobSlots> {
         match self {
             Self::Squid(a)
             | Self::CubeMob(a, _)
@@ -1880,10 +1880,218 @@ impl MobSpeciesSlots {
             | Self::ZombieNautilus(a, _, _, _)
             | Self::Cat(a, _, _)
             | Self::Parrot(a, _, _)
-            | Self::Wolf(a, _, _) => Some(a.data_baby_id),
+            | Self::Wolf(a, _, _) => Some(a),
+            _ => None,
+        }
+    }
+
+    pub fn ageable_mut(&mut self) -> Option<&mut AgeableMobSlots> {
+        match self {
+            Self::Squid(a)
+            | Self::CubeMob(a, _)
+            | Self::SulfurCube(a, _, _)
+            | Self::AbstractHorse(a, _)
+            | Self::ChestedHorse(a, _, _)
+            | Self::Llama(a, _, _, _)
+            | Self::Camel(a, _, _)
+            | Self::Horse(a, _, _)
+            | Self::AbstractVillager(a, _)
+            | Self::Villager(a, _, _)
+            | Self::Armadillo(a, _)
+            | Self::Axolotl(a, _)
+            | Self::Bee(a, _)
+            | Self::Chicken(a, _)
+            | Self::Cow(a, _)
+            | Self::Dolphin(a, _)
+            | Self::Fox(a, _)
+            | Self::Frog(a, _)
+            | Self::GlowSquid(a, _)
+            | Self::Goat(a, _)
+            | Self::HappyGhast(a, _)
+            | Self::Hoglin(a, _)
+            | Self::MushroomCow(a, _)
+            | Self::Ocelot(a, _)
+            | Self::Panda(a, _)
+            | Self::Pig(a, _)
+            | Self::PolarBear(a, _)
+            | Self::Rabbit(a, _)
+            | Self::Sheep(a, _)
+            | Self::Sniffer(a, _)
+            | Self::Strider(a, _)
+            | Self::Turtle(a, _)
+            | Self::Nautilus(a, _, _)
+            | Self::ZombieNautilus(a, _, _, _)
+            | Self::Cat(a, _, _)
+            | Self::Parrot(a, _, _)
+            | Self::Wolf(a, _, _) => Some(a),
+            _ => None,
+        }
+    }
+
+    pub fn is_baby(&self) -> Option<bool> {
+        if let Some(a) = self.ageable() {
+            return Some(a.data_baby_id);
+        }
+        match self {
             Self::Zombie(z) | Self::ZombieVillager(z, _) => Some(z.data_baby_id),
             Self::Piglin(_, p) => Some(p.data_baby_id),
             Self::Zoglin(z) => Some(z.data_baby_id),
+            _ => None,
+        }
+    }
+
+    pub fn set_baby(&mut self, baby: bool) -> bool {
+        if let Some(a) = self.ageable_mut() {
+            a.data_baby_id = baby;
+            return true;
+        }
+        match self {
+            Self::Zombie(z) | Self::ZombieVillager(z, _) => {
+                z.data_baby_id = baby;
+                true
+            }
+            Self::Piglin(_, p) => {
+                p.data_baby_id = baby;
+                true
+            }
+            Self::Zoglin(z) => {
+                z.data_baby_id = baby;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn age_locked(&self) -> Option<bool> {
+        if let Some(a) = self.ageable() {
+            return Some(a.age_locked);
+        }
+        match self {
+            Self::Tadpole(_, t) => Some(t.age_locked),
+            _ => None,
+        }
+    }
+
+    pub fn set_age_locked(&mut self, locked: bool) -> bool {
+        if let Some(a) = self.ageable_mut() {
+            a.age_locked = locked;
+            return true;
+        }
+        match self {
+            Self::Tadpole(_, t) => {
+                t.age_locked = locked;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn from_bucket(&self) -> Option<bool> {
+        match self {
+            Self::Cod(f)
+            | Self::Pufferfish(f, _)
+            | Self::Salmon(f, _)
+            | Self::Tadpole(f, _)
+            | Self::TropicalFish(f, _) => Some(f.from_bucket),
+            Self::Axolotl(_, a) => Some(a.from_bucket),
+            Self::SulfurCube(_, _, s) => Some(s.from_bucket),
+            _ => None,
+        }
+    }
+
+    pub fn set_from_bucket(&mut self, from_bucket: bool) -> bool {
+        match self {
+            Self::Cod(f)
+            | Self::Pufferfish(f, _)
+            | Self::Salmon(f, _)
+            | Self::Tadpole(f, _)
+            | Self::TropicalFish(f, _) => {
+                f.from_bucket = from_bucket;
+                true
+            }
+            Self::Axolotl(_, a) => {
+                a.from_bucket = from_bucket;
+                true
+            }
+            Self::SulfurCube(_, _, s) => {
+                s.from_bucket = from_bucket;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    pub fn tamable(&self) -> Option<&TamableAnimalSlots> {
+        match self {
+            Self::Nautilus(_, t, _)
+            | Self::ZombieNautilus(_, t, _, _)
+            | Self::Cat(_, t, _)
+            | Self::Parrot(_, t, _)
+            | Self::Wolf(_, t, _) => Some(t),
+            _ => None,
+        }
+    }
+
+    pub fn horse(&self) -> Option<&AbstractHorseSlots> {
+        match self {
+            Self::AbstractHorse(_, h)
+            | Self::ChestedHorse(_, h, _)
+            | Self::Llama(_, h, _, _)
+            | Self::Camel(_, h, _)
+            | Self::Horse(_, h, _) => Some(h),
+            _ => None,
+        }
+    }
+
+    pub fn chested_horse(&self) -> Option<&AbstractChestedHorseSlots> {
+        match self {
+            Self::ChestedHorse(_, _, c) | Self::Llama(_, _, c, _) => Some(c),
+            _ => None,
+        }
+    }
+
+    pub fn raider(&self) -> Option<&RaiderSlots> {
+        match self {
+            Self::Raider(r)
+            | Self::Pillager(r, _)
+            | Self::SpellcasterIllager(r, _)
+            | Self::Witch(r, _) => Some(r),
+            _ => None,
+        }
+    }
+
+    pub fn zombie(&self) -> Option<&ZombieSlots> {
+        match self {
+            Self::Zombie(z) | Self::ZombieVillager(z, _) => Some(z),
+            _ => None,
+        }
+    }
+
+    pub fn abstract_villager(&self) -> Option<&AbstractVillagerSlots> {
+        match self {
+            Self::AbstractVillager(_, v) | Self::Villager(_, v, _) => Some(v),
+            _ => None,
+        }
+    }
+
+    pub fn villager_data(&self) -> Option<SlotVillagerData> {
+        match self {
+            Self::Villager(_, _, v) => Some(v.data_villager_data),
+            Self::ZombieVillager(_, v) => Some(v.data_villager_data),
+            _ => None,
+        }
+    }
+
+    pub fn abstract_piglin(&self) -> Option<&AbstractPiglinSlots> {
+        match self {
+            Self::PiglinBrute(p) | Self::Piglin(p, _) => Some(p),
+            _ => None,
+        }
+    }
+
+    pub fn abstract_nautilus(&self) -> Option<&AbstractNautilusSlots> {
+        match self {
+            Self::Nautilus(_, _, n) | Self::ZombieNautilus(_, _, n, _) => Some(n),
             _ => None,
         }
     }
@@ -2098,6 +2306,117 @@ impl ArmorStandBody {
         &self.synced.armor_stand
     }
 
+    pub fn health(&self) -> f32 {
+        self.synced.living.data_health_id
+    }
+
+    pub fn client_flags(&self) -> i8 {
+        self.synced.armor_stand.data_client_flags
+    }
+
+    pub fn is_small(&self) -> bool {
+        (self.synced.armor_stand.data_client_flags & 1) != 0
+    }
+
+    pub fn show_arms(&self) -> bool {
+        (self.synced.armor_stand.data_client_flags & 4) != 0
+    }
+
+    pub fn no_base_plate(&self) -> bool {
+        (self.synced.armor_stand.data_client_flags & 8) != 0
+    }
+
+    pub fn is_marker(&self) -> bool {
+        (self.synced.armor_stand.data_client_flags & 16) != 0
+    }
+
+    pub fn head_pose(&self) -> [f32; 3] {
+        self.synced.armor_stand.data_head_pose
+    }
+
+    pub fn body_pose(&self) -> [f32; 3] {
+        self.synced.armor_stand.data_body_pose
+    }
+
+    pub fn left_arm_pose(&self) -> [f32; 3] {
+        self.synced.armor_stand.data_left_arm_pose
+    }
+
+    pub fn right_arm_pose(&self) -> [f32; 3] {
+        self.synced.armor_stand.data_right_arm_pose
+    }
+
+    pub fn left_leg_pose(&self) -> [f32; 3] {
+        self.synced.armor_stand.data_left_leg_pose
+    }
+
+    pub fn right_leg_pose(&self) -> [f32; 3] {
+        self.synced.armor_stand.data_right_leg_pose
+    }
+
+    pub fn poses(&self) -> [[f32; 3]; 6] {
+        let a = &self.synced.armor_stand;
+        [
+            a.data_head_pose,
+            a.data_body_pose,
+            a.data_left_arm_pose,
+            a.data_right_arm_pose,
+            a.data_left_leg_pose,
+            a.data_right_leg_pose,
+        ]
+    }
+
+    pub fn with_health(mut self, health: f32) -> Self {
+        self.synced.living.data_health_id = health;
+        self
+    }
+
+    pub fn with_client_flags(mut self, flags: i8) -> Self {
+        self.synced.armor_stand.data_client_flags = flags;
+        self
+    }
+
+    pub fn with_poses(mut self, poses: [[f32; 3]; 6]) -> Self {
+        let a = &mut self.synced.armor_stand;
+        a.data_head_pose = poses[0];
+        a.data_body_pose = poses[1];
+        a.data_left_arm_pose = poses[2];
+        a.data_right_arm_pose = poses[3];
+        a.data_left_leg_pose = poses[4];
+        a.data_right_leg_pose = poses[5];
+        self
+    }
+
+    pub fn with_head_pose(mut self, pose: [f32; 3]) -> Self {
+        self.synced.armor_stand.data_head_pose = pose;
+        self
+    }
+
+    pub fn with_body_pose(mut self, pose: [f32; 3]) -> Self {
+        self.synced.armor_stand.data_body_pose = pose;
+        self
+    }
+
+    pub fn with_left_arm_pose(mut self, pose: [f32; 3]) -> Self {
+        self.synced.armor_stand.data_left_arm_pose = pose;
+        self
+    }
+
+    pub fn with_right_arm_pose(mut self, pose: [f32; 3]) -> Self {
+        self.synced.armor_stand.data_right_arm_pose = pose;
+        self
+    }
+
+    pub fn with_left_leg_pose(mut self, pose: [f32; 3]) -> Self {
+        self.synced.armor_stand.data_left_leg_pose = pose;
+        self
+    }
+
+    pub fn with_right_leg_pose(mut self, pose: [f32; 3]) -> Self {
+        self.synced.armor_stand.data_right_leg_pose = pose;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -2200,6 +2519,37 @@ impl ItemFrameBody {
         &self.synced.item_frame
     }
 
+    pub fn facing(&self) -> SlotDirection {
+        self.synced.hanging.data_direction
+    }
+
+    pub fn item(&self) -> &SlotItemStack {
+        self.synced.item_frame.data_item.value()
+    }
+
+    pub fn item_identified(&self) -> &Identified<SlotItemStack> {
+        &self.synced.item_frame.data_item
+    }
+
+    pub fn rotation(&self) -> i32 {
+        self.synced.item_frame.data_rotation
+    }
+
+    pub fn with_facing(mut self, facing: SlotDirection) -> Self {
+        self.synced.hanging.data_direction = facing;
+        self
+    }
+
+    pub fn with_item(mut self, item: Identified<SlotItemStack>) -> Self {
+        self.synced.item_frame.data_item = item;
+        self
+    }
+
+    pub fn with_rotation(mut self, rotation: i32) -> Self {
+        self.synced.item_frame.data_rotation = rotation;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -2300,6 +2650,24 @@ impl PaintingBody {
         &self.synced.painting
     }
 
+    pub fn facing(&self) -> SlotDirection {
+        self.synced.hanging.data_direction
+    }
+
+    pub fn variant(&self) -> &SlotPaintingVariant {
+        &self.synced.painting.data_painting_variant_id
+    }
+
+    pub fn with_facing(mut self, facing: SlotDirection) -> Self {
+        self.synced.hanging.data_direction = facing;
+        self
+    }
+
+    pub fn with_variant(mut self, variant: SlotPaintingVariant) -> Self {
+        self.synced.painting.data_painting_variant_id = variant;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -2372,6 +2740,15 @@ impl FallingBlockBody {
         &self.synced
     }
 
+    pub fn start_pos(&self) -> [i32; 3] {
+        self.synced.falling.data_start_pos
+    }
+
+    pub fn with_start_pos(mut self, pos: [i32; 3]) -> Self {
+        self.synced.falling.data_start_pos = pos;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -2441,6 +2818,24 @@ impl TntBody {
         &self.synced
     }
 
+    pub fn fuse(&self) -> i32 {
+        self.synced.tnt.data_fuse_id
+    }
+
+    pub fn block_state(&self) -> SlotBlockState {
+        self.synced.tnt.data_block_state_id
+    }
+
+    pub fn with_fuse(mut self, fuse: i32) -> Self {
+        self.synced.tnt.data_fuse_id = fuse;
+        self
+    }
+
+    pub fn with_block_state(mut self, state: SlotBlockState) -> Self {
+        self.synced.tnt.data_block_state_id = state;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -2504,6 +2899,67 @@ impl BoatBody {
 
     pub fn synced(&self) -> &BoatSyncedSlots {
         &self.synced
+    }
+
+    pub fn vehicle(&self) -> &VehicleEntitySlots {
+        &self.synced.vehicle
+    }
+
+    pub fn boat(&self) -> &AbstractBoatSlots {
+        &self.synced.boat
+    }
+
+    pub fn hurt_time(&self) -> i32 {
+        self.synced.vehicle.data_id_hurt
+    }
+
+    pub fn hurt_dir(&self) -> i32 {
+        self.synced.vehicle.data_id_hurtdir
+    }
+
+    pub fn damage(&self) -> f32 {
+        self.synced.vehicle.data_id_damage
+    }
+
+    pub fn paddling(&self) -> [bool; 2] {
+        [
+            self.synced.boat.data_id_paddle_left,
+            self.synced.boat.data_id_paddle_right,
+        ]
+    }
+
+    pub fn paddle_left(&self) -> bool {
+        self.synced.boat.data_id_paddle_left
+    }
+
+    pub fn paddle_right(&self) -> bool {
+        self.synced.boat.data_id_paddle_right
+    }
+
+    pub fn bubble_time(&self) -> i32 {
+        self.synced.boat.data_id_bubble_time
+    }
+
+    pub fn with_hurt(mut self, hurt_time: i32, hurt_dir: i32) -> Self {
+        self.synced.vehicle.data_id_hurt = hurt_time;
+        self.synced.vehicle.data_id_hurtdir = hurt_dir;
+        self
+    }
+
+    pub fn with_damage(mut self, damage: f32) -> Self {
+        self.synced.vehicle.data_id_damage = damage;
+        self
+    }
+
+    pub fn with_paddling(mut self, left: bool, right: bool) -> Self {
+        self.synced.boat.data_id_paddle_left = left;
+        self.synced.boat.data_id_paddle_right = right;
+        self
+    }
+
+    pub fn with_bubble_time(mut self, ticks: i32) -> Self {
+        self.synced.boat.data_id_bubble_time = ticks;
+        self
     }
 
     pub fn header(&self) -> &SyncedHeader {
@@ -2612,6 +3068,98 @@ impl MinecartBody {
         &self.extra
     }
 
+    pub fn vehicle(&self) -> &VehicleEntitySlots {
+        &self.synced.vehicle
+    }
+
+    pub fn minecart(&self) -> &AbstractMinecartSlots {
+        &self.synced.minecart
+    }
+
+    pub fn hurt_time(&self) -> i32 {
+        self.synced.vehicle.data_id_hurt
+    }
+
+    pub fn hurt_dir(&self) -> i32 {
+        self.synced.vehicle.data_id_hurtdir
+    }
+
+    pub fn damage(&self) -> f32 {
+        self.synced.vehicle.data_id_damage
+    }
+
+    pub fn custom_display(&self) -> Option<SlotBlockState> {
+        self.synced.minecart.data_id_custom_display_block
+    }
+
+    pub fn display_offset(&self) -> i32 {
+        self.synced.minecart.data_id_display_offset
+    }
+
+    pub fn fuel(&self) -> Option<bool> {
+        match &self.extra {
+            MinecartExtraSlots::Furnace(slots) => Some(slots.data_id_fuel),
+            _ => None,
+        }
+    }
+
+    pub fn command(&self) -> Option<&str> {
+        match &self.extra {
+            MinecartExtraSlots::CommandBlock(slots) => Some(&slots.data_id_command_name),
+            _ => None,
+        }
+    }
+
+    pub fn last_output(&self) -> Option<&SlotComponent> {
+        match &self.extra {
+            MinecartExtraSlots::CommandBlock(slots) => Some(&slots.data_id_last_output),
+            _ => None,
+        }
+    }
+
+    pub fn with_hurt(mut self, hurt_time: i32, hurt_dir: i32) -> Self {
+        self.synced.vehicle.data_id_hurt = hurt_time;
+        self.synced.vehicle.data_id_hurtdir = hurt_dir;
+        self
+    }
+
+    pub fn with_damage(mut self, damage: f32) -> Self {
+        self.synced.vehicle.data_id_damage = damage;
+        self
+    }
+
+    pub fn with_custom_display(mut self, block: Option<SlotBlockState>, offset: i32) -> Self {
+        self.synced.minecart.data_id_custom_display_block = block;
+        self.synced.minecart.data_id_display_offset = offset;
+        self
+    }
+
+    pub fn with_display_offset(mut self, offset: i32) -> Self {
+        self.synced.minecart.data_id_display_offset = offset;
+        self
+    }
+
+    pub fn with_fuel(mut self, fuel: bool) -> Self {
+        if let MinecartExtraSlots::Furnace(slots) = &mut self.extra {
+            slots.data_id_fuel = fuel;
+        }
+        self
+    }
+
+    pub fn with_command(mut self, command: String) -> Self {
+        if let MinecartExtraSlots::CommandBlock(slots) = &mut self.extra {
+            slots.data_id_command_name = command;
+        }
+        self
+    }
+
+    pub fn with_last_output(mut self, output: SlotComponent) -> Self {
+        if let MinecartExtraSlots::CommandBlock(slots) = &mut self.extra {
+            slots.data_id_last_output = output;
+        }
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -2704,6 +3252,52 @@ impl ArrowBody {
         self.tipped.as_ref()
     }
 
+    pub fn flags(&self) -> i8 {
+        self.arrow.id_flags
+    }
+
+    pub fn is_critical(&self) -> bool {
+        (self.arrow.id_flags & 1) != 0
+    }
+
+    pub fn no_physics(&self) -> bool {
+        (self.arrow.id_flags & 2) != 0
+    }
+
+    pub fn pierce_level(&self) -> i8 {
+        self.arrow.pierce_level
+    }
+
+    pub fn in_ground(&self) -> bool {
+        self.arrow.in_ground
+    }
+
+    pub fn effect_color(&self) -> Option<i32> {
+        self.tipped.as_ref().map(|s| s.id_effect_color)
+    }
+
+    pub fn with_flags(mut self, flags: i8) -> Self {
+        self.arrow.id_flags = flags;
+        self
+    }
+
+    pub fn with_pierce_level(mut self, pierce: i8) -> Self {
+        self.arrow.pierce_level = pierce;
+        self
+    }
+
+    pub fn with_in_ground(mut self, in_ground: bool) -> Self {
+        self.arrow.in_ground = in_ground;
+        self
+    }
+
+    pub fn with_effect_color(mut self, color: i32) -> Self {
+        if let Some(slots) = &mut self.tipped {
+            slots.id_effect_color = color;
+        }
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.header
     }
@@ -2780,6 +3374,63 @@ impl TridentBody {
 
     pub fn synced(&self) -> &ThrownTridentSyncedSlots {
         &self.synced
+    }
+
+    pub fn arrow(&self) -> &AbstractArrowSlots {
+        &self.synced.arrow
+    }
+
+    pub fn trident(&self) -> &ThrownTridentSlots {
+        &self.synced.trident
+    }
+
+    pub fn flags(&self) -> i8 {
+        self.synced.arrow.id_flags
+    }
+
+    pub fn no_physics(&self) -> bool {
+        (self.synced.arrow.id_flags & 2) != 0
+    }
+
+    pub fn pierce_level(&self) -> i8 {
+        self.synced.arrow.pierce_level
+    }
+
+    pub fn in_ground(&self) -> bool {
+        self.synced.arrow.in_ground
+    }
+
+    pub fn loyalty(&self) -> i8 {
+        self.synced.trident.id_loyalty
+    }
+
+    pub fn foil(&self) -> bool {
+        self.synced.trident.id_foil
+    }
+
+    pub fn with_flags(mut self, flags: i8) -> Self {
+        self.synced.arrow.id_flags = flags;
+        self
+    }
+
+    pub fn with_pierce_level(mut self, pierce: i8) -> Self {
+        self.synced.arrow.pierce_level = pierce;
+        self
+    }
+
+    pub fn with_in_ground(mut self, in_ground: bool) -> Self {
+        self.synced.arrow.in_ground = in_ground;
+        self
+    }
+
+    pub fn with_loyalty(mut self, loyalty: i8) -> Self {
+        self.synced.trident.id_loyalty = loyalty;
+        self
+    }
+
+    pub fn with_foil(mut self, foil: bool) -> Self {
+        self.synced.trident.id_foil = foil;
+        self
     }
 
     pub fn header(&self) -> &SyncedHeader {
@@ -2907,6 +3558,41 @@ impl ProjectileBody {
         &self.slots
     }
 
+    pub fn item(&self) -> Option<&SlotItemStack> {
+        self.item_identified().map(Identified::value)
+    }
+
+    pub fn item_identified(&self) -> Option<&Identified<SlotItemStack>> {
+        match &self.slots {
+            ProjectileSlots::Fireball(slots) => Some(&slots.data_item_stack),
+            ProjectileSlots::ThrowableItem(slots) => Some(&slots.data_item_stack),
+            ProjectileSlots::WitherSkull(_) => None,
+        }
+    }
+
+    pub fn wither_dangerous(&self) -> Option<bool> {
+        match &self.slots {
+            ProjectileSlots::WitherSkull(slots) => Some(slots.data_dangerous),
+            _ => None,
+        }
+    }
+
+    pub fn with_item(mut self, item: Identified<SlotItemStack>) -> Self {
+        match &mut self.slots {
+            ProjectileSlots::Fireball(slots) => slots.data_item_stack = item,
+            ProjectileSlots::ThrowableItem(slots) => slots.data_item_stack = item,
+            ProjectileSlots::WitherSkull(_) => {}
+        }
+        self
+    }
+
+    pub fn with_wither_dangerous(mut self, dangerous: bool) -> Self {
+        if let ProjectileSlots::WitherSkull(slots) = &mut self.slots {
+            slots.data_dangerous = dangerous;
+        }
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.header
     }
@@ -3014,6 +3700,37 @@ impl HookBody {
         &self.synced
     }
 
+    pub fn hooked_entity_raw(&self) -> i32 {
+        self.synced.hook.data_hooked_entity
+    }
+
+    pub fn hooked_in(&self) -> Option<u32> {
+        self.synced
+            .hook
+            .data_hooked_entity
+            .checked_sub(1)
+            .and_then(|id| u32::try_from(id).ok())
+    }
+
+    pub fn biting(&self) -> bool {
+        self.synced.hook.data_biting
+    }
+
+    pub fn with_hooked_entity_raw(mut self, raw: i32) -> Self {
+        self.synced.hook.data_hooked_entity = raw;
+        self
+    }
+
+    pub fn with_hooked_in(mut self, entity_id: Option<u32>) -> Self {
+        self.synced.hook.data_hooked_entity = entity_id.map_or(0, |id| (id as i32).wrapping_add(1));
+        self
+    }
+
+    pub fn with_biting(mut self, biting: bool) -> Self {
+        self.synced.hook.data_biting = biting;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -3077,6 +3794,24 @@ impl EndCrystalBody {
         &self.synced
     }
 
+    pub fn beam_target(&self) -> Option<[i32; 3]> {
+        self.synced.crystal.data_beam_target
+    }
+
+    pub fn show_bottom(&self) -> bool {
+        self.synced.crystal.data_show_bottom
+    }
+
+    pub fn with_beam_target(mut self, target: Option<[i32; 3]>) -> Self {
+        self.synced.crystal.data_beam_target = target;
+        self
+    }
+
+    pub fn with_show_bottom(mut self, show: bool) -> Self {
+        self.synced.crystal.data_show_bottom = show;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -3135,6 +3870,15 @@ impl ExperienceOrbBody {
 
     pub fn synced(&self) -> &ExperienceOrbSyncedSlots {
         &self.synced
+    }
+
+    pub fn value(&self) -> i32 {
+        self.synced.orb.data_value
+    }
+
+    pub fn with_value(mut self, value: i32) -> Self {
+        self.synced.orb.data_value = value;
+        self
     }
 
     pub fn header(&self) -> &SyncedHeader {
@@ -3208,6 +3952,37 @@ impl FireworkBody {
 
     pub fn synced(&self) -> &FireworkRocketSyncedSlots {
         &self.synced
+    }
+
+    pub fn item(&self) -> &SlotItemStack {
+        self.synced.rocket.data_id_fireworks_item.value()
+    }
+
+    pub fn item_identified(&self) -> &Identified<SlotItemStack> {
+        &self.synced.rocket.data_id_fireworks_item
+    }
+
+    pub fn attached_to(&self) -> Option<u32> {
+        self.synced.rocket.data_attached_to_target
+    }
+
+    pub fn shot_at_angle(&self) -> bool {
+        self.synced.rocket.data_shot_at_angle
+    }
+
+    pub fn with_item(mut self, item: Identified<SlotItemStack>) -> Self {
+        self.synced.rocket.data_id_fireworks_item = item;
+        self
+    }
+
+    pub fn with_attached_to(mut self, target: Option<u32>) -> Self {
+        self.synced.rocket.data_attached_to_target = target;
+        self
+    }
+
+    pub fn with_shot_at_angle(mut self, angled: bool) -> Self {
+        self.synced.rocket.data_shot_at_angle = angled;
+        self
     }
 
     pub fn header(&self) -> &SyncedHeader {
@@ -3304,6 +4079,19 @@ impl EyeOfEnderBody {
         &self.synced
     }
 
+    pub fn item(&self) -> &SlotItemStack {
+        self.synced.eye.data_item_stack.value()
+    }
+
+    pub fn item_identified(&self) -> &Identified<SlotItemStack> {
+        &self.synced.eye.data_item_stack
+    }
+
+    pub fn with_item(mut self, item: Identified<SlotItemStack>) -> Self {
+        self.synced.eye.data_item_stack = item;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -3387,6 +4175,15 @@ impl CushionBody {
         &self.synced
     }
 
+    pub fn color(&self) -> SlotDyeColor {
+        self.synced.cushion.data_color
+    }
+
+    pub fn with_color(mut self, color: SlotDyeColor) -> Self {
+        self.synced.cushion.data_color = color;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -3461,6 +4258,36 @@ impl InteractionBody {
         &self.synced.interaction
     }
 
+    pub fn width(&self) -> f32 {
+        self.synced.interaction.data_width_id
+    }
+
+    pub fn height(&self) -> f32 {
+        self.synced.interaction.data_height_id
+    }
+
+    pub fn dims(&self) -> (f32, f32) {
+        (
+            self.synced.interaction.data_width_id,
+            self.synced.interaction.data_height_id,
+        )
+    }
+
+    pub fn response(&self) -> bool {
+        self.synced.interaction.data_response_id
+    }
+
+    pub fn with_dims(mut self, width: f32, height: f32) -> Self {
+        self.synced.interaction.data_width_id = width;
+        self.synced.interaction.data_height_id = height;
+        self
+    }
+
+    pub fn with_response(mut self, response: bool) -> Self {
+        self.synced.interaction.data_response_id = response;
+        self
+    }
+
     pub fn header(&self) -> &SyncedHeader {
         &self.synced.header
     }
@@ -3521,6 +4348,19 @@ impl OminousSpawnerBody {
 
     pub fn synced(&self) -> &OminousItemSpawnerSyncedSlots {
         &self.synced
+    }
+
+    pub fn item(&self) -> &SlotItemStack {
+        self.synced.spawner.data_item.value()
+    }
+
+    pub fn item_identified(&self) -> &Identified<SlotItemStack> {
+        &self.synced.spawner.data_item
+    }
+
+    pub fn with_item(mut self, item: Identified<SlotItemStack>) -> Self {
+        self.synced.spawner.data_item = item;
+        self
     }
 
     pub fn header(&self) -> &SyncedHeader {
@@ -3621,6 +4461,60 @@ impl MannequinBody {
 
     pub fn mannequin(&self) -> &MannequinSlots {
         &self.synced.mannequin
+    }
+
+    pub fn health(&self) -> f32 {
+        self.synced.living.data_health_id
+    }
+
+    pub fn main_hand(&self) -> SlotHumanoidArm {
+        self.synced.avatar.data_player_main_hand
+    }
+
+    pub fn model_customisation(&self) -> i8 {
+        self.synced.avatar.data_player_mode_customisation
+    }
+
+    pub fn profile(&self) -> &SlotResolvableProfile {
+        &self.synced.mannequin.data_profile
+    }
+
+    pub fn immovable(&self) -> bool {
+        self.synced.mannequin.data_immovable
+    }
+
+    pub fn description(&self) -> Option<&SlotComponent> {
+        self.synced.mannequin.data_description.as_ref()
+    }
+
+    pub fn with_health(mut self, health: f32) -> Self {
+        self.synced.living.data_health_id = health;
+        self
+    }
+
+    pub fn with_main_hand(mut self, hand: SlotHumanoidArm) -> Self {
+        self.synced.avatar.data_player_main_hand = hand;
+        self
+    }
+
+    pub fn with_model_customisation(mut self, mask: i8) -> Self {
+        self.synced.avatar.data_player_mode_customisation = mask;
+        self
+    }
+
+    pub fn with_profile(mut self, profile: SlotResolvableProfile) -> Self {
+        self.synced.mannequin.data_profile = profile;
+        self
+    }
+
+    pub fn with_immovable(mut self, immovable: bool) -> Self {
+        self.synced.mannequin.data_immovable = immovable;
+        self
+    }
+
+    pub fn with_description(mut self, description: Option<SlotComponent>) -> Self {
+        self.synced.mannequin.data_description = description;
+        self
     }
 
     pub fn header(&self) -> &SyncedHeader {

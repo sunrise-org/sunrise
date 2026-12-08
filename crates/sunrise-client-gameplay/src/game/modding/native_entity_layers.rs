@@ -206,12 +206,13 @@ pub(in crate::game) struct LayerOwner {
     owner: CallbackOwner,
 }
 
-type LayerOwners = HashMap<(&'static str, usize), LayerOwner>;
+type LayerOwners = FxHashMap<(&'static str, usize), LayerOwner>; // LOOKUP
 
 /// Session owners keyed by mod and callback allocation, independent of target and layer order.
 /// The weak reference keeps the address from being reused while the entry exists, without
 /// keeping the callback alive after a reload replaces it.
-static LAYER_OWNERS: LazyLock<Mutex<LayerOwners>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static LAYER_OWNERS: LazyLock<Mutex<LayerOwners>> =
+    LazyLock::new(|| Mutex::new(FxHashMap::default()));
 
 /// Whether the last load resolved any added layer or hidden stock layer: a frame checks only this
 /// when none was registered.
@@ -226,14 +227,14 @@ type LayerEdit = (Option<&'static str>, Arc<dyn EntityRenderLayer>);
 /// what this load's renderers are, and the layers added to each target.
 pub struct LayerRegistration<'a> {
     rows: &'a EntityTypeRows,
-    mod_renderers: &'a BTreeMap<String, RegisteredEntityRenderer>,
+    mod_renderers: &'a BTreeMap<String, RegisteredEntityRenderer>, // LOOKUP
     /// Whether a living type draws where layers run (as a mob).
     routed: &'a dyn Fn(&str) -> bool,
-    stock_by_entity: &'a BTreeMap<String, Vec<StockLayer>>,
-    entity: BTreeMap<String, Vec<LayerEdit>>,
+    stock_by_entity: &'a BTreeMap<String, Vec<StockLayer>>, // LOOKUP
+    entity: BTreeMap<String, Vec<LayerEdit>>,               // LOOKUP
     wide: Vec<LayerEdit>,
     slim: Vec<LayerEdit>,
-    hidden_entity: BTreeMap<String, StockLayerMask>,
+    hidden_entity: BTreeMap<String, StockLayerMask>, // LOOKUP
     hidden_wide: StockLayerMask,
     hidden_slim: StockLayerMask,
 }
@@ -241,9 +242,9 @@ pub struct LayerRegistration<'a> {
 impl<'a> LayerRegistration<'a> {
     pub fn new(
         rows: &'a EntityTypeRows,
-        mod_renderers: &'a BTreeMap<String, RegisteredEntityRenderer>,
+        mod_renderers: &'a BTreeMap<String, RegisteredEntityRenderer>, // LOOKUP
         routed: &'a dyn Fn(&str) -> bool,
-        stock_by_entity: &'a BTreeMap<String, Vec<StockLayer>>,
+        stock_by_entity: &'a BTreeMap<String, Vec<StockLayer>>, // LOOKUP
     ) -> Self {
         Self {
             rows,
@@ -270,11 +271,13 @@ impl<'a> LayerRegistration<'a> {
             self.stock_by_entity,
         );
         if listen(&mut pending) {
+            // ORDER-FREE: sorted keys
             for (id, layers) in pending.entity {
                 self.entity.entry(id).or_default().extend(layers);
             }
             self.wide.extend(pending.wide);
             self.slim.extend(pending.slim);
+            // ORDER-FREE: sorted keys
             for (id, mask) in pending.hidden_entity {
                 let entry = self.hidden_entity.entry(id).or_default();
                 *entry = entry.union(mask);
@@ -416,15 +419,15 @@ impl EntityLayers for LayerRegistration<'_> {
 #[derive(Default)]
 pub(in crate::game) struct LayerTable {
     /// By the address of the mob type the game shares with every mob of the type.
-    mobs: FxHashMap<usize, Layers>,
+    mobs: FxHashMap<usize, Layers>, // LOOKUP
     wide: Option<Layers>,
     slim: Option<Layers>,
     armor_stand: Option<Layers>,
-    hidden_mobs: FxHashMap<usize, StockLayerMask>,
+    hidden_mobs: FxHashMap<usize, StockLayerMask>, // LOOKUP
     hidden_wide: StockLayerMask,
     hidden_slim: StockLayerMask,
     hidden_armor_stand: StockLayerMask,
-    stock_mobs: FxHashMap<usize, StockLayerMask>,
+    stock_mobs: FxHashMap<usize, StockLayerMask>, // LOOKUP
 }
 
 impl LayerTable {
@@ -970,11 +973,11 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         rows: &EntityTypeRows,
-        mod_renderers: &BTreeMap<String, RegisteredEntityRenderer>,
+        mod_renderers: &BTreeMap<String, RegisteredEntityRenderer>, // LOOKUP
     ) -> LayerTable {
         let mob_types = self.common.res.mob_types();
         let routed = |id: &str| mob_types.contains_key(id) || id == ARMOR_STAND;
-        let mut stock_by_entity: BTreeMap<String, Vec<StockLayer>> = mob_types
+        let mut stock_by_entity: BTreeMap<String, Vec<StockLayer>> = mob_types // LOOKUP
             .iter()
             .map(|(id, kind)| {
                 (
@@ -1002,7 +1005,7 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         rows: &EntityTypeRows,
-        mod_renderers: &BTreeMap<String, RegisteredEntityRenderer>,
+        mod_renderers: &BTreeMap<String, RegisteredEntityRenderer>, // LOOKUP
     ) {
         let table = self.build_entity_layer_table(lp, rows, mod_renderers);
         let any = !table.is_empty();

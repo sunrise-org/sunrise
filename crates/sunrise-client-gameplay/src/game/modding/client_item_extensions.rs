@@ -54,7 +54,7 @@ pub struct ArmorExtensions {
     pub generation: u64,
     pub(in crate::game) models: Vec<ArmorModel>,
     pub(in crate::game) textures: Vec<ArmorTexture>,
-    pub(in crate::game) items: FxHashMap<ItemKey, ItemExtensionsPart>,
+    pub(in crate::game) items: FxHashMap<ItemKey, ItemExtensionsPart>, // LOOKUP
 }
 impl Default for ArmorExtensions {
     fn default() -> Self {
@@ -75,8 +75,8 @@ impl ArmorExtensions {
 
 pub(in crate::game) struct Registration<'a> {
     state: ArmorExtensions,
-    texture_keys: FxHashMap<String, u32>,
-    published: Option<(&'a ArmorExtensions, &'a FxHashMap<String, u32>)>,
+    texture_keys: FxHashMap<String, u32>, // LOOKUP
+    published: Option<(&'a ArmorExtensions, &'a FxHashMap<String, u32>)>, // LOOKUP
     sprite_uv: &'a dyn Fn(&str) -> Option<[f32; 4]>,
     owners: &'a mut ItemExtensionOwners,
 }

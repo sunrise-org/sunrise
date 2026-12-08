@@ -3,9 +3,11 @@ use super::{
     Dim,
     commands_common::{R, Target, err},
 };
-use std::collections::{HashMap, HashSet};
+use indexmap::IndexMap;
 use sunrise_command::{Arg, Context};
-use sunrise_core::{identifier::Identifier, java_hash_map::JavaHashMap, nbt::Tag};
+use sunrise_core::{
+    fast_hash::FxHashSet, identifier::Identifier, java_hash_map::JavaHashMap, nbt::Tag,
+};
 use sunrise_game_data::{
     bossbar::{self, BossBars},
     scoreboard::{self as sb, Comp, canonical_component, json_to_tag},
@@ -18,10 +20,10 @@ use sunrise_sim::{mobs::Species, scoreboard_cmd::format_list};
 pub struct BossState {
     pub bars: BossBars,
     /// CustomBossEvents' default HashMap order, used only by the list reply.
-    pub(in crate::game) listing: JavaHashMap<Identifier, usize>,
+    pub(in crate::game) listing: JavaHashMap<Identifier, usize>, // ORDER: CustomBossEvents.events
     pub(in crate::game) loaded: bool,
     /// What each viewer was last sent, so a change becomes one packet.
-    pub(in crate::game) sent: HashMap<u128, HashMap<u128, Offer>>,
+    pub(in crate::game) sent: IndexMap<u128, IndexMap<u128, Offer>>, // ORDER: ServerBossEvent.addPlayer, a viewer's bars in the order they were added
     /// The last custom name of the fight dragon.
     pub(in crate::game) dragon_name: Option<Tag>,
 }
@@ -589,7 +591,7 @@ impl crate::game::ServerGame<'_> {
             self.fight_bar_progress(lp);
         }
         let viewers = self.boss_viewers(lp);
-        let live: HashSet<u128> = viewers.iter().map(|v| v.uuid).collect();
+        let live: FxHashSet<u128> = viewers.iter().map(|v| v.uuid).collect(); // LOOKUP
         self.server.bosses.sent.retain(|id, _| live.contains(id));
         let mut out = Vec::new();
         for viewer in &viewers {
@@ -619,7 +621,7 @@ impl crate::game::ServerGame<'_> {
             match desired {
                 Some(offer) => offer_events(sent, offer, &mut events),
                 None => {
-                    if sent.remove(&id).is_some() {
+                    if sent.shift_remove(&id).is_some() {
                         events.push(play::BossEvent {
                             id,
                             action: BossAction::Remove,
@@ -738,10 +740,8 @@ impl crate::game::ServerGame<'_> {
                 out.push(Viewer {
                     uuid: g.uuid,
                     ints: sunrise_sim::lan::playerdata::uuid_ints(g.uuid),
-                    at: g.position(),
                     here: g.dimension == lp.common.lv.dim().id(),
                     conn: Some(g.conn),
-                    view_chunks: g.view_distance,
                 });
             }
         }
@@ -773,21 +773,22 @@ impl crate::game::ServerGame<'_> {
         }
         out.extend(self.dragon_bar_for(lp, viewer));
         if viewer.here {
-            let range = f64::from(10.min(viewer.view_chunks.max(0)) * 16);
+            let hub = self.server.lan.as_ref().map(|host| &host.hub);
             for (key, m) in lp
                 .common
                 .lv
                 .bodies
                 .mobs
                 .iter()
-                .filter(|(_, m)| m.species() == Species::Wither && m.alive() && !m.removed)
+                .filter(|(_, m)| m.species() == Species::Wither && !m.removed)
             {
                 let Some(base) = lp.common.lv.store.base(key) else {
                     continue;
                 };
-                let at = base.position();
-                let (dx, dz) = (at.x - viewer.at[0], at.z - viewer.at[2]);
-                if dx * dx + dz * dz > range * range {
+                // WitherBoss.startSeenByPlayer / stopSeenByPlayer: the bar's audience is `seenBy`.
+                if !hub
+                    .is_some_and(|hub| hub.viewer_tracks_entity(viewer.uuid, base.id.get() as i32))
+                {
                     continue;
                 }
                 let progress = if m.extra.counter > 0 {
@@ -861,7 +862,7 @@ impl crate::game::ServerGame<'_> {
 
 /// The packets that take a viewer's `sent` copy of `offer`'s bar to `offer`
 /// (`ServerBossEvent`'s broadcasts), and the copy updated.
-fn offer_events(sent: &mut HashMap<u128, Offer>, offer: Offer, out: &mut Vec<play::BossEvent>) {
+fn offer_events(sent: &mut IndexMap<u128, Offer>, offer: Offer, out: &mut Vec<play::BossEvent>) {
     let event = |id, action| play::BossEvent { id, action };
     let Some(prev) = sent.get(&offer.id) else {
         out.push(event(
@@ -927,10 +928,8 @@ pub enum Scope {
 pub struct Viewer {
     pub uuid: u128,
     pub(in crate::game) ints: [i32; 4],
-    pub at: [f64; 3],
     pub here: bool,
     pub(in crate::game) conn: Option<u32>,
-    pub(in crate::game) view_chunks: i32,
 }
 /// A boss event as one viewer should see it, and as it was last sent.
 pub(in crate::game) struct Offer {

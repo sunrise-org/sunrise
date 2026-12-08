@@ -55,10 +55,10 @@ mod tests {
         }
         fn block_entity_load_additional(&self, event: &mut BlockEntityLoadAdditionalEvent<'_>) {
             if self.report_payload {
-                let count = event.tag.get(&"count".into()).unwrap();
+                let count = event.tag.get_str("count").unwrap();
                 let seen = event
                     .subject
-                    .with_view(|view| view.nbt().get(&"count".into()).cloned())
+                    .with_view(|view| view.nbt().get_str("count").cloned())
                     .expect("live resident block entity");
                 assert_eq!(seen.as_ref(), Some(count));
                 let Tag::Int(count) = count else {
@@ -74,7 +74,7 @@ mod tests {
             let (label, count, pos, level) = match &mut event.subject {
                 BlockEntitySideScope::Server(scope) => scope
                     .with_view(|view| {
-                        let Some(Tag::Int(count)) = view.nbt().get(&"count".into()) else {
+                        let Some(Tag::Int(count)) = view.nbt().get_str("count") else {
                             panic!("missing saved count")
                         };
                         ("load", *count, view.position(), view.level())
@@ -82,7 +82,7 @@ mod tests {
                     .expect("live resident server block entity"),
                 BlockEntitySideScope::Client(scope) => scope
                     .with_view(|view| {
-                        let Some(Tag::Int(count)) = view.nbt().get(&"count".into()) else {
+                        let Some(Tag::Int(count)) = view.nbt().get_str("count") else {
                             panic!("missing saved count")
                         };
                         ("client_load", *count, view.position(), view.level())
@@ -117,7 +117,7 @@ mod tests {
     #[mod_api::sunrise_part]
     impl BlockEntityPart for PayloadPeer {
         fn block_entity_load_additional(&self, event: &mut BlockEntityLoadAdditionalEvent<'_>) {
-            let Some(Tag::Int(count)) = event.tag.get(&"count".into()) else {
+            let Some(Tag::Int(count)) = event.tag.get_str("count") else {
                 panic!("the second Part did not read the applied payload");
             };
             let (entity, pos, level) = event
@@ -375,7 +375,7 @@ mod tests {
                         lp: &*lp
                     })
                     .unwrap()
-                    .get(&"count".into()),
+                    .get_str("count"),
                     Some(&Tag::Int(7))
                 );
                 assert_eq!(lp.common.lv.world.block_entities.pending_on_load_len(), 1);

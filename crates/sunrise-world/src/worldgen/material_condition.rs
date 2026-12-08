@@ -230,7 +230,7 @@ struct Context<S> {
     minimum_revision: i64,
     minimum: i32,
     noises: Vec<CachedNoise>,
-    noise_indices: BTreeMap<(String, bool), usize>,
+    noise_indices: BTreeMap<(String, bool), usize>, // LOOKUP
     possible_biomes: Option<BTreeSet<String>>,
     biome: Option<Arc<str>>,
     biome_id: Option<u32>,
@@ -392,7 +392,7 @@ where
 /// A chunk's possible biomes, by name and, where the surface numbers its
 /// biomes, as a bit per index (`Kind::BiomeIds`).
 struct PossibleBiomes<'a> {
-    names: &'a BTreeSet<String>,
+    names: &'a BTreeSet<String>, // LOOKUP
     ids: Vec<u64>,
 }
 impl<R: RandomSource> Compiled<R>

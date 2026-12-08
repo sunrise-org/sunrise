@@ -27,7 +27,7 @@ impl mod_api::Hooks for Registration {
             .transform(
                 move |data: &mut mod_api::Compound, t: mod_api::StructureTransform| {
                     calls.lock().unwrap().push(t);
-                    let facing = match data.get(&"facing".into()) {
+                    let facing = match data.get_str("facing") {
                         Some(Tag::String(s)) => s.to_string().unwrap(),
                         _ => return Err(mod_api::TransformRefusal::new("missing facing")),
                     };
@@ -419,7 +419,7 @@ fn structure_transform_placement_rotations_mirrors_unset_and_refusal() {
                 )
             );
             assert_eq!(
-                world.stored.unwrap().get(&"facing".into()),
+                world.stored.unwrap().get_str("facing"),
                 Some(&Tag::String(expected.into()))
             );
         }
@@ -427,7 +427,7 @@ fn structure_transform_placement_rotations_mirrors_unset_and_refusal() {
         for (mirror, expected) in [(Mirror::LeftRight, "east"), (Mirror::FrontBack, "west")] {
             let (world, _) = place(&resources, "test:machine", "east", Rotation::None, mirror);
             assert_eq!(
-                world.stored.unwrap().get(&"facing".into()),
+                world.stored.unwrap().get_str("facing"),
                 Some(&Tag::String(expected.into()))
             );
             assert!(calls.lock().unwrap().pop().is_some());
@@ -465,7 +465,7 @@ fn structure_transform_placement_rotations_mirrors_unset_and_refusal() {
             Mirror::None,
         );
         assert_eq!(
-            world.stored.unwrap().get(&"facing".into()),
+            world.stored.unwrap().get_str("facing"),
             Some(&Tag::String("east".into()))
         );
         let logs = LOG.0.lock().unwrap();
@@ -729,7 +729,7 @@ fn structure_transform_survives_real_datapack_reload_with_its_registry() {
                         Mirror::None,
                     );
                     assert_eq!(
-                        world.stored.unwrap().get(&"facing".into()),
+                        world.stored.unwrap().get_str("facing"),
                         Some(&Tag::String("east".into()))
                     );
                     assert_eq!(

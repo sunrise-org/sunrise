@@ -15,7 +15,7 @@ pub use sunrise_gameplay::teleport_transition::TeleportMotion;
 pub(in crate::game) use sunrise_gameplay::teleport_transition::{Pose, Transition};
 use sunrise_gameplay::teleport_transition::{absolute_pitch, is_horse};
 pub(in crate::game) use sunrise_gameplay::teleport_transition::{
-    cart_known_movement, passenger_destination,
+    cart_known_movement_with, passenger_destination,
 };
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::PlayerBodies as _;
@@ -249,7 +249,7 @@ impl ServerGame<'_> {
 
     /// `PositionMoveRotation.of(entity).deltaMovement()`: the motion a
     /// transition that keeps it (`TeleportMotion::Keep`) carries over, a
-    /// minecart's clamped (`cart_known_movement`). None for a player, whose
+    /// minecart's by its behaviour (`cart_known_movement_with`). None for a player, whose
     /// client holds its motion, and an entity no level holds.
     pub(in crate::game::server_side) fn transition_motion(
         &mut self,
@@ -269,7 +269,7 @@ impl ServerGame<'_> {
             })
             .flatten()?;
         Some(if matches!(t, Target::Cart(_)) {
-            cart_known_movement(motion)
+            cart_known_movement_with(motion, self.minecart_improvements())
         } else {
             motion
         })
@@ -923,6 +923,8 @@ impl ServerGame<'_> {
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
+
+use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 

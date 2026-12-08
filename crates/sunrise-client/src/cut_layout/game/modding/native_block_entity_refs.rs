@@ -884,7 +884,7 @@ pub(crate) mod tests {
                     .data(&sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp })
                     .unwrap();
                 assert_eq!(
-                    data.get(&"CustomName".into()),
+                    data.get_str("CustomName"),
                     Some(&Tag::String("Loot".into()))
                 );
                 assert!(
@@ -945,7 +945,7 @@ pub(crate) mod tests {
                             lp: &*lp
                         })
                         .unwrap()
-                        .get(&"CustomName".into()),
+                        .get_str("CustomName"),
                     Some(&name)
                 );
                 assert!(

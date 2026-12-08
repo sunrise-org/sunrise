@@ -13,7 +13,7 @@ use super::{
 use crate::store::base::EntityBase;
 use std::f32::consts::PI;
 use sunrise_core::geometry::Vec3;
-use sunrise_core::geometry::trig::Mth;
+use sunrise_core::geometry::trig::{DEG_TO_RAD, Mth};
 use sunrise_core::random::RandomSource;
 use sunrise_world::native_load_context::LoopContext;
 
@@ -90,26 +90,42 @@ pub(crate) fn saved_variant(loaded: Option<i32>, coat: u8, markings: u8) -> i32 
         .unwrap_or(i32::from(coat) | i32::from(markings) << 8)
 }
 
-pub fn is_equine(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Horse
-            | Species::Donkey
-            | Species::Mule
-            | Species::SkeletonHorse
-            | Species::ZombieHorse
-            | Species::Camel
-            | Species::CamelHusk
-            | Species::Llama
-            | Species::TraderLlama
-    )
-}
+/// `AbstractHorse` without its camels: the horses that rear and step with `playStepSound`.
+const HORSES: [Species; 5] = [
+    Species::Horse,
+    Species::Donkey,
+    Species::Mule,
+    Species::SkeletonHorse,
+    Species::ZombieHorse,
+];
+/// The horses `Horse.getBreedOffspring` and `randomizeAttributes` roll health for.
+const HEALTH_ROLLERS: [Species; 3] = [Species::Horse, Species::Donkey, Species::Mule];
+/// The horses whose `randomizeAttributes` rolls a jump strength.
+const JUMP_ROLLERS: [Species; 3] = [Species::Horse, Species::SkeletonHorse, Species::ZombieHorse];
 /// `AbstractChestedHorse`: donkeys, mules and llamas.
-pub(crate) fn is_chested(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Donkey | Species::Mule | Species::Llama | Species::TraderLlama
-    )
+const CHESTED: [Species; 4] = [
+    Species::Donkey,
+    Species::Mule,
+    Species::Llama,
+    Species::TraderLlama,
+];
+/// The mounts that are an `AbstractHorse` (`Camel` and `CamelHusk` extend it too).
+const ABSTRACT_HORSES: [Species; 9] = [
+    Species::Horse,
+    Species::Donkey,
+    Species::Mule,
+    Species::SkeletonHorse,
+    Species::ZombieHorse,
+    Species::Camel,
+    Species::CamelHusk,
+    Species::Llama,
+    Species::TraderLlama,
+];
+pub fn is_equine(s: Species) -> bool {
+    ABSTRACT_HORSES.contains(&s)
+}
+pub fn is_chested(s: Species) -> bool {
+    CHESTED.contains(&s)
 }
 /// `Entity.canSprint`: false everywhere but the camel (`Camel.canSprint`). A
 /// rider's `LocalPlayer.isSprintingPossible` asks its vehicle.
@@ -139,14 +155,7 @@ pub fn modify_temper(m: &mut Mob, amount: i32) -> i32 {
 }
 /// `canPerformRearing`: every `AbstractHorse` but llamas (and camels).
 fn can_rear(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Horse
-            | Species::Donkey
-            | Species::Mule
-            | Species::SkeletonHorse
-            | Species::ZombieHorse
-    )
+    HORSES.contains(&s)
 }
 /// `AbstractHorse.getPassengerAttachmentPoint`: what it adds to its seat
 /// before the yaw turns it. A horse up on its hind legs slides its rider back
@@ -256,7 +265,7 @@ pub fn finalize(m: &mut Mob, r: &mut impl RandomSource) {
         m.extra.variant = r.next_int_bound(7).unwrap_or(0) as u8;
         m.extra.variant2 = r.next_int_bound(5).unwrap_or(0) as u8;
     }
-    let health = matches!(species, Species::Horse | Species::Donkey | Species::Mule).then(|| {
+    let health = HEALTH_ROLLERS.contains(&species).then(|| {
         15.0 + r.next_int_bound(8).unwrap_or(0) as f32 + r.next_int_bound(9).unwrap_or(0) as f32
     });
     let mut speed = None;
@@ -290,10 +299,7 @@ pub fn finalize(m: &mut Mob, r: &mut impl RandomSource) {
     if let Some(speed) = speed {
         set_base(m, Attr::MovementSpeed, speed);
     }
-    if matches!(
-        species,
-        Species::Horse | Species::SkeletonHorse | Species::ZombieHorse
-    ) {
+    if JUMP_ROLLERS.contains(&species) {
         set_base(m, Attr::JumpStrength, m.extra.vector[0]);
     }
     m.health = m.attrs.max_health;
@@ -350,10 +356,7 @@ pub(crate) fn breed_offspring(m: &mut Mob, partner: &Seen) -> Option<Offspring> 
     if super::llama::is_llama(m.species()) {
         return Some(super::llama::breed_offspring(m, partner));
     }
-    if !matches!(
-        m.species(),
-        Species::Horse | Species::Donkey | Species::Mule
-    ) {
+    if !HEALTH_ROLLERS.contains(&m.species()) {
         return None;
     }
     let mut variant = 0;
@@ -390,6 +393,7 @@ pub fn apply_offspring(child: &mut Mob, o: &Offspring) {
     set_base(child, Attr::MaxHealth, f64::from(o.attributes.max_health));
     child.health = o.attributes.max_health;
     child.extra.vector[0] = o.attributes.jump;
+    set_base(child, Attr::JumpStrength, o.attributes.jump);
     set_base(child, Attr::MovementSpeed, o.attributes.speed);
     child.extra.variant = o.variant;
     child.extra.variant2 = o.variant2;
@@ -673,14 +677,7 @@ impl Goal for RandomStand {
 /// Horses that step with `AbstractHorse.playStepSound` (llamas and camels
 /// have their own).
 pub(crate) fn hoof_steps(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Horse
-            | Species::Donkey
-            | Species::Mule
-            | Species::SkeletonHorse
-            | Species::ZombieHorse
-    )
+    HORSES.contains(&s)
 }
 /// `Entity.isVehicle`: someone on its back, the player steering it
 /// (`rider`) or a mob that boarded it (`extra.rider`).
@@ -907,7 +904,8 @@ pub fn ridden_step(m: &mut Mob, base: &mut EntityBase, context: &LoopContext) {
         let impulse = m.extra.vector[0] as f32 * r.jump;
         base.velocity.y = f64::from(impulse);
         if forward > 0.0 {
-            let (s, c) = (m.yaw.to_radians().msin(), m.yaw.to_radians().mcos());
+            let yaw = m.yaw * DEG_TO_RAD;
+            let (s, c) = (yaw.msin(), yaw.mcos());
             base.velocity.x += f64::from(-0.4 * s * r.jump);
             base.velocity.z += f64::from(0.4 * c * r.jump);
         }
@@ -1117,7 +1115,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
         (true, true) => (PI / 3.0, 1.0, 0.5, 0.0, -PI / 4.0),
     };
     let clamped = s.y_rot.clamp(-20.0, 20.0);
-    let mut head_x = s.x_rot.to_radians();
+    let mut head_x = s.x_rot * DEG_TO_RAD;
     let (speed, pos) = (s.speed, s.pos);
     if speed > 0.2 {
         head_x += (pos * 0.8).mcos() * 0.15 * speed;
@@ -1136,7 +1134,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     );
     p.yrot(
         "head_parts",
-        standing * clamped.to_radians() + (1.0 - standing.max(eating)) * clamped.to_radians(),
+        standing * clamped * DEG_TO_RAD + (1.0 - standing.max(eating)) * clamped * DEG_TO_RAD,
     );
     // animateHeadPartsPlacement
     {
@@ -1198,7 +1196,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     if baby && donkey {
         // BabyDonkeyModel overrides the state's pitch with -30 degrees and
         // sets the head parts again.
-        let head_x = -30.0f32 * sunrise_core::geometry::trig::DEG_TO_RAD;
+        let head_x = -30.0f32 * DEG_TO_RAD;
         let base =
             (1.0 - standing.max(eating)) * (PI / 6.0 + head_x + feeding * s.age.msin() * 0.05);
         p.xrot(

@@ -16,7 +16,7 @@ const CONTROLLED: u8 = MOVE | JUMP | LOOK;
 /// `Entity.removePassenger`: a passenger that got off cannot board for 60 ticks.
 const BOARDING_COOLDOWN: i32 = 60;
 /// `Piglin.startRiding`: how many baby piglins stack on one hoglin.
-const MAX_PASSENGERS_ON_ONE_HOGLIN: i32 = 3;
+pub const MAX_PASSENGERS_ON_ONE_HOGLIN: i32 = 3;
 
 /// `LivingEntity.getScale`: the `minecraft:scale` the server sent on any
 /// living entity, 1 when unset (`Mob::model_scale`).
@@ -35,12 +35,46 @@ pub fn passenger_attachment(v: &Mob) -> [f64; 3] {
 }
 /// Passenger attachment for seat `index`, clamped to the vehicle's last seat.
 pub fn passenger_attachment_at(v: &Mob, index: usize) -> [f64; 3] {
-    let [x, y, z] = base_attachment_at(v, index);
-    let s = scale(v);
+    let [x, y, z] = scaled_attachment_at(v, index);
     // AbstractHorse.getPassengerAttachmentPoint: a rearing horse slides it,
     // after the scaled attachment (`rear_offset` scales with age itself).
     let rear = super::equine::rear_offset(v);
-    [x * s + rear[0], y * s + rear[1], z * s + rear[2]]
+    [x + rear[0], y + rear[1] + strider_bob(v), z + rear[2]]
+}
+/// `Strider.getPassengerAttachmentPoint` on a client: the stride bobs the seat, in the strider's scale.
+pub fn strider_bob(v: &Mob) -> f64 {
+    if v.species() != Species::Strider || !v.extra.client_side {
+        return 0.0;
+    }
+    let (position_scale, age_scale) = if v.is_baby() { (3.0, 0.5) } else { (1.0, 1.0) };
+    let position = v.limb_position * position_scale;
+    let speed = v.limb_speed.min(0.25);
+    let offset =
+        0.12_f32 * sunrise_core::geometry::trig::cos(f64::from(position * 1.5)) * 2.0 * speed;
+    f64::from(offset * (v.model_scale() * age_scale))
+}
+/// A camel's or cube mob's own `getPassengerAttachmentPoint`, which reads the already scaled box.
+fn dimension_attachment(v: &Mob) -> Option<[f64; 3]> {
+    if avatar(v) || !v.kind.passenger_attachments.is_empty() {
+        return None;
+    }
+    match v.species() {
+        Species::Camel | Species::CamelHusk => Some(super::camel::passenger_attachment(v)),
+        Species::Slime | Species::MagmaCube | Species::SulfurCube => Some([
+            0.0,
+            f64::from(v.height()) - 0.015625 * f64::from(v.extra.size) * scale(v),
+            0.0,
+        ]),
+        _ => None,
+    }
+}
+/// The seat of `index` in the vehicle's scale, before its own rear and stride offsets.
+fn scaled_attachment_at(v: &Mob, index: usize) -> [f64; 3] {
+    dimension_attachment(v).unwrap_or_else(|| {
+        let [x, y, z] = base_attachment_at(v, index);
+        let s = scale(v);
+        [x * s, y * s, z * s]
+    })
 }
 pub(crate) fn parse_passenger_attachments(value: &serde_json::Value) -> Vec<[f32; 3]> {
     value.as_array().map_or_else(Vec::new, |a| {
@@ -60,9 +94,7 @@ pub(crate) fn parse_passenger_attachments(value: &serde_json::Value) -> Vec<[f32
 /// The type's attachment alone, in its scale: what a vehicle's own
 /// `getPassengerAttachmentPoint` adds its offset to (a rearing horse's slide).
 pub fn type_attachment(v: &Mob) -> [f64; 3] {
-    let [x, y, z] = base_attachment_at(v, 0);
-    let s = scale(v);
-    [x * s, y * s, z * s]
+    scaled_attachment_at(v, 0)
 }
 /// An `EntityType` attachment point from `passengerAttachments(float... offsetYs)`:
 /// the builder takes floats, so the double the position math sees is the
@@ -114,6 +146,56 @@ fn base_attachment_at(v: &Mob, index: usize) -> [f64; 3] {
         let [x, y, z] = v.kind.passenger_attachments[i];
         return pt32(x, y, z);
     }
+    // The digging sniffer and warden swap in boxes with the default (box-top) attachment.
+    let top = [0.0, f64::from(v.height()) / scale(v), 0.0];
+    match v.species() {
+        Species::Sniffer if super::sniffer::digging(v) => return top,
+        Species::Warden if super::warden::digging_or_emerging(v) => return top,
+        _ => {}
+    }
+    let [x, y, z] = species_attachment_at(v, index, baby, top);
+    // Goat.getDefaultDimensions: a long jump scales the box and its attachments by 0.7.
+    if v.species() == Species::Goat && v.pose() == mod_api::Pose::LongJumping {
+        let k = f64::from(0.7_f32);
+        return [x * k, y * k, z * k];
+    }
+    [x, y, z]
+}
+/// A passenger attachment scaled by `k` (`EntityAttachments.scale`): floats widen, then the double product.
+fn scaled_up(y: f32, z: f32, k: f32) -> [f64; 3] {
+    let k = f64::from(k);
+    [0.0, f64::from(y) * k, f64::from(z) * k]
+}
+/// The `BABY_DIMENSIONS` passenger attachment of the babies that declare one.
+fn baby_attachment(species: Species) -> Option<[f64; 3]> {
+    Some(match species {
+        Species::Chicken => up(0.375),
+        Species::Cow | Species::Mooshroom => up(0.75),
+        Species::Sheep => up(0.5625),
+        Species::Goat => up(0.53125),
+        Species::Horse => scaled_up(1.6_f32 - 0.125, 0.0, 0.7),
+        Species::SkeletonHorse | Species::ZombieHorse => scaled_up(1.6_f32 - 0.25, 0.0, 0.7),
+        Species::Donkey => scaled_up(1.5_f32 + 0.03125, -0.3125, 0.5),
+        Species::Mule => scaled_up(1.6_f32 + 0.03125, -0.3125, 0.5),
+        Species::Wolf => up(0.4375),
+        Species::Strider => up(0.65625),
+        Species::Zoglin => up(0.875),
+        Species::Cat | Species::Ocelot => up(0.3125),
+        Species::Axolotl => up(0.1875),
+        Species::Panda => up(0.5625),
+        Species::PolarBear => up(0.625),
+        Species::Fox => up(0.375),
+        Species::Dolphin => up(0.3125),
+        Species::Nautilus => up(0.5),
+        Species::Turtle => scaled_up(0.4, -0.25, 0.3),
+        Species::Sniffer => scaled_up(2.09375, 0.0, 0.5),
+        _ => return None,
+    })
+}
+fn species_attachment_at(v: &Mob, index: usize, baby: bool, top: [f64; 3]) -> [f64; 3] {
+    if baby && let Some(attachment) = baby_attachment(v.species()) {
+        return attachment;
+    }
     match v.species() {
         Species::Chicken => pt(0.0, 0.7, -0.1),
         Species::Spider => up(0.765),
@@ -129,7 +211,6 @@ fn base_attachment_at(v: &Mob, index: usize) -> [f64; 3] {
         Species::Hoglin => up(1.49375),
         Species::Zoglin if !baby => up(1.49375),
         Species::Nautilus | Species::ZombieNautilus => up(1.1375),
-        Species::Camel | Species::CamelHusk => super::camel::passenger_attachment(v),
         // The rest of the `passengerAttachments(...)` in `EntityTypes`. The
         // humanoids' babies carry their own dimensions (the default below).
         Species::Cat => up(0.5125),
@@ -138,7 +219,11 @@ fn base_attachment_at(v: &Mob, index: usize) -> [f64; 3] {
         Species::Goat => up(1.1125),
         Species::Ocelot => up(0.6375),
         Species::Parrot => up(0.4625),
-        Species::Phantom => up(0.3375),
+        // Phantom.getDefaultDimensions: the box and its attachments scale by `1 + 0.15 * size`.
+        Species::Phantom => {
+            let k = f64::from(1.0_f32 + 0.15 * v.extra.size as f32);
+            [0.0, f64::from(0.3375_f32) * k, 0.0]
+        }
         Species::Vex => up(0.7375),
         Species::Guardian => up(0.975),
         Species::ElderGuardian => up(2.350625),
@@ -169,7 +254,7 @@ fn base_attachment_at(v: &Mob, index: usize) -> [f64; 3] {
         // `passenger_attachment`'s scale — `height()` carries
         // `minecraft:scale` since `getDimensions` grew every living entity's
         // box, so the box's own height divides it out again.
-        _ => [0.0, f64::from(v.height()) / scale(v), 0.0],
+        _ => top,
     }
 }
 /// The rider's own `VEHICLE` attachment height (`ridingOffset`): how far
@@ -199,8 +284,10 @@ fn unscaled_vehicle_attachment(r: &Mob, vehicle_width: f32) -> f64 {
     match r.species() {
         S::Zombie | S::Husk | S::Drowned if r.is_baby() => 0.1875,
         S::ZombieVillager if r.is_baby() => 0.125,
-        // `Piglin.BABY_DIMENSIONS`' vehicle attachment.
-        S::Piglin if r.is_baby() => 0.1875,
+        // `Piglin.BABY_DIMENSIONS`' and `ZombifiedPiglin.BABY_DIMENSIONS`' vehicle attachment.
+        S::Piglin | S::ZombifiedPiglin if r.is_baby() => 0.1875,
+        // `HappyGhast.BABY_DIMENSIONS` scale the adult `ridingOffset(0.5F)` by `0.2375F`.
+        S::HappyGhast if r.is_baby() => f64::from(-0.5_f32) * f64::from(0.2375_f32),
         S::Zombie
         | S::Husk
         | S::Drowned
@@ -216,7 +303,8 @@ fn unscaled_vehicle_attachment(r: &Mob, vehicle_width: f32) -> f64 {
         // `ridingOffset(0.5F)` and kin: a negative seat offset lifts the rider.
         S::Ghast | S::HappyGhast => f64::from(-0.5_f32),
         S::Allay | S::Vex => f64::from(-0.04_f32),
-        S::Phantom => f64::from(0.125_f32),
+        // Phantom.getDefaultDimensions scales the vehicle attachment by `1 + 0.15 * size`.
+        S::Phantom => f64::from(0.125_f32) * f64::from(1.0_f32 + 0.15 * r.extra.size as f32),
         S::Giant => f64::from(3.75_f32),
         S::Pillager | S::Vindicator | S::Evoker | S::Illusioner => f64::from(0.6_f32),
         _ => 0.0,
@@ -400,17 +488,28 @@ pub fn dismount_location(w: &MobWorld, vehicle: &Seen, width: f32, height: f32) 
 
 /// Ranged riders keep this far from their target instead of closing in.
 const RANGED_DISTANCE: f64 = 8.0;
+const RANGED_RIDERS: [Species; 7] = [
+    Species::Skeleton,
+    Species::Stray,
+    Species::Bogged,
+    Species::Parched,
+    Species::Pillager,
+    Species::Witch,
+    Species::Piglin,
+];
+/// `AbstractSkeleton.rideTick` and `Drowned.rideTick` copy the vehicle's body.
+const BODY_COPYING_RIDERS: [Species; 6] = [
+    Species::Skeleton,
+    Species::Stray,
+    Species::Bogged,
+    Species::Parched,
+    Species::WitherSkeleton,
+    Species::Drowned,
+];
+/// The `Mob`s that are not `PathfinderMob`s (the ender dragon is no `Mob` here).
+const NON_PATHFINDERS: [Species; 3] = [Species::Bat, Species::Ghast, Species::Phantom];
 fn ranged(s: Species) -> bool {
-    matches!(
-        s,
-        Species::Skeleton
-            | Species::Stray
-            | Species::Bogged
-            | Species::Parched
-            | Species::Pillager
-            | Species::Witch
-            | Species::Piglin
-    )
+    RANGED_RIDERS.contains(&s)
 }
 /// `Mob.getControllingPassenger`: NoAI belongs to the vehicle, not its rider.
 fn controller<'a>(m: &Mob, w: &'a MobWorld) -> Option<&'a Seen> {
@@ -490,21 +589,8 @@ pub fn controls_vehicle(
 /// `controlling` says). Any other rider's body turns on its own
 /// (`BodyRotationControl`).
 pub fn takes_vehicle_body(vehicle: &Mob, rider: &Mob, controlling: bool) -> bool {
-    let steers = matches!(
-        rider.species(),
-        Species::Skeleton
-            | Species::Stray
-            | Species::Bogged
-            | Species::Parched
-            | Species::WitherSkeleton
-            | Species::Drowned
-    );
-    // Bat, Ghast and Phantom are the Mobs that are not PathfinderMobs (the
-    // ender dragon is no `Mob` here).
-    let pathfinder = !matches!(
-        vehicle.species(),
-        Species::Bat | Species::Ghast | Species::Phantom
-    );
+    let steers = BODY_COPYING_RIDERS.contains(&rider.species());
+    let pathfinder = !NON_PATHFINDERS.contains(&vehicle.species());
     super::equine::is_equine(vehicle.species())
         || vehicle.species() == Species::Chicken
         || (steers && controlling && pathfinder)
@@ -1624,5 +1710,49 @@ mod happy_ghast_seat_tests {
         let scaled_first = super::passenger_attachment(&scaled);
         assert!(close(scaled_first[1], 1.4));
         assert!(close(scaled_first[2], -0.2));
+    }
+}
+
+#[cfg(test)]
+mod vehicle_attachment_tests {
+    use super::{Mob, Species, passenger_attachment, vehicle_attachment};
+
+    fn vehicle(id: &str, species: Species) -> Mob {
+        let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
+        kind.id = id.into();
+        kind.species = species;
+        Mob::new(std::sync::Arc::new(kind), 0.0)
+    }
+
+    #[test]
+    fn a_cube_mob_seats_its_rider_below_the_box_top() {
+        let mut slime = vehicle("minecraft:slime", Species::Slime);
+        slime.extra.size = 4;
+        let top = f64::from(slime.height());
+        assert!((passenger_attachment(&slime)[1] - (top - 0.0625)).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_baby_declares_its_own_seat_and_a_scaled_camel_is_scaled_once() {
+        let mut calf = vehicle("minecraft:cow", Species::Cow);
+        calf.extra.age = -1;
+        assert!((passenger_attachment(&calf)[1] - 0.75).abs() < 1e-9);
+        let mut camel = vehicle("minecraft:camel", Species::Camel);
+        camel.extra.model_scale = 2.0;
+        assert_eq!(
+            passenger_attachment(&camel),
+            super::super::camel::passenger_attachment(&camel)
+        );
+    }
+
+    #[test]
+    fn a_size_scaled_phantom_and_a_baby_piglin_rider_follow_their_dimensions() {
+        let mut phantom = vehicle("minecraft:phantom", Species::Phantom);
+        phantom.extra.size = 10;
+        assert!((passenger_attachment(&phantom)[1] - 0.3375 * 2.5).abs() < 1e-6);
+        assert!((vehicle_attachment(&phantom, 1.0) - 0.125 * 2.5).abs() < 1e-6);
+        let mut piglin = vehicle("minecraft:zombified_piglin", Species::ZombifiedPiglin);
+        piglin.extra.age = -1;
+        assert_eq!(vehicle_attachment(&piglin, 1.0), 0.1875);
     }
 }

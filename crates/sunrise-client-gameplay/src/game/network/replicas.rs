@@ -206,13 +206,13 @@ pub struct PendingLocalAttributes {
 pub struct ReplicaRegistry {
     binding: RoleBinding,
     by_wire: FxHashMap<EntityId, (EntityKey, ReplicaSerial)>,
-    by_key: FxHashMap<EntityKey, EntityId>,
+    by_key: FxHashMap<EntityKey, EntityId>, // LOOKUP
     local: Option<(EntityId, EntityKey, ReplicaSerial)>,
     live_poses: SlotColumn<LivePose>,
     present: SlotColumn<Presentation>,
     pending_local_attributes: Option<(ReplicaId, PendingLocalAttributes)>,
-    player_records_by_uuid: FxHashMap<u128, PlayerRecord>,
-    player_uuids_by_record: FxHashMap<PlayerRecord, u128>,
+    player_records_by_uuid: FxHashMap<u128, PlayerRecord>, // LOOKUP
+    player_uuids_by_record: FxHashMap<PlayerRecord, u128>, // LOOKUP
 }
 
 impl ReplicaRegistry {

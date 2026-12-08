@@ -578,6 +578,13 @@ impl Inbox {
     }
 }
 
+#[cfg(any(test, feature = "test-support"))]
+#[cfg_attr(not(test), allow(dead_code))]
+pub(super) struct PollLatch {
+    decided: std::sync::Barrier,
+    saw_pending: AtomicBool,
+}
+
 pub(super) struct Worker {
     waker: Waker,
     inbox: Mutex<Inbox>,
@@ -585,6 +592,12 @@ pub(super) struct Worker {
     armed: AtomicBool,
     #[cfg(any(test, feature = "test-support"))]
     wakes: AtomicU64,
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(not(test), allow(dead_code))]
+    suppress_wake: AtomicBool,
+    #[cfg(any(test, feature = "test-support"))]
+    #[cfg_attr(not(test), allow(dead_code))]
+    poll_latch: OnceLock<Arc<PollLatch>>,
 }
 impl Worker {
     fn new(registry: &Registry, load: usize) -> std::io::Result<Self> {
@@ -595,6 +608,10 @@ impl Worker {
             armed: AtomicBool::new(false),
             #[cfg(any(test, feature = "test-support"))]
             wakes: AtomicU64::new(0),
+            #[cfg(any(test, feature = "test-support"))]
+            suppress_wake: AtomicBool::new(false),
+            #[cfg(any(test, feature = "test-support"))]
+            poll_latch: OnceLock::new(),
         })
     }
     #[cfg(any(test, feature = "test-support"))]
@@ -611,6 +628,10 @@ impl Worker {
     fn wake(&self) {
         #[cfg(any(test, feature = "test-support"))]
         self.wakes.fetch_add(1, Ordering::Relaxed);
+        #[cfg(any(test, feature = "test-support"))]
+        if self.suppress_wake.load(Ordering::SeqCst) {
+            return;
+        }
         loop {
             match self.waker.wake() {
                 Err(e) if e.kind() == ErrorKind::Interrupted => continue,
@@ -716,6 +737,11 @@ fn poll_armed(
         .unwrap_or_else(PoisonError::into_inner)
         .is_empty();
     let wait = if pending { Duration::ZERO } else { timeout };
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(latch) = worker.poll_latch.get() {
+        latch.saw_pending.store(pending, Ordering::SeqCst);
+        latch.decided.wait();
+    }
     let polled = poll.poll(events, Some(wait));
     worker.armed.store(false, Ordering::SeqCst);
     polled
@@ -2465,21 +2491,78 @@ mod tests {
 
         worker.armed.store(true, Ordering::SeqCst);
         assert!(worker.inbox.lock().unwrap().is_empty());
-        let started = Instant::now();
         go_tx.send(()).unwrap();
         let polled = poll.poll(&mut events, Some(Duration::from_secs(5)));
         worker.armed.store(false, Ordering::SeqCst);
-        let elapsed = started.elapsed();
         polled.unwrap();
         producer.join().unwrap();
 
-        assert!(
-            elapsed < Duration::from_millis(500),
-            "post after re-check took {elapsed:?} instead of waking promptly"
-        );
         assert!(events.iter().any(|e| e.token() == WAKER));
         assert_eq!(worker.wakes(), 1);
         assert_eq!(worker.inbox.lock().unwrap().serve, [99]);
+    }
+
+    fn post_after_decision(
+        suppress: bool,
+        timeout: Duration,
+    ) -> (Arc<Worker>, bool, bool, Duration) {
+        let mut poll = Poll::new().unwrap();
+        let worker = Arc::new(Worker::new(poll.registry(), 0).unwrap());
+        worker.suppress_wake.store(suppress, Ordering::SeqCst);
+        let latch = Arc::new(PollLatch {
+            decided: std::sync::Barrier::new(2),
+            saw_pending: AtomicBool::new(true),
+        });
+        assert!(worker.poll_latch.set(latch.clone()).is_ok());
+        let poller = {
+            let worker = worker.clone();
+            std::thread::spawn(move || {
+                let mut events = Events::with_capacity(8);
+                let started = Instant::now();
+                poll_armed(&mut poll, &mut events, &worker, timeout).unwrap();
+                let elapsed = started.elapsed();
+                (events.iter().any(|e| e.token() == WAKER), elapsed)
+            })
+        };
+        latch.decided.wait();
+        worker.post(|i| i.serve.push(99));
+        let (woke, elapsed) = poller.join().unwrap();
+        (
+            worker,
+            latch.saw_pending.load(Ordering::SeqCst),
+            woke,
+            elapsed,
+        )
+    }
+
+    fn drain_serve(worker: &Worker) -> Vec<usize> {
+        std::mem::take(&mut worker.inbox.lock().unwrap().serve)
+    }
+
+    #[test]
+    fn armed_post_wakes_after_decision() {
+        let timeout = Duration::from_secs(5);
+        let (worker, saw_pending, woke, elapsed) = post_after_decision(false, timeout);
+        assert!(!saw_pending);
+        assert!(woke);
+        assert!(elapsed < timeout);
+        assert_eq!(worker.wakes(), 1);
+        assert_eq!(drain_serve(&worker), [99]);
+        assert_eq!(worker.inbox.lock().unwrap().serve.len(), 0);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn suppressed_post_times_out_after_decision() {
+        let timeout = Duration::from_secs(2);
+        let (worker, saw_pending, woke, elapsed) = post_after_decision(true, timeout);
+        assert!(!saw_pending);
+        assert!(!woke);
+        assert!(elapsed >= timeout);
+        assert_eq!(worker.wakes(), 1);
+        assert_eq!(worker.inbox.lock().unwrap().serve, [99]);
+        assert_eq!(drain_serve(&worker), [99]);
+        assert_eq!(worker.inbox.lock().unwrap().serve.len(), 0);
     }
 
     #[test]

@@ -1,6 +1,4 @@
-//! `explosion_detonate`: the blocks and entities a server explosion is about to
-//! reach (NeoForge's `ExplosionEvent.Detonate`), and the list of them the
-//! listeners leave behind.
+//! `explosion_detonate`: the blocks and entities a server explosion is about to reach (NeoForge's `ExplosionEvent.Detonate`), and the list of them the listeners leave behind.
 use crate::game::ServerGame;
 use mod_api::EntityId;
 use sunrise_sim::store::{classes_generated::kind_spec, family::Family, key::EntityKey};

@@ -52,7 +52,7 @@ impl DamagePost {
 pub struct LentLevel {
     random: crate::world::loan::RandomLoan,
     attachments: sunrise_mod_runtime::attachments::Attachments,
-    attachment_syncs: crate::fast_hash::FxHashSet<sunrise_mod_runtime::attachments::Holder>,
+    attachment_syncs: crate::fast_hash::FxHashSet<sunrise_mod_runtime::attachments::Holder>, // LOOKUP
 }
 impl LentLevel {
     /// Lend `world`'s random and take its attachments; refused, with nothing taken, while its random is lent.
@@ -101,6 +101,7 @@ pub fn query_invulnerability(
     tags: Option<&crate::items::Items>,
     block_registries: Option<&crate::command::args::Registries>,
     hooks: &DamageHooks,
+    damage_tags: &sunrise_game_data::tags::TagGeneration,
     hurting: Hurting<'_>,
     vanilla: bool,
 ) -> bool {
@@ -118,34 +119,78 @@ pub fn query_invulnerability(
         attachment_syncs: &mut attachment_syncs,
     };
     hook(
-        DamageLevel::assemble(held, game_time, registry, tags, block_registries, hooks),
+        DamageLevel::assemble(
+            held,
+            game_time,
+            registry,
+            tags,
+            block_registries,
+            hooks,
+            damage_tags,
+        ),
         hurting,
         vanilla,
     )
 }
 /// An empty level for tests and probes of hits: an air-only world whose random is seeded
 /// with `seed`.
+#[cfg(any(test, feature = "test-support"))]
 pub struct TestLevel {
     hooks: DamageHooks,
     world: crate::world::World,
     registry: sunrise_world::registry::BlockRegistry,
+    damage_tags: sunrise_game_data::tags::TagGeneration,
 }
+#[cfg(any(test, feature = "test-support"))]
 impl TestLevel {
+    /// Its hits read the built-in damage types' vanilla combat tags.
     pub fn new(seed: i64) -> Self {
         Self::with_hooks(seed, DamageHooks::NONE)
     }
     /// [`Self::new`] whose hits run `hooks`.
     pub fn with_hooks(seed: i64, hooks: DamageHooks) -> Self {
+        Self::with_hooks_and_tags(
+            seed,
+            hooks,
+            sunrise_entity_data::damage::test_generation(&[]),
+        )
+    }
+    /// [`Self::new`] whose damage type tags `damage_tags` publishes.
+    pub fn with_damage_tags(
+        seed: i64,
+        damage_tags: sunrise_game_data::tags::TagGeneration,
+    ) -> Self {
+        Self::with_hooks_and_tags(seed, DamageHooks::NONE, damage_tags)
+    }
+    /// [`Self::with_hooks`] whose damage type tags `damage_tags` publishes.
+    pub fn with_hooks_and_tags(
+        seed: i64,
+        hooks: DamageHooks,
+        damage_tags: sunrise_game_data::tags::TagGeneration,
+    ) -> Self {
         let facts =
             br#"{"defaults":{"minecraft:air":0},"states":[["air",true,false,"","minecraft:air"]]}"#;
         Self {
             hooks,
             world: crate::world::World::new(sunrise_world::registry::BlockStateId(0), seed),
             registry: sunrise_world::registry::BlockRegistry::from_facts_json(&facts[..]).unwrap(),
+            damage_tags,
         }
     }
     pub fn level(&mut self) -> DamageLevel<'_> {
-        DamageLevel::of(&mut self.world, 0, &self.registry, None, None, &self.hooks)
+        DamageLevel::of(
+            &mut self.world,
+            0,
+            &self.registry,
+            None,
+            None,
+            &self.hooks,
+            &self.damage_tags,
+        )
+    }
+    /// The tag generation this level's hits read damage type tags from.
+    pub fn damage_tags(&self) -> &sunrise_game_data::tags::TagGeneration {
+        &self.damage_tags
     }
     /// The level's random, for a probe that draws from it outside a hit.
     pub fn random(&mut self) -> &mut sunrise_core::random::LevelRandom {

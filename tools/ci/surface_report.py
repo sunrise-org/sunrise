@@ -253,22 +253,56 @@ def abi_closure(types: dict, roots: Iterable[str]) -> set[str]:
     return seen
 
 
+def abi_access(entry: dict) -> tuple[str, dict] | None:
+    """A type's (item visibility, field visibilities), or None in an export that predates them."""
+    if "visibility" not in entry:
+        return None
+    return entry["visibility"], entry.get("field_visibilities", {})
+
+
+def abi_access_lines(old: dict, new: dict) -> list[str]:
+    """What differs in the visibilities of two versions of a type, when both exports record them."""
+    before, after = abi_access(old), abi_access(new)
+    if before is None or after is None:
+        return []
+    lines = [f"    visibility: {before[0]} -> {after[0]}"] if before[0] != after[0] else []
+    lines += [f"    field {label}: {before[1][label]} -> {after[1][label]}"
+              for label in sorted(before[1].keys() & after[1].keys()) if before[1][label] != after[1][label]]
+    return lines
+
+
 def abi_type_lines(path: str, old: dict | None, new: dict | None) -> list[str]:
     kind = (new or old)["kind"]
     if old is None or new is None:
         return [f"  {path} ({kind}): {'removed' if new is None else 'added'}"]
-    diff = list(difflib.unified_diff(old["definition"].splitlines(), new["definition"].splitlines(),
-                                     lineterm="", n=0))[2:]
-    lines = [f"  {path} ({kind}): definition changed"]
-    lines += [f"    {line}" for line in diff if not line.startswith("@@")][:ABI_DIFF_LINES]
+    lines = []
+    if old["fingerprint"] != new["fingerprint"]:
+        diff = list(difflib.unified_diff(old["definition"].splitlines(), new["definition"].splitlines(),
+                                         lineterm="", n=0))[2:]
+        lines = [f"  {path} ({kind}): definition changed"]
+        lines += [f"    {line}" for line in diff if not line.startswith("@@")][:ABI_DIFF_LINES]
+    if access := abi_access_lines(old, new):
+        lines += [f"  {path} ({kind}): visibility changed", *access[:ABI_DIFF_LINES]]
     return lines
+
+
+def abi_param_lines(key: str, old: dict, new: dict) -> list[str]:
+    """The parameters (and return type) of a slot whose reached types changed visibility."""
+    before, after = old.get("param_visibilities"), new.get("param_visibilities")
+    if before is None or after is None:
+        return []
+    was = {(entry["param"], path): access for entry in before for path, access in entry["types"].items()}
+    now = {(entry["param"], path): access for entry in after for path, access in entry["types"].items()}
+    return [f"  visibility: {key}: parameter {param} {path}: {was[param, path]} -> {now[param, path]}"
+            for param, path in sorted(was.keys() & now.keys()) if was[param, path] != now[param, path]]
 
 
 def abi_diff_text(base: dict, head: dict) -> str:
     """The comparison of two replaceable ABI exports as report text."""
     old_types, new_types = base["types"], head["types"]
     changed = {path for path in old_types.keys() | new_types.keys()
-               if old_types.get(path, {}).get("fingerprint") != new_types.get(path, {}).get("fingerprint")}
+               if old_types.get(path, {}).get("fingerprint") != new_types.get(path, {}).get("fingerprint")
+               or (path in old_types and path in new_types and abi_access_lines(old_types[path], new_types[path]))}
     dirty_old, dirty_new = abi_reachers(old_types, changed), abi_reachers(new_types, changed)
     counts = {"reach": 0, "signature": 0, "added": 0, "removed": 0}
     rows: list[str] = []
@@ -293,6 +327,7 @@ def abi_diff_text(base: dict, head: dict) -> str:
         if reached:
             hit = sorted(changed & (abi_closure(old_types, old["uses"]) | abi_closure(new_types, new["uses"])))
             rows.append(f"  reach: {key} reaches {', '.join(hit)}")
+            rows += abi_param_lines(key, old, new)
     unresolved = head.get("unresolved", [])
     notes = (f"Replacement ABI: {len(unresolved)} paths could not be resolved and stay as written "
              f"({', '.join(unresolved[:5])}{', ...' if len(unresolved) > 5 else ''}).\n") if unresolved else ""

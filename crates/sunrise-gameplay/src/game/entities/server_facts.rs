@@ -89,7 +89,7 @@ impl ServerControlSnapshot {
 /// Per-occupant control facts server gameplay feeds into `ServerFacts::with_ext`.
 #[derive(Clone, Debug, Default)]
 pub(in crate::game) struct ServerControlTable {
-    entries: FxHashMap<ServerOccupant, ServerControlSnapshot>,
+    entries: FxHashMap<ServerOccupant, ServerControlSnapshot>, // LOOKUP
 }
 
 impl ServerControlTable {

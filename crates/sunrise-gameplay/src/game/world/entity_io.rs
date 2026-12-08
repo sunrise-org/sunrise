@@ -1,9 +1,10 @@
 //! Entity save routes (K11): one traversal per `SavePurpose`, store admission of loaded bodies, and the retained-branch tree loader.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 
 use mod_api::EntityId;
 use smallvec::SmallVec;
 use sunrise_core::{
+    fast_hash::{FxHashMap, FxHashSet},
     geometry::{Aabb, Vec3},
     nbt::{Compound, Tag},
     position::{BlockPos, ChunkPos},
@@ -324,7 +325,7 @@ fn newest_handoff<'t>(
 }
 
 /// The newest in-scope handoff of every tree root, in one pass over the table.
-fn newest_handoffs(trees: &TreeState, dimension: &str) -> HashMap<Uuid, HandoffGen> {
+fn newest_handoffs(trees: &TreeState, dimension: &str) -> FxHashMap<Uuid, HandoffGen> {
     trees
         .handoffs()
         .filter(|(_, record)| handoff_in_scope(record, dimension))
@@ -594,7 +595,7 @@ pub(in crate::game) enum RootLoad {
 }
 
 /// Roots of this level whose tree carries exactly one player passenger (`Entity.hasExactlyOnePlayerPassenger`): the player file saves them, not a chunk.
-pub(in crate::game) fn player_ridden_roots(lp: &ServerTurn) -> HashSet<Uuid> {
+pub(in crate::game) fn player_ridden_roots(lp: &ServerTurn) -> FxHashSet<Uuid> {
     let store = &lp.common.lv.store;
     let riding = store.riding();
     store
@@ -672,7 +673,8 @@ pub(in crate::game) fn prepare_chunk_publications(
     dimension: &str,
     save: &SaveDir,
     ownership: &SharedOwnership,
-    ridden: &HashSet<Uuid>,
+    // LOOKUP
+    ridden: &FxHashSet<Uuid>,
     chunks: &mut [(ChunkKey, Vec<Tag>)],
 ) -> Vec<(ChunkKey, PublicationCandidate)> {
     let open_sources: Vec<(usize, ChunkKey, Vec<OccurrenceRef>)> = {
@@ -749,14 +751,16 @@ pub(in crate::game) fn prepare_chunk_publications(
             .publications()
             .last_decided_seq(&file)
             .unwrap_or(0);
-        let kept_uuids: HashSet<Uuid> = obs
+        // LOOKUP
+        let kept_uuids: FxHashSet<Uuid> = obs
             .dest_receives
             .iter()
             .map(|(_, _, u)| *u)
             .chain(obs.source_holds.iter().map(|(_, _, occ, _)| occ.root_uuid))
             .chain(obs.dest_holds.iter().map(|(_, _, occ)| occ.root_uuid))
             .collect();
-        let retired_uuids: HashSet<Uuid> = obs
+        // LOOKUP
+        let retired_uuids: FxHashSet<Uuid> = obs
             .source_retires
             .iter()
             .map(|(_, _, occ)| occ.root_uuid)
@@ -806,9 +810,12 @@ pub(in crate::game) fn prepare_chunk_publications(
             !stale
         });
         let target = world.reserve_target(&file);
-        let mut seen = HashSet::new();
+        // LOOKUP
+        let mut seen = FxHashSet::default();
         let mut indexed_roots = Vec::with_capacity(tags.len());
-        let mut by_uuid: HashMap<Uuid, (OccPath, [u8; 16])> = HashMap::with_capacity(tags.len());
+        // LOOKUP
+        let mut by_uuid: FxHashMap<Uuid, (OccPath, [u8; 16])> =
+            FxHashMap::with_capacity_and_hasher(tags.len(), Default::default());
         for (i, tag) in tags.iter().enumerate() {
             let Some(uuid) = entity_nbt::uuid(tag) else {
                 continue;

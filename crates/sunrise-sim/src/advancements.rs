@@ -12,6 +12,7 @@ use data::parse;
 use data::{PredicateSource, parse_with};
 pub use triggers::is_builtin_trigger;
 
+use crate::fast_hash::FxHashMap;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -251,22 +252,22 @@ pub struct Tree {
     /// The files `Advancement.CODEC` refuses, as `advancement <id>: <reason>`. Any entry
     /// fails the load (`RegistryDataLoader.logErrors`).
     pub refused: Vec<String>,
-    pub by_id: BTreeMap<String, usize>,
+    pub by_id: BTreeMap<String, usize>, // LOOKUP
     /// trigger id -> (advancement index, criterion index).
-    pub by_trigger: HashMap<String, Vec<(usize, usize)>>,
+    pub by_trigger: FxHashMap<String, Vec<(usize, usize)>>, // LOOKUP
     /// `recipe_unlocked` criteria by the recipe they name (`index_recipes`);
     /// those naming none, a list or a `#tag` (`HolderSet<Recipe>`) in `recipes_any`.
-    by_recipe: HashMap<String, Vec<(usize, usize)>>,
+    by_recipe: FxHashMap<String, Vec<(usize, usize)>>, // LOOKUP
     recipes_any: Vec<(usize, usize)>,
     /// The triggers with a criterion that may test what the player looks at
     /// (`index_looking_at`).
-    looking_at_triggers: BTreeSet<String>,
+    looking_at_triggers: BTreeSet<String>, // LOOKUP
     /// The triggers with a criterion that may test an entity's `nbt`
     /// (`index_nbt`).
-    nbt_triggers: BTreeSet<String>,
+    nbt_triggers: BTreeSet<String>, // LOOKUP
     /// What the criteria of each trigger may ask of the player's level,
     /// statistics, advancements and recipes (`index_player_facts`).
-    player_fact_triggers: HashMap<String, FactsAsked>,
+    player_fact_triggers: FxHashMap<String, FactsAsked>, // LOOKUP
 }
 /// Which of `PlayerPredicate`'s level, `stats`, `advancements` and `recipes`
 /// a trigger's criteria may test: only those are filled in its player view.
@@ -496,6 +497,7 @@ impl Tree {
                 Err(error) => tree.refused.push(format!("advancement {id}: {error}")),
                 Ok(a) => {
                     let index = tree.list.len();
+                    // ORDER-FREE: Vec, not hash order
                     for (ci, c) in a.criteria.iter().enumerate() {
                         tree.by_trigger
                             .entry(c.trigger.clone())
@@ -533,6 +535,7 @@ impl Tree {
             for entry in &a.rewards.loot {
                 check(&a.id, "loot_table", Some(entry));
             }
+            // ORDER-FREE: Vec, not hash order
             for c in &a.criteria {
                 let (registry, key) = match c.trigger.as_str() {
                     "minecraft:recipe_unlocked" | "minecraft:recipe_crafted" => {
@@ -620,7 +623,8 @@ impl Tree {
     /// four). The text is searched, nothing is read.
     pub fn index_player_facts(&mut self) {
         let reference = ["\"minecraft:reference\"", "\"reference\""];
-        let mut out: HashMap<String, FactsAsked> = HashMap::new();
+        let mut out: FxHashMap<String, FactsAsked> = FxHashMap::default(); // LOOKUP
+        // ORDER-FREE: or-fold into keyed map
         for c in self.list.iter().flat_map(|a| &a.criteria) {
             let json = c.conditions.json();
             let mut asked = if reference.iter().any(|r| json.contains(r)) {
@@ -685,7 +689,7 @@ impl Tree {
 /// player 1–4 ms on every tick its inventory changed.
 #[derive(Default)]
 pub struct InventoryIndex {
-    by_item: HashMap<String, Vec<(usize, usize)>>,
+    by_item: FxHashMap<String, Vec<(usize, usize)>>, // LOOKUP
     any: Vec<(usize, usize)>,
 }
 impl InventoryIndex {
@@ -721,6 +725,7 @@ impl InventoryIndex {
                     ids(v, &tag, &mut out);
                     out.sort();
                     out.dedup();
+                    // ORDER-FREE: Vec, sorted and deduped above
                     for id in out {
                         index.by_item.entry(id).or_default().push((ai, ci));
                     }
@@ -797,7 +802,7 @@ pub fn date_millis(text: &str) -> Option<i64> {
 pub struct Progress {
     pub criteria: BTreeMap<String, BTreeMap<String, String>>,
     /// For packet progress, the requirements in force when the progress arrived.
-    remote_requirements: BTreeMap<String, Vec<Vec<String>>>,
+    remote_requirements: BTreeMap<String, Vec<Vec<String>>>, // LOOKUP
 }
 impl Progress {
     pub fn has(&self, adv: &str, criterion: &str) -> bool {
@@ -821,7 +826,7 @@ impl Progress {
     pub fn set_remote(&mut self, a: &Advancement, obtained: impl IntoIterator<Item = String>) {
         let obtained = obtained
             .into_iter()
-            .filter(|name| a.criteria.iter().any(|c| &c.name == name))
+            .filter(|name| a.criteria.iter().any(|c| &c.name == name)) // ORDER-FREE: any(), Vec
             .map(|name| (name, String::new()))
             .collect();
         self.criteria.insert(a.id.clone(), obtained);
@@ -886,7 +891,7 @@ impl Progress {
             let Some(m) = self.criteria.get(adv).filter(|m| !m.is_empty()) else {
                 continue;
             };
-            let mut hashed = sunrise_core::java_hash_map::JavaHashMap::default();
+            let mut hashed = sunrise_core::java_hash_map::JavaHashMap::default(); // ORDER: AdvancementProgress.criteria (HashMap)
             for (criterion, date) in m {
                 hashed.put(criterion.clone(), date);
             }
@@ -1009,7 +1014,7 @@ pub struct EntityView {
     /// Existing objective scores for the bound command source holder. `None`
     /// means this context did not bind a scoreboard holder; an empty map is a
     /// real holder without scores. Named predicates snapshot current values.
-    pub scores: Option<BTreeMap<String, i32>>,
+    pub scores: Option<BTreeMap<String, i32>>, // LOOKUP
 }
 /// What `PlayerPredicate` reads of a player beyond its entity. Each record
 /// is filled only when a criterion may ask for it (`Tree::player_facts_asked`),
@@ -1023,12 +1028,12 @@ pub struct PlayerFacts {
     /// `FoodData.getSaturationLevel`.
     pub food: Option<(i32, f32)>,
     /// `ServerStatsCounter`: stat type -> stat id -> value, both namespaced.
-    pub stats: Option<BTreeMap<String, BTreeMap<String, i32>>>,
+    pub stats: Option<BTreeMap<String, BTreeMap<String, i32>>>, // LOOKUP
     /// `PlayerAdvancements`: the loaded advancements and the player's
     /// progress in them.
     pub advancements: Option<(Arc<Tree>, Progress)>,
     /// `ServerRecipeBook`: the known recipe ids.
-    pub recipes: Option<BTreeSet<String>>,
+    pub recipes: Option<BTreeSet<String>>, // LOOKUP
 }
 impl std::fmt::Debug for PlayerFacts {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -1623,8 +1628,9 @@ fn player_facts(p: &Value, f: &PlayerFacts) -> bool {
                         // `AdvancementCriterionsPredicate`: a criterion the
                         // advancement doesn't have matches nothing.
                         Value::Object(criteria) => criteria.iter().all(|(name, want)| {
+                            // ORDER-FREE: all() of pure checks
                             want.as_bool().is_some_and(|want| {
-                                a.criteria.iter().any(|c| c.name == *name)
+                                a.criteria.iter().any(|c| c.name == *name) // ORDER-FREE: any(), Vec
                                     && progress.has(&a.id, name) == want
                             })
                         }),
@@ -1680,7 +1686,7 @@ pub fn killed_by_arrow(
         };
         left.remove(i);
     }
-    let kinds: BTreeSet<&str> = victims.iter().map(|e| e.kind.as_str()).collect();
+    let kinds: BTreeSet<&str> = victims.iter().map(|e| e.kind.as_str()).collect(); // LOOKUP
     range_i(&c["unique_entity_types"], kinds.len() as i64)
 }
 /// `KilledTrigger.TriggerInstance.matches`: the player, the other entity
@@ -1874,7 +1880,7 @@ pub fn references_valid(v: &Value, w: &dyn World) -> bool {
         Condition(&'v Value),
         Leave(std::borrow::Cow<'v, str>),
     }
-    let mut active = BTreeSet::new();
+    let mut active = BTreeSet::new(); // LOOKUP
     let mut pending = Vec::new();
     let mut first = Some(Visit::Condition(v));
     while let Some(visit) = first.take().or_else(|| pending.pop()) {

@@ -81,35 +81,18 @@ impl crate::game::CommonGame<'_> {
 
     /// `BlockBehaviour.Properties.isSuffocating` of a state.
     pub fn state_suffocating(&self, state: sunrise_world::registry::BlockStateId) -> bool {
+        if let Some(answer) = self.res.suffocation().constant(state) {
+            return answer;
+        }
         let facts = self.res.facts().get(state);
         let name = facts.name.as_ref();
-        match name {
-            "minecraft:dirt_path"
-            | "minecraft:farmland"
-            | "minecraft:mud"
-            | "minecraft:soul_sand" => true,
-            "minecraft:piston" | "minecraft:sticky_piston" => self
-                .pack
-                .assets
-                .registry
-                .state(state)
-                .is_some_and(|s| s.properties.get("extended").is_some_and(|p| p == "false")),
-            "minecraft:mangrove_roots" | "minecraft:moving_piston" => false,
-            _ if name.ends_with("_leaves")
-                || name.ends_with("glass")
-                || name.ends_with("copper_grate") =>
-            {
-                false
-            }
-            _ if name.ends_with("shulker_box") => true,
-            _ => {
-                facts.full_collision
-                    && self
-                        .res
-                        .items()
-                        .block_in_tag("minecraft:causes_suffocation", name)
-            }
-        }
+        // A closed shulker or a positional full-shape rule has no constant answer here.
+        name.ends_with("shulker_box")
+            || (facts.full_collision
+                && self
+                    .res
+                    .items()
+                    .block_in_tag("minecraft:causes_suffocation", name))
     }
 
     /// `ArmorStandItem.useOn` up to its `FAIL`s; the server caller assigns the entity id.
@@ -142,7 +125,7 @@ impl crate::game::CommonGame<'_> {
             f64::from(pos[2]) + 0.5,
         );
         let yaw =
-            (((lp.pl.yaw - 180.0 + 180.0).rem_euclid(360.0) - 180.0 + 22.5) / 45.0).floor() * 45.0;
+            ((sunrise_core::mth::wrap_degrees_f32(lp.pl.yaw - 180.0) + 22.5) / 45.0).floor() * 45.0;
         let (mut stand, uuid, random) = ArmorStand::new_with_uuid(foot, yaw);
         if let Some(name) = stack.custom_name() {
             stand.custom_name = Some(sunrise_game_data::text::Text::literal(name));
@@ -467,16 +450,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             &self.res.motion().fluids,
             &self.loop_context,
         );
-        item.water_entry(
-            id,
-            *pos,
-            *ticks,
-            fall,
-            water > 0.0,
-            *ticks == 0,
-            before,
-            splash,
-        );
+        item.water_entry(*pos, fall, water > 0.0, *ticks == 0, before, splash);
         let in_lava = *ticks > 0 && lava > 0.0;
         ItemEntity::lava_fall(fall, in_lava);
         if client || *fire > 0 && !item_can_burn(self, item) {
@@ -624,7 +598,7 @@ pub trait EntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             &self.res.motion().fluids,
             &self.loop_context,
         );
-        item.water_entry(id, *pos, *ticks, fall, water > 0.0, false, before, splash);
+        item.water_entry(*pos, fall, water > 0.0, false, before, splash);
         (alive, false)
     }
 }

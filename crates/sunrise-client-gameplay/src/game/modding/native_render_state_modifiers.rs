@@ -57,7 +57,7 @@ pub(in crate::game) type Modifiers = Arc<[RegisteredModifier]>;
 /// Raw registrations collected once at client construction, before the first resource load.
 #[derive(Default)]
 pub struct ModifierRegistration {
-    entity: BTreeMap<String, Vec<RegisteredModifier>>,
+    entity: BTreeMap<String, Vec<RegisteredModifier>>, // LOOKUP
     wide: Vec<RegisteredModifier>,
     slim: Vec<RegisteredModifier>,
 }
@@ -73,6 +73,7 @@ impl ModifierRegistration {
     ) {
         let mut pending = Self::new();
         if listen(&mut pending) {
+            // ORDER-FREE: sorted keys
             for (id, modifiers) in pending.entity {
                 self.entity.entry(id).or_default().extend(modifiers);
             }
@@ -219,7 +220,7 @@ fn project_with_modifiers<'a>(
 
 #[derive(Default)]
 struct ModifierTable {
-    entities: FxHashMap<String, Modifiers>,
+    entities: FxHashMap<String, Modifiers>, // LOOKUP
     wide: Option<Modifiers>,
     slim: Option<Modifiers>,
 }
@@ -227,7 +228,8 @@ struct ModifierTable {
 impl ModifierTable {
     fn resolve(registration: &ModifierRegistration, rows: &EntityTypeRows) -> (Self, Vec<String>) {
         let mut unknown = Vec::new();
-        let mut entities = FxHashMap::default();
+        let mut entities = FxHashMap::default(); // LOOKUP
+        // ORDER-FREE: sorted keys
         for (id, list) in &registration.entity {
             if !rows.contains(id) {
                 unknown.push(id.clone());

@@ -94,7 +94,7 @@ impl crate::game::ClientGame<'_> {
             &arguments,
             Some(&slots),
         );
-        let retained: std::collections::HashSet<_> = slots.values().copied().collect();
+        let retained: sunrise_core::fast_hash::FxHashSet<_> = slots.values().copied().collect(); // LOOKUP
         for (slot, executor) in executors.iter_mut().enumerate() {
             if !retained.contains(&slot) {
                 *executor = None;

@@ -341,6 +341,7 @@ impl ServerGame<'_> {
                     if let Some(p) = lv.bodies.projectiles.get(key) {
                         e.needs_sync = p.needs_sync;
                         e.sync_velocity = p.sync_velocity;
+                        e.acceleration = p.is_hurting().then_some(p.acceleration);
                         e.data = owner_data(p.guest, p.owner);
                     }
                 }

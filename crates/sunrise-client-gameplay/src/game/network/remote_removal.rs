@@ -89,8 +89,10 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         ids: &[i32],
     ) {
+        // LOOKUP: membership tests only.
         let removed: sunrise_level::fast_hash::FxHashSet<u32> =
             ids.iter().map(|&id| id as u32).collect();
+        // LOOKUP: membership tests only.
         let mut vehicles = sunrise_level::fast_hash::FxHashSet::default();
         let mut include = |id| {
             if removed.contains(&id) {
@@ -164,7 +166,6 @@ impl ClientGame<'_> {
                 r.synced_attributes.remove(&id);
                 r.lerps.remove(&id);
                 r.cart_lerps.remove(&id);
-                r.pending_items.remove(&id);
             }
             self.retire_replica(lp, id);
         }

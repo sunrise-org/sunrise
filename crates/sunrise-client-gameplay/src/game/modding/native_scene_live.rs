@@ -142,8 +142,8 @@ pub fn ticks_to_run(last: u64, tick: u64) -> Option<(bool, u64, u64)> {
 /// The camera turn that shows a particle's quad flat to the screen through
 /// `scene_matrix`: its up up the screen and its right to the right.
 pub fn facing_viewer(view: SceneView) -> Quat {
-    Quat::from_rotation_y(-view.yaw.to_radians())
-        * Quat::from_rotation_x(view.pitch.to_radians())
+    Quat::from_rotation_y(-view.yaw.to_radians()) // java-math: mod scene camera, not vanilla
+        * Quat::from_rotation_x(view.pitch.to_radians()) // java-math: mod scene camera, not vanilla
         * Quat::from_rotation_y(std::f32::consts::PI)
 }
 

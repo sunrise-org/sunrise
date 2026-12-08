@@ -298,10 +298,10 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         let scale = hud.scale;
-        let x = (x0 * scale).round() as i32;
-        let y = (y0 * scale).round() as i32;
-        let width = (((x1 - x0) * scale).round() as i32).max(1);
-        let height = (((y1 - y0) * scale).round() as i32).max(1);
+        let x = sunrise_core::jmath::round_f32(x0 * scale);
+        let y = sunrise_core::jmath::round_f32(y0 * scale);
+        let width = sunrise_core::jmath::round_f32((x1 - x0) * scale).max(1);
+        let height = sunrise_core::jmath::round_f32((y1 - y0) * scale).max(1);
         let area = [x, y, width, height];
         if self.client.ime_area == Some(area) {
             return;

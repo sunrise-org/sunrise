@@ -59,7 +59,7 @@ pub struct RemoteGenerals {
     /// Client entity lookup order: inserts append; removing one keeps the others in order.
     pub rows: IndexMap<i32, RemoteGeneral>,
     /// Type keys this client's catalog does not hold, each warned about once.
-    pub(in crate::game) unknown: std::collections::HashSet<String>,
+    pub(in crate::game) unknown: sunrise_core::fast_hash::FxHashSet<String>, // LOOKUP
     /// Whether a spawn for an id already held was refused before, warned about once.
     pub(in crate::game) duplicate: bool,
     // Reuse the parent-before-child placement order while the window ticks.

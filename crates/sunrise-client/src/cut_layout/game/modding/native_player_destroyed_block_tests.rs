@@ -189,16 +189,16 @@ fn a_players_completed_break_is_heard_once_with_the_removed_state() {
                     .2
                     .as_ref()
                     .expect("the removed chest's saved data");
-                let Some(mod_api::Tag::List(items)) = data.get(&"Items".into()) else {
+                let Some(mod_api::Tag::List(items)) = data.get_str("Items") else {
                     panic!("a chest saves its Items");
                 };
                 assert_eq!(items.len(), 1, "the one stack the chest held");
                 let mod_api::Tag::Compound(stack) = &items[0] else {
                     panic!("a saved stack is a compound");
                 };
-                assert_eq!(stack.get(&"count".into()), Some(&mod_api::Tag::Int(3)));
+                assert_eq!(stack.get_str("count"), Some(&mod_api::Tag::Int(3)));
                 assert_eq!(
-                    stack.get(&"id".into()),
+                    stack.get_str("id"),
                     Some(&mod_api::Tag::String("minecraft:diamond".into()))
                 );
 
@@ -543,15 +543,13 @@ impl Hooks for DropsProbe {
                 panic!("a block entity is either resident or removed, never both")
             }
         };
-        let items = data
-            .as_ref()
-            .and_then(|data| match data.get(&"Items".into()) {
-                Some(mod_api::Tag::List(items)) => Some(items.len()),
-                _ => None,
-            });
+        let items = data.as_ref().and_then(|data| match data.get_str("Items") {
+            Some(mod_api::Tag::List(items)) => Some(items.len()),
+            _ => None,
+        });
         let custom_name = data
             .as_ref()
-            .and_then(|data| data.get(&"CustomName".into()).cloned());
+            .and_then(|data| data.get_str("CustomName").cloned());
         let tool = event.tool.as_ref().map(|tool| {
             (
                 mod_api::__private::item_key_id(tool.item())

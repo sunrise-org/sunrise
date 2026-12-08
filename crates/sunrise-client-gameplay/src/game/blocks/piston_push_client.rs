@@ -75,6 +75,12 @@ impl crate::game::ClientGame<'_> {
             loop_context: &self.common.loop_context,
             damage_hooks: &self.common.damage_hooks,
             tag_items: Some(tag_items),
+            damage_tags: self
+                .client
+                .remote
+                .as_ref()
+                .and_then(|r| r.tag_generation())
+                .expect("a client level has synced tags"),
             block_registries: Some(&self.common.pack.block_registries),
         };
         let _ = world.move_ordinary(&mut MoveGate::new(), mover, movement, auto_jump, false)?;

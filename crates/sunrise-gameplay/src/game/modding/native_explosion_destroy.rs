@@ -3,7 +3,7 @@
 //! sound. A mod that casts its own rays breaks what they found with it, spread over ticks.
 use crate::game::ServerGame;
 use mod_api::{EntityRef, ExplosionDestroyError, ExplosionInteraction, LevelRef};
-use std::collections::HashSet;
+use sunrise_level::fast_hash::FxHashSet;
 use sunrise_sim::mobs::DamageKind;
 
 /// Below this radius the reference tells no detonate listener (`ServerExplosion.explode`).
@@ -104,7 +104,7 @@ impl ServerGame<'_> {
             return 0;
         }
         // The positions in the order given, a repeated one once.
-        let mut seen = HashSet::with_capacity(positions.len());
+        let mut seen = FxHashSet::with_capacity_and_hasher(positions.len(), Default::default()); // LOOKUP
         let mut targets: Vec<[i32; 3]> = positions
             .iter()
             .copied()

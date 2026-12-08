@@ -1115,13 +1115,13 @@ impl crate::game::ClientGame<'_> {
             .get("entity/experience/experience_orb")
             .copied();
         let (yaw, pitch) = (
-            lp.common.pl.yaw.to_radians(),
-            lp.common.pl.pitch.to_radians(),
+            sunrise_core::jmath::to_radians(f64::from(lp.common.pl.yaw)),
+            sunrise_core::jmath::to_radians(f64::from(lp.common.pl.pitch)),
         );
         let forward = glam::Vec3::new(
-            -yaw.sin() * pitch.cos(),
-            -pitch.sin(),
-            yaw.cos() * pitch.cos(),
+            (-sunrise_core::jmath::sin(yaw) * sunrise_core::jmath::cos(pitch)) as f32,
+            -sunrise_core::jmath::sin(pitch) as f32,
+            (sunrise_core::jmath::cos(yaw) * sunrise_core::jmath::cos(pitch)) as f32,
         );
         let right = forward.cross(glam::Vec3::Y).normalize_or_zero();
         let up = right.cross(forward).normalize_or_zero();
@@ -1183,7 +1183,7 @@ pub(in crate::game) struct WrappedClientInit {
     pickups: client_side::ClientOnly<pickups::Pickups>,
     title: client_side::ClientShared<Option<Title>>,
     text_displays:
-        client_side::ClientOnly<indexmap::IndexMap<i32, text_displays::RemoteTextDisplay>>,
+        client_side::ClientOnly<indexmap::IndexMap<i32, text_displays::RemoteTextDisplay>>, // ORDER: ClientLevel.entityStorage
     recipe_ui: client_side::ClientOnly<recipe_book::RecipeUi>,
     spawners: client_side::ClientOnly<client_side::spawner_client::SpawnerState>,
     mod_screen: client_side::ClientOnly<Option<client_side::native_hooks_client::OpenNativeScreen>>,

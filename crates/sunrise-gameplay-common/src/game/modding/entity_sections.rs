@@ -97,7 +97,7 @@ pub struct EntitySections {
     /// Projectile ids seen by the current pass; kept to forget rows removed during settlement.
     pub projectile_ids: Vec<u32>,
     /// Projectile ids resident after settlement; kept to avoid a fresh set per pass.
-    pub projectile_live: sunrise_level::fast_hash::FxHashSet<u32>,
+    pub projectile_live: sunrise_level::fast_hash::FxHashSet<u32>, // LOOKUP
 }
 
 impl EntitySections {

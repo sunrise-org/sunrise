@@ -527,6 +527,7 @@ pub(in crate::game) mod tests {
                         let mut restored = body.clone();
                         assert_eq!(restored.pose_fit_sizes, body.pose_fit_sizes);
                         body.pose_fit_sizes = [None; 3];
+                        let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
                         let side = game_side!(lp; game);
                         let mut world = MotionWorld {
                             side: &side,
@@ -540,6 +541,7 @@ pub(in crate::game) mod tests {
                             health_rules: game.common.level_data.health_rules,
                             health: &game.common.health_resources,
                             tag_items: None,
+                            damage_tags: &damage_tags,
                             loop_context: &game.common.loop_context,
                             damage_hooks: &game.common.damage_hooks,
                             block_registries: Some(&game.common.pack.block_registries),

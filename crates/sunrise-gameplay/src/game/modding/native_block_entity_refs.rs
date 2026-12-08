@@ -262,7 +262,7 @@ impl ServerGame<'_> {
                 tag.insert("lock".into(), Tag::Compound(lock));
             }
             None => {
-                tag.remove(&"lock".into());
+                tag.remove_str("lock");
             }
         }
         self.journal_block_entity(lp, key);
@@ -1133,7 +1133,7 @@ mod tests {
             Some(Tag::Float(bits)) => f32::from_bits(*bits),
             other => panic!("{key} is {other:?}"),
         };
-        let slots = |data: &Compound| match data.get(&"Items".into()) {
+        let slots = |data: &Compound| match data.get_str("Items") {
             Some(Tag::List(items)) => items
                 .iter()
                 .map(|item| match item.get("Slot") {
@@ -1326,7 +1326,7 @@ mod tests {
                     // The ticks wrapper hands the same reads through, saved data included.
                     let data = mod_api::LevelHost::block_entity_data(&*host, original);
                     assert_eq!(
-                        data.as_ref().and_then(|data| data.get(&"count".into())),
+                        data.as_ref().and_then(|data| data.get_str("count")),
                         Some(&mod_api::Tag::Int(3))
                     );
                     assert_eq!(
@@ -1603,7 +1603,7 @@ mod tests {
                 assert_ne!(fresh_chest, chest_ref);
                 let fresh_data = fresh_chest.data(&game.at_ref(lp)).unwrap();
                 assert!(
-                    match fresh_data.get(&"Items".into()) {
+                    match fresh_data.get_str("Items") {
                         None => true,
                         Some(Tag::List(items)) => items.is_empty(),
                         _ => false,

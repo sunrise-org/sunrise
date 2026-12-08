@@ -1,7 +1,7 @@
 use super::*;
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::FallingBlock;
+use sunrise_gameplay_common::game::{FallingBlock, collision_source::Mover};
 use sunrise_level::collisions;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_world::{
@@ -11,20 +11,19 @@ use sunrise_world::{
 };
 
 impl crate::game::ClientGame<'_> {
-    /// Client-side `FallingBlockEntity.tick` motion prediction (no landing, dropping,
-    /// impact, portal transfer, lava-hurt, or server-broadcast particles).
+    /// Client `FallingBlockEntity.tick` motion only (no landing or drops); true when an air block retired its replica.
     pub(in crate::game) fn client_fall_step(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         key: EntityKey,
         f: &mut FallingBlock,
-    ) -> Result<()> {
-        if self.common.res.facts().is_air(f.state) {
-            return Ok(());
-        }
+    ) -> Result<bool> {
         let Some(base) = self.client.replica_store.base(key).copied() else {
-            return Ok(());
+            return Ok(false);
         };
+        if self.common.res.facts().is_air(f.state) {
+            return Ok(self.retire_replica(lp, base.id.get() as i32));
+        }
         let (mut at, mut velocity) = (base.position(), base.velocity);
         let result = self.client_fall_motion(lp, base.id.get(), f, &mut at, &mut velocity);
         let mut edit = self.client.replica_store.edit();
@@ -32,7 +31,7 @@ impl crate::game::ClientGame<'_> {
         if let Some((mut actor, _)) = edit.turn_view(key) {
             actor.set_velocity(velocity);
         }
-        result
+        result.map(|()| false)
     }
 
     fn client_fall_motion(
@@ -43,6 +42,12 @@ impl crate::game::ClientGame<'_> {
         at: &mut Vec3,
         velocity: &mut Vec3,
     ) -> Result<()> {
+        let area = f
+            .bounds_at(*at)
+            .expand_towards(*velocity)
+            .inflate(Vec3::new(1.0, 1.0, 1.0));
+        let mut entities = self.entity_collisions(lp, Mover::Passive);
+        entities.retain(|solid| solid.intersects(area));
         f.previous = *at;
         f.age = f.age.wrapping_add(1);
         velocity.y -= sunrise_sim::entity_rules::EntityRules::get_gravity(f);
@@ -81,7 +86,7 @@ impl crate::game::ClientGame<'_> {
         );
         let mut collisions = collisions::EntityCollisions {
             blocks: scene,
-            entities: &[],
+            entities: &entities,
             border: Some((lp.common.lv.border.geometry(), [at.x, at.z])),
         };
         let movement = sunrise_sim::move_gate::entities_resolve_with_context(
@@ -93,12 +98,14 @@ impl crate::game::ClientGame<'_> {
             false,
             context,
         )?;
-        let next = Vec3::new(at.x + movement.x, at.y + movement.y, at.z + movement.z);
+        let recorded = sunrise_sim::entities::move_applies(wanted, movement);
         if movement.y < 0.0 {
             f.fall_distance -= f64::from(movement.y as f32);
         }
         let from = *at;
-        *at = next;
+        if recorded {
+            *at = Vec3::new(at.x + movement.x, at.y + movement.y, at.z + movement.z);
+        }
         let body = sunrise_sim::motion::BodyMotion {
             world: &lp.common.lv.world,
             collision: self.common.collision,
@@ -146,8 +153,6 @@ impl crate::game::ClientGame<'_> {
         let body = self.common.body_motion(&lp.common, &side);
         body.apply_block_speed(*at, velocity);
         let _ = self.body_step_on(lp, entity, (*at, f.bounds_at(*at)), &f.ground, velocity);
-        let moved = movement.length_squared();
-        let recorded = moved > 1.0e-7 || wanted.length_squared() - moved < 1.0e-7;
         let world = &lp.common.lv.world;
         let facts = self.common.res.facts();
         let (registry, collision) = (self.common.pack.assets.registry, self.common.collision);
@@ -161,14 +166,13 @@ impl crate::game::ClientGame<'_> {
             &mut tops,
             |p| {
                 use sunrise_sim::falling_block::Inside;
-                if &*facts.get(world.block(p.x, p.y, p.z)).name == "minecraft:cobweb" {
-                    Inside::Cobweb
-                } else if let Some(column) =
-                    sunrise_sim::motion::bubble_column_at(world, registry, facts, collision, p)
-                {
-                    Inside::BubbleColumn(column)
-                } else {
-                    Inside::Nothing
+                match &*facts.get(world.block(p.x, p.y, p.z)).name {
+                    "minecraft:cobweb" => Inside::Cobweb,
+                    "minecraft:powder_snow" => Inside::PowderSnow,
+                    _ => {
+                        sunrise_sim::motion::bubble_column_at(world, registry, facts, collision, p)
+                            .map_or(Inside::Nothing, Inside::BubbleColumn)
+                    }
                 }
             },
         );
@@ -271,4 +275,5 @@ impl crate::game::ClientGame<'_> {
     }
 }
 
+use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1 as _;
 use sunrise_gameplay_common::game::entity_common::EntityCommonGameExt1 as _;

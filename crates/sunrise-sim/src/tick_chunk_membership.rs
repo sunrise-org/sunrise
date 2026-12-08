@@ -39,7 +39,7 @@ impl TickChunkMembership {
         self.removed.clear();
 
         if let Some(deltas) = self.revision.and_then(|rev| chunks.deltas_since(rev)) {
-            let mut removed_waiting = FxHashSet::default();
+            let mut removed_waiting = FxHashSet::default(); // LOOKUP
             for (_, delta) in deltas {
                 match delta {
                     ChunkMembershipDelta::Added(key) => {

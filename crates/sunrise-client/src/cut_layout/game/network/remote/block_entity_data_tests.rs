@@ -142,7 +142,7 @@ fn block_entity_data_received_after_merge() {
                 assert_eq!(seen.lock().unwrap()[0].0, UpdatePacket);
                 assert!(seen.lock().unwrap()[0].2.is_empty());
                 assert_eq!(
-                    seen.lock().unwrap()[0].3.get(&"count".into()),
+                    seen.lock().unwrap()[0].3.get_str("count"),
                     Some(&Tag::Int(3))
                 );
                 seen.lock().unwrap().clear();
@@ -197,8 +197,8 @@ fn block_entity_data_received_after_merge() {
                     assert_eq!(*source, UpdatePacket);
                     assert_eq!(*position, [1, 64, 1]);
                     assert_eq!(*arrived, [("count".into(), Tag::Int(5))].into());
-                    assert_eq!(merged.get(&"count".into()), Some(&Tag::Int(5)));
-                    assert_eq!(merged.get(&"name".into()), Some(&Tag::String("a".into())));
+                    assert_eq!(merged.get_str("count"), Some(&Tag::Int(5)));
+                    assert_eq!(merged.get_str("name"), Some(&Tag::String("a".into())));
                 }
                 drop(records);
                 seen.lock().unwrap().clear();

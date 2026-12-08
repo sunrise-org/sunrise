@@ -4,8 +4,6 @@
 //! entries that read the server's level ask the integrated server for their
 //! lines (`ServerDebug`); on another server they show what vanilla shows
 //! there, nothing or `??`.
-use std::collections::HashSet;
-
 use sunrise_sim::store::{column::OccupantKey, entity_store::StoreView};
 
 /// `DebugEntryLookingAt.RANGE`.
@@ -37,7 +35,7 @@ pub fn debug_entity_count<O: OccupantKey>(view: StoreView<'_, O>) -> usize {
 
 /// The sections holding a live entity (`EntitySectionStorage.count`).
 pub fn debug_entity_sections<O: OccupantKey>(view: StoreView<'_, O>) -> usize {
-    let sections: HashSet<[i32; 3]> = view
+    let sections: sunrise_core::fast_hash::FxHashSet<[i32; 3]> = view // LOOKUP
         .iter_live_bases()
         .map(|(_, base)| {
             let p = base.position();

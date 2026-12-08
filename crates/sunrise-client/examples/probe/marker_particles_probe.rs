@@ -194,7 +194,7 @@ pub fn main() -> Result<()> {
             engine.seed_randoms(case["seed"].as_i64().ok_or("seed")?, 0, 0);
             animate_tick(&tables, &mut engine, &ctx, [0, 64, 0]);
             writeln!(out, "== {index} tick")?;
-            for (name, p, volume, pitch, _) in &engine.sounds {
+            for (name, p, volume, pitch, _, _) in &engine.sounds {
                 write!(out, "sound {name}")?;
                 for x in p {
                     write!(out, " {}", d(*x))?;

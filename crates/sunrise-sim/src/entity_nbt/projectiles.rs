@@ -1,4 +1,391 @@
 // Included in entity_nbt.rs to retain its private scope.
+
+/// Every top-level key the projectile codecs own, including the legacy fireball `power` that is dropped on save.
+pub const PROJECTILE_OWNS: &[&str] = &[
+    "Owner",
+    "LeftOwner",
+    "HasBeenShot",
+    "item",
+    "Item",
+    "life",
+    "in_ground",
+    "inGround",
+    "shake",
+    "crit",
+    "damage",
+    "pickup",
+    "PierceLevel",
+    "SoundEvent",
+    "weapon",
+    "can_break",
+    "inBlockState",
+    "ShotFromCrossbow",
+    "potion",
+    "custom_potion_effects",
+    "Color",
+    "Duration",
+    "power",
+    "ExplosionPower",
+    "dangerous",
+    "Target",
+    "Dir",
+    "Steps",
+    "TXD",
+    "TYD",
+    "TZD",
+    "acceleration_power",
+    "invulnerable_time",
+    "Team",
+];
+
+fn projectile_flag(tag: &Compound, key: &str) -> bool {
+    flag_value(tag.get_str(key), false)
+}
+
+/// `Projectile.addAdditionalSaveData`: `LeftOwner` only when set, `HasBeenShot` always, `Owner` when known.
+fn write_projectile_keys(
+    out: &mut Compound,
+    left_owner: bool,
+    has_been_shot: bool,
+    owner: Option<[i32; 4]>,
+) {
+    out.remove_str("LeftOwner");
+    if left_owner {
+        out.insert("LeftOwner".into(), Tag::Byte(1));
+    }
+    out.insert("HasBeenShot".into(), Tag::Byte(i8::from(has_been_shot)));
+    if let Some(owner) = owner {
+        out.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
+    }
+}
+
+/// The arrow keys beside the base; tags are kept as saved for the caller to decode against its registries.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ArrowFields {
+    pub life: i32,
+    pub shake: i32,
+    pub in_ground: bool,
+    pub pickup: Pickup,
+    pub pierce: u8,
+    pub critical: bool,
+    pub base_damage: f64,
+    pub has_been_shot: bool,
+    pub left_owner: bool,
+    pub owner: Option<[i32; 4]>,
+    pub duration: Option<i32>,
+    pub item: Option<Tag>,
+    pub weapon: Option<Tag>,
+    pub sound_event: Option<Tag>,
+    pub in_block_state: Option<Tag>,
+    pub can_break: Option<Tag>,
+    pub passthrough: projectile_fields::PassthroughKeys,
+}
+
+impl Default for ArrowFields {
+    fn default() -> Self {
+        Self {
+            life: 0,
+            shake: 0,
+            in_ground: false,
+            pickup: Pickup::Disallowed,
+            pierce: 0,
+            critical: false,
+            base_damage: 2.0,
+            has_been_shot: false,
+            left_owner: false,
+            owner: None,
+            duration: None,
+            item: None,
+            weapon: None,
+            sound_event: None,
+            in_block_state: None,
+            can_break: None,
+            passthrough: Default::default(),
+        }
+    }
+}
+
+pub struct ArrowCodec;
+
+impl crate::store::codec::FamilyCodec<ArrowFields> for ArrowCodec {
+    const OWNS: &'static [&'static str] = PROJECTILE_OWNS;
+
+    fn write_fields(value: &ArrowFields, out: &mut Compound) {
+        if let Some(duration) = value.duration {
+            out.insert("Duration".into(), Tag::Int(duration));
+        }
+        for (key, field) in [
+            ("life", Tag::Short(value.life as i16)),
+            ("shake", Tag::Byte(value.shake as i8)),
+            ("inGround", Tag::Byte(i8::from(value.in_ground))),
+            ("pickup", Tag::Byte(value.pickup.byte())),
+            ("damage", Tag::Double(value.base_damage.to_bits())),
+            ("crit", Tag::Byte(i8::from(value.critical))),
+            ("PierceLevel", Tag::Byte(value.pierce as i8)),
+        ] {
+            out.insert(key.into(), field);
+        }
+        for (key, field) in [
+            ("item", &value.item),
+            ("SoundEvent", &value.sound_event),
+            ("weapon", &value.weapon),
+            ("can_break", &value.can_break),
+            ("inBlockState", &value.in_block_state),
+        ] {
+            projectile_fields::write_optional(out, key, field);
+        }
+        write_projectile_keys(out, value.left_owner, value.has_been_shot, value.owner);
+        value.passthrough.write(out);
+    }
+
+    fn read_fields(tag: &Compound) -> crate::store::codec::Decoded<ArrowFields> {
+        crate::store::codec::Decoded::Known(ArrowFields {
+            life: number(tag.get_str("life")).unwrap_or(0) as i16 as i32,
+            shake: (number(tag.get_str("shake")).unwrap_or(0) as i8 as u8).into(),
+            in_ground: projectile_flag(tag, "inGround"),
+            pickup: Pickup::from_byte(number(tag.get_str("pickup")).unwrap_or(0)),
+            pierce: number(tag.get_str("PierceLevel")).unwrap_or(0) as u8,
+            critical: projectile_flag(tag, "crit"),
+            base_damage: float(tag.get_str("damage")).unwrap_or(2.0),
+            has_been_shot: projectile_flag(tag, "HasBeenShot"),
+            left_owner: projectile_flag(tag, "LeftOwner"),
+            owner: uuid_from_tag(tag.get_str("Owner")),
+            duration: number(tag.get_str("Duration")).map(|d| d as i32),
+            item: tag.get_str("item").cloned(),
+            weapon: tag.get_str("weapon").cloned(),
+            sound_event: tag.get_str("SoundEvent").cloned(),
+            in_block_state: tag.get_str("inBlockState").cloned(),
+            // `Projectile.readAdditionalSaveData`: one block predicate or a nonempty list.
+            can_break: tag
+                .get_str("can_break")
+                .filter(|predicate| match predicate {
+                    Tag::Compound(_) => true,
+                    Tag::List(list) => {
+                        !list.is_empty() && list.iter().all(|p| matches!(p, Tag::Compound(_)))
+                    }
+                    _ => false,
+                })
+                .cloned(),
+            passthrough: projectile_fields::PassthroughKeys::read(tag),
+        })
+    }
+
+    fn finalize(value: &mut ArrowFields) {
+        value.shake = value.shake.clamp(0, 255);
+    }
+}
+
+/// The fireball, skull and wind charge keys beside the base.
+#[derive(Clone, Debug, PartialEq)]
+pub struct FireballFields {
+    pub acceleration_power: f64,
+    pub explosion_power: Option<i32>,
+    pub dangerous: Option<bool>,
+    pub item: Option<Tag>,
+    pub has_been_shot: bool,
+    pub left_owner: bool,
+    pub owner: Option<[i32; 4]>,
+    pub passthrough: projectile_fields::PassthroughKeys,
+}
+
+impl Default for FireballFields {
+    fn default() -> Self {
+        Self {
+            acceleration_power: 0.1,
+            explosion_power: None,
+            dangerous: None,
+            item: None,
+            has_been_shot: false,
+            left_owner: false,
+            owner: None,
+            passthrough: Default::default(),
+        }
+    }
+}
+
+pub struct FireballCodec;
+
+impl crate::store::codec::FamilyCodec<FireballFields> for FireballCodec {
+    const OWNS: &'static [&'static str] = PROJECTILE_OWNS;
+
+    fn write_fields(value: &FireballFields, out: &mut Compound) {
+        // `power` is the pre-`acceleration_power` key; a save never keeps it beside the new one.
+        out.remove_str("power");
+        out.insert(
+            "acceleration_power".into(),
+            Tag::Double(value.acceleration_power.to_bits()),
+        );
+        write_projectile_keys(out, value.left_owner, value.has_been_shot, value.owner);
+        if let Some(power) = value.explosion_power {
+            out.insert("ExplosionPower".into(), Tag::Byte(power as i8));
+        }
+        if let Some(dangerous) = value.dangerous {
+            out.insert("dangerous".into(), Tag::Byte(i8::from(dangerous)));
+        }
+        projectile_fields::write_optional(out, "Item", &value.item);
+        value.passthrough.write(out);
+    }
+
+    fn read_fields(tag: &Compound) -> crate::store::codec::Decoded<FireballFields> {
+        crate::store::codec::Decoded::Known(FireballFields {
+            acceleration_power: float(tag.get_str("acceleration_power")).unwrap_or(0.1),
+            explosion_power: number(tag.get_str("ExplosionPower")).map(|p| i32::from(p as i8)),
+            dangerous: tag.get_str("dangerous").map(|v| flag_value(Some(v), false)),
+            item: tag.get_str("Item").cloned(),
+            has_been_shot: projectile_flag(tag, "HasBeenShot"),
+            left_owner: projectile_flag(tag, "LeftOwner"),
+            owner: uuid_from_tag(tag.get_str("Owner")),
+            passthrough: projectile_fields::PassthroughKeys::read(tag),
+        })
+    }
+
+    fn finalize(value: &mut FireballFields) {
+        value.explosion_power = value.explosion_power.map(|p| i32::from(p as i8));
+    }
+}
+
+/// The thrown item projectile keys beside the base: `Projectile`'s flags and the `Item` it flies as.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ThrowableFields {
+    pub has_been_shot: bool,
+    pub left_owner: bool,
+    pub owner: Option<[i32; 4]>,
+    pub item: Option<Tag>,
+    pub passthrough: projectile_fields::PassthroughKeys,
+}
+
+pub struct ThrowableCodec;
+
+impl crate::store::codec::FamilyCodec<ThrowableFields> for ThrowableCodec {
+    const OWNS: &'static [&'static str] = PROJECTILE_OWNS;
+
+    fn write_fields(value: &ThrowableFields, out: &mut Compound) {
+        write_projectile_keys(out, value.left_owner, value.has_been_shot, value.owner);
+        projectile_fields::write_optional(out, "Item", &value.item);
+        value.passthrough.write(out);
+    }
+
+    fn read_fields(tag: &Compound) -> crate::store::codec::Decoded<ThrowableFields> {
+        crate::store::codec::Decoded::Known(ThrowableFields {
+            has_been_shot: projectile_flag(tag, "HasBeenShot"),
+            left_owner: projectile_flag(tag, "LeftOwner"),
+            owner: uuid_from_tag(tag.get_str("Owner")),
+            item: tag.get_str("Item").cloned(),
+            passthrough: projectile_fields::PassthroughKeys::read(tag),
+        })
+    }
+
+    fn finalize(_value: &mut ThrowableFields) {}
+}
+
+/// The llama spit and shulker bullet keys beside the base; the homing keys are `None` for a spit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BulletFields {
+    pub has_been_shot: bool,
+    pub left_owner: bool,
+    pub owner: Option<[i32; 4]>,
+    pub target: Option<[i32; 4]>,
+    pub dir: Option<u8>,
+    pub steps: Option<i32>,
+    pub delta: Option<[f64; 3]>,
+    pub passthrough: projectile_fields::PassthroughKeys,
+}
+
+pub struct BulletCodec;
+
+impl crate::store::codec::FamilyCodec<BulletFields> for BulletCodec {
+    const OWNS: &'static [&'static str] = PROJECTILE_OWNS;
+
+    fn write_fields(value: &BulletFields, out: &mut Compound) {
+        write_projectile_keys(out, value.left_owner, value.has_been_shot, value.owner);
+        out.remove_str("Target");
+        out.remove_str("Dir");
+        if let Some(target) = value.target {
+            out.insert("Target".into(), uuid_tag(target));
+        }
+        if let Some(dir) = value.dir {
+            out.insert("Dir".into(), Tag::Byte(dir as i8));
+        }
+        if let Some(steps) = value.steps {
+            out.insert("Steps".into(), Tag::Int(steps));
+        }
+        if let Some(delta) = value.delta {
+            for (key, v) in [("TXD", delta[0]), ("TYD", delta[1]), ("TZD", delta[2])] {
+                out.insert(key.into(), Tag::Double(v.to_bits()));
+            }
+        }
+        value.passthrough.write(out);
+    }
+
+    fn read_fields(tag: &Compound) -> crate::store::codec::Decoded<BulletFields> {
+        let axes = ["TXD", "TYD", "TZD"].map(|key| tag.get_str(key));
+        crate::store::codec::Decoded::Known(BulletFields {
+            has_been_shot: projectile_flag(tag, "HasBeenShot"),
+            left_owner: projectile_flag(tag, "LeftOwner"),
+            owner: uuid_from_tag(tag.get_str("Owner")),
+            target: uuid_from_tag(tag.get_str("Target")),
+            // `Direction.LEGACY_ID_CODEC` wraps the byte: `abs(d % 6)`.
+            dir: number(tag.get_str("Dir")).map(|d| ((d as i8) % 6).unsigned_abs()),
+            steps: number(tag.get_str("Steps")).map(|s| s as i32),
+            delta: axes
+                .iter()
+                .any(Option::is_some)
+                .then(|| axes.map(|axis| float(axis).unwrap_or(0.0))),
+            passthrough: projectile_fields::PassthroughKeys::read(tag),
+        })
+    }
+
+    fn finalize(value: &mut BulletFields) {
+        value.dir = value.dir.map(|d| d % 6);
+    }
+}
+
+/// `FireworkRocketEntity`'s own keys beside the base and `Projectile`'s.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FireworkRocketFields {
+    pub life: i32,
+    pub lifetime: i32,
+    pub item: Option<Tag>,
+    pub angled: bool,
+    pub passthrough: projectile_fields::PassthroughKeys,
+}
+
+pub struct FireworkRocketCodec;
+
+impl crate::store::codec::FamilyCodec<FireworkRocketFields> for FireworkRocketCodec {
+    const OWNS: &'static [&'static str] = &[
+        "FireworksItem",
+        "Life",
+        "LifeTime",
+        "ShotAtAngle",
+        "Owner",
+        "LeftOwner",
+        "HasBeenShot",
+        "invulnerable_time",
+        "Team",
+    ];
+
+    fn write_fields(value: &FireworkRocketFields, out: &mut Compound) {
+        out.insert("Life".into(), Tag::Int(value.life));
+        out.insert("LifeTime".into(), Tag::Int(value.lifetime));
+        projectile_fields::write_optional(out, "FireworksItem", &value.item);
+        out.insert("ShotAtAngle".into(), Tag::Byte(i8::from(value.angled)));
+        value.passthrough.write(out);
+    }
+
+    fn read_fields(tag: &Compound) -> crate::store::codec::Decoded<FireworkRocketFields> {
+        crate::store::codec::Decoded::Known(FireworkRocketFields {
+            life: number(tag.get_str("Life")).unwrap_or(0) as i32,
+            lifetime: number(tag.get_str("LifeTime")).unwrap_or(0) as i32,
+            item: tag.get_str("FireworksItem").cloned(),
+            angled: projectile_flag(tag, "ShotAtAngle"),
+            passthrough: projectile_fields::PassthroughKeys::read(tag),
+        })
+    }
+
+    fn finalize(_value: &mut FireworkRocketFields) {}
+}
+
 /// `Projectile` + `AbstractArrow.addAdditionalSaveData` of a live arrow;
 /// `in_block` is its `inBlockState`, `raw` the compound it was loaded with.
 pub fn arrow_to_nbt(
@@ -52,7 +439,7 @@ pub fn arrow_to_nbt(
         put(&mut tag, key, value);
     }
     if let Tag::Compound(map) = &mut tag {
-        let sound = a.saved_sound_event(map.get(&"SoundEvent".into()));
+        let sound = a.saved_sound_event(map.get_str("SoundEvent"));
         map.insert("SoundEvent".into(), sound);
         // Projectile: LeftOwner only when set; Owner as the UUID.
         map.remove(&"LeftOwner".into());
@@ -185,6 +572,10 @@ pub fn fireball_to_nbt(
         fall_distance: p.fall_distance,
     };
     let mut tag = base.tag(raw);
+    // The pre-`acceleration_power` `power` key is never kept beside the new one.
+    if let Tag::Compound(map) = &mut tag {
+        map.remove_str("power");
+    }
     put(
         &mut tag,
         "acceleration_power",

@@ -119,9 +119,9 @@ impl ServerGame<'_> {
         else {
             return;
         };
-        let silent = matches!(tag.get(&"Silent".into()), Some(Tag::Byte(b)) if *b != 0);
+        let silent = matches!(tag.get_str("Silent"), Some(Tag::Byte(b)) if *b != 0);
         let parrot = matches!(
-            tag.get(&"id".into()),
+            tag.get_str("id"),
             Some(Tag::String(id)) if id.to_string_lossy() == "minecraft:parrot"
         );
         if tag.is_empty()

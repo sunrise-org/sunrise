@@ -9,11 +9,12 @@
 //! the server thread in the same pass, so a reopen is applied only after the files are gone.
 use super::{Dim, levels::CloseFailure, world_loading::ModStem};
 use mod_api::{LevelRef, RuntimeBiomeSource, RuntimeGenerator, RuntimeLevel, RuntimeLevelError};
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex};
 use sunrise_core::{LevelKey, identifier::Identifier};
 use sunrise_level::chunk::{ExtraLevel, ExtraLevels, LevelShape};
+use sunrise_level::fast_hash::FxHashMap;
 use sunrise_sim::vanillagen::{TerrainResources, shared_biome_source_data, shared_resource_data};
 use sunrise_world::{
     dimension_type::DimensionFacts,
@@ -52,13 +53,13 @@ enum Request {
 /// The runtime levels of one world open: pure bookkeeping, which the game applies.
 #[derive(Default)]
 pub struct RuntimeTable {
-    entries: BTreeMap<String, Entry>,
+    entries: BTreeMap<String, Entry>, // LOOKUP
     /// Ids whose level is closed but whose files a delete could not all remove: not open, and not
     /// to be opened before a `delete` has finished the removal.
-    erasing: BTreeSet<String>,
+    erasing: BTreeSet<String>, // LOOKUP
     queue: Vec<Request>,
     /// Ids whose deferred close the log has already named.
-    busy_told: BTreeSet<String>,
+    busy_told: BTreeSet<String>, // LOOKUP
     /// The last generation given; never reset, so no two opens of an id share one.
     last_generation: u32,
     #[cfg(any(test, feature = "test-support"))]
@@ -158,8 +159,8 @@ impl RuntimeTable {
     pub(in crate::game::server_side) fn any_below(&self, id: &str) -> bool {
         let below = format!("{id}/");
         self.entries
-            .keys()
-            .chain(self.erasing.iter())
+            .keys() // ORDER-FREE: sorted keys
+            .chain(self.erasing.iter()) // ORDER-FREE: any over sorted keys
             .any(|other| other.starts_with(&below))
     }
 
@@ -387,7 +388,7 @@ impl ShapeTableCache {
 /// Runtime levels share retained facts by startup-known type and shape tables by layout.
 #[derive(Default)]
 struct Leaked {
-    types: HashMap<String, &'static DimensionFacts>,
+    types: FxHashMap<String, &'static DimensionFacts>, // LOOKUP
     tables: ShapeTableCache,
 }
 
@@ -478,7 +479,7 @@ fn portable_level_id(id: &str) -> bool {
             .split('.')
             .next()
             .unwrap_or("")
-            .to_ascii_lowercase();
+            .to_ascii_lowercase(); // java-string: Windows device names, not vanilla text
         let numbered = ["com", "lpt"].iter().any(|device| {
             stem.strip_prefix(device)
                 .is_some_and(|n| n.len() == 1 && n.as_bytes()[0].is_ascii_digit())

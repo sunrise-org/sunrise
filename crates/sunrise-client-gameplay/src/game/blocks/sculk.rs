@@ -1,6 +1,10 @@
 //! Client-side sculk visuals and darkness effect fade blending.
 use crate::game::ClientGame;
-use sunrise_core::{geometry::Direction, position::BlockPos, random::RandomSource};
+use sunrise_core::{
+    geometry::{Direction, trig::Mth},
+    position::BlockPos,
+    random::RandomSource,
+};
 use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_level::{
@@ -80,7 +84,8 @@ impl ClientGame<'_> {
     pub fn darkness_lighting(&self, lp: &crate::game::ClientTurn, partial: f32) -> (f32, f32) {
         let scale = self.darkness_effect_scale();
         let modifier = self.darkness_blend(partial) * scale;
-        let pulse = ((self.visual_ticks(lp) as f32 - partial) * std::f32::consts::PI * 0.025).cos()
+        let pulse = ((self.visual_ticks(lp) as f32 - partial) * std::f32::consts::PI * 0.025)
+            .mcos()
             * 0.45
             * modifier;
         (modifier, pulse.max(0.0) * scale)

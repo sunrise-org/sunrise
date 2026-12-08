@@ -33,8 +33,11 @@ fn item_replace_asks_the_slot_predicate_of_a_stand_and_the_dragon() {
                 ColdBase::new(),
                 ArmorStand::new(Vec3::ZERO, 0.0),
             );
-            let mut dragon =
-                sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
+            let mut dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+                Vec3::ZERO,
+                0.0,
+                sunrise_level::random_source::fresh_entity_random(),
+            );
             dragon.id = 17;
             let dragon_key = game.admit_dragon(lp, dragon, None).unwrap();
             let stand = "@e[type=minecraft:armor_stand,limit=1]";

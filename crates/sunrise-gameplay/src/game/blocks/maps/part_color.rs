@@ -1,12 +1,10 @@
 //! The colour `MapItem.update` takes from a block: the state's own `MapColor` id, which the
 //! block's `map_color` parts may change (`IBlockExtension.getMapColor`).
 use crate::game::ServerGame;
-use std::{
-    collections::HashSet,
-    sync::{Arc, Mutex, OnceLock},
-};
+use std::sync::{Arc, Mutex, OnceLock};
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::api_values::block_state::block_listens;
+use sunrise_level::fast_hash::FxHashSet;
 use sunrise_world::registry::BlockStateId;
 
 /// The highest `MapColor` id; the ids run from 0 (`NONE`).
@@ -30,7 +28,7 @@ impl ServerGame<'_> {
         let mut color = own;
         self.native_map_color(lp, lp.common.lv.dim().level(), pos, state, &mut color);
         if color > LAST_MAP_COLOR {
-            static REFUSED: OnceLock<Mutex<HashSet<Arc<str>>>> = OnceLock::new();
+            static REFUSED: OnceLock<Mutex<FxHashSet<Arc<str>>>> = OnceLock::new(); // LOOKUP
             let first = REFUSED
                 .get_or_init(Default::default)
                 .lock()

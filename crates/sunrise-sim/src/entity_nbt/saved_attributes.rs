@@ -11,7 +11,7 @@ pub(super) fn forget_stale_modifiers(list: &mut [Tag], attr: Attr) {
             .iter_mut()
             .find(|t| text(t.get("id")).as_deref() == Some(id.as_str()))
     {
-        entry.remove(&"modifiers".into());
+        entry.remove_str("modifiers");
     }
 }
 /// `AttributeInstance.apply` for the saved permanent modifiers of the attributes the mob's store models, after the bases.

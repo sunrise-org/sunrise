@@ -103,6 +103,8 @@ pub mod carrier_transfers;
 pub(in crate::game) mod cat_spawner;
 #[path = "interface/chat_server.rs"]
 pub(in crate::game) mod chat_server;
+#[path = "modding/codec_cache.rs"]
+pub(in crate::game) mod codec_cache;
 #[path = "items/combat.rs"]
 pub mod combat;
 #[path = "administration/command_blocks_server.rs"]
@@ -1096,10 +1098,6 @@ impl LevelAccessScratch {
 pub struct ServerState {
     /// Wind bursts from a guest's turn, waiting for it to end (game/interface/wind.rs).
     pub(in crate::game::server_side) wind_bursts: Vec<crate::game::wind::Burst>,
-    /// Wind pushes held until the entity's own tick has run, by entity id
-    /// (game/interface/wind.rs `apply_late_wind_pushes`).
-    pub(in crate::game::server_side) late_wind_pushes:
-        Vec<(u32, sunrise_gameplay_common::game::Vec3)>,
     /// The pulls on fishing-hook targets waiting for the hub (game/items/fishing.rs).
     pub(in crate::game::server_side) hook_pulls: Vec<(u32, sunrise_core::geometry::Vec3)>,
     /// Mace smash knockback on the other players from a guest's turn, waiting
@@ -1180,10 +1178,10 @@ pub struct ServerState {
     pub(in crate::game::server_side) lead_killers: HashMap<u32, (u128, Dim)>,
     /// Animals a player fed into love (`Animal.loveCause`), with the guest it was by
     /// connection (None: the host). Breeding credits them, wherever they are.
-    pub love_cause: HashMap<u32, Option<u32>>,
+    pub love_cause: sunrise_level::fast_hash::FxHashMap<u32, Option<u32>>, // LOOKUP
     /// Mobs whose death (`LivingEntity.die`) has been handled.
     /// Looked up per mob each tick: a fast hasher (never iterated).
-    pub died: sunrise_level::fast_hash::FxHashSet<u32>,
+    pub died: sunrise_level::fast_hash::FxHashSet<u32>, // LOOKUP
     /// The crossbow charge's start and middle loading sounds played (`game/items/crossbow.rs`):
     /// each charge plays each once, however far a mod's tick moved the charge at a time.
     pub(in crate::game::server_side) crossbow_sounds: [bool; 2],
@@ -1236,7 +1234,7 @@ pub struct ServerState {
     /// Linked containers from a mod menu’s `menu_links`, deduplicated in first-seen order each tick.
     pub(in crate::game) link_scratch: lan_crafting::LinkScratch,
     /// Reusable visited-cell set for `sweep_item_inside` and `sweep_projectile_inside`.
-    pub(in crate::game) inside_visited_scratch: sunrise_level::fast_hash::FxHashSet<i64>,
+    pub(in crate::game) inside_visited_scratch: sunrise_level::fast_hash::FxHashSet<i64>, // LOOKUP
     pub(in crate::game) natural_admission: Option<natural_spawning::NaturalAdmission>,
     /// The boats a mob's lead can hang on, for this tick's mob ticks.
     pub(in crate::game::server_side) leash_boats: Vec<(u32, sunrise_sim::mobs::leash::HolderState)>,
@@ -1355,7 +1353,8 @@ pub struct ServerState {
     pub audio_capture_active: bool,
     pub pending_sounds: Vec<sunrise_game_data::sound_source::ServerSound>,
     #[cfg(any(test, feature = "test-support"))]
-    pub(in crate::game) test_positional_sound_counts: std::collections::HashMap<String, u32>,
+    pub(in crate::game) test_positional_sound_counts:
+        sunrise_level::fast_hash::FxHashMap<String, u32>, // LOOKUP
     pub pending_particles: Vec<sunrise_sim::lan::server_effects::ServerQueuedParticle>,
     pub(in crate::game) pending_explosions: Vec<sunrise_sim::lan::server_effects::ServerExplosion>,
     pub pending_native_sounds: Vec<sunrise_gameplay_common::game::creatures::NativeSound>,
@@ -1378,6 +1377,7 @@ pub struct ServerState {
     pub(in crate::game) orphaned: orphaned_work::OrphanedWork,
     /// Prepared joins by connection incarnation, each holding its spawn ticket until it settles (§3.2).
     #[allow(dead_code)]
+    // LOOKUP
     pub(in crate::game) pending_joins: sunrise_core::fast_hash::FxHashMap<
         sunrise_sim::lan::track::lifecycle::ConnIncarnation,
         lan_configuration_tasks::JoinContinuation,
@@ -1549,7 +1549,7 @@ pub struct ServerPlayer {
     /// The fall, lava ride, Nether trip, blast and effects `tick_marks` follows.
     pub adv_marks: sunrise_gameplay_common::game::advancements_common::TravelMarks,
     /// While acting for a network player: advancements whose progress changed (`progressChanged`).
-    pub adv_changed: std::collections::BTreeSet<usize>,
+    pub adv_changed: std::collections::BTreeSet<usize>, // LOOKUP
     /// While acting for a network player: recipes unlocked this turn.
     pub adv_unlocked: Vec<String>,
     /// Enchantment attribute modifiers on the player: (attribute, id, amount, operation).
@@ -1593,7 +1593,6 @@ impl ServerState {
         ws: Box<super::WrappedServerInit>,
     ) -> (Box<Self>, Box<levels::ServerLevel>, Box<ServerPlayer>) {
         let wind_bursts = Default::default();
-        let late_wind_pushes = Default::default();
         let hook_pulls = Default::default();
         let smash_pushes = Default::default();
         let sweeps = Default::default();
@@ -1606,7 +1605,7 @@ impl ServerState {
         let spawn_spiral = Default::default();
         let last_hurt_by_player = HashMap::new();
         let lead_killers = HashMap::new();
-        let love_cause = HashMap::new();
+        let love_cause = Default::default();
         let died = Default::default();
         let chat_broadcasts = Default::default();
         let ordered = Default::default();
@@ -1637,14 +1636,14 @@ impl ServerState {
         let lan_queues = Default::default();
         let stabbed = HashMap::new();
         let lid_openers = HashMap::new();
-        let lid_opener_entities = HashMap::new();
+        let lid_opener_entities = Default::default();
         let crash_save = Default::default();
         let bosses = Default::default();
         let rand_sequences = Default::default();
         let brushing = Default::default();
         #[cfg(any(test, feature = "test-support"))]
         let test_positional_sound_counts = Default::default();
-        let effect_rng = sunrise_core::random::LegacyRandom::new(0);
+        let effect_rng = sunrise_level::random_source::create();
         let (sculk, sculk_level) = sculk_server::SculkState::with_level();
         let session = ws.session;
         let paused_mob_hurt = ws.paused_mob_hurt;
@@ -1665,6 +1664,7 @@ impl ServerState {
             lid_openers,
             lid_opener_entities,
             lan_events: Vec::new(),
+            codec_cache: Default::default(),
             lan_queues,
             lan_states: Default::default(),
             hub_level: None,
@@ -1737,7 +1737,6 @@ impl ServerState {
         });
         let server = Box::new(Self {
             wind_bursts,
-            late_wind_pushes,
             hook_pulls,
             smash_pushes,
             sweeps,
@@ -2257,7 +2256,7 @@ fn sync_server_construct_settings(
     >,
 ) {
     let loop_side = role.loop_side();
-    let server_owners: std::collections::BTreeSet<_> = inventory.server_ids().collect();
+    let server_owners: std::collections::BTreeSet<_> = inventory.server_ids().collect(); // LOOKUP
     let loop_context = if item_data.origin() == role.data_load_origin() {
         item_data.captured_loop_context(loop_side)
     } else {

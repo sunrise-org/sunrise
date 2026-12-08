@@ -4,8 +4,10 @@ use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use sunrise_gameplay_common::game::collision_source::Mover;
 use sunrise_gameplay_common::game::creatures;
 use sunrise_sim::store::{
-    base::{EntityBase, RemovalReason},
+    base::{EntityBase, RemovalReason, SHARED_FLAG_ON_FIRE},
+    classes_generated::{EntityC, ExperienceOrbC, ItemEntityC},
     cold::ColdBase,
+    entity_store::{ExperienceOrbBody, FamilyBody},
     family::Family,
     key::EntityKey,
     occupant::ServerOccupant,
@@ -183,6 +185,7 @@ impl crate::game::ServerGame<'_> {
         let stack_item = item.stack.item.clone();
         lp.common.lv.bodies.items.insert(key, item);
         self.commit_body_state(lp, key, &state);
+        self.sync_item_slots(lp, key, false);
         for splash in entered {
             if let sunrise_sim::entities::ItemSplash::Sound { at, volume, pitch } = splash {
                 self.server_play_sound("minecraft:entity.generic.splash", at, volume, pitch);
@@ -301,6 +304,78 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
+    /// Mirrors a dropped item's fire flag and gravity into its synced slots, and its stack (`DATA_ITEM`) when `stack_changed`.
+    pub(in crate::game) fn sync_item_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        stack_changed: bool,
+    ) {
+        let Some(item) = lp.common.lv.bodies.items.get(key) else {
+            return;
+        };
+        let (fire, no_gravity) = (item.synced_fire, item.no_gravity);
+        let stack = stack_changed.then(|| item.stack.clone());
+        if let Some(stack) = stack {
+            self.assign_item_stack(lp, key, &stack);
+        }
+        let mut edit = self.edit_server(lp);
+        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+            return;
+        };
+        if let Some(mut view) = synced.view::<EntityC>() {
+            let on_fire = SHARED_FLAG_ON_FIRE as i8;
+            let flags = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            let flags = if fire {
+                flags | on_fire
+            } else {
+                flags & !on_fire
+            };
+            view.set(EntityC::DATA_SHARED_FLAGS_ID, flags);
+            view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
+        }
+    }
+
+    /// `ItemEntity.setItem`: the synced `DATA_ITEM` takes `stack` as a distinct value.
+    pub(in crate::game) fn assign_item_stack(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        stack: &ItemStack,
+    ) {
+        let assign = self.display_item_assign(&Some(stack.clone()));
+        let mut edit = self.edit_server(lp);
+        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+            return;
+        };
+        if let Some(mut view) = synced.view::<ItemEntityC>() {
+            view.assign(ItemEntityC::DATA_ITEM, assign);
+        }
+    }
+
+    /// Mirrors an orb's value, air supply and gravity into its synced slots.
+    pub(in crate::game) fn sync_orb_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(orb) = lp.common.lv.bodies.orbs.get(key) else {
+            return;
+        };
+        let (value, air, no_gravity) = (orb.value, orb.air, orb.no_gravity);
+        let mut edit = self.edit_server(lp);
+        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+            return;
+        };
+        if let Some(mut view) = synced.view::<EntityC>() {
+            view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
+            view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
+        }
+        if let Some(mut view) = synced.view::<ExperienceOrbC>() {
+            view.set(ExperienceOrbC::DATA_VALUE, value);
+        }
+    }
+
     /// Writes a turn's position, velocity, fall, fire and ground flag back through the store; `baseTick` owns the tick count.
     fn commit_body_state(
         &mut self,
@@ -389,6 +464,11 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let this_is_to = that.stack.count >= this.stack.count;
+            let (to_key, from_key) = if this_is_to {
+                (key, other)
+            } else {
+                (other, key)
+            };
             let (to, from, to_max) = if this_is_to {
                 (this, that, this_max)
             } else {
@@ -405,9 +485,12 @@ impl crate::game::ServerGame<'_> {
             from.stack.count = (i64::from(from.stack.count) - moved) as u32;
             to.pickup_delay = to.pickup_delay.max(delay);
             to.age = to_age.min(from_age).wrapping_add(i32::from(this_is_to));
-            if from.stack.count == 0 {
-                let emptied = if this_is_to { other } else { key };
-                self.discard_item_body(lp, emptied, "discarded");
+            let emptied = from.stack.count == 0;
+            self.sync_item_slots(lp, to_key, true);
+            if emptied {
+                self.discard_item_body(lp, from_key, "discarded");
+            } else {
+                self.sync_item_slots(lp, from_key, true);
             }
         }
     }
@@ -634,6 +717,7 @@ impl crate::game::ServerGame<'_> {
         let tags = server_world_items!(self);
         let block_registries = &self.common.pack.block_registries;
         let hooks = &self.common.damage_hooks;
+        let damage_tags = server_damage_tags!(self);
         let side = server_game_side!(lp; self);
         let pending_sounds = &mut self.server.pending_sounds;
         let capture_active = self.server.audio_capture_active;
@@ -652,6 +736,7 @@ impl crate::game::ServerGame<'_> {
             fire_ticks: &mut state.fire,
             tick_count: &mut orb_ticks,
         };
+        let mut bubble_tops = Vec::new();
         let stays = orb.finish_tick(
             &mut orb_base,
             &mut &mut lp.common.lv.world,
@@ -660,11 +745,13 @@ impl crate::game::ServerGame<'_> {
                 self.common.res.facts(),
                 &self.common.loop_context,
                 &side,
+                Some(&self.common.res.motion().blocks),
             ),
             &self.common.res.motion().fluids,
             tick,
             server,
             sunrise_sim::entities::OrbLavaEffects {
+                bubble_tops: &mut bubble_tops,
                 next_float: &mut next_float,
                 on_sound: &mut |pos, pitch| {
                     if capture_active {
@@ -691,6 +778,7 @@ impl crate::game::ServerGame<'_> {
                         Some(tags),
                         Some(block_registries),
                         hooks,
+                        damage_tags,
                     )
                     .no_push()
                     .invulnerability_check(
@@ -707,6 +795,9 @@ impl crate::game::ServerGame<'_> {
         state.on_ground = orb.ground.on_ground;
         let (previous, bounds) = (orb.previous, orb.bounds_at(state.pos));
         self.commit_body_state(lp, key, &state);
+        for top in bubble_tops {
+            self.bubble_column_particles(lp, top);
+        }
         self.entity_powder_snow_particles(lp, previous, state.pos, bounds, state.vel, false);
         self.entity_section_step(
             lp,
@@ -874,6 +965,7 @@ impl crate::game::ServerGame<'_> {
                 o.count += 1;
             }
             o.age = 0;
+            self.sync_orb_slots(lp, key);
             return true;
         }
         false
@@ -891,6 +983,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) {
             (orb.value, orb.count, orb.age) = (value, count, age);
         }
+        self.sync_orb_slots(lp, key);
     }
 
     /// Whether orb `into` takes orb `from` (0: a spawning orb of `from_value`),
@@ -1025,6 +1118,7 @@ impl crate::game::ServerGame<'_> {
                 a.count = count;
                 a.age = a.age.min(age);
             }
+            self.sync_orb_slots(lp, key);
             self.discard_orb_body(lp, from, "discarded");
         }
     }
@@ -1106,7 +1200,8 @@ impl crate::game::ServerGame<'_> {
         let orb = ExperienceOrb::new(p, value as i32);
         let bounds = orb.bounds_at(p);
         let mut edit = self.edit_server(lp);
-        let Ok(key) = edit.spawn(base, ColdBase::new(), bounds, true) else {
+        let body = FamilyBody::ExperienceOrb(ExperienceOrbBody::new().with_value(orb.value));
+        let Ok(key) = edit.spawn_with_body(base, ColdBase::new(), bounds, body, true) else {
             return;
         };
         if edit.commit().is_none() {
@@ -1317,12 +1412,20 @@ impl crate::game::ServerGame<'_> {
         position: [f64; 3],
         in_removal: bool,
     ) -> bool {
-        let Some((item, count)) = entity_key(lp, id)
-            .and_then(|key| lp.common.lv.bodies.items.get(key))
+        let Some(key) = entity_key(lp, id) else {
+            return false;
+        };
+        let Some((item, count)) = lp
+            .common
+            .lv
+            .bodies
+            .items
+            .get(key)
             .map(|d| (d.stack.item.clone(), d.stack.count as i32))
         else {
             return false;
         };
+        self.sync_item_slots(lp, key, true);
         if !mod_api::__private::mods().is_empty() {
             self.common.native_lifecycle.pending_item_spawns.push((
                 id,

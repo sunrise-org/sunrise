@@ -9,9 +9,10 @@
 //! (the launcher's logical pixels) and give every interactive widget a stable
 //! `id`. Clicks run the same layout with [`Ui::dry`] and read [`Ui::hit`]: one
 //! function draws and hit-tests, so they never disagree.
+use crate::fast_hash::FxHashMap;
 use crate::hud::{HudAtlas, HudBatch, Rect};
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont as _};
-use std::{cell::RefCell, collections::HashMap, path::Path};
+use std::{cell::RefCell, path::Path};
 
 /// A Sunrise-only preference from `sunrise.txt` beside `options.txt`
 /// (`key:value` lines), so vanilla's options file stays exactly as vanilla
@@ -20,7 +21,7 @@ pub fn preference(dir: &Path, key: &str) -> Option<String> {
     let text = std::fs::read_to_string(dir.join("sunrise.txt")).ok()?;
     text.lines().find_map(|l| {
         let (k, v) = l.split_once(':')?;
-        (k.trim() == key).then(|| v.trim().to_owned())
+        (k.trim() == key).then(|| v.trim().to_owned()) // java-string: sunrise.txt preference, not vanilla text
     })
 }
 /// Set (or with None remove) one preference, keeping the others.
@@ -28,7 +29,7 @@ pub(crate) fn set_preference(dir: &Path, key: &str, value: Option<&str>) {
     let text = std::fs::read_to_string(dir.join("sunrise.txt")).unwrap_or_default();
     let mut lines: Vec<String> = text
         .lines()
-        .filter(|l| l.split_once(':').is_none_or(|(k, _)| k.trim() != key))
+        .filter(|l| l.split_once(':').is_none_or(|(k, _)| k.trim() != key)) // java-string: sunrise.txt preference, not vanilla text
         .map(str::to_owned)
         .collect();
     if let Some(v) = value {
@@ -180,7 +181,7 @@ struct Cached {
 struct Cache {
     /// None: no fonts were given, and text draws nothing.
     fonts: Option<Fonts>,
-    entries: HashMap<Key, Cached>,
+    entries: FxHashMap<Key, Cached>, // LOOKUP
     shelf: (u32, u32, u32),
     pending: Vec<crate::font::Patch>,
     /// The atlas the entries were uploaded to (a new atlas starts over).
@@ -199,7 +200,7 @@ fn with_cache<R>(atlas: &HudAtlas, f: impl FnOnce(&mut Cache) -> R) -> R {
         let id = atlas as *const HudAtlas as usize;
         let cache = c.get_or_insert_with(|| Cache {
             fonts: Fonts::load(),
-            entries: HashMap::new(),
+            entries: FxHashMap::default(),
             shelf: (0, 0, 0),
             pending: Vec::new(),
             atlas: id,

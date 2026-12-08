@@ -404,7 +404,7 @@ impl crate::game::ServerGame<'_> {
         let mut drop_hits = vec![false; hits.len()];
         let mut drop_events = vec![false; arrow_events.len()];
         let mut flown = Vec::new();
-        let mut pending = FxHashMap::default();
+        let mut pending = FxHashMap::default(); // LOOKUP
         for (impact, canceled) in impacts.into_iter().zip(canceled) {
             let mut before = impact.before;
             let key = before.key;
@@ -492,8 +492,8 @@ impl crate::game::ServerGame<'_> {
             live.body == p.body
                 && live.position == p.position
                 && live.velocity == p.velocity
-                && <(u64, Option<f64>)>::from(&*live.random)
-                    == <(u64, Option<f64>)>::from(&*p.random)
+                && live.random.state() == p.random.state()
+                && live.random.cached_gaussian() == p.random.cached_gaussian()
         })
     }
 

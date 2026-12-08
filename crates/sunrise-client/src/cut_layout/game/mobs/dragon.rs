@@ -517,7 +517,11 @@ pub(crate) mod tests {
         use sunrise_protocol::entity_data::serializer;
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
-                let mut dragon = Dragon::new(Vec3::ZERO, 0.0, 0);
+                let mut dragon = Dragon::new(
+                    Vec3::ZERO,
+                    0.0,
+                    sunrise_level::random_source::fresh_entity_random(),
+                );
                 dragon.id = 15;
                 game.replace_resident_dragon(lp, dragon);
                 let state = game.lan_dragon_state(lp).unwrap();

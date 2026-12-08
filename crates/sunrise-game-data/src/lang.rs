@@ -11,6 +11,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
 };
+use sunrise_core::fast_hash::FxHashMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LanguageInfo {
@@ -34,21 +35,21 @@ pub struct Language {
     /// The dedicated server never installs the client keybind resolver.
     pub(crate) literal_keybinds: bool,
     map: HashMap<String, String>,
-    components: HashMap<String, serde_json::Value>,
+    components: FxHashMap<String, serde_json::Value>, // LOOKUP
     /// This language as vanilla's client loads it: the same sources and order without Sunrise's
     /// own (the engine's `sunrise` namespace and the crates'), built once with it. `None` when
     /// it has no strings of Sunrise's own to leave out.
     vanilla: Option<Arc<Language>>,
     /// What the mods' run-time entries ([`set_mod_entries`]) replaced: each key's value from the
     /// packs, `None` for a key the packs don't have. Put back before entries are applied again.
-    shadowed: HashMap<String, Option<String>>,
+    shadowed: FxHashMap<String, Option<String>>, // LOOKUP
 }
 pub const DEFAULT: &str = "en_us";
 
 #[derive(Default)]
 struct ModEntries {
-    entries: BTreeMap<String, BTreeMap<String, HashMap<String, String>>>,
-    disabled: BTreeSet<String>,
+    entries: BTreeMap<String, BTreeMap<String, FxHashMap<String, String>>>, // LOOKUP
+    disabled: BTreeSet<String>,                                             // LOOKUP
 }
 
 /// Entries mods add at run time from their own data (a quest book's language files under
@@ -64,6 +65,7 @@ static MOD_ENTRIES: RwLock<ModEntries> = RwLock::new(ModEntries {
 /// entries in id order: `en_us` immediately before the selected language, so a later mod id wins
 /// across locales while a missing key still falls back to that mod's `en_us`.
 fn apply_mod_entries(language: &mut Language, mods: &ModEntries) {
+    // ORDER-FREE: distinct keys
     for (key, value) in std::mem::take(&mut language.shadowed) {
         match value {
             Some(value) => language.map.insert(key, value),
@@ -75,12 +77,14 @@ fn apply_mod_entries(language: &mut Language, mods: &ModEntries) {
     } else {
         &[DEFAULT, &language.code]
     };
+    // ORDER-FREE: sorted keys
     for (mod_id, by_code) in &mods.entries {
         if mods.disabled.contains(mod_id) {
             continue;
         }
         for code in codes {
             for (key, value) in by_code.get(*code).into_iter().flatten() {
+                // ORDER-FREE: distinct keys
                 let before = language.map.insert(key.clone(), value.clone());
                 language.shadowed.entry(key.clone()).or_insert(before);
             }
@@ -140,7 +144,7 @@ fn update_publication<R>(
 /// them) and publishes the current language again with every mod's entries, so text looks them
 /// up at once. Returns how many entries `mod_id` now has for `code`.
 pub fn set_mod_entries(mod_id: &str, code: &str, entries: HashMap<String, String>) -> usize {
-    let entries: HashMap<String, String> = entries
+    let entries: FxHashMap<String, String> = entries // LOOKUP
         .into_iter()
         .map(|(key, mut value)| {
             normalize_numeric_placeholders(&mut value);
@@ -282,7 +286,7 @@ fn read_crate_files(files: &[&[(&str, &str)]], code: &str, map: &mut HashMap<Str
         return;
     }
     let (file, swiss) = bundled_code(code);
-    let mut own = HashMap::new();
+    let mut own = FxHashMap::default(); // LOOKUP
     if let Some(bytes) = Bundled.read(&format!("assets/sunrise/lang/{code}.json")) {
         read_lang_file(&bytes, &mut own);
     }
@@ -290,12 +294,13 @@ fn read_crate_files(files: &[&[(&str, &str)]], code: &str, map: &mut HashMap<Str
         if *c != file {
             continue;
         }
-        let mut theirs = HashMap::new();
+        let mut theirs = FxHashMap::default(); // LOOKUP
         if swiss {
             read_lang_file(json.replace('ß', "ss").as_bytes(), &mut theirs);
         } else {
             read_lang_file(json.as_bytes(), &mut theirs);
         }
+        // ORDER-FREE: distinct keys
         for (key, value) in theirs {
             if !own.contains_key(&key) {
                 map.insert(key, value);
@@ -634,7 +639,10 @@ impl ResourceSource for std::path::PathBuf {
 
 /// DeprecatedTranslationsInfo.applyToMap: drop removed keys, then move each
 /// renamed key's text to its new key (a missing old key removes the new one).
-pub fn apply_deprecated<T>(map: &mut HashMap<String, T>, json: &[u8]) {
+pub fn apply_deprecated<T, S: std::hash::BuildHasher>(
+    map: &mut HashMap<String, T, S>,
+    json: &[u8],
+) {
     let Ok(info) = serde_json::from_slice::<serde_json::Value>(json) else {
         return;
     };
@@ -662,8 +670,12 @@ pub fn apply_deprecated<T>(map: &mut HashMap<String, T>, json: &[u8]) {
 /// characters in strings, `=` or `=>` and `;`), which vanilla reads lang files with (expected
 /// from `Language.loadFromJson`, Gson). A file that is not JSON even so adds nothing; a value
 /// that is not a string, number or boolean (`GsonHelper.convertToString`) ends the file there.
-pub fn read_lang_file(bytes: &[u8], map: &mut HashMap<String, String>) {
-    if let Ok(entries) = serde_json::from_slice::<HashMap<String, String>>(bytes) {
+pub fn read_lang_file<S: std::hash::BuildHasher>(
+    bytes: &[u8],
+    map: &mut HashMap<String, String, S>,
+) {
+    if let Ok(entries) = serde_json::from_slice::<FxHashMap<String, String>>(bytes) {
+        // ORDER-FREE: distinct keys
         map.extend(entries.into_iter().map(|(key, mut value)| {
             normalize_numeric_placeholders(&mut value);
             (key, value)
@@ -705,9 +717,9 @@ impl LangLayers {
         &self.skipped
     }
     /// Every layer's entries into `map`, a later layer's text over an earlier one's.
-    pub fn merged_into(&self, map: &mut HashMap<String, String>) {
+    pub fn merged_into<S: std::hash::BuildHasher>(&self, map: &mut HashMap<String, String, S>) {
         for (_, entries) in &self.layers {
-            map.extend(entries.iter().map(|(k, v)| (k.clone(), v.clone())));
+            map.extend(entries.iter().map(|(k, v)| (k.clone(), v.clone()))); // ORDER-FREE: distinct keys
         }
     }
     /// The merged entries as one JSON object, for readers that take a single file.
@@ -889,8 +901,9 @@ impl Language {
             &mut language.map,
         );
         let packs: Vec<_> = packs.into_iter().collect();
-        let namespaces: std::collections::BTreeSet<_> =
+        let namespaces: std::collections::BTreeSet<_> = // LOOKUP
             packs.iter().flat_map(|pack| pack.namespaces()).collect();
+        // ORDER-FREE: sorted keys
         for namespace in namespaces {
             let path = format!("assets/{namespace}/lang/en_us.json");
             for bytes in packs.iter().filter_map(|pack| pack.read(&path)) {
@@ -987,16 +1000,16 @@ impl Language {
     ) -> Result<Self, LangStackError> {
         let read = |source: &dyn ResourceSource,
                     path: &str|
-         -> Result<Option<HashMap<String, String>>, LangStackError> {
+         -> Result<Option<FxHashMap<String, String>>, LangStackError> {
             if strict {
                 return Ok(source.lang_file(path)?.map(|file| {
-                    let mut entries = HashMap::new();
+                    let mut entries = FxHashMap::default(); // LOOKUP
                     file.merged_into(&mut entries);
                     entries
                 }));
             }
             Ok(source.read(path).map(|bytes| {
-                let mut entries = HashMap::new();
+                let mut entries = FxHashMap::default(); // LOOKUP
                 read_lang_file(&bytes, &mut entries);
                 entries
             }))
@@ -1015,9 +1028,10 @@ impl Language {
         let mut all: Vec<&dyn ResourceSource> = vec![&bundled];
         all.extend_from_slice(sources);
         let sources = all.as_slice();
-        let namespaces: std::collections::BTreeSet<String> =
+        let namespaces: std::collections::BTreeSet<String> = // LOOKUP
             sources.iter().flat_map(|s| s.namespaces()).collect();
         for c in codes {
+            // ORDER-FREE: sorted keys
             for namespace in &namespaces {
                 for (i, source) in sources.iter().enumerate() {
                     let engine = i == 0 && namespace == "sunrise";
@@ -1026,7 +1040,7 @@ impl Language {
                         if engine {
                             engine_keys = true;
                         } else {
-                            vanilla.extend(entries.iter().map(|(k, v)| (k.clone(), v.clone())));
+                            vanilla.extend(entries.iter().map(|(k, v)| (k.clone(), v.clone()))); // ORDER-FREE: distinct keys
                         }
                         map.extend(entries);
                     }
@@ -1083,6 +1097,7 @@ impl Language {
     /// clearing or disabling a mod later falls back to the packs' values, not a stale override.
     pub fn pack_map(&self) -> HashMap<String, String> {
         let mut map = self.map.clone();
+        // ORDER-FREE: distinct keys
         for (key, value) in &self.shadowed {
             match value {
                 Some(value) => {
@@ -1114,7 +1129,7 @@ impl Language {
 
 /// Languages declared by `pack.mcmeta` files (the vanilla asset root first).
 pub fn available(sources: &[&dyn ResourceSource]) -> Vec<LanguageInfo> {
-    let mut found: BTreeMap<String, LanguageInfo> = BTreeMap::new();
+    let mut found: BTreeMap<String, LanguageInfo> = BTreeMap::new(); // LOOKUP
     found.insert(
         DEFAULT.into(),
         LanguageInfo {
@@ -1150,7 +1165,7 @@ pub fn available(sources: &[&dyn ResourceSource]) -> Vec<LanguageInfo> {
             }
         }
     }
-    found.into_values().collect()
+    found.into_values().collect() // ORDER-FREE: sorted keys
 }
 
 #[cfg(any(test, feature = "test-language-publication"))]

@@ -7,7 +7,8 @@ use mod_api::{
     BlockKey, DamageTypeKey, FluidKey, Identifier, ItemKey, ModLootCondition,
     ModLootConditionCodec, ModLootFunction, ModLootFunctionCodec, TagKey, TagMembers, Tags,
 };
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_world::loot::{
     self,
     access::{
@@ -44,8 +45,8 @@ pub fn registry() -> Arc<dyn LootRegistry> {
 }
 
 struct Codecs {
-    functions: HashMap<String, Arc<dyn ModLootFunctionCodec>>,
-    conditions: HashMap<String, Arc<dyn ModLootConditionCodec>>,
+    functions: FxHashMap<String, Arc<dyn ModLootFunctionCodec>>, // LOOKUP
+    conditions: FxHashMap<String, Arc<dyn ModLootConditionCodec>>, // LOOKUP
 }
 impl Codecs {
     fn contains(&self, kind: &str, function: bool) -> bool {

@@ -5,7 +5,6 @@ use crate::game::loading_window::{build_renderer, loading_frame};
 use crate::game::motion_ids::motion_block_entity;
 use crate::game::subtitles::{Subtitles, in_game_ui, subtitles};
 use std::{
-    collections::HashSet,
     sync::Arc,
     time::{Duration, Instant},
 };
@@ -488,7 +487,7 @@ impl crate::game::ClientGame<'_> {
         } else {
             let frustum = self.client.view_frustum;
             let pixel_focal_length = self.client.renderer.0.as_ref().map_or(0.0, |renderer| {
-                let tangent = (f64::from(fov_degrees).to_radians() * 0.5).tan();
+                let tangent = (f64::from(fov_degrees).to_radians() * 0.5).tan(); // java-math: renderer focal length, not a vanilla method
                 if tangent.is_finite() && tangent > 0.0 {
                     (f64::from(renderer.config.height.max(1)) / (2.0 * tangent)) as f32
                 } else {
@@ -1220,7 +1219,8 @@ impl crate::game::ClientGame<'_> {
             // view leaves out go in hidden from the camera.
             let shadow_only: Vec<&([i32; 3], u32)> =
                 if self.client.pack_ids.is_some() && self.client.occlusion.0.shadow_casters.0 {
-                    let listed: HashSet<[i32; 3]> = camera_list.iter().map(|b| b.0).collect();
+                    let listed: sunrise_core::fast_hash::FxHashSet<[i32; 3]> = // LOOKUP
+                        camera_list.iter().map(|b| b.0).collect();
                     r.shadow_pass_block_entities(camera)
                         .filter(|(pos, state)| {
                             !listed.contains(pos) && self.live_block_entity_render(lp, *pos, *state)
@@ -1229,7 +1229,8 @@ impl crate::game::ClientGame<'_> {
                 } else {
                     Vec::new()
                 };
-            let shadow_only_at: HashSet<[i32; 3]> = shadow_only.iter().map(|b| b.0).collect();
+            let shadow_only_at: sunrise_core::fast_hash::FxHashSet<[i32; 3]> = // LOOKUP
+                shadow_only.iter().map(|b| b.0).collect();
             let dynamic_visible = |pos: [i32; 3], state: u32, lo: glam::DVec3, hi: glam::DVec3| {
                 if off_screen(state) || shadow_only_at.contains(&pos) {
                     return true;
@@ -4908,7 +4909,7 @@ impl crate::game::ClientGame<'_> {
                 far: depth_far,
                 view: (posed_bob * spin * frame_view_matrix).to_cols_array(),
                 projection: glam::Mat4::perspective_rh(
-                    fov_degrees.to_radians(),
+                    fov_degrees * sunrise_core::geometry::trig::DEG_TO_RAD,
                     size[0] as f32 / size[1].max(1) as f32,
                     depth_far,
                     0.05,
@@ -4971,13 +4972,14 @@ impl crate::game::ClientGame<'_> {
         let poly_globals = move || sunrise_client::polytone_post::PolyGlobals {
             // 26.3's reverse-Z projection, as the world's (and its depth) is.
             projection: glam::Mat4::perspective_rh(
-                fov_degrees.to_radians(),
+                fov_degrees * sunrise_core::geometry::trig::DEG_TO_RAD,
                 size[0] as f32 / size[1].max(1) as f32,
                 depth_far,
                 0.05,
             ),
             model_view: posed_bob * spin * frame_view_matrix,
-            sun_angle: sun_angle.to_radians() - std::f32::consts::FRAC_PI_2,
+            sun_angle: sun_angle * sunrise_core::geometry::trig::DEG_TO_RAD
+                - std::f32::consts::FRAC_PI_2,
             day_time: day_time.rem_euclid(24000) as f32,
             delta_time: delta_ticks,
             player,

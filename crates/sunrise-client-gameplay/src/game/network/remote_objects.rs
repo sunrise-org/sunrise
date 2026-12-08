@@ -4,6 +4,7 @@ use crate::game::ClientGame;
 use mod_api::{__private::entity_types as vt, EntityId, EntityTypeKey};
 #[cfg(feature = "client")]
 use std::sync::Arc;
+use sunrise_core::by_id::ById;
 #[cfg(feature = "client")]
 use sunrise_core::geometry::Aabb;
 use sunrise_core::geometry::Vec3;
@@ -26,6 +27,11 @@ use sunrise_sim::store::{
     key::EntityKey,
     occupant::ClientOccupant,
 };
+
+/// `Direction.BY_ID`: the 3D data value, wrapped.
+fn direction_id(id: i32) -> u8 {
+    ById::Wrap.index(id, 6).unwrap_or_default() as u8
+}
 
 pub(in crate::game) fn apply_stand_data(a: &mut ArmorStand, index: u8, value: &Value) {
     const POSES: [u8; 6] = [
@@ -280,7 +286,8 @@ impl ClientGame<'_> {
             }
             let boat_kind = sunrise_gameplay_common::game::boats_common::boat_keys(wood)
                 .expect("boat wood from any_boat_wood")[usize::from(chest)];
-            let key = self.admit_object_replica(lp, id, boat_kind, at, [yaw, 0.0], b.bounds_at(at));
+            let key =
+                self.admit_object_replica(lp, id, boat_kind, at, [yaw, pitch], b.bounds_at(at));
             lp.common.lv.bodies.boats.insert(key, b);
         } else if kind == "minecraft:armor_stand" {
             // LivingEntity.recreateFromPacket seeds the body and head from the packet's head yaw.
@@ -289,6 +296,7 @@ impl ClientGame<'_> {
             stand.previous_body_yaw = head_yaw;
             stand.head_yaw = head_yaw;
             stand.previous_head_yaw = head_yaw;
+            // fallback: Entity.setXRot clamps the rotation to the vertical range
             let clamped = (pitch % 360.0).clamp(-90.0, 90.0);
             let key = self.admit_object_replica(
                 lp,
@@ -307,7 +315,7 @@ impl ClientGame<'_> {
             let frame = ItemFrame {
                 attachment_lifetime: Default::default(),
                 pos: block,
-                facing: data.clamp(0, 5) as u8,
+                facing: direction_id(data),
                 glow,
                 item: None,
                 rotation: 0,
@@ -483,7 +491,7 @@ impl ClientGame<'_> {
                         f.invisible = (*flags as u8 & 0x20) != 0;
                     }
                     Value::Id(d) if *index == HangingEntityC::DATA_DIRECTION.index() => {
-                        f.facing = (*d).clamp(0, 5) as u8;
+                        f.facing = direction_id(*d);
                     }
                     Value::Int(r) if *index == ItemFrameC::DATA_ROTATION.index() => {
                         f.rotation = r.rem_euclid(8) as i8;
@@ -526,7 +534,7 @@ impl ClientGame<'_> {
                 if let Value::Id(color) = value
                     && *index == CushionC::DATA_COLOR.index()
                 {
-                    c.color = (*color).clamp(0, 15) as u8;
+                    c.color = ById::Zero.index(*color, 16).unwrap_or_default() as u8;
                 }
             } else if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
                 // VehicleEntity's hurt, direction and damage; the paddles and the bubble time.

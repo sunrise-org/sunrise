@@ -14,11 +14,12 @@ use sunrise_gameplay_common::game::{dragon_common::SPECIAL, level_sounds_common:
 use sunrise_items::items::ItemStack;
 use sunrise_level::random_source;
 use sunrise_sim::{
-    entities::arrows::{Pickup, back_off, clip_block_hit},
+    entities::arrows::{Pickup, clip_block_hit},
     mobs::{Damage, DamageKind, Species, Who},
     projectiles::Hit,
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        classes_generated::{AbstractArrowC, EntityC, ThrownTridentC},
         cold::ColdBase,
         entity_store::FamilyBody,
         key::EntityKey,
@@ -26,8 +27,33 @@ use sunrise_sim::{
     },
 };
 
+use super::deflect::{ARROW_FLAG_NO_PHYSICS, with_flag};
+use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
 use sunrise_gameplay::trident::breeze_deflect;
 use sunrise_sim::thrown_trident::ThrownTrident;
+
+/// What a thrown trident syncs, read off its domain state: Loyalty, foil, the arrow flags, in-ground and no-gravity.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct TridentSlots {
+    loyalty: i8,
+    foil: bool,
+    no_physics: bool,
+    in_ground: bool,
+    no_gravity: bool,
+}
+
+impl TridentSlots {
+    pub(in crate::game) fn of(t: &ThrownTrident) -> Self {
+        Self {
+            loyalty: t.loyalty as i8,
+            foil: t.stack.has_foil(None),
+            no_physics: t.no_physics,
+            in_ground: t.in_ground,
+            no_gravity: t.no_gravity,
+        }
+    }
+}
+
 /// A player a trident can return to (its owner) or that can pick it up: this
 /// game's own, or a server's guest in this level, which is all a server has.
 pub(in crate::game) struct Catcher {
@@ -282,7 +308,8 @@ impl crate::game::ServerGame<'_> {
         let bounds = trident.bounds_at(base.position());
         let body = FamilyBody::for_kind(base.kind);
         let cold = ColdBase::with_random(random);
-        crate::game::server_side::entity_io::admit_loaded_body(
+        let slots = TridentSlots::of(&trident);
+        let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,
             base,
@@ -294,7 +321,34 @@ impl crate::game::ServerGame<'_> {
             |bodies, key| {
                 bodies.tridents.insert(key, trident);
             },
-        )
+        )?;
+        self.sync_trident_slots(lp, key, slots);
+        Some(key)
+    }
+    /// Writes the trident `key`'s synced slots from `slots`, then drains the latches they set.
+    pub(in crate::game) fn sync_trident_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        slots: TridentSlots,
+    ) {
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, bodies| {
+            if let Some(mut synced) = edit.synced(at)
+                && let Some(mut view) = synced.view::<ThrownTridentC>()
+            {
+                let _ = view.set(ThrownTridentC::ID_LOYALTY, slots.loyalty);
+                let _ = view.set(ThrownTridentC::ID_FOIL, slots.foil);
+                let flags = view.get(AbstractArrowC::ID_FLAGS);
+                let _ = view.set(
+                    AbstractArrowC::ID_FLAGS,
+                    with_flag(flags, ARROW_FLAG_NO_PHYSICS, slots.no_physics),
+                );
+                let _ = view.set(AbstractArrowC::IN_GROUND, slots.in_ground);
+                let _ = view.set(EntityC::DATA_NO_GRAVITY, slots.no_gravity);
+            }
+            drain_effect_latches(edit, bodies, at);
+        });
     }
     /// `ThrownTrident.getLoyaltyFromItem`, at spawn and after deserializing.
     pub(in crate::game) fn resolve_trident_loyalty(
@@ -520,7 +574,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let rotation = (t.yaw, t.pitch);
+        let slots = TridentSlots::of(&t);
         lp.common.lv.bodies.tridents.insert(key, t);
+        self.sync_trident_slots(lp, key, slots);
         self.sync_trident_pose(lp, key, pose, rotation);
         true
     }
@@ -622,11 +678,7 @@ impl crate::game::ServerGame<'_> {
         t.previous_yaw = t.yaw;
         t.previous_pitch = t.pitch;
         t.age += 1;
-        // AbstractArrow.tick: `if (shakeTime > 0) --shakeTime;`.
-        t.shake -= i32::from(t.shake > 0);
-        if t.in_ground_time > 4 {
-            t.dealt_damage = true;
-        }
+        t.tick_timers();
         // ThrownTrident.tick: Loyalty needs its owner, who is in this level.
         let owner_uuid = t.owner_uuid();
         let owner = catchers
@@ -647,13 +699,7 @@ impl crate::game::ServerGame<'_> {
             self.discard_trident(lp, key, id);
             return;
         }
-        if t.loyalty > 0
-            && (t.dealt_damage || t.no_physics)
-            && let Some(owner_eye) = owner_eye
-        {
-            t.no_physics = true;
-            t.in_ground = false;
-            t.loyalty_pull(&mut pos, &mut vel, owner_eye);
+        if t.loyalty_return(&mut pos, &mut vel, owner_eye) {
             // The pull is a position update of its own, before the trident's move.
             self.sync_trident_pose(lp, key, (pos, vel), (t.yaw, t.pitch));
             if t.returning == 0 {
@@ -714,8 +760,7 @@ impl crate::game::ServerGame<'_> {
                 self.trident_block_effects(lp, key, &mut t, pos, pos);
             }
         } else if t.no_physics {
-            t.turn_towards_movement(vel);
-            pos = pos.add_vector(vel);
+            t.fly_without_physics(&mut pos, &mut vel);
         } else {
             t.turn_towards_movement(vel);
             // AbstractArrow.tick: clip blocks first, then search pickable entities up to end.
@@ -1088,10 +1133,8 @@ impl crate::game::ServerGame<'_> {
                     false
                 };
                 if !refused_block && let Some((at, block, _)) = clip {
-                    let stop = back_off(at, flight);
-                    // 0.05 back along signum(movement), stopped, stuck, shaking.
-                    pos = stop;
-                    vel = Vec3::ZERO;
+                    t.stick_in_block(&mut pos, &mut vel, at, flight);
+                    let stop = pos;
                     // Projectile.onHit on a block: PROJECTILE_LAND at block center with post-callback state.
                     self.projectile_block_landed_event(
                         lp,
@@ -1099,9 +1142,7 @@ impl crate::game::ServerGame<'_> {
                         owner_who,
                         [block.x, block.y, block.z],
                     );
-                    t.in_ground = true;
                     t.last_state = Some(lp.common.lv.world.block(block.x, block.y, block.z));
-                    t.shake = 7;
                     let sound = t.hit_ground_sound();
                     self.server_play_sound(&sound, [stop.x, stop.y, stop.z], 1.0, 1.0);
                     let holder = owner_who.and_then(|owner| match owner {
@@ -1112,7 +1153,9 @@ impl crate::game::ServerGame<'_> {
                     });
                     let stack = t.stack.clone();
                     let rotation = (t.yaw, t.pitch);
+                    let slots = TridentSlots::of(&t);
                     lp.common.lv.bodies.tridents.insert(key, t);
+                    self.sync_trident_slots(lp, key, slots);
                     self.sync_trident_pose(lp, key, (pos, vel), rotation);
                     self.hit_block_enchantment_effects(
                         lp,
@@ -1138,12 +1181,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             if !t.in_ground {
-                // AbstractArrow.tick scales by 0.99f then applyGravity adds (0, -0.05, 0).
-                let drag = f64::from(0.99f32);
-                vel = vel.scale(drag);
-                if !t.no_gravity {
-                    vel = vel.add_vector(Vec3::new(0.0, -0.05, 0.0));
-                }
+                t.finish_flight_motion(&mut vel);
             }
         }
         if !t.no_physics {
@@ -1187,7 +1225,9 @@ impl crate::game::ServerGame<'_> {
             }
         }
         let rotation = (t.yaw, t.pitch);
+        let slots = TridentSlots::of(&t);
         lp.common.lv.bodies.tridents.insert(key, t);
+        self.sync_trident_slots(lp, key, slots);
         self.sync_trident_pose(lp, key, (pos, vel), rotation);
     }
     /// Apply the environment before impact callbacks can change the world.

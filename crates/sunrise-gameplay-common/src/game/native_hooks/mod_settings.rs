@@ -22,7 +22,7 @@ struct LiveSetting {
 pub struct NativeSettings {
     /// Cached live values and monotonic write revisions by `(owner, key)` for
     /// every registered setting.
-    values: BTreeMap<(&'static str, &'static str), LiveSetting>,
+    values: BTreeMap<(&'static str, &'static str), LiveSetting>, // LOOKUP
     /// Monotonic revision bumped whenever a setting value changes (write,
     /// reload, or single-owner page refresh), so a pending reload/refresh
     /// notification superseded by a synchronous write inside an earlier
@@ -373,7 +373,7 @@ pub trait ModSettingsGameExt<'__sg>: crate::game::SideGame<'__sg> {
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
     ) {
-        let server_owners: Option<std::collections::BTreeSet<String>> =
+        let server_owners: Option<std::collections::BTreeSet<String>> = // LOOKUP
             self.options.execution_role.is_logical_server().then(|| {
                 sunrise_mod_package::enabled::EnabledMods::read(&self.options.resources)
                     .map(|inventory| inventory.server_ids().map(str::to_owned).collect())

@@ -156,7 +156,7 @@ impl crate::game::ClientGame<'_> {
         let d = [b.x - a.x, b.y - a.y, b.z - a.z];
         let at = Vec3::new(a.x + d[0] * t, a.y + d[1] * t, a.z + d[2] * t);
         // Minecraft yaw: 0 faces +Z, 90 faces -X.
-        lp.common.pl.yaw = (-d[0]).atan2(d[2]).to_degrees() as f32;
+        lp.common.pl.yaw = (-d[0]).atan2(d[2]).to_degrees() as f32; // java-math: benchmark camera path, not vanilla
         lp.common.pl.pitch = flight.pitch;
         if let Some(player) = lp.common.pl.player.as_mut() {
             player.position = at;
@@ -173,7 +173,12 @@ impl crate::game::ClientGame<'_> {
             self.add_async_occlusion_stats(&mut summary);
             let n = flight.tick_ms.len().max(1) as f32;
             summary["tick_ms"] = (flight.tick_ms.iter().sum::<f32>() / n).into();
-            summary["tick_ms_max"] = flight.tick_ms.iter().copied().fold(0.0, f32::max).into();
+            summary["tick_ms_max"] = flight
+                .tick_ms
+                .iter()
+                .copied()
+                .fold(0.0, sunrise_core::jmath::max_f32)
+                .into();
             if flight.raw {
                 self.add_raw_series(&mut summary);
                 self.client.frame_stats.add_flight_series(&mut summary);
@@ -515,7 +520,7 @@ impl crate::game::ClientGame<'_> {
         reply: &Sender<String>,
         event_loop: &dyn EventLoopCtl,
     ) -> Result<Option<Value>> {
-        let words: Vec<&str> = line.split_whitespace().collect();
+        let words: Vec<&str> = line.split_whitespace().collect(); // java-string: ctl command line, not vanilla
         self.screenshot_sequence_gate(words.first().copied())?;
         if words.first() == Some(&"screenshot-sequence") {
             return self.screenshot_sequence_command(lp, line, reply);
@@ -664,7 +669,7 @@ impl crate::game::ClientGame<'_> {
                     }
                     // The rest of the line: a path may hold spaces.
                     let dir = line
-                        .trim_start()
+                        .trim_start() // java-string: ctl command line, not vanilla
                         .strip_prefix("render-capture")
                         .unwrap_or("");
                     let settings = self.render_capture_settings();
@@ -675,7 +680,7 @@ impl crate::game::ClientGame<'_> {
                             .into());
                     }
                     r.capture = Some(sunrise_client::gfx::capture::Request {
-                        dir: dir.trim().into(),
+                        dir: dir.trim().into(), // java-string: ctl path, not vanilla
                         settings,
                     });
                     self.client.pending_render_capture.0 = Some(reply.clone());
@@ -1192,9 +1197,9 @@ impl crate::game::ClientGame<'_> {
                 }
                 arg(1)?;
                 // The rest of the line: a path may hold spaces.
-                let path = line.trim_start().strip_prefix("screenshot").unwrap_or("");
+                let path = line.trim_start().strip_prefix("screenshot").unwrap_or(""); // java-string: ctl command prefix, not vanilla
                 renderer.screenshot = Some(sunrise_client::gfx::ScreenshotRequest {
-                    path: path.trim().into(),
+                    path: path.trim().into(), // java-string: ctl path, not vanilla
                     size: None,
                     scaled: false,
                     background: false,
@@ -1203,7 +1208,9 @@ impl crate::game::ClientGame<'_> {
                 Ok(None)
             }
             "chat" => {
-                let text = line.trim_start().strip_prefix("chat").unwrap_or("").trim();
+                let text = sunrise_core::java_string::java_trim(
+                    line.trim_start().strip_prefix("chat").unwrap_or(""), // java-string: ctl command prefix, not vanilla
+                );
                 if self.client.remote.is_some() {
                     // As typed into the chat screen: history, then the client chat event.
                     self.handle_chat_input(lp, text);
@@ -1235,7 +1242,7 @@ impl crate::game::ClientGame<'_> {
             }
             "type" => {
                 let text = line
-                    .trim_start()
+                    .trim_start() // java-string: ctl command prefix, not vanilla
                     .strip_prefix("type")
                     .unwrap_or("")
                     .strip_prefix(' ')
@@ -1664,7 +1671,7 @@ impl crate::game::ClientGame<'_> {
             json!({
                 "gpu": r.info.name,
                 "vendor": vendor_name(r.info.vendor),
-                "driver": format!("{} {}", r.info.driver, r.info.driver_info).trim(),
+                "driver": format!("{} {}", r.info.driver, r.info.driver_info).trim(), // java-string: GPU report, not vanilla
                 "device_type": match r.info.device_type {
                     wgpu::DeviceType::IntegratedGpu => "integrated",
                     wgpu::DeviceType::DiscreteGpu => "discrete",
@@ -1871,7 +1878,7 @@ pub(in crate::game) fn vendor_name(id: u32) -> String {
 /// The key a `key <name> tap|up` command releases, whatever its handler does.
 /// A `key KEY down|up|tap|repeat` line's key and action.
 pub(in crate::game) fn socket_key(line: &str) -> Option<(KeyCode, &str)> {
-    let mut words = line.split_whitespace();
+    let mut words = line.split_whitespace(); // java-string: ctl key line, not vanilla
     match (words.next(), words.next(), words.next()) {
         (Some("key"), Some(key), Some(action @ ("down" | "up" | "tap" | "repeat"))) => {
             Some((key_code(key)?, action))
@@ -1881,7 +1888,7 @@ pub(in crate::game) fn socket_key(line: &str) -> Option<(KeyCode, &str)> {
 }
 
 pub(in crate::game) fn released_modifier(line: &str) -> Option<KeyCode> {
-    let mut words = line.split_whitespace();
+    let mut words = line.split_whitespace(); // java-string: ctl key line, not vanilla
     match (words.next(), words.next(), words.next()) {
         (Some("key"), Some(key), Some("tap" | "up")) => key_code(key),
         _ => None,
@@ -1889,7 +1896,10 @@ pub(in crate::game) fn released_modifier(line: &str) -> Option<KeyCode> {
 }
 
 pub(in crate::game) fn key_code(name: &str) -> Option<KeyCode> {
-    let name = name.to_ascii_lowercase();
+    let name: String = name
+        .chars()
+        .map(sunrise_core::java_string::to_lower_char)
+        .collect();
     // The game's own names (`key.keyboard.w`), which a recording writes.
     if let Some(code) = sunrise_client::keybinds::key_code(&name) {
         return Some(code);

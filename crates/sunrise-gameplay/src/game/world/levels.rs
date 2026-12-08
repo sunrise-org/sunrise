@@ -89,7 +89,7 @@ impl EntityCountView<'_> {
     }
 
     pub(in crate::game::server_side) fn registry_counts(&self) -> Vec<(String, u32)> {
-        let mut counts = std::collections::BTreeMap::<&'static str, u32>::new();
+        let mut counts = std::collections::BTreeMap::<&'static str, u32>::new(); // LOOKUP
         for (_, base) in self.store.iter_live_bases() {
             if let Some(spec) = kind_spec(base.kind) {
                 *counts.entry(spec.id).or_default() += 1;
@@ -162,8 +162,10 @@ pub struct ServerLevel {
     pub hoppers: HashMap<(i32, i32, i32), HopperState>,
     pub(in crate::game::server_side) lectern_pulses: Vec<((i32, i32, i32), i32)>,
     pub lid_openers: HashMap<(i32, i32, i32), i32>,
-    pub(in crate::game::server_side) lid_opener_entities: HashMap<(i32, i32, i32), u64>,
+    pub(in crate::game::server_side) lid_opener_entities:
+        sunrise_core::fast_hash::FxHashMap<(i32, i32, i32), u64>, // LOOKUP
     pub lan_events: Vec<super::QueuedLevelEvent>,
+    pub(in crate::game) codec_cache: crate::game::server_side::codec_cache::CodecContextCache,
     pub lan_queues: LanEventLevelState,
     /// The hub's tracked entities of this level as its last tick described them.
     pub lan_states: sunrise_sim::lan::entity::States,
@@ -660,8 +662,8 @@ pub struct Levels {
     positions: Vec<u32>,
     free: Option<u32>,
     base_generation: u32,
-    slot_of: sunrise_core::fast_hash::FxHashMap<Dim, LevelSlotId>,
-    by_instance: sunrise_core::fast_hash::FxHashMap<u64, LevelSlotId>,
+    slot_of: sunrise_core::fast_hash::FxHashMap<Dim, LevelSlotId>, // LOOKUP
+    by_instance: sunrise_core::fast_hash::FxHashMap<u64, LevelSlotId>, // LOOKUP
     builtin_slots: [Option<LevelSlotId>; 3],
     root: Option<LevelSlotId>,
     turn: Option<LevelSlotId>,
@@ -678,7 +680,7 @@ pub struct Levels {
     /// Levels mods opened while the server runs, and pending open/unload requests.
     pub runtime: super::runtime_levels::RuntimeTable,
     /// Recent cross-level entity transfers (`from -> (to, tick)`) for kill-credit lookup.
-    travels: HashMap<u32, (u32, i64)>,
+    travels: sunrise_core::fast_hash::FxHashMap<u32, (u32, i64)>, // LOOKUP
     /// A registry fault: every entry refuses with `Poisoned` from here on.
     poisoned: Option<&'static str>,
     /// The one lifetime authority: it witnesses every slot's instance and counts every hold on it, from any layer.
@@ -886,6 +888,7 @@ impl Levels {
 
     /// Note that entity `from` arrived in another level as `to` at `now` (kept 100 ticks for kill credit).
     pub(in crate::game::server_side) fn note_travel(&mut self, from: u32, to: u32, now: i64) {
+        // ORDER-FREE: expiry is a per-entry age test, whatever the visit order.
         self.travels.retain(|_, &mut (_, at)| now - at <= 100);
         self.travels.insert(from, (to, now));
     }
@@ -2322,7 +2325,7 @@ impl Levels {
     pub(in crate::game::server_side) fn home_general_holds_any_uuid(
         &self,
         dim: Dim,
-        uuids: &std::collections::HashSet<[i32; 4]>,
+        uuids: &[[i32; 4]],
     ) -> bool {
         self.home(dim).is_some_and(|home| {
             uuids.iter().any(|&uuid| {
@@ -2373,7 +2376,7 @@ fn new_level_record(
     let hoppers = HashMap::new();
     let persist = Default::default();
     let lid_openers = HashMap::new();
-    let lid_opener_entities = HashMap::new();
+    let lid_opener_entities = Default::default();
     let lan_queues = Default::default();
     let lan_states = Default::default();
     let anims = Default::default();
@@ -2404,6 +2407,7 @@ fn new_level_record(
             lid_openers,
             lid_opener_entities,
             lan_events: Vec::new(),
+            codec_cache: Default::default(),
             lan_queues,
             lan_states,
             hub_level: None,
@@ -3550,7 +3554,8 @@ impl crate::game::ServerGame<'_> {
             && !notes.is_empty()
         {
             log::info!(
-                "Sunrise: {wall:.1} ms tick was busy with: {}",
+                "Sunrise: {} ms tick was busy with: {}",
+                sunrise_core::java_number::format_fixed(f64::from(wall), 1),
                 slowest_steps(&notes)
             );
         }
@@ -4635,7 +4640,12 @@ fn dim_fallback_key(dim: Dim) -> (u8, &'static str) {
 fn slowest_steps(notes: &[(f32, String)]) -> String {
     let list: Vec<String> = notes
         .iter()
-        .map(|(ms, what)| format!("{what} {ms:.1}"))
+        .map(|(ms, what)| {
+            format!(
+                "{what} {}",
+                sunrise_core::java_number::format_fixed(f64::from(*ms), 1)
+            )
+        })
         .collect();
     list.join(", ")
 }

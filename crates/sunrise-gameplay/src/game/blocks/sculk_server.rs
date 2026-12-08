@@ -4,7 +4,6 @@
 use super::Result;
 use crate::game::server_side::respawn_scope::ActorLock;
 use mod_api::{__private::entity_types as vt, EntityId, PositionSource};
-use std::collections::HashSet;
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3},
     position::BlockPos,
@@ -77,14 +76,10 @@ impl PlayerSource {
     }
 }
 
-/// A standing entry; the player arm carries its captured source, never a bare `Who::Player`.
+/// A standing entry: a mob's live row, read when `sculk_stand_on` reaches it, or a player's captured source.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::game) enum Standing {
-    Mob {
-        id: u32,
-        key: EntityKey,
-        at: [f64; 3],
-    },
+    Mob { id: u32, key: EntityKey },
     Player(PlayerSource),
 }
 
@@ -235,7 +230,17 @@ pub(in crate::game) struct Tables {
 pub struct SculkLevelState {
     /// The sculk block entities in the order they were added.
     pub(in crate::game) index: Index,
-    pub known: HashSet<(i32, i32)>,
+    pub known: FxHashSet<(i32, i32)>, // LOOKUP
+    /// Which sections may hold a redstone ore, for the tick and block revisions it was read at.
+    pub(in crate::game) ore_sections: OreSections,
+}
+
+/// The per-section redstone-ore palette guard of `step_on_redstone_ore`.
+#[derive(Default)]
+pub(in crate::game) struct OreSections {
+    /// The sculk tick, block write revision and chunk membership revision `may_hold` answers for.
+    stamp: (u32, u64, u64),
+    may_hold: FxHashMap<(i32, i32, i32), bool>, // LOOKUP
 }
 
 #[derive(Default)]
@@ -246,15 +251,15 @@ pub struct SculkState {
     /// The chunk map's membership revision `known` was taken at.
     pub known_revision: Option<u64>,
     /// Items that have fallen since last touching the ground or water.
-    pub(in crate::game) falling_items: HashSet<u32>,
+    pub(in crate::game) falling_items: FxHashSet<u32>, // LOOKUP
     /// The vehicle each rider had last tick and where it stood.
-    pub(in crate::game) mounts: FxHashMap<Who, (u32, [f64; 3])>,
-    pub damaged: FxHashMap<u32, i64>,
+    pub(in crate::game) mounts: FxHashMap<Who, (u32, [f64; 3])>, // LOOKUP
+    pub damaged: FxHashMap<u32, i64>, // LOOKUP
     /// Published mob slot lookup while `tick_mob_sculk_events` runs.
     pub(in crate::game) active: Option<MobSlots>,
     /// Recyclable buffers for `active`, kept separate from the published scope.
     pub(in crate::game) pool: MobSlots,
-    pub(in crate::game) present_scratch: FxHashSet<u32>,
+    pub(in crate::game) present_scratch: FxHashSet<u32>, // LOOKUP
     pub(in crate::game) ore_items_scratch: Vec<[f64; 3]>,
     pub(in crate::game) mob_snapshot_scratch: Vec<MobSculkSnapshot>,
     pub(in crate::game) standing_scratch: Vec<Standing>,
@@ -307,47 +312,9 @@ impl MobSlots {
 }
 
 impl SculkState {
-    /// A state and the level half that used to sit between its `tables` and `known_revision`,
-    /// built in that order: their hash sets draw thread-local RandomStates.
+    /// A state and its level half, both empty.
     pub(in crate::game) fn with_level() -> (Self, SculkLevelState) {
-        let tracker = Default::default();
-        let tables = Default::default();
-        let level = SculkLevelState::default();
-        let known_revision = Default::default();
-        let falling_items = Default::default();
-        let mounts = Default::default();
-        let damaged = Default::default();
-        let active = Default::default();
-        let pool = Default::default();
-        let present_scratch = Default::default();
-        let ore_items_scratch = Default::default();
-        let mob_snapshot_scratch = Default::default();
-        let standing_scratch = Default::default();
-        let actor = Default::default();
-        let ticks = Default::default();
-        let tracker_loaded = Default::default();
-        let listeners = Default::default();
-        (
-            Self {
-                tracker,
-                tables,
-                known_revision,
-                falling_items,
-                mounts,
-                damaged,
-                active,
-                pool,
-                present_scratch,
-                ore_items_scratch,
-                mob_snapshot_scratch,
-                standing_scratch,
-                actor,
-                ticks,
-                tracker_loaded,
-                listeners,
-            },
-            level,
-        )
+        (Self::default(), SculkLevelState::default())
     }
 }
 /// An insertion-ordered set of block positions (`Level.blockEntityTickers`
@@ -355,12 +322,12 @@ impl SculkState {
 #[derive(Default)]
 pub struct Index {
     pub(in crate::game) order: Vec<(i32, i32, i32)>,
-    pub(in crate::game) set: HashSet<(i32, i32, i32)>,
+    pub(in crate::game) set: FxHashSet<(i32, i32, i32)>, // LOOKUP
     /// The positions by 32-block cell, each with its rank: ranks only grow,
     /// so sorting by them gives `order`'s order. Every mob's step posts a
     /// game event, and the listeners near it are read from at most eight
     /// cells instead of the whole level's.
-    pub(in crate::game) cells: FxHashMap<(i32, i32, i32), Vec<(u64, (i32, i32, i32))>>,
+    pub(in crate::game) cells: FxHashMap<(i32, i32, i32), Vec<(u64, (i32, i32, i32))>>, // LOOKUP
     pub(in crate::game) next: u64,
 }
 pub(in crate::game::server_side) fn index_cell(key: (i32, i32, i32)) -> (i32, i32, i32) {
@@ -424,7 +391,9 @@ impl Index {
         mut keep: impl FnMut(&(i32, i32, i32)) -> bool,
     ) {
         self.order.retain(|k| keep(k));
+        // ORDER-FREE: `keep` decides each position alone; `order` holds the order.
         self.set.retain(|k| keep(k));
+        // ORDER-FREE: `keep` decides each position alone; ranks hold the order.
         self.cells.retain(|_, list| {
             list.retain(|(_, k)| keep(k));
             !list.is_empty()
@@ -1008,7 +977,9 @@ impl crate::game::ServerGame<'_> {
                     .filter(|(key, _)| lp.common.lv.bodies.mobs.contains(*key))
                     .map(|(_, base)| base.id.get()),
             );
+            // ORDER-FREE: drops the entries of gone mobs, each decided alone.
             self.server.sculk.damaged.retain(|id, _| alive.contains(id));
+            // ORDER-FREE: drops the entries of gone mobs, each decided alone.
             self.server.sculk.mounts.retain(|who, _| match who {
                 Who::Player => false,
                 Who::Mob(id) => alive.contains(id),
@@ -1072,7 +1043,7 @@ impl crate::game::ServerGame<'_> {
         let levels = lp.lv.chunk_ticking.tickets.levels();
         let chunks = &lp.common.lv.world.chunks;
         let pending = &lp.common.lv.world.entities_pending;
-        let mut ticking = FxHashMap::<(i32, i32), bool>::default();
+        let mut ticking = FxHashMap::<(i32, i32), bool>::default(); // LOOKUP
         let mut ticks = |cx: i32, cz: i32| {
             *ticking.entry((cx, cz)).or_insert_with(|| {
                 levels.block_ticking(cx, cz) && chunks.get(&(cx, cz)).is_some_and(|c| c.lit)
@@ -1462,14 +1433,17 @@ impl crate::game::ServerGame<'_> {
             && self.server.sculk.known_revision != Some(revision)
         {
             self.server.sculk.known_revision = Some(revision);
-            let loaded: HashSet<(i32, i32)> = lp.common.lv.world.chunks.keys().copied().collect();
-            let arrived: Vec<(i32, i32)> = loaded.difference(&lp.lv.sculk.known).copied().collect();
+            let chunks = &lp.common.lv.world.chunks;
+            let loaded: FxHashSet<(i32, i32)> = chunks.keys().copied().collect(); // LOOKUP
+            let arrived: Vec<(i32, i32)> = chunks
+                .ordered_keys()
+                .filter(|key| !lp.lv.sculk.known.contains(key))
+                .collect();
             for key in arrived {
                 self.sculk_scan_chunk(lp, key);
             }
-            // The blocks of every chunk that left, in one pass: a player
-            // leaving unloads thousands of chunks at once.
-            let gone: HashSet<(i32, i32)> =
+            // LOOKUP: the chunks that left, dropped in one pass: a player leaving unloads thousands at once.
+            let gone: FxHashSet<(i32, i32)> =
                 lp.lv.sculk.known.difference(&loaded).copied().collect();
             if !gone.is_empty() {
                 lp.lv
@@ -1770,7 +1744,7 @@ impl crate::game::ServerGame<'_> {
                 && allay::hears_jukebox(m, base, pos)
             {
                 let at = pos.map(|v| v.floor() as i32);
-                allay::set_jukebox_playing(m, at, playing);
+                allay::set_jukebox_playing(m, at, playing, server_damage_tags!(self));
             }
         }
     }
@@ -2249,29 +2223,15 @@ impl crate::game::ServerGame<'_> {
         if lp.lv.sculk.index.is_empty() {
             return;
         }
-        let prefilter = mod_api::__private::mods().is_empty();
         let mut standing = std::mem::take(&mut self.server.sculk.standing_scratch);
         standing.clear();
         let view = lp.common.lv.store.view();
         for (entity, base) in view.iter_bases() {
             let alive = lp.common.lv.bodies.mobs.get(entity).is_some_and(Mob::alive);
             if alive && base.flags.contains(BaseFlags::ON_GROUND) {
-                let position = base.position();
-                let at = [position.x, position.y, position.z];
-                if prefilter {
-                    let key = (
-                        at[0].floor() as i32,
-                        (at[1] - 0.2).floor() as i32,
-                        at[2].floor() as i32,
-                    );
-                    if !lp.lv.sculk.index.contains(&key) {
-                        continue;
-                    }
-                }
                 standing.push(Standing::Mob {
                     id: base.id.get(),
                     key: entity,
-                    at,
                 });
             }
         }
@@ -2311,10 +2271,27 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         standing: &[Standing],
     ) {
-        for entry in standing {
-            let (who, at) = match *entry {
-                Standing::Mob { id, at, .. } => (Who::Mob(id), at),
-                Standing::Player(source) => (Who::Player, source.facts.at),
+        for (index, entry) in standing.iter().enumerate() {
+            if index > 0 {
+                self.sculk_between_candidates_probe(lp, index);
+            }
+            let (who, at, is_warden, source_uuid) = match *entry {
+                Standing::Mob { id, key } => {
+                    let Some(base) = lp.common.lv.store.base(key).filter(|base| {
+                        base.id.get() == id && base.flags.contains(BaseFlags::ON_GROUND)
+                    }) else {
+                        continue;
+                    };
+                    let Some(mob) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+                        continue;
+                    };
+                    let p = base.position();
+                    let warden = mob.species() == Species::Warden;
+                    (Who::Mob(id), [p.x, p.y, p.z], warden, Some(base.uuid))
+                }
+                Standing::Player(source) => {
+                    (Who::Player, source.facts.at, false, Some(source.facts.uuid))
+                }
             };
             // getOnPosLegacy: 0.2 below the feet.
             let key = (
@@ -2326,8 +2303,6 @@ impl crate::game::ServerGame<'_> {
                 continue;
             }
             let state = lp.common.lv.world.block(key.0, key.1, key.2);
-            let is_warden = matches!(*entry, Standing::Mob { key, .. }
-                if lp.common.lv.bodies.mobs.get(key).is_some_and(|m| m.species() == Species::Warden));
             match self.kind_of_state(state.0) {
                 KIND_SENSOR | KIND_CALIBRATED => {
                     if is_warden
@@ -2350,10 +2325,6 @@ impl crate::game::ServerGame<'_> {
                     let d = [at[0] - dest[0], at[1] - dest[1], at[2] - dest[2]];
                     let distance = (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() as f32;
                     let time = self.common.level_data.game_time;
-                    let source_uuid = match entry {
-                        Standing::Mob { .. } => self.vibration_uuid(lp, Some(who), None),
-                        Standing::Player(source) => Some(source.facts.uuid),
-                    };
                     if let Some(e) = self.sculk_entity(lp, key) {
                         e.vibration.schedule(
                             Info {
@@ -2924,9 +2895,58 @@ impl crate::game::ServerGame<'_> {
             at[2].floor() as i32,
         ];
         self.sculk_prepare(lp);
+        if !self.section_may_hold_redstone_ore(lp, pos) {
+            return;
+        }
         let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
         if self.state_is(&self.server.sculk.tables.redstone_ore, state) {
             let _ = self.attack_block(lp, pos);
+        }
+    }
+
+    /// Whether the palette of the section holding `pos` has a redstone ore state, read once per section until the tick, a block write or a chunk change.
+    fn section_may_hold_redstone_ore(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        pos: [i32; 3],
+    ) -> bool {
+        let world = &lp.common.lv.world;
+        let stamp = (
+            self.server.sculk.ticks,
+            world.revision,
+            world.chunks.membership_revision(),
+        );
+        let memo = &mut lp.lv.sculk.ore_sections;
+        if memo.stamp != stamp {
+            memo.stamp = stamp;
+            memo.may_hold.clear();
+        }
+        let section = (pos[0] >> 4, pos[1] >> 4, pos[2] >> 4);
+        if let Some(&may_hold) = memo.may_hold.get(&section) {
+            return may_hold;
+        }
+        let ore = &self.server.sculk.tables.redstone_ore;
+        let may_hold = world.chunk_at(section.0, section.2).is_some_and(|chunk| {
+            chunk.section_index(pos[1]).is_some_and(|s| {
+                chunk.sections[s]
+                    .blocks
+                    .maybe_has(|v| ore.get(v as usize).copied().unwrap_or(false))
+            })
+        });
+        memo.may_hold.insert(section, may_hold);
+        may_hold
+    }
+
+    /// The named test cut between two candidates of `sculk_stand_on`: runs the probe a test installed with the next candidate's index.
+    fn sculk_between_candidates_probe(
+        &mut self,
+        _lp: &mut crate::game::server_side::ServerTurn,
+        _index: usize,
+    ) {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(mut probe) = standing_probe::take() {
+            probe(self, _lp, _index);
+            standing_probe::restore(probe);
         }
     }
 
@@ -3888,6 +3908,38 @@ use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 
 #[cfg(test)]
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+#[cfg(any(test, feature = "test-support"))]
+pub mod standing_probe {
+    /// A test's code run between two standing candidates, given the next candidate's index.
+    pub type Probe = Box<
+        dyn FnMut(
+            &mut crate::game::ServerGame<'_>,
+            &mut crate::game::server_side::ServerTurn,
+            usize,
+        ),
+    >;
+    thread_local! {
+        static PROBE: std::cell::RefCell<Option<Probe>> = const { std::cell::RefCell::new(None) };
+    }
+
+    /// Installs `probe` on this thread, returning the one it replaces; `None` removes it.
+    pub fn install(probe: Option<Probe>) -> Option<Probe> {
+        PROBE.replace(probe)
+    }
+
+    pub(in crate::game) fn take() -> Option<Probe> {
+        PROBE.take()
+    }
+
+    pub(in crate::game) fn restore(probe: Probe) {
+        PROBE.with_borrow_mut(|slot| {
+            if slot.is_none() {
+                *slot = Some(probe);
+            }
+        });
+    }
+}
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod item_use_event_fixture {

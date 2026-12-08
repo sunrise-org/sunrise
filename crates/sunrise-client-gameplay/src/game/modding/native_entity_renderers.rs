@@ -55,10 +55,10 @@ impl RegisteredEntityRenderer {
 }
 
 /// The registrations, by entity type, the last one for a type winning: kept once at start.
-static REGISTERED: OnceLock<BTreeMap<String, RegisteredEntityRenderer>> = OnceLock::new();
+static REGISTERED: OnceLock<BTreeMap<String, RegisteredEntityRenderer>> = OnceLock::new(); // LOOKUP
 
 /// The registrations when no mod registered any (and before the start registered them).
-static NO_RENDERERS: BTreeMap<String, RegisteredEntityRenderer> = BTreeMap::new();
+static NO_RENDERERS: BTreeMap<String, RegisteredEntityRenderer> = BTreeMap::new(); // LOOKUP
 
 /// The table the last resource load resolved; none before the first.
 static TABLE: RwLock<Option<Arc<EntityRendererTable>>> = RwLock::new(None);
@@ -101,7 +101,7 @@ const GLOW_ITEM_FRAME: &str = "minecraft:glow_item_frame";
 
 /// Keeps the mods' registrations, once per process (false when they already were).
 pub(in crate::game) fn register(
-    renderers: BTreeMap<String, (Option<&'static str>, Arc<dyn EntityRenderer>)>,
+    renderers: BTreeMap<String, (Option<&'static str>, Arc<dyn EntityRenderer>)>, // LOOKUP
 ) -> bool {
     let registered = renderers
         .into_iter()
@@ -120,7 +120,7 @@ pub struct EntityRendererTable {
     /// By [`ThrownType::slot`].
     thrown: Vec<Option<RegisteredEntityRenderer>>,
     /// By the address of the mob type the game shares with every mob of the type.
-    living: FxHashMap<usize, RegisteredEntityRenderer>,
+    living: FxHashMap<usize, RegisteredEntityRenderer>, // LOOKUP
     /// Primed TNT (`minecraft:tnt`).
     tnt: Option<RegisteredEntityRenderer>,
     /// An experience orb (`minecraft:experience_orb`).
@@ -142,7 +142,7 @@ impl EntityRendererTable {
     /// type, which it leaves out. A registration for a known type no route reads yet is kept
     /// silently: the type keeps its own drawing.
     pub fn resolve(
-        registered: &BTreeMap<String, RegisteredEntityRenderer>,
+        registered: &BTreeMap<String, RegisteredEntityRenderer>, // LOOKUP
         thrown: &[ThrownType],
         mobs: &HashMap<String, Arc<MobType>>,
         general: &GeneralTypeCatalog,
@@ -159,6 +159,7 @@ impl EntityRendererTable {
             general: vec![None; general.len()],
         };
         let mut unknown = Vec::new();
+        // ORDER-FREE: sorted keys
         for (id, renderer) in registered {
             if let Some(t) = thrown.iter().find(|t| t.id == id) {
                 table.thrown[t.slot] = Some(renderer.clone());
