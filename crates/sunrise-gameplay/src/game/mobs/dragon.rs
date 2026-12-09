@@ -1952,11 +1952,11 @@ impl crate::game::ServerGame<'_> {
             if hooks.invulnerability
                 && let Some(source) = hook_source
             {
-                let level = super::entity_server::damage_level_of!(lp;
+                super::entity_server::damage_level_of!(lp;
                     self,
                     lp.pl.combat.0.attack(),
                     no_push,
-                    None
+                    None => level
                 );
                 level.invulnerability_check(
                     sunrise_sim::health::Hurting::Dragon(id as i32, source),
@@ -1976,11 +1976,11 @@ impl crate::game::ServerGame<'_> {
                 let Some(d) = dragon_in_mut(&mut lp.common.lv.bodies).filter(|d| d.id == id) else {
                     return false;
                 };
-                let level = super::entity_server::damage_level_at!(hit_dim; lp;
+                super::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     lp.pl.combat.0.attack(),
                     no_push,
-                    None
+                    None => level
                 );
                 return matches!(
                     hurt_from(d, level, BODY, amount, None, shrugs(direct), None, true),
@@ -2214,7 +2214,7 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .or(origin.attack)
                     .unwrap_or_else(|| lp.pl.combat.0.attack());
-                let level = super::entity_server::damage_level_of!(lp; self, attack, no_push, None);
+                super::entity_server::damage_level_of!(lp; self, attack, no_push, None => level);
                 if level.invulnerability_check(
                     sunrise_sim::health::Hurting::Dragon(id as i32, hook_source),
                     vanilla,
@@ -2264,8 +2264,9 @@ impl crate::game::ServerGame<'_> {
                 .as_ref()
                 .or(origin.attack)
                 .unwrap_or_else(|| lp.pl.combat.0.attack());
-            let level =
-                super::entity_server::damage_level_at!(dim; lp; self, attack, &mut credit, None);
+            super::entity_server::damage_level_at!(
+                dim; lp; self, attack, &mut credit, None => level
+            );
             let outcome = hurt_part_from_outcome(
                 d,
                 level,

@@ -114,7 +114,10 @@ fn build_codec_context(inputs: &CodecInputs<'_>) -> SharedCodecContext {
             Arc::clone(lazy.item_data),
             Arc::clone(&inputs.items),
             Arc::clone(&lazy.loot_generation),
-            crate::game::loot_facts::owned_generation_sources(Arc::clone(lazy.tag_generation)),
+            crate::game::loot_facts::owned_generation_sources(
+                Arc::clone(lazy.tag_generation),
+                &inputs.items,
+            ),
         )
     });
     codec_context_from_snapshot(Arc::new(CodecRegistrySnapshot {

@@ -141,7 +141,6 @@ pub(crate) mod tests {
             attachment_lifetime: Default::default(),
             interaction: None,
             knot_check: None,
-            eye: None,
             id,
             kind: "minecraft:block_display".into(),
             position: at,
@@ -204,7 +203,7 @@ pub(crate) mod tests {
                 None,
             )
             .unwrap();
-        let vehicle_id = match vehicle {
+        match vehicle {
             Vehicle::Other(vehicle) => {
                 assert!(game.start_riding_target(
                     lp,
@@ -212,7 +211,6 @@ pub(crate) mod tests {
                     Target::Other(vehicle),
                     true
                 ));
-                vehicle
             }
             Vehicle::Player(player) => {
                 let (pig, player_ref) = (
@@ -220,12 +218,8 @@ pub(crate) mod tests {
                     game.entity(lp, player).unwrap(),
                 );
                 assert_eq!(game.entity_ride_player(lp, pig, player_ref, true), Ok(()));
-                player
             }
-        };
-        let key = entity_key(lp, id).unwrap();
-        let pig = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-        pig.extra.mount = Some(vehicle_id);
+        }
         id
     }
 

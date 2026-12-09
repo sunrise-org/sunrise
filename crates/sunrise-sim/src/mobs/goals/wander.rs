@@ -285,7 +285,7 @@ impl Goal for Stroll {
     /// RandomStrollGoal.canUse.
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        if super::riders::mob_controlled(m, cx.w) {
+        if super::riders::mob_controlled(cx.base.id.get(), m, cx.w) {
             return false;
         }
         if self.gate.is_some_and(|gate| !gate(m, cx.base, cx.w)) {
@@ -345,7 +345,7 @@ impl Goal for Stroll {
     /// RandomStrollGoal.canContinueToUse.
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        !m.ai.nav.is_done() && !super::riders::mob_controlled(m, cx.w)
+        !m.ai.nav.is_done() && !super::riders::mob_controlled(cx.base.id.get(), m, cx.w)
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {

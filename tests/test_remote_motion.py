@@ -52,6 +52,7 @@ impl<T> Store<T> {
 struct Bodies {
     mobs: Store<Plain>, items: Store<Plain>, falling: Store<Plain>, tnts: Store<Plain>, orbs: Store<Plain>,
     projectiles: Store<Projectile>, tridents: Store<Trident>, rockets: Store<Plain>, carts: Store<Plain>, boats: Store<Plain>,
+    eyes: Store<Plain>,
 }
 #[derive(Default)]
 struct End;

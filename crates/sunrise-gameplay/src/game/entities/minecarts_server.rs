@@ -119,7 +119,6 @@ pub struct CartIndex {
 
 /// Reusable grid and pusher buffers for [`crate::game::ServerGame::push_carts`].
 #[derive(Default)]
-#[allow(dead_code)]
 pub(in crate::game) struct CartPushScratch {
     grid: SeenGrid,
     keys: Vec<EntityKey>,
@@ -129,7 +128,6 @@ pub(in crate::game) struct CartPushScratch {
 
 impl CartPushScratch {
     /// Rebuild the grid over every cart of the level, in column order.
-    #[allow(dead_code)]
     fn rebuild(&mut self, store: &EntityStore<ServerOccupant>, carts: &SlotColumn<Minecart>) {
         self.keys.clear();
         self.keys.extend(carts.iter().map(|(key, _)| key));
@@ -1298,6 +1296,7 @@ impl crate::game::ServerGame<'_> {
                 let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
                 let teams = at.teams_view();
                 let own = self.team_with_owner(lp, id, || None);
+                let rides = self.mob_rides(lp);
                 near.iter()
                     .copied()
                     .filter(|&mob| {
@@ -1306,7 +1305,7 @@ impl crate::game::ServerGame<'_> {
                         else {
                             return false;
                         };
-                        offered_pickup(m.pushable(), m.species(), m.alive())
+                        offered_pickup(m.pushable(base.id.get(), &rides), m.species(), m.alive())
                             && pushable_by(own, teams.of(Who::Mob(base.id.get())), true)
                     })
                     .collect()
@@ -1365,7 +1364,7 @@ impl crate::game::ServerGame<'_> {
                 .bodies
                 .mobs
                 .get(mob)
-                .is_some_and(|m| m.pushable());
+                .is_some_and(|m| m.pushable(mob_id.get(), &self.mob_rides(lp)));
             if pushable {
                 let now = lp
                     .common
@@ -1472,8 +1471,7 @@ impl crate::game::ServerGame<'_> {
         true
     }
     /// `AbstractMinecart.push` from each player walking into a cart (`LivingEntity.pushEntities`), then from each mob.
-    #[allow(dead_code)]
-    pub(in crate::game) fn push_carts(&mut self, lp: &mut ServerTurn) {
+    pub fn push_carts(&mut self, lp: &mut ServerTurn) {
         if lp.common.lv.bodies.carts.is_empty() {
             return;
         }
@@ -1530,7 +1528,6 @@ impl crate::game::ServerGame<'_> {
         self.server.cart_push_scratch = scratch;
     }
     /// Fill `scratch.near` with the grid's carts that may meet `bb`, or every cart when the grid cannot say.
-    #[allow(dead_code)]
     fn cart_grid_candidates(&self, scratch: &mut CartPushScratch, bb: Aabb) {
         if !scratch.grid.candidates(bb, &mut scratch.near) {
             scratch.near.clear();
@@ -1538,7 +1535,6 @@ impl crate::game::ServerGame<'_> {
         }
     }
     /// `AbstractMinecart.push(player)`: the cart loses the push, the player's own copy is not touched.
-    #[allow(dead_code)]
     fn player_pushes_cart(&mut self, lp: &mut ServerTurn, cart: EntityKey, feet: Vec3, bb: Aabb) {
         let (Some(base), Some(bounds)) = (
             lp.common.lv.store.base(cart),
@@ -1562,7 +1558,6 @@ impl crate::game::ServerGame<'_> {
         self.put_body_velocity(lp, cart, Vec3::new(v.x - xa, v.y, v.z - za));
     }
     /// `AbstractMinecart.push(mob)` from each mob walking into a cart: the cart gets the push and a mob that carries no one a quarter of it back; bats push nothing.
-    #[allow(dead_code)]
     fn push_carts_from_mobs(&mut self, lp: &mut ServerTurn, scratch: &mut CartPushScratch) {
         let pushers: Vec<(EntityKey, Vec3, Aabb)> = {
             let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
@@ -1590,7 +1585,6 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    #[allow(dead_code)]
     fn mob_pushes_cart(
         &mut self,
         lp: &mut ServerTurn,
@@ -1616,14 +1610,15 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let carries = store.riding().has_passengers(mob_at);
-        let (cart_velocity, mob_velocity) = (cart_base.velocity, mob_base.velocity);
+        let (cart_velocity, mob_velocity, mob_id) =
+            (cart_base.velocity, mob_base.velocity, mob_base.id.get());
         let pushable = lp
             .common
             .lv
             .bodies
             .mobs
             .get(mob)
-            .is_some_and(|m| m.pushable());
+            .is_some_and(|m| m.pushable(mob_id, &self.mob_rides(lp)));
         self.put_body_velocity(
             lp,
             cart,

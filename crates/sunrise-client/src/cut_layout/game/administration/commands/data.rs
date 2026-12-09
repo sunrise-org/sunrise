@@ -156,6 +156,17 @@ pub(crate) mod boat_passenger_tree_tests {
             .entity_key()
     }
 
+    fn mount_id(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<u32> {
+        let store = &lp.common.lv.store;
+        let vehicle =
+            store
+                .riding()
+                .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(
+                    entity_key(lp, id)?,
+                ))?;
+        store.base(vehicle.entity_key()?).map(|base| base.id.get())
+    }
+
     #[test]
     #[ignore = "daily"]
     fn actual_boat_getter_projects_runtime_children_and_existing_bookkeeping() {
@@ -203,7 +214,7 @@ pub(crate) mod boat_passenger_tree_tests {
             );
             game.ride_mount(lp, Target::Mob(child), Target::Boat(bid))
                 .unwrap();
-            assert_eq!(lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.mount, Some(bid));
+            assert_eq!(mount_id(lp, child), Some(bid));
             let clock = game.level_data.game_time;
             let chunks = lp.common.lv.world.chunks.len();
             let raw = lp.common.lv.persist.raw.get(&bid).cloned();
@@ -282,7 +293,7 @@ pub(crate) mod boat_passenger_tree_tests {
                 }
                 assert_eq!(lp.common.lv.persist.uuids.len(), stable);
                 assert_eq!(lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end, -1);
-                assert_eq!(lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.mount, Some(bid));
+                assert_eq!(mount_id(lp, child), Some(bid));
             }
             assert!(game.run_command(lp, "scoreboard objectives add h151 dummy"));
             assert!(game.run_command(lp, "scoreboard players set #r h151 91"));

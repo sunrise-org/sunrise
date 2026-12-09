@@ -20,13 +20,13 @@ fn cauldron_game<'a>(
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
             lp.common.pl.creative = false;
-            lp.common
-                .pl
-                .player
-                .set_live(sunrise_sim::motion::PlayerMotion::new(
+            game.hold_console_body(
+                lp,
+                Box::new(sunrise_sim::motion::PlayerMotion::new(
                     game.motion,
                     sunrise_core::geometry::Vec3::new(2.5, 4.0, 2.5),
-                ));
+                )),
+            );
             let block = game
                 .pack
                 .assets

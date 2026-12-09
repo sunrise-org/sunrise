@@ -251,6 +251,7 @@ fn group_only_changes_publish_current_blocks_and_never_add_vanilla_traffic() {
     // A normal scheduled update consumes that cell's group change in its own
     // bundle. The ordinary recipient sees the same bytes, once, no delimiters.
     world.block_log.as_mut().unwrap().push((3, 64, 5));
+    world.pend_block_change((3, 64, 5));
     assert!(world.invalidate_replaced_group((3, 64, 5)));
     hub.broadcast_block_changes(level, &mut world);
     let (body, _) = pair(&bodies(&rx_groups), &section(at, None));
@@ -301,6 +302,8 @@ fn an_incremental_broadcast_leaves_a_whole_column_with_its_changes_for_the_full_
         .as_mut()
         .unwrap()
         .extend([(3, 64, 5), (19, 64, 5)]);
+    world.pend_block_change((3, 64, 5));
+    world.pend_block_change((19, 64, 5));
     assert!(world.set_connection_group(3, 64, 5, Some(100), true));
     world.bulk_log.insert((0, 0));
 

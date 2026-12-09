@@ -15,13 +15,12 @@ use super::native_mob_refs::{mob_body, mob_key};
 use crate::game::server_side::lan_entities::candidate_entity_id;
 use mod_api::{EntityRef, LevelWriteError, RemovalReason};
 use sunrise_core::geometry::Vec3;
-use sunrise_gameplay_common::game::native_entity_refs_common::server_occupant_matches_incarnation;
+use sunrise_gameplay_common::game::native_entity_refs_common::{
+    server_occupant_matches_incarnation, store_family,
+};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemEntity;
-use sunrise_sim::store::{
-    base::RemovalReason as StoreRemoval, classes_generated::kind_spec, family::Family,
-    key::EntityKey,
-};
+use sunrise_sim::store::{base::RemovalReason as StoreRemoval, family::Family, key::EntityKey};
 
 impl crate::game::ServerGame<'_> {
     /// Removes the entity with no death and no loot (`Entity.discard`): a
@@ -168,7 +167,11 @@ impl crate::game::ServerGame<'_> {
         self.retire_vehicle_registration(lp, t);
         if matches!(
             t,
-            Target::Stand(_) | Target::Tnt(_) | Target::Other(_) | Target::Cushion(_)
+            Target::Stand(_)
+                | Target::Tnt(_)
+                | Target::Other(_)
+                | Target::Eye(_)
+                | Target::Cushion(_)
         ) {
             // The physical sweep uses the same destruction paths, but a
             // passenger veto here must not trigger another attempt there.
@@ -393,8 +396,7 @@ impl crate::game::ServerGame<'_> {
             .lv
             .store
             .base(key)
-            .and_then(|base| kind_spec(base.kind))
-            .is_some_and(|spec| spec.family == family);
+            .is_some_and(|base| store_family(base.kind) == Some(family));
         if !in_family || !self.commit_removals(lp, &[key]) {
             return false;
         }
@@ -639,7 +641,6 @@ mod tests {
             pitch: 0.0,
             interaction: None,
             knot_check: None,
-            eye: None,
         };
         admit_body(game, lp, base, |bodies, key| {
             bodies.others.insert(key, other);

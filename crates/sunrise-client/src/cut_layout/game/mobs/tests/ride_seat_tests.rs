@@ -14,6 +14,7 @@ use sunrise_sim::store::{
     cold::ColdBase,
     entity_store::FamilyBody,
     key::EntityKey,
+    occupant::ServerOccupant,
 };
 use {
     mod_api::EntityId, sunrise_gameplay_common::game::minecarts::CartKind,
@@ -102,10 +103,13 @@ fn a_rider_sits_at_the_vehicle_types_own_passenger_attachment() {
         };
         let at = [1.5, 64.0, -2.5];
         game.with_turn(|game, lp| {
-            lp.common.pl.player.set_live(PlayerMotion::new(
-                game.motion,
-                Vec3::new(at[0], at[1], at[2]),
-            ));
+            game.hold_console_body(
+                lp,
+                Box::new(PlayerMotion::new(
+                    game.motion,
+                    Vec3::new(at[0], at[1], at[2]),
+                )),
+            );
             for (kind, y, z) in SEATS {
                 mob_at(game, lp, kind, 1, at);
                 game.start_riding(lp, 1);
@@ -145,8 +149,13 @@ fn a_mob_rides_a_minecart() {
                 .expect("a minecart takes a mob as its passenger");
             let zombie = entity_key(lp, 1).unwrap();
             assert_eq!(
-                lp.common.lv.bodies.mobs.get(zombie).unwrap().extra.mount,
-                Some(7),
+                lp.common
+                    .lv
+                    .store
+                    .riding()
+                    .vehicle_of(ServerOccupant::Entity(zombie))
+                    .and_then(|v| v.entity_key()),
+                entity_key(lp, 7),
                 "the zombie rides the cart"
             );
             game.seat_mob(lp, 1);
@@ -197,7 +206,6 @@ fn a_marker_takes_no_rider() {
                     pitch: 0.0,
                     interaction: None,
                     knot_check: None,
-                    eye: None,
                     attachment_lifetime: Default::default(),
                 };
                 admit_loaded_body(
@@ -227,10 +235,10 @@ fn a_marker_takes_no_rider() {
                 None,
                 "the player stays off the marker"
             );
-            lp.common
-                .pl
-                .player
-                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.hold_console_body(
+                lp,
+                Box::new(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5))),
+            );
             game.ride_mount(lp, Target::Player, Target::Other(10))
                 .expect("a display takes a rider");
             assert_eq!(game.side_player_vehicle(lp), Some(10));

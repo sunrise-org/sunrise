@@ -273,6 +273,7 @@ impl ClientGame<'_> {
                     sunrise_client::mobs::render::base_transform_at(
                         mob,
                         base,
+                        sunrise_client::mobs::render::Riding::default(),
                         alpha as f32,
                         origin,
                     ),

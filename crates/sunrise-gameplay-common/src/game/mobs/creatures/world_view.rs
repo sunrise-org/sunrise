@@ -15,6 +15,8 @@ pub struct MobWorldSideParams<'s> {
     pub leash_boats: &'s [(u32, sunrise_sim::mobs::leash::HolderState)],
     pub teams: sunrise_sim::mobs::teams::TeamsView<'s>,
     pub armor_stands: Option<&'s dyn sunrise_sim::mobs::ArmorStandRows>,
+    /// The level's riding graph by wire id: the server's store, or the client's replicas.
+    pub rides: &'s dyn sunrise_sim::mobs::MobRides,
     pub lid_openers: &'s std::collections::HashMap<(i32, i32, i32), i32>,
     pub mod_effects: Option<&'s dyn sunrise_sim::mobs::ModEffectTicks>,
     pub mob_hooks: Option<&'s dyn sunrise_sim::mobs::MobHooks>,
@@ -87,6 +89,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             others_grid: None,
             others_index: None,
             passenger_objects: &[],
+            rides: params.rides,
             others_villagers: None,
             others_solid: None,
             daylight: env.sky_darken < 4,

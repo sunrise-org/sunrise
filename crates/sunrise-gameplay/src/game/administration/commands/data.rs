@@ -242,6 +242,7 @@ impl crate::game::ServerGame<'_> {
             | Target::Other(id)
             | Target::Fangs(id)
             | Target::Cloud(id)
+            | Target::Eye(id)
             | Target::Bolt(id) => Some(lp.common.lv.persist.raw.entry(id).or_insert_with(empty)),
             // `tags_of` reads these two from the same map and a falling
             // block from its saved compound; without these arms `/tag`

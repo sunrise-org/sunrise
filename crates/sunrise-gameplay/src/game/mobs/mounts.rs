@@ -595,7 +595,7 @@ impl ServerGame<'_> {
             return None;
         }
         let id = base.id.get();
-        if self.has_seated_passengers(lp, id) || equine::is_vehicle(m) {
+        if self.has_seated_passengers(lp, id) || equine::is_vehicle(m, id, &self.mob_rides(lp)) {
             // !canShearEquipment (isVehicle): the click goes on to mobInteract.
             return matches!(m.species(), Species::Pig | Species::Strider).then_some(false);
         }
@@ -1079,8 +1079,86 @@ impl ServerGame<'_> {
                     }
                 }
             },
+            // A brain's own dismount: `removePassenger`'s boarding cooldown, then `dismountTo(at)`.
+            MobEvent::StopRiding { mob, at } => {
+                let Some(rider) = self.level_actor(lp, mob) else {
+                    return;
+                };
+                if self.stop_riding_actor(lp, rider, false) != Ok(true) {
+                    return;
+                }
+                let Some(key) = self.mob_key_by_id(lp, mob) else {
+                    return;
+                };
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    m.extra.boarding_cooldown =
+                        crate::game::server_side::boat_passengers::BOARDING_COOLDOWN;
+                    m.extra.passenger = false;
+                }
+                if let Some(at) = at {
+                    self.place_riders(lp, &[(ServerOccupant::Entity(key), at)]);
+                    self.snap_mob_passengers(lp, mob);
+                }
+            }
             _ => {}
         }
+    }
+    /// `Piglin.startRiding` from a brain (`Mount.create`): whether `rider` boarded, onto the top of up to three piglins stacked on a hoglin for a baby piglin.
+    pub(in crate::game::server_side) fn mob_goal_start_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rider: u32,
+        vehicle: u32,
+    ) -> bool {
+        let Some(rider_key) = self.mob_key_by_id(lp, rider) else {
+            return false;
+        };
+        let Some(r) = lp.common.lv.bodies.mobs.get_mut(rider_key) else {
+            return false;
+        };
+        // `Shulker.startRiding` puts its attach face back before the ride is decided.
+        sunrise_sim::mobs::shulker::on_start_riding(r);
+        let (baby_piglin, cooldown) = (
+            r.species() == Species::Piglin && r.is_baby(),
+            r.extra.boarding_cooldown,
+        );
+        let Some(mut vehicle_at) = self.level_occupant(lp, vehicle) else {
+            return false;
+        };
+        let on_hoglin = vehicle_at
+            .entity_key()
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+            .is_some_and(|m| m.species() == Species::Hoglin);
+        if baby_piglin && on_hoglin {
+            let riding = lp.common.lv.store.riding();
+            for _ in 1..sunrise_sim::mobs::riders::MAX_PASSENGERS_ON_ONE_HOGLIN {
+                let Some(next) = riding.first_passenger(vehicle_at) else {
+                    break;
+                };
+                vehicle_at = next;
+            }
+        }
+        // The boarding cooldown is the caller's half of the ride check.
+        if cooldown > 0 {
+            return false;
+        }
+        let (Some(rider_actor), Some(vehicle_actor)) = (
+            self.level_actor(lp, rider),
+            self.occupant_wire(lp, vehicle_at)
+                .and_then(|wire| self.level_actor(lp, wire)),
+        ) else {
+            return false;
+        };
+        if self
+            .start_riding_actor(lp, rider_actor, vehicle_actor, false, RideCause::MobGoal)
+            .is_err()
+        {
+            return false;
+        }
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(rider_key) {
+            m.extra.passenger = true;
+        }
+        true
     }
     /// The connections of the server's players seated directly on the entity `vehicle`.
     fn guest_riders(&self, lp: &crate::game::server_side::ServerTurn, vehicle: u32) -> Vec<u32> {
@@ -1156,11 +1234,11 @@ impl ServerGame<'_> {
                 if rider.removed || !seated {
                     break;
                 }
-                let level = crate::game::entity_server::damage_level_at!(hit_dim; lp;
+                crate::game::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &sunrise_sim::health::NO_ATTACK,
                     no_push,
-                    None
+                    None => level
                 );
                 let pause = match resume.take() {
                     None => rider.passenger_fall_until_pause(

@@ -252,7 +252,13 @@ impl crate::game::ClientGame<'_> {
             self.sulfur_cube_body_geometry(
                 mob,
                 alpha as f32,
-                sunrise_client::mobs::render::base_transform(mob, base, alpha as f32, camera),
+                sunrise_client::mobs::render::base_transform(
+                    mob,
+                    base,
+                    self.mob_riding(base.id.get()),
+                    alpha as f32,
+                    camera,
+                ),
                 packed,
                 out,
             );
@@ -419,6 +425,7 @@ impl crate::game::ClientGame<'_> {
             self.mod_layer_geometry_with_state(
                 lp,
                 mob,
+                base,
                 wire,
                 pose,
                 who,
@@ -675,6 +682,7 @@ mod tests {
                 eye_height: 1.62,
                 kind: mob.kind.type_key,
             };
+            mob.previous = pose.old_pos;
             mob.invisible = true;
             mob.age = 0;
             mob.extra.model_scale = scale;

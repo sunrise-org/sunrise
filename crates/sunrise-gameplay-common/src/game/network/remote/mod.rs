@@ -170,77 +170,6 @@ impl crate::game::CommonGame<'_> {
 
     // leave_server: remote/session.rs
 
-    /// Their kind and place, for `status` (shared projectiles; client callers append `hooks_status`).
-    pub fn projectiles_status(&self, lp: &crate::game::CommonTurn) -> Vec<serde_json::Value> {
-        use serde_json::json;
-        let (store, bodies) = (&lp.lv.store, &lp.lv.bodies);
-        let at = |p: sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
-        let mut out = Vec::new();
-        for (key, f) in bodies.fangs.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(
-                json!({"id": base.id.get(), "kind": "minecraft:evoker_fangs", "position": at(base.position()),
-                "yaw": base.yaw, "started": f.started, "life": f.life}),
-            );
-        }
-        for (key, t) in bodies.tnts.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": "minecraft:tnt", "position": at(base.position()), "fuse": t.fuse}));
-        }
-        for (key, f) in bodies.falling.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": "minecraft:falling_block", "position": at(base.position()), "velocity": at(base.velocity), "state": f.state.0}));
-        }
-        for (key, _) in bodies.boats.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": "minecraft:boat", "position": at(base.position()), "velocity": at(base.velocity)}));
-        }
-        for (key, _) in bodies.carts.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": "minecraft:minecart", "position": at(base.position()), "velocity": at(base.velocity)}));
-        }
-        for (key, c) in bodies.crystals.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": "minecraft:end_crystal", "position": at(base.position()), "show_bottom": c.show_bottom}));
-        }
-        for (key, t) in bodies.tridents.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": "minecraft:trident", "position": at(base.position()), "velocity": at(base.velocity), "on_fire": t.fire_ticks > 0}));
-        }
-        for (key, _) in bodies.rockets.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": "minecraft:firework_rocket", "position": at(base.position()), "velocity": at(base.velocity)}));
-        }
-        for (key, p) in bodies.projectiles.iter() {
-            let Some(base) = store.base(key) else {
-                continue;
-            };
-            out.push(json!({"id": base.id.get(), "kind": format!("{:?}", p.kind).split([' ', '{']).next().unwrap_or(""), "position": at(base.position()), "velocity": at(base.velocity),
-                "player_owned": p.owner == Some(sunrise_sim::mobs::Who::Player),
-                "on_fire": p.arrow.as_ref().is_some_and(|a| a.on_fire())}));
-        }
-        for (id, p) in self.end.eye_positions() {
-            out.push(json!({"id": id, "kind": "minecraft:eye_of_ender", "position": p}));
-        }
-        out
-    }
-
     // move_entity: remote/motion.rs
 
     // remote_objective: remote/sync.rs
@@ -258,6 +187,7 @@ impl crate::game::CommonGame<'_> {
     // remote_use_block: remote/use.rs
 
     // remote_block_reacts: remote/use.rs
+
     // remote_block_template: remote/use.rs
 
     // remote_place_preview: remote/use.rs
@@ -284,6 +214,85 @@ impl crate::game::CommonGame<'_> {
 
     // remote_status: remote/status.rs
 }
+
+pub trait RemoteStatusGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    /// Their kind and place, for `status` (shared projectiles; client callers append `hooks_status`).
+    fn projectiles_status(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Vec<serde_json::Value> {
+        use serde_json::json;
+        let bodies = &lp.common.lv.bodies;
+        let at = |p: sunrise_core::geometry::Vec3| [p.x, p.y, p.z];
+        let mut out = Vec::new();
+        for (key, f) in bodies.fangs.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(
+                json!({"id": base.id.get(), "kind": "minecraft:evoker_fangs", "position": at(base.position()),
+                "yaw": base.yaw, "started": f.started, "life": f.life}),
+            );
+        }
+        for (key, t) in bodies.tnts.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:tnt", "position": at(base.position()), "fuse": t.fuse}));
+        }
+        for (key, f) in bodies.falling.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:falling_block", "position": at(base.position()), "velocity": at(base.velocity), "state": f.state.0}));
+        }
+        for (key, _) in bodies.boats.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:boat", "position": at(base.position()), "velocity": at(base.velocity)}));
+        }
+        for (key, _) in bodies.carts.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:minecart", "position": at(base.position()), "velocity": at(base.velocity)}));
+        }
+        for (key, c) in bodies.crystals.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:end_crystal", "position": at(base.position()), "show_bottom": c.show_bottom}));
+        }
+        for (key, t) in bodies.tridents.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:trident", "position": at(base.position()), "velocity": at(base.velocity), "on_fire": t.fire_ticks > 0}));
+        }
+        for (key, _) in bodies.rockets.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:firework_rocket", "position": at(base.position()), "velocity": at(base.velocity)}));
+        }
+        for (key, p) in bodies.projectiles.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": format!("{:?}", p.kind).split([' ', '{']).next().unwrap_or(""), "position": at(base.position()), "velocity": at(base.velocity),
+                "player_owned": p.owner == Some(sunrise_sim::mobs::Who::Player),
+                "on_fire": p.arrow.as_ref().is_some_and(|a| a.on_fire())}));
+        }
+        for (key, _) in bodies.eyes.iter() {
+            let Some(base) = self.side_entity_base(lp, key) else {
+                continue;
+            };
+            out.push(json!({"id": base.id.get(), "kind": "minecraft:eye_of_ender", "position": at(base.position())}));
+        }
+        out
+    }
+}
+impl<'__sg, G: crate::game::SideGame<'__sg>> RemoteStatusGameExt1<'__sg> for G {}
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 /// `Entity.lookAt`'s rotation from `from` towards `to`, as (yaw, pitch).
 pub fn look_at_rotation(from: [f64; 3], to: [f64; 3]) -> (f32, f32) {

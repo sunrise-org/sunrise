@@ -1071,7 +1071,11 @@ mod upstream_sync_tests {
                         Vec3::new(5.5, 65.0, 0.5),
                         0.0,
                     );
-                    let seen = [cow.seen(None, &crate::items::Items::empty())];
+                    let seen = [cow.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let world = crate::mobs::MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,

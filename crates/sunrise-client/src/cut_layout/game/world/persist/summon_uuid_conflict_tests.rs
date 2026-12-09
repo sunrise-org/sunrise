@@ -9,7 +9,7 @@ use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::motion::PlayerMotion;
-use sunrise_sim::store::{column::SlotColumn, key::EntityKey};
+use sunrise_sim::store::{column::SlotColumn, key::EntityKey, occupant::ServerOccupant};
 
 #[test]
 #[ignore = "daily"]
@@ -227,7 +227,16 @@ fn mount(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Option<u32> {
-    mob_body(lp, id).extra.mount
+    let vehicle = lp
+        .common
+        .lv
+        .store
+        .riding()
+        .vehicle_of(ServerOccupant::Entity(entity_key(lp, id)?))?;
+    match vehicle {
+        ServerOccupant::Entity(key) => lp.common.lv.store.view().base(key).map(|b| b.id.get()),
+        ServerOccupant::Player(_) => panic!("test vehicles are entities"),
+    }
 }
 /// The first tag and the UUID of each saved passenger of mob `id`, in order.
 fn saved_riders(
@@ -284,14 +293,8 @@ fn data_load_keeps_passenger_links_on_both_sides_of_an_offlevel_object() {
                 ));
             }
             assert_eq!(mount(game, lp, leaf), Some(rejected));
-            assert_eq!(
-                game.mob_object(lp, root).unwrap().extra.rider,
-                Some(rejected)
-            );
-            assert_eq!(
-                game.mob_object(lp, rejected).unwrap().extra.rider,
-                Some(leaf)
-            );
+            assert_eq!(game.mob_passenger_ids(lp, root).first(), Some(&rejected));
+            assert_eq!(game.mob_passenger_ids(lp, rejected).first(), Some(&leaf));
             assert!(game.mob_object(lp, leaf).unwrap().extra.passenger);
         });
     });
@@ -317,28 +320,22 @@ fn dismount_uses_the_retained_vehicle_and_repairs_both_object_lists() {
             let leaf = mob_tagged(game, lp, "dismount_leaf")[0];
             let rejected = mount(game, lp, leaf).unwrap();
             assert!(game.level_entity(lp, rejected as i32).is_none());
-            assert_eq!(
-                game.mob_object(lp, rejected).unwrap().extra.rider,
-                Some(leaf)
-            );
+            assert_eq!(game.mob_passenger_ids(lp, rejected).first(), Some(&leaf));
 
             game.dismount_mob(lp, leaf);
-            assert_eq!(game.mob_object(lp, leaf).unwrap().extra.mount, None);
+            assert_eq!(mount(game, lp, leaf), None);
             // Entity.getDismountLocationForPassenger: adult pig height is 0.9f.
             assert_eq!(
                 position_of(lp, leaf),
                 Vec3::new(4.5, 200.89999997615814, 4.5)
             );
-            assert_eq!(game.mob_object(lp, rejected).unwrap().extra.rider, None);
-            assert_eq!(
-                game.mob_object(lp, root).unwrap().extra.rider,
-                Some(rejected)
-            );
+            assert_eq!(game.mob_passenger_ids(lp, rejected).first(), None);
+            assert_eq!(game.mob_passenger_ids(lp, root).first(), Some(&rejected));
 
             // Entity.remove ejects even a passenger that never entered the level.
             game.dismount_mob(lp, rejected);
-            assert_eq!(game.mob_object(lp, rejected).unwrap().extra.mount, None);
-            assert_eq!(game.mob_object(lp, root).unwrap().extra.rider, None);
+            assert_eq!(mount(game, lp, rejected), None);
+            assert_eq!(game.mob_passenger_ids(lp, root).first(), None);
             assert!(game.level_entity(lp, rejected as i32).is_none());
         });
     });

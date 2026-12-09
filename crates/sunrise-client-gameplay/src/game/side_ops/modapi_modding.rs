@@ -73,6 +73,47 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<&'a EntityBase> {
         game.client.replica_store.base(key)
     }
+    fn side_entity_key_of_wire(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<EntityKey> {
+        game.client.replicas.key_by_wire_i32(id as i32)
+    }
+    fn side_entity_cold<'a>(
+        lp: &'a crate::game::ClientTurn,
+        game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<&'a ColdBase> {
+        game.client.replica_store.cold(key)
+    }
+    fn side_entity_key_by_uuid(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        uuid: u128,
+    ) -> Option<EntityKey> {
+        // The replica store keeps no UUID directory, so this walks its live bases.
+        game.client
+            .replica_store
+            .iter_live_bases()
+            .find(|(_, base)| uuid_to_u128(base.uuid) == uuid)
+            .map(|(key, _)| key)
+    }
+    fn side_entity_projection<R>(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        target: Target,
+        visit: impl FnOnce(&dyn EntityProjection) -> R,
+    ) -> Option<R> {
+        game.client_entity_projection(lp, target, visit)
+    }
+    fn side_obstruction_tail(
+        lp: &crate::game::ClientTurn,
+        game: &Self::Game<'_>,
+        obstructs: impl FnMut(Aabb) -> bool,
+    ) -> bool {
+        obstruction_tail(&game.client.replica_store, &lp.common.lv.bodies, obstructs)
+    }
     fn side_player_body(
         lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,
@@ -699,9 +740,12 @@ use std::collections::BTreeSet;
 use std::collections::HashMap;
 use std::sync::Arc;
 use sunrise_assets::resource_source::ResourceSource;
+use sunrise_core::geometry::Aabb;
 use sunrise_core::identifier::Identifier;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::entity::EntityProjection;
+use sunrise_gameplay_common::game::native_datapack_values::obstruction_tail;
 use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_gameplay_common::game::side_ops::modapi_modding::FunctionRegistry;
 use sunrise_gameplay_common::game::side_ops::modapi_modding::SideOps;
@@ -711,7 +755,8 @@ use sunrise_level::world::World;
 use sunrise_sim::lan::PlayerSender;
 use sunrise_sim::mobs::finalize::EquipmentRead;
 use sunrise_sim::motion::PlayerMotion;
-use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::base::{EntityBase, uuid_to_u128};
+use sunrise_sim::store::cold::ColdBase;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::BlockStateId;

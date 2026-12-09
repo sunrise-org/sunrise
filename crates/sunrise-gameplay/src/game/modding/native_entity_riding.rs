@@ -12,12 +12,13 @@ use mod_api::{
     EntityReadError, EntityRef, Incarnation, LeashHolder, LivingRef, StartRidingRefusal,
 };
 use sunrise_gameplay_common::game::commands_common::target_id;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_sim::{
     lan::{PlayerBodies as _, player_record::PlayerBody, playerdata::ints_uuid},
     mobs::{Mob, Species, equine, happy_ghast, leash::Holder, nautilus},
     store::{
-        base::EntityBase, classes_generated::kind_spec, family::Family, occupant::ServerOccupant,
-        riding::RideRefusal, riding_authority::can_serialize_vehicle_kind,
+        base::EntityBase, family::Family, occupant::ServerOccupant, riding::RideRefusal,
+        riding_authority::can_serialize_vehicle_kind,
     },
 };
 
@@ -150,7 +151,7 @@ impl crate::game::ServerGame<'_> {
         o: ServerOccupant,
     ) -> Option<Family> {
         let base = lp.common.lv.store.base(o.entity_key()?)?;
-        Some(kind_spec(base.kind)?.family)
+        store_family(base.kind)
     }
 
     fn riding_live(&self, lp: &crate::game::server_side::ServerTurn, o: ServerOccupant) -> bool {
@@ -1190,7 +1191,6 @@ pub mod tests {
             size_answer: None,
             attachment_lifetime: Default::default(),
             knot_check: None,
-            eye: None,
             interaction: None,
             id,
             kind: kind.into(),

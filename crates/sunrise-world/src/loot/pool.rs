@@ -2,7 +2,7 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::LootStackAccess;
 use super::access::{
-    HolderSetRef, LootCx, LootError, LootFacts, LootItems, LootSlotSource, SlotRange,
+    HolderSetRef, LootError, LootFacts, LootItems, LootSession, LootSlotSource, SlotRange,
 };
 use super::bind::LootGeneration;
 use super::conditions::{target_facts, test_optional};
@@ -10,7 +10,7 @@ use super::eval::{self, Out};
 use super::functions::{contains_tag, filter_holds};
 use super::item_predicates::{self, ComponentStack};
 use super::kinds::{ContextArg, EntityTarget};
-use super::providers::{eval_float, eval_int};
+use super::providers::{eval_float_in, eval_int_in};
 use super::schema::{EntryBody, SlotSourceBody};
 use super::tree::{EntryId, EntryNode, FunctionId, PoolId, PoolNode, SlotSourceId, TableId};
 use super::visit::VisitStack;
@@ -18,12 +18,9 @@ use crate::rows::{ItemRow, RowRegistry};
 use std::borrow::Cow;
 use sunrise_core::{identifier::Identifier, mth, nbt::Compound};
 
-/// Where an expanded entry sends each offer, with the context it must keep using.
-pub(super) type Emit<'o, 'g, I> = &'o mut dyn FnMut(
-    &mut LootCx<'_, '_, I>,
-    &mut VisitStack,
-    Offered<'g>,
-) -> Result<(), LootError>;
+/// Where an expanded entry sends each offer, with the session it must keep using.
+pub(super) type Emit<'o, 'g, S> =
+    &'o mut dyn FnMut(&mut S, &mut VisitStack, Offered<'g>) -> Result<(), LootError>;
 
 #[derive(Clone, Copy)]
 enum Source<'g> {
@@ -49,45 +46,53 @@ fn entry_weight(weight: i32, quality: i32, luck: f32) -> i32 {
 }
 
 /// `LootPool.addRandomItems`: the pool condition, the pool modifier, then `rolls + floor(bonus_rolls * luck)` weighted picks.
-pub(super) fn roll_pool<I: LootItems>(
+pub(super) fn roll_pool<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     id: PoolId,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
-    out: Out<'_, I>,
+    out: Out<'_, S, I>,
 ) -> Result<(), LootError> {
     let node = gen_.pool(id);
-    if !test_optional(gen_, node.condition, cx, visit)? {
+    if !test_optional(gen_, node.condition, session, visit)? {
         return Ok(());
     }
     eval::chain(gen_, node.modifier.as_slice(), out, |out| {
-        let rolls = eval_int(gen_, node.rolls, cx, visit)?;
-        let bonus = eval_float(gen_, node.bonus_rolls, cx, visit)?;
-        let count = rolls.wrapping_add(mth::floor_f32(bonus * cx.ops.facts.luck));
+        let rolls = eval_int_in(gen_, node.rolls, session, visit)?;
+        let bonus = eval_float_in(gen_, node.bonus_rolls, session, visit)?;
+        let luck = session.with(|cx| Ok(cx.ops.facts.luck))?;
+        let count = rolls.wrapping_add(mth::floor_f32(bonus * luck));
         for _ in 0..count {
-            add_random_item(gen_, node, cx, visit, out)?;
+            add_random_item(gen_, node, session, visit, out)?;
         }
         Ok(())
     })
 }
 
 /// `LootPool.addRandomItem`: expand every entry, then pick one by weight; a single offer is made without a draw.
-fn add_random_item<I: LootItems>(
+fn add_random_item<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     pool: &PoolNode,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
-    out: Out<'_, I>,
+    out: Out<'_, S, I>,
 ) -> Result<(), LootError> {
     let mut offered = Vec::new();
     let mut parents = Vec::new();
     for &entry in pool.entries.iter() {
-        expand_into(gen_, entry, cx, visit, &mut parents, &mut |_, _, offer| {
-            if offer.weight > 0 {
-                offered.push(offer);
-            }
-            Ok(())
-        })?;
+        expand_into(
+            gen_,
+            entry,
+            session,
+            visit,
+            &mut parents,
+            &mut |_, _, offer| {
+                if offer.weight > 0 {
+                    offered.push(offer);
+                }
+                Ok(())
+            },
+        )?;
     }
     let total = offered
         .iter()
@@ -96,56 +101,62 @@ fn add_random_item<I: LootItems>(
         return Ok(());
     }
     if let [only] = offered.as_slice() {
-        return create(gen_, only, cx, visit, out);
+        return create(gen_, only, session, visit, out);
     }
-    let mut index = cx.stream.next_int_bound(total)?;
+    let mut index = session.with(|cx| Ok(cx.stream.next_int_bound(total)?))?;
     for offer in &offered {
         index = index.wrapping_sub(offer.weight);
         if index < 0 {
-            return create(gen_, offer, cx, visit, out);
+            return create(gen_, offer, session, visit, out);
         }
     }
     Ok(())
 }
 
 /// `LootPoolEntryContainer.expand`: the entry condition, then its offers; the result says whether the entry ran.
-pub(super) fn expand_into<'g, I: LootItems>(
+pub(super) fn expand_into<'g, 'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &'g LootGeneration,
     id: EntryId,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
     parents: &mut Vec<FunctionId>,
-    emit: Emit<'_, 'g, I>,
+    emit: Emit<'_, 'g, S>,
 ) -> Result<bool, LootError> {
     let node = gen_.entry(id);
-    if !test_optional(gen_, node.condition, cx, visit)? {
+    if !test_optional(gen_, node.condition, session, visit)? {
         return Ok(false);
     }
     let depth = parents.len();
     parents.extend(node.modifier);
-    let ran = expand_body(gen_, node, cx, visit, parents, emit);
+    let ran = expand_body(gen_, node, session, visit, parents, emit);
     parents.truncate(depth);
     ran
 }
 
-fn expand_body<'g, I: LootItems>(
+fn expand_body<'g, 'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &'g LootGeneration,
     node: &'g EntryNode,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
     parents: &mut Vec<FunctionId>,
-    emit: Emit<'_, 'g, I>,
+    emit: Emit<'_, 'g, S>,
 ) -> Result<bool, LootError> {
     match &node.body {
-        EntryBody::Empty { weight, quality } => {
-            leaf(cx, visit, parents, emit, *weight, *quality, Source::Empty)
-        }
+        EntryBody::Empty { weight, quality } => leaf(
+            session,
+            visit,
+            parents,
+            emit,
+            *weight,
+            *quality,
+            Source::Empty,
+        ),
         EntryBody::Item {
             name,
             weight,
             quality,
         } => leaf(
-            cx,
+            session,
             visit,
             parents,
             emit,
@@ -162,7 +173,7 @@ fn expand_body<'g, I: LootItems>(
             if *expand {
                 for &table in value.iter() {
                     leaf(
-                        cx,
+                        session,
                         visit,
                         parents,
                         emit,
@@ -174,7 +185,7 @@ fn expand_body<'g, I: LootItems>(
                 Ok(true)
             } else {
                 leaf(
-                    cx,
+                    session,
                     visit,
                     parents,
                     emit,
@@ -189,7 +200,7 @@ fn expand_body<'g, I: LootItems>(
             weight,
             quality,
         } => leaf(
-            cx,
+            session,
             visit,
             parents,
             emit,
@@ -204,10 +215,10 @@ fn expand_body<'g, I: LootItems>(
             quality,
         } => {
             if *expand {
-                let rows = member_rows(gen_, cx.ops.items, *items);
+                let rows = member_rows(gen_, session.items(), *items);
                 for &row in rows.iter() {
                     leaf(
-                        cx,
+                        session,
                         visit,
                         parents,
                         emit,
@@ -219,7 +230,7 @@ fn expand_body<'g, I: LootItems>(
                 Ok(true)
             } else {
                 leaf(
-                    cx,
+                    session,
                     visit,
                     parents,
                     emit,
@@ -234,7 +245,7 @@ fn expand_body<'g, I: LootItems>(
             weight,
             quality,
         } => leaf(
-            cx,
+            session,
             visit,
             parents,
             emit,
@@ -244,7 +255,7 @@ fn expand_body<'g, I: LootItems>(
         ),
         EntryBody::Alternatives { children } => {
             for &child in children.iter() {
-                if expand_into(gen_, child, cx, visit, parents, emit)? {
+                if expand_into(gen_, child, session, visit, parents, emit)? {
                     return Ok(true);
                 }
             }
@@ -252,7 +263,7 @@ fn expand_body<'g, I: LootItems>(
         }
         EntryBody::Sequence { children } => {
             for &child in children.iter() {
-                if !expand_into(gen_, child, cx, visit, parents, emit)? {
+                if !expand_into(gen_, child, session, visit, parents, emit)? {
                     return Ok(false);
                 }
             }
@@ -260,7 +271,7 @@ fn expand_body<'g, I: LootItems>(
         }
         EntryBody::Group { children } => {
             for &child in children.iter() {
-                expand_into(gen_, child, cx, visit, parents, emit)?;
+                expand_into(gen_, child, session, visit, parents, emit)?;
             }
             Ok(true)
         }
@@ -268,21 +279,22 @@ fn expand_body<'g, I: LootItems>(
 }
 
 /// Emits one offer, carrying the enclosing containers' modifiers innermost first.
-fn leaf<'g, I: LootItems>(
-    cx: &mut LootCx<'_, '_, I>,
+fn leaf<'g, 'i, I: LootItems + 'i, S: LootSession<'i, I>>(
+    session: &mut S,
     visit: &mut VisitStack,
     parents: &[FunctionId],
-    emit: Emit<'_, 'g, I>,
+    emit: Emit<'_, 'g, S>,
     weight: i32,
     quality: i32,
     source: Source<'g>,
 ) -> Result<bool, LootError> {
+    let luck = session.with(|cx| Ok(cx.ops.facts.luck))?;
     let offer = Offered {
-        weight: entry_weight(weight, quality, cx.ops.facts.luck),
+        weight: entry_weight(weight, quality, luck),
         source,
         modifiers: parents.iter().rev().copied().collect(),
     };
-    emit(cx, visit, offer)?;
+    emit(session, visit, offer)?;
     Ok(true)
 }
 
@@ -300,59 +312,63 @@ fn member_rows<'g, I: LootItems>(
 }
 
 /// `LootPoolEntry.createItemStack`: every stack the offer makes passes through its modifiers before `out`.
-pub(super) fn create<I: LootItems>(
+pub(super) fn create<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     offer: &Offered<'_>,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
-    out: Out<'_, I>,
+    out: Out<'_, S, I>,
 ) -> Result<(), LootError> {
     eval::chain(gen_, &offer.modifiers, out, |out| {
-        produce(gen_, offer.source, cx, visit, out)
+        produce(gen_, offer.source, session, visit, out)
     })
 }
 
-fn produce<I: LootItems>(
+fn produce<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     source: Source<'_>,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
-    out: Out<'_, I>,
+    out: Out<'_, S, I>,
 ) -> Result<(), LootError> {
+    let items = session.items();
     match source {
         Source::Empty => Ok(()),
         Source::Item(row) => {
-            let candidate = cx.ops.items.candidate(row, 1);
-            out(cx, visit, candidate)
+            let candidate = items.candidate(row, 1);
+            out(session, visit, candidate)
         }
         Source::Members(set) => {
-            for &row in member_rows(gen_, cx.ops.items, set).iter() {
-                let candidate = cx.ops.items.candidate(ItemRow(row), 1);
-                out(cx, visit, candidate)?;
+            for &row in member_rows(gen_, items, set).iter() {
+                let candidate = items.candidate(ItemRow(row), 1);
+                out(session, visit, candidate)?;
             }
             Ok(())
         }
         Source::Dynamic(name) => {
-            let mut drops = Vec::new();
-            if let Some(dynamic) = cx.ops.dynamic.as_deref_mut() {
-                dynamic.drops(name, &mut |candidate| drops.push(candidate));
-            }
+            let drops = session.with(|cx| {
+                let mut drops = Vec::new();
+                if let Some(dynamic) = cx.ops.dynamic.as_deref_mut() {
+                    dynamic.drops(name, &mut |candidate| drops.push(candidate));
+                }
+                Ok(drops)
+            })?;
             for candidate in drops {
-                out(cx, visit, candidate)?;
+                out(session, visit, candidate)?;
             }
             Ok(())
         }
         Source::Slots(slot_source) => {
-            let copies = provide_slots(gen_, slot_source, cx)?;
+            let copies = provide_slots(gen_, slot_source, session)?;
             for candidate in copies.into_iter().flatten() {
-                out(cx, visit, candidate)?;
+                out(session, visit, candidate)?;
             }
             Ok(())
         }
-        Source::Table(table) => eval::table_into(gen_, table, cx, visit, out),
+        Source::Table(table) => eval::table_into(gen_, table, session, visit, out),
         Source::Tables(tables) => {
             for &table in tables {
-                eval::table_into(gen_, table, cx, visit, out)?;
+                eval::table_into(gen_, table, session, visit, out)?;
             }
             Ok(())
         }
@@ -360,18 +376,18 @@ fn produce<I: LootItems>(
 }
 
 /// `SlotSource.provide(...).itemCopies()`: one entry per slot in order, `None` for an empty stack's copy.
-fn provide_slots<I: LootItems>(
+fn provide_slots<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     id: SlotSourceId,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
 ) -> Result<Vec<Option<I::Candidate>>, LootError> {
-    let items = cx.ops.items;
+    let items = session.items();
     match gen_.slot_source(id) {
         SlotSourceBody::Empty => Ok(Vec::new()),
         SlotSourceBody::Group { terms } => {
             let mut copies = Vec::new();
             for &term in terms.iter() {
-                copies.extend(provide_slots(gen_, term, cx)?);
+                copies.extend(provide_slots(gen_, term, session)?);
             }
             Ok(copies)
         }
@@ -380,10 +396,10 @@ fn provide_slots<I: LootItems>(
             item_filter,
         } => {
             let mut kept = Vec::new();
-            for copy in provide_slots(gen_, *slot_source, cx)? {
+            for copy in provide_slots(gen_, *slot_source, session)? {
                 let held = match copy {
                     Some(mut candidate) => {
-                        filter_holds(item_filter, &mut candidate, cx)?.then_some(Some(candidate))
+                        filter_holds(item_filter, &mut candidate, items).then_some(Some(candidate))
                     }
                     None => item_predicates::matches(item_filter, &empty_stack(), |r, t, i| {
                         contains_tag(items, r, t, i)
@@ -395,7 +411,7 @@ fn provide_slots<I: LootItems>(
             Ok(kept)
         }
         SlotSourceBody::LimitSlots { slot_source, limit } => {
-            let mut copies = provide_slots(gen_, *slot_source, cx)?;
+            let mut copies = provide_slots(gen_, *slot_source, session)?;
             copies.truncate(usize::try_from(*limit).unwrap_or(0));
             Ok(copies)
         }
@@ -404,7 +420,10 @@ fn provide_slots<I: LootItems>(
             component,
         } => {
             let mut contents = Vec::new();
-            for mut candidate in provide_slots(gen_, *slot_source, cx)?.into_iter().flatten() {
+            for mut candidate in provide_slots(gen_, *slot_source, session)?
+                .into_iter()
+                .flatten()
+            {
                 let view = items.edit(&mut candidate).as_view();
                 for mut inner in items.slot_contents(view, *component)? {
                     let empty = stack_is_empty(items.edit(&mut inner).as_view());
@@ -422,40 +441,43 @@ fn provide_slots<I: LootItems>(
             let ids = slot_range_ids(name).ok_or_else(|| {
                 LootError::Effect(format!("slot_range names an unknown slot range {name}"))
             })?;
-            let facts = cx.ops.facts;
-            let provider: Option<&dyn LootSlotSource> = match source {
-                ContextArg::Container | ContextArg::BlockEntity => facts.container,
-                ContextArg::Tool => None,
-                ContextArg::This => entity_slots(facts, EntityTarget::This, &ids),
-                ContextArg::Attacker => entity_slots(facts, EntityTarget::Attacker, &ids),
-                ContextArg::DirectAttacker => {
-                    entity_slots(facts, EntityTarget::DirectAttacker, &ids)
-                }
-                ContextArg::AttackingPlayer => {
-                    entity_slots(facts, EntityTarget::AttackingPlayer, &ids)
-                }
-                ContextArg::TargetEntity => entity_slots(facts, EntityTarget::TargetEntity, &ids),
-                ContextArg::InteractingEntity => {
-                    entity_slots(facts, EntityTarget::InteractingEntity, &ids)
-                }
-            };
-            let Some(provider) = provider else {
-                return Ok(Vec::new());
-            };
-            let mut copies = Vec::new();
-            for &slot in &ids {
-                let Some(stack) = provider.stack(slot) else {
-                    continue;
-                };
-                copies.push(if stack_is_empty(stack) {
-                    None
-                } else {
-                    Some(items.from_view(stack)?)
-                });
-            }
-            Ok(copies)
+            session.with(|cx| slot_range_copies(cx.ops.facts, source, &ids, items))
         }
     }
+}
+
+/// `SlotRangeSource.provide`: the copies of the context argument's stacks in `ids`, by absolute slot id.
+fn slot_range_copies<I: LootItems>(
+    facts: &LootFacts<'_>,
+    source: &ContextArg,
+    ids: &[i32],
+    items: &I,
+) -> Result<Vec<Option<I::Candidate>>, LootError> {
+    let provider: Option<&dyn LootSlotSource> = match source {
+        ContextArg::Container | ContextArg::BlockEntity => facts.container,
+        ContextArg::Tool => None,
+        ContextArg::This => entity_slots(facts, EntityTarget::This, ids),
+        ContextArg::Attacker => entity_slots(facts, EntityTarget::Attacker, ids),
+        ContextArg::DirectAttacker => entity_slots(facts, EntityTarget::DirectAttacker, ids),
+        ContextArg::AttackingPlayer => entity_slots(facts, EntityTarget::AttackingPlayer, ids),
+        ContextArg::TargetEntity => entity_slots(facts, EntityTarget::TargetEntity, ids),
+        ContextArg::InteractingEntity => entity_slots(facts, EntityTarget::InteractingEntity, ids),
+    };
+    let Some(provider) = provider else {
+        return Ok(Vec::new());
+    };
+    let mut copies = Vec::new();
+    for &slot in ids {
+        let Some(stack) = provider.stack(slot) else {
+            continue;
+        };
+        copies.push(if stack_is_empty(stack) {
+            None
+        } else {
+            Some(items.from_view(stack)?)
+        });
+    }
+    Ok(copies)
 }
 
 /// `SlotProvider.getSlotsFromRange` on an entity: its slots spanning `ids`, addressed by absolute slot id.

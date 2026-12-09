@@ -622,7 +622,6 @@ fn classify_health(game: &ServerGame<'_>, kind: &str) -> Health {
     if matches!(
         kind,
         "minecraft:leash_knot"
-            | "minecraft:eye_of_ender"
             | "minecraft:block_display"
             | "minecraft:item_display"
             | "minecraft:text_display"
@@ -1060,9 +1059,7 @@ fn collect_members(
     walk.column(out, &bodies.others, Target::Other, |w, id, _, e| {
         let ty = namespaced(&e.kind);
         Member {
-            motion: e.eye.map(|eye| eye.motion),
             rot: Some([e.yaw, e.pitch]),
-            fire: e.eye.map(|eye| eye.fire_ticks),
             health: classify_health(w.game, &ty),
             ..w.member(id, ty, e.position)
         }
@@ -1147,13 +1144,13 @@ fn collect_members(
         ..w.member(id, "minecraft:fishing_bobber", base.position())
     });
 
-    walk.rows(out, &bodies.eyes, None, |w, id, _, e| Member {
-        motion: Some(Vec3::new(e.velocity.x, e.velocity.y, e.velocity.z)),
-        ..w.member(
-            id,
-            "minecraft:eye_of_ender",
-            Vec3::new(e.position.x, e.position.y, e.position.z),
-        )
+    walk.column(out, &bodies.eyes, Target::Eye, |w, id, base, _| Member {
+        motion: Some(base.velocity),
+        rot: Some([base.yaw, base.pitch]),
+        fire: Some(base.fire_ticks),
+        random: w.random(base),
+        uuid: w.uuid(id, Some(base.uuid)),
+        ..w.member(id, "minecraft:eye_of_ender", base.position())
     });
 
     members.sort_by_key(|m| m.order);

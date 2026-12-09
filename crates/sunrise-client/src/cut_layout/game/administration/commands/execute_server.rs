@@ -103,13 +103,16 @@ pub(crate) mod passenger_relation_tests {
                     actor(parent)
                 )));
                 assert_eq!(
-                    lp.common.lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, ids[child - 1]).unwrap())
-                        .unwrap()
-                        .extra
-                        .mount,
+                    lp.common
+                        .lv
+                        .store
+                        .riding()
+                        .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(
+                            entity_key(lp, ids[child - 1]).unwrap()
+                        ))
+                        .and_then(|v| v.entity_key())
+                        .and_then(|k| lp.common.lv.store.base(k))
+                        .map(|b| b.id.get()),
                     Some(ids[parent - 1])
                 );
                 vehicle(game, lp, child, parent);
@@ -172,13 +175,13 @@ pub(crate) mod passenger_relation_tests {
             }
             assert!(game.run_command(lp, &format!("ride {} dismount", actor(2))));
             assert_eq!(
-                lp.common.lv
-                    .bodies
-                    .mobs
-                    .get(entity_key(lp, ids[1]).unwrap())
-                    .unwrap()
-                    .extra
-                    .mount,
+                lp.common
+                    .lv
+                    .store
+                    .riding()
+                    .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(
+                        entity_key(lp, ids[1]).unwrap()
+                    )),
                 None
             );
             vehicle(game, lp, 3, 2);

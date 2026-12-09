@@ -9,7 +9,7 @@ use crate::{
     items::Items,
     mobs::{
         Mob, MobType, MobTypes,
-        finalize::{self, Ctx, FinalizeLevel, Group},
+        finalize::{self, Ctx, FinalizeLevel, Group, PendingRide},
         spawn_rules::Reason,
         spawning::{LocalDifficulty, MOON_BRIGHTNESS},
     },
@@ -267,12 +267,13 @@ fn run<R: RandomSource>(
     (base, m): (&mut EntityBase, &mut Mob),
     reason: Reason,
     group: &mut Option<Group>,
-) -> Vec<(EntityBase, ColdBase, Mob)> {
+) -> Finalized {
     let mut cx = Ctx {
         level,
         random,
         difficulty,
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     *group = cx.finalize(m, base, reason, group.take());
@@ -281,8 +282,11 @@ fn run<R: RandomSource>(
         *base = rider_base;
         *m = rider;
     }
-    cx.created
+    (cx.created, cx.rides)
 }
+
+/// The mobs a finalizeSpawn created and the rides it made.
+type Finalized = (Vec<(EntityBase, ColdBase, Mob)>, Vec<PendingRide>);
 
 fn run_with_region_random(
     level: &mut Level<'_>,
@@ -291,7 +295,7 @@ fn run_with_region_random(
     body: (&mut EntityBase, &mut Mob),
     reason: Reason,
     group: &mut Option<Group>,
-) -> Option<Vec<(EntityBase, ColdBase, Mob)>> {
+) -> Option<Finalized> {
     let any = random.as_any();
     if let Some(r) = any.downcast_mut::<LegacyRandom>() {
         Some(run(level, r, difficulty, body, reason, group))
@@ -306,6 +310,8 @@ fn run_with_region_random(
 /// A chunk-generation body with its save state; `id` is the provisional id its pack's mounts name.
 pub struct GeneratedMob {
     pub id: u32,
+    /// The provisional id of the vehicle finalizeSpawn seated it on.
+    pub mount: Option<u32>,
     pub body: Mob,
     pub uuid: [i32; 4],
     pub tag: Compound,
@@ -357,9 +363,10 @@ fn saved_mob(
     c
 }
 
-/// The saved compound of mob `i` with the mobs riding it under `Passengers`.
+/// The saved compound of mob `i` with the mobs riding it under `Passengers`, in ride order.
 fn tree(
     mobs: &[(EntityBase, Mob, Option<Tag>)],
+    rides: &[PendingRide],
     i: usize,
     dimension: &str,
     items: &Items,
@@ -368,9 +375,11 @@ fn tree(
     let (base, m, raw) = &mobs[i];
     let mut c = saved_mob(m, base, raw.as_ref(), dimension, items, variants);
     c.remove_str("UUID");
-    let riders: Vec<Tag> = (0..mobs.len())
-        .filter(|&j| mobs[j].1.extra.mount == Some(base.id.get()))
-        .map(|j| Tag::Compound(tree(mobs, j, dimension, items, variants)))
+    let riders: Vec<Tag> = rides
+        .iter()
+        .filter(|r| r.vehicle == base.id.get())
+        .filter_map(|r| mobs.iter().position(|(b, _, _)| b.id.get() == r.rider))
+        .map(|j| Tag::Compound(tree(mobs, rides, j, dimension, items, variants)))
         .collect();
     if !riders.is_empty() {
         c.insert("Passengers".into(), Tag::List(riders));
@@ -464,9 +473,9 @@ impl StructureMobFinalizer {
         level.next_id = 1;
         level.generated = true;
         let (event, difficulty) = prepare(&mut base, &mut cold, &mut mob, difficulty, group);
-        let created = if event.skip_initialization {
+        let (created, mut rides) = if event.skip_initialization {
             *group = None;
-            Vec::new()
+            (Vec::new(), Vec::new())
         } else {
             run_with_region_random(
                 &mut level,
@@ -482,28 +491,23 @@ impl StructureMobFinalizer {
             .into_iter()
             .map(|(base, _, mob)| (base, mob))
             .collect();
-        if !event.veto_admission {
+        if event.veto_admission {
+            rides.retain(|r| r.rider != primary_id && r.vehicle != primary_id);
+        } else {
             bodies.push((base, mob));
         }
+        let mount_of = |id: u32| rides.iter().find(|r| r.rider == id).map(|r| r.vehicle);
         let mut admitted = Vec::with_capacity(bodies.len());
         while !bodies.is_empty() {
             let index = bodies
                 .iter()
-                .position(|(_, body)| {
-                    body.extra.mount.is_none_or(|mount| {
+                .position(|(base, _)| {
+                    mount_of(base.id.get()).is_none_or(|mount| {
                         !bodies.iter().any(|(other, _)| other.id.get() == mount)
                     })
                 })
                 .expect("finalization creates acyclic mount links");
             let (base, mut body) = bodies.remove(index);
-            if event.veto_admission {
-                if body.extra.mount == Some(primary_id) {
-                    body.extra.mount = None;
-                }
-                if body.extra.rider == Some(primary_id) {
-                    body.extra.rider = None;
-                }
-            }
             let mut tag = saved_mob(
                 &body,
                 &base,
@@ -525,6 +529,7 @@ impl StructureMobFinalizer {
             }
             admitted.push(GeneratedMob {
                 id: base.id.get(),
+                mount: mount_of(base.id.get()),
                 body,
                 uuid: base.uuid,
                 tag,
@@ -573,15 +578,17 @@ impl StructureMobFinalizer {
         let maps = Arc::clone(&self.mob_maps.read().unwrap());
         let (mut level, difficulty) = self.context(data, &maps, biome, structures);
         let body = (&mut base, &mut m);
-        let created = run_with_region_random(&mut level, random, difficulty, body, reason, group)?;
+        let (created, rides) =
+            run_with_region_random(&mut level, random, difficulty, body, reason, group)?;
         let mut mobs = vec![(base, m, raw)];
         mobs.extend(created.into_iter().map(|(base, _, m)| (base, m, None)));
         let root = mobs
             .iter()
-            .position(|(_, m, _)| m.extra.mount.is_none())
+            .position(|(base, _, _)| !rides.iter().any(|r| r.rider == base.id.get()))
             .unwrap_or(0);
         Some(tree(
             &mobs,
+            &rides,
             root,
             &self.dimension,
             &data.items,
@@ -679,7 +686,7 @@ mod tests {
             let mut random = LegacyRandom::new(4096);
             #[cfg(feature = "rng-trace")]
             sunrise_core::random::trace::set(true);
-            let created = run_with_region_random(
+            let (created, rides) = run_with_region_random(
                 &mut level,
                 &mut random,
                 difficulty,
@@ -698,13 +705,18 @@ mod tests {
             #[cfg(not(feature = "rng-trace"))]
             let draws = Vec::<String>::new();
             assert!(created.is_empty());
-            passenger.extra.mount = Some(villager_base.id.get());
+            assert!(rides.is_empty());
+            let rides = [PendingRide {
+                rider: passenger_base.id.get(),
+                vehicle: villager_base.id.get(),
+            }];
 
             let tag = Tag::Compound(tree(
                 &[
                     (villager_base, villager, None),
                     (passenger_base, passenger, None),
                 ],
+                &rides,
                 0,
                 "minecraft:overworld",
                 &data.items,

@@ -14,7 +14,6 @@ use sunrise_client::{
 };
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::{scoreboard as sb, text::Text};
-use sunrise_sim::store::column::SlotColumn;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{mobs::Mob, save::uuid_text};
 
@@ -265,12 +264,7 @@ impl crate::game::ClientGame<'_> {
             .map(|(t, name)| (t, name, true));
         // Who is riding whom: asked once per tag below, and rescanning every entity
         // for each tag made this quadratic in the number of loaded entities.
-        let ridden = collect_vehicle_ids(
-            &lp.common.lv.bodies.mobs,
-            |key| self.client.replicas.wire_of_key(key).map(|id| id.get()),
-            self.remote_vehicle_ids(),
-            self.local_vehicle(),
-        );
+        let ridden = collect_vehicle_ids(self.remote_vehicle_ids(), self.local_vehicle());
         for (t, name, player) in named.chain(players) {
             let TagMob {
                 key,
@@ -981,21 +975,11 @@ pub(in crate::game::client_side) fn name_tag_in_view(
 ///
 /// The local player's own model is keyed on its replica, so its ride shows here too (#9477).
 pub(in crate::game::client_side) fn collect_vehicle_ids(
-    mobs: &SlotColumn<Mob>,
-    wire_of: impl Fn(EntityKey) -> Option<u32>,
     ridden_vehicles: impl IntoIterator<Item = u32>,
     local_riding: Option<u32>,
 ) -> sunrise_core::fast_hash::FxHashSet<u32> {
     // LOOKUP
-    let mut ridden: sunrise_core::fast_hash::FxHashSet<u32> = mobs // LOOKUP
-        .iter()
-        .filter_map(|(_, o)| o.extra.mount)
-        .chain(
-            mobs.iter()
-                .filter_map(|(key, m)| m.extra.rider.and_then(|_| wire_of(key))),
-        )
-        .chain(ridden_vehicles)
-        .collect();
+    let mut ridden: sunrise_core::fast_hash::FxHashSet<u32> = ridden_vehicles.into_iter().collect();
     if let Some(riding) = local_riding {
         ridden.insert(riding);
     }
@@ -1414,12 +1398,8 @@ pub(in crate::game) mod tests {
     /// The local player's own model is keyed on its replica, so `ownNameTag` sees the ride too.
     #[test]
     fn vehicle_with_text_display_or_armor_stand_passenger_is_marked_ridden() {
-        let mut mobs = SlotColumn::<Mob>::default();
-        mobs.insert(EntityKey::from_parts(42, 0), player_mob());
-        let wire_of = |key: EntityKey| Some(key.slot());
-
         // 1. TextDisplay riding remote player 42
-        let ridden = collect_vehicle_ids(&mobs, wire_of, vec![42], None);
+        let ridden = collect_vehicle_ids(vec![42], None);
         assert!(
             ridden.contains(&42),
             "remote player 42 is ridden by text display"
@@ -1427,7 +1407,7 @@ pub(in crate::game) mod tests {
         assert!(!ridden.contains(&100), "local player 100 has no passenger");
 
         // 2. ArmorStand riding local player 100 is what its own model's ownNameTag checks (#9477)
-        let ridden_local = collect_vehicle_ids(&mobs, wire_of, vec![100], None);
+        let ridden_local = collect_vehicle_ids(vec![100], None);
         assert!(
             ridden_local.contains(&100),
             "local player 100 is ridden by armor stand"

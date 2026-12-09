@@ -9,7 +9,17 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
     let (mut hub, viewer, mut slab) = hub_with_a_guest();
     let (mut second, _sender_rx, mut second_slab) = hub_with_a_guest();
     let mut sender = second.guests.remove(0, &mut second_slab);
-    sender.player = slab.alloc();
+    let level = overworld(&hub);
+    sender.player = slab.alloc_at([0.5, 64.0, 0.5]);
+    {
+        let mut parts = slab.body_parts(sender.player).unwrap();
+        parts.body.install(|_| {
+            Box::new(crate::motion::PlayerMotion::for_test_at(
+                sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+            ))
+        });
+        parts.body.settle(crate::lan::HealthApply::Always);
+    }
     sender.conn = 2;
     sender.uuid = 2;
     sender.entity_id = 2;
@@ -21,7 +31,6 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
     hub.entity_types.insert("minecraft:player".into(), 0);
     let mut world = World::new(sunrise_world::registry::BlockStateId(0), 0);
     let mut next_entity = 3;
-    let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
     let mut ctx = TickCtx {
         level,
         game_time: 0,
@@ -53,8 +62,16 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
             .filter(|(index, _, _)| *index == 15)
             .collect::<Vec<_>>()
     };
+    let rest = crate::lan::track::LevelAtRest::assert_at_rest(0).unwrap();
 
+    hub.sync_player_state(1, &mut slab);
     hub.track_entities(&mut ctx, None, &slab);
+    if hub.take_drained_dirty(level).contains(&2) {
+        slab.body_parts(hub.guests[1].player)
+            .unwrap()
+            .body
+            .clear_synced_dirty_at_rest(&rest);
+    }
     assert_eq!(received(), [(15, serializer::HUMANOID_ARM, Value::Id(0))]);
 
     // Update through the play-phase ClientInformation handler. Right is the
@@ -77,7 +94,14 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
             &mut None,
             &mut slab,
         );
+        hub.sync_player_state(1, &mut slab);
         hub.track_entities(&mut ctx, None, &slab);
+        if hub.take_drained_dirty(level).contains(&2) {
+            slab.body_parts(hub.guests[1].player)
+                .unwrap()
+                .body
+                .clear_synced_dirty_at_rest(&rest);
+        }
         assert_eq!(received(), expected);
     }
 }

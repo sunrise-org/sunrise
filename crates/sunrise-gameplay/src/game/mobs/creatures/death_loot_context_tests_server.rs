@@ -37,7 +37,7 @@ fn load_loot(game: &crate::game::ServerGame<'_>) -> sunrise_world::loot::LootDat
         &Default::default(),
         game.res.item_defaults(),
         |_| {},
-        &crate::game::loot_facts::generation_sources(&tags),
+        &crate::game::loot_facts::generation_sources(&tags, game.items()),
     )
     .unwrap()
 }

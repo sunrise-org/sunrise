@@ -1,5 +1,5 @@
 // Test module extracted without changing its logical path.
-use super::base_at;
+use super::{base_at, mounted_on};
 use sunrise_gameplay::game::{ServerGame, server_side::ServerTurn};
 use sunrise_gameplay_common::minecart_seat::PASSENGER_Y;
 use sunrise_sim::store::cold::ColdBase;
@@ -204,7 +204,7 @@ fn cart_index_finds_the_mobs_a_scan_finds() {
                         .bodies
                         .mobs
                         .iter()
-                        .any(|(_, m)| m.extra.mount == Some(id));
+                        .any(|(mob, _)| mounted_on(lp, mob) == Some(key));
                     assert_eq!(
                         game.has_seated_passengers(lp, id),
                         ridden,
@@ -218,14 +218,6 @@ fn cart_index_finds_the_mobs_a_scan_finds() {
             move_to(game, lp, mob_keys[10], onto);
             let (rider, vehicle) = (id_of(lp, mob_keys[11]), id_of(lp, cart_keys[4]));
             assert!(game.try_mount_mob(lp, rider, vehicle));
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(mob_keys[11])
-                .unwrap()
-                .extra
-                .mount = Some(vehicle);
             check(game, lp, "one moved, one boarded");
             let at = position_of(lp, cart_keys[5]);
             let kind = kinds[0].clone();

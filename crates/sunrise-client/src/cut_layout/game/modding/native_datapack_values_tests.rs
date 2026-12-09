@@ -714,7 +714,6 @@ fn datapack_vanilla_values_agree_with_worldgen_and_invalidate_on_reload() {
                     };
                     let _server =
                         crate::game::client_side::remote_client::tests::connect_menu_test(game, lp);
-                    game.drain_test_remote_join(lp);
                     {
                         let remote = game.client.remote.as_mut().unwrap();
                         remote.logged_in = true;

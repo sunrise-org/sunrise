@@ -4,8 +4,8 @@ use super::*;
 use crate::{
     Backend, BackendMut, ChunkRef, DimensionKey, EntityId, EntityReadError, EntityRef, Host,
     IPayloadContext, Incarnation, LevelReadError, LevelRef, PAYLOAD_BUNDLE_LIMIT, PayloadAccepted,
-    PayloadBundle, PayloadBytes, PayloadSendError, PayloadToken, PlayerRecord, PlayerRef, Players,
-    ServerHost, ToClient, Wire, WorldEpoch,
+    PayloadBundle, PayloadBytes, PayloadSendError, PayloadToken, PlayerBodyRef, PlayerRecord,
+    PlayerRef, Players, ServerHost, ToClient, Wire, WorldEpoch,
 };
 use core::ops::ControlFlow;
 use std::collections::HashMap;
@@ -140,9 +140,23 @@ impl crate::prelude::EntityPositionBackend for Double {
         self.positions.get(&entity.id().get()).copied()
     }
 }
+impl crate::prelude::EntitiesBackend for Double {
+    fn player_body(&self, player: PlayerRef) -> Option<PlayerBodyRef> {
+        if !self.everyone.0.contains(&player) {
+            return None;
+        }
+        let id = EntityId::new(record_id(player))?;
+        Some(mod_vocab::__private::game::player_body_ref(
+            player,
+            id,
+            Incarnation::ENTITY,
+        ))
+    }
+}
 crate::impl_backend_areas!(
     Double,
     except(
+        entities,
         level_entities,
         level_chunks,
         entity_identity,

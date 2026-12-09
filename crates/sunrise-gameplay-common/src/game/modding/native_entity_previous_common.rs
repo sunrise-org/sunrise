@@ -66,6 +66,7 @@ pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg>
             Target::Trident(_) => {
                 column_old(&lp.common.lv.bodies.tridents, &lp.common.lv.store, key)
             }
+            Target::Eye(_) => column_old(&lp.common.lv.bodies.eyes, &lp.common.lv.store, key),
             Target::Dragon(_) => {
                 let dragon = lp.common.lv.bodies.dragons.get(key?)?;
                 Some(Old {
@@ -128,6 +129,7 @@ pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg>
             Target::Falling(_) => self.column_alive(lp, &lp.common.lv.bodies.falling, key),
             Target::Rocket(_) => self.column_alive(lp, &lp.common.lv.bodies.rockets, key),
             Target::Trident(_) => self.column_alive(lp, &lp.common.lv.bodies.tridents, key),
+            Target::Eye(_) => self.column_alive(lp, &lp.common.lv.bodies.eyes, key),
             // A client keeps a row it shows until the server removes it.
             Target::General(_) => self
                 .column_alive(lp, &lp.common.lv.bodies.general, key)

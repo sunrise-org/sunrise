@@ -394,6 +394,8 @@ fn a_sleeping_or_baby_frame_reads_as_the_model_lays_it() {
         let state = sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
             &villager,
             94,
+            None,
+            false,
             &pose_of(&villager, sunrise_core::geometry::Vec3::ZERO),
             0.5,
             glam::DVec3::ZERO,
@@ -425,6 +427,8 @@ fn own_yaw_is_independent_of_body_rotation_across_a_wrap() {
         let state = sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
             &mob,
             95,
+            None,
+            false,
             &pose_of(&mob, sunrise_core::geometry::Vec3::ZERO),
             0.5,
             glam::DVec3::ZERO,
@@ -457,6 +461,8 @@ fn extracted_living_signs_death_time_and_hurt_overlay_are_literal() {
             sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
                 mob,
                 96,
+                None,
+                false,
                 &pose_of(mob, sunrise_core::geometry::Vec3::ZERO),
                 0.5,
                 glam::DVec3::ZERO,

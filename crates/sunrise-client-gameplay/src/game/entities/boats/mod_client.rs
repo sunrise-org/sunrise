@@ -90,7 +90,7 @@ impl crate::game::ClientGame<'_> {
             .boats
             .remove(key)
             .expect("boat key is live");
-        self.tick_boat(lp, id, &mut boat, &mut pos, &mut vel, true);
+        self.tick_boat(lp, key, &mut boat, &mut pos, &mut vel, true);
         self.common.store_boat_back(&mut lp.common, key, id, boat);
         self.set_boat_motion(key, pos, vel);
     }

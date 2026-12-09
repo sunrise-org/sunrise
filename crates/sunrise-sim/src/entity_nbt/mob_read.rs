@@ -530,6 +530,7 @@ fn mob_from_nbt_at(
     }
     read_variant(&mut m, tag);
     m.fire_ticks = i32::from(number(tag.get("Fire")).unwrap_or(0) as i16);
+    base.fire_ticks = m.fire_ticks;
     // Entity.load: `input.getIntOr("Air", getMaxAirSupply())`, 4800 for a dolphin.
     m.air = number(tag.get("Air")).map_or(m.max_air_supply(), |air| air as i32);
     if m.species() == crate::mobs::Species::Allay {

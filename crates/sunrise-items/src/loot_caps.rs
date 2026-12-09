@@ -170,6 +170,14 @@ impl RegistryRows for ItemRegistries<'_> {
     fn has_tag(&self, registry: RowRegistry, tag: &Identifier, row: u32) -> bool {
         RegistryRows::has_tag(self.generation, registry, tag, row)
     }
+
+    fn tag_members(
+        &self,
+        registry: RowRegistry,
+        tag: &Identifier,
+    ) -> sunrise_world::rows::TagMembership<'_> {
+        RegistryRows::tag_members(self.generation, registry, tag)
+    }
 }
 
 impl LootRegistries for ItemRegistries<'_> {

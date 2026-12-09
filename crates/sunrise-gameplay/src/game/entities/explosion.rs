@@ -11,6 +11,7 @@ use sunrise_game_data::{Result, text::Text};
 use sunrise_gameplay_common::game::collider_rays::ColliderRays;
 use sunrise_gameplay_common::game::entity::{Blast, Entity};
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::{blocks::Fluid, items::ItemStack};
 use sunrise_level::collisions::SceneCollisions;
@@ -18,7 +19,6 @@ use sunrise_sim::health::DamageLevel;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::store::{
     base::{EntityBase, RemovalReason},
-    classes_generated::kind_spec,
     family::Family,
     key::EntityKey,
 };
@@ -256,7 +256,7 @@ fn blast_live(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> bool
 
 /// The family of the entity `key` names.
 fn blast_family(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> Option<Family> {
-    Some(kind_spec(lp.common.lv.store.base(key)?.kind)?.family)
+    store_family(lp.common.lv.store.base(key)?.kind)
 }
 
 /// The entities the blast's walk covers when no listener left a list, in storage order.
@@ -3087,7 +3087,25 @@ pub mod tests {
         m.push_from_explosion(&mut base.velocity, push);
         assert_eq!(m.health, health);
         pushed(&m, &base);
-        // A wither shrugs off a blast an undead caused, and is pushed.
+        // A wither shrugs off a blast a `#wither_friends` mob caused, and is pushed.
+        let friend = "minecraft:skeleton";
+        let id = |text: &str| sunrise_core::identifier::Identifier::parse(text).unwrap();
+        let friends = sunrise_game_data::tags::TagGeneration::bind_with_rows(
+            [(sunrise_world::rows::RowRegistry::ENTITY_TYPE, friend, 0)],
+            &sunrise_game_data::tags::TagSources {
+                entity_type: sunrise_game_data::tags::RegistrySource {
+                    ids: vec![id(friend)],
+                    tags: vec![(id("minecraft:wither_friends"), vec![id(friend)])],
+                },
+                entity_keys: vec![(
+                    mod_api::__private::entity_types::vanilla_key(friend).unwrap(),
+                    id(friend),
+                )],
+                ..Default::default()
+            },
+        );
+        let mut friends_level = sunrise_sim::health::TestLevel::with_damage_tags(0, friends);
+        let level = &mut friends_level.level();
         let (mut m, mut base) = mob(4, Species::Wither);
         let health = m.health;
         hurt_mob(level, &mut m, &mut base, true, Some(Species::Skeleton), hit);

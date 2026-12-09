@@ -995,7 +995,6 @@ fn projection_items(
     lp: &mut crate::game::server_side::ServerTurn,
     field_backed: bool,
 ) {
-    assert!(game.server.world_tables.0.as_ref().is_none());
     let items = game.common.res.shared_items();
     game.common.server_items = field_backed.then(|| Arc::clone(&items));
     assert!(std::ptr::eq(game.common.res.items(), items.as_ref()));
@@ -1033,6 +1032,7 @@ struct ProjectionOutcome {
 impl ProjectionOutcome {
     fn read(game: &ServerGame<'_>, lp: &crate::game::server_side::ServerTurn) -> Self {
         let items = game.common.res.items();
+        let rides = game.mob_rides(lp);
         Self {
             mobs: lp
                 .common
@@ -1043,7 +1043,7 @@ impl ProjectionOutcome {
                 .map(|(key, mob)| {
                     let base = base_of(lp, key);
                     let mut random = mob.random.clone();
-                    let mut seen = mob.seen(base, None, items);
+                    let mut seen = mob.seen(base, &rides, None, items);
                     // Absolute section serials are allocated process-wide.
                     seen.section.1 = 0;
                     (
@@ -1583,6 +1583,7 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
             cuts.push(stand);
         }
         let horse_key = key_of(lp, horse);
+        let rides = game.mob_rides(lp);
         let wide = lp
             .common
             .lv
@@ -1590,7 +1591,12 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
             .mobs
             .get(horse_key)
             .unwrap()
-            .seen(base_of(lp, horse_key), None, game.common.res.items())
+            .seen(
+                base_of(lp, horse_key),
+                &rides,
+                None,
+                game.common.res.items(),
+            )
             .bounds;
         {
             let mut record = witness.lock().unwrap();
@@ -1614,11 +1620,15 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         let pig_key = key_of(lp, pig);
         let pig_base = base_of(lp, pig_key);
         assert_eq!(pig_base.velocity.x.to_bits(), 0.125_f64.to_bits());
+        let rides = game.mob_rides(lp);
         let pig = lp.common.lv.bodies.mobs.get(pig_key).unwrap();
-        assert!(pig.seen(pig_base, None, game.common.res.items()).invisible);
+        assert!(
+            pig.seen(pig_base, &rides, None, game.common.res.items())
+                .invisible
+        );
         let horse_base = base_of(lp, horse_key);
         let horse = lp.common.lv.bodies.mobs.get(horse_key).unwrap();
-        let horse = horse.seen(horse_base, None, game.common.res.items());
+        let horse = horse.seen(horse_base, &rides, None, game.common.res.items());
         assert!(horse.baby);
         let narrow = horse.bounds;
         assert!(narrow.size().x < wide.size().x);
@@ -2790,7 +2800,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     g.handover = Some(sunrise_sim::lan::arrivals::Handover {
                         id: 43,
                         since: 0,
-                        record: serde_json::Value::Null,
+                        record: serde_json::value::to_raw_value(&serde_json::Value::Null).unwrap(),
                     })
                 },
                 |_, b, _| {

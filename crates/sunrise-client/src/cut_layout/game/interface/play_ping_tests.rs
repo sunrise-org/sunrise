@@ -483,7 +483,10 @@ fn handover_guest_play_ping_survives_the_acknowledgement_filter() {
     let handover = sunrise_sim::lan::arrivals::Handover {
         id: 0x1234,
         since: 123,
-        record: serde_json::json!({"fixture": "handover-state-sentinel"}),
+        record: serde_json::value::to_raw_value(
+            &serde_json::json!({"fixture": "handover-state-sentinel"}),
+        )
+        .unwrap(),
     };
     game.with_turn(|game, lp| {
         game.server

@@ -386,7 +386,15 @@ impl ServerGame<'_> {
             "minecraft:{}",
             VILLAGER_TYPES[m.extra.variant as usize % VILLAGER_TYPES.len()]
         );
-        session.take_mob_clock(m);
+        let ridden = m.rider.is_some()
+            || lp
+                .common
+                .lv
+                .store
+                .riding()
+                .first_passenger(ServerOccupant::Entity(key))
+                .is_some();
+        session.take_mob_clock(m, ridden);
         let at = base.position();
         session.origin = [at.x, at.y, at.z];
         let (id, name) = (
@@ -525,9 +533,10 @@ impl ServerGame<'_> {
     pub(in crate::game) fn merchant_sync_in(
         session: &mut merchant::Session,
         mob: Option<(&Mob, &EntityBase)>,
+        ridden: bool,
     ) {
         if let Some((m, base)) = mob {
-            session.take_mob_clock(m);
+            session.take_mob_clock(m, m.rider.is_some() || ridden);
             let at = base.position();
             session.origin = [at.x, at.y, at.z];
         }

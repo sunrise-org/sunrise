@@ -11,15 +11,16 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) {
-        self.common.edit_command_cart(&mut lp.common, id, |c| {
+        let Some(key) =
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+        else {
+            return;
+        };
+        self.common.edit_command_cart(&mut lp.common, key, |c| {
             c.synced_command.clone_from(&c.command.command);
             c.sync_command_output();
         });
-        if let Some(key) =
-            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
-        {
-            self.sync_cart_slots(lp, key);
-        }
+        self.sync_cart_slots(lp, key);
     }
 
     /// `BaseCommandBlock.performCommand` for the cart: false when it already ran this game tick.
@@ -35,14 +36,15 @@ impl crate::game::ServerGame<'_> {
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
         let here = self.installed_level_id(lp);
-        let Some(at) =
+        let Some(key) =
             sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
-                .and_then(|key| lp.common.lv.store.base(key))
-                .map(|base| base.position())
         else {
             return false;
         };
-        let Some(prepared) = self.common.edit_command_cart(&mut lp.common, id, |c| {
+        let Some(at) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+            return false;
+        };
+        let Some(prepared) = self.common.edit_command_cart(&mut lp.common, key, |c| {
             use std::ops::ControlFlow::{Break, Continue};
             if c.command.last_execution == game_time {
                 return Break(false);
@@ -85,9 +87,9 @@ impl crate::game::ServerGame<'_> {
         if let Some((command, source)) = command {
             let successes = self.run_as_game_master(lp, &command, source);
             self.common
-                .edit_command_cart(&mut lp.common, id, |c| c.command.success_count = successes);
+                .edit_command_cart(&mut lp.common, key, |c| c.command.success_count = successes);
         }
-        self.common.edit_command_cart(&mut lp.common, id, |c| {
+        self.common.edit_command_cart(&mut lp.common, key, |c| {
             c.command.last_execution = if c.command.update_last_execution {
                 game_time
             } else {
@@ -104,7 +106,12 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         format: impl FnOnce(Text) -> Text,
     ) {
-        let updated = self.common.edit_command_cart(&mut lp.common, id, |c| {
+        let Some(key) =
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+        else {
+            return;
+        };
+        let updated = self.common.edit_command_cart(&mut lp.common, key, |c| {
             if !c.command.track_output {
                 return false;
             }
@@ -167,9 +174,14 @@ impl crate::game::ServerGame<'_> {
             .ui
             .rules
             .bool_at(sunrise_game_data::gamerules::vanilla::COMMAND_BLOCKS_WORK);
+        let Some(key) =
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+        else {
+            return;
+        };
         if self
             .common
-            .edit_command_cart(&mut lp.common, id, |c| {
+            .edit_command_cart(&mut lp.common, key, |c| {
                 c.command.set_command(&command);
                 c.command.track_output = track_output;
                 if !track_output {

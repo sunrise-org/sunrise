@@ -811,7 +811,6 @@ pub(in crate::game) mod tests {
                     yaw: 0.0,
                     pitch: 0.0,
                     knot_check: None,
-                    eye: None,
                     interaction: None,
                 };
                 let (id, entry_key) = admit(game, lp, kind, at, |b, key| {

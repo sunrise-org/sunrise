@@ -15,10 +15,9 @@ use mod_api::{EntityRef, MoveCause, MoveWriteError};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{
     collision_source::Mover, entity_sections::EntitySectionsGameExt1 as _, move_gate::MoveWho,
+    native_entity_refs_common::store_family,
 };
-use sunrise_sim::store::{
-    classes_generated::kind_spec, family::Family, key::EntityKey, occupant::ServerOccupant,
-};
+use sunrise_sim::store::{family::Family, key::EntityKey, occupant::ServerOccupant};
 use sunrise_world::entity_move::MoverType;
 
 /// `Level.isInSpawnableBounds` and `/tp`'s limits: 30,000,000 blocks out,
@@ -306,6 +305,7 @@ impl crate::game::ServerGame<'_> {
             | Target::Cloud(_)
             | Target::Spawner(_)
             | Target::Bolt(_)
+            | Target::Eye(_)
             | Target::Other(_) => {
                 let key = self
                     .server_entity_key(lp, entity)
@@ -364,7 +364,7 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<(EntityKey, Family)> {
         let key = self.server_entity_key(lp, entity)?;
-        let family = kind_spec(lp.common.lv.store.base(key)?.kind)?.family;
+        let family = store_family(lp.common.lv.store.base(key)?.kind)?;
         matches!(
             family,
             Family::Mob
@@ -1175,7 +1175,6 @@ pub(in crate::game) mod tests {
                     dist_to_target: 0.0,
                     reached: true,
                 });
-                mob.extra.mount = Some(42);
                 mob.extra.passenger = true;
                 mob.fall_distance = 5.0;
                 let mob_id = game.take_entity_id();
@@ -1189,6 +1188,30 @@ pub(in crate::game) mod tests {
                 base.velocity.y = -2.0;
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let mob_key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let vehicle_mob = Mob::new(
+                    game.res.mob_types().get("minecraft:pig").unwrap().clone(),
+                    0.0,
+                );
+                let vehicle_id = game.take_entity_id();
+                let vehicle_base = EntityBase::new(
+                    mod_api::EntityId::new(vehicle_id).unwrap(),
+                    vehicle_mob.kind.type_key,
+                    [0, 0, 0, vehicle_id as i32],
+                    Vec3::ZERO,
+                    DEFAULT_MAX_AIR,
+                );
+                game.admit_new_mob(lp, vehicle_base, ColdBase::new(), vehicle_mob);
+                let rider_actor = game.mint_wire_actor(lp, mob_id).unwrap();
+                let vehicle_actor = game.mint_wire_actor(lp, vehicle_id).unwrap();
+                game.start_riding_actor(
+                    lp,
+                    rider_actor,
+                    vehicle_actor,
+                    true,
+                    crate::game::server_side::ride_transitions::RideCause::Load,
+                )
+                .unwrap();
+                assert_eq!(game.seated_passenger_vehicle(lp, mob_id), Some(vehicle_id));
                 let entity = game.entity(lp, mob_id).unwrap();
                 fixture_resident_column(&mut lp.common.lv.world, (0, -1));
                 assert!(entity.teleport_to(
@@ -1198,8 +1221,8 @@ pub(in crate::game) mod tests {
                 ));
                 let mob = lp.common.lv.bodies.mobs.get(mob_key).unwrap();
                 assert!(mob.ai.nav.path.is_none());
-                assert!(mob.extra.mount.is_none());
                 assert!(!mob.extra.passenger);
+                assert_eq!(game.seated_passenger_vehicle(lp, mob_id), None);
                 assert_eq!(mob.fall_distance, 5.0);
                 assert_eq!(lp.common.lv.store.base(mob_key).unwrap().velocity.y, 0.0);
                 assert_eq!(entity.position(&game.at_ref(lp)), Some([5.0, 70.0, -3.0]));
@@ -1241,7 +1264,6 @@ pub(in crate::game) mod tests {
                             size_answer: None,
                             attachment_lifetime: Default::default(),
                             knot_check: None,
-                            eye: None,
                             interaction: None,
                             id: 0,
                             kind: "minecraft:marker".into(),

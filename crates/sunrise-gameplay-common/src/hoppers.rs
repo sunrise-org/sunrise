@@ -160,8 +160,8 @@ pub fn items_reach_area<O: OccupantKey>(
     })
 }
 /// `ChestBlock.isCatSittingOnChest`: a sitting cat whose box meets the block above `key`.
-pub fn cat_sitting_above<O: OccupantKey>(
-    store: &EntityStore<O>,
+pub fn cat_sitting_above(
+    store: crate::game::LevelEntities<'_>,
     bodies: &crate::game::resident_state::LevelBodies,
     key: Pos,
 ) -> bool {

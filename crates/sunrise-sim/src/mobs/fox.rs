@@ -737,10 +737,13 @@ impl TeleportConsumeWorld for Teleporter<'_, '_> {
         Ok(self.world.world.shape.logical_height)
     }
     fn is_passenger(&mut self) -> Result<bool, Infallible> {
-        Ok(self.mob.extra.passenger)
+        Ok(self.world.rides.vehicle(self.base.id.get()).is_some())
     }
     fn stop_riding(&mut self) -> Result<(), Infallible> {
-        riders::stop_riding(self.mob, self.base, None);
+        self.events.push(MobEvent::StopRiding {
+            mob: self.base.id.get(),
+            at: None,
+        });
         Ok(())
     }
     fn position(&mut self) -> Result<Vec3, Infallible> {
@@ -942,7 +945,7 @@ impl Goal for StrollThroughVillage {
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         let w = cx.w;
-        if riders::mob_controlled(m, w) {
+        if riders::mob_controlled(cx.base.id.get(), m, w) {
             return false;
         }
         // Level.isBrightOutside: never in a dimension with a fixed time
@@ -2366,7 +2369,12 @@ mod seek_shelter_tests {
         let mut villager = Mob::new(Arc::new(kind), 0.0);
         let base = crate::mobs::living::test_base(&villager, 2, Vec3::new(5.5, 1.0, 5.5));
         villager.extra.meeting = Some([5, 1, 5]);
-        villager.seen(&base, None, &crate::items::Items::empty())
+        villager.seen(
+            &base,
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )
     }
 
     /// `SeekShelterGoal.canUse` for a fox under open sky, its 100-tick wait
@@ -2427,7 +2435,12 @@ mod defend_tests {
         kind.species = Species::Zombie;
         let zombie = Mob::new(Arc::new(kind), 0.0);
         let base = crate::mobs::living::test_base(&zombie, ZOMBIE, Vec3::new(0.5, 64.0, 3.5));
-        zombie.seen(&base, None, &crate::items::Items::empty())
+        zombie.seen(
+            &base,
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )
     }
 
     /// `Fox.DefendTrustedTargetGoal`: a fox whose trusted player was hit takes

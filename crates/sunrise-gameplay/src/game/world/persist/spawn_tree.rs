@@ -177,14 +177,7 @@ impl SpawnTree {
                         }
                         sunrise_sim::store::codec::load_tags_fresh(raw, &mut cold);
                     }
-                    let id =
-                        game.install_loaded_mob(lp, id, (base, cold, mob, uuid), tag, mount, false);
-                    if let Some(id) = id
-                        && let Some(vehicle) = mount.and_then(|id| game.mob_object_mut(lp, id))
-                    {
-                        vehicle.extra.rider.get_or_insert(id);
-                    }
-                    id
+                    game.install_loaded_mob(lp, id, (base, cold, mob, uuid), tag, mount, false)
                 }
                 Node::General(slot, record) if resident => {
                     Some(game.insert_general_row(lp, slot, record, &tag, mount))
@@ -207,16 +200,16 @@ impl crate::game::ServerGame<'_> {
         let mut ids = Vec::new();
         for sunrise_sim::vanillagen::GeneratedMob {
             id: provisional,
-            mut body,
+            mount,
+            body,
             uuid,
             tag,
         } in pack
         {
-            let mount = body.extra.mount.and_then(|old| {
+            let mount = mount.and_then(|old| {
                 ids.iter()
                     .find_map(|&(provisional, real)| (provisional == old).then_some(real))
             });
-            body.extra.rider = None;
             let real = commit_next_entity_id(&mut self.server.next_entity);
             let tag = Tag::Compound(tag);
             let Some((base, cold, _)) =
@@ -230,9 +223,6 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             ids.push((provisional, id));
-            if let Some(vehicle) = mount.and_then(|id| self.mob_object_mut(lp, id)) {
-                vehicle.extra.rider.get_or_insert(id);
-            }
         }
     }
 }

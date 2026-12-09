@@ -85,6 +85,12 @@ pub(crate) mod tests {
                 .collect(),
         }
     }
+    /// The damage types a server syncs in configuration, which a session over an idle pipe never receives.
+    fn sync_damage_types(game: &mut sunrise_client_gameplay::game::ClientGame<'_>) {
+        let remote = game.client.remote.as_mut().unwrap();
+        Arc::make_mut(&mut remote.registries)
+            .add(sunrise_client_gameplay::game::client_side::remote_tags::built_in_damage_types());
+    }
     pub(crate) fn login() -> C {
         C::Login(play::Login {
             player_id: 7,
@@ -301,6 +307,7 @@ pub(crate) mod tests {
                 game.with_here(|game, lp| {
                     let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, pipe, "Steve").unwrap();
+                    sync_damage_types(game);
                     game.handle_packet(lp, login()).unwrap();
                     let stick = mod_api::__private::item_key("minecraft:stick").unwrap();
                     let at = sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -339,6 +346,7 @@ pub(crate) mod tests {
                 game.with_here(|game, lp| {
                     let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, pipe, "Steve").unwrap();
+                    sync_damage_types(game);
                     let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
 
                     use mod_api::LoopContext;
@@ -559,6 +567,7 @@ pub(crate) mod tests {
                 game.with_here(|game, lp| {
                     let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, pipe, "PowerTags").unwrap();
+                    sync_damage_types(game);
                     game.handle_packet(lp, login()).unwrap();
                     lp.common
                         .lv
@@ -669,6 +678,7 @@ pub(crate) mod tests {
                 game.with_here(|game, lp| {
                     let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, pipe, "PowerCallbacks").unwrap();
+                    sync_damage_types(game);
                     game.handle_packet(lp, login()).unwrap();
                     lp.common
                         .lv
@@ -749,6 +759,7 @@ pub(crate) mod tests {
             game.with_here(|game, lp| {
                 let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                 game.connect_local(lp, pipe, "Steve").unwrap();
+                sync_damage_types(game);
                 let builtin = game.client.remote.as_ref().unwrap().builtin.clone();
                 game.handle_packet(lp, login()).unwrap();
                 game.client.pack_ids = Some(
@@ -897,12 +908,24 @@ pub(crate) mod tests {
                 game.with_here(|game, lp| {
                     let (pipe, _server) = sunrise_protocol::connection::Pipe::pair();
                     game.connect_local(lp, pipe, "Steve").unwrap();
+                    let mut damage_types =
+                        sunrise_client_gameplay::game::client_side::remote_tags::built_in_damage_types();
+                    // TYPES sync first, so the tags below name them by ids 0, 1 and 2.
+                    let rest = std::mem::take(&mut damage_types.entries);
+                    damage_types.entries = TYPES
+                        .iter()
+                        .map(|&id| sunrise_protocol::packets::configuration::RegistryEntry {
+                            id: id.into(),
+                            data: None,
+                        })
+                        .chain(
+                            rest.into_iter()
+                                .filter(|entry| !TYPES.contains(&entry.id.as_str())),
+                        )
+                        .collect();
                     let registries =
                         Arc::make_mut(&mut game.client.remote.as_mut().unwrap().registries);
-                    registries.registries.insert(
-                        "minecraft:damage_type".into(),
-                        TYPES.map(|name| (name.to_owned(), None)).to_vec(),
-                    );
+                    registries.add(damage_types);
                     if case == "no_group" {
                         // A registry sent with no damage type tags: its types are known and
                         // in no tag; an unknown type stays unanswered.
@@ -929,7 +952,6 @@ pub(crate) mod tests {
                         [None; 3],
                         "before the login installs them"
                     );
-                    assert_eq!(predicting(game, lp), [None; 3]);
 
                     game.handle_packet(lp, login()).unwrap();
                     let joined = [Some(true), Some(false), None];

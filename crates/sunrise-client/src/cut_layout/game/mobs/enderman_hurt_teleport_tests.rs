@@ -88,6 +88,24 @@ fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
     lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
+fn mount_id(lp: &ServerTurn, id: u32) -> Option<u32> {
+    use sunrise_sim::store::occupant::ServerOccupant;
+    let store = &lp.common.lv.store;
+    let vehicle = store
+        .riding()
+        .vehicle_of(ServerOccupant::Entity(entity_key(lp, id)?))?;
+    store.base(vehicle.entity_key()?).map(|base| base.id.get())
+}
+
+fn rider_id(lp: &ServerTurn, id: u32) -> Option<u32> {
+    use sunrise_sim::store::occupant::ServerOccupant;
+    let store = &lp.common.lv.store;
+    let rider = store
+        .riding()
+        .first_passenger(ServerOccupant::Entity(entity_key(lp, id)?))?;
+    store.base(rider.entity_key()?).map(|base| base.id.get())
+}
+
 fn position_of(lp: &ServerTurn, id: u32) -> Vec3 {
     let key = entity_key(lp, id).unwrap();
     lp.common.lv.store.base(key).unwrap().position()
@@ -371,22 +389,18 @@ fn a_teleporting_shulker_leaves_its_rider_behind() {
                 "seed {seed}: not mounted"
             );
             game.settle_hurt_teleports(lp).unwrap();
-            let s_key = entity_key(lp, id).unwrap();
-            let z_key = entity_key(lp, rider).unwrap();
-            let s = lp.common.lv.bodies.mobs.get(s_key).unwrap();
-            let z = lp.common.lv.bodies.mobs.get(z_key).unwrap();
             let (s_pos, z_pos) = (position_of(lp, id), position_of(lp, rider));
             if s_pos.distance(at) > 0.5 {
                 teleported += 1;
-                assert_eq!(z.extra.mount, None, "seed {seed}: still riding");
-                assert_eq!(s.extra.rider, None, "seed {seed}: still carrying");
+                assert_eq!(mount_id(lp, rider), None, "seed {seed}: still riding");
+                assert_eq!(rider_id(lp, id), None, "seed {seed}: still carrying");
                 assert!(
                     z_pos.distance(at) < 2.0,
                     "seed {seed}: rider at {z_pos:?}, shulker left {at:?}"
                 );
             } else {
                 assert_eq!(
-                    z.extra.mount,
+                    mount_id(lp, rider),
                     Some(id),
                     "seed {seed}: thrown off without a teleport"
                 );
@@ -423,6 +437,10 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
         // What `after_hurt` leaves for a low-health teleport.
         mob.extra.flag = true;
         let uuid = game.level.player_uuid;
+        let rides = sunrise_gameplay::game::server_side::ServerAtRef {
+            g: &*game,
+            lp: &*lp,
+        };
         let others: Vec<_> = lp
             .common
             .lv
@@ -434,6 +452,7 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
                 Some(sunrise_gameplay_common::game::creatures::seen(
                     m,
                     base,
+                    &rides,
                     uuid,
                     game.items(),
                 ))

@@ -362,7 +362,10 @@ impl crate::game::ServerGame<'_> {
                     .map(|tables| tables.packed_registries.clone()),
                 tables.advancements.clone(),
                 &staged.items.loot_generation_arc(),
-                &crate::game::loot_facts::generation_sources(staged.tag_generation()),
+                &crate::game::loot_facts::generation_sources(
+                    staged.tag_generation(),
+                    &staged.items,
+                ),
             )
             .map_err(|error| ReloadStageError::DataSource(format!("world registries: {error}")))?;
             Some((tables, wire))

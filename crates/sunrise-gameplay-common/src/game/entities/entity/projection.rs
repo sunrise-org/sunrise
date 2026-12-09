@@ -294,10 +294,14 @@ impl EntityProjection for Knot {
     }
 }
 
-impl EntityProjection for EyeOfEnder {
+impl EntityProjection for ProjectedBody<'_, EyeOfEnder> {
     #[inline(always)]
     fn projected_position(&self) -> Vec3 {
-        Vec3::new(self.position.x, self.position.y, self.position.z)
+        self.base.position()
+    }
+    #[inline(always)]
+    fn projected_rotation(&self) -> Option<[f32; 2]> {
+        Some([self.base.yaw, self.base.pitch])
     }
 }
 
@@ -347,7 +351,7 @@ impl EntityProjection for GuestRead<'_> {
     }
 }
 
-/// Local-body lookup on `CommonGame`; side-specific authority and replica fallbacks stay with callers.
+/// Local-body lookup in the server's level store; a client reads its replicas through `side_entity_projection` instead.
 #[inline(always)]
 pub fn with_common_entity_projection<R>(
     lp: &crate::game::CommonTurn,
@@ -390,6 +394,7 @@ pub fn with_common_entity_projection<R>(
         Target::Fangs(id) => based!(bodies.fangs, id),
         Target::Spawner(id) => based!(bodies.ominous_spawners, id),
         Target::Knot(id) => bodies.knots.get(key(id)?).map(|e| visit(e)),
+        Target::Eye(id) => based!(bodies.eyes, id),
         Target::General(id) => based!(bodies.general, id),
         Target::DragonPart(id) => {
             let part = lp

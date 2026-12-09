@@ -4,7 +4,6 @@
 //! `ServerboundSetCommandMinecartPacket` with `handleSetCommandMinecart`.
 use super::{command_blocks::CommandBlockScreen, minecarts::CartKind};
 use sunrise_game_data::text::Text;
-use sunrise_gameplay_common::game::commands_common::entity_key_of;
 use sunrise_level::command_block::Mode;
 use sunrise_protocol::packets::play::{self, Serverbound as S};
 
@@ -16,7 +15,8 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: u32,
     ) {
-        let Some(block) = entity_key_of(&lp.common.lv.store, id)
+        let Some(block) = mod_api::EntityId::new(id)
+            .and_then(|id| self.client.replicas.key_by_wire(id))
             .and_then(|key| lp.common.lv.bodies.carts.get(key))
             .filter(|c| c.kind == CartKind::CommandBlock)
             .map(|c| c.command.clone())
@@ -42,10 +42,13 @@ impl crate::game::ClientGame<'_> {
         }
         let command = s.command.value().to_owned();
         let track_output = s.track_output;
+        let key = mod_api::EntityId::new(id).and_then(|id| self.client.replicas.key_by_wire(id));
         // The output button set the cart's own flag as it was pressed.
-        self.common.edit_command_cart(&mut lp.common, id, |c| {
-            c.command.track_output = track_output
-        });
+        if let Some(key) = key {
+            self.common.edit_command_cart(&mut lp.common, key, |c| {
+                c.command.track_output = track_output
+            });
+        }
         self.send(
             lp,
             S::SetCommandMinecart(play::SetCommandMinecart {
@@ -54,9 +57,9 @@ impl crate::game::ClientGame<'_> {
                 track_output,
             }),
         );
-        if !track_output {
+        if !track_output && let Some(key) = key {
             self.common
-                .edit_command_cart(&mut lp.common, id, |c| c.command.last_output = None);
+                .edit_command_cart(&mut lp.common, key, |c| c.command.last_output = None);
         }
     }
 }

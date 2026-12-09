@@ -1101,7 +1101,7 @@ fn serve_inner(
             items.clone(),
             res.biomes(),
             items.loot_generation_arc(),
-            crate::game::loot_facts::owned_generation_sources(Arc::new(tags)),
+            crate::game::loot_facts::owned_generation_sources(Arc::new(tags), &items),
         ),
     };
     let mut server = match startup::time("server.game_new", || {

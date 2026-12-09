@@ -2388,12 +2388,12 @@ pub fn face_body_to_yaw(m: &mut Mob) {
     }
 }
 /// `Mob.tickHeadTurn` as a client replica runs it, `face_body_to_yaw` first; false for a `Mannequin`, whose `LivingEntity.tickHeadTurn` the caller applies.
-pub fn client_body_control(m: &mut Mob, base: &EntityBase) -> bool {
+pub fn client_body_control(m: &mut Mob, base: &EntityBase, rides: &dyn super::MobRides) -> bool {
     face_body_to_yaw(m);
-    body_control(m, base)
+    body_control(m, base, rides)
 }
 /// The species' `BodyRotationControl.clientTick`; false for a `Mannequin`.
-fn body_control(m: &mut Mob, base: &EntityBase) -> bool {
+fn body_control(m: &mut Mob, base: &EntityBase, rides: &dyn super::MobRides) -> bool {
     if m.species() == Species::Mannequin {
         return false;
     }
@@ -2406,7 +2406,7 @@ fn body_control(m: &mut Mob, base: &EntityBase) -> bool {
             m.body_yaw = m.yaw;
         }
         Species::HappyGhast => {
-            if super::equine::is_vehicle(m) {
+            if super::equine::is_vehicle(m, base.id.get(), rides) {
                 m.head_yaw = m.yaw;
                 m.body_yaw = m.head_yaw;
             }
@@ -2442,7 +2442,7 @@ pub fn finish_tick(
         super::rabbit::post_tick(m);
     }
     // A mannequin keeps the generic turn here until its server tick routes `LivingEntity.tickHeadTurn`.
-    if !body_control(m, base) && m.alive() {
+    if !body_control(m, base, w.rides) && m.alive() {
         m.body_rotation_tick(base);
     }
     events.append(&mut m.outbox);
@@ -3807,7 +3807,9 @@ fn continue_base_tick(
                     // `ambientSoundTime++` and `-getAmbientSoundInterval()`, in int arithmetic.
                     m.ambient_timer = m.ambient_timer.wrapping_add(1);
                     if roll < t {
-                        m.ambient_timer = m.ambient_interval().wrapping_neg();
+                        let ridden =
+                            m.rider.is_some() || w.rides.first_passenger(base.id.get()).is_some();
+                        m.ambient_timer = m.ambient_interval(ridden).wrapping_neg();
                         super::entity_sounds::ambient(m, base, w, events);
                     }
                 }
@@ -4206,17 +4208,18 @@ impl Mob {
     /// bats and shulkers are never moved by others, nor is a mob on a climbable
     /// block (`onClimbable`, cached by the last tick), nor a ridden horse
     /// (`AbstractHorse.isPushable` is `!isVehicle`).
-    pub fn pushable(&self) -> bool {
-        self.pushable_on(self.on_climbable)
+    pub fn pushable(&self, id: u32, rides: &dyn super::MobRides) -> bool {
+        self.pushable_on(self.on_climbable, id, rides)
     }
 
-    fn pushable_on(&self, climbable: bool) -> bool {
+    fn pushable_on(&self, climbable: bool, id: u32, rides: &dyn super::MobRides) -> bool {
         self.alive()
             && !matches!(self.species(), Species::Bat | Species::Shulker)
             && !climbable
             && (self.species() != Species::Creaking || super::creaking::can_move(self))
             && (self.species() != Species::Warden || !super::warden::digging_or_emerging(self))
-            && !(super::equine::is_equine(self.species()) && super::equine::is_vehicle(self))
+            && !(super::equine::is_equine(self.species())
+                && super::equine::is_vehicle(self, id, rides))
     }
 }
 /// LivingEntity.onClimbable for the pusher (Spider.onClimbable: climbing a wall).
@@ -4327,8 +4330,9 @@ fn apply_entity_pushes(
             return;
         }
     }
-    let self_pushable = m.pushable() && !super::equine::is_vehicle(m);
-    let root = root_vehicle(w, base.id.get(), m.extra.mount);
+    let self_pushable =
+        m.pushable(base.id.get(), w.rides) && !super::equine::is_vehicle(m, base.id.get(), w.rides);
+    let root = root_vehicle(w, base.id.get());
     for &(who, _, join) in &targets {
         let (at, sleeping, same, pushable) = match who {
             Who::Player => {
@@ -4339,8 +4343,7 @@ fn apply_entity_pushes(
                 if resumed && identity != player_before_hurt {
                     continue;
                 }
-                let same = identity
-                    .is_some_and(|(_, id)| root_vehicle(w, id, player.riding_vehicle) == root);
+                let same = identity.is_some_and(|(_, id)| root_vehicle(w, id) == root);
                 (
                     player.position,
                     player.sleeping,
@@ -4362,14 +4365,14 @@ fn apply_entity_pushes(
                     else {
                         continue;
                     };
-                    live.pushable_on(on_climbable(live, live_base, w))
+                    live.pushable_on(on_climbable(live, live_base, w), id, w.rides)
                 } else {
                     peer.pushable
                 };
                 (
                     peer.position,
                     peer.sleeping,
-                    root_vehicle(w, id, peer.vehicle) == root,
+                    root_vehicle(w, id) == root,
                     pushable && !peer.is_vehicle,
                 )
             }
@@ -5051,6 +5054,7 @@ mod server_ai_brain_tests {
                 let mut level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut m = Mob::new(Arc::new(types.types[name].clone()), 0.0);
+                m.random = sunrise_core::random::LegacyRandom::new(2);
                 let mut base = crate::mobs::living::test_base(&m, 2, Vec3::new(3.5, 64.0, 0.5));
                 // `tickCount` 5, id 2: 7 is odd, so only the running goals tick.
                 m.age = 5;
@@ -5123,6 +5127,7 @@ mod server_ai_brain_tests {
                     let mut level = crate::health::TestLevel::new(0);
                     let mut events = Vec::new();
                     let mut m = Mob::new(Arc::new(types.types[name].clone()), 0.0);
+                    m.random = sunrise_core::random::LegacyRandom::new(2);
                     let mut base = crate::mobs::living::test_base(&m, 2, Vec3::new(3.5, 64.0, 0.5));
                     m.extra.piglin.sensor_wait = 1;
                     // Standing on the floor, as after a tick there.
@@ -5766,7 +5771,10 @@ fn species_ai_step(
             }
         }
         Species::Chicken => farm::chicken_ai_step(m, base, w, events),
-        Species::Parrot => super::parrot::calculate_flapping(m, base),
+        Species::Parrot => {
+            let passenger = w.rides.vehicle(base.id.get()).is_some();
+            super::parrot::calculate_flapping(m, base, passenger);
+        }
         Species::Armadillo => super::armadillo::tick(m),
         Species::Frog => super::frog::tick(m),
         Species::Goat => super::goat::tick(m),
@@ -5796,8 +5804,8 @@ pub fn despawn_check(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
 /// sulfur cube holding a block or let out of a bucket, a fish or axolotl let
 /// out of a bucket and every tadpole (`AbstractFish`/`Axolotl`: `fromBucket()`).
 /// The spawn caps do not count these mobs either (`NaturalSpawner.createState`).
-pub fn requires_custom_persistence(m: &Mob) -> bool {
-    super::riders::keeps_alive(m)
+pub fn requires_custom_persistence(id: u32, m: &Mob, rides: &dyn super::MobRides) -> bool {
+    super::riders::keeps_alive(id, rides)
         || super::aquatic::from_bucket(m)
         || m.extra.leash.is_some()
         || super::raider::state(m).is_some_and(|s| s.raid_id.is_some())
@@ -5828,7 +5836,7 @@ fn check_despawn(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
         return true;
     };
     let d = m.distance_sqr(base, p);
-    let persistent = m.persistent || requires_custom_persistence(m);
+    let persistent = m.persistent || requires_custom_persistence(base.id.get(), m, w.rides);
     // removeWhenFarAway: animals, villagers, golems, patrols and raiders,
     // zombie villagers being cured and ridden mobs stay, bar the two felines.
     let feline_goes = feline_removed_when_far(m.species(), m.extra.tame || m.extra.trusting, m.age);
@@ -5837,7 +5845,7 @@ fn check_despawn(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
         || m.kind.category == "creature" && m.kind.flags.animal && !m.extra.jockey && !feline_goes
         || super::raider::keeps_alive(m, d)
         || super::zombie_villager::keeps_alive(m)
-        || super::riders::keeps_alive(m));
+        || super::riders::keeps_alive(base.id.get(), w.rides));
     // MobCategory.getDespawnDistance / getNoDespawnDistance
     let despawn = if m.kind.category == "water_ambient" {
         64.0
@@ -6459,9 +6467,15 @@ pub fn accepts_damage(
     }
 }
 /// Reactions after taking damage (sounds, anger).
-pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage, tags: &TagGeneration) {
+pub fn after_hurt(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    rides: &dyn super::MobRides,
+    source: &Damage,
+    tags: &TagGeneration,
+) {
     match m.species() {
-        Species::Armadillo => super::armadillo::after_hurt(m, base, source, tags),
+        Species::Armadillo => super::armadillo::after_hurt(m, base, rides, source, tags),
         Species::Nautilus | Species::ZombieNautilus => super::nautilus::after_hurt(m, source),
         Species::Zombie
         | Species::Husk
@@ -6918,9 +6932,9 @@ const EVENTS_ONLY_MOVERS: [Species; 8] = [
 ];
 /// `getSwimSound`. A skeleton horse's own override counts the steps it takes
 /// through the water, so it needs the mob, not just its species.
-pub fn swim_sound(m: &mut Mob) -> &'static str {
+pub fn swim_sound(m: &mut Mob, ridden: bool) -> &'static str {
     if m.species() == Species::SkeletonHorse {
-        return super::equine::skeleton_horse_swim_sound(m);
+        return super::equine::skeleton_horse_swim_sound(m, ridden);
     }
     match m.species() {
         Species::Drowned => "entity.drowned.swim",
@@ -7826,6 +7840,7 @@ mod same_vehicle_push_tests {
         let mut push = |zombie_too: bool| {
             let mut out = None;
             let mut riders = Vec::new();
+            let rides = crate::mobs::WireRides(vec![(2, 1)]);
             assert!(
                 with_test_world(&[], |_, types| {
                     let mob = |id: u32, name: &str, at: Vec3| {
@@ -7833,16 +7848,18 @@ mod same_vehicle_push_tests {
                         let base = crate::mobs::living::test_base(&m, id, at);
                         (m, base)
                     };
-                    let (mut camel, camel_base) =
-                        mob(1, "minecraft:camel", Vec3::new(0.5, 64.0, 0.5));
-                    let (mut husk, husk_base) = mob(2, "minecraft:husk", Vec3::new(0.5, 65.5, 1.0));
-                    camel.extra.rider = Some(husk_base.id.get());
-                    husk.extra.mount = Some(camel_base.id.get());
-                    riders.push(husk.seen(&husk_base, None, &crate::items::Items::empty()));
+                    let (camel, camel_base) = mob(1, "minecraft:camel", Vec3::new(0.5, 64.0, 0.5));
+                    let (husk, husk_base) = mob(2, "minecraft:husk", Vec3::new(0.5, 65.5, 1.0));
+                    riders.push(husk.seen(&husk_base, &rides, None, &crate::items::Items::empty()));
                     if zombie_too {
                         let (zombie, zombie_base) =
                             mob(3, "minecraft:zombie", Vec3::new(0.5, 64.0, 0.0));
-                        riders.push(zombie.seen(&zombie_base, None, &crate::items::Items::empty()));
+                        riders.push(zombie.seen(
+                            &zombie_base,
+                            &rides,
+                            None,
+                            &crate::items::Items::empty(),
+                        ));
                     }
                     out = Some((camel, camel_base));
                 }),
@@ -7852,7 +7869,11 @@ mod same_vehicle_push_tests {
             let mut events = Vec::new();
             assert!(
                 with_test_world(&riders, |w, _| {
-                    push_entities(&mut camel, &mut camel_base, w, level, &mut events)
+                    let w = MobWorld {
+                        rides: &rides,
+                        ..w.clone()
+                    };
+                    push_entities(&mut camel, &mut camel_base, &w, level, &mut events)
                 }),
                 "vanilla data is missing"
             );
@@ -7899,7 +7920,12 @@ mod same_vehicle_push_tests {
         };
         let mut events = Vec::new();
         let ran = with_test_world(
-            &[villager.seen(&villager_base, None, &crate::items::Items::empty())],
+            &[villager.seen(
+                &villager_base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )],
             |w, _| {
                 push_entities(
                     &mut cow,
@@ -7917,7 +7943,12 @@ mod same_vehicle_push_tests {
         assert_eq!(cow_base.velocity, Vec3::ZERO);
 
         let ran = with_test_world(
-            &[cow.seen(&cow_base, None, &crate::items::Items::empty())],
+            &[cow.seen(
+                &cow_base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )],
             |w, _| {
                 push_entities(
                     &mut villager,
@@ -7963,7 +7994,12 @@ mod same_vehicle_push_tests {
         };
         let mut events = Vec::new();
         let ran = with_test_world(
-            &[fox.seen(&fox_base, None, &crate::items::Items::empty())],
+            &[fox.seen(
+                &fox_base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )],
             |w, _| {
                 push_entities(
                     &mut cow,
@@ -7982,7 +8018,12 @@ mod same_vehicle_push_tests {
 
         fox.extra.ints[0] &= !super::super::fox::SLEEPING;
         let ran = with_test_world(
-            &[fox.seen(&fox_base, None, &crate::items::Items::empty())],
+            &[fox.seen(
+                &fox_base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )],
             |w, _| {
                 push_entities(
                     &mut cow,
@@ -8010,7 +8051,8 @@ mod same_vehicle_push_tests {
     fn a_ridden_horse_is_not_pushed_but_still_pushes() {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        let pair = |ridden: bool| {
+        let ridden = crate::mobs::WireRides(vec![(3, 1)]);
+        let pair = || {
             let mut out = None;
             assert!(
                 with_test_world(&[], |_, types| {
@@ -8019,13 +8061,9 @@ mod same_vehicle_push_tests {
                         let base = crate::mobs::living::test_base(&m, id, at);
                         (m, base)
                     };
-                    let (mut horse, horse_base) =
-                        mob(1, "minecraft:horse", Vec3::new(0.5, 64.0, 0.5));
-                    if ridden {
-                        horse.extra.rider = Some(3);
-                    }
+                    let horse = mob(1, "minecraft:horse", Vec3::new(0.5, 64.0, 0.5));
                     let cow = mob(2, "minecraft:cow", Vec3::new(1.4, 64.0, 0.5));
-                    out = Some(((horse, horse_base), cow));
+                    out = Some((horse, cow));
                 }),
                 "vanilla data is missing"
             );
@@ -8043,14 +8081,20 @@ mod same_vehicle_push_tests {
                 })
                 .collect()
         };
-        let Some(((mut horse, mut horse_base), (cow, cow_base))) = pair(true) else {
+        let Some(((mut horse, mut horse_base), (cow, cow_base))) = pair() else {
             return;
         };
         let mut events = Vec::new();
         assert!(
             with_test_world(
-                &[cow.seen(&cow_base, None, &crate::items::Items::empty())],
-                |w, _| { push_entities(&mut horse, &mut horse_base, w, level, &mut events) }
+                &[cow.seen(&cow_base, &ridden, None, &crate::items::Items::empty())],
+                |w, _| {
+                    let w = MobWorld {
+                        rides: &ridden,
+                        ..w.clone()
+                    };
+                    push_entities(&mut horse, &mut horse_base, &w, level, &mut events)
+                }
             ),
             "vanilla data is missing"
         );
@@ -8061,12 +8105,18 @@ mod same_vehicle_push_tests {
             "the cow pushes the ridden horse"
         );
 
-        let ((horse, horse_base), (mut cow, mut cow_base)) = pair(true).unwrap();
+        let ((horse, horse_base), (mut cow, mut cow_base)) = pair().unwrap();
         let mut events = Vec::new();
         assert!(
             with_test_world(
-                &[horse.seen(&horse_base, None, &crate::items::Items::empty())],
-                |w, _| push_entities(&mut cow, &mut cow_base, w, level, &mut events),
+                &[horse.seen(&horse_base, &ridden, None, &crate::items::Items::empty())],
+                |w, _| {
+                    let w = MobWorld {
+                        rides: &ridden,
+                        ..w.clone()
+                    };
+                    push_entities(&mut cow, &mut cow_base, &w, level, &mut events)
+                },
             ),
             "vanilla data is missing"
         );
@@ -8081,11 +8131,16 @@ mod same_vehicle_push_tests {
             "a ridden horse is not pushable"
         );
 
-        let ((horse, horse_base), (mut cow, mut cow_base)) = pair(false).unwrap();
+        let ((horse, horse_base), (mut cow, mut cow_base)) = pair().unwrap();
         let mut events = Vec::new();
         assert!(
             with_test_world(
-                &[horse.seen(&horse_base, None, &crate::items::Items::empty())],
+                &[horse.seen(
+                    &horse_base,
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty()
+                )],
                 |w, _| push_entities(&mut cow, &mut cow_base, w, level, &mut events),
             ),
             "vanilla data is missing"
@@ -8120,10 +8175,19 @@ mod warden_push_tests {
                     let (mut warden, mut warden_base) = mob(1, "minecraft:warden", 0.5);
                     set_pose(&mut warden, pose);
                     let standing = pose == Pose::Standing;
-                    assert_eq!(warden.pushable(), standing, "{pose:?}");
+                    assert_eq!(
+                        warden.pushable(warden_base.id.get(), &crate::mobs::EmptyRides),
+                        standing,
+                        "{pose:?}"
+                    );
                     assert_eq!(
                         warden
-                            .seen(&warden_base, None, &crate::items::Items::empty())
+                            .seen(
+                                &warden_base,
+                                &crate::mobs::EmptyRides,
+                                None,
+                                &crate::items::Items::empty()
+                            )
                             .pushable,
                         standing,
                         "{pose:?}"
@@ -8131,7 +8195,12 @@ mod warden_push_tests {
 
                     // The warden's tick: an overlapping mob must not move it.
                     let (mut cow, mut cow_base) = mob(2, "minecraft:cow", 1.0);
-                    let others = [cow.seen(&cow_base, None, &crate::items::Items::empty())];
+                    let others = [cow.seen(
+                        &cow_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let mut w = world.clone();
                     w.others = &others;
                     let mut events = Vec::new();
@@ -8147,7 +8216,12 @@ mod warden_push_tests {
                     )));
 
                     // The other mob's tick: the warden's Seen must exclude it.
-                    let others = [warden.seen(&warden_base, None, &crate::items::Items::empty())];
+                    let others = [warden.seen(
+                        &warden_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     w.others = &others;
                     events.clear();
                     push_entities(&mut cow, &mut cow_base, &w, level, &mut events);
@@ -9763,7 +9837,12 @@ mod iron_golem_push_tests {
         // CI has no prepared 26.3 data, so a world that does not build skips
         // the whole check rather than asserting the data exists.
         let mut hits = |(victim, victim_base): (Mob, EntityBase)| -> Option<u32> {
-            let seen = victim.seen(&victim_base, None, &crate::items::Items::empty());
+            let seen = victim.seen(
+                &victim_base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            );
             let mut hits = 0;
             let ran = with_test_world(&[seen], |w, _| {
                 let (mut golem, mut golem_base) = mob(1, Species::IronGolem, "monster");
@@ -11655,8 +11734,18 @@ mod trader_llama_no_ai_tests {
                 let cow_base =
                     crate::mobs::living::test_base(&cow, 51, Vec3::new(40.5, 200.0, 40.5));
                 let seen = [
-                    trader.seen(&trader_base, None, &crate::items::Items::empty()),
-                    cow.seen(&cow_base, None, &crate::items::Items::empty()),
+                    trader.seen(
+                        &trader_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ),
+                    cow.seen(
+                        &cow_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ),
                 ];
                 assert_eq!(seen[0].delay, 13);
                 let view = MobWorld {

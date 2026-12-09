@@ -329,10 +329,10 @@ pub(crate) fn setup_live_damage_world(
         .block_ticks
         .add_empty_chunk(ChunkPos::new(0, 0))
         .unwrap();
-    lp.common
-        .pl
-        .player
-        .set_live(PlayerMotion::new(game.motion, Vec3::new(14.5, 64.0, 14.5)));
+    game.hold_console_body(
+        lp,
+        Box::new(PlayerMotion::new(game.motion, Vec3::new(14.5, 64.0, 14.5))),
+    );
     sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 99);
     game.set_mode_id(lp, 0);
     game.server.next_entity = 100;

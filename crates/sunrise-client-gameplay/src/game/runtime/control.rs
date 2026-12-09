@@ -1172,7 +1172,7 @@ impl crate::game::ClientGame<'_> {
                         .ok_or(NO_ANSWER)?;
                     return Ok(Some(value));
                 }
-                Ok(Some(self.common.control_mobs(&lp.common, radius)))
+                Ok(Some(self.control_mobs(lp, radius)))
             }
             "hurtlog" => {
                 self.require_world()?;
@@ -2016,6 +2016,8 @@ pub(in crate::game) fn gpu_passes_reply(
 pub(in crate::game::client_side) fn title_owns_text(screen: &Screen, title_up: bool) -> bool {
     title_up && *screen == Screen::Playing
 }
+
+use sunrise_gameplay_common::game::creatures::CreaturesControlGameExt1 as _;
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 

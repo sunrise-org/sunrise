@@ -14,6 +14,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
+use sunrise_core::random::RandomSource;
 use sunrise_game_data::potions::register_test_mod_effects;
 
 const SPEED: &str = "minecraft:effect.speed";
@@ -746,12 +747,14 @@ fn a_horses_offspring_inherit_its_bases_not_its_effects() {
     let items = crate::items::Items::empty();
     let mut plain = TestMob::new(1, horse.clone(), Vec3::ZERO, 0.0);
     let mut boosted = TestMob::new(1, horse, Vec3::ZERO, 0.0);
+    plain.random.set_seed(1);
+    boosted.random.set_seed(1);
     boosted.add_effect("minecraft:speed", -1, 1);
     boosted.add_effect("minecraft:health_boost", -1, 0);
-    let seen = boosted.seen(None, &items);
+    let seen = boosted.seen(&crate::mobs::EmptyRides, None, &items);
     assert_eq!(seen.stats[0], 20.0);
     assert_eq!(seen.stats[2], 0.3);
-    let partner = plain.seen(None, &items);
+    let partner = plain.seen(&crate::mobs::EmptyRides, None, &items);
     let want = crate::mobs::equine::OffspringAttributes::draw(&mut plain, &partner);
     let got = crate::mobs::equine::OffspringAttributes::draw(&mut boosted, &partner);
     assert_eq!(
@@ -805,11 +808,14 @@ fn a_health_boosted_partner_below_its_maximum_is_no_mate() {
         }));
         picked
     };
-    let below = b.seen(None, &items);
+    let below = b.seen(&crate::mobs::EmptyRides, None, &items);
     assert_eq!(below.stats[0], 30.0);
     assert!(!chosen(below), "a partner below its boosted maximum");
     b.health = 34.0;
-    assert!(chosen(b.seen(None, &items)), "the same partner at 34");
+    assert!(
+        chosen(b.seen(&crate::mobs::EmptyRides, None, &items)),
+        "the same partner at 34"
+    );
 }
 
 // ---- #1988: Jump Boost, Absorption and Invisibility ------------------------

@@ -25,17 +25,26 @@ fn push_guest(
     mut guest: sunrise_sim::lan::guest::Guest,
 ) {
     let server = &mut game.server;
-    guest.player = sunrise_sim::lan::PlayerSlab::allocate(
-        &mut server.players,
-        sunrise_sim::lan::ActorIdentity {
-            conn: guest.conn,
-            uuid: guest.uuid,
-            entity_id: guest.entity_id,
-            fake: guest.is_fake(),
-            name: guest.name.as_str().into(),
-        },
-    )
-    .unwrap();
+    guest.placed = true;
+    guest.player = server
+        .players
+        .allocate_with(
+            sunrise_sim::lan::ActorIdentity {
+                conn: guest.conn,
+                uuid: guest.uuid,
+                entity_id: guest.entity_id,
+                fake: guest.is_fake(),
+                name: guest.name.as_str().into(),
+            },
+            sunrise_gameplay::game::server_side::PlayerRecord::for_guest(),
+        )
+        .unwrap();
+    server
+        .players
+        .get_mut(guest.player)
+        .unwrap()
+        .body_parts()
+        .seed([0.0; 3]);
     server
         .lan
         .as_mut()
@@ -346,11 +355,9 @@ fn the_hosts_kill_hands_the_host_as_the_attacker() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.load_server_loot();
-                lp.common
-                    .pl
-                    .player
-                    .set_live(PlayerMotion::new(game.motion, Vec3::ZERO));
-                lp.common.pl.player.as_mut().unwrap().entity_id = 9000;
+                let mut body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
+                body.entity_id = 9000;
+                game.hold_console_body(lp, body);
                 // The host's own turn: the uuid is acting, no guest connection.
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 9000, 99,

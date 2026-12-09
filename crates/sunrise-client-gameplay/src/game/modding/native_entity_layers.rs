@@ -21,8 +21,8 @@ use crate::game::client_side::replicas::OwnedPose;
 use glam::DVec3;
 use mod_api::{
     __private::game::{CallbackOwner, RegistrationContextNew, discard_registration},
-    ArmorLayerPass, ArmorLayerSlot, EntityId, EntityLayers, EntityRenderLayer, FrameModel, Hand,
-    HookId, LayerTarget, PlayerModel, RegistrationContext, StockLayer, StockLayerDraw,
+    ArmorLayerPass, ArmorLayerSlot, EntityLayers, EntityRenderLayer, FrameModel, Hand, HookId,
+    LayerTarget, PlayerModel, RegistrationContext, StockLayer, StockLayerDraw,
 };
 use std::{
     collections::{BTreeMap, HashMap},
@@ -1022,6 +1022,7 @@ impl ClientGame<'_> {
 /// Parameters for [`ClientGame::registered_layer_geometry_with_state`].
 pub(in crate::game) struct RegisteredLayerDraw<'a> {
     pub mob: &'a Mob,
+    pub base: &'a EntityBase,
     pub id: u32,
     pub pose: &'a OwnedPose,
     pub layers: &'a Layers,
@@ -1061,6 +1062,7 @@ impl ClientGame<'_> {
     ) -> Option<Range<usize>> {
         let RegisteredLayerDraw {
             mob,
+            base,
             id,
             pose: replica_pose,
             layers,
@@ -1072,11 +1074,6 @@ impl ClientGame<'_> {
             light,
             extracted,
         } = draw;
-        let base = self
-            .client
-            .replicas
-            .key_by_wire(EntityId::new(id)?)
-            .and_then(|key| self.client.replica_store.base(key))?;
         let view_camera = explicit_view.map_or(render_origin, |v| DVec3::from(v.camera.position));
         let owned;
         let entity = match extracted {

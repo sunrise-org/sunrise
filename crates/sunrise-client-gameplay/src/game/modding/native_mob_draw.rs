@@ -18,7 +18,7 @@ use mod_api::{EntityRenderState, FrameModel, HookId};
 use std::cell::RefCell;
 use sunrise_client::{block_entity_render::diffuse_lights, mesher::Vertex, mobs::render};
 use sunrise_level::fast_hash::FxHashSet;
-use sunrise_sim::mobs::{Mob, Species, anim, villager};
+use sunrise_sim::mobs::{Mob, MobRides as _, Species, anim, villager};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 /// What the frame's entity pass decided about the mods' render hooks: whether any mod listens to
@@ -65,13 +65,19 @@ fn render_id(mob_id: u32, local: bool, own_id: i32) -> u32 {
 }
 
 /// The render state of `m` at `partial` (`LivingEntityRenderer.extractRenderState`),
-/// told as entity `id`.
-pub(in crate::game) fn mob_render<'a>(m: &'a Mob, id: u32, partial: f32) -> MobRender<'a> {
-    let body = anim::body_rot(m, partial);
+/// told as entity `id`, riding `vehicle` and carrying a passenger when `ridden`.
+pub(in crate::game) fn mob_render<'a>(
+    m: &'a Mob,
+    id: u32,
+    vehicle: Option<u32>,
+    ridden: bool,
+    partial: f32,
+) -> MobRender<'a> {
+    let body = anim::body_rot(m, vehicle, partial);
     // The walk cycle, head turn and age as the vanilla models read them:
     // no walking while riding or dead, a baby's legs three times as far
     // (`WalkAnimationState.position(partial)`, `positionScale`).
-    let pose = anim::state(m, partial);
+    let pose = anim::state(m, vehicle, ridden, partial);
     MobRender {
         id,
         kind: &m.kind.id,
@@ -108,16 +114,18 @@ pub(in crate::game) fn extract_worn_equipment(
         .then(|| Box::new(projected))
 }
 
-/// `m`'s render frame at `partial`, told as entity `id`, feet and yaw from `pose`.
+/// `m`'s render frame at `partial`, told as entity `id`, riding `vehicle`, `ridden` if it carries a passenger.
 pub fn entity_render_state(
     m: &Mob,
     id: u32,
+    vehicle: Option<u32>,
+    ridden: bool,
     pose: &OwnedPose,
     partial: f32,
     camera: DVec3,
 ) -> EntityRenderState {
-    let body_rot = anim::body_rot(m, partial);
-    let anim_pose = anim::state(m, partial);
+    let body_rot = anim::body_rot(m, vehicle, partial);
+    let anim_pose = anim::state(m, vehicle, ridden, partial);
     // `isEntityUpsideDown` turns the head's angles over with the body.
     let upside_down = anim::upside_down(m);
     let flip = if upside_down { -1.0 } else { 1.0 };
@@ -415,6 +423,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        base: &EntityBase,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -427,7 +436,8 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) -> Option<std::ops::Range<usize>> {
         self.mod_layer_geometry_with_view(
-            lp, mob, wire, pose, who, model, layers, stock_ctx, partial, camera, None, light, out,
+            lp, mob, base, wire, pose, who, model, layers, stock_ctx, partial, camera, None, light,
+            out,
         )
     }
 
@@ -437,6 +447,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        base: &EntityBase,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -452,6 +463,7 @@ impl crate::game::ClientGame<'_> {
         self.mod_layer_geometry_with_state(
             lp,
             mob,
+            base,
             wire,
             pose,
             who,
@@ -474,6 +486,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        base: &EntityBase,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -494,6 +507,7 @@ impl crate::game::ClientGame<'_> {
                 lp,
                 super::native_entity_layers::RegisteredLayerDraw {
                     mob,
+                    base,
                     id,
                     pose,
                     layers: &layers,
@@ -581,7 +595,14 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
         hook: impl FnOnce(&MobRender<'_>, &mut BlockEntityDraw<'_>),
     ) {
-        let render = mob_render(mob, render_id(wire, local, self.own_entity_id(lp)), partial);
+        let rides = self.mob_rides();
+        let render = mob_render(
+            mob,
+            render_id(wire, local, self.own_entity_id(lp)),
+            rides.vehicle(wire),
+            rides.passenger_count(wire) > 0,
+            partial,
+        );
         let a = f64::from(partial);
         let feet = pose.old_pos.lerp(pose.pos, a);
         let feet = DVec3::new(feet.x, feet.y, feet.z);
@@ -691,7 +712,22 @@ impl render::ModelPosed for crate::game::client_side::ClientAtRef<'_, '_> {
             base.id.get() == 0,
             self.g.own_entity_id(self.lp),
         );
-        let entity = entity_render_state(mob, id, &pose, partial, camera);
+        let wire = self
+            .g
+            .client
+            .replicas
+            .wire_of_key(base.key())
+            .map(mod_api::EntityId::get);
+        let rides = self.g.mob_rides();
+        let entity = entity_render_state(
+            mob,
+            id,
+            wire.and_then(|w| rides.vehicle(w)),
+            wire.is_some_and(|w| rides.passenger_count(w) > 0),
+            &pose,
+            partial,
+            camera,
+        );
         render::native_living_model_posed(&self.g.common.loop_context, &entity, layer, model);
     }
 }
@@ -747,7 +783,7 @@ mod tests {
         k.anim = sunrise_sim::mobs::anim::Anim::Zombie;
         let mut mob = Mob::new(kind, 0.0);
         let at = standing_at(sunrise_core::geometry::Vec3::ZERO);
-        let bare = entity_render_state(&mob, 11, &at, 0.0, DVec3::ZERO);
+        let bare = entity_render_state(&mob, 11, None, false, &at, 0.0, DVec3::ZERO);
         assert!(bare.head_equipment().is_none());
         assert!(bare.chest_equipment().is_none());
         assert!(bare.legs_equipment().is_none());
@@ -767,7 +803,7 @@ mod tests {
                 1,
             )),
         );
-        let equipped = entity_render_state(&mob, 11, &at, 0.0, DVec3::ZERO);
+        let equipped = entity_render_state(&mob, 11, None, false, &at, 0.0, DVec3::ZERO);
         assert_eq!(
             equipped
                 .head_equipment()
@@ -822,7 +858,7 @@ mod tests {
                     1,
                 )),
             );
-            let state = entity_render_state(&non_hum, 12, &at, 0.0, DVec3::ZERO);
+            let state = entity_render_state(&non_hum, 12, None, false, &at, 0.0, DVec3::ZERO);
             assert!(state.head_equipment().is_none(), "{id} head must be None");
             assert!(state.chest_equipment().is_none(), "{id} chest must be None");
             assert!(state.legs_equipment().is_none(), "{id} legs must be None");

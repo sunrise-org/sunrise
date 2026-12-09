@@ -691,7 +691,12 @@ fn settle_stabs(
 }
 
 fn seen(m: &Mob, base: &EntityBase, items: &Items) -> Seen {
-    m.seen(base, Some(PLAYER_UUID), items)
+    m.seen(
+        base,
+        &sunrise_client::mobs::EmptyRides,
+        Some(PLAYER_UUID),
+        items,
+    )
 }
 
 /// The probe's mobs as a creaking heart sees them: creakings it creates take
@@ -1482,6 +1487,7 @@ pub fn main() -> sunrise_client::Result<()> {
             };
             ($snapshot:expr, $grid:expr) => {
                 MobWorld {
+                    rides: &sunrise_client::mobs::EmptyRides,
                     side: sunrise_client::motion::dry_side(),
                     variant_tables: Some(&variants),
                     mob_maps: sunrise_client::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),

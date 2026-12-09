@@ -153,7 +153,7 @@ impl crate::game::ClientGame<'_> {
             use sunrise_level::particle_options::{ParticleOptions, ParticleType};
             if let (Some(m), Some(base), Some(wire)) = (
                 lp.common.lv.bodies.mobs.get(mob),
-                lp.common.lv.store.base(mob),
+                self.client.replica_store.base(mob),
                 self.client.replicas.wire_of_key(mob),
             ) {
                 self.client.particles.0.tracking_emitter(

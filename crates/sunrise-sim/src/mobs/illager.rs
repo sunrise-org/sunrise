@@ -1273,7 +1273,11 @@ mod tests {
                 if invisible {
                     sheep.add_effect("minecraft:invisibility", 200, 0);
                 }
-                let seen = [sheep.seen(None, &crate::items::Items::empty())];
+                let seen = [sheep.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
                 let world = crate::mobs::MobWorld {
                     side: crate::motion::dry_side(),
                     variant_tables: None,
@@ -1328,7 +1332,11 @@ mod tests {
                 );
                 sheep.extra.color = 11;
                 sheep.invisible = invisible;
-                let seen = [sheep.seen(None, &crate::items::Items::empty())];
+                let seen = [sheep.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
                 let world = crate::mobs::MobWorld {
                     side: crate::motion::dry_side(),
                     variant_tables: None,

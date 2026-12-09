@@ -840,21 +840,25 @@ impl crate::game::ServerGame<'_> {
         let restore_target = neutral
             && self.common.is_logical_server()
             && self.common.native_lifecycle.epoch().is_some();
-        m.extra.mount = mount;
         m.extra.passenger = mount.is_some();
-        let (base, cold, mut m) = if finalize {
+        let (base, cold, mut m, rides) = if finalize {
             let at = base.position();
             let difficulty = self.common.local_difficulty(&lp.common, [at.x, at.y, at.z]);
-            let mut new_mob = NewMob { base, cold, mob: m };
+            let mut new_mob = NewMob {
+                base,
+                cold,
+                mob: m,
+                rides: Vec::new(),
+            };
             self.finalize_plain(
                 lp,
                 &mut new_mob,
                 &difficulty,
                 sunrise_sim::mobs::spawn_rules::Reason::Structure,
             );
-            (new_mob.base, new_mob.cold, new_mob.mob)
+            (new_mob.base, new_mob.cold, new_mob.mob, new_mob.rides)
         } else {
-            (base, cold, m)
+            (base, cold, m, Vec::new())
         };
         sunrise_sim::mobs::armor::prepare(&m, self.common.motion.attributes());
         let bounds = m.bounds_at(base.position());
@@ -881,6 +885,7 @@ impl crate::game::ServerGame<'_> {
                 crate::game::server_side::ride_transitions::RideCause::Load,
             );
         }
+        self.seat_pending_rides(lp, &rides);
         if restore_target {
             self.native_restore_loaded_target(lp, id, anger_uuid);
         }

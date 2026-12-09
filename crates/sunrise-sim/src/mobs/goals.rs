@@ -506,7 +506,7 @@ impl Mob {
         // getVehicle().getBoundingBox() now: a mob vehicle's box as the
         // snapshot has it after its own tick, else the box positionRider
         // left for this same vehicle (a boat, a minecart, primed TNT).
-        let vehicle = self.extra.mount.and_then(|v| {
+        let vehicle = w.rides.vehicle(base.id.get()).and_then(|v| {
             w.seen(v)
                 .map(|s| s.bounds)
                 .or_else(|| self.extra.seat.filter(|s| s.0 == v).map(|s| s.2))
@@ -976,8 +976,8 @@ impl Goal for Breed {
             && (!m.extra.tame
                 || m.is_baby()
                 || m.rider.is_some()
-                || m.extra.rider.is_some()
-                || m.extra.mount.is_some()
+                || cx.w.rides.first_passenger(id).is_some()
+                || cx.w.rides.vehicle(id).is_some()
                 || m.health < m.attrs.max_health)
         {
             return false;
@@ -1796,7 +1796,11 @@ mod breeding_variant_tests {
             let kind = Arc::new(types.types["minecraft:chicken"].clone());
             let mut mate = TestMob::new(2, kind.clone(), Vec3::new(1.0, 64.0, 0.0), 0.0);
             mate.extra.in_love = 600;
-            let partner = [mate.seen(None, &crate::items::Items::empty())];
+            let partner = [mate.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )];
             for asks_baby_spawn in [false, true] {
                 let w = MobWorld {
                     side: crate::motion::dry_side(),
@@ -1865,8 +1869,11 @@ mod breeding_variant_tests {
             ] {
                 let kind = Arc::new(types.types[id].clone());
                 let partner = [
-                    TestMob::new(2, kind.clone(), Vec3::new(1.0, 64.0, 0.0), 0.0)
-                        .seen(None, &crate::items::Items::empty()),
+                    TestMob::new(2, kind.clone(), Vec3::new(1.0, 64.0, 0.0), 0.0).seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ),
                 ];
                 for (ask_mods, mob_drops) in
                     [(false, true), (false, false), (true, true), (true, false)]
@@ -2517,8 +2524,16 @@ mod peaceful_targets_tests {
                 let ghast = mob(2, "minecraft:ghast", Vec3::new(2.5, 64.0, 0.5));
                 let zombie = mob(3, "minecraft:zombie", Vec3::new(3.5, 64.0, 0.5));
                 seen = Some([
-                    ghast.seen(None, &crate::items::Items::empty()),
-                    zombie.seen(None, &crate::items::Items::empty()),
+                    ghast.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ),
+                    zombie.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ),
                 ]);
             }),
             "vanilla data is missing"
@@ -2791,7 +2806,11 @@ mod breed_xp_tests {
         // AbstractHorse.canParent: only tame llamas breed.
         partner.extra.tame = true;
         partner.extra.in_love = 600;
-        let seen = [partner.seen(None, &crate::items::Items::empty())];
+        let seen = [partner.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         let mut out = None;
         crate::mobs::world::with_built_test_world_rules(&seen, true, drops, shelf, |w, _| {
             let mut m = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
@@ -2985,7 +3004,6 @@ mod melee_range_tests {
         // the zombie alone (about 0.83), within it from the horse's side.
         let target = target(&rider, 0.9);
         assert!(!reaches(&rider, None, target));
-        rider.extra.mount = Some(9);
         rider.seated(9, 0.7, horse);
         assert!(reaches(&rider, Some(horse), target));
         // Its own box keeps its height: the horse's lower box adds nothing.
@@ -2995,12 +3013,13 @@ mod melee_range_tests {
         );
         assert!(!reaches(&rider, Some(horse), below));
 
-        assert_eq!(rider.hitbox(&rider.base).min_position().y, at.y + 0.7);
+        assert_eq!(
+            rider.hitbox(&rider.base, Some(9)).min_position().y,
+            at.y + 0.7
+        );
         // A seat left from another vehicle is not this one's.
-        rider.extra.mount = Some(10);
-        assert_eq!(rider.hitbox(&rider.base).min_position().y, at.y);
-        rider.extra.mount = None;
-        assert_eq!(rider.hitbox(&rider.base).min_position().y, at.y);
+        assert_eq!(rider.hitbox(&rider.base, Some(10)).min_position().y, at.y);
+        assert_eq!(rider.hitbox(&rider.base, None).min_position().y, at.y);
     }
 }
 
@@ -3365,7 +3384,11 @@ mod breed_continue_tests {
         m.extra.in_love = 600;
         m.ai.goals.add(1, Breed::new(1.0));
         let mut started = None;
-        let calm = [partner.seen(None, &crate::items::Items::empty())];
+        let calm = [partner.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         if !with_test_world(&calm, |w, _| {
             let mut damage = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
@@ -3383,7 +3406,11 @@ mod breed_continue_tests {
             return;
         }
         partner.ai.panicking = true;
-        let panicking = [partner.seen(None, &crate::items::Items::empty())];
+        let panicking = [partner.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         let mut stopped = None;
         if !with_test_world(&panicking, |w, _| {
             let mut damage = crate::health::TestLevel::new(0);

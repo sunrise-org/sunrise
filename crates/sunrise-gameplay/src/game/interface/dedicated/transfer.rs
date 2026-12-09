@@ -24,7 +24,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         verb: &str,
         args: &str,
-    ) -> Value {
+    ) -> arrivals::Reply {
         // The name is read before the request runs: a release or a drop takes the player away.
         let name = args
             .split_whitespace() // java-string: dedicated console input
@@ -136,17 +136,18 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         verb: &str,
         args: &str,
-    ) -> Value {
+    ) -> arrivals::Reply {
         let Some(host) = self.server.lan.as_ref() else {
-            return json!({ "error": "the server is not open to players" });
+            return json!({ "error": "the server is not open to players" }).into();
         };
         if host.hub.transfers.is_none() {
-            return json!({ "error": arrivals::OFF });
+            return json!({ "error": arrivals::OFF }).into();
         }
         if self.server.players.in_player_action() {
-            return json!({ "error": "busy" });
+            return json!({ "error": "busy" }).into();
         }
-        match verb {
+        let reply: Value = match verb {
+            "player-export" => return self.player_export(lp, args),
             "player-expect" => match self.server.lan.as_mut() {
                 Some(host) => arrivals::expect_request(&mut host.hub, args, Instant::now()),
                 None => json!({ "error": "the server is not open to players" }),
@@ -155,7 +156,6 @@ impl crate::game::ServerGame<'_> {
                 Some(host) => arrivals::drop_request(&mut host.hub, args),
                 None => json!({ "error": "the server is not open to players" }),
             },
-            "player-export" => self.player_export(lp, args),
             "player-import" => self.player_import(lp, args),
             "player-confirm" => self.player_confirm(lp, args),
             "player-release" => match self.server.lan.as_mut() {
@@ -165,7 +165,8 @@ impl crate::game::ServerGame<'_> {
                 None => json!({ "error": "the server is not open to players" }),
             },
             other => json!({ "error": format!("unknown request {other:?}") }),
-        }
+        };
+        reply.into()
     }
 
     /// `player-export <uuid> [freeze]`: closes the player's menus as vanilla does when a menu closes
@@ -176,18 +177,20 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         args: &str,
-    ) -> Value {
+    ) -> arrivals::Reply {
         let mut parts = args.split_whitespace(); // java-string: dedicated console input
         let Some(uuid) = parts.next().and_then(arrivals::parse_uuid) else {
-            return json!({ "error": "player-export needs the player's unique id" });
+            return json!({ "error": "player-export needs the player's unique id" }).into();
         };
         let freeze = match parts.next() {
             None => false,
             Some("freeze") => true,
-            Some(_) => return json!({ "error": "the only option of player-export is freeze" }),
+            Some(_) => {
+                return json!({ "error": "the only option of player-export is freeze" }).into();
+            }
         };
         if parts.next().is_some() {
-            return json!({ "error": "player-export takes a unique id and at most freeze" });
+            return json!({ "error": "player-export takes a unique id and at most freeze" }).into();
         }
         self.export_from(lp, uuid, freeze)
     }
@@ -474,7 +477,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         uuid: u128,
         freeze: bool,
-    ) -> Value {
+    ) -> arrivals::Reply {
         let host = self.server.lan.as_ref().expect("server host is present");
         let players = crate::game::server_side::players::ServerPlayersRef::new(
             &self.server.players,
@@ -495,17 +498,17 @@ impl crate::game::ServerGame<'_> {
             })
         }) {
             Ok(i) => i,
-            Err(why) => return json!({ "error": why }),
+            Err(why) => return json!({ "error": why }).into(),
         };
         if host.hub.guests[i].is_fake() {
-            return json!({ "error": "fake players cannot be exported" });
+            return json!({ "error": "fake players cannot be exported" }).into();
         }
         if freeze && let Err(why) = arrivals::check_freeze(&host.hub, i, Instant::now()) {
-            return json!({ "error": why });
+            return json!({ "error": why }).into();
         }
         // A repeat while the hand-over lasts: the same record, and nothing touched.
         if let Some(h) = &host.hub.guests[i].handover {
-            return arrivals::export_reply(&host.hub, i, h.record.clone());
+            return arrivals::Reply::Record(arrivals::export_reply(&host.hub, i, &h.record));
         }
         let conn = host.hub.guests[i].conn;
         let window = host.hub.guests[i].menu.as_ref().map(|m| m.window);
@@ -514,20 +517,21 @@ impl crate::game::ServerGame<'_> {
         let level = Dim::try_from_id(&host.hub.guests[i].dimension)
             .and_then(|dim| crate::game::server_side::levels::LevelId::loaded(lp, self, dim));
         let Some(level) = level else {
-            return json!({ "error": "the player's level is not loaded" });
+            return json!({ "error": "the player's level is not loaded" }).into();
         };
         let hold = match self
             .run_in_level(lp, level, |g, lp| g.guest_close_menus_for_save(lp, conn))
         {
             Ok(hold) => hold,
             Err(e) => {
-                return json!({ "error": format!("the player's level could not be entered: {e:?}") });
+                return json!({ "error": format!("the player's level could not be entered: {e:?}") })
+                    .into();
             }
         };
         let host = self.server.lan.as_mut().expect("server host is present");
         let Some(i) = host.hub.guests.iter().position(|g| g.conn == conn) else {
             self.resume_menu_opens(lp, hold);
-            return json!({ "error": "that player is not connected to this server" });
+            return json!({ "error": "that player is not connected to this server" }).into();
         };
         // The player may stay (a hand-over that does not finish): its client closes the menu too
         // and shows the inventory as it now is.
@@ -544,7 +548,7 @@ impl crate::game::ServerGame<'_> {
             ),
         );
         let advancements = if self.common.adv.tree.list.is_empty() {
-            Value::Null
+            None
         } else {
             use sunrise_sim::lan::PlayerProgress as _;
             let players = crate::game::server_side::players::ServerPlayersRef::new(
@@ -554,11 +558,13 @@ impl crate::game::ServerGame<'_> {
             );
             let Some(progress) = players.progress_view(host.hub.guests[i].player) else {
                 self.resume_menu_opens(lp, hold);
-                return json!({ "error": "that player has no record on this server" });
+                return json!({ "error": "that player has no record on this server" }).into();
             };
-            progress
-                .advancements
-                .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION)
+            Some(
+                progress
+                    .advancements
+                    .to_ordered_json(&self.common.adv.tree, sunrise_world::DATA_VERSION),
+            )
         };
         let stats = self
             .server
@@ -582,14 +588,14 @@ impl crate::game::ServerGame<'_> {
         );
         match exported {
             Ok(record) => {
-                let reply = arrivals::export_reply(&host.hub, i, record);
+                let reply = arrivals::export_reply(&host.hub, i, &record);
                 // The player leaves with the record: a menu the close asked for never opens.
                 self.discard_menu_opens(lp, hold);
-                reply
+                arrivals::Reply::Record(reply)
             }
             Err(e) => {
                 self.resume_menu_opens(lp, hold);
-                json!({ "error": e })
+                json!({ "error": e }).into()
             }
         }
     }
@@ -795,8 +801,9 @@ mod tests {
                 lit(nether, (2, 0));
 
                 let request = json!({ "record": record, "place": false });
-                let reply =
-                    game.run_player_request(lp, "player-import", &format!("{args} {request}"));
+                let reply = game
+                    .run_player_request(lp, "player-import", &format!("{args} {request}"))
+                    .to_value();
                 assert_eq!(reply["ok"], true, "{reply}");
                 assert_eq!(reply["recentered"], true, "{reply}");
                 assert_eq!(
@@ -1199,12 +1206,14 @@ mod tests {
                     "parts": ["experience"],
                     "place": false,
                 });
-                let imported =
-                    game.player_request(lp, "player-import", &format!("{uuid} {request}"));
+                let imported = game
+                    .player_request(lp, "player-import", &format!("{uuid} {request}"))
+                    .to_value();
                 assert_eq!(imported["ok"], true, "{imported}");
                 assert_eq!(imported["placed"], false);
-                let confirmed =
-                    game.player_request(lp, "player-confirm", &format!("{uuid} {handover}"));
+                let confirmed = game
+                    .player_request(lp, "player-confirm", &format!("{uuid} {handover}"))
+                    .to_value();
                 assert_eq!(confirmed["ok"], true, "{confirmed}");
                 assert_eq!(confirmed["placed"], true);
                 let saved = game

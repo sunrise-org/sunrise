@@ -13,6 +13,8 @@ use mod_api::{
 };
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::classes_generated::kind_spec;
+use sunrise_sim::store::family::Family;
 use sunrise_sim::store::occupant::ServerOccupant;
 
 /// The mod API face of an engine direction.
@@ -51,6 +53,29 @@ pub enum ClipRay {
     Reached(ClipHit),
     /// The first cell the ray entered inside a column that is not loaded.
     Unloaded([i32; 3]),
+}
+
+/// The storage family of a store kind (`FAMILY_OF`); a kind past the vanilla table is `General` when the frozen catalog declares it.
+pub fn store_family(kind: EntityTypeKey) -> Option<Family> {
+    match kind_spec(kind) {
+        Some(spec) => Some(spec.family),
+        None => general_slot_of_type_key(kind).map(|_| Family::General),
+    }
+}
+
+/// The type id of a store kind: the vanilla table's, else the declared general type's.
+pub fn store_kind_id(kind: EntityTypeKey) -> Option<&'static str> {
+    match kind_spec(kind) {
+        Some(spec) => Some(spec.id),
+        None => general_slot_of_type_key(kind)
+            .map(|slot| crate::game::general::general_type_catalog().key(slot)),
+    }
+}
+
+/// The general catalog slot whose resolved registry key is `kind`.
+pub fn general_slot_of_type_key(kind: EntityTypeKey) -> Option<usize> {
+    let catalog = crate::game::general::general_type_catalog();
+    (0..catalog.len()).find(|&slot| catalog.type_key(slot) == kind)
 }
 
 /// The handle incarnation for a server occupant (`ENTITY` for non-players, `BodyGuard` for players).
@@ -705,12 +730,7 @@ pub trait NativeEntityRefsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         match t {
             Target::Player => self.side_player_vehicle(lp),
             Target::Guest(conn) => self.side_guest_vehicle(lp, conn),
-            Target::Mob(id) => {
-                let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
-                self.side_entity_base(lp, key)
-                    .filter(|base| !base.is_removed())?;
-                lp.common.lv.bodies.mobs.get(key)?.extra.mount
-            }
+            Target::Mob(id) => self.side_entity_vehicle(lp, id),
             Target::General(id) => {
                 let key = self.side_entity_key(lp, self.side_mint_entity(lp, id)?)?;
                 self.side_entity_base(lp, key)
@@ -849,6 +869,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
             Target::Bolt(_) => "minecraft:lightning_bolt",
             Target::Hook(_) => "minecraft:fishing_bobber",
             Target::Knot(_) => "minecraft:leash_knot",
+            Target::Eye(_) => "minecraft:eye_of_ender",
         })
     }
 
@@ -1386,7 +1407,12 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
             Target::Bolt(_) => {
                 let key = self.side_entity_key(lp, entity)?;
                 lp.common.lv.bodies.bolts.get(key)?;
-                decode(lp.common.lv.store.cold(key)?.custom_name()?)
+                decode(self.side_entity_cold(lp, key)?.custom_name()?)
+            }
+            Target::Eye(_) => {
+                let key = self.side_entity_key(lp, entity)?;
+                lp.common.lv.bodies.eyes.get(key)?;
+                decode(self.side_entity_cold(lp, key)?.custom_name()?)
             }
             Target::Cushion(_) => decode(
                 lp.common
@@ -1412,6 +1438,8 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt7<'__sg> for G {}
+
+use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
 
 use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 

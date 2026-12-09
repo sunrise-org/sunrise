@@ -257,6 +257,7 @@ impl crate::game::ClientGame<'_> {
                 leash_boats: &[],
                 teams: self.client_mob_teams(actors),
                 armor_stands: None,
+                rides: self,
                 lid_openers: EMPTY_LID_OPENERS.get_or_init(HashMap::new),
                 mod_effects: None,
                 mob_hooks: None,

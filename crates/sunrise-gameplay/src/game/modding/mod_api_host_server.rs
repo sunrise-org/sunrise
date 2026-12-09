@@ -1,10 +1,9 @@
 use super::mod_api_host::world_attachments;
 use crate::game::ServerGame;
 use mod_api::AttachmentAccess;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_mod_runtime::attachments::{ATTACHMENTS_KEY, AttachmentLevel, attachment_compound};
-use sunrise_sim::store::{
-    classes_generated::kind_spec, family::Family, key::EntityKey, occupant::ServerOccupant,
-};
+use sunrise_sim::store::{family::Family, key::EntityKey, occupant::ServerOccupant};
 
 /// The entity families whose saved maps bind an owning lifetime
 /// (`bind_saved_entity_attachments`), so a first store publishes index rows for them.
@@ -66,7 +65,7 @@ fn level_entity_family(
     id: u32,
 ) -> Option<(EntityKey, Family)> {
     let key = super::commands::entity_key_of(&lp.common.lv.store, id)?;
-    let family = kind_spec(lp.common.lv.store.base(key)?.kind)?.family;
+    let family = store_family(lp.common.lv.store.base(key)?.kind)?;
     Some((key, family))
 }
 
@@ -109,8 +108,7 @@ impl ServerGame<'_> {
             }
         }
         for id in gone {
-            self.common
-                .forget_entity_initialization(&mut lp.common, mod_api::Holder::Entity(id));
+            self.forget_entity_initialization(lp, mod_api::Holder::Entity(id));
             self.common.entity_attachments.remove(&id);
         }
     }

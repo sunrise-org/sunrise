@@ -176,7 +176,7 @@ impl crate::game::ServerGame<'_> {
             candidate.prepare(
                 native.as_ref(),
                 |_| {},
-                &crate::game::loot_facts::generation_sources(&tag_generation),
+                &crate::game::loot_facts::generation_sources(&tag_generation, self.items()),
             )
         }) {
             Ok(loot) => Some(Arc::new(loot)),
@@ -192,6 +192,34 @@ impl crate::game::ServerGame<'_> {
             self.copy_loot_enchantment_answers(loot);
         }
         self.server.server_loot.0.set(loot);
+    }
+    /// Fixtures: load an overlay loot table against the live tag generation and bind it on `server_items` and `server_loot`.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn install_test_loot_overlay(
+        &mut self,
+        files: &[(String, Vec<Vec<u8>>)],
+    ) -> std::io::Result<Arc<sunrise_world::loot::LootData>> {
+        let tags = self
+            .server
+            .world_tables
+            .0
+            .as_ref()
+            .expect("world tables loaded before install_test_loot_overlay")
+            .tag_generation()
+            .clone();
+        let loot = Arc::new(sunrise_world::loot::LootData::load(
+            &self.common.options.resources,
+            &sunrise_world::loot::PackOverlay::new(files),
+            self.common.res.item_defaults(),
+            |_| {},
+            &crate::game::loot_facts::generation_sources(&tags, self.items()),
+        )?);
+        let mut items = self.items().clone();
+        items.set_loot_generation(loot.generation_arc());
+        self.common.server_items = Some(Arc::new(items));
+        self.copy_loot_enchantment_answers(&loot);
+        self.server.server_loot.0.set(Some(Arc::clone(&loot)));
+        Ok(loot)
     }
     /// A world open's tables, and the first generation of the registries the mods declared.
     pub fn open_world_tables(
@@ -375,15 +403,17 @@ impl crate::game::ServerGame<'_> {
             .map(|host| host.hub.lan.shared.sync())
             .or_else(lan::sync::cached_reload_sync);
         let wire = if let Some(kept) = kept {
-            let (loot_generation, tags) = match tables.as_ref() {
+            let (loot_generation, tags, tag_items) = match tables.as_ref() {
                 Some(staged) => (
                     staged.items.loot_generation_arc(),
                     Arc::clone(staged.tag_generation()),
+                    Arc::clone(&staged.items),
                 ),
                 None => match self.server.world_tables.0.as_ref() {
                     Some(installed) => (
                         installed.items.loot_generation_arc(),
                         Arc::clone(installed.tag_generation()),
+                        Arc::clone(&installed.items),
                     ),
                     None => return Err("world tables not loaded".to_owned().into()),
                 },
@@ -412,7 +442,7 @@ impl crate::game::ServerGame<'_> {
                     &kept,
                     &sources,
                     &loot_generation,
-                    &crate::game::loot_facts::generation_sources(&tags),
+                    &crate::game::loot_facts::generation_sources(&tags, &tag_items),
                     &advancements,
                     &wire_tags,
                 )
@@ -923,14 +953,14 @@ impl crate::game::ServerGame<'_> {
         let mut loot = candidate.prepare(
             (!mod_api::__private::mods().is_empty()).then_some(&context),
             |named| providers.insert_into(named),
-            &crate::game::loot_facts::generation_sources(&tag_generation),
+            &crate::game::loot_facts::generation_sources(&tag_generation, &items),
         )?;
         let advancements = Arc::new(sunrise_sim::advancements::Tree::load_with_predicates(
             &root.join("data"),
             &overlay,
             &predicates,
             loot.generation_arc(),
-            &crate::game::loot_facts::generation_sources(&tag_generation),
+            &crate::game::loot_facts::generation_sources(&tag_generation, &items),
         ));
         if !advancements.refused.is_empty() {
             return Err(advancements.refused.join("\n").into());
@@ -1100,7 +1130,7 @@ impl crate::game::ServerGame<'_> {
             &conditions,
             &context,
             &loot,
-            &crate::game::loot_facts::generation_sources(&tag_generation),
+            &crate::game::loot_facts::generation_sources(&tag_generation, &items),
         )?;
         loot.set_global_modifiers(modifiers);
         items.set_loot_generation(loot.generation_arc());

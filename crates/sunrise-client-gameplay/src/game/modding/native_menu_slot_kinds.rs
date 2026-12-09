@@ -338,12 +338,7 @@ mod tests {
     fn live_menu_validation_and_creative() {
         super::super::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                let (client, _server) = sunrise_protocol::connection::Pipe::pair();
-                game.connect_local(lp, client, "SlotKindsTest").unwrap();
-                let remote = game.client.remote.as_mut().unwrap();
-                remote.logged_in = true;
-                remote.entity_id = 7;
-                remote.profile = 42;
+                let _server = super::super::native_client_session::tests::logged_client(game, lp);
                 let player = game.local_player().unwrap();
                 let menu = game.player_container_menu(lp, player).unwrap();
                 assert_eq!(game.menu_slot_kinds(lp, menu), None);

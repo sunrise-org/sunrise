@@ -387,7 +387,10 @@ fn teleport(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<M
             mob: base.id.get(),
             from: base.position(),
         });
-        super::riders::stop_riding(m, base, None);
+        events.push(MobEvent::StopRiding {
+            mob: base.id.get(),
+            at: None,
+        });
         m.extra.variant3 = face;
         events.push(MobEvent::Sound(
             "entity.shulker.teleport",
@@ -542,7 +545,7 @@ pub fn shell_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut
     // `Shulker.getDeltaMovement` is always zero and `setDeltaMovement` does nothing.
     base.velocity = Vec3::ZERO;
     let p = block_pos(base);
-    if m.extra.mount.is_none() && !can_stay_at(m, base, w, p, m.extra.variant3) {
+    if w.rides.vehicle(base.id.get()).is_none() && !can_stay_at(m, base, w, p, m.extra.variant3) {
         match attachable(m, base, w, p) {
             Some(f) => m.extra.variant3 = f,
             None => {
@@ -1278,7 +1281,6 @@ mod tests {
         let mut m = shulker();
         let at = Vec3::new(63.5, 146.875, -60.5);
         m.extra.passenger = false;
-        m.extra.mount = None;
         super::super::living::teleports::snap_to(&mut m.mob, &mut m.base, at);
         assert_eq!(m.base.position(), Vec3::new(63.5, 147.0, -60.5));
         assert_eq!(m.previous, at);

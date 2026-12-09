@@ -9,9 +9,9 @@ use sunrise_core::nbt::Compound;
 #[cfg(test)]
 use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::game::commands_common::target_id;
+use sunrise_gameplay_common::game::native_entity_refs_common::{store_family, store_kind_id};
 use sunrise_gameplay_common::game::native_hooks::entity_leave_level::GameHooks as _;
 use sunrise_sim::store::base::RemovalReason;
-use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::family::Family;
 use sunrise_sim::store::key::EntityKey;
 
@@ -355,9 +355,7 @@ impl crate::game::ServerGame<'_> {
                     .any(|target| target_id(*target) == Some(id))
                 || self.common.native_lifecycle.admitting_joins.contains(&id)
                 || self.join_was_announced(lp, id)
-                || kind_spec(base.kind).is_none_or(|spec| {
-                    sunrise_gameplay_common::game::general::quarantined_kind(spec.id)
-                })
+                || store_family(base.kind).is_none()
             {
                 continue;
             }
@@ -403,7 +401,7 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
     ) -> Option<(&'static str, Vec3)> {
         let base = lp.common.lv.store.base(key)?;
-        Some((kind_spec(base.kind)?.id, base.position()))
+        Some((store_kind_id(base.kind)?, base.position()))
     }
 
     /// Whether `key` still holds the live entity `id`: a listener may have removed it.
@@ -447,8 +445,7 @@ impl crate::game::ServerGame<'_> {
             .lv
             .store
             .base(key)
-            .and_then(|base| kind_spec(base.kind))
-            .map(|spec| spec.family)
+            .and_then(|base| store_family(base.kind))
         else {
             return;
         };

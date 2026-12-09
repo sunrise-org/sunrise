@@ -7,6 +7,7 @@
 use std::{collections::HashSet, sync::Arc};
 use sunrise_core::nbt::Tag;
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::occupant::ServerOccupant;
 use sunrise_sim::{
     entity_nbt,
     mobs::{
@@ -128,8 +129,15 @@ fn a_summoned_mob_ignores_a_typed_finalize_marker() {
                 .bodies
                 .mobs
                 .iter()
+                .find(|(key, _)| {
+                    lp.common
+                        .lv
+                        .store
+                        .riding()
+                        .vehicle_of(ServerOccupant::Entity(*key))
+                        .is_some()
+                })
                 .map(|(_, m)| m)
-                .find(|m| m.extra.mount.is_some())
                 .expect("the passenger did not ride");
             assert!(
                 !finalized(passenger),

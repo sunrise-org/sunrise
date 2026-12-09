@@ -2441,7 +2441,7 @@ impl crate::game::ServerGame<'_> {
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: Some(&self.stations().brewing),
-            store: &parts.common.store,
+            store: sunrise_gameplay_common::game::LevelEntities::Server(&parts.common.store),
             bodies: &parts.common.bodies,
         };
         containers.capability_site(at, parts.common.world.block(x, y, z), false)

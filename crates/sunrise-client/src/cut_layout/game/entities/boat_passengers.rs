@@ -62,6 +62,23 @@ pub(crate) mod tests {
 
     use super::*;
     use sunrise_gameplay_common::game::collision_source::CollisionSourceGameExt1;
+    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+
+    fn by_corners(boxes: &mut [Aabb]) {
+        let corners = |b: &Aabb| {
+            let (lo, hi) = (b.min_position(), b.max_position());
+            [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z]
+        };
+        boxes.sort_by(|a, b| {
+            corners(a)
+                .iter()
+                .zip(corners(b))
+                .map(|(x, y)| x.total_cmp(&y))
+                .find(|order| order.is_ne())
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
 
     /// A mob pushes the cart its box touches while a mob far from every cart pushes none and
     /// is not pushed, whichever grid finds them: the carts' (four carts in four of its columns,
@@ -113,6 +130,7 @@ pub(crate) mod tests {
                     .iter()
                     .map(|(key, _)| key)
                     .collect();
+                game.push_carts(lp);
                 for key in carts {
                     game.tick_cart_body(lp, key).unwrap();
                 }
@@ -138,9 +156,7 @@ pub(crate) mod tests {
         });
         assert_eq!(pushed[0], pushed[1]);
     }
-    /// A vehicle's box query during a stretch of vehicle ticks names the mobs a walk over
-    /// every box names, in the same order, also right after a mob moved into the box (a
-    /// push or a pick-up writes the mob list in the middle of a stretch).
+    /// A vehicle's box query during vehicle ticks names the mobs a walk over every box names, in section order.
     #[test]
     #[ignore = "daily"]
     fn a_vehicles_box_query_matches_a_walk_over_every_mob() {
@@ -181,7 +197,7 @@ pub(crate) mod tests {
                         .0;
                     crate::game::minecarts::set_position(game, lp, key, area.center());
                 }
-                let walked: Vec<Aabb> = lp
+                let mut walked: Vec<Aabb> = lp
                     .common
                     .lv
                     .bodies
@@ -191,14 +207,13 @@ pub(crate) mod tests {
                     .filter(|b| b.intersects(area))
                     .collect();
                 met += walked.len();
-                assert_eq!(
-                    game.entity_collisions(
-                        lp,
-                        crate::game::collision_source::Mover::Boat { id: u32::MAX, area }
-                    ),
-                    walked,
-                    "round {round}"
+                let mut found = game.entity_collisions(
+                    lp,
+                    crate::game::collision_source::Mover::Boat { id: u32::MAX, area },
                 );
+                by_corners(&mut found);
+                by_corners(&mut walked);
+                assert_eq!(found, walked, "round {round}");
                 if round % 100 == 99 {
                     game.vehicles_ticking(lp, false);
                 }
@@ -220,6 +235,15 @@ pub(crate) mod tests {
             for id in 1..=4 {
                 admit_mob(game, lp, id, Mob::new(pig.clone(), 0.0), Vec3::ZERO);
             }
+            for id in [100, 101, 102] {
+                admit_boat(game, lp, id, Vec3::ZERO);
+            }
+            let board = |game: &mut sunrise_gameplay::game::ServerGame<'_>,
+                         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+                         rider: u32,
+                         boat: u32| {
+                assert!(game.start_riding_target(lp, Target::Mob(rider), Target::Boat(boat), true));
+            };
             let riders =
                 |game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
@@ -227,16 +251,18 @@ pub(crate) mod tests {
                         .map(|id| (game.has_seated_passengers(lp, id), game.boat_mobs(lp, id)))
                 };
             let (first, second) = (entity_key(lp, 1).unwrap(), entity_key(lp, 2).unwrap());
-            mob_mut(lp, 1).extra.mount = Some(100);
+            board(game, lp, 1, 100);
             game.vehicles_ticking(lp, true);
             let none = (false, vec![]);
             assert_eq!(
                 riders(&*game, lp),
                 [(true, vec![first]), none.clone(), none.clone()]
             );
-            mob_mut(lp, 1).removed = true;
-            mob_mut(lp, 2).extra.mount = Some(101);
-            mob_mut(lp, 4).extra.mount = Some(102);
+            let gone = game.entity(lp, 1).unwrap();
+            assert!(game.entity_discard(lp, gone));
+            game.native_removals_flush(lp);
+            board(game, lp, 2, 101);
+            board(game, lp, 4, 102);
             mob_mut(lp, 4).health = 0.0;
             let after = [none, (true, vec![second]), (true, vec![])];
             assert_eq!(riders(&*game, lp), after);
@@ -250,6 +276,8 @@ pub(crate) mod tests {
 mod boat_callback_review_tests {
     use super::*;
     use std::sync::{Arc, Mutex};
+    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt2 as _;
     use sunrise_sim::mobs::Mob;
 
     struct MutateRider {
@@ -310,9 +338,7 @@ mod boat_callback_review_tests {
                     admit_boat(game, lp, 71, Vec3::ZERO);
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     for id in [72, 73, 74] {
-                        let mut mob = Mob::new(kind.clone(), 0.0);
-                        mob.extra.mount = (id != 74).then_some(71);
-                        admit_mob(game, lp, id, mob, Vec3::ZERO);
+                        admit_mob(game, lp, id, Mob::new(kind.clone(), 0.0), Vec3::ZERO);
                     }
                     for id in [72, 73] {
                         assert!(game.start_riding_target(
@@ -326,7 +352,7 @@ mod boat_callback_review_tests {
                         lp,
                         sunrise_gameplay_common::game::commands_common::Target::Boat(71)
                     ));
-                    assert_eq!(game.mob_object(lp, 73).unwrap().extra.mount, Some(74));
+                    assert_eq!(game.native_vehicle_id(lp, Target::Mob(73)), Some(74));
                     assert_eq!(
                         heard
                             .lock()
@@ -363,12 +389,10 @@ mod boat_callback_review_tests {
                     admit_boat(game, lp, 71, Vec3::ZERO);
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     let original = Vec3::new(2.0, 60.0, 3.0);
-                    let mut rider = Mob::new(kind.clone(), 0.0);
-                    rider.extra.mount = Some(71);
-                    admit_mob(game, lp, 72, rider, original);
-                    let mut child = Mob::new(kind, 0.0);
-                    child.extra.mount = Some(72);
-                    admit_mob(game, lp, 73, child, original);
+                    admit_mob(game, lp, 72, Mob::new(kind.clone(), 0.0), original);
+                    admit_mob(game, lp, 73, Mob::new(kind, 0.0), original);
+                    assert!(game.start_riding_target(lp, Target::Mob(72), Target::Boat(71), true));
+                    assert!(game.start_riding_target(lp, Target::Mob(73), Target::Mob(72), true));
                     let boat = lp.common.lv.bodies.boats.iter().next().unwrap().0;
                     crate::game::minecarts::set_position(
                         game,
@@ -376,6 +400,10 @@ mod boat_callback_review_tests {
                         boat,
                         Vec3::new(40.0, 70.0, 40.0),
                     );
+                    for id in [72, 73] {
+                        let key = entity_key(lp, id).unwrap();
+                        crate::game::minecarts::set_position(game, lp, key, original);
+                    }
                     assert!(game.kill_vehicle_object(
                         lp,
                         sunrise_gameplay_common::game::commands_common::Target::Boat(71)

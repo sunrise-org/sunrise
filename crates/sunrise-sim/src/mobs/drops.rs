@@ -560,6 +560,7 @@ mod tests {
     fn a_chosen_equipment_drop_chance_replaces_the_roll_only() {
         let run = |chosen: Option<f32>| {
             let mut m = mob("minecraft:zombie", Species::Zombie);
+            m.random.set_seed(1);
             m.extra.set_slot_stack(
                 sunrise_items::equipment::MAINHAND,
                 Some(ItemStack::new("minecraft:stick", 1)),

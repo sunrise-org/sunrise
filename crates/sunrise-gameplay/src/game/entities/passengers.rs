@@ -1,15 +1,27 @@
 //! Mobs riding mobs: the seat positions read off the level's riding graph, and the skeleton horse trap.
 use super::ride_transitions::RideCause;
+use super::seats::has_static_seat;
 use crate::game::ServerGame;
 use sunrise_core::{
     geometry::Vec3,
     random::{LegacyRandom, RandomSource},
 };
-use sunrise_gameplay_common::game::passengers_common::player_box_top;
-use sunrise_gameplay_common::game::seats_common::Seat;
-use sunrise_sim::mobs::Species;
+use sunrise_gameplay_common::game::CommonGame;
+use sunrise_gameplay_common::game::minecarts::cart_seat;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
+use sunrise_gameplay_common::game::passengers_common::{
+    player_box_top, seat_offset_for_vehicle, vehicle_box_width,
+};
+use sunrise_gameplay_common::minecart_seat::{PASSENGER_Y, cart_attachment};
+use sunrise_sim::mobs::{Species, drops::is_animal, riders};
+use sunrise_sim::store::family::Family;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ServerOccupant;
+
+/// `Avatar.DEFAULT_VEHICLE_ATTACHMENT`: a player sits this far below its vehicle's passenger point.
+const PLAYER_VEHICLE_ATTACHMENT: f64 = 0.6;
+/// `Player.STANDING_DIMENSIONS`' width, which a spider rider's own seat rule reads.
+const PLAYER_WIDTH: f32 = 0.6;
 
 /// The seconds a skeleton horse trap waits for a player: 15 minutes.
 pub(in crate::game) const TRAP_LIFETIME: i32 = 18000;
@@ -99,6 +111,20 @@ impl ServerGame<'_> {
         (index, riding.seat_count(v).max(1))
     }
 
+    /// The general catalog slot of the mod-declared row at `key`: the only vehicles a `rider_position` part answers for.
+    pub(in crate::game) fn general_type_slot(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> Option<usize> {
+        lp.common
+            .lv
+            .bodies
+            .general
+            .get(key)
+            .map(|row| row.type_slot)
+    }
+
     /// Server-side `Entity.positionRider` for a general passenger, with the vehicle type's mod override first.
     pub(in crate::game) fn server_general_passenger_position(
         &self,
@@ -109,10 +135,10 @@ impl ServerGame<'_> {
         use sunrise_gameplay_common::game::native_hooks::rider_position::GameHooks as _;
         let vehicle_at = self.level_occupant(lp, vehicle)?;
         let rider_at = self.level_occupant(lp, rider)?;
-        if let ServerOccupant::Entity(key) = vehicle_at
-            && let Some(base) = lp.common.lv.store.view().base(key)
-            && let Some(at) =
-                self.rider_position_override(lp, u32::from(&base.kind) as usize, vehicle, rider)
+        if let Some(slot) = vehicle_at
+            .entity_key()
+            .and_then(|key| self.general_type_slot(lp, key))
+            && let Some(at) = self.rider_position_override(lp, slot, vehicle, rider)
         {
             return Some(at);
         }
@@ -120,7 +146,7 @@ impl ServerGame<'_> {
         Some(Vec3::new(at.x, at.y, at.z))
     }
 
-    /// Server-side `Entity.getPassengerRidingPosition` of `rider` on `vehicle`, read from the admitted store.
+    /// Server-side `Entity.positionRider` target of `rider` on `vehicle`: the vehicle family's passenger point for the rider's seat, less the rider's own vehicle attachment.
     pub(in crate::game) fn server_passenger_riding_position(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -128,30 +154,63 @@ impl ServerGame<'_> {
         rider: ServerOccupant,
     ) -> Option<glam::DVec3> {
         let view = lp.common.lv.store.view();
-        if view.riding().vehicle_of(rider) != Some(vehicle) {
+        let riding = view.riding();
+        if riding.vehicle_of(rider) != Some(vehicle) {
             return None;
         }
-        let seat = match vehicle {
-            ServerOccupant::Entity(key) => {
-                let base = view.base(key).filter(|b| !b.is_removed())?;
-                Seat::general(u32::from(&base.kind) as usize, base.position(), base.yaw)
-            }
+        let bodies = &lp.common.lv.bodies;
+        let rider_mob = rider.entity_key().and_then(|key| bodies.mobs.get(key));
+        let offset = |vehicle_width: f32| match (rider, rider_mob) {
+            (ServerOccupant::Player(_), _) => PLAYER_VEHICLE_ATTACHMENT,
+            (_, Some(m)) => riders::vehicle_attachment(m, vehicle_width),
+            // `EntityAttachments`' default: an entity that is not living has no vehicle attachment.
+            _ => 0.0,
+        };
+        let key = match vehicle {
             ServerOccupant::Player(body) => {
                 let player = view.player_body(body)?;
-                let top = player_box_top(0, 1.0);
-                Seat {
-                    position: player.position(),
-                    height: top,
-                    width: 0.6,
-                    attachment: [0.0, top, 0.0],
-                    yaw: player.yaw(),
-                }
+                let top = player_box_top(player.synced_base().pose as u8, 1.0);
+                let at = riders::seat(
+                    [0.0, top, 0.0],
+                    offset(PLAYER_WIDTH),
+                    player.position(),
+                    player.yaw(),
+                );
+                return Some(glam::DVec3::new(at.x, at.y, at.z));
             }
+            ServerOccupant::Entity(key) => key,
         };
-        let at = if rider.player().is_some() {
-            seat.player_seat()
-        } else {
-            seat.passenger_position(0.0)
+        let base = view.base(key).filter(|b| !b.is_removed())?;
+        let (pos, kind) = (base.position(), base.kind);
+        let animal = rider_mob.is_some_and(|m| is_animal(m.species()));
+        let place = riding.seat_of(rider).map_or(0, usize::from);
+        let count = riding.seat_count(vehicle);
+        let at = match store_family(kind)? {
+            Family::Mob => {
+                let v = bodies.mobs.get(key)?;
+                let attachment = CommonGame::mob_passenger_attachment(v, animal, place, count);
+                riders::seat(attachment, offset(v.width()), pos, v.yaw)
+            }
+            Family::Boat => bodies.boats.get(key)?.seat(
+                pos,
+                place,
+                count,
+                animal,
+                offset(vehicle_box_width(kind)?),
+                false,
+            ),
+            Family::Cart => {
+                let attachment = rider_mob.map_or(PASSENGER_Y, |m| cart_attachment(m.species()));
+                let at = cart_seat(pos, attachment);
+                Vec3::new(at.x, at.y - offset(vehicle_box_width(kind)?), at.z)
+            }
+            Family::Tnt | Family::Cushion => {
+                seat_offset_for_vehicle(kind, pos, offset(vehicle_box_width(kind)?))?
+            }
+            _ => {
+                let seat = self.static_seat(lp, key, has_static_seat)?;
+                seat.passenger_position(offset(seat.width))
+            }
         };
         Some(glam::DVec3::new(at.x, at.y, at.z))
     }

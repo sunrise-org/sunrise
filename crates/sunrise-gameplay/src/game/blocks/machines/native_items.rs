@@ -8,6 +8,7 @@ use mod_api::{
     TransactionContext,
 };
 use sunrise_gameplay_common::game::{
+    LevelEntities,
     machine_containers::{Containers, Kind, PlacementAttempt, View},
     resident_state::LevelBodies,
     spill_common::{put_saved_entity, saved_entity},
@@ -261,7 +262,7 @@ impl crate::game::ServerGame<'_> {
             items: self.items(),
             registry: self.pack.assets.registry,
             brewing: None,
-            store,
+            store: LevelEntities::Server(store),
             bodies,
         }
     }

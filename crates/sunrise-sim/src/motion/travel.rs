@@ -178,6 +178,7 @@ impl MotionWorld<'_, '_, '_> {
                             self.block_registries,
                             self.damage_hooks,
                             self.damage_tags,
+                            &crate::mobs::EmptyRides,
                         )
                         .with_player_equipment(self.side.player_equipment())
                         .with_reads(self.side.hit_reads()),
@@ -235,7 +236,7 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             MotionWorld {
                 side: dry_side(),
-                tag_items: None,
+                tag_items: Some(&crate::motion::TEST_ITEMS),
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,
@@ -325,7 +326,7 @@ mod tests {
         mod_platform::testing::with_mods(mods, || {
             MotionWorld {
                 side: dry_side(),
-                tag_items: None,
+                tag_items: Some(&crate::motion::TEST_ITEMS),
                 block_registries: None,
                 loop_context: &context,
                 damage_hooks: &crate::health::DamageHooks::NONE,

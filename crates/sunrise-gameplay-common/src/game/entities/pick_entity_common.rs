@@ -79,6 +79,7 @@ pub fn has_pick_result(target: Option<crate::game::commands_common::Target>) -> 
             Target::Projectile(_)
                 | Target::DragonPart(_)
                 | Target::Other(_)
+                | Target::Eye(_)
                 | Target::General(_)
                 | Target::Tnt(_)
                 | Target::Falling(_)
@@ -95,9 +96,7 @@ pub trait PickEntityCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .resident_dragon_part(lp, id)
             .map_or(id, |(dragon, _)| dragon.id);
         let lv = &lp.common.lv;
-        let key = mod_api::EntityId::new(id)
-            .and_then(|id| lv.store.by_id(id))
-            .and_then(sunrise_sim::store::occupant::ServerOccupant::entity_key);
+        let key = self.side_entity_key_of_wire(lp, id);
         let mob_kind = key
             .and_then(|key| lv.bodies.mobs.get(key))
             .map(|m| m.kind.id.as_str())
@@ -176,6 +175,8 @@ use crate::game::side_ops::lan::LanSideGameExt as _;
 use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
 
 use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 use crate::game::tables::GameItems as _;
 

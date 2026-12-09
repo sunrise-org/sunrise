@@ -68,6 +68,7 @@ impl MotionWorld<'_, '_, '_> {
                     self.block_registries,
                     self.damage_hooks,
                     self.damage_tags,
+                    &crate::mobs::EmptyRides,
                 );
                 StepLevel::Server(&mut damage)
             } else {

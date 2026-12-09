@@ -821,6 +821,7 @@ mod pr2_ticker_loan_proof {
     }
 
     #[test]
+    #[ignore = "daily"]
     fn a_ticker_pass_parks_for_a_resident_callback_between_two_loaned_stretches() {
         use crate::game::native_entity_refs::tests::with_game;
         use sunrise_gameplay_common::game::Dim;

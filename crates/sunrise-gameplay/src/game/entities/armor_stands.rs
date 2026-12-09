@@ -1117,6 +1117,7 @@ impl crate::game::ServerGame<'_> {
                         Some(block_registries),
                         hooks,
                         damage_tags,
+                        &sunrise_sim::mobs::EmptyRides,
                     )
                     .no_push()
                     .invulnerability_check(
@@ -1429,6 +1430,8 @@ impl crate::game::ServerGame<'_> {
         let source = (!mod_api::__private::mods().is_empty()).then(|| {
             sunrise_gameplay_common::game::creatures::death_hurt_source(damage_type, causing)
         });
+        let ask_entity = self.loot_entity_ref(Some(id)).map(mod_api::LivingRef::new);
+        let ask_attacker = self.loot_entity_ref(Some(causing));
         let dying = sunrise_gameplay_common::game::creatures::DyingDrops {
             entity: id,
             kind: "minecraft:armor_stand",
@@ -1453,6 +1456,13 @@ impl crate::game::ServerGame<'_> {
                 damage: Some(DamageRoll {
                     kind: damage_type,
                     source_pos: None,
+                }),
+                ask: ask_entity.zip(source.as_ref()).map(|(entity, source)| {
+                    crate::game::loot_rolls::EntityAsk {
+                        entity,
+                        source,
+                        attacker: ask_attacker,
+                    }
                 }),
                 ..EntityRoll::default()
             };

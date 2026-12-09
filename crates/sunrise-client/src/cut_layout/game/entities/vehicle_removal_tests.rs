@@ -91,7 +91,6 @@ fn nested_blast_skips_the_stand_or_cushion_already_being_removed() {
                     tick_area(game, lp);
                     game.server.next_entity = 100;
                     push_pig(game, lp, 72);
-                    game.mob_object_mut(lp, 72).unwrap().extra.mount = Some(71);
                     if stand {
                         game.admit_new_armor_stand(
                             lp,
@@ -129,6 +128,7 @@ fn nested_blast_skips_the_stand_or_cushion_already_being_removed() {
                         )
                         .unwrap();
                     }
+                    assert!(game.try_mount_mob(lp, 72, 71));
                     let key = entity_key(lp, 71).unwrap();
                     gate.arm();
                     if stand {
@@ -146,7 +146,7 @@ fn nested_blast_skips_the_stand_or_cushion_already_being_removed() {
                         lp.common.lv.bodies.armor_stands.iter().len() == 0
                             && lp.common.lv.bodies.cushions.iter().len() == 0
                     );
-                    assert_eq!(game.mob_object(lp, 72).unwrap().extra.mount, None);
+                    assert_eq!(game.native_vehicle_id(lp, Target::Mob(72)), None);
                 });
             },
         );
@@ -182,7 +182,6 @@ fn stand_equipment_and_below_world_spills_are_visible_at_dismount() {
                         Vec3::new(AT.x, f64::from(lp.common.lv.world.shape.min_y - 65), AT.z);
                     let stack = ItemStack::new("minecraft:diamond", 1);
                     push_pig(game, lp, 72);
-                    game.mob_object_mut(lp, 72).unwrap().extra.mount = Some(71);
                     match case {
                         "stand" => {
                             let mut stand = ArmorStand::new(AT, 0.0);
@@ -212,6 +211,7 @@ fn stand_equipment_and_below_world_spills_are_visible_at_dismount() {
                             game.admit_new_cart(lp, base, ColdBase::new(), cart);
                         }
                     }
+                    assert!(game.try_mount_mob(lp, 72, 71));
                     let key = entity_key(lp, 71).unwrap();
                     gate.arm();
                     match case {
@@ -233,7 +233,7 @@ fn stand_equipment_and_below_world_spills_are_visible_at_dismount() {
                         }
                     }
                     assert!(gate.fired(), "{case}");
-                    assert_eq!(game.mob_object(lp, 72).unwrap().extra.mount, None);
+                    assert_eq!(game.native_vehicle_id(lp, Target::Mob(72)), None);
                     let dropped = |id: u32| {
                         let key = entity_key(lp, id).unwrap();
                         lp.common
@@ -362,17 +362,17 @@ fn mob_removal_keeps_a_veto_until_the_next_eligible_pre_with_or_without_off_leve
             finish_death_on_next_tick(game, lp, 71);
             assert!(game.entity(lp, 71).is_none());
             assert!(lp.common.lv.persist.notified_vehicle_removals.contains(&71));
-            assert_eq!(game.mob_object(lp, 72).unwrap().extra.mount, Some(71));
+            assert_eq!(game.native_vehicle_id(lp, Target::Mob(72)), Some(71));
             assert_eq!(*observation.trace.lock().unwrap(), ["72:removed=true"]);
 
             observation.veto_dismount.store(false, Ordering::Relaxed);
             game.tick_creature_entities(lp).unwrap();
-            assert_eq!(game.mob_object(lp, 72).unwrap().extra.mount, Some(71));
+            assert_eq!(game.native_vehicle_id(lp, Target::Mob(72)), Some(71));
             assert_eq!(*observation.trace.lock().unwrap(), ["72:removed=true"]);
 
             observation.veto_rider_tick.store(false, Ordering::Relaxed);
             game.tick_creature_entities(lp).unwrap();
-            assert_eq!(game.mob_object(lp, 72).unwrap().extra.mount, None);
+            assert_eq!(game.native_vehicle_id(lp, Target::Mob(72)), None);
             assert!(!lp.common.lv.persist.notified_vehicle_removals.contains(&71));
             assert_eq!(
                 *observation.trace.lock().unwrap(),

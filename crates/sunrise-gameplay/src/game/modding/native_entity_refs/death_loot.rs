@@ -7,11 +7,11 @@ mod tests;
 use crate::game::{
     ServerGame,
     server_side::{
-        loot_rolls::{DamageRoll, EntityRoll, RollFailure, kept},
+        loot_rolls::{DamageRoll, EntityAsk, EntityRoll, RollFailure, kept},
         native_mob_refs::mob_body,
     },
 };
-use mod_api::{DeathLootError, EntityRef, Identifier, LootDamageSource, PlayerRef};
+use mod_api::{DeathLootError, EntityRef, Identifier, LivingRef, LootDamageSource, PlayerRef};
 use std::num::NonZeroI64;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{
@@ -20,6 +20,7 @@ use sunrise_gameplay_common::game::{
     native_living_body::NativeLivingBodyGameExt6 as _,
 };
 use sunrise_items::items::ItemStack;
+use sunrise_sim::health::HurtSource;
 use sunrise_sim::mobs::drops;
 use sunrise_world::attribute_map::ValueKind;
 
@@ -109,9 +110,19 @@ impl ServerGame<'_> {
                 Ok::<_, DeathLootError>((subject(t)?, luck))
             })
             .transpose()?;
-        let source_pos = direct
-            .and_then(|t| self.target_position(lp, t))
-            .map(|[x, y, z]| Vec3::new(x, y, z));
+        let position = direct.and_then(|t| self.target_position(lp, t));
+        let source_pos = position.map(|[x, y, z]| Vec3::new(x, y, z));
+        let wire_id = |t: Option<Target>| {
+            t.and_then(|t| self.network_entity_id(lp, t))
+                .unwrap_or_default()
+        };
+        let hurt = HurtSource {
+            damage_type: &damage_type,
+            causing: wire_id(attacker),
+            direct: wire_id(direct),
+            position,
+            direct_type: None,
+        };
         let roll = EntityRoll {
             table: &table,
             origin: Some(origin),
@@ -128,6 +139,11 @@ impl ServerGame<'_> {
                 source_pos,
             }),
             seed,
+            ask: Some(EntityAsk {
+                entity: LivingRef::new(entity),
+                source: &hurt,
+                attacker: source.causing,
+            }),
             ..EntityRoll::default()
         };
         let stacks = self

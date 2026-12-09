@@ -437,7 +437,7 @@ impl crate::game::ServerGame<'_> {
             self.items(),
             &self.pack_files(),
             &loot_generation,
-            &crate::game::loot_facts::generation_sources(&tags),
+            &crate::game::loot_facts::generation_sources(&tags, self.items()),
         )?;
         let features = self.enabled_feature_ids().to_vec();
         if sync.features.iter().any(|f| !features.contains(f))
@@ -459,7 +459,7 @@ impl crate::game::ServerGame<'_> {
                 )?
                 .as_ref(),
                 Arc::clone(&loot_generation),
-                &crate::game::loot_facts::generation_sources(&tags),
+                &crate::game::loot_facts::generation_sources(&tags, self.items()),
             )?;
             world_sync.features = features;
             sync = Arc::new(world_sync);
@@ -1302,21 +1302,22 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         };
         let root = self.server.session.0.root().map_err(|e| e.to_string())?;
-        let write = |dir: advancement_records::RecordDir, json: &serde_json::Value| {
-            advancement_records::write_player_json(root, dir, uuid, json)
-        };
         let Some(play) = self.server.players.get(guest.player) else {
             return Err(format!("{} has no player record", guest.name));
         };
-        write(
+        advancement_records::write_player_json(
+            root,
             advancement_records::RecordDir::Advancements,
+            uuid,
             &play
                 .common
                 .adv_progress
-                .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION),
+                .to_ordered_json(&self.common.adv.tree, sunrise_world::DATA_VERSION),
         )?;
-        write(
+        advancement_records::write_player_json(
+            root,
             advancement_records::RecordDir::Stats,
+            uuid,
             &play.common.stats.to_json(),
         )?;
         Ok(())

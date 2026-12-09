@@ -36,8 +36,8 @@ impl GenerationSources for NoSources {
     fn rows(&self) -> &dyn RegistryRows {
         self
     }
-    fn has_entry(&self, _: RegistryKind, _: &Identifier) -> bool {
-        false
+    fn has_entry(&self, kind: RegistryKind, _: &Identifier) -> bool {
+        matches!(kind, RegistryKind::DataComponentType)
     }
     fn has_tag(&self, _: RegistryKind, _: &Identifier) -> bool {
         false
@@ -445,7 +445,15 @@ fn persistent_nbt_and_component_syntax_refuse_transients_without_rejecting_runti
 #[test]
 fn named_modifier_and_predicate_files_refuse_the_load_before_loot_execution() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::write(root.path().join("items.json"), "{}").unwrap();
+    std::fs::write(
+        root.path().join("items.json"),
+        json!({
+            "minecraft:stick": {"minecraft:max_stack_size": 64},
+            "minecraft:stone": {"minecraft:max_stack_size": 64}
+        })
+        .to_string(),
+    )
+    .unwrap();
     write(
         root.path(),
         "item_modifier",
@@ -575,7 +583,8 @@ fn named_modifier_and_predicate_files_refuse_the_load_before_loot_execution() {
     let table = loot
         .table_id(&Identifier::parse("minecraft:modifier_good").unwrap())
         .unwrap();
-    let catalog = Items::for_tests(std::collections::HashMap::new());
+    let catalog_root = tempfile::tempdir().unwrap();
+    let catalog = Items::catalog(catalog_root.path(), &PackOverlay::NONE, &defaults).unwrap();
     let registries = ItemRegistries::bind(&rows.0);
     let caps = ItemCaps::new(&catalog, &registries);
     let layout = ClockLayout::builtin();

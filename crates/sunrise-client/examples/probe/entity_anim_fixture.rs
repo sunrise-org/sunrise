@@ -424,6 +424,8 @@ pub fn main() -> sunrise_client::Result<()> {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let mut poses = Poses::new(&model);
         entity_state(&mut mob, &mut body, def.species, case);
@@ -436,7 +438,7 @@ pub fn main() -> sunrise_client::Result<()> {
             if !case["@alive"].as_bool().unwrap() {
                 mob.health = 0.0;
             }
-            let extracted = anim::state(&mob, f("@partial"));
+            let extracted = anim::state(&mob, None, false, f("@partial"));
             state.pos = extracted.pos;
             state.speed = extracted.speed;
         }

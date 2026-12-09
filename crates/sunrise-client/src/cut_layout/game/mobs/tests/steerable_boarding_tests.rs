@@ -59,11 +59,8 @@ fn scene(
     let mob_type = |id| game.res.mob_types().get(id).unwrap().clone();
     let mut vehicle = Mob::new(mob_type(kind), 0.0);
     vehicle.set_saddle(saddled.then(|| ItemStack::new("minecraft:saddle", 1)));
-    let mob_rider = (passenger == Passenger::Mob).then(|| {
-        let mut rider = Mob::new(mob_type("minecraft:chicken"), 0.0);
-        rider.extra.mount = Some(VEHICLE);
-        rider
-    });
+    let mob_rider =
+        (passenger == Passenger::Mob).then(|| Mob::new(mob_type("minecraft:chicken"), 0.0));
     lp.common.lv.bodies.mobs = Default::default();
     let vehicle_base = EntityBase::new(
         EntityId::new(VEHICLE).unwrap(),

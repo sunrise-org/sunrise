@@ -60,13 +60,13 @@ pub(crate) mod tests {
             sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
-                    lp.common
-                        .pl
-                        .player
-                        .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.hold_console_body(
+                        lp,
+                        Box::new(sunrise_sim::motion::PlayerMotion::new(
                             game.motion,
                             Vec3::new(8.5, 64.0, 8.5),
-                        ));
+                        )),
+                    );
                     for key in [far, near] {
                         let spawner = Spawner {
                             spawn_delay: 3,
@@ -155,13 +155,13 @@ pub(crate) mod tests {
                         );
                     }
                 }
-                lp.common
-                    .pl
-                    .player
-                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.hold_console_body(
+                    lp,
+                    Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(8.5, 77.0, 8.5),
-                    ));
+                    )),
+                );
             });
             test(game);
         });
@@ -518,13 +518,13 @@ pub(crate) mod tests {
                     (0, 0),
                     std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                 );
-                lp.common
-                    .pl
-                    .player
-                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.hold_console_body(
+                    lp,
+                    Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(8.5, 64.0, 8.5),
-                    ));
+                    )),
+                );
                 let key = (8, 64, 12);
                 let spawner = Spawner {
                     spawn_delay: 3,

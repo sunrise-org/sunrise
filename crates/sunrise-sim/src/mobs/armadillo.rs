@@ -6,7 +6,7 @@
 //! kept in `State`; the walking behaviours are the goals of `register`.
 //! AnimState states: roll out, roll up, peek.
 use super::{
-    Damage, Mob, MobEvent, MobWorld, Who,
+    Damage, Mob, MobEvent, MobRides, MobWorld, Who,
     goals::{
         Breed, Cx, Float, Goal, LOOK, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll, Tempt,
         goal_clone,
@@ -249,13 +249,14 @@ pub fn state_by_name(name: Option<&str>) -> u8 {
     }
 }
 /// `Armadillo.canStayRolledUp`.
-fn can_stay_rolled_up(m: &Mob) -> bool {
+fn can_stay_rolled_up(m: &Mob, base: &EntityBase, rides: &dyn MobRides) -> bool {
+    let id = base.id.get();
     !m.ai.panicking
         && !m.fluids.in_water
         && !m.fluids.in_lava
         && m.extra.leash.is_none()
-        && m.extra.mount.is_none()
-        && m.extra.rider.is_none()
+        && rides.vehicle(id).is_none()
+        && rides.first_passenger(id).is_none()
 }
 /// `Entity.playSound(sound)`.
 fn play(m: &Mob, base: &EntityBase, events: &mut Vec<MobEvent>, sound: &'static str) {
@@ -309,14 +310,20 @@ pub fn reduce_damage(m: &Mob, amount: f32) -> f32 {
 }
 /// `Armadillo.actuallyHurt`: a hit by a living thing curls it up (and keeps
 /// the danger in mind for 80 ticks), a hit by fire and the like unrolls it.
-pub fn after_hurt(m: &mut Mob, base: &mut EntityBase, source: &Damage, tags: &TagGeneration) {
+pub fn after_hurt(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    rides: &dyn MobRides,
+    source: &Damage,
+    tags: &TagGeneration,
+) {
     if m.no_ai || m.health <= 0.0 {
         return;
     }
     let mut events = Vec::new();
     if source.attacker.is_some() {
         m.extra.armadillo.danger = 80;
-        if can_stay_rolled_up(m) {
+        if can_stay_rolled_up(m, base, rides) {
             roll_up(m, base, &mut events);
         }
     } else if environmental(source, tags) {
@@ -376,7 +383,7 @@ pub fn server_ai_step(m: &mut Mob, cx: &mut Cx) {
     a.sensor -= 1;
     if a.sensor <= 0 {
         a.sensor = 5;
-        if !can_stay_rolled_up(m) {
+        if !can_stay_rolled_up(m, cx.base, cx.w.rides) {
             m.extra.armadillo.danger = 0;
         } else if scared_by_someone(m, cx.base, cx.w) {
             m.extra.armadillo.danger = 80;
@@ -396,7 +403,7 @@ pub fn server_ai_step(m: &mut Mob, cx: &mut Cx) {
         roll_up(m, cx.base, events);
     }
     if m.extra.armadillo.ball_up {
-        ball_up_tick(m, cx.base, events);
+        ball_up_tick(m, cx.base, cx.w.rides, events);
     }
     let a = &mut m.extra.armadillo;
     a.panic_activity = a.danger > 0 && !m.ai.panicking;
@@ -405,11 +412,11 @@ fn liquid(m: &Mob) -> bool {
     m.fluids.in_water || m.fluids.in_lava
 }
 /// `ArmadilloBallUp.tickOrStop`.
-fn ball_up_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+fn ball_up_tick(m: &mut Mob, base: &EntityBase, rides: &dyn MobRides, events: &mut Vec<MobEvent>) {
     if !scared(m) {
         // canStillUse is false: stop.
         m.extra.armadillo.ball_up = false;
-        if !can_stay_rolled_up(m) {
+        if !can_stay_rolled_up(m, base, rides) {
             roll_out(m, base, events);
         }
         return;
@@ -682,6 +689,7 @@ mod tests {
         after_hurt(
             &mut m.mob,
             &mut m.base,
+            &crate::mobs::EmptyRides,
             &Damage::player([0.0, 0.0, 0.0]),
             &tags,
         );
@@ -774,7 +782,11 @@ mod tests {
         for m in [&mut a, &mut b, &mut c] {
             m.extra.in_love = 600;
         }
-        let partner = [b.seen(None, &crate::items::Items::empty())];
+        let partner = [b.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         crate::mobs::world::with_test_world(&partner, |w, _| {
             let events = run_goals(&mut a, w, 80);
             assert!(
@@ -817,7 +829,11 @@ mod tests {
         };
         baby.extra.age = -24000;
         crate::mobs::world::with_test_world(
-            &[adult.seen(None, &crate::items::Items::empty())],
+            &[adult.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )],
             |w, _| {
                 run_goals(&mut baby, w, 1);
                 assert!(baby.ai.goals.is_running("BabyFollowAdult"));
@@ -845,7 +861,11 @@ mod tests {
             };
             baby.extra.age = -24000;
             crate::mobs::world::with_test_world(
-                &[adult.seen(None, &crate::items::Items::empty())],
+                &[adult.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )],
                 |w, _| {
                     run_goals(&mut baby, w, 1);
                     assert_eq!(
@@ -867,7 +887,11 @@ mod tests {
         };
         baby.extra.age = -24000;
         crate::mobs::world::with_test_world(
-            &[adult.seen(None, &crate::items::Items::empty())],
+            &[adult.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )],
             |w, _| {
                 run_goals(&mut baby, w, 1);
                 assert!(!baby.ai.goals.is_running("BabyFollowAdult"));

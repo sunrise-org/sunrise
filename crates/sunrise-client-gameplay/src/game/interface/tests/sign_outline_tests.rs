@@ -34,7 +34,13 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
     game.connect_local(lp, client, "SignOutline").unwrap();
     let player_id = game.client.remote.as_ref().unwrap().entity_id;
     let motion = game.motion;
-    let player = || PlayerMotion::new(motion, Vec3::new(FAR.x, FAR.y, FAR.z));
+    let fresh_body = |lp: &mut crate::game::ClientTurn| {
+        lp.common.pl.player.clear();
+        lp.common
+            .pl
+            .player
+            .set_live(PlayerMotion::new(motion, Vec3::new(FAR.x, FAR.y, FAR.z)));
+    };
     let mut chunk = Chunk::empty(0, 0);
     let section = chunk.section_index(POS[1]).unwrap();
     std::sync::Arc::make_mut(&mut chunk.sections[section]).light = Light::Uniform(0x83);
@@ -166,7 +172,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
         ];
         for cached in [true, false] {
             for (name, camera_type, scoping, subject, visual, expected) in cases {
-                lp.common.pl.player.set_live(player());
+                fresh_body(lp);
                 game.client.camera_type = camera_type;
                 lp.common.pl.using = None;
                 lp.common.pl.inventory[0] = Some(ItemStack::new("minecraft:spyglass", 1));
@@ -224,7 +230,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
         }
         // Without the distance or scope predicate, black glowing still has its eight
         // outline copies. Plain text never has them, even nearby.
-        lp.common.pl.player.set_live(player());
+        fresh_body(lp);
         lp.common.pl.using = None;
         for (name, color, glowing, at, expected) in [
             ("black_glowing_far", 15, true, FAR, 9),
@@ -264,7 +270,7 @@ fn check_signs(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::Cli
             }),
         );
         game.client.camera_type = CameraType::FirstPerson;
-        lp.common.pl.player.set_live(player());
+        fresh_body(lp);
         let cart_kind = game
             .client
             .remote

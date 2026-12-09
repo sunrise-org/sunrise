@@ -377,7 +377,16 @@ impl ClientGame<'_> {
         view_camera: DVec3,
         in_world: bool,
     ) -> EntityRenderState {
-        let mut state = entity_render_state(mob, id, pose, partial, view_camera);
+        let riding = self.mob_riding(id);
+        let mut state = entity_render_state(
+            mob,
+            id,
+            riding.vehicle,
+            riding.ridden,
+            pose,
+            partial,
+            view_camera,
+        );
         let player_model = (&*mob.kind.id == PLAYER).then_some(if mob.slim {
             PlayerModel::Slim
         } else {

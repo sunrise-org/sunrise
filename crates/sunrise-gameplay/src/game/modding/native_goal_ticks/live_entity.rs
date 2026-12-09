@@ -247,7 +247,8 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_entity_vehicle(&self, entity: EntityRef) -> Option<EntityRef> {
-        let id = self.entity_mob(entity)?.extra.mount?;
+        self.entity_mob(entity)?;
+        let id = self.w.goal_host?.passenger_vehicle(entity.id().get())?;
         self.lookup_entity(id).or_else(|| self.host.entity(id))
     }
 

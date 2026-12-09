@@ -942,6 +942,7 @@ impl GameLevel<'_> {
                 ..Default::default()
             },
             source: source.as_deref(),
+            entity: None,
         });
         let drops = drops.unwrap_or_else(|error| {
             log::error!("block interact loot {table} at {pos:?}: {error}");

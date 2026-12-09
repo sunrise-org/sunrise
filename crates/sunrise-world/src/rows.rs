@@ -20,7 +20,19 @@ impl RowRegistry {
     pub const ITEM: Self = Self(3);
 }
 
+/// What a generation knows of one tag's member list.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TagMembership<'a> {
+    Unavailable,
+    Missing,
+    Members(&'a [Identifier]),
+}
+
 pub trait RegistryRows {
     fn row(&self, registry: RowRegistry, id: &Identifier) -> Option<u32>;
     fn has_tag(&self, registry: RowRegistry, tag: &Identifier, row: u32) -> bool;
+    /// The tag's members in data order; rows that cannot list members report `Unavailable`.
+    fn tag_members(&self, _registry: RowRegistry, _tag: &Identifier) -> TagMembership<'_> {
+        TagMembership::Unavailable
+    }
 }

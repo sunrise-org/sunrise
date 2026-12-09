@@ -199,6 +199,7 @@ fn hit_emitters_use_cloud_radius_and_the_live_thrown_potion() {
                     };
                     deliver(game, lp, radius(1.25));
                     game.tick_remote_projectiles(lp, |_, at| at);
+                    game.client.particles.0.requested.as_mut().unwrap().clear();
                     // Read the independently ticked projectile, not its packet position
                     // or the resolver under test. Gravity moves it even at zero motion.
                     let position = |game: &sunrise_client_gameplay::game::ClientGame<'_>| {
@@ -221,6 +222,7 @@ fn hit_emitters_use_cloud_radius_and_the_live_thrown_potion() {
 
                     deliver(game, lp, radius(2.0));
                     game.tick_remote_projectiles(lp, |_, at| at);
+                    game.client.particles.0.requested.as_mut().unwrap().clear();
                     let second = position(game);
                     assert_ne!(first, second);
                     game.tick_particle_engine(lp);
@@ -235,6 +237,7 @@ fn hit_emitters_use_cloud_radius_and_the_live_thrown_potion() {
 
                     deliver(game, lp, radius(2.75));
                     game.tick_remote_projectiles(lp, |_, at| at);
+                    game.client.particles.0.requested.as_mut().unwrap().clear();
                     let last = position(game);
                     assert_ne!(second, last);
                     deliver(

@@ -391,6 +391,7 @@ mod tests {
             others_grid: None,
             others_index: None,
             passenger_objects: &[],
+            rides: &crate::mobs::EmptyRides,
             others_villagers: None,
             others_solid: None,
             daylight: true,

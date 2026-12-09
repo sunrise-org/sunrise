@@ -641,8 +641,9 @@ impl crate::game::ClientGame<'_> {
         if !storage.initialized && storage.by_id.is_empty() {
             return;
         }
-        for (key, m) in lp.common.lv.bodies.mobs.iter() {
-            if m.extra.mount.is_some()
+        let riding = self.client.replica_store.view().riding();
+        for (key, _) in lp.common.lv.bodies.mobs.iter() {
+            if riding.is_passenger(ClientOccupant(key))
                 && let Some((id, pos)) = self.pick_at(key)
             {
                 storage.move_id(id, pos);

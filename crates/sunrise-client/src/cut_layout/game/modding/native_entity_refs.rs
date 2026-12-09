@@ -2793,7 +2793,18 @@ pub(crate) mod tests {
         };
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let sync = Arc::new(SyncData::empty());
+                let mut sync = SyncData::empty();
+                sync.dynamic.registries.insert(
+                    "minecraft:dimension_type".into(),
+                    [
+                        "minecraft:overworld",
+                        "minecraft:the_nether",
+                        "minecraft:the_end",
+                    ]
+                    .map(|name| (name.to_owned(), None))
+                    .to_vec(),
+                );
+                let sync = Arc::new(sync);
                 let net = NetConfig {
                     announce: false,
                     ..NetConfig::lan(0, "test".into(), 2)

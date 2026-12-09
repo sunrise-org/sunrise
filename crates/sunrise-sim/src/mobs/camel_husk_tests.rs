@@ -39,8 +39,16 @@ fn a_camel_husk_never_breeds() {
         return;
     };
     let seen = [
-        husk_partner.seen(None, &crate::items::Items::empty()),
-        camel_partner.seen(None, &crate::items::Items::empty()),
+        husk_partner.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        ),
+        camel_partner.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        ),
     ];
     let ran = with_test_world(&seen, |w, _| {
         let mut lr = crate::health::TestLevel::new(0);

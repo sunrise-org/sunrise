@@ -1075,14 +1075,9 @@ fn admit_server_mob(
     id: u32,
     name: &str,
     at: Vec3,
-    mount: Option<u32>,
 ) -> EntityKey {
     let kind = game.res.mob_types().get(name).unwrap().clone();
-    let mut mob = Mob::new(kind, 0.0);
-    if let Some(vehicle) = mount {
-        mob.extra.mount = Some(vehicle);
-        mob.extra.passenger = true;
-    }
+    let mob = Mob::new(kind, 0.0);
     let base = server_base(id, mob.kind.type_key, at);
     game.admit_new_mob(lp, base, ColdBase::new(), mob)
 }
@@ -1156,14 +1151,7 @@ fn server_player_carrying_pig_excludes_it(game: &mut ServerGame<'_>, lp: &mut Se
         .unwrap();
     lp.common.lv.world.set(0, 68, 0, stone).unwrap();
     place_server_player(game, lp, [0.5, 64.0, 0.5], 0.0, -90.0);
-    admit_server_mob(
-        game,
-        lp,
-        150,
-        "minecraft:pig",
-        Vec3::new(0.5, 66.2, 0.5),
-        None,
-    );
+    admit_server_mob(game, lp, 150, "minecraft:pig", Vec3::new(0.5, 66.2, 0.5));
     let pig = game.entity(lp, 150).unwrap();
     let player = game.entity(lp, 1).unwrap();
     assert_eq!(game.entity_ride_player(lp, pig, player, true), Ok(()));
@@ -1175,22 +1163,9 @@ fn server_player_carrying_pig_excludes_it(game: &mut ServerGame<'_>, lp: &mut Se
 }
 
 fn server_rider_looks_through_co_passenger(game: &mut ServerGame<'_>, lp: &mut ServerTurn) {
-    admit_server_mob(
-        game,
-        lp,
-        130,
-        "minecraft:camel",
-        Vec3::new(0.5, 64.0, 0.5),
-        None,
-    );
-    admit_server_mob(
-        game,
-        lp,
-        131,
-        "minecraft:husk",
-        Vec3::new(0.5, 64.17, 1.0),
-        Some(130),
-    );
+    admit_server_mob(game, lp, 130, "minecraft:camel", Vec3::new(0.5, 64.0, 0.5));
+    admit_server_mob(game, lp, 131, "minecraft:husk", Vec3::new(0.5, 64.17, 1.0));
+    assert!(game.try_mount_mob(lp, 131, 130));
     admit_server_tnt(game, lp, 201, Vec3::new(0.5, 65.3, 2.5));
     place_server_player(game, lp, [0.5, 64.17, 0.0], 0.0, 0.0);
     seat_server_player(game, lp, 130);
@@ -1203,14 +1178,7 @@ fn server_rider_looks_through_co_passenger(game: &mut ServerGame<'_>, lp: &mut S
 }
 
 fn server_horse_rider_picks_external_falling_block(game: &mut ServerGame<'_>, lp: &mut ServerTurn) {
-    admit_server_mob(
-        game,
-        lp,
-        110,
-        "minecraft:horse",
-        Vec3::new(0.5, 64.0, 0.5),
-        None,
-    );
+    admit_server_mob(game, lp, 110, "minecraft:horse", Vec3::new(0.5, 64.0, 0.5));
     admit_server_falling(
         game,
         lp,
@@ -1267,14 +1235,7 @@ fn server_shield_keeps_zombie_health(
     shield: impl FnOnce(&mut ServerGame<'_>, &mut ServerTurn),
 ) {
     place_server_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
-    let zombie = admit_server_mob(
-        game,
-        lp,
-        220,
-        "minecraft:zombie",
-        Vec3::new(0.5, 64.5, 2.8),
-        None,
-    );
+    let zombie = admit_server_mob(game, lp, 220, "minecraft:zombie", Vec3::new(0.5, 64.5, 2.8));
     let zombie_hp = lp.common.lv.bodies.mobs.get(zombie).unwrap().health;
     shield(game, lp);
     game.attack(lp);
@@ -1287,22 +1248,15 @@ fn server_shield_keeps_zombie_health(
 
 fn server_named_interaction_reaches_co_passenger(game: &mut ServerGame<'_>, lp: &mut ServerTurn) {
     place_server_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
-    admit_server_mob(
-        game,
-        lp,
-        230,
-        "minecraft:camel",
-        Vec3::new(0.5, 64.0, 0.5),
-        None,
-    );
+    admit_server_mob(game, lp, 230, "minecraft:camel", Vec3::new(0.5, 64.0, 0.5));
     let villager = admit_server_mob(
         game,
         lp,
         231,
         "minecraft:villager",
         Vec3::new(0.5, 64.5, 1.0),
-        Some(230),
     );
+    assert!(game.try_mount_mob(lp, 231, 230));
     seat_server_player(game, lp, 230);
     assert_eq!(
         game.mob_interaction_target(

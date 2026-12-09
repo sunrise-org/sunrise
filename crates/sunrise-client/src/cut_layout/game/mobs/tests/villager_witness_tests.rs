@@ -108,7 +108,14 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
                 .bodies
                 .mobs
                 .iter()
-                .map(|(key, m)| m.seen(lp.common.lv.store.base(key).unwrap(), None, game.items()))
+                .map(|(key, m)| {
+                    m.seen(
+                        lp.common.lv.store.base(key).unwrap(),
+                        &sunrise_sim::mobs::EmptyRides,
+                        None,
+                        game.items(),
+                    )
+                })
                 .collect();
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,

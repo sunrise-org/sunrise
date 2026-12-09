@@ -201,10 +201,9 @@ impl crate::game::ServerGame<'_> {
         {
             let (entity, target_motion) = match target {
                 Target::Mob(key) => {
-                    let (Some(base), Some(motion)) = (
-                        lp.common.lv.store.base(key),
-                        self.common.mob_speed(&lp.common, key),
-                    ) else {
+                    let (Some(base), Some(motion)) =
+                        (lp.common.lv.store.base(key), self.mob_speed(lp, key))
+                    else {
                         continue;
                     };
                     (base.id.get(), motion)
@@ -321,11 +320,11 @@ impl crate::game::ServerGame<'_> {
             if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
                 mob.attacker_aim = aim;
             }
-            let level = crate::game::server_side::entity_server::damage_level_of!(lp;
+            crate::game::server_side::entity_server::damage_level_of!(lp;
                 self,
                 &attack,
                 &mut credit,
-                None
+                None => level
             );
             if let Some(mut base) = lp.common.lv.store.base(key).copied() {
                 if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
@@ -341,11 +340,11 @@ impl crate::game::ServerGame<'_> {
                 if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
                     mob.attacker_aim = aim;
                 }
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
+                crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
-                    None
+                    None => level
                 );
                 if let Some(mut base) = lp.common.lv.store.base(key).copied() {
                     if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
@@ -371,7 +370,11 @@ impl crate::game::ServerGame<'_> {
         // `Player.stabAttack`: a type in `cannot_be_dismounted_by_item_usage` stays seated.
         let dismounted = dismounts
             && lp.common.lv.bodies.mobs.get(key).is_some_and(|mob| {
-                mob.extra.mount.is_some()
+                lp.common
+                    .lv
+                    .store
+                    .riding()
+                    .is_passenger(sunrise_sim::store::occupant::ServerOccupant::Entity(key))
                     && !self.items().entity_type_tags.has_bit(
                         mob.kind.flags.entity_tag_slot,
                         sunrise_items::items::EntityTypeTags::CANNOT_BE_DISMOUNTED_BY_ITEM_USAGE,
@@ -439,7 +442,7 @@ impl crate::game::ServerGame<'_> {
         let reach = (min, max, REACH.hitbox_margin);
         let clip = |from, to| self.clip_collider(lp, from, to);
         let vehicle = self.server_acting_vehicle_id(lp);
-        let mob_boxes = self.common.hittable_mob_boxes(&lp.common, vehicle);
+        let mob_boxes = self.hittable_mob_boxes(lp, vehicle);
         let mobs = mob_boxes.len();
         let keys: Vec<_> = mob_boxes.iter().map(|(key, _)| *key).collect();
         let mut boxes: Vec<_> = mob_boxes
@@ -488,3 +491,5 @@ use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameE
 use sunrise_gameplay_common::game::tables::GameItems as _;
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
+
+use sunrise_gameplay_common::game::spear::SpearGameExt1 as _;

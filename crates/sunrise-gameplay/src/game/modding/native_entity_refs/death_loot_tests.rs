@@ -1,6 +1,7 @@
 use crate::game::native_entity_refs::tests::{
     bind_local_player, run_fresh_cases, with_resident_game,
 };
+use crate::game::server_side::ride_transitions::RideCause;
 use crate::game::{ServerGame, server_side::ServerTurn};
 use mod_api::{
     DeathLootError, EntityId, EntityRef, Identifier, Incarnation, LivingRef, LootDamageSource,
@@ -102,7 +103,7 @@ fn rolls_live_death_context_without_dropping() {
                 &PackOverlay::new(&files),
                 game.res.item_defaults(),
                 |_| {},
-                &crate::game::loot_facts::generation_sources(&tags),
+                &crate::game::loot_facts::generation_sources(&tags, game.res.items()),
             )
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));
@@ -199,9 +200,9 @@ fn rolls_live_death_context_without_dropping() {
                         .collect::<Vec<_>>()
                 };
                 assert!(saddles(game, lp).is_empty());
-                lp.common.lv.bodies.mobs.get_mut(victim_key).unwrap().extra.mount = Some(14);
+                assert!(game.mount_with_cause(lp, 12, 14, RideCause::Load));
                 assert_eq!(saddles(game, lp), ["minecraft:saddle"]);
-                lp.common.lv.bodies.mobs.get_mut(victim_key).unwrap().extra.mount = None;
+                assert!(game.entity_stop_riding(lp, victim));
                 assert!(lp.common.lv.bodies.items.is_empty());
                 assert!(lp.common.lv.bodies.orbs.is_empty());
                 assert_eq!(lp.common.lv.bodies.mobs.get(victim_key).unwrap().health, health);

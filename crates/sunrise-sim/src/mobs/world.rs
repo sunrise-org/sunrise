@@ -1155,6 +1155,7 @@ fn run_test_world(
         others_grid: None,
         others_index: None,
         passenger_objects: &[],
+        rides: &super::EmptyRides,
         others_villagers: None,
         others_solid: None,
         daylight: true,

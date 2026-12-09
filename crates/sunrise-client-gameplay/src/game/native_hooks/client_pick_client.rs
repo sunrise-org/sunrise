@@ -320,6 +320,7 @@ impl crate::game::ClientGame<'_> {
             Target::Bolt(_) => "minecraft:lightning_bolt",
             Target::Hook(_) => "minecraft:fishing_bobber",
             Target::Knot(_) => "minecraft:leash_knot",
+            Target::Eye(_) => "minecraft:eye_of_ender",
         })
     }
 
@@ -410,6 +411,7 @@ impl crate::game::ClientGame<'_> {
             Target::Trident(id) => self.client_pick_at(&bodies.tridents, id),
             Target::Fangs(id) => self.client_pick_at(&bodies.fangs, id),
             Target::Spawner(id) => self.client_pick_at(&bodies.ominous_spawners, id),
+            Target::Eye(id) => self.client_pick_at(&bodies.eyes, id),
             Target::Knot(id) => self
                 .client
                 .remote
@@ -496,6 +498,7 @@ impl crate::game::ClientGame<'_> {
             Target::Trident(id) => self
                 .client_pick_turn(&bodies.tridents, id)
                 .unwrap_or([0.0; 2]),
+            Target::Eye(id) => self.client_pick_turn(&bodies.eyes, id).unwrap_or([0.0; 2]),
             Target::Spawner(id) => self
                 .client_pick_body(&bodies.ominous_spawners, id)
                 .and_then(|(_, a)| a.raw.as_deref())

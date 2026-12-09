@@ -32,7 +32,7 @@ fn the_first_tick_after_a_join_is_not_heard_and_the_second_is() {
     let mut hub = standing(true, vec![]);
     hub.guests.update(0, |g| g.placed = false);
     let conn = hub.guests[0].conn;
-    with_input_context(|ctx| {
+    with_input_context_in(overworld(&hub.hub), |ctx| {
         if let Some(i) = hub.hub.begin_player_join(conn, ctx, &mut hub.slab) {
             hub.hub.send_commands(
                 i,
@@ -77,7 +77,7 @@ fn a_report_later_in_the_level_after_a_join_is_heard_like_any_other() {
 fn the_first_tick_after_a_level_change_is_not_heard_and_the_second_is() {
     let mut hub = standing(true, vec![]);
     let conn = hub.guests[0].conn;
-    with_input_context(|ctx| {
+    with_input_context_in(overworld(&hub.hub), |ctx| {
         let change =
             hub.hub
                 .begin_level_change(0, [0.0, 64.0, 0.0], 0.0, None, 0, ctx, &mut hub.slab);
@@ -141,7 +141,7 @@ fn a_respawn_is_a_teleport_not_a_first_tick_and_the_first_report_after_it_is_hea
     let mut hub = standing(true, vec![]);
     let conn = hub.guests[0].conn;
     hub.hub.remove_player_for_respawn(0, &mut hub.slab);
-    with_input_context(|ctx| {
+    with_input_context_in(overworld(&hub.hub), |ctx| {
         hub.hub.begin_respawn(
             0,
             [0.5, 64.0, 0.5],
@@ -313,7 +313,7 @@ fn the_baseline_is_the_destination_of_every_server_side_teleport() {
         .resend_teleport(0, Some([11.5, 71.0, 11.5]), &mut hub.slab);
     assert_eq!(baseline(&hub), ([11.5, 71.0, 11.5], [0.0, 0.0]), "a resend");
     hub.hub.remove_player_for_respawn(0, &mut hub.slab);
-    with_input_context(|ctx| {
+    with_input_context_in(overworld(&hub.hub), |ctx| {
         hub.hub.begin_respawn(
             0,
             [0.5, 64.0, 0.5],
@@ -330,7 +330,7 @@ fn the_baseline_is_the_destination_of_every_server_side_teleport() {
         hub.hub.finish_respawn(0, &mut hub.slab);
     });
     assert_eq!(baseline(&hub), ([0.5, 64.0, 0.5], [30.0, 5.0]), "a respawn");
-    with_input_context(|ctx| {
+    with_input_context_in(overworld(&hub.hub), |ctx| {
         let change =
             hub.hub
                 .begin_level_change(0, [100.5, 49.0, 0.5], 90.0, None, 0, ctx, &mut hub.slab);
@@ -357,7 +357,7 @@ fn the_baseline_is_where_the_player_joined() {
         g.last_reported = ([9.0; 3], [9.0; 2]);
     });
     let conn = hub.guests[0].conn;
-    with_input_context(|ctx| {
+    with_input_context_in(overworld(&hub.hub), |ctx| {
         if let Some(i) = hub.hub.begin_player_join(conn, ctx, &mut hub.slab) {
             hub.hub.send_commands(
                 i,

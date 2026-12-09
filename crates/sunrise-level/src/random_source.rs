@@ -3,7 +3,7 @@
 //! (`Entity.random`). Each is seeded from one shared counter and the clock, as
 //! `RandomSupport.generateUniqueSeed` does. Kept out of `sunrise_core::random`,
 //! whose streams are only ever seeded explicitly.
-use sunrise_core::random::{ClientRandom, EntityRandom, LegacyRandom};
+use sunrise_core::random::{ClientRandom, EntityRandom, LegacyRandom, SeededLootRandom};
 
 /// `RandomSource.create()`.
 pub fn create() -> LegacyRandom {
@@ -29,6 +29,11 @@ pub fn fresh_client_random() -> ClientRandom {
 /// A client listener's cosmetic random from an explicit seed.
 pub fn seeded_client(seed: i64) -> ClientRandom {
     ClientRandom::for_client(LegacyRandom::new(seed))
+}
+
+/// A loot table's random from an explicit seed.
+pub fn seeded_loot(seed: i64) -> SeededLootRandom {
+    SeededLootRandom::for_loot(LegacyRandom::new(seed))
 }
 
 /// `RandomSupport.SEED_UNIQUIFIER`'s start and step.

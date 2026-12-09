@@ -97,15 +97,8 @@ impl crate::game::ServerGame<'_> {
         };
         convert_to_zombie_villager(&old, &old_base, zombie, &mut zombie_base);
         self.commit_base(lp, zkey, &zombie_base);
-        let old_id = old_base.id.get();
-        for (_, rider) in lp.common.lv.bodies.mobs.iter_mut() {
-            if rider.extra.mount == Some(old_id) {
-                rider.extra.mount = Some(id);
-            }
-        }
-        if old.extra.mount.is_some() {
-            self.seat_mob(lp, id);
-        }
+        self.convert_riding(lp, old_base.id.get(), id);
+        self.seat_mob(lp, id);
         if let Some((killer_mob, killer_base)) = mob_body(lp, k)
             && !killer_mob.silent
         {
@@ -216,15 +209,8 @@ impl crate::game::ServerGame<'_> {
         };
         let drops = convert_to_villager(&old, &old_base, v, &mut villager_base, nausea);
         self.commit_base(lp, vkey, &villager_base);
-        let old_id = old_base.id.get();
-        for (_, rider) in lp.common.lv.bodies.mobs.iter_mut() {
-            if rider.extra.mount == Some(old_id) {
-                rider.extra.mount = Some(vid);
-            }
-        }
-        if old.extra.mount.is_some() {
-            self.seat_mob(lp, vid);
-        }
+        self.convert_riding(lp, old_base.id.get(), vid);
+        self.seat_mob(lp, vid);
         for stack in drops {
             self.spawn_item(lp, stack, at, [0.0; 3], 10);
         }
@@ -339,7 +325,6 @@ fn carry_over(from: &Mob, from_base: &EntityBase, to: &mut Mob, to_base: &mut En
     to.invulnerable_time = from.invulnerable_time;
     to.no_gravity = from.no_gravity;
     to.silent = from.silent;
-    to.extra.mount = from.extra.mount;
     to.extra.passenger = from.extra.passenger;
     to.fluids.boat = from.fluids.boat;
     to.extra.leash = from.extra.leash;
@@ -620,11 +605,9 @@ mod tests {
         villager.no_gravity = true;
         villager.invulnerable_flag = true;
         villager.extra.left_handed = true;
-        villager.extra.mount = Some(99);
         villager.extra.passenger = true;
         let mut zombie = mob(Species::ZombieVillager, "minecraft:zombie_villager");
         assert!(!zombie.silent && !zombie.no_ai && !zombie.extra.left_handed);
-        assert_eq!(zombie.extra.mount, None);
         assert!(!zombie.extra.passenger);
         to_zombie_villager(&villager, &mut zombie);
         assert!(zombie.silent);
@@ -632,7 +615,6 @@ mod tests {
         assert!(zombie.no_gravity);
         assert!(zombie.invulnerable_flag);
         assert!(zombie.extra.left_handed);
-        assert_eq!(zombie.extra.mount, Some(99));
         assert!(zombie.extra.passenger);
         let mut cured = mob(Species::Villager, "minecraft:villager");
         to_villager(&zombie, &mut cured, true);
@@ -641,7 +623,6 @@ mod tests {
         assert!(cured.no_gravity);
         assert!(cured.invulnerable_flag);
         assert!(cured.extra.left_handed);
-        assert_eq!(cured.extra.mount, Some(99));
         assert!(cured.extra.passenger);
         // The cure keeps no equipment: picked-up gear drops, cursed gear goes
         // to the inventory, the rest vanishes.
@@ -665,5 +646,63 @@ mod tests {
         let kept = &villager::ext(&bare).unwrap().inventory;
         assert_eq!(kept.len(), 1);
         assert_eq!(kept[0].item.as_ref(), "minecraft:iron_boots");
+    }
+
+    /// `finishConversion`'s `ConversionType.SINGLE`: the cured villager takes the zombie villager's vehicle and its first passenger.
+    #[test]
+    #[ignore = "daily"]
+    fn the_cure_moves_the_vehicle_and_the_first_passenger_to_the_villager() {
+        use crate::game::native_entity_refs::tests::with_resident_game;
+        use crate::game::server_side::{actors::ActorRef, ride_transitions::RideCause};
+        use sunrise_gameplay_common::game::creatures::SpawnSite;
+        use sunrise_sim::store::occupant::ServerOccupant;
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let at = [0.5, 64.0, 0.5];
+                let pig = game
+                    .spawn_mob(lp, "minecraft:pig", at, true, SpawnSite::Raw)
+                    .unwrap();
+                let zombie = game
+                    .spawn_mob(lp, "minecraft:zombie_villager", at, true, SpawnSite::Raw)
+                    .unwrap();
+                let chicken = game
+                    .spawn_mob(lp, "minecraft:chicken", at, true, SpawnSite::Raw)
+                    .unwrap();
+                let actor = |id: u32| ActorRef::Entity(mod_api::EntityId::new(id).unwrap());
+                for (rider, vehicle) in [(zombie, pig), (chicken, zombie)] {
+                    let seated = game.start_riding_actor(
+                        lp,
+                        actor(rider),
+                        actor(vehicle),
+                        true,
+                        RideCause::Load,
+                    );
+                    assert!(seated.is_ok(), "{rider} boards {vehicle}");
+                }
+                let key = game.mob_key_by_id(lp, zombie).unwrap();
+                villager::ext_mut(lp.common.lv.bodies.mobs.get_mut(key).unwrap()).cure =
+                    Some(zombie_villager::Cure {
+                        time: 0,
+                        starter: None,
+                    });
+                game.cure_zombie_villager(lp, zombie);
+                let store = &lp.common.lv.store;
+                let occupant = |id: u32| -> ServerOccupant {
+                    store.by_id(mod_api::EntityId::new(id).unwrap()).unwrap()
+                };
+                let riding = store.riding();
+                let seated = riding.passengers_of(occupant(pig));
+                assert_eq!(seated.len(), 1);
+                let cured = seated[0];
+                let cured_key = cured.entity_key().unwrap();
+                assert_eq!(
+                    lp.common.lv.bodies.mobs.get(cured_key).unwrap().species(),
+                    Species::Villager
+                );
+                assert_eq!(riding.first_passenger(cured), Some(occupant(chicken)));
+                assert!(!riding.is_passenger(occupant(zombie)));
+                assert!(!riding.has_passengers(occupant(zombie)));
+            });
+        });
     }
 }

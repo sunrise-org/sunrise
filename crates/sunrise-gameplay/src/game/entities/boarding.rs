@@ -12,7 +12,9 @@ use crate::game::server_side::{
 use mod_api::{EntityId, PlayerRecord};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::CommonPlayer;
-use sunrise_sim::lan::{BodyParts, PlayerBodies as _, PlayerKey, player_record::PlayerBody};
+use sunrise_sim::lan::{
+    BodyParts, BodyState, PlayerBodies as _, PlayerKey, player_record::PlayerBody,
+};
 use sunrise_sim::store::{
     classes_generated::kind_spec,
     entity_store::StoreView,
@@ -37,7 +39,22 @@ fn occupant_actor(store: &StoreView<'_, ServerOccupant>, o: ServerOccupant) -> O
 /// Exact resolution of player bodies alone, which is all a riding edit asks while the store and directory are borrowed mutably.
 struct PlayerBodyActors<'a> {
     players: &'a crate::game::server_side::players::Players,
+    turn: &'a BodyState,
     level: LevelInstance,
+}
+
+impl PlayerBodyActors<'_> {
+    /// The body state of record `key`: in its slot at rest, else the turn's box while it acts (the console when no guest does).
+    fn body_state(&self, key: PlayerKey) -> Option<&BodyState> {
+        if let Some(record) = self.players.get(key) {
+            return Some(&record.common.player);
+        }
+        let in_turn = match self.players.actor() {
+            Some(actor) => actor == key,
+            None => key == PlayerKey::CONSOLE,
+        };
+        in_turn.then_some(self.turn)
+    }
 }
 
 impl Actors for PlayerBodyActors<'_> {
@@ -68,7 +85,8 @@ impl Actors for PlayerBodyActors<'_> {
     }
 
     fn mint_player_body(&self, key: PlayerKey) -> Option<PlayerBody> {
-        self.players.current_player_body(key)
+        let guard = self.body_state(key)?.current_guard()?;
+        Some(PlayerBody { key, guard })
     }
 }
 
@@ -93,6 +111,7 @@ impl ServerGameRideHost<'_, '_> {
             .ok_or(RideRefusal::DifferentLevel)?;
         let actors = PlayerBodyActors {
             players: &self.game.server.players,
+            turn: &self.lp.common.pl.player,
             level,
         };
         let mut open = self
@@ -626,34 +645,46 @@ impl ServerGame<'_> {
         ride_take_jump(&mut host, vehicle)
     }
 
-    /// `ServerPlayer.startRiding` once the acting player is on `vehicle`: its client hears the seat as a teleport that keeps its look, then the vehicle's passengers.
+    /// `ServerPlayer.startRiding` once the acting player is on `vehicle`: `positionRider` seats it, then its client hears the seat as a teleport that keeps its look, the vehicle's effects and its passengers.
     pub(in crate::game) fn mounted_player(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: u32,
     ) {
-        let Some(conn) = self.server.players.actor_conn() else {
-            return;
-        };
         let Some(rider) = self.acting_player_occupant(lp) else {
             return;
         };
         let Some(vehicle_at) = self.level_occupant(lp, vehicle) else {
             return;
         };
-        let Some(p) = lp.common.pl.player.as_ref() else {
-            return;
+        let boat = vehicle_at
+            .entity_key()
+            .and_then(|key| lp.common.lv.store.view().base(key))
+            .is_some_and(|base| !base.is_removed() && is_boat_kind(base.kind));
+        let seat = if boat {
+            Some(self.position_boat_player(lp, vehicle))
+        } else {
+            self.player_passenger_seat(lp, vehicle_at, rider)
         };
-        let before = p.position;
-        let at = self
-            .server_passenger_riding_position(lp, vehicle_at, rider)
-            .map_or(before, |at| Vec3::new(at.x, at.y, at.z));
         let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
-        // `teleportSetPosition` with `Vec3.ZERO` and no relative motion.
+        // `teleportSetPosition` to the seat with `Vec3.ZERO`: no motion, and the seat as the old position.
+        if let Some(at) = seat {
+            p.position = at;
+            self.common.previous_position = at;
+        }
         p.velocity = Vec3::ZERO;
+        let at = p.position;
+        let Some(conn) = self.server.players.actor_conn() else {
+            return;
+        };
         let seat = [at.x, at.y, at.z];
+        let effects: Vec<_> = vehicle_at
+            .entity_key()
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
+            .map(|m| m.extra.effects.iter().map(|e| m.active_effect(e)).collect())
+            .unwrap_or_default();
         let passengers = self.passenger_order(lp, vehicle);
         let Some(host) = self.server.lan.as_mut() else {
             return;
@@ -668,6 +699,9 @@ impl ServerGame<'_> {
         );
         host.hub
             .teleport_rider(i, seat, [false; 3], true, &mut players);
+        for e in &effects {
+            host.hub.send_entity_effect(i, vehicle as i32, e, false);
+        }
         host.hub.send_to(
             conn,
             &sunrise_protocol::packets::play::Clientbound::SetPassengers(
@@ -688,6 +722,62 @@ impl ServerGame<'_> {
             return;
         };
         self.position_passenger(lp, vehicle, rider);
+    }
+
+    /// The riding half of a single conversion once `to` is admitted: `from`'s first passenger moves onto `to`, then `to` takes `from`'s place on its vehicle.
+    pub(in crate::game) fn convert_riding(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        from: u32,
+        to: u32,
+    ) {
+        let (Some(from_at), Some(to_actor)) =
+            (self.level_occupant(lp, from), self.mint_wire_actor(lp, to))
+        else {
+            return;
+        };
+        let (from_actor, passenger, vehicle) = {
+            let view = lp.common.lv.store.view();
+            let riding = view.riding();
+            let passenger = riding
+                .first_passenger(from_at)
+                .and_then(|o| Some((o, occupant_actor(&view, o)?)));
+            let vehicle = riding
+                .vehicle_of(from_at)
+                .and_then(|o| occupant_actor(&view, o));
+            (occupant_actor(&view, from_at), passenger, vehicle)
+        };
+        if let Some((rider_at, rider)) = passenger {
+            let _ = self.stop_riding_actor(lp, rider, false);
+            if let Some(m) = rider_at
+                .entity_key()
+                .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
+            {
+                m.extra.boarding_cooldown = 0;
+            }
+            let _ = self.start_riding_actor(lp, rider, to_actor, false, RideCause::MobGoal);
+        }
+        if let (Some(from_actor), Some(vehicle)) = (from_actor, vehicle) {
+            let _ = self.stop_riding_actor(lp, from_actor, false);
+            let _ = self.start_riding_actor(lp, to_actor, vehicle, false, RideCause::MobGoal);
+        }
+    }
+
+    /// The `startRiding` calls a finalizeSpawn made, in order, once both ends of each are admitted; a rider already on its vehicle is refused as `AlreadyRiding`.
+    pub(in crate::game) fn seat_pending_rides(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rides: &[sunrise_sim::mobs::finalize::PendingRide],
+    ) {
+        for ride in rides {
+            let (Some(rider), Some(vehicle)) = (
+                self.mint_wire_actor(lp, ride.rider),
+                self.mint_wire_actor(lp, ride.vehicle),
+            ) else {
+                continue;
+            };
+            let _ = self.start_riding_actor(lp, rider, vehicle, true, RideCause::Load);
+        }
     }
 
     /// `Entity.positionRider` for one seated occupant, at `tickPassenger` time: it takes its seat on `vehicle`.
@@ -716,19 +806,27 @@ impl ServerGame<'_> {
         vehicle: ServerOccupant,
         rider: ServerOccupant,
     ) -> Option<Vec3> {
-        let (vehicle_wire, rider_wire) = (
-            self.occupant_wire(lp, vehicle)?,
-            self.occupant_wire(lp, rider)?,
-        );
-        let boat = vehicle
-            .entity_key()
+        use sunrise_gameplay_common::game::native_hooks::rider_position::GameHooks as _;
+        let vehicle_key = vehicle.entity_key();
+        let boat = vehicle_key
             .and_then(|key| lp.common.lv.store.view().base(key))
             .is_some_and(|base| !base.is_removed() && is_boat_kind(base.kind));
         if boat {
-            Some(self.server_boat_seat_of(lp, vehicle_wire, rider_wire))
-        } else {
-            self.server_general_passenger_position(lp, vehicle_wire, rider_wire)
+            let vehicle_wire = self.occupant_wire(lp, vehicle)?;
+            if let Some(rider_wire) = self.occupant_wire(lp, rider) {
+                return Some(self.server_boat_seat_of(lp, vehicle_wire, rider_wire));
+            }
+        } else if let Some(slot) = vehicle_key.and_then(|key| self.general_type_slot(lp, key))
+            && let (Some(vehicle_wire), Some(rider_wire)) = (
+                self.occupant_wire(lp, vehicle),
+                self.occupant_wire(lp, rider),
+            )
+            && let Some(at) = self.rider_position_override(lp, slot, vehicle_wire, rider_wire)
+        {
+            return Some(at);
         }
+        self.server_passenger_riding_position(lp, vehicle, rider)
+            .map(|at| Vec3::new(at.x, at.y, at.z))
     }
 
     /// Moves player `key`'s body to `at`, keeping the place it left as its previous position.

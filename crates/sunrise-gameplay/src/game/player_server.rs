@@ -324,10 +324,68 @@ impl crate::game::ServerGame<'_> {
         None
     }
 
+    fn retire_console_body(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let Some(guard) = lp.common.pl.player.current_guard() else {
+            return;
+        };
+        let body = PlayerBody {
+            key: PlayerKey::CONSOLE,
+            guard,
+        };
+        if lp.common.lv.store.player_body(body).is_some()
+            && self.pin_level(lp.common.lv.store.instance()).is_some()
+        {
+            let _ = self.edit_server(lp).unregister_player_body(body);
+        }
+        if self
+            .server
+            .levels
+            .0
+            .player_homes()
+            .home(PlayerKey::CONSOLE)
+            .is_some_and(|h| h.body == body)
+        {
+            self.server
+                .levels
+                .0
+                .player_homes_mut()
+                .remove(PlayerKey::CONSOLE);
+        }
+    }
+
+    fn admit_console_body(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let Some(guard) = lp.common.pl.player.current_guard() else {
+            return;
+        };
+        let body = PlayerBody {
+            key: PlayerKey::CONSOLE,
+            guard,
+        };
+        let level = lp.common.lv.store.instance();
+        if lp.common.lv.store.player_body(body).is_none() && self.pin_level(level).is_some() {
+            let _ = self.edit_server(lp).register_player_body(
+                body,
+                sunrise_sim::store::entity_store::PlayerSyncedBody::new(),
+            );
+        }
+        let uuid = self.common.level.player_uuid.map_or(0, ints_uuid);
+        self.server.levels.0.player_homes_mut().register(
+            crate::game::server_side::transfer::PlayerRecordHome {
+                level,
+                body,
+                uuid,
+                conn: sunrise_sim::lan::track::lifecycle::ConnIncarnation::new(
+                    std::num::NonZeroU64::MAX,
+                ),
+            },
+        );
+    }
+
     pub(in crate::game) fn server_remove_local_player_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        self.retire_console_body(lp);
         if let Some(header) = self.server.players.header_mut(PlayerKey::CONSOLE) {
             header.attachments.retire();
         }
@@ -351,8 +409,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         body: Box<sunrise_sim::motion::PlayerMotion>,
     ) {
+        self.retire_console_body(lp);
         lp.common.pl.player.clear();
         lp.common.pl.player.set_live_boxed(body);
+        self.admit_console_body(lp);
         if self.server.players.hold_console() {
             self.server.console_lease_depth += 1;
         }
@@ -970,6 +1030,7 @@ impl<'s, 'g> ConsoleLease<'s, 'g> {
         );
         let entity_id = body.entity_id;
         lp.common.pl.player.set_live_boxed(body);
+        game.admit_console_body(lp);
         game.server.console_lease_depth += 1;
         let lease = Self { game, lp };
         let uuid = lease.game.common.level.player_uuid.map_or(0, ints_uuid);

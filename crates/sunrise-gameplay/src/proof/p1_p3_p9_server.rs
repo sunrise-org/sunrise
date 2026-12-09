@@ -3351,6 +3351,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "daily"]
     fn level_loan_scope_parks_resumes_and_finishes_on_its_level() {
         use crate::game::native_entity_refs::tests::with_game;
         use crate::game::server_side::levels::LevelId;

@@ -1,5 +1,7 @@
 use crate::game::global_loot_modifiers::root_caps;
 use crate::game::location_world::LevelLocation;
+use crate::game::native_hooks::EntityRef;
+use crate::game::native_hooks::fire::EnchantedBlockLootCall;
 use std::sync::{Mutex, OnceLock};
 use sunrise_core::biome::BiomeZoom;
 use sunrise_core::equipment_slot::EquipmentSlot;
@@ -27,10 +29,10 @@ use sunrise_sim::save::PendingContainerLoot;
 use sunrise_sim::save::ownership::Uuid;
 use sunrise_world::loot::access::{
     BlockFacts, BlockPropertyKind, ClockValues, EffectFacts, EntityFlagFacts, EntityKindFacts,
-    EnvAttr, EnvValue, HolderSetRef, LevelFacts, LootBlockDefinition, LootCx, LootDynamic,
-    LootEffectsRead, LootEntityFacts, LootEntityReads, LootError, LootFacts, LootItems,
-    LootNbtRead, LootOps, LootParam, LootSequences, LootSlotSource, LootStreams, MapId, MapSpec,
-    ParamSet, SlotRange, WeatherFacts,
+    EnvAttr, EnvValue, HolderSetRef, LevelFacts, LevelRead, LootBlockDefinition, LootCx,
+    LootDynamic, LootEffectsRead, LootEntityFacts, LootEntityReads, LootError, LootFacts,
+    LootItems, LootLevels, LootNbtRead, LootOps, LootParam, LootSequences, LootSlotSource,
+    LootStreams, MapId, MapSpec, ParamSet, SlotRange, WeatherFacts,
 };
 use sunrise_world::loot::bind::LootGeneration;
 use sunrise_world::loot::copy::{BlockSource, StorageData};
@@ -669,6 +671,38 @@ pub(in crate::game) struct BlockTableRoll<'r> {
     pub kind: BlockRollKind,
     pub roll: BlockLootRoll<'r>,
     pub source: Option<&'r BlockSource>,
+    pub entity: Option<EntityRef>,
+}
+
+/// Answers a block roll's tool-level reads through `enchanted_block_loot`; the attacker's level stands.
+struct BlockLevels<'l, 'w, 'r> {
+    level: &'l super::GameLevel<'w>,
+    pos: BlockPos,
+    state: BlockStateId,
+    tool: Option<&'r ItemStack>,
+    entity: Option<EntityRef>,
+}
+
+impl LootLevels for BlockLevels<'_, '_, '_> {
+    fn level(&mut self, read: LevelRead<'_>) -> i32 {
+        match read {
+            LevelRead::Attacker { level, .. } => level,
+            LevelRead::Tool { enchantment, level } => {
+                let mut asked = level.max(0) as u32;
+                self.level
+                    .native_enchanted_block_loot(EnchantedBlockLootCall {
+                        dimension: self.level.dimension,
+                        pos: self.pos,
+                        state: self.state,
+                        tool: self.tool,
+                        enchantment,
+                        level: &mut asked,
+                        entity: self.entity,
+                    });
+                asked.min(i32::MAX as u32) as i32
+            }
+        }
+    }
 }
 
 impl super::GameLevel<'_> {
@@ -705,6 +739,7 @@ impl super::GameLevel<'_> {
             kind,
             roll,
             source,
+            entity,
         } = request;
         let Some(tags) = self.tag_generation else {
             return Ok(Vec::new());
@@ -733,6 +768,13 @@ impl super::GameLevel<'_> {
             BlockRollKind::Interact => roll.held,
         };
         let mut loan = self.lend_level_random();
+        let mut lent = eval::table_sequence(generation, table).map(|sequence| {
+            let random = self.rand_sequences.lend(sequence.as_str(), self.seed);
+            (sequence.as_str().to_owned(), random)
+        });
+        let asking = self.native_authoritative
+            && matches!(kind, BlockRollKind::Break)
+            && mod_api::__private::listened(mod_api::HookId::EnchantedBlockLoot);
         let clocks = self.clocks.loot_values();
         let rolled = {
             let level_id = self.level_identifier();
@@ -816,23 +858,39 @@ impl super::GameLevel<'_> {
             };
             let mut effects = NoopLootEffects::default();
             let mut effects = noop_effects(&mut effects);
-            let mut sequences = SequencePool::new(&mut *self.rand_sequences, self.seed);
-            eval::roll_root(
-                generation,
-                table,
-                LootStreams::Level {
-                    level: loan.get_mut(),
-                    sequences: &mut sequences,
-                },
-                LootOps {
-                    facts: &facts,
-                    reads: &reads,
-                    items: &caps,
-                    dynamic: Some(&mut dynamic),
-                    effects: &mut effects,
-                },
-            )
+            let stream: &mut dyn RollRandom = match lent.as_mut() {
+                Some((_, random)) => random,
+                None => loan.get_mut(),
+            };
+            let ops = LootOps {
+                facts: &facts,
+                reads: &reads,
+                items: &caps,
+                dynamic: Some(&mut dynamic),
+                effects: &mut effects,
+            };
+            if asking {
+                let mut levels = BlockLevels {
+                    level: &*self,
+                    pos,
+                    state,
+                    tool: roll.held,
+                    entity,
+                };
+                eval::roll_root_asking(
+                    generation,
+                    table,
+                    LootStreams::Given(stream),
+                    ops,
+                    &mut levels,
+                )
+            } else {
+                eval::roll_root(generation, table, LootStreams::Given(stream), ops)
+            }
         };
+        if let Some((sequence, random)) = lent {
+            self.rand_sequences.give_back(sequence, random);
+        }
         self.settle_level_random(loan);
         let mut stacks = rolled?.stacks;
         if !roll.keep_empty {
@@ -1013,7 +1071,11 @@ impl super::GameLevel<'_> {
     ) {
         debug_assert!(player.is_none());
         if let LootTarget::Cart(id) = target {
-            let Some(cart_key) = crate::game::commands_common::entity_key_of(self.store, id) else {
+            // `ContainerEntity.unpackChestVehicleLootTable` unpacks only with a server.
+            let crate::game::LevelEntities::Server(store) = self.store else {
+                return;
+            };
+            let Some(cart_key) = crate::game::commands_common::entity_key_of(store, id) else {
                 return;
             };
             let Some(pending) = self
@@ -1027,7 +1089,7 @@ impl super::GameLevel<'_> {
             if self.loot.is_none() {
                 return;
             }
-            let Some(p) = self.store.base(cart_key).map(|base| base.position()) else {
+            let Some(p) = store.base(cart_key).map(|base| base.position()) else {
                 return;
             };
             let key = (
@@ -1150,7 +1212,7 @@ impl super::GameLevel<'_> {
             }
         }
         let Some(cart_key) = container else { return 0 };
-        let Some(id) = crate::game::commands_common::entity_id_of(self.store, cart_key) else {
+        let Some(id) = self.store.base(cart_key).map(|base| base.id.get()) else {
             return 0;
         };
         self.unpack_loot(LootTarget::Cart(id), None);

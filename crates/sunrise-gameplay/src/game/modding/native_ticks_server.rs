@@ -6,8 +6,7 @@ use sunrise_sim::store::key::EntityKey;
 /// Whether an entity the server keeps without simulating it (`others`) is told its tick here.
 #[allow(dead_code)]
 pub(in crate::game) fn other_ticks(kind: &str) -> bool {
-    !matches!(kind, "minecraft:leash_knot" | "minecraft:eye_of_ender")
-        && !super::general::quarantined_kind(kind)
+    kind != "minecraft:leash_knot" && !super::general::quarantined_kind(kind)
 }
 
 impl ServerGame<'_> {

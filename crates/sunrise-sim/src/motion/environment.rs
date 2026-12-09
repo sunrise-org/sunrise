@@ -31,6 +31,7 @@ impl MotionWorld<'_, '_, '_> {
                 self.block_registries,
                 self.damage_hooks,
                 self.damage_tags,
+                &crate::mobs::EmptyRides,
             )
             .with_player_equipment(self.side.player_equipment())
             .with_reads(self.side.hit_reads()),
@@ -182,6 +183,7 @@ impl MotionWorld<'_, '_, '_> {
                     self.block_registries,
                     self.damage_hooks,
                     self.damage_tags,
+                    &crate::mobs::EmptyRides,
                 )
                 .with_player_equipment(self.side.player_equipment())
                 .with_reads(self.side.hit_reads()),
@@ -464,7 +466,7 @@ mod below_world_tests {
         let mut player = PlayerMotion::new(&resources, Vec3::new(0.5, y, 0.5));
         MotionWorld {
             side: crate::motion::dry_side(),
-            tag_items: None,
+            tag_items: Some(&crate::motion::TEST_ITEMS),
             block_registries: None,
             loop_context: crate::test_resources::server_loop_context(),
             damage_hooks: &crate::health::DamageHooks::NONE,

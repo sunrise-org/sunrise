@@ -1150,13 +1150,23 @@ impl Canonical {
                 use sunrise_world::crash_fixture::{CrashFixture, await_save_kill, selected};
                 match &g.at {
                     Location::File { path: pinned } => {
-                        if selected() == Some(CrashFixture::SavePlayer)
-                            && path
-                                .parent()
-                                .is_some_and(|parent| parent.ends_with("players/data"))
-                        {
-                            // Kill with the prepared file pinned and the old one still in place.
-                            await_save_kill("player");
+                        match selected() {
+                            Some(CrashFixture::SaveLevel)
+                                if path.file_name().and_then(|n| n.to_str())
+                                    == Some("level.dat") =>
+                            {
+                                // Kill with the prepared file pinned and the old one still in place.
+                                await_save_kill("level");
+                            }
+                            Some(CrashFixture::SavePlayer)
+                                if path
+                                    .parent()
+                                    .is_some_and(|parent| parent.ends_with("players/data")) =>
+                            {
+                                // Kill with the prepared file pinned and the old one still in place.
+                                await_save_kill("player");
+                            }
+                            _ => {}
                         }
                         region::install_from_pinned(
                             &pinned.0,

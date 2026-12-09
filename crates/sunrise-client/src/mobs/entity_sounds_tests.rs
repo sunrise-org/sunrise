@@ -6,6 +6,21 @@ use sunrise_core::geometry::Vec3;
 use sunrise_mod_package::{Package, content::Content, enabled::EnabledMods};
 use sunrise_sim::store::base::EntityBase;
 
+/// One slice for every test in the process: the frozen entity-type table accepts a single declaration.
+const TEST_ENTITY_TYPES: &[&str] = &["bird:vulture", "bird:quiet", "bird:plain"];
+
+/// Freezes the entity-type table with `declared` after vanilla's, as accepting the mods' type table does.
+fn resolve_entity_types(declared: &[&str]) {
+    mod_api::__private::resolve_entity_types(
+        mod_api::__private::entity_types::VANILLA_NAMES
+            .iter()
+            .copied()
+            .chain(declared.iter().copied()),
+        |_| None,
+    )
+    .unwrap();
+}
+
 fn fixture(template: &str, sounds: serde_json::Value, run: impl FnOnce(&MobWorld, &MobTypes)) {
     let base = std::env::var_os("SUNRISE_TEST_RESOURCES")
         .map(PathBuf::from)
@@ -20,6 +35,7 @@ fn fixture(template: &str, sounds: serde_json::Value, run: impl FnOnce(&MobWorld
         eprintln!("skipped: no prepared resources for entity sounds");
         return;
     }
+    resolve_entity_types(TEST_ENTITY_TYPES);
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("bird.smod");
     let manifest = "id = \"bird\"\nname = \"Bird\"\nversion = \"1.0\"\napi = \"0.2\"\nside = \"both\"\ncapabilities = [\"registries\"]\n";
@@ -395,9 +411,9 @@ fn entity_sounds_any_declared_interval_negates_and_multiplies_as_java_ints() {
         assert_eq!(m.ambient_timer, interval.wrapping_neg());
         // HappyGhast.getAmbientSoundInterval: `super` times 6 while ridden.
         kind.species = crate::mobs::Species::HappyGhast;
-        let mut ghast = Mob::new(Arc::new(kind), 0.0);
-        ghast.extra.rider = Some(3);
-        assert_eq!(ghast.ambient_interval(), interval.wrapping_mul(6));
+        let ghast = Mob::new(Arc::new(kind), 0.0);
+        assert_eq!(ghast.ambient_interval(false), interval);
+        assert_eq!(ghast.ambient_interval(true), interval.wrapping_mul(6));
     }
 }
 
@@ -431,6 +447,7 @@ fn entity_sounds_declared_interval_replaces_the_templates_at_load() {
     if !in_own_process("entity_sounds_declared_interval_replaces_the_templates_at_load") {
         return;
     }
+    resolve_entity_types(TEST_ENTITY_TYPES);
     let dir = tempfile::tempdir().unwrap();
     let rows = serde_json::json!({
         "bird:vulture": {"template":"minecraft:villager","sounds":{

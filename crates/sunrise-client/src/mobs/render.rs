@@ -38,10 +38,23 @@ macro_rules! replaced {
     };
 }
 
+/// What a mob rides and whether it carries a rider, from the client's riding graph by wire id.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Riding {
+    /// The wire id of the vehicle the mob rides (`getVehicle`).
+    pub vehicle: Option<u32>,
+    /// Whether a player or a mob rides it.
+    pub ridden: bool,
+}
+
 /// Immutable resources and the optional frame-local gameplay animation observer.
 /// Ordinary tools and probes use `ClientMobRender` directly, with no callbacks.
 pub trait RenderDataSource {
     fn mob_tables(&self) -> ClientMobRender<'_>;
+    /// The riding graph's answer for the mob with wire id `id`.
+    fn riding(&self, _id: u32) -> Riding {
+        Riding::default()
+    }
     fn synced_flags(&self, _id: u32) -> super::cem_anim::SyncedFlags {
         super::cem_anim::SyncedFlags::default()
     }
@@ -1121,9 +1134,32 @@ pub fn illusioner_mirror_origins(
     })
 }
 
+/// The animation state of `m` with the riding graph's answer for its wire id.
+fn drawn_state(
+    m: &Mob,
+    base: &EntityBase,
+    alpha: f32,
+    data: &dyn RenderDataSource,
+) -> anim::State<'static> {
+    let riding = data.riding(base.id.get());
+    anim::state(m, riding.vehicle, riding.ridden, alpha)
+}
+
 /// The mob's root transform (LivingEntityRenderer.submit + setupRotations).
-pub fn base_transform(m: &Mob, base: &EntityBase, alpha: f32, camera: glam::DVec3) -> glam::Mat4 {
-    base_transform_at(m, base, alpha, origin_transform(m, base, alpha, camera))
+pub fn base_transform(
+    m: &Mob,
+    base: &EntityBase,
+    riding: Riding,
+    alpha: f32,
+    camera: glam::DVec3,
+) -> glam::Mat4 {
+    base_transform_at(
+        m,
+        base,
+        riding,
+        alpha,
+        origin_transform(m, base, alpha, camera),
+    )
 }
 /// `EndermanRenderer.getRenderOffset`: a creepy (angry) enderman is moved by
 /// a gaussian 0.02 blocks sideways in x and z every frame. Vanilla draws from
@@ -1145,8 +1181,14 @@ fn enderman_render_offset(m: &Mob, base: &EntityBase, alpha: f32) -> glam::DVec3
 /// `LivingEntityRenderer.setupRotations` and the rest of the model transform, from the
 /// entity's origin pose (`EntityRenderDispatcher.submit`, including mobs drawn in spawners).
 #[sunrise_mod_api_macros::replaceable]
-pub fn base_transform_at(m: &Mob, base: &EntityBase, alpha: f32, origin: glam::Mat4) -> glam::Mat4 {
-    let mut body = anim::body_rot(m, alpha);
+pub fn base_transform_at(
+    m: &Mob,
+    base: &EntityBase,
+    riding: Riding,
+    alpha: f32,
+    origin: glam::Mat4,
+) -> glam::Mat4 {
+    let mut body = anim::body_rot(m, riding.vehicle, alpha);
     if shaking(m) {
         // LivingEntityRenderer.setupRotations: a rapid wobble.
         let ticks = (m.age as f32 + alpha).floor();
@@ -1219,7 +1261,7 @@ pub fn base_transform_at(m: &Mob, base: &EntityBase, alpha: f32, origin: glam::M
     // IronGolemRenderer.setupRotations, after LivingEntityRenderer's: the body
     // tilts side to side while it walks.
     if m.species() == Species::IronGolem {
-        let s = anim::state(m, alpha);
+        let s = anim::state(m, riding.vehicle, riding.ridden, alpha);
         if s.speed >= 0.01 {
             let wp = s.pos + 6.0;
             let triangle_wave = ((wp % 13.0 - 6.5).abs() - 3.25) / 3.25;
@@ -1785,7 +1827,9 @@ pub fn render_with_frame(
         if m.species() == Species::Illusioner {
             let bases = illusioner_mirror_origins(m, base, alpha, camera)
                 .into_iter()
-                .map(|origin| base_transform_at(m, base, alpha, origin));
+                .map(|origin| {
+                    base_transform_at(m, base, data.riding(base.id.get()), alpha, origin)
+                });
             render_visible(
                 m,
                 base,
@@ -1812,7 +1856,13 @@ pub fn render_with_frame(
         base,
         alpha,
         Some(camera),
-        [base_transform(m, base, alpha, camera)],
+        [base_transform(
+            m,
+            base,
+            data.riding(base.id.get()),
+            alpha,
+            camera,
+        )],
         atlas,
         light,
         data,
@@ -1848,7 +1898,13 @@ pub fn render_skinned(
         base,
         alpha,
         Some(camera),
-        [base_transform(m, base, alpha, camera)],
+        [base_transform(
+            m,
+            base,
+            data.riding(base.id.get()),
+            alpha,
+            camera,
+        )],
         atlas,
         light,
         data,
@@ -1878,7 +1934,7 @@ pub fn cape(
     let Some(model) = tables.models.layer(&m.kind.id, "player#cape") else {
         return;
     };
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let mut poses = Poses::new(model);
     anim::setup(m, base, &s, &mut poses, &tables.data.animations);
     let a = f64::from(alpha);
@@ -1887,7 +1943,7 @@ pub fn cape(
         m.previous.y + (base.position().y - m.previous.y) * a,
         m.previous.z + (base.position().z - m.previous.z) * a,
     ];
-    let body = anim::body_rot(m, alpha);
+    let body = anim::body_rot(m, data.riding(base.id.get()).vehicle, alpha);
     // LivingEntityRenderState.fallFlyingScale.
     let ticks = m.extra.fall_fly_ticks as f32 + alpha;
     let gliding = (ticks * ticks / 100.0).clamp(0.0, 1.0);
@@ -1925,7 +1981,7 @@ pub fn ears(
     let Some(model) = tables.models.layer(&m.kind.id, "player#ears") else {
         return;
     };
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let mut poses = Poses::new(model);
     anim::setup(m, base, &s, &mut poses, &tables.data.animations);
     // LivingEntityRenderer.getOverlayCoords(state, 0.0F).
@@ -2005,8 +2061,8 @@ pub fn stuck_in_body(
     let Some(visuals) = tables.models.get(&m.kind.id) else {
         return;
     };
-    let root = base_transform(m, base, alpha, camera);
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let root = base_transform(m, base, data.riding(base.id.get()), alpha, camera);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let (model_key, _) = body_with_variants(m, visuals, data.variants());
     let model = visuals.layer(&model_key).unwrap_or(&visuals.model);
     let mut poses = Poses::new(model);
@@ -2062,6 +2118,7 @@ pub fn stuck_in_body(
 #[allow(clippy::too_many_arguments)]
 pub fn shoulder_parrot(
     avatar: &Mob,
+    riding: Riding,
     parrot: &ClientMobVisuals,
     variant: i32,
     left: bool,
@@ -2077,7 +2134,7 @@ pub fn shoulder_parrot(
     let model = parrot.layer("parrot#main").unwrap_or(&parrot.model);
     let s = anim::State {
         baby: false,
-        ..anim::state(avatar, alpha)
+        ..anim::state(avatar, riding.vehicle, riding.ridden, alpha)
     };
     let mut poses = Poses::new(model);
     // ParrotRenderState.flapAngle stays 0.
@@ -2121,7 +2178,7 @@ pub fn render_layers(
     frame: &mut FrameDraw<'_>,
     out: &mut Vec<Vertex>,
 ) {
-    let root = base_transform(m, base, alpha, camera);
+    let root = base_transform(m, base, data.riding(base.id.get()), alpha, camera);
     render_visible(
         m,
         base,
@@ -2150,7 +2207,7 @@ pub fn render_posed(
     data: &dyn RenderDataSource,
     out: &mut Vec<Vertex>,
 ) {
-    let root = base_transform_at(m, base, alpha, origin);
+    let root = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin);
     render_visible(
         m,
         base,
@@ -2260,7 +2317,7 @@ fn posed_body(
 ) -> Option<(std::sync::Arc<Part>, Poses, Vec<(String, String, [f32; 3])>)> {
     let tables = data.mob_tables();
     let visuals = tables.models.get(&m.kind.id)?;
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let (model_key, _) = body_with_variants(m, visuals, data.variants());
     let cem = tables
         .data
@@ -2337,8 +2394,8 @@ pub fn render_extra_layers(
     let Some(body) = FrameBody::select(m, tables.data, tables.models, data.variants()) else {
         return;
     };
-    let root = base_transform(m, base, alpha, camera);
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let root = base_transform(m, base, data.riding(base.id.get()), alpha, camera);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let mut poses = Poses::pooled();
     poses.reset(body.model());
     anim::setup(m, base, &s, &mut poses, &data.mob_data().animations);
@@ -2412,8 +2469,8 @@ pub fn render_equipment_layers(
     let Some(body) = FrameBody::select(m, tables.data, tables.models, data.variants()) else {
         return;
     };
-    let root = base_transform(m, base, alpha, camera);
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let root = base_transform(m, base, data.riding(base.id.get()), alpha, camera);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let cem = &body.cem;
     let body_model = body.model();
     let random = data
@@ -2676,7 +2733,7 @@ fn render_selected(
     let equipment = data.equipment_layers(m);
     let extra = if layers_shown(m) { extra } else { &[] };
     let overlay = u32::from(red_overlay(m));
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let cem = &body.cem;
     let body_model = body.model();
     // OptiFine random textures and ETF blinking: the sprite a texture draws with instead, when
@@ -3103,6 +3160,7 @@ fn energy_swirl(m: &Mob, t: f32) -> Option<(&'static str, &'static str, f32)> {
 pub fn render_single(
     m: &Mob,
     base: &EntityBase,
+    riding: Riding,
     models: &ClientMobModels,
     alpha: f32,
     camera: glam::DVec3,
@@ -3113,9 +3171,9 @@ pub fn render_single(
     let Some(visuals) = models.get(&m.kind.id) else {
         return;
     };
-    let root = base_transform(m, base, alpha, camera);
+    let root = base_transform(m, base, riding, alpha, camera);
     let overlay = body_overlay(m, alpha);
-    let s = anim::state(m, alpha);
+    let s = anim::state(m, riding.vehicle, riding.ridden, alpha);
     let model = &visuals.model;
     let mut poses = Poses::new(model);
     anim::setup(m, base, &s, &mut poses, &std::collections::HashMap::new());
@@ -3331,7 +3389,7 @@ pub fn part_transforms_at(
     };
     let mut written = 0;
     for (&origin, dst) in origins.iter().zip(out.iter_mut()) {
-        let root = base_transform_at(m, base, alpha, origin);
+        let root = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin);
         let Some(t) = part_matrix(&model, root, &poses, part, 0.0) else {
             return 0;
         };
@@ -3367,7 +3425,7 @@ pub fn held_to_eye_matrix(
     left: bool,
 ) -> Option<glam::Mat4> {
     use glam::{Mat4, Vec3};
-    let root = base_transform(m, base, alpha, camera);
+    let root = base_transform(m, base, data.riding(base.id.get()), alpha, camera);
     let (model, mut poses, _) = posed_body(m, base, alpha, data)?;
     let pitch =
         poses.get("head")[3].clamp(-std::f32::consts::FRAC_PI_6, std::f32::consts::FRAC_PI_2);
@@ -3392,12 +3450,12 @@ fn fox_item_transform_at(
     data: &dyn RenderDataSource,
 ) -> Option<glam::Mat4> {
     use glam::{Mat4, Vec3};
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let (model, mut poses, anchors) = posed_body(m, base, alpha, data)?;
     let head = *poses.get("head");
     let fox = super::fox::pose(m, alpha);
     let baby = m.is_baby();
-    let mut t = base_transform_at(m, base, alpha, origin)
+    let mut t = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin)
         * Mat4::from_translation(Vec3::new(head[0], head[1], head[2]) / 16.0);
     if baby {
         t *= Mat4::from_scale(Vec3::splat(0.75));
@@ -3483,7 +3541,7 @@ pub fn held_item_transforms_at(
         };
         let mut written = 0;
         for (&origin, dst) in origins.iter().zip(out.iter_mut()) {
-            *dst = base_transform_at(m, base, alpha, origin) * offset;
+            *dst = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin) * offset;
             written += 1;
         }
         return written;
@@ -3509,7 +3567,9 @@ pub fn held_item_transforms_at(
         if left {
             return 0;
         }
-        let pitch = anim::state(m, alpha).drawn_from(m, base, &data).x_rot;
+        let pitch = drawn_state(m, base, alpha, data)
+            .drawn_from(m, base, &data)
+            .x_rot;
         let percent = pitch.abs() / 60.0;
         let offset = if pitch < 0.0 {
             glam::Vec3::new(0.0, 1.0 - percent * 0.5, -1.0 + percent * 0.5)
@@ -3519,7 +3579,7 @@ pub fn held_item_transforms_at(
         let shift = glam::Mat4::from_translation(offset);
         let mut written = 0;
         for (&origin, dst) in origins.iter().zip(out.iter_mut()) {
-            *dst = base_transform_at(m, base, alpha, origin) * shift;
+            *dst = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin) * shift;
             written += 1;
         }
         return written;
@@ -3527,7 +3587,7 @@ pub fn held_item_transforms_at(
     if !super::illager::shows_item(m) {
         return 0;
     }
-    let s = anim::state(m, alpha).drawn_from(m, base, &data);
+    let s = drawn_state(m, base, alpha, data).drawn_from(m, base, &data);
     let Some((model, poses, anchors)) = posed_body(m, base, alpha, data) else {
         return 0;
     };
@@ -3543,7 +3603,7 @@ pub fn held_item_transforms_at(
         let potion = super::witch::holds_potion(item);
         let mut written = 0;
         for (&origin, dst) in origins.iter().zip(out.iter_mut()) {
-            let root = base_transform_at(m, base, alpha, origin);
+            let root = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin);
             let t = if potion {
                 let Some(nose) = part_matrix(&model, root, &poses, "nose", 0.0) else {
                     return 0;
@@ -3572,7 +3632,7 @@ pub fn held_item_transforms_at(
         }
         let mut written = 0;
         for (&origin, dst) in origins.iter().zip(out.iter_mut()) {
-            let root = base_transform_at(m, base, alpha, origin);
+            let root = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin);
             let Some(t) = crossed_arms_matrix(&model, root, &poses) else {
                 return 0;
             };
@@ -3611,7 +3671,7 @@ pub fn held_item_transforms_at(
         });
     let mut written = 0;
     for (&origin, dst) in origins.iter().zip(out.iter_mut()) {
-        let root = base_transform_at(m, base, alpha, origin);
+        let root = base_transform_at(m, base, data.riding(base.id.get()), alpha, origin);
         let Some(mut t) = hand_base(m, &model, root, &poses, &anchors, left) else {
             return 0;
         };
@@ -3915,7 +3975,7 @@ mod tests {
         let from = Vec3::new(0.4, 0.0, 0.4);
         let to = Vec3::new(0.0, 0.0, 0.5);
         let at = |(m, base): &(Mob, EntityBase), alpha: f32| {
-            base_transform_at(m, base, alpha, glam::Mat4::IDENTITY)
+            base_transform_at(m, base, Riding::default(), alpha, glam::Mat4::IDENTITY)
         };
         let differs = |a: glam::Mat4, b: glam::Mat4| {
             a.to_cols_array()
@@ -4243,7 +4303,7 @@ mod tests {
         let mob_base = render_test_base(&mob);
         for (size, scale) in [(0, 1.0f32), (5, 1.75)] {
             mob.extra.size = size;
-            let origin = base_transform(&mob, &mob_base, 1.0, glam::DVec3::ZERO)
+            let origin = base_transform(&mob, &mob_base, Riding::default(), 1.0, glam::DVec3::ZERO)
                 .transform_point3(glam::Vec3::ZERO);
             let y = (1.501 - 1.3125) * scale;
             assert!(
@@ -4653,7 +4713,7 @@ mod scroll_tests {
                 anim::setup(
                     m,
                     base,
-                    &anim::state(m, 0.5),
+                    &anim::state(m, None, false, 0.5),
                     &mut poses,
                     &client_data.animations,
                 );
@@ -4667,7 +4727,7 @@ mod scroll_tests {
                 anim::setup(
                     m,
                     base,
-                    &anim::state(m, 0.5),
+                    &anim::state(m, None, false, 0.5),
                     &mut poses,
                     &client_data.animations,
                 );
@@ -4678,7 +4738,7 @@ mod scroll_tests {
         let draw_ms = median(Box::new(|| {
             body.clear();
             for ((m, base), (model, poses)) in mobs.iter().zip(&posed) {
-                let transform = base_transform(m, base, 0.5, camera);
+                let transform = base_transform(m, base, Riding::default(), 0.5, camera);
                 draw(
                     model,
                     transform,
@@ -5230,10 +5290,11 @@ mod random_texture_tests {
             let eye = m.awake_dims().2 as f32;
             glam::Vec3::new(0.0, 0.0, eye - 0.1)
         };
-        let unscaled = base_transform_at(&m, &mob_base, 0.5, glam::Mat4::IDENTITY);
+        let unscaled =
+            base_transform_at(&m, &mob_base, Riding::default(), 0.5, glam::Mat4::IDENTITY);
         let unscaled_pose = glam::Mat4::from_translation(-bed(&m)) * unscaled;
         m.extra.model_scale = 2.0;
-        let scaled = base_transform_at(&m, &mob_base, 0.5, glam::Mat4::IDENTITY);
+        let scaled = base_transform_at(&m, &mob_base, Riding::default(), 0.5, glam::Mat4::IDENTITY);
         let scaled_pose = glam::Mat4::from_translation(-bed(&m)) * scaled;
         let expected = glam::Mat4::from_scale(glam::Vec3::splat(2.0)) * unscaled_pose;
         let got = scaled_pose.to_cols_array();
@@ -5248,7 +5309,7 @@ mod random_texture_tests {
         }
         m.custom_name = Some("Dinnerbone".into());
         assert_eq!(
-            base_transform_at(&m, &mob_base, 0.5, glam::Mat4::IDENTITY),
+            base_transform_at(&m, &mob_base, Riding::default(), 0.5, glam::Mat4::IDENTITY),
             scaled
         );
     }
@@ -5268,10 +5329,11 @@ mod random_texture_tests {
             let eye = m.kind.eye_height as f32 * m.model_scale();
             glam::Vec3::new(0.0, 0.0, eye - 0.1)
         };
-        let unscaled = base_transform_at(&m, &mob_base, 0.5, glam::Mat4::IDENTITY);
+        let unscaled =
+            base_transform_at(&m, &mob_base, Riding::default(), 0.5, glam::Mat4::IDENTITY);
         let unscaled_pose = glam::Mat4::from_translation(-bed(&m)) * unscaled;
         m.extra.model_scale = 2.0;
-        let scaled = base_transform_at(&m, &mob_base, 0.5, glam::Mat4::IDENTITY);
+        let scaled = base_transform_at(&m, &mob_base, Riding::default(), 0.5, glam::Mat4::IDENTITY);
         let scaled_pose = glam::Mat4::from_translation(-bed(&m)) * scaled;
         let expected = glam::Mat4::from_scale(glam::Vec3::splat(2.0)) * unscaled_pose;
         let got = scaled_pose.to_cols_array();
@@ -5296,7 +5358,8 @@ mod random_texture_tests {
         let mut m = Mob::new(std::sync::Arc::new(kind), 0.0);
         let mob_base = render_test_base(&m);
         m.extra.model_scale = 2.0;
-        let transform = base_transform_at(&m, &mob_base, 0.5, glam::Mat4::IDENTITY);
+        let transform =
+            base_transform_at(&m, &mob_base, Riding::default(), 0.5, glam::Mat4::IDENTITY);
         for axis in [glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z] {
             let length = transform.transform_vector3(axis).length();
             assert!(
@@ -5382,7 +5445,7 @@ mod translate_to_hand_tests {
         let (alpha, camera) = (0.5, glam::DVec3::new(-2.0, 1.0, 3.0));
         let mob_base = render_test_base(&m);
         let (posed, poses, _) = posed_body(&m, &mob_base, alpha, &data).unwrap();
-        let base = base_transform(&m, &mob_base, alpha, camera);
+        let base = base_transform(&m, &mob_base, Riding::default(), alpha, camera);
         for left in [false, true] {
             let hand = translate_to_hand(&m, &posed, base, &poses, left).unwrap();
             assert_eq!(
@@ -5732,7 +5795,7 @@ mod compile_part_tests {
         let model = humanoid();
         let (m, _) = mob(Species::Zombie, model.clone(), &[]);
         let mob_base = render_test_base(&m);
-        let state = anim::state(&m, 0.5);
+        let state = anim::state(&m, None, false, 0.5);
         let mut poses = Poses::new(&model);
         setup_installed(&m, &mob_base, &state, &mut poses, &Default::default());
         let mut game = Poses::new(&model);

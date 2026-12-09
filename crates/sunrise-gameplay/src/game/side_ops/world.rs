@@ -107,7 +107,7 @@ impl SideOps for crate::game::server_side::ServerState {
                 let target = match entry.occupant {
                     ServerOccupant::Entity(key) => {
                         let base = store.base(key).filter(|base| !base.is_removed())?;
-                        family_target(kind_spec(base.kind)?.family, id)
+                        family_target(store_family(base.kind)?, id)
                     }
                     ServerOccupant::Player(body) => player_target(lp, game, body)?,
                 };
@@ -240,6 +240,7 @@ use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::GameLevel;
 use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::side_ops::world::{ServerResident, SideOps};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk_streamer::ChunkState;
@@ -252,7 +253,6 @@ use sunrise_sim::crafting::Recipes;
 use sunrise_sim::lan::PlayerKey;
 use sunrise_sim::lan::player_record::PlayerBody;
 use sunrise_sim::mobs::Mob;
-use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::entity_store::EntityStore;
 use sunrise_sim::store::family::Family;
 use sunrise_sim::store::key::EntityKey;
@@ -302,7 +302,8 @@ fn family_target(family: Family, id: u32) -> Target {
         Family::Cloud => Target::Cloud(id),
         Family::Dragon => Target::Dragon(id),
         Family::General => Target::General(id),
-        Family::EyeOfEnder | Family::Other => Target::Other(id),
+        Family::EyeOfEnder => Target::Eye(id),
+        Family::Other => Target::Other(id),
     }
 }
 

@@ -52,7 +52,7 @@ fn arms(
     anim::setup(
         mob,
         base,
-        &anim::state(mob, 0.0),
+        &anim::state(mob, None, false, 0.0),
         &mut poses,
         &HashMap::new(),
     );
@@ -148,7 +148,7 @@ fn registered_angles_reach_local_remote_and_humanoid_before_species_animation() 
                         ),
                     ] {
                         let posed = arms(mob, &base, models);
-                        let age = anim::state(mob, 0.0).age;
+                        let age = anim::state(mob, None, false, 0.0).age;
                         // Vanilla's arm bobbing follows the custom pose at the model's age.
                         // Mth's 65536-entry trig table differs from sin/cos by at most
                         // one sample; after the 0.05 scale that is below 0.000005.

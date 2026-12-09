@@ -439,11 +439,18 @@ fn layer_frame(
     game.spawn_entity(lp, WIRE as i32, kind, FEET, [0.0; 3]);
     let mut out = Vec::new();
     let mob = mob(game, kind, slim);
+    let key = game
+        .client
+        .replicas
+        .key_by_wire(mod_api::EntityId::new(WIRE).unwrap())
+        .unwrap();
+    let base = game.client.replica_store.base(key).unwrap();
     let layers = game.mod_layers(&mob);
     let ctx = StockLayerContext::none(1.0, CAMERA, LIGHT);
     game.mod_layer_geometry(
         lp,
         &mob,
+        base,
         WIRE,
         &pose_of(&mob),
         None,
@@ -654,11 +661,18 @@ fn this_windows_player_is_told_its_own_entity_id() {
                     local: true,
                 };
                 let layers = game.mod_layers(&model);
+                let own_key = game
+                    .client
+                    .replicas
+                    .key_by_wire(mod_api::EntityId::new(own).unwrap())
+                    .unwrap();
+                let own_base = game.client.replica_store.base(own_key).unwrap();
                 let mut out = Vec::new();
                 let ctx = StockLayerContext::none(1.0, CAMERA, LIGHT);
                 game.mod_layer_geometry(
                     lp,
                     &model,
+                    own_base,
                     0,
                     &pose_of(&model),
                     Some(who),
@@ -678,9 +692,16 @@ fn this_windows_player_is_told_its_own_entity_id() {
                     name: "other",
                     local: false,
                 };
+                let other_key = game
+                    .client
+                    .replicas
+                    .key_by_wire(mod_api::EntityId::new(WIRE).unwrap())
+                    .unwrap();
+                let other_base = game.client.replica_store.base(other_key).unwrap();
                 game.mod_layer_geometry(
                     lp,
                     &other,
+                    other_base,
                     WIRE,
                     &pose_of(&other),
                     Some(who),

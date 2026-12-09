@@ -116,12 +116,13 @@ impl ServerGame<'_> {
             .ok_or(AttackRefused::Stale)?;
         let snapshot: Vec<_> = {
             let lv = &lp.common.lv;
+            let rides = self.mob_rides(lp);
             lv.bodies
                 .mobs
                 .iter()
                 .filter_map(|(key, m)| {
                     let base = lv.store.base(key)?;
-                    Some(m.seen(base, self.common.level.player_uuid, self.items()))
+                    Some(m.seen(base, &rides, self.common.level.player_uuid, self.items()))
                 })
                 .collect()
         };
@@ -146,6 +147,7 @@ impl ServerGame<'_> {
                     Some(&game.common.pack.block_registries),
                     &game.common.damage_hooks,
                     server_damage_tags!(game),
+                    w.rides,
                 )
                 .with_variants(world_variants!(game))
                 .with_mob_uuids(&lp.common.lv.persist.uuids)

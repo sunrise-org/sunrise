@@ -197,6 +197,7 @@ fn pack_cat_variant_with_spawn_condition_wins_where_it_applies() {
         random: &mut random,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(
@@ -218,6 +219,7 @@ fn pack_cat_variant_with_spawn_condition_wins_where_it_applies() {
         random: &mut random,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(
@@ -414,6 +416,7 @@ fn pack_cat_sound_variant_is_chosen_and_played_for_ambient() {
         random: &mut random,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(

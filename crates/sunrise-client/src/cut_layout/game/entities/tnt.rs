@@ -240,11 +240,20 @@ pub(crate) mod tests {
     ) -> Option<Box<sunrise_gameplay::game::ServerGame<'_>>> {
         let mut game = server_game(resources)?;
         // Observe the server's real sound, level-event, and explosion broadcasts without a client.
-        game.with_turn(|game, _lp| {
-            game.start_audio_capture();
-            game.server.players.forged_actor().conn = Some(0);
-        });
+        game.with_turn(|game, _lp| game.start_audio_capture());
         Some(game)
+    }
+    /// One turn acting as the forged connection 0, cleared again before the turn rests.
+    fn silenced_turn<'a, R>(
+        game: &mut sunrise_gameplay::game::ServerGame<'a>,
+        f: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'a>, &mut ServerTurn) -> R,
+    ) -> R {
+        game.with_turn(|game, lp| {
+            game.server.players.forged_actor().conn = Some(0);
+            let out = f(game, lp);
+            game.server.players.forged_actor().conn = None;
+            out
+        })
     }
     pub(crate) fn run_portal_blast_sulfur_cube_uses_only_positive_cooldown() {
         use sunrise_sim::mobs::Mob;
@@ -541,7 +550,7 @@ pub(crate) mod tests {
                 return;
             };
             let mut rows = Vec::new();
-            game.with_turn(|game, lp| {
+            silenced_turn(&mut game, |game, lp| {
                 for silent in [false, true, false] {
                     let glass = game
                         .pack
@@ -613,7 +622,7 @@ pub(crate) mod tests {
                 return;
             };
             let mut rows = Vec::new();
-            game.with_turn(|game, lp| {
+            silenced_turn(&mut game, |game, lp| {
                 for kind in ["splash_potion", "lingering_potion"] {
                     for potion in ["awkward", "swiftness", "healing"] {
                         for silent in [false, true] {
@@ -685,7 +694,7 @@ pub(crate) mod tests {
             let Some(mut game) = source_silence_game(&mut resources) else {
                 return;
             };
-            game.with_turn(|game, lp| {
+            silenced_turn(&mut game, |game, lp| {
                 for silent in [false, true, false] {
                     let id = game
                         .spawn_mob(
@@ -729,7 +738,7 @@ pub(crate) mod tests {
             let Some(mut game) = source_silence_game(&mut resources) else {
                 return;
             };
-            game.with_turn(|game, lp| {
+            silenced_turn(&mut game, |game, lp| {
                 let stone = game
                     .pack
                     .assets
@@ -876,7 +885,7 @@ pub(crate) mod tests {
                 return;
             };
             let mut rows = Vec::new();
-            game.with_turn(|game, lp| {
+            silenced_turn(&mut game, |game, lp| {
                 for seed in [0, 1, -1, 42, i64::MIN, i64::MAX] {
                     let mut audible = None;
                     for silent in [false, true] {

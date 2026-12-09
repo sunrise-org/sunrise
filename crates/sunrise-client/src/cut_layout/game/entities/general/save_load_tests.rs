@@ -2301,7 +2301,7 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
             // three quarters of that speed, then uses 0.997 rather than 0.96 drag.
             assert_eq!(pos_of(lp, cart_id).z, at.z + 0.25 * 0.5 * 0.75);
             assert_eq!(vel_of(lp, cart_id).z, 0.25 * 0.5 * 0.997);
-            assert_eq!(game.mob_object(lp, pig_id).unwrap().extra.mount, None);
+            assert_eq!(mount_of(lp, pig_id), None);
         });
     });
 }

@@ -318,7 +318,7 @@ impl Hub {
             self.sync_containers(level, ctx.world, players)
         });
         self.sync_hidden(&*players);
-        if !ctx.entities.is_empty() {
+        if publish_players || !ctx.entities.is_empty() {
             crate::spans::time("lan_track_entities", || {
                 self.track_entities(ctx, entity_attachments, players)
             });

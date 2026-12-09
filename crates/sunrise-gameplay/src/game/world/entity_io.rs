@@ -9,6 +9,7 @@ use sunrise_core::{
     nbt::{Compound, Tag},
     position::{BlockPos, ChunkPos},
 };
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::{
     entity_nbt,
@@ -28,7 +29,6 @@ use sunrise_sim::{
     },
     store::{
         base::EntityBase,
-        classes_generated::kind_spec,
         codec::{
             Anchor, BASE_KNOWN_KEYS, NESTED_TOP, NodeOutcome, Occurrence, PlanRoot, PlanState,
             Provenance, RecordPlan, RetainedBranch, SavePurpose, SectionLedger, TopEncode,
@@ -954,7 +954,7 @@ fn retain_root(
 
 fn family_of(lp: &ServerTurn, key: EntityKey) -> Option<Family> {
     let base = lp.common.lv.store.base(key)?;
-    kind_spec(base.kind).map(|spec| spec.family)
+    store_family(base.kind)
 }
 
 impl ServerGame<'_> {
@@ -1004,7 +1004,8 @@ impl ServerGame<'_> {
                     }
                 });
             }
-            Family::EyeOfEnder | Family::Other => self.sync_other_slots(lp, key),
+            Family::EyeOfEnder => self.sync_eye_slots(lp, key),
+            Family::Other => self.sync_other_slots(lp, key),
             Family::Crystal => self.sync_crystal_slots(lp, key),
             Family::OminousSpawner => self.sync_ominous_spawner_slots(lp, key),
             Family::Cloud => {
@@ -1137,8 +1138,12 @@ mod family_slot_tests {
                     pos(6.5, 64.0, 0.5),
                     ("Item", stack("minecraft:diamond", 1)),
                 ]);
-                let other = game.load_other(lp, eye, "minecraft:eye_of_ender").unwrap();
-                let key = entity_key(lp, other).unwrap();
+                let eye = game.load_eye(lp, eye).unwrap();
+                let key = entity_key(lp, eye).unwrap();
+                assert_eq!(
+                    &*lp.common.lv.bodies.eyes.get(key).unwrap().item.item,
+                    "minecraft:diamond"
+                );
                 // `EyeOfEnder.setItem` replaces the default ender eye the slot was defined with.
                 let set = slots(game, lp, key, |s| {
                     let view = s.view::<EyeOfEnderC>().unwrap();

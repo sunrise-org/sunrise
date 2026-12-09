@@ -326,7 +326,7 @@ impl crate::game::ServerGame<'_> {
         source: Option<(&'static str, u32)>,
     ) -> Option<i32> {
         use crate::game::commands::Target;
-        use crate::game::loot_rolls::{DamageRoll, EntityRoll};
+        use crate::game::loot_rolls::{DamageRoll, EntityAsk, EntityRoll};
         use sunrise_sim::mobs::{Who, drops};
         let Some(base) = lp.common.lv.store.base(key).copied() else {
             log::error!("death loot of {key:?}: the mob has no store base");
@@ -394,6 +394,18 @@ impl crate::game::ServerGame<'_> {
                 source_pos: d.from.map(|[x, y, z]| Vec3::new(x, y, z)),
             })
         };
+        let ask_entity = self.server_mint_entity(lp, id).map(mod_api::LivingRef::new);
+        let ask_attacker = attacker_target
+            .and_then(|t| self.network_entity_id(lp, t))
+            .and_then(|entity| u32::try_from(entity).ok())
+            .and_then(|wire| self.server_mint_entity(lp, wire));
+        let ask = || {
+            Some(EntityAsk {
+                entity: ask_entity?,
+                source: hurt.as_ref()?,
+                attacker: ask_attacker,
+            })
+        };
         let mut prelude = drops::death_prelude(m);
         let mut out = Vec::new();
         let mut skulls = false;
@@ -407,6 +419,7 @@ impl crate::game::ServerGame<'_> {
                     attacker: attacker.as_ref(),
                     direct_attacker: direct.as_ref(),
                     damage: damage_roll(),
+                    ask: ask(),
                     ..EntityRoll::default()
                 },
             );
@@ -427,6 +440,7 @@ impl crate::game::ServerGame<'_> {
                     credited: credited.as_ref().map(|player| (player, 0.0)),
                     damage: damage_roll(),
                     seed: std::num::NonZeroI64::new(m.extra.death_table_seed),
+                    ask: ask(),
                     ..EntityRoll::default()
                 },
             );

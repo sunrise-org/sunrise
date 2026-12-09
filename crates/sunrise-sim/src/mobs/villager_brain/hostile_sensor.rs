@@ -46,10 +46,16 @@ mod mob_map_tests {
         Arc::make_mut(&mut custom_kind).id = "test:wraith".into();
         let items = crate::items::Items::empty();
         let seen = [
-            crate::mobs::TestMob::new(2, custom_kind, Vec3::new(12.0, 1.0, 0.0), 0.0)
-                .seen(None, &items),
-            crate::mobs::TestMob::new(3, zombie_kind, Vec3::new(4.0, 1.0, 0.0), 0.0)
-                .seen(None, &items),
+            crate::mobs::TestMob::new(2, custom_kind, Vec3::new(12.0, 1.0, 0.0), 0.0).seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &items,
+            ),
+            crate::mobs::TestMob::new(3, zombie_kind, Vec3::new(4.0, 1.0, 0.0), 0.0).seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &items,
+            ),
         ];
         let mut first = NeoForgeMobMaps::default();
         first.set_distances(BTreeMap::from([("test:wraith".into(), 20.0)]));
@@ -94,9 +100,9 @@ mod mob_map_tests {
                     Vec3::new(distance, 1.0, 0.0),
                     0.0,
                 )
-                .seen(None, &items),
+                .seen(&crate::mobs::EmptyRides, None, &items),
                 crate::mobs::TestMob::new(3, seen[1].kind.clone(), Vec3::new(9.0, 1.0, 0.0), 0.0)
-                    .seen(None, &items),
+                    .seen(&crate::mobs::EmptyRides, None, &items),
             ];
             assert!(crate::mobs::world::with_resource_test_world(
                 std::path::Path::new(&root),

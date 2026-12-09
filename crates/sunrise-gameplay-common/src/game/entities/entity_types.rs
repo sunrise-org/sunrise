@@ -999,6 +999,34 @@ impl Entity for Rocket {
     }
 }
 
+impl EntityRules for crate::game::end_state::EyeOfEnder {}
+
+impl Entity for crate::game::end_state::EyeOfEnder {
+    fn previous_position(&self) -> Vec3 {
+        Vec3::ZERO
+    }
+    fn previous_rotation(&self, base: &EntityBase) -> [f32; 2] {
+        [base.yaw, base.pitch]
+    }
+    fn reset_fall_distance(&mut self) {}
+    fn native_type(&self) -> Cow<'_, str> {
+        "minecraft:eye_of_ender".into()
+    }
+    fn selector_target(&self, base: &EntityBase) -> Option<Target> {
+        Some(Target::Eye(base.id.get()))
+    }
+    fn explosion_eye_height(&self, _base: &EntityBase) -> f64 {
+        0.2125
+    }
+    fn bounds_at(&self, pos: Vec3) -> Aabb {
+        let half = 0.125;
+        Aabb::new(
+            Vec3::new(pos.x - half, pos.y, pos.z - half),
+            Vec3::new(pos.x + half, pos.y + 0.25, pos.z + half),
+        )
+    }
+}
+
 impl Entity for ThrownTrident {
     stored_size!(|_: &Self| THROWN_TRIDENT_DIMENSIONS);
     stored_ground!();

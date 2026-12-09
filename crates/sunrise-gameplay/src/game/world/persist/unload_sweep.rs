@@ -74,18 +74,15 @@ impl crate::game::ServerGame<'_> {
         let mut leaving: FxHashSet<u32> = FxHashSet::default(); // LOOKUP
         {
             let lv = &lp.common.lv;
-            let mobs = lv
-                .bodies
-                .mobs
-                .iter()
-                .map(|(key, mob)| (key, mob.extra.mount));
-            let rows = lv.bodies.general.iter().filter_map(|(key, _)| {
-                let id = lv.store.base(key)?.id.get();
-                Some((key, self.vehicle_of(lp, id)))
-            });
-            for (key, mount) in mobs.chain(rows) {
+            let mobs = lv.bodies.mobs.iter().map(|(key, _)| key);
+            let rows = lv.bodies.general.iter().map(|(key, _)| key);
+            for key in mobs.chain(rows) {
                 if let Some(base) = lv.store.base(key)
-                    && leaves(base.id.get(), base.position(), mount)
+                    && leaves(
+                        base.id.get(),
+                        base.position(),
+                        self.vehicle_of(lp, base.id.get()),
+                    )
                 {
                     leaving.insert(base.id.get());
                 }
@@ -101,6 +98,7 @@ impl crate::game::ServerGame<'_> {
         let carts = leaving_keys(&lv.store, &lv.bodies.carts, |_, b| gone(at(b)) && !held(b));
         let fangs = leaving_keys(&lv.store, &lv.bodies.fangs, |_, b| gone(at(b)));
         let others = leaving_keys(&lv.store, &lv.bodies.others, |_, b| gone(at(b)) && !held(b));
+        let eyes = leaving_keys(&lv.store, &lv.bodies.eyes, |_, b| gone(at(b)) && !held(b));
         let stands = leaving_keys(&lv.store, &lv.bodies.armor_stands, |_, b| {
             gone(at(b)) && !held(b)
         });
@@ -161,6 +159,7 @@ impl crate::game::ServerGame<'_> {
         self.evict_unloaded(lp, Family::Cart, carts, Forget::Entity, &mut removed);
         self.evict_unloaded(lp, Family::Fangs, fangs, Forget::Entity, &mut removed);
         self.evict_unloaded(lp, Family::Other, others, Forget::Entity, &mut removed);
+        self.evict_unloaded(lp, Family::EyeOfEnder, eyes, Forget::Entity, &mut removed);
         self.evict_unloaded(lp, Family::ArmorStand, stands, Forget::Entity, &mut removed);
         self.evict_unloaded(lp, Family::ItemFrame, frames, Forget::Entity, &mut removed);
         self.evict_unloaded(

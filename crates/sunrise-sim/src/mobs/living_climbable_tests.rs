@@ -135,7 +135,7 @@ fn a_horse_in_vines_is_still_pushable() {
                     &mut crate::health::TestLevel::new(1).level(),
                     &mut events,
                 );
-                (m.on_climbable, m.pushable())
+                (m.on_climbable, m.pushable(1, w.rides))
             };
             let cow = pushable_after_a_tick("minecraft:cow");
             assert_eq!(cow, (true, false), "a cow in vines is held by them");

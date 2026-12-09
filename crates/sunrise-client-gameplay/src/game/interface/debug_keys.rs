@@ -1627,12 +1627,19 @@ impl crate::game::ClientGame<'_> {
             );
         }
         // EntityType.EYE_OF_ENDER: 0.25 by 0.25, never turned.
-        for (previous, now) in self.common.end.eye_motions() {
-            let v = |p: glam::DVec3| Vec3::new(p.x, p.y, p.z);
+        for (key, _) in lp.common.lv.bodies.eyes.iter() {
+            let Some((base, pose)) = entity(key) else {
+                continue;
+            };
+            let id = base.id.get();
+            if hide_camera == Some(id) {
+                continue;
+            }
+            let (size, eye) = sized(id, (0.25, 0.25), 0.2125);
             g.hitbox(
-                at(v(previous), v(now)),
-                (0.25, 0.25),
-                0.2125,
+                at(pose.old_pos, base.position()),
+                size,
+                eye,
                 false,
                 (0.0, 0.0),
             );

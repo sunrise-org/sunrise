@@ -107,12 +107,14 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                 sunrise_gameplay_common::game::creatures::seen(
                     &other,
                     &other_base,
+                    &sunrise_sim::mobs::EmptyRides,
                     game.level.player_uuid,
                     game.items(),
                 ),
                 sunrise_gameplay_common::game::creatures::seen(
                     &stale,
                     &stale_base,
+                    &sunrise_sim::mobs::EmptyRides,
                     game.level.player_uuid,
                     game.items(),
                 ),
@@ -289,7 +291,6 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                 .unwrap()
                 .clone();
             let (mut actor, mut actor_base) = loose_mob(kind.clone(), 9001, Vec3::ZERO, 0.0);
-            actor.extra.mount = Some(9002);
             let (vehicle, vehicle_base) = loose_mob(kind.clone(), 9002, Vec3::ZERO, 0.0);
             let live = OneMob(&vehicle, &vehicle_base);
             // The player's child remains in Game, so backtracking must cross from Game
@@ -769,7 +770,6 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
                 knot_check: None,
-                eye: None,
                 interaction: None,
                 id: 41,
                 kind: "minecraft:marker".into(),
@@ -867,9 +867,14 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 .get(other_key)
                 .expect("the mob row");
             let other_base = lp.common.lv.store.base(other_key).unwrap();
+            let rides = sunrise_gameplay::game::server_side::ServerAtRef {
+                g: &*game,
+                lp: &*lp,
+            };
             let snapshot = [sunrise_gameplay_common::game::creatures::seen(
                 other,
                 other_base,
+                &rides,
                 game.level.player_uuid,
                 game.items(),
             )];

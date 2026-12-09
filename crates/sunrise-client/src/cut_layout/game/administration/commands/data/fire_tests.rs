@@ -493,31 +493,27 @@ pub(crate) fn run_fire_changes_on_eyes_fangs_spawners_clouds_and_bullets() {
             "{Fire:1s,HasVisualFire:1b,Warmup:100}",
         );
         tick_fire_entities(game, lp);
-        let Target::Other(eid) = eye else {
+        let Target::Eye(eid) = eye else {
             unreachable!()
         };
         assert!(
             lp.common
                 .lv
-                .bodies
-                .others
-                .get(entity_key(lp, eid).unwrap())
+                .store
+                .base(entity_key(lp, eid).unwrap())
                 .unwrap()
-                .eye
-                .unwrap()
-                .synced_fire
+                .synced()
+                .shared_flag(sunrise_sim::store::base::SHARED_FLAG_ON_FIRE)
         );
         tick_fire_entities(game, lp);
         assert!(
             !lp.common
                 .lv
-                .bodies
-                .others
-                .get(entity_key(lp, eid).unwrap())
+                .store
+                .base(entity_key(lp, eid).unwrap())
                 .unwrap()
-                .eye
-                .unwrap()
-                .synced_fire
+                .synced()
+                .shared_flag(sunrise_sim::store::base::SHARED_FLAG_ON_FIRE)
         );
         for t in [fang, eye, spawner, fang_vis] {
             game.kill_target(lp, t);

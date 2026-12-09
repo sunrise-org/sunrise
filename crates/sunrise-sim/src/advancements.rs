@@ -13,6 +13,7 @@ use data::{PredicateSource, parse_with};
 pub use triggers::is_builtin_trigger;
 
 use crate::fast_hash::FxHashMap;
+use indexmap::IndexMap;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -879,14 +880,19 @@ impl Progress {
         }
         p
     }
+    /// The file as a `Value`, whose object keys come out sorted; write `to_ordered_json` to keep vanilla's order.
     pub fn to_json(&self, tree: &Tree, data_version: i32) -> Value {
-        let mut o = serde_json::Map::new();
+        serde_json::to_value(self.to_ordered_json(tree, data_version))
+            .expect("saved advancements are string-keyed maps")
+    }
+    pub fn to_ordered_json(&self, tree: &Tree, data_version: i32) -> SavedAdvancements {
+        let mut entries = IndexMap::new(); // ORDER: advancement load order (LinkedHashMap)
         let known = tree.list.iter().map(|a| &a.id);
         let unknown = self
             .criteria
             .keys()
             .filter(|id| !tree.by_id.contains_key(*id));
-        // ORDER: `PlayerAdvancements.save` writes its `LinkedHashMap` in load order, each advancement's criteria in `HashMap` order.
+        // ORDER: writes advancements in load order (`LinkedHashMap`), each advancement's criteria in `HashMap` order.
         for adv in known.chain(unknown) {
             let Some(m) = self.criteria.get(adv).filter(|m| !m.is_empty()) else {
                 continue;
@@ -895,18 +901,50 @@ impl Progress {
             for (criterion, date) in m {
                 hashed.put(criterion.clone(), date);
             }
-            let criteria: serde_json::Map<String, Value> = hashed
+            let criteria = hashed
                 .entries()
-                .map(|(criterion, date)| (criterion.clone(), Value::from(date.as_str())))
+                .map(|(criterion, date)| (criterion.clone(), date.as_str().to_owned()))
                 .collect();
             let done = tree.get(adv).is_some_and(|a| self.done(a));
-            let mut entry = serde_json::Map::new();
-            entry.insert("criteria".into(), Value::Object(criteria));
-            entry.insert("done".into(), Value::Bool(done));
-            o.insert(adv.clone(), Value::Object(entry));
+            entries.insert(adv.clone(), SavedProgress { criteria, done });
         }
-        o.insert("DataVersion".into(), data_version.into());
-        Value::Object(o)
+        SavedAdvancements {
+            entries,
+            data_version,
+        }
+    }
+}
+
+/// A player's advancement file in vanilla save order, which a `serde_json::Value` object cannot keep.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SavedAdvancements {
+    entries: IndexMap<String, SavedProgress>, // ORDER: advancement load order (LinkedHashMap)
+    data_version: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize)]
+struct SavedProgress {
+    #[serde(serialize_with = "serialize_pairs")]
+    criteria: Vec<(String, String)>, // ORDER: AdvancementProgress.criteria (HashMap)
+    done: bool,
+}
+
+fn serialize_pairs<S: serde::Serializer>(
+    pairs: &[(String, String)],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    serializer.collect_map(pairs.iter().map(|pair| (&pair.0, &pair.1)))
+}
+
+impl serde::Serialize for SavedAdvancements {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.entries.len() + 1))?;
+        for (id, progress) in &self.entries {
+            map.serialize_entry(id, progress)?;
+        }
+        map.serialize_entry("DataVersion", &self.data_version)?;
+        map.end()
     }
 }
 
@@ -3336,6 +3374,41 @@ mod tests {
             "bare ids not read as minecraft: {failed:?}"
         );
     }
+    /// Sources that know the clocks of one layout, for binding `time_check`.
+    struct Clocks(Arc<sunrise_world::loot::access::ClockLayout>);
+    impl GenerationSources for Clocks {
+        fn rows(&self) -> &dyn sunrise_world::rows::RegistryRows {
+            &data::NoSources
+        }
+        fn has_entry(
+            &self,
+            registry: sunrise_world::loot::kinds::RegistryKind,
+            id: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            registry == sunrise_world::loot::kinds::RegistryKind::WorldClock
+                && self.0.resolve(id.as_str()).is_some()
+        }
+        fn has_tag(
+            &self,
+            _: sunrise_world::loot::kinds::RegistryKind,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_row_tag(
+            &self,
+            _: sunrise_world::rows::RowRegistry,
+            _: &sunrise_core::identifier::Identifier,
+        ) -> bool {
+            false
+        }
+        fn has_param_set(&self, _: &sunrise_core::identifier::Identifier) -> bool {
+            false
+        }
+        fn registered(&self) -> Option<&dyn sunrise_world::loot::bind::LootRegistry> {
+            None
+        }
+    }
     /// A bound `player` predicate tested with a fixed seed and the Overworld clock at tick 30000.
     fn holds(player: &BoundCondition, ctx: &Entities, w: &dyn World) -> bool {
         use sunrise_world::loot::access::{LootCx, LootFacts, LootOps, ParamSet};
@@ -3480,8 +3553,16 @@ mod tests {
         ));
         // `time_check` and the value checks are vanilla conditions: a data pack using them loads,
         // and the shared evaluator answers with the clock at tick 30000 (6000 of a 24000 period).
+        let sources = Clocks(sunrise_world::loot::access::ClockLayout::new([
+            "test:ghost".into(),
+        ]));
         let tested = |condition: serde_json::Value| {
-            let loaded = parse("test:vanilla", &definition(condition)).unwrap();
+            let loaded = parse_with(
+                "test:vanilla",
+                &definition(condition),
+                &mut PredicateSource::with_sources(&sources),
+            )
+            .unwrap();
             holds(loaded.criteria[0].player.as_ref().unwrap(), &ctx, &Flat)
         };
         let time = |extra: serde_json::Value| {
@@ -3506,7 +3587,7 @@ mod tests {
         )));
         assert!(!tested(time(serde_json::json!({"period": 0, "value": {}}))));
         let other = serde_json::json!({
-            "type": "minecraft:time_check", "clock": "minecraft:the_end", "value": {}
+            "type": "minecraft:time_check", "clock": "test:ghost", "value": {}
         });
         assert!(
             !tested(other),
@@ -3653,6 +3734,21 @@ mod tests {
             .unwrap();
         assert!(!holds(good, &ctx, &Flat));
         assert!(holds(good, &ctx, &raining));
+    }
+
+    #[test]
+    fn saved_advancements_keep_java_hash_map_criteria_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let tree = Tree::load(dir.path(), default_generation(), &data::NoSources);
+        let mut progress = Progress::default();
+        progress.grant("test:a", "b", "d");
+        progress.grant("test:a", "q", "d");
+        let saved = progress.to_ordered_json(&tree, 7);
+        // Java hashes "q" (113) to bucket 1 and "b" (98) to bucket 2, so `HashMap` yields q first.
+        assert_eq!(
+            serde_json::to_string(&saved).unwrap(),
+            r#"{"test:a":{"criteria":{"q":"d","b":"d"},"done":false},"DataVersion":7}"#
+        );
     }
 
     #[test]

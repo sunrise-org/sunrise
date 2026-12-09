@@ -224,7 +224,7 @@ impl Mob {
         self.ai.nav.required_path_length = length;
         self.update_max_visited_nodes();
     }
-    fn can_update_path(&self) -> bool {
+    fn can_update_path(&self, passenger: bool) -> bool {
         match self.ai.nav.kind {
             // GroundPathNavigation.canUpdatePath: onGround() || isInLiquid() ||
             // isPassenger(). A mob riding a vehicle keeps making and following
@@ -232,7 +232,7 @@ impl Mob {
             // without this).
             NavKind::Ground | NavKind::WallClimber => {
                 self.ai.navigation_redirect.as_ref().map_or_else(
-                    || self.ground.on_ground || self.is_in_liquid() || self.extra.mount.is_some(),
+                    || self.ground.on_ground || self.is_in_liquid() || passenger,
                     |r| r.body.on_ground || r.in_liquid || r.passenger,
                 )
             }
@@ -325,7 +325,7 @@ impl Mob {
     ) -> Option<Path> {
         if targets.is_empty()
             || self.navigation_position(base).y < f64::from(w.world.bottom_y())
-            || !self.can_update_path()
+            || !self.can_update_path(w.rides.vehicle(base.id.get()).is_some())
         {
             return None;
         }
@@ -521,7 +521,9 @@ impl Mob {
     }
     /// `PathNavigation.recomputePath`.
     fn recompute_path(&mut self, base: &EntityBase, w: &MobWorld) {
-        if w.game_time - self.ai.nav.time_last_recompute <= 20 || !self.can_update_path() {
+        if w.game_time - self.ai.nav.time_last_recompute <= 20
+            || !self.can_update_path(w.rides.vehicle(base.id.get()).is_some())
+        {
             self.ai.nav.delayed_recompute = true;
         } else if let Some(t) = self.ai.nav.target_pos {
             self.ai.nav.path = None;
@@ -632,7 +634,7 @@ impl Mob {
         if self.ai.nav.is_done() {
             return;
         }
-        if self.can_update_path() {
+        if self.can_update_path(w.rides.vehicle(base.id.get()).is_some()) {
             self.follow_the_path(base, w);
         } else if let Some(path) = &self.ai.nav.path
             && !path.is_done()
@@ -1008,17 +1010,15 @@ mod tests {
         std::sync::Arc::make_mut(&mut kind).species = crate::mobs::Species::Pig;
         let mut m = crate::mobs::TestMob::new(1, kind, Vec3::ZERO, 0.0);
         m.ground.on_ground = true;
-        assert!(m.can_update_path(), "standing on the ground");
+        assert!(m.can_update_path(false), "standing on the ground");
         m.ground.on_ground = false;
         assert!(
-            !m.can_update_path(),
+            !m.can_update_path(false),
             "in the air with no vehicle: no path is made or followed"
         );
-        m.extra.mount = Some(7);
-        assert!(m.can_update_path(), "riding a vehicle: isPassenger()");
-        m.extra.mount = None;
+        assert!(m.can_update_path(true), "riding a vehicle: isPassenger()");
         m.fluids.in_water = true;
-        assert!(m.can_update_path(), "in a liquid");
+        assert!(m.can_update_path(false), "in a liquid");
     }
 }
 

@@ -40,9 +40,7 @@ pub(crate) fn saved_item(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) -> Tag {
-    let tag = game
-        .data_of(lp, &DataRef::Entity(Target::Other(id)))
-        .unwrap();
+    let tag = game.data_of(lp, &DataRef::Entity(Target::Eye(id))).unwrap();
     tag.get("Item")
         .cloned()
         .expect("an eye of ender always saves Item")

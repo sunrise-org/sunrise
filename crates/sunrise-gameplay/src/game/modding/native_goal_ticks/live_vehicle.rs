@@ -3,7 +3,7 @@ use super::GoalCx;
 use crate::game::native_entity_riding::visit_passenger_tree;
 use mod_api::{EntityReadError, EntityRef, LivingRef};
 use std::ops::ControlFlow;
-use sunrise_sim::mobs::{LiveMobs, Mob, part_goals::GoalHost};
+use sunrise_sim::mobs::{Mob, part_goals::GoalHost};
 
 impl GoalCx<'_, '_> {
     pub(super) fn r_entity_dismount_location(
@@ -57,17 +57,11 @@ impl GoalCx<'_, '_> {
         Some(self.scoped_root_vehicle(entity)? == self.scoped_root_vehicle(other)?)
     }
 
-    fn passenger_loan(
-        &self,
-        entity: EntityRef,
-    ) -> Result<(&Mob, &dyn GoalHost, &dyn LiveMobs), EntityReadError> {
+    fn passenger_loan(&self, entity: EntityRef) -> Result<(&Mob, &dyn GoalHost), EntityReadError> {
         let host = self.w.goal_host.ok_or(EntityReadError::Unavailable)?;
         let vehicle = self.live_entity_for_read(entity)?;
-        Ok((
-            vehicle,
-            host,
-            self.w.live_mobs.ok_or(EntityReadError::Unavailable)?,
-        ))
+        self.w.live_mobs.ok_or(EntityReadError::Unavailable)?;
+        Ok((vehicle, host))
     }
 
     fn scoped_passengers<'a>(
@@ -89,7 +83,7 @@ impl GoalCx<'_, '_> {
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let (_, host, _) = self.passenger_loan(entity)?;
+        let (_, host) = self.passenger_loan(entity)?;
         Ok(self
             .scoped_passengers(entity.id().get(), host)
             .try_for_each(visit))
@@ -106,19 +100,11 @@ impl GoalCx<'_, '_> {
         entity: EntityRef,
         visit: &mut dyn FnMut(EntityRef) -> ControlFlow<()>,
     ) -> Result<ControlFlow<()>, EntityReadError> {
-        let (_, host, live) = self.passenger_loan(entity)?;
+        let (_, host) = self.passenger_loan(entity)?;
         Ok(visit_passenger_tree(
             entity.id().get(),
             |vehicle, after| host.next_passenger_seat(vehicle, after),
-            |rider| {
-                if rider == self.base.id.get() {
-                    self.m.extra.mount
-                } else if let Some((mob, _)) = live.find(rider) {
-                    mob.extra.mount
-                } else {
-                    host.passenger_vehicle(rider)
-                }
-            },
+            |rider| host.passenger_vehicle(rider),
             |rider| {
                 self.lookup_entity(rider)
                     .map_or(ControlFlow::Continue(()), &mut *visit)
@@ -127,7 +113,7 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_entity_controlling_passenger(&self, entity: EntityRef) -> Option<LivingRef> {
-        let (vehicle, host, _) = self.passenger_loan(entity).ok()?;
+        let (vehicle, host) = self.passenger_loan(entity).ok()?;
         let first = self.scoped_passengers(entity.id().get(), host).next()?;
         if let Some(rider) = self.entity_mob(first) {
             let tagged = self.w.entity_tag_bit(

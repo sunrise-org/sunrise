@@ -304,9 +304,12 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                     None,
                 );
                 for (cam, view) in [(&cam_a, &view_a), (&cam_b, &view_b)] {
+                    let riding = game.mob_riding(77);
                     let state = entity_render_state(
                         mob,
                         77,
+                        riding.vehicle,
+                        riding.ridden,
                         &pose,
                         view.partial_tick,
                         DVec3::from(cam.position),
@@ -432,6 +435,7 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                         .unwrap();
                     let mob = super::native_render_pair_tests::mob_body(game, lp, 88).unwrap();
                     let pose = game.replica_owned_pose(key, mob).unwrap();
+                    let base = game.client.replica_store.base(key).unwrap();
                     let layers = game.mod_layers(mob).expect("zombie layer resolved");
                     let cam_1 = test_camera([0.0, 64.0, 0.0], 0.0, 0.0, 0.0);
                     let view_1 = WorldRenderView::new(
@@ -453,6 +457,7 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                         lp,
                         super::native_entity_layers::RegisteredLayerDraw {
                             mob,
+                            base,
                             id: 88,
                             pose: &pose,
                             layers: &layers,

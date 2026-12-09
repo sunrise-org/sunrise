@@ -103,6 +103,7 @@ pub fn query_invulnerability(
     block_registries: Option<&crate::command::args::Registries>,
     hooks: &DamageHooks,
     damage_tags: &sunrise_game_data::tags::TagGeneration,
+    rides: &dyn crate::mobs::MobRides,
     hurting: Hurting<'_>,
     vanilla: bool,
 ) -> bool {
@@ -128,6 +129,7 @@ pub fn query_invulnerability(
             block_registries,
             hooks,
             damage_tags,
+            rides,
         ),
         hurting,
         vanilla,
@@ -141,6 +143,7 @@ pub struct TestLevel {
     world: crate::world::World,
     registry: sunrise_world::registry::BlockRegistry,
     damage_tags: sunrise_game_data::tags::TagGeneration,
+    items: Option<crate::items::Items>,
 }
 #[cfg(any(test, feature = "test-support"))]
 impl TestLevel {
@@ -176,17 +179,24 @@ impl TestLevel {
             world: crate::world::World::new(sunrise_world::registry::BlockStateId(0), seed),
             registry: sunrise_world::registry::BlockRegistry::from_facts_json(&facts[..]).unwrap(),
             damage_tags,
+            items: None,
         }
+    }
+    /// [`Self::level`] also lends `items` for protection and tag reads.
+    pub fn with_items(mut self, items: crate::items::Items) -> Self {
+        self.items = Some(items);
+        self
     }
     pub fn level(&mut self) -> DamageLevel<'_> {
         DamageLevel::of(
             &mut self.world,
             0,
             &self.registry,
-            None,
+            self.items.as_ref(),
             None,
             &self.hooks,
             &self.damage_tags,
+            &crate::mobs::EmptyRides,
         )
     }
     /// The tag generation this level's hits read damage type tags from.

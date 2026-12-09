@@ -2103,7 +2103,13 @@ mod tests {
             .collect();
         let seen: Vec<Seen> = mobs
             .iter()
-            .map(|m| m.seen(None, &crate::items::Items::empty()))
+            .map(|m| {
+                m.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )
+            })
             .collect();
         let grid = SeenGrid::new(seen.iter().map(|s| s.bounds));
         assert!(
@@ -2502,7 +2508,11 @@ mod tests {
         ] {
             let mut seeker = named(species, name, 1, seeker_sat);
             let partner = named(species, name, 2, partner_sat);
-            let seen = [partner.seen(None, &crate::items::Items::empty())];
+            let seen = [partner.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )];
             assert!(
                 with_test_world(&seen, |w, _| {
                     let mut events = Vec::new();
@@ -2612,7 +2622,11 @@ mod tests {
                 if !alive {
                     attacker.health = 0.0;
                 }
-                let seen = [attacker.seen(None, &crate::items::Items::empty())];
+                let seen = [attacker.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
                 let world = crate::mobs::MobWorld {
                     side: crate::motion::dry_side(),
                     variant_tables: None,
@@ -3101,6 +3115,7 @@ mod tamable_panic_tests {
                 let mut t = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 let crate::mobs::TestMob { mob: m, base } = &mut t;
                 setup(m);
+                m.random.set_seed(99);
                 m.ground.on_ground = true;
                 m.last_damage = Some((Damage::of(damage), i64::from(m.age)));
                 let mut events = Vec::new();
@@ -3190,13 +3205,21 @@ mod non_tame_tests {
             m.ai.goals = goals;
             running
         };
-        let land = [turtle.seen(None, &crate::items::Items::empty())];
+        let land = [turtle.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         let mut started = None;
         if !with_test_world(&land, |w, _| started = Some(tick(&mut m, w))) {
             return;
         }
         turtle.fluids.in_water = true;
-        let water = [turtle.seen(None, &crate::items::Items::empty())];
+        let water = [turtle.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         let mut stopped = None;
         if !with_test_world(&water, |w, _| stopped = Some(!tick(&mut m, w))) {
             return;

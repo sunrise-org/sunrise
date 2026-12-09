@@ -2,7 +2,7 @@
 //! `Leashable.tickLeash` (a pull once the rope stretches past six blocks,
 //! the lead snapping past twelve, `PathfinderMob`'s walk toward the holder
 //! while the rope is slack).
-use super::{Mob, MobEvent, MobWorld, Species, Who};
+use super::{Mob, MobEvent, MobRides, MobWorld, Species, Who};
 use crate::store::base::EntityBase;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
@@ -319,7 +319,7 @@ pub(super) fn check_fall_distance(m: &mut Mob, base: &EntityBase) {
     }
 }
 /// Whether a mob can be put on a lead (`Mob.canBeLeashed` and overrides).
-pub fn can_be_leashed(m: &Mob) -> bool {
+pub fn can_be_leashed(m: &Mob, id: u32, rides: &dyn MobRides) -> bool {
     use Species as S;
     match m.species() {
         S::Hoglin | S::Zoglin => true,
@@ -336,9 +336,10 @@ pub fn can_be_leashed(m: &Mob) -> bool {
         S::Wolf => !super::tame::angry(m),
         // Nautilus.canBeLeashed: never while it is aggravated.
         S::Nautilus => !super::nautilus::aggravated(m),
-        // ZombieNautilus.canBeLeashed: also not while a mob rides it
-        // (`isMobControlled`; `extra.rider` is the mob passenger).
-        S::ZombieNautilus => !super::nautilus::aggravated(m) && m.extra.rider.is_none(),
+        // ZombieNautilus.canBeLeashed: also not while a mob rides it.
+        S::ZombieNautilus => {
+            !super::nautilus::aggravated(m) && !super::equine::mob_passenger(m, id, rides)
+        }
         // SulfurCube.canBeLeashed: `hasBodyItem()`, so only a cube with a
         // block in its body takes a lead. Its category is a monster's, which
         // `Mob.canBeLeashed`'s `!(this instanceof Enemy)` rule would refuse.
@@ -347,16 +348,21 @@ pub fn can_be_leashed(m: &Mob) -> bool {
         // `Enemy`, though both are in the monster category, so
         // `Mob.canBeLeashed` allows them; a mob riding one (`isMobControlled`)
         // refuses the lead, but a tamed zombie horse takes it anyway.
-        S::CamelHusk => m.extra.rider.is_none(),
-        S::ZombieHorse => m.extra.tame || m.extra.rider.is_none(),
+        S::CamelHusk => !super::equine::mob_passenger(m, id, rides),
+        S::ZombieHorse => m.extra.tame || !super::equine::mob_passenger(m, id, rides),
         _ => !m.is_enemy() && !m.removed,
     }
 }
 
 /// `Leashable.canHaveALeashAttachedTo`: the holder's box centre is within
 /// the mob's own snap distance of its box centre, and the mob is leashable.
-pub fn can_have_a_leash_attached(m: &Mob, base: &EntityBase, center: Vec3) -> bool {
-    if !can_be_leashed(m) || !m.alive() {
+pub fn can_have_a_leash_attached(
+    m: &Mob,
+    base: &EntityBase,
+    rides: &dyn MobRides,
+    center: Vec3,
+) -> bool {
+    if !can_be_leashed(m, base.id.get(), rides) || !m.alive() {
         return false;
     }
     let b = m.bounds(base);
@@ -840,9 +846,12 @@ mod tests {
                 };
                 let mut mob = new(1, kind, Vec3::new(-7.5, 100.0, -4.5), 90.0);
                 let holder = new(2, holder_kind, Vec3::new(0.5, 104.0, 0.5), 30.0);
-                let others = [holder
-                    .mob
-                    .seen(&holder.base, None, &crate::items::Items::empty())];
+                let others = [holder.mob.seen(
+                    &holder.base,
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
                 let mut w = world.clone();
                 w.others = &others;
                 mob.extra.leash = Some(Holder::Mob(holder.base.id.get()));
@@ -1007,24 +1016,30 @@ mod tests {
                     0.0,
                 )
             };
+            let none = crate::mobs::EmptyRides;
+            let ridden_by_mob = crate::mobs::WireRides(vec![(2, 1)]);
             let calm = new("minecraft:nautilus");
-            assert!(can_be_leashed(&calm), "a calm nautilus");
+            assert!(can_be_leashed(&calm, 1, &none), "a calm nautilus");
             let mut angry = new("minecraft:nautilus");
             angry.extra.anger = 400;
-            assert!(!can_be_leashed(&angry), "ANGRY_AT");
+            assert!(!can_be_leashed(&angry, 1, &none), "ANGRY_AT");
             let mut charging = new("minecraft:zombie_nautilus");
             charging.ai.target = Some(crate::mobs::Who::Player);
-            assert!(!can_be_leashed(&charging), "ATTACK_TARGET");
+            assert!(!can_be_leashed(&charging, 1, &none), "ATTACK_TARGET");
             assert!(
-                can_be_leashed(&new("minecraft:zombie_nautilus")),
+                can_be_leashed(&new("minecraft:zombie_nautilus"), 1, &none),
                 "a calm zombie nautilus"
             );
-            let mut jockey = new("minecraft:zombie_nautilus");
-            jockey.extra.rider = Some(2);
-            assert!(!can_be_leashed(&jockey), "isMobControlled");
-            let mut ridden = new("minecraft:nautilus");
-            ridden.extra.rider = Some(2);
-            assert!(can_be_leashed(&ridden), "a plain nautilus has no check");
+            let jockey = new("minecraft:zombie_nautilus");
+            assert!(
+                !can_be_leashed(&jockey, 1, &ridden_by_mob),
+                "isMobControlled"
+            );
+            let ridden = new("minecraft:nautilus");
+            assert!(
+                can_be_leashed(&ridden, 1, &ridden_by_mob),
+                "a plain nautilus has no check"
+            );
         });
         assert!(ran, "vanilla data is missing");
     }
@@ -1045,19 +1060,30 @@ mod tests {
                     0.0,
                 )
             };
+            let none = crate::mobs::EmptyRides;
+            let ridden_by_mob = crate::mobs::WireRides(vec![(2, 1)]);
             let husk = new("minecraft:camel_husk");
-            assert!(can_be_leashed(&husk), "a riderless camel husk");
-            let mut ridden = new("minecraft:camel_husk");
-            ridden.extra.rider = Some(2);
-            assert!(!can_be_leashed(&ridden), "a mob rides the husk");
-            assert!(can_be_leashed(&new("minecraft:zombie_horse")), "wild");
+            assert!(can_be_leashed(&husk, 1, &none), "a riderless camel husk");
+            let ridden = new("minecraft:camel_husk");
+            assert!(
+                !can_be_leashed(&ridden, 1, &ridden_by_mob),
+                "a mob rides the husk"
+            );
+            assert!(
+                can_be_leashed(&new("minecraft:zombie_horse"), 1, &none),
+                "wild"
+            );
             let mut tamed = new("minecraft:zombie_horse");
             tamed.extra.tame = true;
-            tamed.extra.rider = Some(2);
-            assert!(can_be_leashed(&tamed), "a tamed zombie horse");
-            let mut wild = new("minecraft:zombie_horse");
-            wild.extra.rider = Some(2);
-            assert!(!can_be_leashed(&wild), "a mob rides the wild horse");
+            assert!(
+                can_be_leashed(&tamed, 1, &ridden_by_mob),
+                "a tamed zombie horse"
+            );
+            let wild = new("minecraft:zombie_horse");
+            assert!(
+                !can_be_leashed(&wild, 1, &ridden_by_mob),
+                "a mob rides the wild horse"
+            );
         });
         assert!(ran, "vanilla data is missing");
     }
@@ -1265,8 +1291,12 @@ mod tests {
                 );
                 assert_eq!((o[0], o[2]), (0.0, 0.0), "hangs on the centre");
             }
-            assert!(!can_be_leashed(&empty), "a cube with no block in it");
-            assert!(can_be_leashed(&full), "a cube holding a block");
+            let rides = crate::mobs::EmptyRides;
+            assert!(
+                !can_be_leashed(&empty, 1, &rides),
+                "a cube with no block in it"
+            );
+            assert!(can_be_leashed(&full, 1, &rides), "a cube holding a block");
         });
     }
 }

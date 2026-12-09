@@ -618,6 +618,22 @@ mod living_type_tests {
         use sunrise_core::geometry::Vec3;
         use sunrise_sim::mobs::{Mob, Species, drops::death_loot_table};
         use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+        mod_api::__private::resolve_entity_types(
+            mod_api::__private::entity_types::VANILLA_NAMES
+                .iter()
+                .copied()
+                .chain([
+                    "ruby:ghoul",
+                    "ruby:settler",
+                    "ruby:merchant",
+                    "ruby:hound",
+                    "ruby:tabby",
+                    "ruby:macaw",
+                    "ruby:bolt",
+                ]),
+            |_| None,
+        )
+        .unwrap();
         let (types, models) = with_living_mod_type_fixture(|root, types| {
             let models = sunrise_client_lib::mobs_render::ClientMobModels::load(root).unwrap();
             (types, models)

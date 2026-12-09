@@ -954,7 +954,7 @@ pub fn pre_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut V
     if let Some(info) = tick.received {
         receive_vibration(m, base, w, info, events);
     }
-    if m.persistent || super::ai::requires_custom_persistence(m) {
+    if m.persistent || super::ai::requires_custom_persistence(base.id.get(), m, w.rides) {
         warden_brain::set_dig_cooldown(m);
     }
 }

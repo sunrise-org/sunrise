@@ -325,11 +325,11 @@ impl crate::game::ServerGame<'_> {
                 });
             (victim, lend)
         };
-        let level = crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
+        crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
             self,
             &sunrise_sim::health::NO_ATTACK,
             no_push,
-            lend
+            lend => level
         );
         let level = match victim {
             Some(victim) => level.reborrow().with_victim(victim),

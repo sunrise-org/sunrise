@@ -1,5 +1,6 @@
 use super::*;
-use sunrise_gameplay_common::game::native_ticks;
+use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_sim::entities::ItemEntity;
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::store::key::EntityKey;
@@ -55,11 +56,20 @@ impl<'g, 'w> ItemEntityTickAccess<'g, 'w> {
             subject,
         }
     }
+
+    /// The subject's row key while the handle still finds it: a removal marks it gone at the call, before its row leaves the store.
+    fn live_key(&self) -> Option<EntityKey> {
+        let target = Target::Item(self.subject.entity().id().get());
+        if self.at.g.target_removed(&*self.at.lp, &target) {
+            return None;
+        }
+        self.at.g.native_item_entity_key(&*self.at.lp, self.subject)
+    }
 }
 
 impl mod_api::ItemEntityServerAccess for ItemEntityTickAccess<'_, '_> {
     fn with_view(&mut self, call: &mut dyn FnMut(mod_api::ItemEntitySubjectView<'_>)) {
-        let Some(key) = self.at.g.native_item_entity_key(self.at.lp, self.subject) else {
+        let Some(key) = self.live_key() else {
             return;
         };
         let mut data = ResidentDroppedItem {
@@ -168,21 +178,12 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
         if !velocity.iter().all(|v| v.is_finite()) {
             return false;
         }
-        let Ok(pin) = self
-            .game
-            .server
-            .levels
-            .0
-            .pin_lifetime(self.lp.common.lv.store.lifetime())
-        else {
-            return false;
-        };
-        let mut edit = self
-            .lp
-            .common
-            .lv
-            .store
-            .edit_server(self.game.server.levels.0.directory_mut(), pin);
+        let current = self.base().velocity;
+        let (_, kept) = self.game.journal_item_fields(&mut *self.lp, self.key);
+        if let Some(kept) = kept {
+            kept.velocity.get_or_insert(current);
+        }
+        let mut edit = self.game.edit_server(&mut *self.lp);
         let Some((mut actor, _)) = edit.turn_view(self.key) else {
             return false;
         };
@@ -191,7 +192,6 @@ impl mod_api::ResidentItemEntity for ResidentDroppedItem<'_, '_> {
             velocity[1],
             velocity[2],
         ));
-        edit.commit();
         true
     }
 }
@@ -222,52 +222,19 @@ impl crate::game::ServerGame<'_> {
             base.id,
             mod_api::Incarnation::ENTITY,
         ));
-        if self.native_item_entity_key(lp, subject) != Some(key) {
-            return false;
-        }
         // Hold the entry's routing identity across callbacks, even if a part changes the stack.
         let item_id = item.stack.item.clone();
         let item_key = mod_api::__private::item_key(&item_id);
         let mut canceled = false;
         let mut access = ItemEntityTickAccess::new(lp, self, subject);
+        if access.live_key() != Some(key) {
+            return false;
+        }
         native_on_entity_item_update(mod_api::__private::OnEntityItemUpdateCall {
             subject: mod_api::ItemEntityServerScope::with_key(&mut access, &item_id, item_key),
             canceled: &mut canceled,
         });
         canceled
-    }
-    #[allow(dead_code)]
-    pub(crate) fn item_update_round(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) -> native_ticks::TickRound {
-        let mut round = self.native_tick_round(lp);
-        let merging = self.common.is_logical_server();
-        // One read says whether any item part listens; with none, no stack is looked at.
-        let update_hook =
-            merging && mod_api::__private::has_part_hook(mod_api::HookId::OnEntityItemUpdate);
-        // With entity tick hooks subscribed, `tick_dropped_items` runs each item's part in its own turn; otherwise run it here.
-        if !round.told_listening() && update_hook {
-            let ticking = self.entity_ticking_area(lp);
-            let keys: Vec<EntityKey> = lp.common.lv.bodies.items.iter().map(|(k, _)| k).collect();
-            for key in keys {
-                let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
-                    continue;
-                };
-                let (id, x, z) = (
-                    base.id.get(),
-                    base.position().x.floor() as i32,
-                    base.position().z.floor() as i32,
-                );
-                if !(merging && self.joined_during_entity_pass(id))
-                    && ticking(x, z)
-                    && self.item_update_halts(lp, key)
-                {
-                    round.halt(id);
-                }
-            }
-        }
-        round
     }
 }
 
@@ -299,5 +266,3 @@ pub mod on_entity_item_update_tests {
 }
 
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
-
-use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;

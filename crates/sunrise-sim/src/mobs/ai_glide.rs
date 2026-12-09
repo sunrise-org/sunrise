@@ -33,7 +33,7 @@ pub(super) fn update_fall_flying(
         None => Vec::new(),
     };
     if m.ground.on_ground
-        || m.extra.mount.is_some()
+        || w.rides.vehicle(base.id.get()).is_some()
         || m.has_effect("minecraft:levitation")
         || gliders.is_empty()
     {

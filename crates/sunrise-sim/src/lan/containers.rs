@@ -2103,7 +2103,7 @@ mod tests {
                 None,
                 None,
                 true,
-                None,
+                Some(vec![64, 64]),
             )],
             || {
                 let kind = mod_menu_type(MENU).unwrap();

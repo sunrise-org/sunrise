@@ -416,7 +416,6 @@ mod sprint_handle_tests {
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_level::chunk::Chunk;
-    use sunrise_protocol::connection::Pipe;
     use sunrise_sim::motion::PlayerMotion;
 
     #[test]
@@ -424,12 +423,7 @@ mod sprint_handle_tests {
     fn client_entity_sprint_particles_use_the_local_block_and_reject_stale_handles() {
         super::super::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-            let (client, _server) = Pipe::pair();
-            game.connect_local(lp, client, "SprintParticleTest").unwrap();
-            let remote = game.client.remote.as_mut().unwrap();
-            remote.logged_in = true;
-            remote.entity_id = 7;
-            remote.profile = 42;
+            let _server = super::super::native_client_session::tests::logged_client(game, lp);
             lp.common.pl.player.set_live(PlayerMotion::new(
                 game.motion,
                 Vec3::new(0.5, 64.0, 0.5),

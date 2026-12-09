@@ -1523,9 +1523,10 @@ impl crate::game::ServerGame<'_> {
         {
             let lv = &lp.common.lv;
             let items = self.items();
+            let rides = self.mob_rides(lp);
             seen_buf.extend(lv.bodies.mobs.iter().filter_map(|(key, m)| {
                 let base = lv.store.base(key)?;
-                Some(m.seen(base, uuid, items))
+                Some(m.seen(base, &rides, uuid, items))
             }));
         }
         for (slot, s) in seen_buf.iter().enumerate() {
@@ -1573,12 +1574,13 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let lv = &lp.common.lv;
+        let rides = self.mob_rides(lp);
         let current = lv
             .bodies
             .mobs
             .get(key)
             .zip(lv.store.base(key))
-            .map(|(m, base)| m.seen(base, self.common.level.player_uuid, self.items()));
+            .map(|(m, base)| m.seen(base, &rides, self.common.level.player_uuid, self.items()));
         let creatures = &mut self.common.creatures;
         let Some(row) = creatures.seen_buf.get_mut(slot) else {
             return;
@@ -1795,6 +1797,7 @@ impl crate::game::ServerGame<'_> {
             w.others_index = Some(&creatures.seen_index);
             w.others_villagers = Some(&creatures.villager_slots_buf);
             w.others_solid = Some(&creatures.solid_slots_buf);
+            let rides = self.mob_rides(lp);
             let mut level = sunrise_sim::health::DamageLevel::lent(
                 &lp.common.lv.world,
                 self.common.level_data.game_time,
@@ -1804,6 +1807,7 @@ impl crate::game::ServerGame<'_> {
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
                 server_damage_tags!(self),
+                &rides,
             )
             .with_variants(world_variants!(self))
             .with_mob_hurt_handoff(&mut paused_hurt)
@@ -2298,7 +2302,12 @@ impl crate::game::ServerGame<'_> {
             removal,
             poof,
             lid_push,
-            mounted: rows.row(key).is_some_and(|(m, _)| m.extra.mount.is_some()),
+            mounted: lp
+                .common
+                .lv
+                .store
+                .riding()
+                .is_passenger(ServerOccupant::Entity(key)),
         });
         StretchRun::Settled(sting)
     }

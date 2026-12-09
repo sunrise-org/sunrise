@@ -1,6 +1,7 @@
-//! `java.lang.Math` as HotSpot computes it per `PLATFORM`: x86-64/Windows/wasm32/x86 use `intel_trig`, `hotspot_exp`, `exact::{log,log10}` and `hotspot_pow`; AArch64 uses `aarch64::{sin,cos}` and `fdlibm` (including `fdlibm::pow`).
+//! `java.lang.Math` as HotSpot computes it per `PLATFORM`: x86-64/Windows/wasm32/x86 use `intel_trig`, `hotspot_exp`, `exact::{log,log10}`, `hotspot_pow` and `hotspot_cbrt`; AArch64 uses `aarch64::{sin,cos}` and `fdlibm` (including `fdlibm::pow`).
 
 pub mod fdlibm;
+pub mod hotspot_cbrt;
 pub mod hotspot_exp;
 pub mod hotspot_pow;
 #[cfg(target_arch = "x86_64")]
@@ -103,9 +104,9 @@ pub fn round_f32(a: f32) -> i32 {
 pub enum Platform {
     /// HotSpot on AArch64: fdlibm with fused multiply-adds for `sin`/`cos` and `fdlibm::pow`.
     Aarch64,
-    /// Windows: Microsoft's libm for `cbrt`, HotSpot ports for `exp`/`pow`, and off-x86-64 `exact::{sin,cos}`.
+    /// Windows: HotSpot ports for `exp`/`pow`/`cbrt`, and off-x86-64 `exact::{sin,cos}`.
     Windows,
-    /// Remaining targets: HotSpot ports on x86-64/wasm32/x86 and platform libm for `cbrt`.
+    /// Remaining targets: HotSpot ports on x86-64/wasm32/x86.
     Libm,
 }
 
@@ -191,12 +192,11 @@ pub fn pow(x: f64, y: f64) -> f64 {
     }
 }
 
-/// `Math.cbrt`.
+/// `Math.cbrt`: `fdlibm::cbrt` on `Aarch64`, `hotspot_cbrt::cbrt` on `Windows`/`Libm`.
 pub fn cbrt(x: f64) -> f64 {
-    if cfg!(target_arch = "aarch64") {
-        fdlibm::cbrt(x)
-    } else {
-        x.cbrt()
+    match PLATFORM {
+        Platform::Aarch64 => fdlibm::cbrt(x),
+        Platform::Windows | Platform::Libm => hotspot_cbrt::cbrt(x),
     }
 }
 

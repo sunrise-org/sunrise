@@ -599,8 +599,18 @@ mod owner_save_tests {
                     crate::mobs::living::test_base(&target, 3, Vec3::new(2.5, 64.0, 0.5));
                 target.health = if alive { target.health } else { 0.0 };
                 let seen = [
-                    owner.seen(&owner_base, None, &crate::items::Items::empty()),
-                    target.seen(&target_base, None, &crate::items::Items::empty()),
+                    owner.seen(
+                        &owner_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ),
+                    target.seen(
+                        &target_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ),
                 ];
                 let world = crate::mobs::MobWorld {
                     side: crate::motion::dry_side(),

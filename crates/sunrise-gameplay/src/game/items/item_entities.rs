@@ -376,7 +376,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Writes a turn's position, velocity, fall, fire and ground flag back through the store; `baseTick` owns the tick count.
+    /// Writes a turn's position, velocity, fall, fire, tick count and ground flag back through the store.
     fn commit_body_state(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -386,6 +386,7 @@ impl crate::game::ServerGame<'_> {
         let mut edit = self.edit_server(lp);
         let _ = edit.set_position(ServerOccupant::Entity(key), state.pos);
         if let Some((mut actor, _)) = edit.turn_view(key) {
+            *actor.tick_count_mut() = state.ticks;
             actor.set_velocity(state.vel);
             actor.set_fall_distance(state.fall);
             actor.set_fire_ticks(state.fire);
@@ -779,6 +780,7 @@ impl crate::game::ServerGame<'_> {
                         Some(block_registries),
                         hooks,
                         damage_tags,
+                        &sunrise_sim::mobs::EmptyRides,
                     )
                     .no_push()
                     .invulnerability_check(

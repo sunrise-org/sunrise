@@ -1742,7 +1742,7 @@ pub mod tests {
             anim::setup(
                 &m,
                 &base,
-                &anim::state(&m, partial),
+                &anim::state(&m, None, false, partial),
                 &mut poses,
                 &animations,
             );

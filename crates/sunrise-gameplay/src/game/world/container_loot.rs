@@ -84,7 +84,13 @@ impl ServerGame<'_> {
         let view = self.view_player(lp, key).ok()?;
         let tags = self.server.world_tables.0.as_ref()?.tag_generation();
         let name = self.acting_player_name(lp);
-        let reads = PlayerLootReads::new(view, tags, &self.common.score, name)?;
+        let reads = PlayerLootReads::new(
+            view,
+            tags,
+            &self.common.score,
+            name,
+            self.common.level.player_uuid,
+        )?;
         let facts = reads.facts()?;
         Some(OwnedEntityFacts {
             row: facts.row,

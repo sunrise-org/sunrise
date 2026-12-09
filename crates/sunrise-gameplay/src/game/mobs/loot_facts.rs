@@ -10,11 +10,12 @@ use std::cell::OnceCell;
 use std::sync::{Arc, Mutex, OnceLock};
 use sunrise_core::biome::{BiomeZoom, obfuscate_seed};
 use sunrise_core::equipment_slot::EquipmentSlot;
-use sunrise_core::fast_hash::FxHashMap;
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::identifier::Identifier;
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_core::position::BlockPos;
+use sunrise_game_data::registries::Registries;
 use sunrise_game_data::tags::TagGeneration;
 use sunrise_gameplay_common::game::advancements_common::TagSources;
 use sunrise_gameplay_common::game::container_loot_level::OwnedNbt;
@@ -24,6 +25,7 @@ use sunrise_gameplay_common::game::scoreboard_common::ScoreState;
 use sunrise_gameplay_common::game::weather::loot_weather;
 use sunrise_gameplay_common::game::{CommonGame, CommonLevel, Dim, WorldTables};
 use sunrise_items::LootCandidate;
+use sunrise_items::enchant::Enchantments;
 use sunrise_items::equipment::{BODY, SADDLE};
 use sunrise_items::items::{ItemStack, Items};
 use sunrise_items::loot_caps::{ItemCaps, ItemRegistries, SequencePool, stack_candidate};
@@ -58,17 +60,119 @@ use sunrise_world::loot::kinds::RegistryKind;
 use sunrise_world::loot::{LootStackAccess, copy::StorageData};
 use sunrise_world::native_load_context::LoopContext;
 use sunrise_world::registry::{BlockRegistry, BlockStateId};
-use sunrise_world::rows::{BlockRow, EntityTypeRow, RegistryRows, RowRegistry};
+use sunrise_world::rows::{BlockRow, EntityTypeRow, RegistryRows, RowRegistry, TagMembership};
 
-/// `GenerationSources` over one tag generation, with the mods' loot codecs when the caller binds rules that name them.
+/// The loaded entries and tags of the registries a loot bind names without a row table.
+struct LoadedRegistries {
+    snapshot: Arc<Registries>,
+    enchantments: Arc<Enchantments>,
+    instruments: FxHashSet<String>,      // LOOKUP
+    structure_tags: FxHashSet<String>,   // LOOKUP
+    potion_tags: FxHashSet<String>,      // LOOKUP
+    world_clock_tags: FxHashSet<String>, // LOOKUP
+}
+
+impl LoadedRegistries {
+    fn of(items: &Items) -> Self {
+        Self {
+            snapshot: Arc::clone(&items.component_registry),
+            enchantments: Arc::clone(&items.enchantments),
+            instruments: items.instruments.keys().cloned().collect(), // ORDER-FREE: membership set only
+            structure_tags: items.structure_tag_order.keys().cloned().collect(),
+            potion_tags: items.potion_tag_order.keys().cloned().collect(),
+            world_clock_tags: items.world_clock_tag_order.keys().cloned().collect(),
+        }
+    }
+
+    fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool {
+        let id = id.as_str();
+        match registry {
+            RegistryKind::MobEffect => sunrise_game_data::potions::effect(id).is_some(),
+            RegistryKind::Potion => sunrise_game_data::potions::potion(id).is_some(),
+            RegistryKind::Enchantment => self.enchantments.get(id).is_some(),
+            RegistryKind::Instrument => self.instruments.contains(id),
+            _ => self
+                .snapshot
+                .ids(registry_name(registry))
+                .iter()
+                .any(|entry| entry == id),
+        }
+    }
+
+    fn has_tag(&self, registry: RegistryKind, tag: &Identifier) -> bool {
+        let tag = tag.as_str();
+        match registry {
+            RegistryKind::Enchantment => self.enchantments.tags.contains_key(tag),
+            RegistryKind::Structure => self.structure_tags.contains(tag),
+            RegistryKind::Potion => self.potion_tags.contains(tag),
+            RegistryKind::WorldClock => self.world_clock_tags.contains(tag),
+            _ => self
+                .snapshot
+                .tags(registry_name(registry))
+                .iter()
+                .any(|name| name == tag),
+        }
+    }
+}
+
+fn registry_name(registry: RegistryKind) -> &'static str {
+    match registry {
+        RegistryKind::Attribute => "minecraft:attribute",
+        RegistryKind::DataComponentType => "minecraft:data_component_type",
+        RegistryKind::Enchantment => "minecraft:enchantment",
+        RegistryKind::EnvironmentAttribute => "minecraft:environment_attribute",
+        RegistryKind::Instrument => "minecraft:instrument",
+        RegistryKind::Item => "minecraft:item",
+        RegistryKind::MapDecorationType => "minecraft:map_decoration_type",
+        RegistryKind::MobEffect => "minecraft:mob_effect",
+        RegistryKind::Potion => "minecraft:potion",
+        RegistryKind::Structure => "minecraft:worldgen/structure",
+        RegistryKind::WorldClock => "minecraft:world_clock",
+    }
+}
+
+fn entry_exists(
+    tags: &TagGeneration,
+    registries: &LoadedRegistries,
+    registry: RegistryKind,
+    id: &Identifier,
+) -> bool {
+    match registry.row_registry() {
+        Some(rows) => tags.row(rows, id).is_some(),
+        None => registries.has_entry(registry, id),
+    }
+}
+
+fn tag_exists(
+    tags: &TagGeneration,
+    registries: &LoadedRegistries,
+    registry: RegistryKind,
+    tag: &Identifier,
+) -> bool {
+    match registry.row_registry() {
+        Some(rows) => row_tag_exists(tags, rows, tag),
+        None => registries.has_tag(registry, tag),
+    }
+}
+
+fn row_tag_exists(tags: &TagGeneration, registry: RowRegistry, tag: &Identifier) -> bool {
+    matches!(tags.tag_members(registry, tag), TagMembership::Members(_))
+}
+
+/// `GenerationSources` over one tag generation and the loaded registries, with the mods' loot codecs when the caller binds rules that name them.
 pub(in crate::game) struct ServerGenerationSources<'a> {
     tags: &'a TagGeneration,
+    registries: LoadedRegistries,
     registry: Option<&'a dyn LootRegistry>,
 }
 
-pub(in crate::game) fn generation_sources(tags: &TagGeneration) -> ServerGenerationSources<'_> {
+pub(in crate::game) fn generation_sources<'a>(
+    tags: &'a TagGeneration,
+    items: &Items,
+) -> ServerGenerationSources<'a> {
     ServerGenerationSources {
         tags,
+        registries: LoadedRegistries::of(items),
         registry: None,
     }
 }
@@ -120,19 +224,16 @@ impl GenerationSources for ServerGenerationSources<'_> {
         self.tags
     }
 
-    fn has_entry(&self, _registry: RegistryKind, _id: &Identifier) -> bool {
-        false
+    fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool {
+        entry_exists(self.tags, &self.registries, registry, id)
     }
 
-    fn has_tag(&self, _registry: RegistryKind, _tag: &Identifier) -> bool {
-        false
+    fn has_tag(&self, registry: RegistryKind, tag: &Identifier) -> bool {
+        tag_exists(self.tags, &self.registries, registry, tag)
     }
 
     fn has_row_tag(&self, registry: RowRegistry, tag: &Identifier) -> bool {
-        let Some(map) = self.tags.rows().map(registry) else {
-            return false;
-        };
-        (0..map.len() as u32).any(|row| self.tags.named(registry, tag, row))
+        row_tag_exists(self.tags, registry, tag)
     }
 
     fn has_param_set(&self, id: &Identifier) -> bool {
@@ -144,30 +245,37 @@ impl GenerationSources for ServerGenerationSources<'_> {
     }
 }
 
-/// Owned `GenerationSources` over an `Arc<TagGeneration>`, for background sync-data loaders.
-pub(in crate::game) struct OwnedGenerationSources(pub(in crate::game) Arc<TagGeneration>);
+/// Owned `GenerationSources` over an `Arc<TagGeneration>` and the loaded registries, for background sync-data loaders.
+pub(in crate::game) struct OwnedGenerationSources {
+    tags: Arc<TagGeneration>,
+    registries: LoadedRegistries,
+}
 
 pub(in crate::game) fn owned_generation_sources(
     tags: Arc<TagGeneration>,
+    items: &Items,
 ) -> Arc<dyn GenerationSources + Send + Sync> {
-    Arc::new(OwnedGenerationSources(tags))
+    Arc::new(OwnedGenerationSources {
+        tags,
+        registries: LoadedRegistries::of(items),
+    })
 }
 
 impl GenerationSources for OwnedGenerationSources {
     fn rows(&self) -> &dyn RegistryRows {
-        &*self.0
+        &*self.tags
     }
 
-    fn has_entry(&self, _registry: RegistryKind, _id: &Identifier) -> bool {
-        false
+    fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool {
+        entry_exists(&self.tags, &self.registries, registry, id)
     }
 
-    fn has_tag(&self, _registry: RegistryKind, _tag: &Identifier) -> bool {
-        false
+    fn has_tag(&self, registry: RegistryKind, tag: &Identifier) -> bool {
+        tag_exists(&self.tags, &self.registries, registry, tag)
     }
 
     fn has_row_tag(&self, registry: RowRegistry, tag: &Identifier) -> bool {
-        generation_sources(&self.0).has_row_tag(registry, tag)
+        row_tag_exists(&self.tags, registry, tag)
     }
 
     fn has_param_set(&self, id: &Identifier) -> bool {
@@ -515,6 +623,13 @@ impl ServerLootEffects {
         Self {
             structures: UnsearchedStructures,
             maps: UnmappedLoot,
+        }
+    }
+
+    fn lend(&mut self) -> LevelLootEffects<'_> {
+        LevelLootEffects {
+            structures: &mut self.structures,
+            maps: &mut self.maps,
         }
     }
 }
@@ -960,6 +1075,7 @@ impl LootEntityReads for StoreEntityReads<'_> {
 pub(in crate::game) struct PlayerLootReads<'a> {
     player: PlayerView<'a>,
     row: EntityTypeRow,
+    console_uuid: Option<[i32; 4]>,
     holder: HolderScores<'a>,
     slots: SlotCache,
 }
@@ -971,10 +1087,12 @@ impl<'a> PlayerLootReads<'a> {
         tags: &TagGeneration,
         scores: &'a ScoreState,
         holder: &str,
+        console_uuid: Option<[i32; 4]>,
     ) -> Option<Self> {
         Some(Self {
             player,
             row: tags.entity_row(vt::PLAYER)?,
+            console_uuid,
             holder: HolderScores {
                 scores,
                 name: holder.to_owned(),
@@ -984,7 +1102,8 @@ impl<'a> PlayerLootReads<'a> {
     }
 
     pub(in crate::game) fn facts(&self) -> Option<LootEntityFacts<'_>> {
-        self.player.loot_entity_facts(self.row, self)
+        self.player
+            .loot_entity_facts(self.row, self.console_uuid, self)
     }
 }
 
@@ -1071,9 +1190,10 @@ impl OwnedPlayerSnapshot {
         player: &PlayerView<'_>,
         tags: &TagGeneration,
         holder: &str,
+        console_uuid: Option<[i32; 4]>,
     ) -> Option<Self> {
         let row = tags.entity_row(vt::PLAYER)?;
-        let facts = player.loot_entity_facts(row, &EmptyEntityReads)?;
+        let facts = player.loot_entity_facts(row, console_uuid, &EmptyEntityReads)?;
         let effects = player
             .common()
             .potion_effects
@@ -1282,17 +1402,105 @@ impl<'a> LootOperands<'a> {
         };
         let reads = sources.reads(level, &*clocks, *weather);
         let pool = SequencePool::new(sequences, *seed);
-        let effects = LevelLootEffects {
-            structures: &mut effects.structures,
-            maps: &mut effects.maps,
-        };
         let caps = root_caps_with(items, &*registries, &*generation, &*modifiers);
-        (reads, pool, effects, caps)
+        (reads, pool, effects.lend(), caps)
+    }
+
+    /// The reads and the effects alone, for a stretch of a roll whose stream and item caps its owner holds.
+    pub(in crate::game) fn split_live(&mut self) -> (LevelLootReads<'_>, LevelLootEffects<'_>) {
+        let Self {
+            clocks,
+            level_id,
+            game_time,
+            day_time,
+            weather,
+            sources,
+            effects,
+            ..
+        } = self;
+        let level = LevelFacts {
+            id: &*level_id,
+            game_time: *game_time,
+            day_time: *day_time,
+        };
+        (sources.reads(level, &*clocks, *weather), effects.lend())
     }
 
     pub(in crate::game) fn generation_sources(&self) -> ServerGenerationSources<'_> {
-        generation_sources(self.tags)
+        generation_sources(self.tags, self.items)
     }
+}
+
+/// The tables a roll reads that no level owns, borrowed for one stretch from the game or from a roll's [`LootShares`].
+#[derive(Clone, Copy)]
+struct RollTables<'a> {
+    items: &'a Items,
+    tags: &'a TagGeneration,
+    modifiers: &'a Arc<GlobalLootModifiers>,
+}
+
+/// A roll's tables held by `Arc`, so its item caps outlive every stretch in which the game is lent out.
+pub(in crate::game) struct LootShares {
+    items: Arc<Items>,
+    tags: Arc<TagGeneration>,
+    modifiers: Arc<GlobalLootModifiers>,
+}
+
+impl LootShares {
+    /// `None` without the world's tables.
+    pub(in crate::game) fn of(game: &ServerGame<'_>) -> Option<Self> {
+        let tables = game.server.world_tables.0.as_ref()?;
+        Some(Self {
+            items: Arc::clone(server_items(&game.common, tables)),
+            tags: Arc::clone(tables.tag_generation()),
+            modifiers: Arc::clone(tables.loot.global_modifiers()),
+        })
+    }
+
+    pub(in crate::game) fn generation(&self) -> &LootGeneration {
+        self.items.loot_generation()
+    }
+
+    pub(in crate::game) fn registries(&self) -> ItemRegistries<'_> {
+        ItemRegistries::bind(&self.tags)
+    }
+
+    /// The roll's item caps with the global modifiers installed, as [`LootOperands::split`] builds them.
+    pub(in crate::game) fn caps<'s>(&'s self, registries: &'s ItemRegistries<'s>) -> ItemCaps<'s> {
+        root_caps_with(
+            &self.items,
+            registries,
+            &self.items.loot_generation_arc(),
+            &self.modifiers,
+        )
+    }
+
+    /// The live operands of one stretch over these tables; `None` once the world's tables are gone.
+    pub(in crate::game) fn operands<'a>(
+        &'a self,
+        game: &'a mut ServerGame<'_>,
+        lp: &'a ServerTurn,
+    ) -> Option<LootOperands<'a>> {
+        let ServerGame { common, server } = game;
+        let tables = server.world_tables.0.as_ref()?;
+        let shared = RollTables {
+            items: &self.items,
+            tags: &self.tags,
+            modifiers: &self.modifiers,
+        };
+        Some(live_operands(
+            common,
+            tables,
+            shared,
+            &mut server.rand_sequences,
+            lp,
+        ))
+    }
+}
+
+/// The items a server roll reads: a native mod's set when one is installed, else the world's.
+fn server_items<'a>(common: &'a CommonGame<'_>, tables: &'a WorldTables) -> &'a Arc<Items> {
+    common.server_items.as_ref().unwrap_or(&tables.items)
 }
 
 /// Builds loot operands from already-split borrows so callers can keep `PlayerView` live beside `&mut RandomSequences`.
@@ -1303,8 +1511,28 @@ pub(in crate::game) fn loot_operands_with<'a>(
     sequences: &'a mut RandomSequences,
     lp: &'a ServerTurn,
 ) -> LootOperands<'a> {
+    let shared = RollTables {
+        items,
+        tags: tables.tag_generation(),
+        modifiers: tables.loot.global_modifiers(),
+    };
+    live_operands(common, tables, shared, sequences, lp)
+}
+
+/// The operands one stretch of a roll borrows from the game and the turn's level, over `shared`.
+fn live_operands<'a>(
+    common: &'a CommonGame<'_>,
+    tables: &'a WorldTables,
+    shared: RollTables<'a>,
+    sequences: &'a mut RandomSequences,
+    lp: &'a ServerTurn,
+) -> LootOperands<'a> {
+    let RollTables {
+        items,
+        tags,
+        modifiers,
+    } = shared;
     let level: &'a CommonLevel = &lp.common.lv;
-    let tags: &'a TagGeneration = tables.tag_generation();
     let generation = items.loot_generation();
     let weather = level_weather(level);
     let sources = ServerLootSources::new(common, level, tags, generation);
@@ -1336,7 +1564,7 @@ pub(in crate::game) fn loot_operands_with<'a>(
     };
     LootOperands {
         generation: items.loot_generation_arc(),
-        modifiers: Arc::clone(tables.loot.global_modifiers()),
+        modifiers: Arc::clone(modifiers),
         level,
         variants: &tables.variants,
         clocks: common.ui.clocks.loot_values(),
@@ -1362,10 +1590,7 @@ pub(in crate::game) fn loot_operands<'a>(
 ) -> Option<LootOperands<'a>> {
     let ServerGame { common, server } = game;
     let tables = server.world_tables.0.as_ref()?;
-    let items: &'a Items = match &common.server_items {
-        Some(items) => items,
-        None => &tables.items,
-    };
+    let items: &'a Items = server_items(common, tables);
     Some(loot_operands_with(
         common,
         tables,

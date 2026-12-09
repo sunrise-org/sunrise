@@ -716,7 +716,11 @@ mod tests {
 
     fn villager_at(id: u32, at: Vec3) -> crate::mobs::Seen {
         let v = mob(id, Species::Villager, at);
-        v.seen(None, &crate::items::Items::empty())
+        v.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )
     }
 
     fn pick(w: &MobWorld) -> Option<u32> {
@@ -971,6 +975,7 @@ mod tests {
             let mut found = None;
             for id in 1..400 {
                 let mut m = mob(id, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
+                m.mob.random = sunrise_core::random::LegacyRandom::new(i64::from(id));
                 m.ai.target = Some(Who::Player);
                 let mut goal = MoveTowardsTarget {
                     speed: 0.9,
@@ -1064,7 +1069,11 @@ mod tests {
             let mut kind = (*m.kind).clone();
             kind.category = "monster".into();
             m.kind = Arc::new(kind);
-            golem_prey(&m.seen(None, &crate::items::Items::empty()))
+            golem_prey(&m.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            ))
         };
         assert!(prey(Species::Zombie));
         assert!(!prey(Species::Creeper));
@@ -1083,8 +1092,16 @@ mod tests {
         assert!(
             with_test_world(
                 &[
-                    creeper.seen(None, &crate::items::Items::empty()),
-                    zombie.seen(None, &crate::items::Items::empty()),
+                    creeper.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty()
+                    ),
+                    zombie.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty()
+                    ),
                 ],
                 |w, _| {
                     let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
@@ -1169,7 +1186,11 @@ mod tests {
                     gossips,
                     ..Default::default()
                 }));
-                let seen = [villager.seen(None, &crate::items::Items::empty())];
+                let seen = [villager.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
                 let world = crate::mobs::MobWorld {
                     side: crate::motion::dry_side(),
                     variant_tables: None,
@@ -1255,7 +1276,11 @@ mod created_golem_tests {
             out = Some((
                 golem(1, true),
                 golem(2, false),
-                zombie.seen(None, &crate::items::Items::empty()),
+                zombie.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                ),
             ));
         });
         out

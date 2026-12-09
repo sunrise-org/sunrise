@@ -1210,13 +1210,13 @@ pub(crate) mod tests {
                 let game = fixture.game_mut();
                 game.with_turn(|game, lp| {
                     game.build_registries();
-                    lp.common
-                        .pl
-                        .player
-                        .set_live(sunrise_sim::motion::PlayerMotion::new(
+                    game.hold_console_body(
+                        lp,
+                        Box::new(sunrise_sim::motion::PlayerMotion::new(
                             game.motion,
                             sunrise_core::geometry::Vec3::new(8.5, 65.0, 8.5),
-                        ));
+                        )),
+                    );
                     game.update_chunk_tickets(lp);
                     assert!(game.block_ticking_area(lp)(1, 1));
                     let start = game.level_data.game_time;

@@ -427,7 +427,7 @@ pub fn brain_step(m: &mut Mob, cx: &mut Cx) {
     // The ride activity's behaviours.
     if m.species() == Species::Piglin && m.extra.piglin.activity == Activity::Ride {
         mount(m, cx);
-        dismount_or_skip_mounting(m, cx.base, cx.w);
+        dismount_or_skip_mounting(m, cx.base, cx.w, cx.events);
     }
     update_activity(m, cx.base, cx.w, cx.events);
 }
@@ -466,19 +466,21 @@ fn update_activity(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mu
         }
     }
     // A baby that rides a baby but has no ride target (any more) gets off.
-    if m.species() == Species::Piglin && m.extra.piglin.ride.is_none() && is_baby_riding_baby(m, w)
+    if m.species() == Species::Piglin
+        && m.extra.piglin.ride.is_none()
+        && is_baby_riding_baby(m, base, w)
     {
-        dismount(m, base, w);
+        dismount(m, base, w, events);
     }
 }
 /// `PiglinAi.isBabyRidingBaby`: a baby piglin on a baby piglin or a baby
 /// hoglin.
-fn is_baby_riding_baby(m: &Mob, w: &MobWorld) -> bool {
+fn is_baby_riding_baby(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     if !m.is_baby() {
         return false;
     }
-    m.extra
-        .mount
+    w.rides
+        .vehicle(base.id.get())
         .and_then(|id| w.seen(id))
         .is_some_and(|v| v.baby && matches!(v.species, Species::Piglin | Species::Hoglin))
 }
@@ -656,7 +658,7 @@ fn block_of(at: Vec3) -> [i32; 3] {
 /// it ends once the target's block is a block away (`reachedTarget`) and aims
 /// again when that block has moved more than 2 blocks.
 fn mount(m: &mut Mob, cx: &mut Cx) {
-    if m.extra.mount.is_some() {
+    if cx.w.rides.vehicle(cx.base.id.get()).is_some() {
         return;
     }
     let Some(ride) = m.extra.piglin.ride else {
@@ -719,8 +721,17 @@ fn wants_to_stop_riding(m: &Mob, vehicle: &Seen) -> bool {
 /// on, or else the ride target, stays only while it is alive, closer than 8
 /// blocks and the piglin does not want off it; if not, the piglin gets off
 /// and forgets the ride target. A vehicle gone from the level counts as dead.
-fn dismount_or_skip_mounting(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
-    let Some(vehicle) = m.extra.mount.or(m.extra.piglin.ride.map(|r| r.vehicle)) else {
+fn dismount_or_skip_mounting(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    let Some(vehicle) = w
+        .rides
+        .vehicle(base.id.get())
+        .or(m.extra.piglin.ride.map(|r| r.vehicle))
+    else {
         return;
     };
     let keep = match w.seen(vehicle) {
@@ -732,17 +743,20 @@ fn dismount_or_skip_mounting(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
     if keep {
         return;
     }
-    dismount(m, base, w);
+    dismount(m, base, w, events);
     m.extra.piglin.ride = None;
 }
 /// `LivingEntity.stopRiding`: get off the vehicle, onto the spot
 /// `Animal.getDismountLocationForPassenger` finds beside it.
-fn dismount(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
-    let Some(vehicle) = m.extra.mount else { return };
+fn dismount(m: &Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+    let mob = base.id.get();
+    let Some(vehicle) = w.rides.vehicle(mob) else {
+        return;
+    };
     let at = w
         .seen(vehicle)
         .map(|s| super::riders::dismount_location(w, s, m.width(), m.height()));
-    super::riders::stop_riding(m, base, at);
+    events.push(MobEvent::StopRiding { mob, at });
 }
 /// `HoglinAi.piglinsOutnumberHoglins`: an adult hoglin counts itself and
 /// sees more adult piglins than hoglins.
@@ -2891,7 +2905,11 @@ mod hurt_broadcast_tests {
             brute.ai.last_hurt_by = Some(Who::Player);
             brute.ai.last_hurt_by_time = 5;
             let piglin = mob(2, Species::Piglin, Vec3::new(3.0, 64.0, 0.0));
-            let others = [piglin.seen(None, &crate::items::Items::empty())];
+            let others = [piglin.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )];
             w.others = &others;
             let mut lr = LegacyRandom::new(1);
             before_goals(&mut brute.mob, &mut brute.base, &w, &mut lr, &mut events);

@@ -659,7 +659,13 @@ pub(in crate::game) mod tests {
                     wearers.iter().map(|name| id(name)).collect(),
                 )],
             },
-            entity_keys: TagSources::registered_entity_keys(),
+            entity_keys: wearers
+                .iter()
+                .map(|name| {
+                    let key = mod_api::__private::entity_types::vanilla_key(name).unwrap();
+                    (key, id(name))
+                })
+                .collect(),
             ..TagSources::default()
         };
         let rows = wearers.iter().enumerate();

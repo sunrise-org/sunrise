@@ -361,12 +361,49 @@ pub const RECORD_VERSION: i64 = 1;
 /// `freeze`. Its id names it in the later requests, and its record is what
 /// every later export answers with until it ends, the same bytes each time,
 /// so a proxy that lost the reply can ask again.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Handover {
     pub id: u128,
     /// The hub tick the freeze started at.
     pub since: u64,
-    pub record: serde_json::Value,
+    pub record: Box<serde_json::value::RawValue>,
+}
+
+impl PartialEq for Handover {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.since == other.since && self.record.get() == other.record.get()
+    }
+}
+
+/// The answer to a proxy's `player-*` request: a JSON value, or a record whose key order is kept as written.
+#[derive(Clone, Debug)]
+pub enum Reply {
+    Json(serde_json::Value),
+    Record(Box<serde_json::value::RawValue>),
+}
+
+impl From<serde_json::Value> for Reply {
+    fn from(value: serde_json::Value) -> Self {
+        Self::Json(value)
+    }
+}
+
+impl Reply {
+    /// The reply as the one line the endpoint sends.
+    pub fn into_text(self) -> String {
+        match self {
+            Self::Json(value) => value.to_string(),
+            Self::Record(raw) => raw.get().to_owned(),
+        }
+    }
+
+    /// The reply as a value, whose object keys come out sorted.
+    pub fn to_value(&self) -> serde_json::Value {
+        match self {
+            Self::Json(value) => value.clone(),
+            Self::Record(raw) => serde_json::from_str(raw.get()).expect("a reply is JSON"),
+        }
+    }
 }
 
 /// A hand-over id as a reply writes it: 32 lowercase hexadecimal digits.
@@ -450,7 +487,7 @@ pub fn check_exportable(
 /// for the player's advancements and statistics (null where it keeps none).
 #[derive(Clone, Debug, Default)]
 pub struct Records {
-    pub advancements: serde_json::Value,
+    pub advancements: Option<crate::advancements::SavedAdvancements>,
     pub stats: serde_json::Value,
 }
 
@@ -468,7 +505,7 @@ pub fn export_record(
     freeze: bool,
     records: Records,
     players: &mut impl super::PlayerProgress,
-) -> Result<serde_json::Value, String> {
+) -> Result<Box<serde_json::value::RawValue>, String> {
     use sunrise_core::nbt::{Limits, NamedTag, write_named};
     if let Some(h) = &hub.guests[i].handover {
         return Ok(h.record.clone());
@@ -499,7 +536,7 @@ pub fn export_record(
         .body
         .motion()
         .map_or([0.0; 3], |m| [m.velocity.x, m.velocity.y, m.velocity.z]);
-    let record = serde_json::json!({
+    let rest = serde_json::json!({
         "version": RECORD_VERSION,
         "data_version": sunrise_world::DATA_VERSION,
         "handover": id.map(handover_text),
@@ -511,9 +548,14 @@ pub fn export_record(
         "velocity": velocity,
         "game_mode": mode.game_mode(),
         "player": super::base64(&bytes),
-        "advancements": records.advancements,
         "stats": records.stats,
     });
+    // The advancements lead, which is where their key sorts among the rest.
+    let record = serde_json::value::to_raw_value(&ExportRecord {
+        advancements: records.advancements.as_ref(),
+        rest: &rest,
+    })
+    .map_err(|e| e.to_string())?;
     if let Some(id) = id {
         let since = hub.ticks;
         hub.guests.update(i, |g| {
@@ -531,8 +573,12 @@ pub fn export_record(
 /// before its hand-over ends by itself (`freeze_ticks_left`), so that a proxy does not
 /// commit on the target so late that its `moved` would come after the end. The count is
 /// beside the record, which stays the same bytes from one export to the next.
-pub fn export_reply(hub: &Hub, i: usize, record: serde_json::Value) -> serde_json::Value {
-    let left = hub.guests[i]
+pub fn export_reply(
+    hub: &Hub,
+    i: usize,
+    record: &serde_json::value::RawValue,
+) -> Box<serde_json::value::RawValue> {
+    let freeze_ticks_left = hub.guests[i]
         .handover
         .as_ref()
         .zip(hub.transfers.as_ref())
@@ -541,11 +587,29 @@ pub fn export_reply(hub: &Hub, i: usize, record: serde_json::Value) -> serde_jso
                 .max_freeze_ticks
                 .saturating_sub(hub.ticks.saturating_sub(h.since))
         });
-    let mut reply = serde_json::json!({ "ok": true, "record": record });
-    if let Some(left) = left {
-        reply["freeze_ticks_left"] = left.into();
-    }
-    reply
+    serde_json::value::to_raw_value(&ExportReply {
+        freeze_ticks_left,
+        ok: true,
+        record,
+    })
+    .expect("an export reply is plain JSON")
+}
+
+/// The record's keys in the order they are written: the advancements, then the rest, which sorts after them.
+#[derive(serde::Serialize)]
+struct ExportRecord<'a> {
+    advancements: Option<&'a crate::advancements::SavedAdvancements>,
+    #[serde(flatten)]
+    rest: &'a serde_json::Value,
+}
+
+/// The reply's keys in sorted order, as they were written before the record kept its own.
+#[derive(serde::Serialize)]
+struct ExportReply<'a> {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    freeze_ticks_left: Option<u64>,
+    ok: bool,
+    record: &'a serde_json::value::RawValue,
 }
 
 /// The log line for a proxy's `player-*` request and what became of it, with its level.
@@ -555,8 +619,16 @@ pub fn request_log(
     verb: &str,
     name: Option<&str>,
     args: &str,
-    reply: &serde_json::Value,
+    reply: &Reply,
 ) -> (&'static str, String) {
+    let parsed;
+    let reply = match reply {
+        Reply::Json(value) => value,
+        Reply::Record(_) => {
+            parsed = reply.to_value();
+            &parsed
+        }
+    };
     let mut words = args.split_whitespace(); // java-string: transfer proxy request args, Sunrise-only
     let id = words.next().unwrap_or("");
     let who = match (parse_uuid(id), name) {
@@ -916,6 +988,7 @@ mod hub_tests {
             "minecraft:chat_type".to_string(),
             vec![("minecraft:chat".to_string(), None)],
         );
+        crate::lan::hub::tests::add_vanilla_dimension_types(&mut sync);
         let sync = std::sync::Arc::new(sync);
         // No listener: these tests drive the hub directly and never connect.
         let config = NetConfig {
@@ -1037,13 +1110,23 @@ mod hub_tests {
             super::release_request(&mut self.hub, args, &mut self.slab)
         }
 
+        fn export_raw(
+            &mut self,
+            index: usize,
+            freeze: bool,
+            records: super::Records,
+        ) -> Result<Box<serde_json::value::RawValue>, String> {
+            super::export_record(&mut self.hub, index, freeze, records, &mut self.slab)
+        }
+
         fn export(
             &mut self,
             index: usize,
             freeze: bool,
             records: super::Records,
         ) -> Result<serde_json::Value, String> {
-            super::export_record(&mut self.hub, index, freeze, records, &mut self.slab)
+            let raw = self.export_raw(index, freeze, records)?;
+            serde_json::from_str(raw.get()).map_err(|e| e.to_string())
         }
 
         fn exportable(&self, uuid: u128, riding: bool) -> Result<usize, &'static str> {
@@ -1554,7 +1637,7 @@ mod hub_tests {
         frozen.handover = Some(super::Handover {
             id: 7,
             since: 0,
-            record: serde_json::Value::Null,
+            record: serde_json::value::to_raw_value(&serde_json::Value::Null).unwrap(),
         });
         let (mut held, _c) = hub.guest(3, 3, "Held");
         held.held = true;
@@ -1967,7 +2050,10 @@ mod hub_tests {
         use crate::save::{float, number};
         let (mut hub, i) = exported_guest();
         let records = super::Records {
-            advancements: serde_json::json!({"done": []}),
+            advancements: Some(
+                crate::advancements::Progress::default()
+                    .to_ordered_json(&crate::advancements::Tree::default(), 7),
+            ),
             stats: serde_json::json!({"stats": {"minecraft:custom": {"minecraft:jump": 3}}}),
         };
         let record = hub.export(i, false, records).unwrap();
@@ -1979,7 +2065,10 @@ mod hub_tests {
         assert_eq!(record["position"], serde_json::json!([10.5, 70.0, -3.25]));
         assert_eq!(record["rotation"], serde_json::json!([90.0, 15.0]));
         assert_eq!(record["game_mode"], 1);
-        assert_eq!(record["advancements"], serde_json::json!({"done": []}));
+        assert_eq!(
+            record["advancements"],
+            serde_json::json!({"DataVersion": 7})
+        );
         assert_eq!(
             record["stats"]["stats"]["minecraft:custom"]["minecraft:jump"],
             3
@@ -2077,7 +2166,7 @@ mod hub_tests {
     #[test]
     fn a_repeated_export_answers_with_the_first_record() {
         let (mut hub, i) = exported_guest();
-        let first = hub.export(i, true, Default::default()).unwrap();
+        let first = hub.export_raw(i, true, Default::default()).unwrap();
         let since = hub.guests[i].handover.as_ref().unwrap().since;
         hub.ticks += 50;
         {
@@ -2088,22 +2177,53 @@ mod hub_tests {
             body.body.set_position(at);
         }
         for freeze in [true, false] {
-            let again = hub.export(i, freeze, Default::default()).unwrap();
-            assert_eq!(
-                serde_json::to_string(&again).unwrap(),
-                serde_json::to_string(&first).unwrap()
-            );
+            let again = hub.export_raw(i, freeze, Default::default()).unwrap();
+            assert_eq!(again.get(), first.get());
         }
         assert_eq!(hub.guests[i].handover.as_ref().unwrap().since, since);
         // The reply says how long the freeze still lasts: 50 ticks have gone.
-        let reply = super::export_reply(&hub, i, first.clone());
-        assert_eq!(reply["freeze_ticks_left"], 550);
-        assert_eq!(reply["record"], first);
+        let reply = super::export_reply(&hub, i, &first);
+        assert_eq!(
+            reply.get(),
+            format!(
+                r#"{{"freeze_ticks_left":550,"ok":true,"record":{}}}"#,
+                first.get()
+            )
+        );
         // Once it is over, a new freeze is a new hand-over.
         hub.guests.update(i, |g| g.handover = None);
         let next = hub.export(i, true, Default::default()).unwrap();
+        let first: serde_json::Value = serde_json::from_str(first.get()).unwrap();
         assert_ne!(next["handover"], first["handover"]);
         assert_eq!(next["position"][0], 14.5);
+    }
+
+    /// A record keeps vanilla's order of the advancements and their criteria, which a `Value` would sort.
+    #[test]
+    fn the_record_keeps_the_advancements_in_vanilla_order() {
+        let (mut hub, i) = exported_guest();
+        let mut progress = crate::advancements::Progress::default();
+        progress.grant("test:a", "b", "d");
+        progress.grant("test:a", "q", "d");
+        let advancements = progress.to_ordered_json(&crate::advancements::Tree::default(), 7);
+        let records = super::Records {
+            advancements: Some(advancements),
+            stats: serde_json::Value::Null,
+        };
+        let record = hub.export_raw(i, false, records).unwrap();
+        // Java hashes "q" before "b", and `DataVersion` follows the advancements.
+        assert!(
+            record.get().starts_with(
+                r#"{"advancements":{"test:a":{"criteria":{"q":"d","b":"d"},"done":false},"DataVersion":7},"data_version":"#
+            ),
+            "{}",
+            record.get()
+        );
+        let none = hub.export_raw(i, false, Default::default()).unwrap();
+        assert!(
+            none.get()
+                .starts_with(r#"{"advancements":null,"data_version":"#)
+        );
     }
 
     /// A player frozen in the rising part of a jump is not kicked for flying:
@@ -4037,7 +4157,7 @@ mod hub_tests {
 
     // ---- the lines of the log ------------------------------------------------
 
-    use super::{dropped_line, held_line, placed_line, request_log};
+    use super::{Reply, dropped_line, held_line, placed_line, request_log};
     use serde_json::json;
 
     #[test]
@@ -4047,7 +4167,7 @@ mod hub_tests {
             "player-export",
             Some("Alex"),
             &format!("{UUID} freeze"),
-            &reply,
+            &reply.into(),
         );
         assert_eq!(level, "WARN");
         assert_eq!(
@@ -4063,7 +4183,7 @@ mod hub_tests {
             "player-expect",
             None,
             &format!("{id} 30"),
-            &json!({"ok": true, "renewed": true, "ttl_seconds": 30}),
+            &json!({"ok": true, "renewed": true, "ttl_seconds": 30}).into(),
         );
         assert_eq!(level, "INFO");
         assert_eq!(
@@ -4076,7 +4196,7 @@ mod hub_tests {
             "player-export",
             Some("Alex"),
             &format!("{UUID} freeze"),
-            &reply,
+            &reply.into(),
         );
         assert!(
             line.ends_with(
@@ -4086,6 +4206,7 @@ mod hub_tests {
         );
         // An export without freeze is a read.
         let read = json!({"ok": true, "record": {"player": "AAAAAAAA", "handover": null}});
+        let read = Reply::Record(serde_json::value::to_raw_value(&read).unwrap());
         let (_, line) = request_log("player-export", None, UUID, &read);
         assert!(line.ends_with("ok, record of 6 bytes, a read"), "{line}");
         assert!(
@@ -4097,7 +4218,7 @@ mod hub_tests {
             "player-import",
             Some("Alex"),
             &format!("{UUID} {{\"record\":{{}}}}"),
-            &reply,
+            &reply.into(),
         );
         assert!(
             line.ends_with(
@@ -4113,7 +4234,7 @@ mod hub_tests {
             "player-release",
             Some("Alex"),
             &format!("{UUID} 0123456789abcdef0123456789abcdef moved"),
-            &json!({"ok": true, "released": "moved", "announced": false}),
+            &json!({"ok": true, "released": "moved", "announced": false}).into(),
         );
         assert!(
             line.ends_with(
@@ -4125,14 +4246,14 @@ mod hub_tests {
             "player-drop",
             None,
             UUID,
-            &json!({"ok": true, "held": true, "expected": false}),
+            &json!({"ok": true, "held": true, "expected": false}).into(),
         );
         assert!(line.ends_with("ok, held true, expected false"), "{line}");
         let (_, line) = request_log(
             "player-drop",
             None,
             &format!("{UUID} 0123456789abcdef0123456789abcdef"),
-            &json!({"ok": true, "held": true, "expected": false}),
+            &json!({"ok": true, "held": true, "expected": false}).into(),
         );
         assert!(
             line.ends_with(
@@ -4144,7 +4265,7 @@ mod hub_tests {
             "player-confirm",
             None,
             &format!("{UUID} 0123456789abcdef0123456789abcdef"),
-            &json!({"ok": true, "placed": true, "announced": true}),
+            &json!({"ok": true, "placed": true, "announced": true}).into(),
         );
         assert!(
             line.ends_with(
@@ -4160,7 +4281,7 @@ mod hub_tests {
             "player-drop",
             None,
             "nonsense",
-            &json!({"error": "player-drop needs the player's unique id"}),
+            &json!({"error": "player-drop needs the player's unique id"}).into(),
         );
         assert_eq!(level, "WARN");
         assert!(

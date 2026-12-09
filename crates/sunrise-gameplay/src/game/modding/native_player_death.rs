@@ -51,6 +51,7 @@ pub mod tests {
         .unwrap();
         let lan = game.server.lan.as_mut().unwrap();
         lan.hub.guests.push(guest, &mut game.server.players);
+        game.as_player(lp, 1, |_, _| {});
         game.player(lp, 123).unwrap()
     }
 }

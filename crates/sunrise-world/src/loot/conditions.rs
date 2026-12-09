@@ -1,16 +1,19 @@
 //! Loot conditions: one exhaustive match over the bound condition bodies, drawing in vanilla order.
 #![deny(clippy::wildcard_enum_match_arm)]
+use super::MAX_LOOT_LEVEL;
 use super::access::{
-    BlockFacts, BlockPropertyKind, DamageFacts, EnvValue, LootCx, LootEntityFacts, LootError,
-    LootFacts, LootItems, LootLevelReads, LootParam, LootRegistries, RegisteredCall,
+    BlockFacts, BlockPropertyKind, BorrowedSession, DamageFacts, EnvValue, LevelRead, LootCx,
+    LootEntityFacts, LootError, LootFacts, LootItems, LootLevelReads, LootParam, LootRegistries,
+    LootSession, RegisteredCall,
 };
 use super::bind::LootGeneration;
 use super::eval::registered_failure;
 use super::functions::contains_tag;
+use super::functions::count::tool_level;
 use super::item_predicates::{self, ComponentStack};
 use super::kinds::EntityTarget;
 use super::pool::{empty_stack, slot_range_ids, slot_span};
-use super::providers::{eval_float, eval_int, eval_level_value};
+use super::providers::{eval_float_in, eval_int_in, level_calc};
 use super::schema::ConditionBody;
 use super::tree::{
     BlockPredicate, BlockSet, ConditionId, FloatRange, IntRange, StatePropertyMatcher,
@@ -36,10 +39,20 @@ pub fn test_condition<I: LootItems>(
     cx: &mut LootCx<'_, '_, I>,
     visit: &mut VisitStack,
 ) -> Result<bool, LootError> {
+    test_condition_in(gen_, id, &mut BorrowedSession::new(cx, None), visit)
+}
+
+/// [`test_condition`] on a session.
+pub fn test_condition_in<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
+    gen_: &LootGeneration,
+    id: ConditionId,
+    session: &mut S,
+    visit: &mut VisitStack,
+) -> Result<bool, LootError> {
     if !visit.enter_predicate(id) {
         return Ok(false);
     }
-    let held = evaluate(gen_, &gen_.condition(id).body, cx, visit);
+    let held = evaluate(gen_, &gen_.condition(id).body, session, visit);
     visit.exit_predicate(id);
     held
 }
@@ -51,8 +64,18 @@ pub fn test_all<I: LootItems>(
     cx: &mut LootCx<'_, '_, I>,
     visit: &mut VisitStack,
 ) -> Result<bool, LootError> {
+    test_all_in(gen_, ids, &mut BorrowedSession::new(cx, None), visit)
+}
+
+/// [`test_all`] on a session.
+pub fn test_all_in<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
+    gen_: &LootGeneration,
+    ids: &[ConditionId],
+    session: &mut S,
+    visit: &mut VisitStack,
+) -> Result<bool, LootError> {
     for &id in ids {
-        if !test_condition(gen_, id, cx, visit)? {
+        if !test_condition_in(gen_, id, session, visit)? {
             return Ok(false);
         }
     }
@@ -60,114 +83,127 @@ pub fn test_all<I: LootItems>(
 }
 
 /// An absent condition holds.
-pub(super) fn test_optional<I: LootItems>(
+pub(super) fn test_optional<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     id: Option<ConditionId>,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
 ) -> Result<bool, LootError> {
     match id {
         None => Ok(true),
-        Some(id) => test_condition(gen_, id, cx, visit),
+        Some(id) => test_condition_in(gen_, id, session, visit),
     }
 }
 
-fn evaluate<I: LootItems>(
+fn evaluate<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     body: &ConditionBody,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
 ) -> Result<bool, LootError> {
     match body {
-        ConditionBody::Inverted { term } => Ok(!test_condition(gen_, *term, cx, visit)?),
+        ConditionBody::Inverted { term } => Ok(!test_condition_in(gen_, *term, session, visit)?),
         ConditionBody::AnyOf { terms } => {
             for &term in terms.iter() {
-                if test_condition(gen_, term, cx, visit)? {
+                if test_condition_in(gen_, term, session, visit)? {
                     return Ok(true);
                 }
             }
             Ok(false)
         }
-        ConditionBody::AllOf { terms } => test_all(gen_, terms, cx, visit),
+        ConditionBody::AllOf { terms } => test_all_in(gen_, terms, session, visit),
         ConditionBody::RandomChance { chance } => {
-            let chance = eval_float(gen_, *chance, cx, visit)?;
-            Ok(cx.stream.next_float() < chance)
+            let chance = eval_float_in(gen_, *chance, session, visit)?;
+            session.with(|cx| Ok(cx.stream.next_float() < chance))
         }
         ConditionBody::RandomChanceWithEnchantedBonus {
             unenchanted_chance,
             enchanted_chance,
             enchantment,
         } => {
-            let level = match cx.ops.facts.attacker {
-                Some(attacker) if attacker.lazy.kind_facts().living => cx
-                    .ops
-                    .items
-                    .enchantment_level(enchantment, attacker)
-                    .min(crate::loot::MAX_LOOT_LEVEL),
-                Some(_) | None => 0,
-            };
+            let level = session.with(|cx| {
+                Ok(match cx.ops.facts.attacker {
+                    Some(attacker) if attacker.lazy.kind_facts().living => {
+                        cx.ops.items.enchantment_level(enchantment, attacker)
+                    }
+                    Some(_) | None => 0,
+                })
+            })?;
+            let level = session
+                .level(LevelRead::Attacker { enchantment, level })?
+                .min(MAX_LOOT_LEVEL);
             let chance = if level > 0 {
-                eval_level_value(gen_, *enchanted_chance, level, cx, visit)?
+                level_calc(gen_, *enchanted_chance, level)?
             } else {
                 *unenchanted_chance
             };
-            Ok(cx.stream.next_float() < chance)
+            session.with(|cx| Ok(cx.stream.next_float() < chance))
         }
         ConditionBody::EntityProperties { predicate, entity } => match predicate {
             None => Ok(true),
-            Some(predicate) => {
+            Some(predicate) => session.with(|cx| {
                 EntityMatch::of(cx).matches(predicate, target_facts(cx.ops.facts, *entity))
-            }
+            }),
         },
-        ConditionBody::KilledByPlayer => Ok(cx.ops.facts.set.contains(LootParam::LastDamagePlayer)),
+        ConditionBody::KilledByPlayer => {
+            session.with(|cx| Ok(cx.ops.facts.set.contains(LootParam::LastDamagePlayer)))
+        }
         ConditionBody::EntityScores { scores, entity } => {
-            let facts = cx.ops.facts;
-            let Some(target) = target_facts(facts, *entity) else {
+            if !session.with(|cx| Ok(target_facts(cx.ops.facts, *entity).is_some()))? {
                 return Ok(false);
-            };
+            }
             for (objective, range) in scores.iter() {
-                let Some(score) = target.lazy.score(objective) else {
+                let score = session.with(|cx| {
+                    Ok(target_facts(cx.ops.facts, *entity)
+                        .and_then(|target| target.lazy.score(objective)))
+                })?;
+                let Some(score) = score else {
                     return Ok(false);
                 };
-                if !int_range_holds(gen_, range, cx, visit, |_, _| Ok(score))? {
+                if !int_range_holds(gen_, range, session, visit, |_, _| Ok(score))? {
                     return Ok(false);
                 }
             }
             Ok(true)
         }
-        ConditionBody::MatchBlock { predicate } => match cx.ops.facts.block {
+        ConditionBody::MatchBlock { predicate } => session.with(|cx| match cx.ops.facts.block {
             None => Ok(false),
             Some(block) => block_predicate_holds(predicate, block, cx.ops.items),
-        },
-        ConditionBody::MatchTool { predicate } => match (cx.ops.facts.tool, predicate) {
-            (None, _) => Ok(false),
-            (Some(_), None) => Ok(true),
-            (Some(tool), Some(predicate)) => {
-                let items = cx.ops.items;
-                let extra = cx.ops.facts.tool_extra;
-                let components = items.tool_components(tool, extra)?;
-                let count = extra
-                    .and_then(|extra| extra.resident_scalars())
-                    .map_or(1, |(count, _)| {
-                        i32::try_from(count.get()).unwrap_or(i32::MAX)
-                    });
-                let stack = ComponentStack::new(tool.item_id(), count, &components);
-                Ok(item_predicates::matches(predicate, &stack, |r, t, i| {
-                    contains_tag(items, r, t, i)
-                }))
-            }
-        },
+        }),
+        ConditionBody::MatchTool { predicate } => {
+            session.with(|cx| match (cx.ops.facts.tool, predicate) {
+                (None, _) => Ok(false),
+                (Some(_), None) => Ok(true),
+                (Some(tool), Some(predicate)) => {
+                    let items = cx.ops.items;
+                    let extra = cx.ops.facts.tool_extra;
+                    let components = items.tool_components(tool, extra)?;
+                    let count = extra
+                        .and_then(|extra| extra.resident_scalars())
+                        .map_or(1, |(count, _)| {
+                            i32::try_from(count.get()).unwrap_or(i32::MAX)
+                        });
+                    let stack = ComponentStack::new(tool.item_id(), count, &components);
+                    Ok(item_predicates::matches(predicate, &stack, |r, t, i| {
+                        contains_tag(items, r, t, i)
+                    }))
+                }
+            })
+        }
         ConditionBody::TableBonus {
             enchantment,
             chances,
         } => {
-            let level = match cx.ops.facts.tool {
-                Some(tool) => (0..)
-                    .map_while(|index| tool.enchantment_at(index))
-                    .find(|(id, _)| *id == enchantment.as_str())
-                    .map_or(0, |(_, level)| level),
-                None => 0,
-            };
+            let level = session.with(|cx| {
+                Ok(cx
+                    .ops
+                    .facts
+                    .tool
+                    .map_or(0, |tool| tool_level(tool, enchantment)))
+            })?;
+            let level = session
+                .level(LevelRead::Tool { enchantment, level })?
+                .min(MAX_LOOT_LEVEL);
             let chance = usize::try_from(level)
                 .ok()
                 .and_then(|level| chances.get(level.min(chances.len().wrapping_sub(1))))
@@ -177,13 +213,15 @@ fn evaluate<I: LootItems>(
                         "table_bonus for {enchantment} has no chance at level {level}"
                     ))
                 })?;
-            Ok(cx.stream.next_float() < chance)
+            session.with(|cx| Ok(cx.stream.next_float() < chance))
         }
-        ConditionBody::SurvivesExplosion => match cx.ops.facts.explosion_radius {
-            Some(radius) => Ok(cx.stream.next_float() <= 1.0_f32 / radius),
-            None => Ok(true),
-        },
-        ConditionBody::DamageSourceProperties { predicate } => {
+        ConditionBody::SurvivesExplosion => {
+            session.with(|cx| match cx.ops.facts.explosion_radius {
+                Some(radius) => Ok(cx.stream.next_float() <= 1.0_f32 / radius),
+                None => Ok(true),
+            })
+        }
+        ConditionBody::DamageSourceProperties { predicate } => session.with(|cx| {
             let facts = cx.ops.facts;
             match (facts.origin, facts.damage, predicate) {
                 (None, _, _) | (_, None, _) => Ok(false),
@@ -192,9 +230,9 @@ fn evaluate<I: LootItems>(
                     EntityMatch::of(cx).damage(predicate, damage)
                 }
             }
-        }
+        }),
         ConditionBody::LocationCheck { predicate, offset } => {
-            match (cx.ops.facts.origin, predicate) {
+            session.with(|cx| match (cx.ops.facts.origin, predicate) {
                 (None, _) => Ok(false),
                 (Some(_), None) => Ok(true),
                 (Some(origin), Some(predicate)) => {
@@ -205,13 +243,13 @@ fn evaluate<I: LootItems>(
                     );
                     cx.ops.reads.location_matches(predicate, at)
                 }
-            }
+            })
         }
         ConditionBody::WeatherCheck {
             raining,
             thundering,
         } => {
-            let weather = cx.ops.reads.weather();
+            let weather = session.with(|cx| Ok(cx.ops.reads.weather()))?;
             Ok(!raining.is_some_and(|want| want != weather.raining)
                 && thundering.is_none_or(|want| want == weather.thundering))
         }
@@ -220,29 +258,32 @@ fn evaluate<I: LootItems>(
             period,
             value,
         } => {
-            let Some(total) = cx.ops.reads.clocks().total_by_name(clock.as_str()) else {
+            let total =
+                session.with(|cx| Ok(cx.ops.reads.clocks().total_by_name(clock.as_str())))?;
+            let Some(total) = total else {
                 return Ok(false);
             };
-            let time = clock_time(clock, total, *period)?;
-            int_range_holds(gen_, value, cx, visit, |_, _| Ok(time as i32))
+            let Some(time) = clock_time(total, *period) else {
+                return Ok(false);
+            };
+            int_range_holds(gen_, value, session, visit, |_, _| Ok(time as i32))
         }
         ConditionBody::IntValueCheck { value, test } => {
-            int_range_holds(gen_, test, cx, visit, |cx, visit| {
-                eval_int(gen_, *value, cx, visit)
+            int_range_holds(gen_, test, session, visit, |session, visit| {
+                eval_int_in(gen_, *value, session, visit)
             })
         }
         ConditionBody::FloatValueCheck { value, test } => {
-            float_range_holds(gen_, test, cx, visit, |cx, visit| {
-                eval_float(gen_, *value, cx, visit)
+            float_range_holds(gen_, test, session, visit, |session, visit| {
+                eval_float_in(gen_, *value, session, visit)
             })
         }
         ConditionBody::EnchantmentActiveCheck { active } => {
-            Ok(cx.ops.facts.enchantment_active == Some(*active))
+            session.with(|cx| Ok(cx.ops.facts.enchantment_active == Some(*active)))
         }
-        ConditionBody::EnvironmentAttributeCheck { attribute, value } => {
-            environment_holds(cx.ops.reads, cx.ops.facts.origin, attribute, value)
-        }
-        ConditionBody::Registered(rule) => {
+        ConditionBody::EnvironmentAttributeCheck { attribute, value } => session
+            .with(|cx| environment_holds(cx.ops.reads, cx.ops.facts.origin, attribute, value)),
+        ConditionBody::Registered(rule) => session.with(|cx| {
             let call = RegisteredCall {
                 facts: cx.ops.facts,
                 rows: cx.ops.items.registries(),
@@ -252,7 +293,7 @@ fn evaluate<I: LootItems>(
             rule.rule
                 .test(call)
                 .map_err(|error| registered_failure(error, "condition", &rule.kind, &rule.location))
-        }
+        }),
     }
 }
 
@@ -356,12 +397,11 @@ fn property_order(kind: BlockPropertyKind<'_>, text: &str) -> Option<i64> {
     }
 }
 
-fn clock_time(clock: &Identifier, total: i64, period: Option<i64>) -> Result<i64, LootError> {
+fn clock_time(total: i64, period: Option<i64>) -> Option<i64> {
     match period {
-        None => Ok(total),
-        Some(period) => total
-            .checked_rem(period)
-            .ok_or_else(|| LootError::Effect(format!("time_check on {clock} has period {period}"))),
+        None => Some(total),
+        Some(0) => None,
+        Some(period) => Some(total.wrapping_rem(period)),
     }
 }
 
@@ -898,31 +938,31 @@ fn not_supplied(what: &str, fact: &str) -> LootError {
 }
 
 /// `IntRangePredicate.test`: a bare line holds without reading the input; a point reads input, then bound.
-fn int_range_holds<I: LootItems>(
+fn int_range_holds<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     range: &IntRange,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
-    input: impl FnOnce(&mut LootCx<'_, '_, I>, &mut VisitStack) -> Result<i32, LootError>,
+    input: impl FnOnce(&mut S, &mut VisitStack) -> Result<i32, LootError>,
 ) -> Result<bool, LootError> {
     match *range {
         IntRange::Point(point) => {
-            let input = input(cx, visit)?;
-            Ok(eval_int(gen_, point, cx, visit)? == input)
+            let input = input(session, visit)?;
+            Ok(eval_int_in(gen_, point, session, visit)? == input)
         }
         IntRange::Line {
             min: None,
             max: None,
         } => Ok(true),
         IntRange::Line { min, max } => {
-            let input = input(cx, visit)?;
+            let input = input(session, visit)?;
             if let Some(min) = min
-                && input < eval_int(gen_, min, cx, visit)?
+                && input < eval_int_in(gen_, min, session, visit)?
             {
                 return Ok(false);
             }
             if let Some(max) = max
-                && input > eval_int(gen_, max, cx, visit)?
+                && input > eval_int_in(gen_, max, session, visit)?
             {
                 return Ok(false);
             }
@@ -932,31 +972,31 @@ fn int_range_holds<I: LootItems>(
 }
 
 /// `FloatRangePredicate.test`, with the same evaluation order as the int form.
-fn float_range_holds<I: LootItems>(
+fn float_range_holds<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     range: &FloatRange,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
-    input: impl FnOnce(&mut LootCx<'_, '_, I>, &mut VisitStack) -> Result<f32, LootError>,
+    input: impl FnOnce(&mut S, &mut VisitStack) -> Result<f32, LootError>,
 ) -> Result<bool, LootError> {
     match *range {
         FloatRange::Point(point) => {
-            let input = input(cx, visit)?;
-            Ok(eval_float(gen_, point, cx, visit)? == input)
+            let input = input(session, visit)?;
+            Ok(eval_float_in(gen_, point, session, visit)? == input)
         }
         FloatRange::Line {
             min: None,
             max: None,
         } => Ok(true),
         FloatRange::Line { min, max } => {
-            let input = input(cx, visit)?;
+            let input = input(session, visit)?;
             if let Some(min) = min
-                && input < eval_float(gen_, min, cx, visit)?
+                && input < eval_float_in(gen_, min, session, visit)?
             {
                 return Ok(false);
             }
             if let Some(max) = max
-                && input > eval_float(gen_, max, cx, visit)?
+                && input > eval_float_in(gen_, max, session, visit)?
             {
                 return Ok(false);
             }

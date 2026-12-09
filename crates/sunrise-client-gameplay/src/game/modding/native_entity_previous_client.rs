@@ -72,6 +72,7 @@ impl ClientGame<'_> {
             | Target::Falling(_)
             | Target::Rocket(_)
             | Target::Trident(_)
+            | Target::Eye(_)
             | Target::Dragon(_)
             | Target::Crystal(_) => self.client_live_old(key?),
             Target::DragonPart(_) => self.target_old_resident(lp, target, key),

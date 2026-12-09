@@ -632,12 +632,12 @@ impl crate::game::ServerGame<'_> {
         }
         self.apply_player_waypoint_updates(lp);
     }
-    /// `AbstractThrownPotion.onHit` and `ThrownExperienceBottle.onHit` for the thrown body `key` struck at `at`; the caller discards the body.
-    #[allow(dead_code)]
+    /// `AbstractThrownPotion.onHit` and `ThrownExperienceBottle.onHit` for `p`, the body of `key` its turn holds, struck at `at`; the caller discards the body.
     pub(in crate::game) fn potion_impact(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
+        p: &Projectile,
         at: Vec3,
         hit: Hit,
     ) {
@@ -645,9 +645,6 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let (id, motion) = (base.id.get(), base.velocity);
-        let Some(p) = lp.common.lv.bodies.projectiles.get(key) else {
-            return;
-        };
         let (age, thrower, guest) = (p.age, p.owner, p.guest);
         let stack = match &p.kind {
             ProjectileKind::Potion(stack, _) => (**stack).clone(),

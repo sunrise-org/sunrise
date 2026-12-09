@@ -846,7 +846,18 @@ fn stock_menu_data_sync_round_trips_above_255_and_enforces_signed_short_boundary
                         listen: false,
                         ..NetConfig::loopback(0, "StockDataSyncTest".into(), 2)
                     };
-                    let sync = Arc::new(SyncData::empty());
+                    let mut sync = SyncData::empty();
+                    sync.dynamic.registries.insert(
+                        "minecraft:dimension_type".into(),
+                        [
+                            "minecraft:overworld",
+                            "minecraft:the_nether",
+                            "minecraft:the_end",
+                        ]
+                        .map(|name| (name.to_owned(), None))
+                        .to_vec(),
+                    );
+                    let sync = Arc::new(sync);
                     let lan = Lan::start_with(sync.clone(), config).unwrap();
                     let encoder = ChunkEncoder::new(
                         [] as [(Arc<str>, bool); 0],

@@ -508,6 +508,7 @@ mod tests {
                             Some(&common.pack.block_registries),
                             &common.damage_hooks,
                             &damage_tags,
+                            &sunrise_sim::mobs::EmptyRides,
                         ),
                     );
                     assert_eq!(
@@ -541,6 +542,7 @@ mod tests {
                             None,
                             &game.common.damage_hooks,
                             &damage_tags,
+                            &sunrise_sim::mobs::EmptyRides,
                         ),
                     );
                     assert_eq!(hit.block_state_id("minecraft:stone"), None);

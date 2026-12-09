@@ -1649,14 +1649,12 @@ mod invalid_passenger_tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<u32> {
-        lp.common
-            .lv
-            .bodies
-            .mobs
-            .get(entity_key(lp, id))
-            .unwrap()
-            .extra
-            .mount
+        use sunrise_sim::store::occupant::ServerOccupant;
+        let store = &lp.common.lv.store;
+        let vehicle = store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(entity_key(lp, id)))?;
+        store.base(vehicle.entity_key()?).map(|base| base.id.get())
     }
     /// Each saved passenger of `id` as (id, UUID word 3, first tag), in order;
     /// `None` when the entity saves no Passengers.

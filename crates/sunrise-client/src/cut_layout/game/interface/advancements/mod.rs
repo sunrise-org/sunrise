@@ -872,7 +872,14 @@ pub(crate) mod movement_predicate_tests {
         assert_eq!(lp.common.lv.store.base(key).unwrap().velocity, Vec3::ZERO);
         assert_eq!(mob.fall_distance, 0.0);
         assert!(mob.no_ai && mob.no_gravity);
-        assert!(mob.extra.mount.is_none());
+        assert!(
+            lp.common
+                .lv
+                .store
+                .riding()
+                .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(key))
+                .is_none()
+        );
         let view = game.entity_view_of(
             lp, sunrise_gameplay_common::game::commands_common::Target::Mob(id),
         );

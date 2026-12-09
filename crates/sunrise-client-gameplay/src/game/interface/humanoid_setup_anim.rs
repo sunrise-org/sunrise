@@ -1,6 +1,6 @@
 use super::{stock_layer_mask::StockLayerMask, *};
 use sunrise_client::mobs::render;
-use sunrise_sim::mobs::anim;
+use sunrise_sim::mobs::{MobRides as _, anim};
 use sunrise_sim::store::base::EntityBase;
 
 impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> {
@@ -9,6 +9,10 @@ impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> 
             models: self.g.client_res().client_mob_models(),
             data: self.g.client_res().client_mob_data(),
         }
+    }
+
+    fn riding(&self, id: u32) -> render::Riding {
+        self.g.mob_riding(id)
     }
 
     fn synced_flags(&self, id: u32) -> sunrise_client::mobs::cem_anim::SyncedFlags {
@@ -72,6 +76,17 @@ impl render::RenderDataSource for crate::game::client_side::ClientAtRef<'_, '_> 
     }
 }
 
+impl crate::game::ClientGame<'_> {
+    /// What the mob with wire id `id` rides and whether it carries a rider, from the replica riding graph.
+    pub(in crate::game) fn mob_riding(&self, id: u32) -> render::Riding {
+        let rides = self.mob_rides();
+        render::Riding {
+            vehicle: rides.vehicle(id),
+            ridden: rides.passenger_count(id) > 0,
+        }
+    }
+}
+
 pub(in crate::game) struct HiddenLayersData<'a, 'game> {
     pub(in crate::game) game: &'a crate::game::ClientGame<'game>,
     pub(in crate::game) hidden_layers: StockLayerMask,
@@ -84,6 +99,10 @@ impl render::RenderDataSource for HiddenLayersData<'_, '_> {
             models: self.game.client_res().client_mob_models(),
             data: self.game.client_res().client_mob_data(),
         }
+    }
+
+    fn riding(&self, id: u32) -> render::Riding {
+        render::RenderDataSource::riding(&self.at(), id)
     }
 
     fn synced_flags(&self, id: u32) -> sunrise_client::mobs::cem_anim::SyncedFlags {

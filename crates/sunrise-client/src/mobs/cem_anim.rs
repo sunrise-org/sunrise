@@ -709,8 +709,8 @@ fn params(
             Invisible => flag(m.invisible),
             OnGround => flag(m.ground.on_ground),
             Riding => flag(m.extra.passenger),
-            // `Entity.isVehicle`: SetPassengers names its first rider.
-            Ridden => flag(m.extra.rider.is_some() || m.rider.is_some()),
+            // `Entity.isVehicle`: the replica riding graph, or a player SetPassengers names.
+            Ridden => flag(s.ridden || m.rider.is_some()),
             Climbing => flag(m.climbing),
             Jumping => flag(!m.ground.on_ground && base.velocity.y > 0.0),
             Paused => flag(frame.paused),
@@ -984,6 +984,8 @@ mod tests {
             partial: 0.25,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let model = bone("root", vec![]);
         let animation = animate(
@@ -1121,6 +1123,8 @@ mod tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         }
     }
 
@@ -1142,7 +1146,6 @@ mod tests {
         m.extra.set_main_hand(Some("minecraft:stick".into()));
         // A swing that names no hand moves the main arm: the left.
         m.ai.swinging = true;
-        m.extra.rider = Some(7);
         let model = bone("root", vec![]);
         let animation = animate(
             &model,
@@ -1161,7 +1164,10 @@ mod tests {
             &Frame::default(),
             &m,
             &base_of(&m),
-            &still(),
+            &State {
+                ridden: true,
+                ..still()
+            },
             &mut poses,
             SyncedFlags::default(),
         );

@@ -1142,7 +1142,9 @@ impl ClientGame<'_> {
         partial: f32,
         poses: &mut Poses,
     ) {
+        use sunrise_sim::mobs::MobRides as _;
         use sunrise_sim::mobs::anim::{self, ArmPose};
+        let rides = self.mob_rides();
         let state = anim::State {
             pos: 0.0,
             speed: 0.0,
@@ -1154,6 +1156,8 @@ impl ClientGame<'_> {
             partial,
             observer: None,
             data: None,
+            vehicle: rides.vehicle(wire),
+            ridden: rides.passenger_count(wire) > 0,
         };
         let mut humanoid = anim::Hum::new(ArmPose::Empty, ArmPose::Empty);
         humanoid.passenger = a.vehicle.is_some();

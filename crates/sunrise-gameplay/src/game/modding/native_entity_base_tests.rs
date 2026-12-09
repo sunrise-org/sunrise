@@ -167,7 +167,6 @@ fn a_marker_keeps_its_base_state_in_its_saved_tags() {
                         size_answer: None,
                         attachment_lifetime: Default::default(),
                         knot_check: None,
-                        eye: None,
                         id: 33,
                         kind: "minecraft:marker".into(),
                         position: at,

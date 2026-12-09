@@ -1,6 +1,6 @@
 //! Context int and float providers, level-based values, value effects and cooking fuel over the bound loot tree.
 #![deny(clippy::wildcard_enum_match_arm)]
-use super::access::{LootCx, LootError, LootItems};
+use super::access::{BorrowedSession, LootCx, LootError, LootItems, LootSession};
 use super::bind::{InlineKind, InlineNode, InlineRoot, LootGeneration};
 use super::conditions::target_facts;
 use super::number::{self, Arithmetic};
@@ -14,6 +14,7 @@ use super::visit::VisitStack;
 use crate::nbt_path::NbtPath as ParsedNbtPath;
 use serde_json::Value;
 use std::cmp::Ordering;
+use std::marker::PhantomData;
 use sunrise_core::identifier::Identifier;
 use sunrise_core::java_number::float_to_string;
 use sunrise_core::nbt::{Compound, Tag};
@@ -51,7 +52,17 @@ pub fn eval_int<I: LootItems>(
     cx: &mut LootCx<'_, '_, I>,
     visit: &mut VisitStack,
 ) -> Result<i32, LootError> {
-    match eval_int_unsafe(gen_, id, cx, visit) {
+    eval_int_in(gen_, id, &mut BorrowedSession::new(cx, None), visit)
+}
+
+/// [`eval_int`] on a session.
+pub fn eval_int_in<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
+    gen_: &LootGeneration,
+    id: IntId,
+    session: &mut S,
+    visit: &mut VisitStack,
+) -> Result<i32, LootError> {
+    match eval_int_unsafe_in(gen_, id, session, visit) {
         Ok(value) => Ok(value),
         Err(ProviderFailure::Arithmetic(_)) => Ok(0),
         Err(ProviderFailure::Loot(error)) => Err(error),
@@ -65,7 +76,17 @@ pub fn eval_float<I: LootItems>(
     cx: &mut LootCx<'_, '_, I>,
     visit: &mut VisitStack,
 ) -> Result<f32, LootError> {
-    match eval_float_unsafe(gen_, id, cx, visit) {
+    eval_float_in(gen_, id, &mut BorrowedSession::new(cx, None), visit)
+}
+
+/// [`eval_float`] on a session.
+pub fn eval_float_in<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
+    gen_: &LootGeneration,
+    id: FloatId,
+    session: &mut S,
+    visit: &mut VisitStack,
+) -> Result<f32, LootError> {
+    match eval_float_unsafe_in(gen_, id, session, visit) {
         Ok(value) if value.is_finite() => Ok(value),
         Ok(_) | Err(ProviderFailure::Arithmetic(_)) => Ok(0.0),
         Err(ProviderFailure::Loot(error)) => Err(error),
@@ -79,10 +100,20 @@ pub fn eval_int_unsafe<I: LootItems>(
     cx: &mut LootCx<'_, '_, I>,
     visit: &mut VisitStack,
 ) -> Result<i32, ProviderFailure> {
+    eval_int_unsafe_in(gen_, id, &mut BorrowedSession::new(cx, None), visit)
+}
+
+/// [`eval_int_unsafe`] on a session.
+pub fn eval_int_unsafe_in<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
+    gen_: &LootGeneration,
+    id: IntId,
+    session: &mut S,
+    visit: &mut VisitStack,
+) -> Result<i32, ProviderFailure> {
     if let IntBody::Constant { value } = gen_.int(id) {
         return Ok(*value);
     }
-    let mut machine = Machine::new(gen_, cx, visit, Frame::Int(id));
+    let mut machine = Machine::new(gen_, session, visit, Frame::Int(id));
     machine.run()?;
     Ok(machine
         .ints
@@ -97,10 +128,20 @@ pub fn eval_float_unsafe<I: LootItems>(
     cx: &mut LootCx<'_, '_, I>,
     visit: &mut VisitStack,
 ) -> Result<f32, ProviderFailure> {
+    eval_float_unsafe_in(gen_, id, &mut BorrowedSession::new(cx, None), visit)
+}
+
+/// [`eval_float_unsafe`] on a session.
+pub fn eval_float_unsafe_in<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
+    gen_: &LootGeneration,
+    id: FloatId,
+    session: &mut S,
+    visit: &mut VisitStack,
+) -> Result<f32, ProviderFailure> {
     if let FloatBody::Constant { value } = gen_.float(id) {
         return Ok(*value);
     }
-    let mut machine = Machine::new(gen_, cx, visit, Frame::Float(id));
+    let mut machine = Machine::new(gen_, session, visit, Frame::Float(id));
     machine.run()?;
     Ok(machine
         .floats
@@ -723,29 +764,31 @@ enum Frame {
 }
 
 /// A suspended provider keeps its place here, so a long holder chain never grows the native stack.
-struct Machine<'m, 'a, 's, I: LootItems> {
+struct Machine<'m, S, I> {
     gen_: &'m LootGeneration,
-    cx: &'m mut LootCx<'a, 's, I>,
+    session: &'m mut S,
     visit: &'m mut VisitStack,
     work: Vec<Frame>,
     ints: Vec<i32>,
     floats: Vec<f32>,
+    items: PhantomData<fn() -> I>,
 }
 
-impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
+impl<'m, 'i, I: LootItems + 'i, S: LootSession<'i, I>> Machine<'m, S, I> {
     fn new(
         gen_: &'m LootGeneration,
-        cx: &'m mut LootCx<'a, 's, I>,
+        session: &'m mut S,
         visit: &'m mut VisitStack,
         start: Frame,
     ) -> Self {
         Self {
             gen_,
-            cx,
+            session,
             visit,
             work: vec![start],
             ints: Vec::new(),
             floats: Vec::new(),
+            items: PhantomData,
         }
     }
 
@@ -789,23 +832,31 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
     }
 
     fn test(&mut self, condition: ConditionId) -> Result<bool, LootError> {
-        super::conditions::test_condition(self.gen_, condition, &mut *self.cx, &mut *self.visit)
+        super::conditions::test_condition_in(
+            self.gen_,
+            condition,
+            &mut *self.session,
+            &mut *self.visit,
+        )
     }
 
-    fn score(&self, target: &ScoreName, objective: &str) -> Result<Option<i32>, LootError> {
-        match target {
-            ScoreName::Fixed(name) => Ok(self.cx.ops.reads.score(name, objective)),
-            ScoreName::Context(which) => {
-                let entity = target_facts(self.cx.ops.facts, *which);
-                Ok(entity.and_then(|entity| entity.lazy.score(objective)))
-            }
-        }
+    fn score(&mut self, target: &ScoreName, objective: &str) -> Result<Option<i32>, LootError> {
+        self.session.with(|cx| {
+            Ok(match target {
+                ScoreName::Fixed(name) => cx.ops.reads.score(name, objective),
+                ScoreName::Context(which) => target_facts(cx.ops.facts, *which)
+                    .and_then(|entity| entity.lazy.score(objective)),
+            })
+        })
     }
 
-    fn stored(&self, access: &StoredNumber) -> Result<Option<Numeric>, LootError> {
-        let storage = self.cx.ops.reads.storage(&access.storage);
-        let root =
-            Tag::Compound(storage.map_or_else(Compound::default, |nbt| nbt.compound().clone()));
+    fn stored(&mut self, access: &StoredNumber) -> Result<Option<Numeric>, LootError> {
+        let root = self.session.with(|cx| {
+            let storage = cx.ops.reads.storage(&access.storage);
+            Ok(Tag::Compound(
+                storage.map_or_else(Compound::default, |nbt| nbt.compound().clone()),
+            ))
+        })?;
         let path = ParsedNbtPath::parse(&access.path.0).map_err(|error| {
             LootError::Effect(format!("storage path {}: {}", access.path.0, error.key))
         })?;
@@ -850,10 +901,12 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
                 self.work.push(Frame::Int(chosen));
             }
             IntBody::WeightedList { distribution } => {
-                let at = weighted_pick(
-                    distribution.iter().map(|entry| entry.weight),
-                    &mut *self.cx.stream,
-                )?;
+                let at = self.session.with(|cx| {
+                    weighted_pick(
+                        distribution.iter().map(|entry| entry.weight),
+                        &mut *cx.stream,
+                    )
+                })?;
                 self.work.push(Frame::Int(distribution[at].data));
             }
             IntBody::Score {
@@ -906,7 +959,9 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
                 return Err(env_unavailable(attribute));
             }
             FloatBody::EnchantmentLevel { amount } => {
-                let level = self.cx.ops.facts.enchantment_level.unwrap_or(0);
+                let level = self
+                    .session
+                    .with(|cx| Ok(cx.ops.facts.enchantment_level.unwrap_or(0)))?;
                 let value = level_calc(gen_, *amount, level)?;
                 self.floats.push(value);
             }
@@ -930,10 +985,12 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
                 self.work.push(Frame::Float(chosen));
             }
             FloatBody::WeightedList { distribution } => {
-                let at = weighted_pick(
-                    distribution.iter().map(|entry| entry.weight),
-                    &mut *self.cx.stream,
-                )?;
+                let at = self.session.with(|cx| {
+                    weighted_pick(
+                        distribution.iter().map(|entry| entry.weight),
+                        &mut *cx.stream,
+                    )
+                })?;
                 self.work.push(Frame::Float(distribution[at].data));
             }
             FloatBody::Storage { access, fallback } => match self.stored(access)? {
@@ -1009,7 +1066,7 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
             self.work.push(operand.frame());
             return Ok(());
         }
-        let value = self.apply_float(node, bases);
+        let value = self.apply_float(node, bases)?;
         self.ints.truncate(bases.ints);
         self.floats.truncate(bases.floats);
         self.floats.push(value);
@@ -1037,13 +1094,15 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
                 if !p.is_finite() {
                     return Err(Arithmetic(format!("Invalid value: {}", float_to_string(p))).into());
                 }
-                let mut hits = 0_i32;
-                for _ in 0..n.max(0) {
-                    if self.cx.stream.next_float() < p {
-                        hits += 1;
+                self.session.with(|cx| {
+                    let mut hits = 0_i32;
+                    for _ in 0..n.max(0) {
+                        if cx.stream.next_float() < p {
+                            hits += 1;
+                        }
                     }
-                }
-                hits
+                    Ok(hits)
+                })?
             }
             IntBody::Sub { .. } => number::sub_exact(ints[0], ints[1])?,
             IntBody::Max { .. } => ints.iter().copied().fold(i32::MIN, i32::max),
@@ -1074,7 +1133,9 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
                     min
                 } else {
                     let bound = max.wrapping_sub(min).wrapping_add(1);
-                    self.cx.stream.next_int_bound(bound)?.wrapping_add(min)
+                    self.session
+                        .with(|cx| Ok(cx.stream.next_int_bound(bound)?))?
+                        .wrapping_add(min)
                 }
             }
             IntBody::FromFloat { .. } => number::float_to_int_safe(floats[0])?,
@@ -1090,10 +1151,10 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
         })
     }
 
-    fn apply_float(&mut self, node: &FloatBody, bases: Bases) -> f32 {
+    fn apply_float(&mut self, node: &FloatBody, bases: Bases) -> Result<f32, LootError> {
         let ints = &self.ints[bases.ints..];
         let floats = &self.floats[bases.floats..];
-        match node {
+        Ok(match node {
             FloatBody::Abs { .. } => floats[0].abs(),
             FloatBody::Avg { .. } => {
                 floats.iter().fold(0.0_f32, |sum, &v| sum + v) / floats.len() as f32
@@ -1136,7 +1197,7 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
                 if min >= max {
                     min
                 } else {
-                    self.cx.stream.next_float() * (max - min) + min
+                    self.session.with(|cx| Ok(cx.stream.next_float()))? * (max - min) + min
                 }
             }
             FloatBody::Constant { .. }
@@ -1148,6 +1209,6 @@ impl<'m, 'a, 's, I: LootItems> Machine<'m, 'a, 's, I> {
             | FloatBody::WeightedList { .. } => {
                 unreachable!("a leaf float provider resolves when it begins")
             }
-        }
+        })
     }
 }

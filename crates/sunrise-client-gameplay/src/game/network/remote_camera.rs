@@ -32,6 +32,14 @@ use sunrise_sim::{
 };
 use sunrise_world::collision_context::EntityContextKind;
 
+/// The body family a client keeps for `kind`: a remote player's is a `Mob` (store family `Other`).
+fn client_body_family(kind: mod_api::EntityTypeKey) -> Option<Family> {
+    if kind == mod_api::__private::entity_types::PLAYER {
+        return Some(Family::Mob);
+    }
+    kind_spec(kind).map(|spec| spec.family)
+}
+
 /// Hurt and death timers carried by a living camera entity for `GameRenderer.bobHurt`.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct CameraHurt {
@@ -873,8 +881,7 @@ impl ClientGame<'_> {
             .replica_store
             .view()
             .base(vehicle)
-            .and_then(|base| kind_spec(base.kind))
-            .map(|spec| spec.family)?;
+            .and_then(|base| client_body_family(base.kind))?;
         match family {
             Family::Dragon | Family::ArmorStand => Some(self.remote_entity_living_values(wire)),
             Family::Mob => lp
@@ -1024,7 +1031,7 @@ impl ClientGame<'_> {
                 d.kind(),
             ));
         }
-        match spec.family {
+        match client_body_family(base.kind)? {
             Family::Dragon => {
                 let d = bodies.dragons.get(key)?;
                 let (scale, camera_distance) = self.remote_entity_living_values(id);

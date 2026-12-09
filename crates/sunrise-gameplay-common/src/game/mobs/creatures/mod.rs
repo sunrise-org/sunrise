@@ -390,10 +390,11 @@ pub fn pickable_projectile_hitboxes(
 pub fn seen(
     m: &Mob,
     base: &sunrise_sim::store::base::EntityBase,
+    rides: &dyn sunrise_sim::mobs::MobRides,
     player: Option<[i32; 4]>,
     items: &Items,
 ) -> Seen {
-    m.seen(base, player, items)
+    m.seen(base, rides, player, items)
 }
 
 /// Whether a mob a packet named may take the click: `mob_hit` skips a mob in
@@ -509,20 +510,32 @@ impl crate::game::CommonGame<'_> {
             p.position.z + d[2] * 3.0,
         ])
     }
+}
+
+pub trait CreaturesControlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The `mobs` command: nearby mobs with position, health and running goals.
-    pub fn control_mobs(&self, lp: &crate::game::CommonTurn, radius: f64) -> serde_json::Value {
-        let center = lp.pl.player.as_ref().map_or(Vec3::ZERO, |p| p.position);
+    fn control_mobs(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        radius: f64,
+    ) -> serde_json::Value {
+        let center = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map_or(Vec3::ZERO, |p| p.position);
         self.control_mobs_at(lp, radius, center)
     }
-    pub fn control_mobs_at(
+    fn control_mobs_at(
         &self,
-        lp: &crate::game::CommonTurn,
+        lp: &crate::game::Turn<Self::TurnSide>,
         radius: f64,
         center: Vec3,
     ) -> serde_json::Value {
-        let list: Vec<serde_json::Value> = lp.lv.bodies.mobs
+        let list: Vec<serde_json::Value> = lp.common.lv.bodies.mobs
             .iter()
-            .filter_map(|(key, m)| Some((m, lp.lv.store.base(key)?)))
+            .filter_map(|(key, m)| Some((m, self.side_entity_base(lp, key)?)))
             .filter(|(m, base)| m.distance_sqr(base, center) <= radius * radius)
             .map(|(m, base)| {
                 let at = base.position();
@@ -535,8 +548,8 @@ impl crate::game::CommonGame<'_> {
                     "target": m.ai.target.map(|t| format!("{t:?}")),
                     "goals": m.ai.goals.running_names(),
                     "held": m.extra.main_hand_id(),
-                    "mount": m.extra.mount,
-                    "rider": m.extra.rider,
+                    "mount": self.side_entity_vehicle(lp, base.id.get()),
+                    "rider": self.side_first_passenger(lp, base.id.get()),
                     // A player's input this tick, and whether it steers.
                     "ridden": m.rider.map(|r| r.steer),
                     "controlled": sunrise_sim::mobs::equine::controlled(m),
@@ -581,7 +594,7 @@ impl crate::game::CommonGame<'_> {
                     "leader": s.patrol_leader,
                     "patrolling": s.patrolling,
                     "patrol_target": s.patrol_target,
-                    "vehicle": m.extra.mount,
+                    "vehicle": self.side_entity_vehicle(lp, base.id.get()),
                 })));
                 // Drawn seated (Entity.isPassenger).
                 state["passenger"] = m.extra.passenger.into();
@@ -589,8 +602,12 @@ impl crate::game::CommonGame<'_> {
                 state
             })
             .collect();
-        serde_json::json!({ "count": lp.lv.bodies.mobs.len(), "near": list, "projectiles": lp.lv.bodies.projectiles.len() })
+        serde_json::json!({ "count": lp.common.lv.bodies.mobs.len(), "near": list, "projectiles": lp.common.lv.bodies.projectiles.len() })
     }
+}
+impl<'__sg, G: crate::game::SideGame<'__sg>> CreaturesControlGameExt1<'__sg> for G {}
+
+impl crate::game::CommonGame<'_> {
     /// Highest motion-blocking (no leaves) block + 1 (Heightmap MOTION_BLOCKING_NO_LEAVES).
     pub fn motion_top(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> i32 {
         self.motion_top_in(&lp.lv.world, lp.lv.dim(), x, z)
@@ -792,8 +809,8 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             // applies (`mob_hit`): a mob in its death animation is not clicked
             // by either path, so naming one in a packet must not reach the
             // feed, shear, leash or name paths either.
-            Some(t) => mod_api::EntityId::from_wire(t.id)
-                .and_then(|id| lp.common.lv.store.by_id(id)?.entity_key())
+            Some(t) => self
+                .side_entity_key_of_wire(lp, t.id as u32)
                 .filter(|&key| {
                     let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
                         return false;
@@ -1052,6 +1069,10 @@ pub mod leash_without_item_postbaseline_controls;
 pub mod knockback;
 
 use crate::game::side_ops::mobs_creatures::MobsCreaturesSideGameExt as _;
+
+use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 use crate::game::side_ops::player::PlayerSideGameExt as _;
 

@@ -9,7 +9,7 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_sim::{
     lan::player_record::PlayerBody,
-    mobs::{BoxReach, Mob, Species, Who, seen_grid::SeenGrid},
+    mobs::{BoxReach, Mob, MobRides, Species, Who, seen_grid::SeenGrid},
     store::{
         base::{EntityBase, RemovalReason},
         family::Family,
@@ -73,8 +73,9 @@ fn carries(lp: &crate::game::server_side::ServerTurn, key: EntityKey, m: &Mob) -
             .has_passengers(ServerOccupant::Entity(key))
 }
 /// `isPushable` as `pushableBy` and `canVehicleCollide` ask it: shulkers take no push but count.
-fn pushable(m: &Mob, base: &EntityBase) -> bool {
-    !base.is_removed() && (m.pushable() || m.species() == Species::Shulker && m.alive())
+fn pushable(m: &Mob, base: &EntityBase, rides: &dyn MobRides) -> bool {
+    !base.is_removed()
+        && (m.pushable(base.id.get(), rides) || m.species() == Species::Shulker && m.alive())
 }
 /// Whether `Entity.push` moves the mob: it is pushable and carries no one.
 fn moved_by_push(
@@ -82,8 +83,9 @@ fn moved_by_push(
     key: EntityKey,
     m: &Mob,
     base: &EntityBase,
+    rides: &dyn MobRides,
 ) -> bool {
-    !base.is_removed() && m.pushable() && !carries(lp, key, m)
+    !base.is_removed() && m.pushable(base.id.get(), rides) && !carries(lp, key, m)
 }
 /// The entity id, position, box, seats and whether it is above water of the boat `key`.
 fn boat_facts(
@@ -440,11 +442,12 @@ impl crate::game::ServerGame<'_> {
         let (mobs, players) = {
             let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
             let teams = at.teams_view();
+            let rides = self.mob_rides(lp);
             let mobs: Vec<(EntityKey, bool, bool)> = near
                 .into_iter()
                 .filter_map(|k| {
                     let (m, mbase) = live_mob(lp, k)?;
-                    if !pushable(m, mbase) || self.mob_root_vehicle(lp, k) == Some(id) {
+                    if !pushable(m, mbase, &rides) || self.mob_root_vehicle(lp, k) == Some(id) {
                         return None;
                     }
                     let mb = m.bounds(mbase);
@@ -603,7 +606,7 @@ impl crate::game::ServerGame<'_> {
         let Some(v) = push_impulse(pos, mbase.position()) else {
             return;
         };
-        let moves = moved_by_push(lp, mob, m, mbase);
+        let moves = moved_by_push(lp, mob, m, mbase, &self.mob_rides(lp));
         if count == 0 {
             self.change_velocity(lp, key, |vel| vel.subtract(v));
         }

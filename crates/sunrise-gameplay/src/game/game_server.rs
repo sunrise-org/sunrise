@@ -783,6 +783,11 @@ impl crate::game::ServerGame<'_> {
         };
         // A fall_on Part can unwind: settle the level random before resuming the panic.
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+                lp.common.lv.store.view(),
+                self.server.levels.0.directory(),
+                &self.server.players,
+            );
             let mut level = sunrise_sim::health::DamageLevel::lent(
                 &lp.common.lv.world,
                 self.common.level_data.game_time,
@@ -792,6 +797,7 @@ impl crate::game::ServerGame<'_> {
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
                 server_damage_tags!(self),
+                &rides,
             )
             .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None));
             let contact = sunrise_sim::block_contact::Contact {
@@ -2917,7 +2923,7 @@ impl crate::game::ServerGame<'_> {
                 redstone_experiments: self.common.level.enabled_features.redstone_experiments(),
                 cart_boxes: &scratch.cart_boxes,
                 arrow_boxes: &scratch.arrow_boxes,
-                store: &lp.common.lv.store,
+                store: LevelEntities::Server(&lp.common.lv.store),
                 bodies: &mut lp.common.lv.bodies,
                 trigger_hooks: &scratch.trigger_hooks,
                 trigger_extras: &scratch.trigger_extras,

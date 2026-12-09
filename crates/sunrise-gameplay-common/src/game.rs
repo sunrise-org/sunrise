@@ -927,6 +927,40 @@ impl<'w> IntoIterator for BoxSlice<'w> {
     }
 }
 
+/// The entity store a [`GameLevel`] reads: a server level's, or the client's replicas.
+#[derive(Clone, Copy)]
+pub enum LevelEntities<'w> {
+    Server(
+        &'w sunrise_sim::store::entity_store::EntityStore<
+            sunrise_sim::store::occupant::ServerOccupant,
+        >,
+    ),
+    Client(
+        &'w sunrise_sim::store::entity_store::EntityStore<
+            sunrise_sim::store::occupant::ClientOccupant,
+        >,
+    ),
+}
+impl<'w> LevelEntities<'w> {
+    #[inline]
+    pub fn base(
+        self,
+        key: sunrise_sim::store::key::EntityKey,
+    ) -> Option<&'w sunrise_sim::store::base::EntityBase> {
+        match self {
+            Self::Server(store) => store.base(key),
+            Self::Client(store) => store.base(key),
+        }
+    }
+    #[inline]
+    pub fn bounds(self, key: sunrise_sim::store::key::EntityKey) -> Option<Aabb> {
+        match self {
+            Self::Server(store) => store.bounds(key),
+            Self::Client(store) => store.bounds(key),
+        }
+    }
+}
+
 /// The client world as seen by the vanilla block-behaviour library.
 pub struct GameLevel<'w> {
     pub cake_probe: bool,
@@ -978,9 +1012,7 @@ pub struct GameLevel<'w> {
     /// Arrow and thrown trident boxes (wooden buttons).
     pub arrow_boxes: &'w [([f64; 3], [f64; 3])],
     /// The level's entity store: identity, position and bounds of every entity in it.
-    pub store: &'w sunrise_sim::store::entity_store::EntityStore<
-        sunrise_sim::store::occupant::ServerOccupant,
-    >,
+    pub store: LevelEntities<'w>,
     /// The level's typed bodies, keyed like `store` (item frames, minecarts, crystals and the rest).
     pub bodies: &'w mut resident_state::LevelBodies,
     /// The fishing hooks here, which aren't on the walk either. None ignores
@@ -1137,9 +1169,7 @@ impl GameLevel<'_> {
     /// compiles to no loop at all.
     fn count_triggers<const LIVING: bool>(&self, area: Aabb) -> usize {
         fn count<const LIVING: bool, E: entity::Entity>(
-            store: &sunrise_sim::store::entity_store::EntityStore<
-                sunrise_sim::store::occupant::ServerOccupant,
-            >,
+            store: LevelEntities<'_>,
             column: &sunrise_sim::store::column::SlotColumn<E>,
             area: Aabb,
         ) -> usize {
@@ -1180,7 +1210,8 @@ impl GameLevel<'_> {
         };
         let (store, b) = (self.store, &*self.bodies);
         let guests: &[_] = self.building_player_boxes.unwrap_or(self.guest_boxes.0);
-        self.player_box
+        let mut boxes: Vec<Aabb> = self
+            .player_box
             .iter()
             .chain(guests)
             .map(boxed)
@@ -1190,8 +1221,13 @@ impl GameLevel<'_> {
                     .filter(|(_, m)| !m.removed)
                     .filter_map(|(key, m)| store.base(key).map(|base| m.bounds(base))),
             )
-            .chain(b.non_mob_building_blocker_boxes(store, self.cart_boxes.iter().map(boxed)))
-            .collect()
+            .collect();
+        let carts = self.cart_boxes.iter().map(boxed);
+        match store {
+            LevelEntities::Server(s) => boxes.extend(b.non_mob_building_blocker_boxes(s, carts)),
+            LevelEntities::Client(s) => boxes.extend(b.non_mob_building_blocker_boxes(s, carts)),
+        }
+        boxes
     }
 }
 
@@ -2561,7 +2597,6 @@ impl crate::game::CommonGame<'_> {
     pub fn clear_shared_entities(&mut self, lp: &mut crate::game::CommonTurn) {
         lp.lv.store = sunrise_sim::store::entity_store::EntityStore::new(lp.lv.store.lifetime());
         lp.lv.bodies.clear();
-        self.end.clear_remote_eyes();
         lp.lv.persist = Default::default();
         self.entity_attachments.clear();
     }
@@ -3075,7 +3110,7 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             return false;
         };
         let (Some(base), Some(mob)) = (
-            lp.common.lv.store.base(key),
+            self.side_entity_base(lp, key),
             lp.common.lv.bodies.mobs.get(key),
         ) else {
             return false;
@@ -3247,9 +3282,8 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let (eye, dir) = self.aim(lp)?;
         let mut nearest = f64::INFINITY;
         let mut best: Option<(sunrise_sim::store::key::EntityKey, f64, [f64; 3])> = None;
-        let store = &lp.common.lv.store;
         for (key, m) in lp.common.lv.bodies.mobs.iter() {
-            let Some(base) = store.base(key) else {
+            let Some(base) = self.side_entity_base(lp, key) else {
                 continue;
             };
             if m.removed || Some(base.id.get()) == source {

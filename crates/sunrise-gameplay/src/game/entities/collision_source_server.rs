@@ -32,9 +32,11 @@ impl crate::game::ServerGame<'_> {
         );
         let bodies = &lp.common.lv.bodies;
         let store = &lp.common.lv.store;
+        let rides = self.mob_rides(lp);
         out.extend(bodies.mobs.iter().filter_map(|(key, m)| {
             let base = store.base(key)?;
-            rule.takes(m.solid_kind()).then(|| m.solid_candidate(base))
+            rule.takes(m.solid_kind())
+                .then(|| m.solid_candidate(base, &rides))
         }));
         out.extend(bodies.boats.iter().filter_map(|(key, b)| {
             let base = store.base(key)?;
@@ -77,6 +79,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let bodies = &lp.common.lv.bodies;
         let store = &lp.common.lv.store;
+        let rides = self.mob_rides(lp);
         match mover {
             Mover::Cart { id, area } => {
                 for o in bodies
@@ -106,7 +109,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 self.mobs_meeting(lp, area, |key, m, base, _| {
-                    let c = m.solid_candidate(base);
+                    let c = m.solid_candidate(base, &rides);
                     if solids.accepts(&c, || None) {
                         each(&c, Some(key));
                     }
@@ -157,7 +160,7 @@ impl crate::game::ServerGame<'_> {
             }
             Mover::Boat { id, area } => {
                 self.mobs_meeting(lp, area, |key, m, base, _| {
-                    let c = m.solid_candidate(base);
+                    let c = m.solid_candidate(base, &rides);
                     let target = Target::Mob(base.id.get());
                     if solids.accepts(&c, || self.server_boat_collision_root(lp, target))
                         && !self.target_removed(lp, &target)

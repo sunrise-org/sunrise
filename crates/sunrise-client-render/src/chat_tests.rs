@@ -938,9 +938,9 @@ fn a_chat_message_is_trimmed_and_its_whitespace_runs_collapsed() {
     assert_eq!(normalize_chat_message("a\n\nb\r\nc"), "a b c");
     assert_eq!(normalize_chat_message("\t \n"), "");
     assert_eq!(normalize_chat_message(""), "");
-    // Apache StringUtils.normalizeSpace treats NBSP (U+00A0) as whitespace, while U+3000/U+001C also collapse.
+    // Commons normalizeSpace rewrites each NBSP to a space but only collapses Character.isWhitespace runs (NBSP is not one).
     assert_eq!(normalize_chat_message(" \u{a0} hi"), "hi");
-    assert_eq!(normalize_chat_message("a\u{a0}\u{a0}b"), "a b");
+    assert_eq!(normalize_chat_message("a\u{a0}\u{a0}b"), "a  b");
     assert_eq!(normalize_chat_message("a\u{3000}\u{3000}b"), "a b");
     assert_eq!(normalize_chat_message("a\u{1c}b"), "a b");
 }

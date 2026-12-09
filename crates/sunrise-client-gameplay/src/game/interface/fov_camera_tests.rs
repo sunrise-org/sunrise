@@ -57,6 +57,18 @@ fn with_spectator(
                     .unwrap()
                     .level_players
                     .insert(31, SPECTATED);
+                game.handle_packet(
+                    lp,
+                    C::PlayerInfoUpdate(play::PlayerInfoUpdate {
+                        actions: 1,
+                        entries: vec![play::PlayerInfo {
+                            uuid: SPECTATED,
+                            name: Some("Spectated".to_owned()),
+                            ..play::PlayerInfo::default()
+                        }],
+                    }),
+                )
+                .unwrap();
                 let mut player = PlayerMotion::new(game.motion, Vec3::ZERO);
                 player.flying = true;
                 player.speed = 0.4;

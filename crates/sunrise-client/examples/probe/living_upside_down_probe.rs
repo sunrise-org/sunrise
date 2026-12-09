@@ -33,7 +33,13 @@ pub(super) fn run(args: &[String]) -> sunrise_client::Result<()> {
             mob.extra.size = 3;
         }
 
-        let pose = render::base_transform_at(&mob, &base, 1.0, glam::Mat4::IDENTITY);
+        let pose = render::base_transform_at(
+            &mob,
+            &base,
+            render::Riding::default(),
+            1.0,
+            glam::Mat4::IDENTITY,
+        );
         writeln!(
             out,
             "{:08x} {:08x} {:08x} {:08x}",

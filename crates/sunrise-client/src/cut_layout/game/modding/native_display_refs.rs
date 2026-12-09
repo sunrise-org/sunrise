@@ -46,7 +46,6 @@ mod tests {
             size_answer: None,
             attachment_lifetime: Default::default(),
             knot_check: None,
-            eye: None,
             interaction: None,
             id,
             kind: kind.into(),

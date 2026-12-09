@@ -2,9 +2,9 @@
 #![deny(clippy::wildcard_enum_match_arm)]
 use super::super::LootToolAccess;
 use super::super::MAX_LOOT_LEVEL;
-use super::super::access::{LootCx, LootError, LootItems};
+use super::super::access::{LevelRead, LootError, LootItems, LootSession};
 use super::super::bind::LootGeneration;
-use super::super::providers::{eval_float, eval_int};
+use super::super::providers::{eval_float_in, eval_int_in};
 use super::super::roll_random::RollRandom;
 use super::super::schema::FunctionBody;
 use super::super::tree::BonusFormula;
@@ -46,24 +46,24 @@ fn bonus_count(
 }
 
 /// `ItemEnchantments.getLevel` over the tool's stored enchantments, 0 when absent.
-fn tool_level(tool: &dyn LootToolAccess, enchantment: &Identifier) -> i32 {
+pub(in crate::loot) fn tool_level(tool: &dyn LootToolAccess, enchantment: &Identifier) -> i32 {
     (0..)
         .map_while(|index| tool.enchantment_at(index))
         .find(|(id, _)| *id == enchantment.as_str())
         .map_or(0, |(_, level)| level)
 }
 
-pub(super) fn apply<I: LootItems>(
+pub(super) fn apply<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     body: &FunctionBody,
     mut stack: I::Candidate,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
 ) -> Result<I::Candidate, LootError> {
-    let items = cx.ops.items;
+    let items = session.items();
     match body {
         FunctionBody::SetCount { count, add } => {
-            let value = eval_int(gen_, *count, cx, visit)?;
+            let value = eval_int_in(gen_, *count, session, visit)?;
             let edit = items.edit(&mut stack);
             let base = if *add { edit.count() } else { 0 };
             edit.set_count(base.wrapping_add(value));
@@ -71,11 +71,11 @@ pub(super) fn apply<I: LootItems>(
         FunctionBody::LimitCount { limit } => {
             let min = limit
                 .min
-                .map(|id| eval_int(gen_, id, cx, visit))
+                .map(|id| eval_int_in(gen_, id, session, visit))
                 .transpose()?;
             let max = limit
                 .max
-                .map(|id| eval_int(gen_, id, cx, visit))
+                .map(|id| eval_int_in(gen_, id, session, visit))
                 .transpose()?;
             let edit = items.edit(&mut stack);
             let count = edit.count();
@@ -90,11 +90,18 @@ pub(super) fn apply<I: LootItems>(
             enchantment,
             formula,
         } => {
-            if let Some(tool) = cx.ops.facts.tool {
-                let level = tool_level(tool, enchantment);
-                let edit = items.edit(&mut stack);
-                let count = bonus_count(*formula, &mut *cx.stream, edit.count(), level)?;
-                edit.set_count(count);
+            let held = session
+                .with(|cx| Ok(cx.ops.facts.tool.map(|tool| tool_level(tool, enchantment))))?;
+            if let Some(level) = held {
+                let level = session
+                    .level(LevelRead::Tool { enchantment, level })?
+                    .min(MAX_LOOT_LEVEL);
+                session.with(|cx| {
+                    let edit = items.edit(&mut stack);
+                    let count = bonus_count(*formula, &mut *cx.stream, edit.count(), level)?;
+                    edit.set_count(count);
+                    Ok(())
+                })?;
             }
         }
         FunctionBody::EnchantedCountIncrease {
@@ -102,37 +109,41 @@ pub(super) fn apply<I: LootItems>(
             count,
             limit,
         } => {
-            let attacker = cx
-                .ops
-                .facts
-                .attacker
-                .filter(|attacker| attacker.lazy.kind_facts().living);
-            if let Some(attacker) = attacker {
-                let level = items
-                    .enchantment_level(enchantment, attacker)
-                    .min(MAX_LOOT_LEVEL);
-                if level > 0 {
-                    let addition = level as f32 * eval_float(gen_, *count, cx, visit)?;
-                    let edit = items.edit(&mut stack);
-                    edit.set_count(edit.count().wrapping_add(round_f32(addition)));
-                    if *limit > 0 && !is_empty(edit.as_view()) && edit.count() > *limit {
-                        edit.set_count(*limit);
-                    }
+            let level = session.with(|cx| {
+                Ok(cx
+                    .ops
+                    .facts
+                    .attacker
+                    .filter(|attacker| attacker.lazy.kind_facts().living)
+                    .map_or(0, |attacker| items.enchantment_level(enchantment, attacker)))
+            })?;
+            let level = session
+                .level(LevelRead::Attacker { enchantment, level })?
+                .min(MAX_LOOT_LEVEL);
+            if level > 0 {
+                let addition = level as f32 * eval_float_in(gen_, *count, session, visit)?;
+                let edit = items.edit(&mut stack);
+                edit.set_count(edit.count().wrapping_add(round_f32(addition)));
+                if *limit > 0 && !is_empty(edit.as_view()) && edit.count() > *limit {
+                    edit.set_count(*limit);
                 }
             }
         }
         FunctionBody::ExplosionDecay => {
-            if let Some(radius) = cx.ops.facts.explosion_radius {
-                let keep_chance = 1.0 / radius;
-                let edit = items.edit(&mut stack);
-                let mut kept = 0;
-                for _ in 0..edit.count() {
-                    if cx.stream.next_float() <= keep_chance {
-                        kept += 1;
+            session.with(|cx| {
+                if let Some(radius) = cx.ops.facts.explosion_radius {
+                    let keep_chance = 1.0 / radius;
+                    let edit = items.edit(&mut stack);
+                    let mut kept = 0;
+                    for _ in 0..edit.count() {
+                        if cx.stream.next_float() <= keep_chance {
+                            kept += 1;
+                        }
                     }
+                    edit.set_count(kept);
                 }
-                edit.set_count(kept);
-            }
+                Ok(())
+            })?;
         }
         FunctionBody::SetItem { .. }
         | FunctionBody::EnchantWithLevels { .. }

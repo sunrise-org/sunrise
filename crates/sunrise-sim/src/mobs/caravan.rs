@@ -307,7 +307,11 @@ mod defend_trader_tests {
                     TestMob::new(2, Arc::new(owner_kind), Vec3::new(1.5, 64.0, 0.5), 0.0);
                 owner.ai.last_hurt_by = Some(Who::Player);
                 owner.ai.last_hurt_by_time = 5;
-                let seen = [owner.seen(None, &crate::items::Items::empty())];
+                let seen = [owner.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
                 let world = crate::mobs::MobWorld {
                     side: crate::motion::dry_side(),
                     variant_tables: None,

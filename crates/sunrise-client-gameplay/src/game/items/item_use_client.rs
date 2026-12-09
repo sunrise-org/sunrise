@@ -280,6 +280,13 @@ pub mod tests {
     }
 
     #[cfg(test)]
+    fn bind_local_player(game: &mut crate::game::ClientGame<'_>) {
+        let wire = mod_api::EntityId::new(7).unwrap();
+        game.bind_local_replica(wire, 42, true)
+            .expect("the local player is admitted");
+    }
+
+    #[cfg(test)]
     #[test]
     #[ignore = "daily"]
     fn item_animation_dispatches_vanilla_parts_and_refuses_invalid_spears() {
@@ -414,6 +421,7 @@ pub mod tests {
                     lp.common.pl.inventory[lp.common.pl.selected] =
                         Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
                     lp.common.pl.using = Some((lp.common.pl.selected, 0));
+                    bind_local_player(game);
                     game.tick_player_model(lp);
                     assert_eq!(
                         game.client
@@ -455,6 +463,7 @@ pub mod tests {
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(sunrise_items::items::ItemStack::new("minecraft:bow", 1));
                 lp.common.pl.using = Some((lp.common.pl.selected, 0));
+                bind_local_player(game);
                 game.tick_player_model(lp);
                 game.client.visible_hands[0].1 =
                     lp.common.pl.inventory[lp.common.pl.selected].clone();

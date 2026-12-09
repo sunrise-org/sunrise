@@ -91,6 +91,14 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Rig, Vec<Receiver<Out>>) {
         "minecraft:entity_type".into(),
         sunrise_protocol::registry::Ids::from_names(vec!["minecraft:player".into()]),
     );
+    crate::lan::hub::tests::add_vanilla_dimension_types(&mut sync);
+    sync.dynamic.registries.insert(
+        "minecraft:world_clock".into(),
+        vec![(
+            "minecraft:overworld".into(),
+            Some(sunrise_core::nbt::Tag::End),
+        )],
+    );
     let sync = std::sync::Arc::new(sync);
     let lan = crate::lan::Lan::start_with(sync.clone(), config).unwrap();
     let encoder = crate::lan::chunks::ChunkEncoder::new(
@@ -123,6 +131,17 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Rig, Vec<Receiver<Out>>) {
     );
     hub.ticks = 10;
     hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
+    let clock_layout = sunrise_world::clock_layout::ClockLayout::builtin();
+    let clock_key = crate::lan::hub::clock_sync::ClockSyncKey {
+        hub: hub.identity(),
+        world: 1,
+        layout: clock_layout.id(),
+        clocks: 1,
+        advance_time: true,
+        wire: hub.sync_generation(),
+    };
+    hub.publish_clocks(clock_key, &clock_layout, |_| (0, 0.0, 1.0))
+        .unwrap();
     let mut slab = TestSlab::default();
     let levels = hub.level_keys();
     let mut receivers = Vec::new();

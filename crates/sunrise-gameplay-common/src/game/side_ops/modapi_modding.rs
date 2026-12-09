@@ -1,5 +1,6 @@
 //! Role-dispatched side operations for the `modapi-modding` lane.
 use crate::game::Dim;
+use crate::game::entity::EntityProjection;
 use crate::game::{commands_common::Target, native_server::PlayerRead};
 use core::ops::ControlFlow;
 use mod_api::{
@@ -11,10 +12,11 @@ use mod_api::{
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::Arc;
 use sunrise_assets::resource_source::ResourceSource;
+use sunrise_core::geometry::Aabb;
 use sunrise_core::identifier::Identifier;
 use sunrise_items::items::{ItemStack, Items};
 use sunrise_level::world::World;
-use sunrise_sim::store::{base::EntityBase, key::EntityKey};
+use sunrise_sim::store::{base::EntityBase, cold::ColdBase, key::EntityKey};
 use sunrise_sim::{lan::PlayerSender, mobs::finalize::EquipmentRead, motion::PlayerMotion};
 use sunrise_world::{native_load_context::LoopContext, registry::BlockStateId};
 
@@ -78,6 +80,52 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         key: EntityKey,
     ) -> Option<&'__side_g EntityBase> {
         <Self::State as SideOps>::side_entity_base(lp, self, key)
+    }
+
+    #[inline(always)]
+    fn side_entity_key_of_wire(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        id: u32,
+    ) -> Option<EntityKey> {
+        <Self::State as SideOps>::side_entity_key_of_wire(lp, self, id)
+    }
+
+    #[inline(always)]
+    fn side_entity_cold<'__side_g>(
+        &'__side_g self,
+        lp: &'__side_g crate::game::Turn<Self::TurnSide>,
+        key: EntityKey,
+    ) -> Option<&'__side_g ColdBase> {
+        <Self::State as SideOps>::side_entity_cold(lp, self, key)
+    }
+
+    #[inline(always)]
+    fn side_entity_key_by_uuid(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        uuid: u128,
+    ) -> Option<EntityKey> {
+        <Self::State as SideOps>::side_entity_key_by_uuid(lp, self, uuid)
+    }
+
+    #[inline(always)]
+    fn side_entity_projection<R>(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        target: Target,
+        visit: impl FnOnce(&dyn EntityProjection) -> R,
+    ) -> Option<R> {
+        <Self::State as SideOps>::side_entity_projection(lp, self, target, visit)
+    }
+
+    #[inline(always)]
+    fn side_obstruction_tail(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        obstructs: impl FnMut(Aabb) -> bool,
+    ) -> bool {
+        <Self::State as SideOps>::side_obstruction_tail(lp, self, obstructs)
     }
 
     #[inline(always)]
@@ -766,6 +814,37 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &'a Self::Game<'_>,
         key: EntityKey,
     ) -> Option<&'a EntityBase>;
+    /// The store key wire id `id` names in this side's store: none for a server player body or a dragon part; a client's player replicas have one.
+    fn side_entity_key_of_wire(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<EntityKey>;
+    /// The K4 cold base of `key` in this side's store (server `lv.store`, client replica store).
+    fn side_entity_cold<'a>(
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<&'a ColdBase>;
+    /// The store key of the live entity with this UUID in this side's store: none for a server player body; a client's player replicas have one.
+    fn side_entity_key_by_uuid(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        uuid: u128,
+    ) -> Option<EntityKey>;
+    /// Visits `target`'s row-local projection on this side: server level bodies, or the client's replica bodies.
+    fn side_entity_projection<R>(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        target: Target,
+        visit: impl FnOnce(&dyn EntityProjection) -> R,
+    ) -> Option<R>;
+    /// Whether `obstructs` hits the dragon body or a non-mob `blocksBuilding` entity of this side's store, in that order.
+    fn side_obstruction_tail(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        obstructs: impl FnMut(Aabb) -> bool,
+    ) -> bool;
     /// `EntitiesBackend::player_body`: the record's current exact body, `None` when stale or bodyless.
     fn side_player_body(
         lp: &crate::game::Turn<Self::TurnSide>,

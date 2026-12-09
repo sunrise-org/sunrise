@@ -10,13 +10,17 @@ use sunrise_core::{
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_game_data::Result;
-use sunrise_gameplay_common::game::end_state::{END_SPAWN, GatewayArrival, GatewayJob};
+use sunrise_gameplay_common::game::end_state::{END_SPAWN, EyeOfEnder, GatewayArrival, GatewayJob};
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 #[cfg(test)]
 use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::store::{
-    base::RemovalReason, classes_generated::kind_spec, family::Family, key::EntityKey,
+    base::{BaseFlags, RemovalReason, SHARED_FLAG_ON_FIRE},
+    classes_generated::{EntityC, EyeOfEnderC},
+    family::Family,
+    key::EntityKey,
     occupant::ServerOccupant,
 };
 use sunrise_sim::{mobs::Who, projectiles::ProjectileKind, world_spawn::PlayerSpawnFinder};
@@ -31,7 +35,7 @@ fn live_entity(
         return None;
     };
     let base = store.base(key).filter(|base| !base.is_removed())?;
-    Some((key, kind_spec(base.kind).map(|spec| spec.family)))
+    Some((key, store_family(base.kind)))
 }
 
 /// `TicketType.PORTAL`'s timeout, in ticks.
@@ -63,27 +67,8 @@ pub(in crate::game::server_side) fn fallback_spawn(
 }
 
 impl crate::game::ServerGame<'_> {
-    /// `EyeOfEnder.tick` for the summoned and loaded eyes in store order.
-    #[allow(dead_code)]
-    pub(in crate::game::server_side) fn tick_summoned_eyes(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-    ) {
-        let eyes: Vec<EntityKey> = lp
-            .common
-            .lv
-            .bodies
-            .others
-            .iter()
-            .filter(|(_, other)| other.eye.is_some())
-            .map(|(key, _)| key)
-            .collect();
-        for key in eyes {
-            self.tick_summoned_eye(lp, key);
-        }
-    }
-    /// `EyeOfEnder.tick` for one summoned or loaded eye: it flies on by its motion and shatters on tick 81, dropping nothing.
-    pub(in crate::game) fn tick_summoned_eye(
+    /// `EyeOfEnder.tick` for the eye `key` in its turn of the entity walk: a thrown eye steers to its target, a summoned or loaded one flies on by its motion; on tick 81 it drops its item or shatters.
+    pub(in crate::game) fn tick_eye(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
@@ -91,45 +76,106 @@ impl crate::game::ServerGame<'_> {
         let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
             return;
         };
-        let at = base.position();
-        #[cfg(feature = "state-digest")]
-        let id = base.id.get();
-        // ServerLevel.tick: only entities in entity-ticking chunks tick.
-        if !self.entity_ticking_area(lp)(at.x.floor() as i32, at.z.floor() as i32) {
-            return;
-        }
-        #[cfg(feature = "state-digest")]
-        let dim = lp.common.lv.dim();
-        let Some(eye) = lp
-            .common
-            .lv
-            .bodies
-            .others
-            .get_mut(key)
-            .and_then(|other| other.eye.as_mut())
-        else {
+        let (at, delta, fire) = (base.position(), base.velocity, base.fire_ticks);
+        let visual_fire = base.flags.contains(BaseFlags::HAS_VISUAL_FIRE);
+        let Some(eye) = lp.common.lv.bodies.eyes.get_mut(key) else {
             return;
         };
-        // Entity.baseTick: the eye burns down; its hurt does nothing.
-        if eye.fire_ticks > 0 {
-            eye.fire_ticks -= 1;
-        }
-        eye.synced_fire = eye.fire_ticks > 0 || eye.has_visual_fire;
-        let m = eye.motion;
+        // Entity.baseTick: the eye burns down, and its hurt does nothing.
+        let fire = if fire > 0 { fire - 1 } else { fire };
+        let to = Vec3::new(at.x + delta.x, at.y + delta.y, at.z + delta.z);
+        let steered = eye.target.map(|target| {
+            EyeOfEnder::update_delta(
+                glam::DVec3::new(delta.x, delta.y, delta.z),
+                glam::DVec3::new(to.x, to.y, to.z),
+                target,
+            )
+        });
         eye.life += 1;
         let life = eye.life;
-        let to = Vec3::new(at.x + m.x, at.y + m.y, at.z + m.z);
-        let mut edit = self.edit_server(lp);
-        let _ = edit.set_position(ServerOccupant::Entity(key), to);
+        let occupant = ServerOccupant::Entity(key);
+        {
+            let mut edit = self.edit_server(lp);
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_fire_ticks(fire);
+                if let Some(v) = steered {
+                    actor.set_velocity(Vec3::new(v.x, v.y, v.z));
+                }
+            }
+            // Entity.setSharedFlagOnFire ORs in hasVisualFire.
+            if let Some(mut synced) = edit.synced(occupant)
+                && let Some(mut view) = synced.view::<EntityC>()
+            {
+                let on_fire = SHARED_FLAG_ON_FIRE as i8;
+                let flags = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                let flags = if fire > 0 || visual_fire {
+                    flags | on_fire
+                } else {
+                    flags & !on_fire
+                };
+                let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, flags);
+            }
+            let _ = edit.set_position(occupant, to);
+        }
         if life <= 80 {
             return;
         }
-        edit.remove(key, RemovalReason::Discarded);
-        drop(edit);
-        crate::game::record_departure!(dim, id, "minecraft:eye_of_ender", Some("discarded"));
         let at = [to.x, to.y, to.z];
         self.server_play_sound("minecraft:entity.ender_eye.death", at, 1.0, 1.0);
-        self.server_level_event_at(lp, 2003, at.map(|v| v.floor() as i32), 0);
+        let Some(eye) = self.discard_eye(lp, key) else {
+            return;
+        };
+        if eye.survive {
+            // new ItemEntity(level, x, y, z, getItem()): its own random's spread, 0.2 up.
+            self.spawn_item_own(lp, (*eye.item).clone(), at, 0);
+        } else {
+            self.server_level_event_at(lp, 2003, at.map(|v| v.floor() as i32), 0);
+        }
+    }
+
+    /// Discards the eye `key` out of the store and the eyes column, notifying mods and returning its body for the drop.
+    fn discard_eye(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> Option<EyeOfEnder> {
+        let id = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .filter(|b| !b.is_removed())?
+            .id
+            .get();
+        self.edit_server(lp).remove(key, RemovalReason::Discarded);
+        let eye = lp.common.lv.bodies.eyes.remove(key)?;
+        crate::game::record_departure!(
+            lp.common.lv.dim(),
+            id,
+            "minecraft:eye_of_ender",
+            Some("discarded")
+        );
+        self.native_entity_left(lp, id);
+        Some(eye)
+    }
+
+    /// Writes the eye `key`'s `DATA_ITEM_STACK` slot from its item (`EyeOfEnder.setItem`).
+    pub(in crate::game) fn sync_eye_item(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        let Some(eye) = lp.common.lv.bodies.eyes.get(key) else {
+            return;
+        };
+        let assign = self.display_item_assign(&Some((*eye.item).clone()));
+        self.edit_server_with_bodies(lp, |edit, _| {
+            if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+                && let Some(mut view) = synced.view::<EyeOfEnderC>()
+            {
+                let _ = view.assign(EyeOfEnderC::DATA_ITEM_STACK, assign);
+            }
+        });
     }
 }
 
@@ -160,7 +206,7 @@ impl crate::game::ServerGame<'_> {
             // lasts until the button lets go), then the eye is thrown towards
             // the nearest stronghold if there is one (CONSUME without).
             self.start_using_item(lp);
-            self.throw_ender_eye(lp);
+            self.throw_ender_eye(lp, stack);
             return Ok(true);
         };
         if !use_on_block {
@@ -266,7 +312,6 @@ impl crate::game::ServerGame<'_> {
         // The spikes' crystals join before they light a fire, so a mod that cancels one keeps its fire out.
         self.native_joins_flush(lp, false, 0);
         self.clear_crystal_fire(lp);
-        self.tick_eyes(lp);
         if self.dimension_type(lp).has_ender_dragon_fight {
             self.ensure_exit_portal(lp)?;
         }
@@ -1121,7 +1166,7 @@ impl crate::game::ServerGame<'_> {
         let bodies = &lp.common.lv.bodies;
         let mut out = Vec::new();
         for (key, base) in lp.common.lv.store.iter_live_bases() {
-            let Some(family) = kind_spec(base.kind).map(|spec| spec.family) else {
+            let Some(family) = store_family(base.kind) else {
                 continue;
             };
             let (id, at) = (base.id.get(), base.position());

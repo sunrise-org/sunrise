@@ -1,7 +1,9 @@
 //! Client-side implementations of `side_ops::world` and client-only world/harness helpers.
 use super::*;
 use sunrise_core::geometry::trig::Mth as _;
+use sunrise_gameplay_common::game::LevelEntities;
 use sunrise_gameplay_common::game::end_common::EndGameExt as _;
+use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializationCommonGameExt1 as _;
 use sunrise_gameplay_common::game::native_surface::{ActorAttachments, SideMeta};
 use sunrise_gameplay_common::game::piston_carry_common::PositionChange;
 use sunrise_gameplay_common::game::residency_tick::ResidencyTickGameExt as _;
@@ -259,7 +261,7 @@ impl crate::game::ClientGame<'_> {
             border: lp.common.lv.border.geometry(),
             redstone_experiments,
             cart_boxes: &cart_boxes,
-            store: &lp.common.lv.store,
+            store: LevelEntities::Client(&self.client.replica_store),
             bodies: &mut lp.common.lv.bodies,
             arrow_boxes: &arrow_boxes,
             trigger_hooks: &trigger_hooks,
@@ -505,8 +507,7 @@ impl crate::game::ClientGame<'_> {
         lp.common.lv.persist.transient.remove(&id);
         lp.common.lv.persist.uuids.remove(&id);
         lp.common.lv.persist.score_destroyed.remove(&id);
-        self.common
-            .forget_entity_initialization(&mut lp.common, mod_api::Holder::Entity(id));
+        self.forget_entity_initialization(lp, mod_api::Holder::Entity(id));
         self.common.entity_attachments.remove(&id);
         self.common.entity_attachments.remove_collider(id);
         lp.common.lv.persist.raw.remove(&id);

@@ -5,6 +5,7 @@ use sunrise_gameplay_common::game::entity_sizes_common::synced_pose;
 use sunrise_sim::pose::SizeAnswer;
 use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 impl ClientGame<'_> {
     /// The replica key of the client copy with wire id `id`.
@@ -50,6 +51,17 @@ impl ClientGame<'_> {
         };
         if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
             m.size_answer = Some(answer);
+            // `refreshDimensions` ends in `setBoundingBox(makeBoundingBox())` with the size it took.
+            if let Some(position) = self.client.replica_store.base(key).map(|b| b.position()) {
+                let (width, height, eye) = m.dims();
+                self.client.replica_store.edit().set_bounds(
+                    ClientOccupant(key),
+                    width as f32,
+                    height as f32,
+                    eye as f32,
+                    m.bounds_at(position),
+                );
+            }
         } else if let Some(row) = self.client.replicas.live_pose_mut(key) {
             row.size_answer = Some(answer);
         }

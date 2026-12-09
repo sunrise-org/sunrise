@@ -10,7 +10,7 @@ use sunrise_gameplay_common::game::{
     interactions_common::InteractionState, potions_common::area_effect_cloud_to_nbt,
     tables::GameItems as _,
 };
-use sunrise_items::{item_nbt::item_to_nbt, items::ItemStack};
+use sunrise_items::item_nbt::item_to_nbt;
 use sunrise_sim::{
     entity_nbt::{self, Base, EntityTagWriter, MobSave},
     lan::playerdata::uuid_ints,
@@ -352,6 +352,23 @@ impl ClientGame<'_> {
                 .write(&mut out);
                 out.finish()
             }
+            Some(Target::Eye(_)) => {
+                let e = lp.common.lv.bodies.eyes.get(key)?;
+                let b = self.client.replica_store.base(key)?;
+                let mut tag = entity_nbt::entity_base_tag(
+                    "minecraft:eye_of_ender",
+                    b.position(),
+                    b.velocity,
+                    [b.yaw, b.pitch],
+                    uuid,
+                    None,
+                );
+                // EyeOfEnder.addAdditionalSaveData: its item.
+                if let Tag::Compound(fields) = &mut tag {
+                    fields.insert("Item".into(), item_to_nbt(&e.item, items));
+                }
+                tag
+            }
             Some(Target::Knot(_)) | None => {
                 // These families use specialised client stores instead of a shared Target.
                 let t = tracked?;
@@ -397,24 +414,6 @@ impl ClientGame<'_> {
                             uuid,
                             None,
                         )
-                    }
-                    "minecraft:eye_of_ender" => {
-                        let b = self.client.replica_store.base(key)?;
-                        let mut tag = entity_nbt::entity_base_tag(
-                            &t.kind,
-                            b.position(),
-                            b.velocity,
-                            rotation,
-                            uuid,
-                            None,
-                        );
-                        if let Tag::Compound(fields) = &mut tag {
-                            fields.insert(
-                                "Item".into(),
-                                item_to_nbt(&ItemStack::new("minecraft:ender_eye", 1), items),
-                            );
-                        }
-                        tag
                     }
                     "minecraft:leash_knot" => {
                         let block = *self.client.remote_knots.get(&id)?;

@@ -1789,6 +1789,20 @@ impl crate::game::ServerGame<'_> {
                 }
                 self.kill_body(lp, id);
             }
+            Target::Eye(id) => {
+                #[cfg(feature = "state-digest")]
+                if crate::game::state_transcript::is_recording()
+                    && body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.eyes, id).is_some()
+                {
+                    crate::game::state_transcript::record_departure(
+                        lp.common.lv.dim(),
+                        id,
+                        "minecraft:eye_of_ender",
+                        Some("killed"),
+                    );
+                }
+                self.kill_body(lp, id);
+            }
             Target::Spawner(id) => self.remove_ominous_spawner(lp, id),
             Target::Cloud(id) => self.remove_breath_cloud(lp, id),
             Target::Bolt(id) => self.remove_bolt(lp, id),
@@ -1914,6 +1928,7 @@ impl crate::game::ServerGame<'_> {
         candidates.extend(column_ids(store, &bodies.cushions, Target::Cushion));
         candidates.extend(column_ids(store, &bodies.others, Target::Other));
         candidates.extend(column_ids(store, &bodies.fangs, Target::Fangs));
+        candidates.extend(column_ids(store, &bodies.eyes, Target::Eye));
         // End crystals and the dragon are entities of their own.
         candidates.extend(column_ids(store, &bodies.crystals, Target::Crystal));
         // EnderDragon.isAlive is its health's, through the dying flight too.
@@ -2552,7 +2567,7 @@ impl crate::game::ServerGame<'_> {
             let Some(base) = lp.common.lv.store.base(key).copied() else {
                 return;
             };
-            let Some(family) = kind_spec(base.kind).map(|spec| spec.family) else {
+            let Some(family) = store_family(base.kind) else {
                 return;
             };
             let items = match (&g.common.server_items, g.server.world_tables.0.as_ref()) {
@@ -2700,8 +2715,9 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use crate::game::commands::{body_by_id, body_by_id_mut, entity_id_of, entity_key_of, target_id};
 use crate::game::server_side::ServerState;
 use crate::game::server_side::native_mob_refs::mob_row;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
-use sunrise_sim::store::{base::EntityBase, classes_generated::kind_spec, family::Family};
+use sunrise_sim::store::{base::EntityBase, family::Family};
 
 type LevelStore =
     sunrise_sim::store::entity_store::EntityStore<sunrise_sim::store::occupant::ServerOccupant>;

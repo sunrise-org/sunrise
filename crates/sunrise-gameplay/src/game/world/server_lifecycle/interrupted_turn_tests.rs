@@ -2008,6 +2008,7 @@ mod exit_contract {
 }
 
 #[test]
+#[ignore = "daily"]
 fn stalled_shutdown_holds_world_session_until_pin_releases_and_resume_completes() {
     with_guests(|game| {
         let root = tempfile::tempdir().unwrap();
@@ -2050,6 +2051,7 @@ fn stalled_shutdown_holds_world_session_until_pin_releases_and_resume_completes(
 }
 
 #[test]
+#[ignore = "daily"]
 fn resume_shutdown_panic_retains_server_and_continuation_until_recovery() {
     use sunrise_gameplay_common::game::integrated_link::RetainedShutdownReply;
 
@@ -2092,6 +2094,7 @@ fn resume_shutdown_panic_retains_server_and_continuation_until_recovery() {
 }
 
 #[test]
+#[ignore = "daily"]
 fn initial_shutdown_turn_rest_fault_retains_server_until_recovery() {
     use sunrise_gameplay_common::game::integrated_link::RetainedShutdownReply;
 
@@ -2150,6 +2153,7 @@ fn initial_shutdown_turn_rest_fault_retains_server_until_recovery() {
 }
 
 #[test]
+#[ignore = "daily"]
 fn initial_shutdown_turn_entry_refusal_retains_server_until_recovery() {
     use sunrise_gameplay_common::game::integrated_link::RetainedShutdownReply;
 
@@ -2185,6 +2189,7 @@ fn initial_shutdown_turn_entry_refusal_retains_server_until_recovery() {
 }
 
 #[test]
+#[ignore = "daily"]
 fn integrated_handoff_catches_unwind_and_recovers_retained_shutdown() {
     use std::sync::{Arc, atomic::Ordering, mpsc::channel};
     use std::time::Duration;

@@ -130,7 +130,8 @@ impl crate::game::ServerGame<'_> {
             | Target::Spawner(id)
             | Target::Cloud(id)
             | Target::Bolt(id)
-            | Target::Knot(id) => Some(
+            | Target::Knot(id)
+            | Target::Eye(id) => Some(
                 lp.common
                     .lv
                     .persist
@@ -184,8 +185,6 @@ impl crate::game::ServerGame<'_> {
                     let old = std::mem::replace(slot, new);
                     // Entity.load does not replace the live passenger graph or
                     // the runtime seating state, even for an off-level vehicle.
-                    slot.extra.mount = old.extra.mount;
-                    slot.extra.rider = old.extra.rider;
                     slot.extra.passenger = old.extra.passenger;
                     slot.extra.seat = old.extra.seat;
                     slot.extra.vehicle_body = old.extra.vehicle_body;
@@ -285,7 +284,7 @@ impl crate::game::ServerGame<'_> {
                     .ok_or_else(stale)?
                     .kind
                     .clone();
-                let new = self.other_from_nbt(&mut tag, id, &kind).ok_or_else(stale)?;
+                let new = self.other_from_nbt(&tag, id, &kind).ok_or_else(stale)?;
                 let display = self.read_display_nbt(&kind, &tag);
                 if let Some(display) = &display {
                     crate::game::persist::display::strip_display_nbt(display, &mut tag);
@@ -838,6 +837,46 @@ impl crate::game::ServerGame<'_> {
                 }
                 tag = Tag::Compound(kept);
             }
+            Target::Eye(id) => {
+                let key = entity_key(lp, id)
+                    .filter(|key| lp.common.lv.bodies.eyes.contains(*key))
+                    .ok_or_else(stale)?;
+                let uuid = self.uuid_for(lp, id);
+                let mut loaded = (
+                    *lp.common.lv.store.base(key).ok_or_else(stale)?,
+                    ColdBase::new(),
+                );
+                let at = loaded.0.position();
+                let mut fields = match &tag {
+                    Tag::Compound(fields) => fields.clone(),
+                    _ => Compound::new(),
+                };
+                if fields.get_str("Pos").is_none() {
+                    fields.insert(
+                        "Pos".into(),
+                        Tag::List(
+                            [at.x, at.y, at.z]
+                                .map(|v| Tag::Double(if v == 0.0 { 0 } else { v.to_bits() }))
+                                .to_vec(),
+                        ),
+                    );
+                }
+                EntityBaseCodec
+                    .read_base(&fields, &mut loaded)
+                    .map_err(|()| stale())?;
+                // `EyeOfEnder.readAdditionalSaveData`'s `setItem`; its slot is published below.
+                let item = crate::game::persist::loaded_eye_item(&tag);
+                lp.common
+                    .lv
+                    .bodies
+                    .eyes
+                    .get_mut(key)
+                    .ok_or_else(stale)?
+                    .item = std::sync::Arc::new(item);
+                self.commit_base(lp, key, &loaded.0);
+                self.join_saved_team(lp, id, &tag);
+                set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
+            }
             _ => return Err(stale()),
         }
         let nbt_tags: Vec<JavaString> = match tag.get("Tags") {
@@ -871,6 +910,7 @@ impl crate::game::ServerGame<'_> {
         | Target::Fangs(id)
         | Target::Bolt(id)
         | Target::Cloud(id)
+        | Target::Eye(id)
         | Target::Projectile(id) = t
         {
             if let Some(kept) = kept_passengers
@@ -1228,7 +1268,6 @@ impl crate::game::ServerGame<'_> {
                     pitch: 0.0,
                     interaction: None,
                     knot_check: None,
-                    eye: None,
                 };
                 let mut tag = self.other_to_nbt(lp, &knot, uuid);
                 // BlockAttachedEntity.tick has no baseTick, so only a mod changes the fire.
@@ -1236,6 +1275,11 @@ impl crate::game::ServerGame<'_> {
                     base.write(map, owned::ALL);
                 }
                 tag
+            }
+            Target::Eye(id) => {
+                let key =
+                    entity_key(lp, id).filter(|key| lp.common.lv.bodies.eyes.contains(*key))?;
+                self.eye_to_nbt(lp, key, true)?
             }
         };
         // `Entity.saveWithoutId` writes `Passengers` when the entity is a vehicle,
@@ -1269,7 +1313,8 @@ impl crate::game::ServerGame<'_> {
             | Target::Spawner(id)
             | Target::Cloud(id)
             | Target::Bolt(id)
-            | Target::Knot(id) => Some(id),
+            | Target::Knot(id)
+            | Target::Eye(id) => Some(id),
         } {
             self.put_passengers(lp, &mut tag, id);
         }
@@ -1533,6 +1578,8 @@ impl crate::game::ServerGame<'_> {
             Some(Target::Orb(id))
         } else if bodies.fangs.contains(held) {
             Some(Target::Fangs(id))
+        } else if bodies.eyes.contains(held) {
+            Some(Target::Eye(id))
         } else if bodies.clouds.contains(held) {
             Some(Target::Cloud(id))
         } else if bodies.dragons.contains(held) {

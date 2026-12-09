@@ -1112,7 +1112,11 @@ fn aborting_a_pot_insert_restores_its_named_loot_sequence() {
                 )
                 .unwrap();
                 assert_eq!(loot.random_sequence(TABLE), Some(SEQUENCE));
-                game.server.server_loot.0.set(Some(Arc::new(loot)));
+                let loot = Arc::new(loot);
+                let mut server_items = game.res.items().clone();
+                server_items.set_loot_generation(loot.generation_arc());
+                game.common.server_items = Some(Arc::new(server_items));
+                game.server.server_loot.0.set(Some(loot));
 
                 let pos = [4, 64, 0];
                 place(game, lp, (4, 64, 0), "minecraft:decorated_pot");

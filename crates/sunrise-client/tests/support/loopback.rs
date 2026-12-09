@@ -64,7 +64,19 @@ pub struct Host {
 }
 
 impl Host {
-    pub fn start(sync: SyncData, title: &str, server_known: LocalDataMaps) -> Self {
+    pub fn start(mut sync: SyncData, title: &str, server_known: LocalDataMaps) -> Self {
+        sync.dynamic
+            .registries
+            .entry("minecraft:dimension_type".into())
+            .or_insert_with(|| {
+                [
+                    "minecraft:overworld",
+                    "minecraft:the_nether",
+                    "minecraft:the_end",
+                ]
+                .map(|name| (name.to_owned(), None))
+                .to_vec()
+            });
         let sync = Arc::new(sync);
         let net = NetConfig {
             announce: false,

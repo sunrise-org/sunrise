@@ -962,9 +962,11 @@ mod hostile_target_tests {
             |_, _| {},
             |_, types| {
                 let kind = Arc::new(types.types["minecraft:pufferfish"].clone());
-                fish = Some(
-                    TestMob::new(2, kind, fish_at, 0.0).seen(None, &crate::items::Items::empty()),
-                );
+                fish = Some(TestMob::new(2, kind, fish_at, 0.0).seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                ));
             },
         );
         let fish = fish?;

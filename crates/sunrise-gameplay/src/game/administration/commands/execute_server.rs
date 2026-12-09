@@ -293,17 +293,25 @@ impl crate::game::ServerGame<'_> {
             Some("vehicle") => self.ride_vehicle(lp, entity).into_iter().collect(),
             Some("passengers") => {
                 let mut passengers = self.player_passengers(lp, entity);
-                // Direct runtime children only. Complete mount insertion order is
-                // not modeled; retain the existing mob collection order here.
-                if let Target::Mob(id) | Target::Boat(id) = entity {
+                if let Target::Mob(id) | Target::Boat(id) = entity
+                    && let Some(vehicle) = self.level_occupant(lp, id)
+                {
+                    let store = &lp.common.lv.store;
                     passengers.extend(
-                        lp.common
-                            .lv
-                            .bodies
-                            .mobs
+                        store
+                            .riding()
+                            .passengers_of(vehicle)
                             .iter()
-                            .filter(|(_, m)| m.extra.mount == Some(id) && m.alive() && !m.removed)
-                            .filter_map(|(key, _)| entity_id_of(&lp.common.lv.store, key))
+                            .filter_map(|rider| rider.entity_key())
+                            .filter(|&key| {
+                                lp.common
+                                    .lv
+                                    .bodies
+                                    .mobs
+                                    .get(key)
+                                    .is_some_and(|m| m.alive() && !m.removed)
+                            })
+                            .filter_map(|key| entity_id_of(store, key))
                             .map(Target::Mob),
                     );
                 }

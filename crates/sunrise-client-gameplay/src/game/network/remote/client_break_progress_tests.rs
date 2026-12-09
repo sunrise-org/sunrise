@@ -251,6 +251,14 @@ fn finish_play_test(
     ));
     reader.recv().unwrap();
     reader.recv().unwrap();
+    writer
+        .send(
+            &cfg::Clientbound::RegistryData(
+                crate::game::client_side::remote_tags::built_in_damage_types(),
+            )
+            .encode(),
+        )
+        .unwrap();
     configure(&mut reader, &mut writer);
     writer
         .send(&cfg::Clientbound::FinishConfiguration(Empty).encode())
@@ -261,5 +269,7 @@ fn finish_play_test(
         cfg::Serverbound::decode(id, &body).unwrap(),
         cfg::Serverbound::FinishConfiguration(_)
     ));
+    // The play listener's registries publish before any play packet a test then hands in.
+    game.drain_test_remote_join(lp);
     (reader, writer)
 }

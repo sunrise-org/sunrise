@@ -118,6 +118,14 @@ impl ClientEntityEffects<'_, '_> {
         self.game.remote_dragon_data(self.lp, self.wire, single);
     }
 
+    /// Updates client copy bounds from `onSyncedDataUpdated`: the family bodies take the new value first.
+    fn refresh_size(&mut self) {
+        self.forward();
+        let (index, _, value) = self.entry;
+        self.game
+            .native_synched_size(self.lp, self.wire as u32, self.size_before, *index, value);
+    }
+
     fn local_pose_flags(&mut self, flags: i8) {
         if let Some(pl) = self.lp.common.pl.player.as_mut() {
             pl.sprinting = flags & 0x08 != 0;
@@ -399,9 +407,23 @@ impl ClientEntityEffects<'_, '_> {
 #[cfg(feature = "client")]
 impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
     fn refresh_dimensions(&mut self, _at: ClientOccupant) {
-        let (index, _, value) = self.entry;
-        self.game
-            .native_synched_size(self.lp, self.wire as u32, self.size_before, *index, value);
+        self.refresh_size();
+    }
+
+    fn sniffer_sync_state_and_dimensions(&mut self, _at: ClientOccupant) {
+        self.refresh_size();
+    }
+
+    fn armor_stand_sync_client_flags(&mut self, _at: ClientOccupant) {
+        self.refresh_size();
+    }
+
+    fn phantom_update_size_info(&mut self, _at: ClientOccupant) {
+        self.refresh_size();
+    }
+
+    fn cube_mob_sync_size(&mut self, _at: ClientOccupant) {
+        self.refresh_size();
     }
 
     fn living_set_pos_to_bed(&mut self, _at: ClientOccupant) {
@@ -482,18 +504,14 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
         nautilus_sync_dash_cooldown,
         frog_pose_animations,
         steering_on_synced,
-        sniffer_sync_state_and_dimensions,
         ender_dragon_sync_phase,
-        armor_stand_sync_client_flags,
         hanging_set_direction,
         item_frame_on_item_changed,
         hanging_recalculate_bounding_box,
         enderman_play_stare_sound,
         guardian_reset_attack_target,
-        phantom_update_size_info,
         shulker_rebuild_bounding_box,
         breeze_pose_animations,
-        cube_mob_sync_size,
         sulfur_cube_sync_fuse,
         warden_pose_animations,
         fishing_hook_sync_hooked_entity,

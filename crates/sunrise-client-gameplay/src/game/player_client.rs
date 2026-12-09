@@ -14,9 +14,10 @@ use {
     crate::game::text_displays::Shows,
     crate::game::tutorial,
     sunrise_gameplay_common::game::Hit,
-    sunrise_gameplay_common::game::commands_common::{Target, entity_key_of},
+    sunrise_gameplay_common::game::commands_common::Target,
     sunrise_gameplay_common::game::dragon_common::SPECIAL,
     sunrise_gameplay_common::game::dragon_common::dragon_part_index,
+    sunrise_gameplay_common::game::entity::{DragonPartRef, EntityProjection, ProjectedBody},
     sunrise_gameplay_common::game::game_mode_common::mode_from_id,
     sunrise_gameplay_common::game::pick_ray::PickAccumulator,
     sunrise_gameplay_common::game::pick_ray::pick_ray_segment,
@@ -92,9 +93,8 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
     ) -> Vec3 {
         if let Some(speed) = self
-            .local_vehicle()
-            .and_then(|v| entity_key_of(&lp.common.lv.store, v))
-            .and_then(|key| self.common.mob_speed(&lp.common, key))
+            .local_vehicle_key()
+            .and_then(|key| self.mob_speed(lp, key))
         {
             return speed.scale(1.0 / 20.0);
         }
@@ -240,9 +240,30 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn client_entity_ref_by_wire_id(&self, epoch: WorldEpoch, wire: EntityId) -> Option<EntityRef> {
-        let replica = self.client.replicas.mint_by_wire(wire)?;
+        let replica = self
+            .client
+            .replicas
+            .mint_by_wire(wire)
+            .or_else(|| self.client_part_dragon_replica(wire))?;
         let inc = Incarnation::new(replica.serial.get())?;
-        Some(EntityRef::new(epoch, replica.wire, inc))
+        Some(EntityRef::new(epoch, wire, inc))
+    }
+
+    /// The dragon replica whose part holds `wire` (`ClientLevel.getEntityOrPart`), as server part aliases.
+    fn client_part_dragon_replica(
+        &self,
+        wire: EntityId,
+    ) -> Option<crate::game::client_side::replicas::ReplicaId> {
+        (1..=8u32).find_map(|offset| {
+            let dragon = EntityId::new(wire.get().wrapping_sub(offset))?;
+            let key = self.client.replicas.key_by_wire(dragon)?;
+            if self.client.replica_store.base(key)?.kind
+                != mod_api::__private::entity_types::ENDER_DRAGON
+            {
+                return None;
+            }
+            self.client.replicas.mint_by_wire(dragon)
+        })
     }
 
     /// Exact resolve of `entity`: `None` for another epoch or a replaced replica.
@@ -730,40 +751,19 @@ impl crate::game::ClientGame<'_> {
         let Some(target) = self.native_client_entity_target(lp, entity) else {
             return self.native_client_tracked(entity).map(|(_, pos)| pos);
         };
-        use sunrise_gameplay_common::game::entity::{
-            DragonPartRef, EntityProjection, with_common_entity_projection,
-        };
         fn pos3(e: &dyn EntityProjection) -> [f64; 3] {
             let p = e.projected_position();
             [p.x, p.y, p.z]
         }
         match target {
-            Target::Guest(_) => None,
             Target::Other(_) => self.native_client_tracked(entity).map(|(_, pos)| pos),
-            Target::DragonPart(id) => {
-                lp.common
-                    .lv
-                    .bodies
-                    .dragons
+            Target::Hook(id) => self.client_entity_projection(lp, target, pos3).or_else(|| {
+                self.client
+                    .remote_hooks
                     .iter()
-                    .next()
-                    .and_then(|(key, d)| {
-                        let dragon_id = self.client.replica_store.base(key)?.id.get();
-                        dragon_part_index(dragon_id, id)
-                            .map(|i| pos3(&DragonPartRef::new(id, d, i)))
-                    })
-            }
-            Target::Hook(id) => {
-                with_common_entity_projection(&lp.common, &self.common, target, pos3).or_else(
-                    || {
-                        self.client
-                            .remote_hooks
-                            .iter()
-                            .find(|h| h.id() == id)
-                            .map(|h| [h.position.x, h.position.y, h.position.z])
-                    },
-                )
-            }
+                    .find(|h| h.id() == id)
+                    .map(|h| [h.position.x, h.position.y, h.position.z])
+            }),
             Target::Knot(id) => self
                 .client
                 .remote_knots
@@ -773,17 +773,72 @@ impl crate::game::ClientGame<'_> {
                     let p = sunrise_sim::mobs::leash::knot_state(fence).position;
                     [p.x, p.y, p.z]
                 })
-                .or_else(|| with_common_entity_projection(&lp.common, &self.common, target, pos3)),
+                .or_else(|| self.client_entity_projection(lp, target, pos3)),
             Target::General(id) => {
-                with_common_entity_projection(&lp.common, &self.common, target, pos3).or_else(
-                    || {
-                        let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
-                        let p = self.client.replica_store.base(key)?.position();
-                        Some([p.x, p.y, p.z])
-                    },
-                )
+                let p = self.client_replica_base_by_id(id)?.position();
+                Some([p.x, p.y, p.z])
             }
-            other => with_common_entity_projection(&lp.common, &self.common, other, pos3),
+            other => self.client_entity_projection(lp, other, pos3),
+        }
+    }
+
+    /// The replica base the server's wire id `id` names in this client's store.
+    fn client_replica_base_by_id(&self, id: u32) -> Option<&sunrise_sim::store::base::EntityBase> {
+        let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
+        self.client.replica_store.base(key)
+    }
+
+    /// `with_common_entity_projection` for a client: bodies keyed by this client's replicas.
+    pub(in crate::game) fn client_entity_projection<R>(
+        &self,
+        lp: &crate::game::ClientTurn,
+        target: Target,
+        visit: impl FnOnce(&dyn EntityProjection) -> R,
+    ) -> Option<R> {
+        let key = |id: u32| self.client.replicas.key_by_wire(EntityId::new(id)?);
+        let bodies = &lp.common.lv.bodies;
+        macro_rules! based {
+            ($column:expr, $id:expr) => {{
+                let key = key($id)?;
+                let base = self.client.replica_store.base(key)?;
+                $column
+                    .get(key)
+                    .map(|body| visit(&ProjectedBody::new(body, base)))
+            }};
+        }
+        match target {
+            Target::Player => lp.common.pl.player.as_ref().map(|p| visit(p)),
+            Target::Mob(id) => based!(bodies.mobs, id),
+            Target::Item(id) => based!(bodies.items, id),
+            Target::Orb(id) => based!(bodies.orbs, id),
+            Target::Projectile(id) => based!(bodies.projectiles, id),
+            Target::Stand(id) => based!(bodies.armor_stands, id),
+            Target::Frame(id) => bodies.item_frames.get(key(id)?).map(|e| visit(e)),
+            Target::Painting(id) => bodies.paintings.get(key(id)?).map(|e| visit(e)),
+            Target::Boat(id) => based!(bodies.boats, id),
+            Target::Cart(id) => based!(bodies.carts, id),
+            Target::Crystal(id) => bodies.crystals.get(key(id)?).map(|e| visit(e)),
+            Target::Dragon(id) => bodies.dragons.get(key(id)?).map(|e| visit(e)),
+            Target::Cushion(id) => based!(bodies.cushions, id),
+            Target::Tnt(id) => based!(bodies.tnts, id),
+            Target::Falling(id) => based!(bodies.falling, id),
+            Target::Rocket(id) => based!(bodies.rockets, id),
+            Target::Cloud(id) => bodies.clouds.get(key(id)?).map(|e| visit(e)),
+            Target::Bolt(id) => based!(bodies.bolts, id),
+            Target::Hook(id) => based!(bodies.hooks, id),
+            Target::Trident(id) => based!(bodies.tridents, id),
+            Target::Fangs(id) => based!(bodies.fangs, id),
+            Target::Spawner(id) => based!(bodies.ominous_spawners, id),
+            Target::Eye(id) => based!(bodies.eyes, id),
+            Target::Knot(id) => bodies.knots.get(key(id)?).map(|e| visit(e)),
+            Target::General(id) => based!(bodies.general, id),
+            Target::DragonPart(id) => {
+                let (key, dragon) = bodies.dragons.iter().next()?;
+                let dragon_id = self.client.replica_store.base(key)?.id.get();
+                let part = dragon_part_index(dragon_id, id)?;
+                Some(visit(&DragonPartRef::new(id, dragon, part)))
+            }
+            Target::Guest(_) | Target::Other(_) => None,
         }
     }
 

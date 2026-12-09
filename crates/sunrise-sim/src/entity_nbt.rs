@@ -3369,13 +3369,13 @@ mod tests {
                     let saved = match id {
                         "minecraft:armor_stand" => armor_stand_to_nbt(
                             &stand,
-                            &test_base(uuid, Vec3::ZERO),
+                            &test_base(uuid, Vec3::new(4.5, 200.0, 4.5)),
                             source,
                             &Default::default(),
                         ),
                         "minecraft:item" => item_entity_to_nbt(
                             &item,
-                            &test_base(uuid, Vec3::ZERO),
+                            &test_base(uuid, Vec3::new(4.5, 200.0, 4.5)),
                             source,
                             &Default::default(),
                         ),
@@ -3386,7 +3386,7 @@ mod tests {
                             mob.persistent = input != Some(1);
                             mob_to_nbt(
                                 &mob,
-                                &test_base(uuid, Vec3::ZERO),
+                                &test_base(uuid, Vec3::new(4.5, 200.0, 4.5)),
                                 source,
                                 None,
                                 |_| None,

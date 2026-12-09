@@ -2,12 +2,13 @@
 //! `DATA_FLAGS_ID` a server's client gets, not the saved order to sit only the server holds.
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+use sunrise_gameplay_common::game::creatures::CreaturesControlGameExt1 as _;
 
 fn reported_sitting(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> serde_json::Value {
-    game.control_mobs_at(&lp.common, 4.0, Vec3::new(8.0, 65.0, 8.0))["near"][0]["sitting"].clone()
+    game.control_mobs_at(lp, 4.0, Vec3::new(8.0, 65.0, 8.0))["near"][0]["sitting"].clone()
 }
 
 #[test]

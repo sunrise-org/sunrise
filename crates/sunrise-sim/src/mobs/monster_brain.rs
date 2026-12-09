@@ -954,7 +954,7 @@ impl B {
                 {
                     return false;
                 }
-                let stuck = m.extra.mount.is_some()
+                let stuck = cx.w.rides.vehicle(cx.base.id.get()).is_some()
                     || m.fluids.in_water
                     || m.has_effect("minecraft:levitation");
                 if !stuck {

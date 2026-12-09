@@ -730,8 +730,7 @@ impl ServerGame<'_> {
                 }
                 "mobs" => {
                     // Observe authoritative AI state without a control-socket race.
-                    let record =
-                        self.harness_owner(lp, |g, lp| Ok(g.control_mobs(&lp.common, 128.0)))?;
+                    let record = self.harness_owner(lp, |g, lp| Ok(g.control_mobs(lp, 128.0)))?;
                     out.push_str(&record.to_string());
                     out.push('\n');
                 }
@@ -1652,6 +1651,7 @@ impl ServerGame<'_> {
 }
 
 use sunrise_gameplay_common::game::GameGameExt1 as _;
+use sunrise_gameplay_common::game::creatures::CreaturesControlGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::commands_common::{body_by_id, entity_key_of};

@@ -436,12 +436,17 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn tick_boat(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
-        id: u32,
+        key: EntityKey,
         b: &mut Boat,
         pos: &mut Vec3,
         vel: &mut Vec3,
         controlled: bool,
     ) {
+        let id = self
+            .side_entity_base(lp, key)
+            .expect("a ticking boat keeps its store base")
+            .id
+            .get();
         b.previous = *pos;
         b.previous_yaw = b.yaw;
         // Entity.commonTick: the client's interpolation, before the boat ticks.
@@ -462,8 +467,6 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let had_status = std::mem::replace(&mut b.status_known, true);
         b.old_status = b.status;
         let (mut water_level, mut land_friction) = (b.water_level, b.land_friction);
-        let key = crate::game::commands_common::entity_key_of(&lp.common.lv.store, id)
-            .expect("a ticking boat holds a store key");
         let base = self
             .side_entity_base(lp, key)
             .expect("a ticking boat keeps its store base");

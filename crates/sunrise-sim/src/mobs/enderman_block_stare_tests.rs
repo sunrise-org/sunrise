@@ -69,11 +69,26 @@ fn the_enderman_itself_never_blocks_a_placement() {
         ]
     };
     for (others, blocked) in [
-        (vec![m.seen(None, &crate::items::Items::empty())], false),
+        (
+            vec![m.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )],
+            false,
+        ),
         (
             vec![
-                m.seen(None, &crate::items::Items::empty()),
-                other.seen(None, &crate::items::Items::empty()),
+                m.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                ),
+                other.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                ),
             ],
             true,
         ),

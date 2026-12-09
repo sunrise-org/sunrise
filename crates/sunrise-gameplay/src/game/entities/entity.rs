@@ -1149,6 +1149,11 @@ impl crate::game::ServerGame<'_> {
                 1.0,
             );
         }
+        let rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+            lp.common.lv.store.view(),
+            self.server.levels.0.directory(),
+            &self.server.players,
+        );
         let movement = sunrise_sim::block_contact::bounce(
             &mut sunrise_sim::health::DamageLevel::of(
                 &mut lp.common.lv.world,
@@ -1158,6 +1163,7 @@ impl crate::game::ServerGame<'_> {
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
                 server_damage_tags!(self),
+                &rides,
             )
             .no_push(),
             sunrise_sim::block_contact::Contact {
@@ -1203,6 +1209,11 @@ impl crate::game::ServerGame<'_> {
         if !step_listens(step.contact.state) {
             return Vec::new();
         }
+        let rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+            lp.common.lv.store.view(),
+            self.server.levels.0.directory(),
+            &self.server.players,
+        );
         let mut level = sunrise_sim::health::DamageLevel::of(
             &mut lp.common.lv.world,
             self.common.level_data.game_time,
@@ -1211,6 +1222,7 @@ impl crate::game::ServerGame<'_> {
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
             server_damage_tags!(self),
+            &rides,
         );
         step_on(StepLevel::Server(&mut level), step, velocity)
     }
@@ -1608,6 +1620,11 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
         };
+        let rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+            lp.common.lv.store.view(),
+            self.server.levels.0.directory(),
+            &self.server.players,
+        );
         let mut level = sunrise_sim::health::DamageLevel::lent(
             &lp.common.lv.world,
             self.common.level_data.game_time,
@@ -1617,6 +1634,7 @@ impl crate::game::ServerGame<'_> {
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
             server_damage_tags!(self),
+            &rides,
         )
         .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None))
         .with_reads(crate::game::entity_server::hit_reads_of!(lp; self));
@@ -1914,6 +1932,57 @@ pub(in crate::game) use player_victim_causer;
 /// (`$lend`: the attacker the site holds a live borrow of, built with `HitLend`, or `None` where
 /// it cannot lend one).
 macro_rules! damage_level_at {
+    ($dim:expr; $lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)? => $level:ident) => {
+        let __rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+            $lp.common.lv.store.view(),
+            $game.server.levels.0.directory(),
+            &$game.server.players,
+        );
+        let $level = &mut crate::game::entity_server::effects_first(
+            crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $dim),
+            sunrise_sim::health::DamageLevel::of(
+                &mut $lp.common.lv.world,
+                $game.common.level_data.game_time,
+                $game.common.pack.assets.registry,
+                Some(server_world_items!($game)),
+                Some(&$game.common.pack.block_registries),
+                &$game.common.damage_hooks,
+                server_damage_tags!($game),
+                &__rides,
+            )
+            .attacked_by($attack)
+            .no_push()
+            .with_variants(world_variants!($game))
+            .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
+        )
+        .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))
+        $(.with_player_equipment($equipment))?;
+    };
+    ($dim:expr; $lp:expr; $game:ident, $attack:expr, $credit:expr, $lend:expr => $level:ident) => {
+        let __rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+            $lp.common.lv.store.view(),
+            $game.server.levels.0.directory(),
+            &$game.server.players,
+        );
+        let $level = &mut crate::game::entity_server::effects_first(
+            crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $dim),
+            sunrise_sim::health::DamageLevel::of(
+                &mut $lp.common.lv.world,
+                $game.common.level_data.game_time,
+                $game.common.pack.assets.registry,
+                Some(server_world_items!($game)),
+                Some(&$game.common.pack.block_registries),
+                &$game.common.damage_hooks,
+                server_damage_tags!($game),
+                &__rides,
+            )
+            .attacked_by($attack)
+            .with_knockback_credit($credit)
+            .with_variants(world_variants!($game))
+            .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
+        )
+        .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game));
+    };
     ($dim:expr; $lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
         &mut crate::game::entity_server::effects_first(
             crate::game::entity_server::hit_effects_of!($lp; $game, $lend; $dim),
@@ -1925,6 +1994,11 @@ macro_rules! damage_level_at {
                 Some(&$game.common.pack.block_registries),
                 &$game.common.damage_hooks,
                 server_damage_tags!($game),
+                &crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+                    $lp.common.lv.store.view(),
+                    $game.server.levels.0.directory(),
+                    &$game.server.players,
+                ),
             )
             .attacked_by($attack)
             .no_push()
@@ -1945,6 +2019,11 @@ macro_rules! damage_level_at {
                 Some(&$game.common.pack.block_registries),
                 &$game.common.damage_hooks,
                 server_damage_tags!($game),
+                &crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+                    $lp.common.lv.store.view(),
+                    $game.server.levels.0.directory(),
+                    &$game.server.players,
+                ),
             )
             .attacked_by($attack)
             .with_knockback_credit($credit)
@@ -1955,6 +2034,16 @@ macro_rules! damage_level_at {
     };
 }
 macro_rules! damage_level_of {
+    ($lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)? => $level:ident) => {
+        crate::game::entity_server::damage_level_at!(
+            $lp.common.lv.store.level(); $lp; $game, $attack, no_push, $lend $(, $equipment)? => $level
+        );
+    };
+    ($lp:expr; $game:ident, $attack:expr, $credit:expr, $lend:expr => $level:ident) => {
+        crate::game::entity_server::damage_level_at!(
+            $lp.common.lv.store.level(); $lp; $game, $attack, $credit, $lend => $level
+        );
+    };
     ($lp:expr; $game:ident, $attack:expr, no_push, $lend:expr $(, $equipment:expr)?) => {
         crate::game::entity_server::damage_level_at!(
             $lp.common.lv.store.level(); $lp; $game, $attack, no_push, $lend $(, $equipment)?

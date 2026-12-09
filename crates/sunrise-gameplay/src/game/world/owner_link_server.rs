@@ -1,7 +1,9 @@
 use serde_json::json;
 use std::sync::Arc;
 use sunrise_gameplay_common::game::blockctl::BlockctlGameExt1;
+use sunrise_gameplay_common::game::creatures::CreaturesControlGameExt1 as _;
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+use sunrise_gameplay_common::game::remote::RemoteStatusGameExt1 as _;
 use sunrise_gameplay_common::game::{
     lan_common::LanSettings,
     owner_link::{ControlRequest, OwnerRequest, Snapshot},
@@ -124,7 +126,7 @@ impl crate::game::ServerGame<'_> {
             ControlRequest::Simulation(reply) => {
                 let out = self
                     .in_owner_level(lp, |g, lp| {
-                        json!({ "game_time": g.level_data.game_time, "projectiles": g.projectiles_status(&lp.common) })
+                        json!({ "game_time": g.level_data.game_time, "projectiles": g.projectiles_status(lp) })
                     })
                     .unwrap_or_else(|_| json!({ "error": OWNER_LEVEL_REFUSED }));
                 let _ = reply.send(out);
@@ -162,7 +164,7 @@ impl crate::game::ServerGame<'_> {
                 reply,
             } => {
                 let out = self
-                    .in_owner_level(lp, |g, lp| g.control_mobs_at(&lp.common, radius, center))
+                    .in_owner_level(lp, |g, lp| g.control_mobs_at(lp, radius, center))
                     .unwrap_or_else(|_| json!({ "error": OWNER_LEVEL_REFUSED }));
                 let _ = reply.send(out);
             }

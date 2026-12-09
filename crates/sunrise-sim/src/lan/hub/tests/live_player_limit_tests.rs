@@ -1,6 +1,6 @@
 //! The player limit a mod sets (`set_max_players`) is the one the server list, the Login
 //! packet and the login check all read, not the fixed `max-players` the server started with.
-use super::pending_move_tests::with_input_context;
+use super::pending_move_tests::with_input_context_in;
 use super::*;
 
 const ADDRESS: &str = "127.0.0.1:25565";
@@ -13,7 +13,7 @@ fn login_limit(
 ) -> i32 {
     while rx.try_recv().is_ok() {}
     hub.guests.update(0, |g| g.placed = false);
-    with_input_context(|ctx| {
+    with_input_context_in(overworld(hub), |ctx| {
         if let Some(i) = hub.begin_player_join(1, ctx, slab) {
             hub.send_commands(i, hub.commands_packet(mode_of(hub, slab, i).permission));
             hub.finish_player_join(i, ctx, slab);

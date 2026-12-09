@@ -608,18 +608,12 @@ pub fn datapack_active_world_entities_unobstructed<'g, G: SideGame<'g>>(
     if mob_obstructs {
         return Ok(false);
     }
-    Ok(!obstruction_tail(
-        &lp.common.lv.store,
-        &lp.common.lv.bodies,
-        obstructs,
-    ))
+    Ok(!game.side_obstruction_tail(lp, obstructs))
 }
 
 /// Whether `obstructs` hits the dragon body or any non-mob `blocksBuilding` entity, in that order; mobs are the caller's search.
-pub fn obstruction_tail(
-    store: &sunrise_sim::store::entity_store::EntityStore<
-        sunrise_sim::store::occupant::ServerOccupant,
-    >,
+pub fn obstruction_tail<O: sunrise_sim::store::column::OccupantKey>(
+    store: &sunrise_sim::store::entity_store::EntityStore<O>,
     bodies: &crate::game::resident_state::LevelBodies,
     mut obstructs: impl FnMut(Aabb) -> bool,
 ) -> bool {

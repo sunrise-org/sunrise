@@ -14,12 +14,12 @@ use sunrise_core::{
     nbt::{Compound, JavaString, Tag},
 };
 use sunrise_gameplay::teleport_transition::{Pose, Transition, absolute_pitch};
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::{
     lan::{PlayerKey, player_record::PlayerBody, track::ConnIncarnation},
     store::{
         base::{EntityBase, RemovalReason},
-        classes_generated::kind_spec,
         cold::ColdBase,
         departures::DepartureEvent,
         entity_store::{EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerTransferEdit},
@@ -2030,8 +2030,7 @@ impl GameTransferSteps<'_, '_> {
                 let Some(family) = dest
                     .store
                     .base(dst)
-                    .and_then(|base| kind_spec(base.kind))
-                    .map(|spec| spec.family)
+                    .and_then(|base| store_family(base.kind))
                 else {
                     continue;
                 };
@@ -2303,7 +2302,10 @@ impl TransferPublisher for GamePublisher<'_, '_> {
                 crate::game::record_departure!(
                     dim,
                     record.id.get(),
-                    kind_spec(record.kind).map_or("", |spec| spec.id),
+                    sunrise_gameplay_common::game::native_entity_refs_common::store_kind_id(
+                        record.kind
+                    )
+                    .unwrap_or_default(),
                     Some("changed_dimension")
                 );
             }

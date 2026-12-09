@@ -334,7 +334,8 @@ pub fn client_sounds(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>)
         let t = m.ambient_timer;
         m.ambient_timer = m.ambient_timer.wrapping_add(1);
         if roll < t {
-            m.ambient_timer = m.ambient_interval().wrapping_neg();
+            let ridden = m.rider.is_some();
+            m.ambient_timer = m.ambient_interval(ridden).wrapping_neg();
             if let Some(s) = ambient(m)
                 && !m.silent
             {

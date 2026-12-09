@@ -3,20 +3,32 @@
 use super::commands::Target;
 use crate::game::ServerGame;
 use crate::game::loot_facts::{
-    EntityReadScope, OwnedPlayerReads, OwnedPlayerSnapshot, StoreEntityReads, level_id_for_loan,
-    loot_operands,
+    EntityReadScope, LootShares, OwnedPlayerReads, OwnedPlayerSnapshot, StoreEntityReads,
+    level_id_for_loan, loot_operands,
 };
-use crate::game::server_side::{ServerTurn, level_loan::LevelLoanScope, players::PlayerKey};
-use mod_api::EntityId;
+use crate::game::server_side::level_loan::{LevelLoanScope, LoanFault};
+use crate::game::server_side::levels::LevelId;
+use crate::game::server_side::{ServerTurn, players::PlayerKey};
+use mod_api::{EntityId, EntityRef, LivingRef};
 use std::num::NonZeroI64;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::identifier::Identifier;
+use sunrise_core::random::{LevelRandom, SeededLootRandom, XoroshiroRandom};
+use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+use sunrise_gameplay_common::game::creatures::death_source::death_hurt_source;
 use sunrise_items::items::ItemStack;
+use sunrise_items::loot_caps::ItemCaps;
+use sunrise_level::random_source::seeded_loot;
 use sunrise_level::world::loan::RandomLoan;
+use sunrise_sim::health::HurtSource;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_world::loot::access::{
-    DamageFacts, LootEntityFacts, LootError, LootFacts, LootOps, LootParam, LootStreams, ParamSet,
+    DamageFacts, LevelRead, LootCx, LootEntityFacts, LootError, LootFacts, LootOps, LootParam,
+    LootSession, LootStreams, ParamSet,
 };
+use sunrise_world::loot::bind::LootGeneration;
+use sunrise_world::loot::roll_random::RollRandom;
+use sunrise_world::loot::tree::TableId;
 use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
 
 /// One loot-context entity, resolved before the roll borrows the game.
@@ -70,6 +82,14 @@ pub(in crate::game) struct DamageRoll<'a> {
     pub source_pos: Option<Vec3>,
 }
 
+/// What a mod listening to `enchanted_entity_loot` is handed (`EnchantedEntityLootEvent`).
+pub(in crate::game) struct EntityAsk<'a> {
+    pub entity: LivingRef,
+    pub source: &'a HurtSource<'a>,
+    /// The roll's attacking entity, as the mod is handed it.
+    pub attacker: Option<EntityRef>,
+}
+
 /// One roll of a table with the context an entity's loot reads; each present field joins the parameter set.
 #[derive(Default)]
 pub(in crate::game) struct EntityRoll<'a> {
@@ -83,6 +103,8 @@ pub(in crate::game) struct EntityRoll<'a> {
     pub credited: Option<(&'a Subject, f32)>,
     pub damage: Option<DamageRoll<'a>>,
     pub seed: Option<NonZeroI64>,
+    /// Asks a mod listening to `enchanted_entity_loot` for each attacker enchantment level the table reads.
+    pub ask: Option<EntityAsk<'a>>,
 }
 
 /// Why a roll produced no stacks.
@@ -111,6 +133,10 @@ impl std::fmt::Display for RollFailure {
     }
 }
 
+fn loan_failure(fault: LoanFault) -> RollFailure {
+    RollFailure::Loan(format!("{fault:?}"))
+}
+
 /// A stack a roll keeps when its caller drops empties.
 pub(in crate::game) fn kept(stack: &ItemStack) -> bool {
     stack.count > 0 && &*stack.item != "minecraft:air"
@@ -128,20 +154,19 @@ pub(in crate::game) struct KillRoll<'a> {
     pub(in crate::game) keep_empty: bool,
 }
 
-fn roll_on_loan(
-    game: &mut ServerGame<'_>,
-    lp: &ServerTurn,
-    loan: &mut RandomLoan,
-    roll: &EntityRoll<'_>,
-) -> Result<Vec<ItemStack>, RollFailure> {
-    let mut operands = loot_operands(game, lp).ok_or(RollFailure::NoTables)?;
-    let (items, tags) = (operands.items, operands.tags);
-    let scope = operands.entity_scope();
-    let generation = items.loot_generation();
-    let table = Identifier::parse(roll.table)
+fn table_id(generation: &LootGeneration, table: &str) -> Result<TableId, RollFailure> {
+    Identifier::parse(table)
         .ok()
         .and_then(|id| generation.table_id(&id))
-        .ok_or(RollFailure::UnknownTable)?;
+        .ok_or(RollFailure::UnknownTable)
+}
+
+/// The roll's `LootFacts` over the level reads `scope` answers from, for one stretch of the roll.
+fn with_facts<R>(
+    roll: &EntityRoll<'_>,
+    scope: EntityReadScope<'_>,
+    f: impl FnOnce(&LootFacts<'_>) -> R,
+) -> Result<R, RollFailure> {
     let this = project(roll.this, scope)?;
     let attacker = project(roll.attacker, scope)?;
     let direct = project(roll.direct_attacker, scope)?;
@@ -150,7 +175,8 @@ fn roll_on_loan(
         .damage
         .as_ref()
         .map(|damage| -> Result<DamageFacts<'_>, RollFailure> {
-            let row = tags
+            let row = scope
+                .tags
                 .damage_row_of(damage.kind)
                 .ok_or(RollFailure::UnknownDamage)?;
             Ok(DamageFacts {
@@ -192,35 +218,233 @@ fn roll_on_loan(
         container: None,
         luck: roll.credited.map_or(0.0, |(_, luck)| luck),
     };
-    let (reads, mut pool, mut effects, caps) = operands.split();
-    let streams = match roll.seed {
-        Some(seed) => LootStreams::Seeded(seed),
-        None => LootStreams::Level {
-            level: &mut loan.random,
-            sequences: &mut pool,
-        },
-    };
-    eval::roll_root(
-        generation,
-        table,
-        streams,
-        LootOps {
-            facts: &facts,
-            reads: &reads,
-            items: &caps,
-            dynamic: None,
-            effects: &mut effects,
-        },
-    )
+    Ok(f(&facts))
+}
+
+/// The roll nobody is asked about, in one stretch on the lent level random, the table's sequence or the roll's seed.
+fn roll_on_loan(
+    game: &mut ServerGame<'_>,
+    lp: &ServerTurn,
+    loan: &mut RandomLoan,
+    roll: &EntityRoll<'_>,
+) -> Result<Vec<ItemStack>, RollFailure> {
+    let mut operands = loot_operands(game, lp).ok_or(RollFailure::NoTables)?;
+    let items = operands.items;
+    let generation = items.loot_generation();
+    let table = table_id(generation, roll.table)?;
+    let scope = operands.entity_scope();
+    with_facts(roll, scope, |facts| {
+        let (reads, mut pool, mut effects, caps) = operands.split();
+        let streams = match roll.seed {
+            Some(seed) => LootStreams::Seeded(seed),
+            None => LootStreams::Level {
+                level: &mut loan.random,
+                sequences: &mut pool,
+            },
+        };
+        eval::roll_root(
+            generation,
+            table,
+            streams,
+            LootOps {
+                facts,
+                reads: &reads,
+                items: &caps,
+                dynamic: None,
+                effects: &mut effects,
+            },
+        )
+    })?
     .map(|rolled| rolled.stacks)
     .map_err(RollFailure::Loot)
+}
+
+/// What a listened roll draws from: the level random its scope lends, a sequence lent out of the pool, or the roll's seed.
+enum ListenedStream {
+    Level,
+    Sequence {
+        id: String,
+        lent: Option<XoroshiroRandom>,
+    },
+    Seeded(SeededLootRandom),
+}
+
+impl ListenedStream {
+    fn random<'a>(
+        &'a mut self,
+        level: &'a mut LevelRandom,
+    ) -> Result<&'a mut dyn RollRandom, LootError> {
+        match self {
+            Self::Level => Ok(level),
+            Self::Sequence {
+                lent: Some(random), ..
+            } => Ok(random),
+            Self::Sequence { id, lent: None } => Err(LootError::Owner(format!(
+                "the random sequence {id} is not lent to the roll"
+            ))),
+            Self::Seeded(random) => Ok(random),
+        }
+    }
+}
+
+/// A roll with a mod listening to `enchanted_entity_loot`: each stretch rebuilds the live operands, and the mod is asked with the game whole.
+struct ListenedRoll<'r, 's, 'g, 'c> {
+    scope: &'r mut LevelLoanScope<'s, 'g, RandomLoan>,
+    shares: &'r LootShares,
+    caps: &'r ItemCaps<'c>,
+    roll: &'r EntityRoll<'r>,
+    ask: &'r EntityAsk<'r>,
+    stream: ListenedStream,
+    world_seed: i64,
+    /// The first reason the owner refused, so the roll fails as an unasked one would.
+    failure: Option<RollFailure>,
+}
+
+fn fail(failure: &mut Option<RollFailure>, fault: RollFailure) -> LootError {
+    let error = LootError::Owner(fault.to_string());
+    failure.get_or_insert(fault);
+    error
+}
+
+impl ListenedRoll<'_, '_, '_, '_> {
+    /// Lends the table's sequence out of the pool until the next ask.
+    fn lend_sequence(&mut self) -> Result<(), LootError> {
+        let ListenedStream::Sequence { id, lent } = &mut self.stream else {
+            return Ok(());
+        };
+        let seed = self.world_seed;
+        match self
+            .scope
+            .run(|game, _, _| game.server.rand_sequences.lend(id.as_str(), seed))
+        {
+            Ok(random) => {
+                *lent = Some(random);
+                Ok(())
+            }
+            Err(fault) => Err(fail(&mut self.failure, loan_failure(fault))),
+        }
+    }
+
+    /// Gives the lent sequence back to the pool, where the mod's host or the save reach it.
+    fn return_sequence(&mut self) -> Result<(), LootError> {
+        let ListenedStream::Sequence { id, lent } = &mut self.stream else {
+            return Ok(());
+        };
+        let Some(random) = lent.take() else {
+            return Ok(());
+        };
+        let mut back = Some(random);
+        let returned = self.scope.run(|game, _, _| {
+            if let Some(random) = back.take() {
+                game.server.rand_sequences.give_back(id.clone(), random);
+            }
+        });
+        *lent = back;
+        returned.map_err(|fault| fail(&mut self.failure, loan_failure(fault)))
+    }
+
+    /// `EnchantedEntityLootEvent` with the level random parked in the level, so a draw the mod makes lands in it.
+    fn ask_parked(&mut self, enchantment: &Identifier, level: i32) -> Result<u32, LoanFault> {
+        let ask = self.ask;
+        self.scope.park()?;
+        let asked = self.scope.run_parked(|game, lp| {
+            let mut asked = level.max(0).unsigned_abs();
+            game.native_enchanted_entity_loot(
+                lp,
+                ask.entity,
+                ask.source,
+                ask.attacker,
+                enchantment,
+                &mut asked,
+            );
+            asked
+        })?;
+        self.scope.resume()?;
+        Ok(asked)
+    }
+
+    /// Rolls `table` over this session, giving the lent sequence back whatever the outcome.
+    fn roll_root(
+        &mut self,
+        generation: &LootGeneration,
+        table: TableId,
+    ) -> Result<Vec<ItemStack>, LootError> {
+        let rolled = self.lend_sequence().and_then(|()| {
+            // A first stretch refuses a stale entity or an unknown damage type before anything is drawn.
+            self.with(|_| Ok(()))?;
+            eval::roll_root_in(generation, table, &mut *self)
+        });
+        let returned = self.return_sequence();
+        rolled.and_then(|root| returned.map(|()| root.stacks))
+    }
+}
+
+impl<'r, 'c> LootSession<'r, ItemCaps<'c>> for ListenedRoll<'r, '_, '_, 'c> {
+    fn items(&self) -> &'r ItemCaps<'c> {
+        self.caps
+    }
+
+    fn with<R>(
+        &mut self,
+        f: impl FnOnce(&mut LootCx<'_, '_, ItemCaps<'c>>) -> Result<R, LootError>,
+    ) -> Result<R, LootError> {
+        let Self {
+            scope,
+            shares,
+            caps,
+            roll,
+            stream,
+            failure,
+            ..
+        } = self;
+        let ran = scope.run(
+            |game, lp, loan| -> Result<Result<R, LootError>, RollFailure> {
+                let mut operands = shares.operands(game, lp).ok_or(RollFailure::NoTables)?;
+                let entities = operands.entity_scope();
+                with_facts(roll, entities, |facts| -> Result<R, LootError> {
+                    let (reads, mut effects) = operands.split_live();
+                    let mut cx = LootCx {
+                        ops: LootOps {
+                            facts,
+                            reads: &reads,
+                            items: *caps,
+                            dynamic: None,
+                            effects: &mut effects,
+                        },
+                        stream: stream.random(&mut loan.random)?,
+                    };
+                    f(&mut cx)
+                })
+            },
+        );
+        match ran {
+            Ok(Ok(stepped)) => stepped,
+            Ok(Err(fault)) => Err(fail(failure, fault)),
+            Err(fault) => Err(fail(failure, loan_failure(fault))),
+        }
+    }
+
+    fn level(&mut self, read: LevelRead<'_>) -> Result<i32, LootError> {
+        let LevelRead::Attacker { enchantment, level } = read else {
+            return Ok(read.level());
+        };
+        self.return_sequence()?;
+        let asked = self
+            .ask_parked(enchantment, level)
+            .map_err(|fault| fail(&mut self.failure, loan_failure(fault)))?;
+        self.lend_sequence()?;
+        Ok(i32::try_from(asked).unwrap_or(i32::MAX))
+    }
 }
 
 impl ServerGame<'_> {
     /// `target` as a loot-context entity: a player's snapshot, else a store entity's key; None for a stale or unprojectable one.
     pub(in crate::game) fn loot_subject(&self, lp: &ServerTurn, target: Target) -> Option<Subject> {
         match target {
-            Target::Player => self.player_loot_subject(lp, self.server.players.actor()?),
+            Target::Player => self.player_loot_subject(
+                lp,
+                self.server.players.actor().unwrap_or(PlayerKey::CONSOLE),
+            ),
             Target::Guest(conn) => {
                 let key = self.server.lan.as_ref()?.hub.guest(conn)?.player;
                 self.player_loot_subject(lp, key)
@@ -250,13 +474,37 @@ impl ServerGame<'_> {
         let players = &self.server.players;
         let name = match players.identity(key) {
             Some(identity) => &*identity.name,
-            None => players
-                .actor_name()
-                .filter(|_| players.actor() == Some(key))?,
+            None if players.actor().unwrap_or(PlayerKey::CONSOLE) == key => {
+                self.acting_player_name(lp)
+            }
+            None => return None,
         };
         let tags = self.server.world_tables.0.as_ref()?.tag_generation();
         let view = self.view_player(lp, key).ok()?;
-        OwnedPlayerSnapshot::from_view(&view, tags, name).map(Subject::Player)
+        OwnedPlayerSnapshot::from_view(&view, tags, name, self.common.level.player_uuid)
+            .map(Subject::Player)
+    }
+
+    /// The handle of whatever `target` names now, for a mod's event.
+    fn loot_target_ref(&self, lp: &ServerTurn, target: Target) -> Option<EntityRef> {
+        let wire = u32::try_from(self.network_entity_id(lp, target)?).ok()?;
+        self.server_mint_entity(lp, wire)
+    }
+
+    /// The entity `/loot ... kill` names, with a mod to ask: `EnchantedEntityLootEvent` needs a `LivingEntity`, and any other entity's table is not asked about.
+    pub(in crate::game) fn listened_kill_target(
+        &self,
+        lp: &ServerTurn,
+        target: Target,
+    ) -> Option<LivingRef> {
+        if !mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot) {
+            return None;
+        }
+        let (Target::Mob(_) | Target::Stand(_) | Target::Dragon(_) | Target::Guest(_)) = target
+        else {
+            return None;
+        };
+        self.loot_target_ref(lp, target).map(LivingRef::new)
     }
 
     /// `LootTable.getRandomItems` of `roll.table`, on the level random lent for it, the table's sequence or the roll's seed.
@@ -266,12 +514,60 @@ impl ServerGame<'_> {
         roll: &EntityRoll<'_>,
     ) -> Result<Vec<ItemStack>, RollFailure> {
         let level = level_id_for_loan(self, lp).ok_or(RollFailure::NotLoaded)?;
+        let listened = mod_api::__private::listened(mod_api::HookId::EnchantedEntityLoot);
+        if let Some(ask) = roll.ask.as_ref().filter(|_| listened) {
+            return self.roll_listened(lp, level, roll, ask);
+        }
         let mut scope = LevelLoanScope::<RandomLoan>::open(&mut *self, lp, level)
             .map_err(|error| RollFailure::Loan(format!("{error:?}")))?;
         let rolled = scope.run(|game, lp, loan| roll_on_loan(game, &*lp, loan, roll));
         let settled = scope.finish();
-        settled.map_err(|fault| RollFailure::Loan(format!("{fault:?}")))?;
-        rolled.map_err(|fault| RollFailure::Loan(format!("{fault:?}")))?
+        settled.map_err(loan_failure)?;
+        rolled.map_err(loan_failure)?
+    }
+
+    /// The roll with a mod to ask: its tables are shared before the level random is lent, so each stretch borrows only the live level.
+    fn roll_listened(
+        &mut self,
+        lp: &mut ServerTurn,
+        level: LevelId,
+        roll: &EntityRoll<'_>,
+        ask: &EntityAsk<'_>,
+    ) -> Result<Vec<ItemStack>, RollFailure> {
+        let shares = LootShares::of(self).ok_or(RollFailure::NoTables)?;
+        let generation = shares.generation();
+        let table = table_id(generation, roll.table)?;
+        let stream = match (roll.seed, eval::table_sequence(generation, table)) {
+            (Some(seed), _) => ListenedStream::Seeded(seeded_loot(seed.get())),
+            (None, Some(sequence)) => ListenedStream::Sequence {
+                id: sequence.as_str().to_owned(),
+                lent: None,
+            },
+            (None, None) => ListenedStream::Level,
+        };
+        let registries = shares.registries();
+        let caps = shares.caps(&registries);
+        let world_seed = self.common.level.seed;
+        let mut scope = LevelLoanScope::<RandomLoan>::open(&mut *self, lp, level)
+            .map_err(|error| RollFailure::Loan(format!("{error:?}")))?;
+        let mut session = ListenedRoll {
+            scope: &mut scope,
+            shares: &shares,
+            caps: &caps,
+            roll,
+            ask,
+            stream,
+            world_seed,
+            failure: None,
+        };
+        let rolled = session.roll_root(generation, table);
+        let failure = session.failure.take();
+        let settled = scope.finish();
+        settled.map_err(loan_failure)?;
+        if let Some(failure) = failure {
+            return Err(failure);
+        }
+        rolled.map_err(RollFailure::Loot)
     }
 
     /// The drops of `/loot ... kill`: the damage is `magic()`, as vanilla's, whose source names nobody, so the attacker is the command's.
@@ -291,6 +587,14 @@ impl ServerGame<'_> {
         let this = self.loot_subject(lp, target);
         let attacker = killer.and_then(|killer| self.loot_subject(lp, killer));
         let credited = attacker.as_ref().filter(|_| by_player).map(|p| (p, 0.0));
+        let source = death_hurt_source("minecraft:magic", 0);
+        let ask = self
+            .listened_kill_target(lp, target)
+            .map(|entity| EntityAsk {
+                entity,
+                source: &source,
+                attacker: killer.and_then(|killer| self.loot_target_ref(lp, killer)),
+            });
         let roll = EntityRoll {
             table,
             tool: held,
@@ -298,9 +602,10 @@ impl ServerGame<'_> {
             attacker: attacker.as_ref(),
             credited,
             damage: Some(DamageRoll {
-                kind: "minecraft:magic",
+                kind: source.damage_type,
                 source_pos: None,
             }),
+            ask,
             ..EntityRoll::default()
         };
         match self.roll_entity_loot(lp, &roll) {

@@ -200,30 +200,6 @@ impl crate::game::CommonGame<'_> {
             .map_or(value, |definition| definition.sanitize(value))
     }
 
-    /// `Entity.getKnownSpeed` of the mob under `key`, per second: its root vehicle's.
-    pub fn mob_speed(&self, lp: &crate::game::CommonTurn, key: EntityKey) -> Option<Vec3> {
-        let lv = &lp.lv;
-        let mut root = key;
-        while let Some(vehicle) = lv
-            .bodies
-            .mobs
-            .get(root)
-            .and_then(|m| m.extra.mount)
-            .and_then(|id| lv.store.by_id(mod_api::EntityId::new(id)?)?.entity_key())
-            .filter(|k| lv.bodies.mobs.contains(*k))
-        {
-            root = vehicle;
-        }
-        let mob = lv.bodies.mobs.get(root)?;
-        Some(
-            lv.store
-                .base(root)?
-                .position()
-                .subtract(mob.previous)
-                .scale(20.0),
-        )
-    }
-
     /// The armour (head first) and off hand in `EquipmentSlot` order.
     #[allow(dead_code)]
     pub(in crate::game) fn player_equipment(
@@ -414,23 +390,6 @@ impl crate::game::CommonGame<'_> {
             .find(|(_, h)| h.owner_ref.is_some_and(|o| o.uuid() == owner))
     }
 
-    /// The position of the hook `owner` cast this frame.
-    pub fn hook_position(
-        &self,
-        lp: &crate::game::CommonTurn,
-        owner: u128,
-        alpha: f64,
-    ) -> Option<glam::DVec3> {
-        let (key, h) = self.own_hook(lp, owner)?;
-        let at = lp.lv.store.base(key)?.position();
-        let lerp = |a: f64, b: f64| a + (b - a) * alpha;
-        Some(glam::DVec3::new(
-            lerp(h.previous.x, at.x),
-            lerp(h.previous.y, at.y),
-            lerp(h.previous.z, at.z),
-        ))
-    }
-
     /// The hook `owner` cast, for `sunrise-ctl status`.
     pub fn hook_status(
         &self,
@@ -501,6 +460,45 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    /// `Entity.getKnownSpeed` of the mob under `key`, per second: its root vehicle's.
+    fn mob_speed(&self, lp: &crate::game::Turn<Self::TurnSide>, key: EntityKey) -> Option<Vec3> {
+        let mobs = &lp.common.lv.bodies.mobs;
+        let mut root = key;
+        while mobs.contains(root)
+            && let Some(vehicle) = self
+                .side_entity_base(lp, root)
+                .and_then(|base| self.side_entity_vehicle(lp, base.id.get()))
+                .and_then(|id| self.side_entity_key_of_wire(lp, id))
+                .filter(|k| mobs.contains(*k))
+        {
+            root = vehicle;
+        }
+        let mob = mobs.get(root)?;
+        Some(
+            self.side_entity_base(lp, root)?
+                .position()
+                .subtract(mob.previous)
+                .scale(20.0),
+        )
+    }
+
+    /// The position of the hook `owner` cast this frame.
+    fn hook_position(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        owner: u128,
+        alpha: f64,
+    ) -> Option<glam::DVec3> {
+        let (key, h) = self.own_hook(&lp.common, owner)?;
+        let at = self.side_entity_base(lp, key)?.position();
+        let lerp = |a: f64, b: f64| a + (b - a) * alpha;
+        Some(glam::DVec3::new(
+            lerp(h.previous.x, at.x),
+            lerp(h.previous.y, at.y),
+            lerp(h.previous.z, at.z),
+        ))
+    }
+
     /// Run `f` with `hand` acting (`held`, `consume_held`, `swing_arm`).
     fn with_hand<T>(
         &mut self,
@@ -1769,6 +1767,10 @@ pub fn interact_location(point: Vec3, feet: Vec3) -> [f64; 3] {
 use crate::game::native_hooks::base::GameHooks as _;
 
 use crate::game::side_ops::items::ItemsSideGameExt as _;
+
+use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 use crate::game::side_ops::player::PlayerSideGameExt as _;
 

@@ -1287,14 +1287,21 @@ impl crate::game::ServerGame<'_> {
             _ => {}
         }
         after(self, lp, &mut new.mob);
-        let NewMob { base, cold, mob } = new;
+        let NewMob {
+            base,
+            cold,
+            mob,
+            rides,
+        } = new;
         let key = self.admit_new_mob(lp, base, cold, mob);
-        // ConversionType.SINGLE: `to.startRiding(vehicle, false, false)`.
-        self.seat_mob(lp, id);
+        self.seat_pending_rides(lp, &rides);
         self.copy_conversion_attachments(lp, from_id, id, kind);
         if !self.announce_fresh_join(lp, key, id) {
             return None;
         }
+        // Only move riders once the new mob's join has succeeded.
+        self.convert_riding(lp, from_id, id);
+        self.seat_mob(lp, id);
         if nauseous {
             // `finishConversion` calls the hooked `LivingEntity.addEffect` on the resident mob.
             self.add_mob_effect(
@@ -1306,12 +1313,6 @@ impl crate::game::ServerGame<'_> {
         }
         let transformed = lp.common.lv.bodies.mobs.get(key)?;
         let transformed_kind = from_kind.as_ref().map(|_| transformed.kind.id.clone());
-        // Only move passengers once the new mob's join has succeeded.
-        for (_, rider) in lp.common.lv.bodies.mobs.iter_mut() {
-            if rider.extra.mount == Some(from_id) {
-                rider.extra.mount = Some(id);
-            }
-        }
         if let (Some(from_kind), Some(transformed_kind)) = (from_kind, transformed_kind) {
             self.native_living_conversion_post(lp, from_id, &from_kind, id, &transformed_kind);
         }
@@ -1340,6 +1341,7 @@ impl crate::game::ServerGame<'_> {
             base,
             cold: sunrise_sim::store::cold::ColdBase::new(),
             mob,
+            rides: Vec::new(),
         })
     }
     pub(in crate::game) fn create_mob_reason(
@@ -2636,7 +2638,8 @@ impl crate::game::ServerGame<'_> {
                 MobEvent::Tamed { .. }
                 | MobEvent::Buck { .. }
                 | MobEvent::StabDismount { .. }
-                | MobEvent::EjectPassengers { .. } => self.mount_event(lp, &e),
+                | MobEvent::EjectPassengers { .. }
+                | MobEvent::StopRiding { .. } => self.mount_event(lp, &e),
                 MobEvent::IronGolemHit {
                     target,
                     amount,
@@ -2846,8 +2849,9 @@ impl crate::game::ServerGame<'_> {
                 }
                 MobEvent::Spawn { mob, at } => {
                     let id = commit_next_entity_id(&mut self.server.next_entity);
-                    if let Some(NewMob { base, cold, mob }) =
-                        Self::unadmitted_mob(id, sunrise_sim::save::random_uuid(), at, *mob)
+                    if let Some(NewMob {
+                        base, cold, mob, ..
+                    }) = Self::unadmitted_mob(id, sunrise_sim::save::random_uuid(), at, *mob)
                     {
                         let key = self.admit_new_mob(lp, base, cold, mob);
                         self.announce_fresh_join(lp, key, id);
@@ -3423,9 +3427,7 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 MobEvent::StartRiding { rider, vehicle } => {
-                    if self.with_lent_mobs(lp, |_, _, mobs| {
-                        sunrise_sim::mobs::riders::start_riding(mobs, rider, vehicle)
-                    }) {
+                    if self.mob_goal_start_riding(lp, rider, vehicle) {
                         self.seat_mob(lp, rider);
                         self.break_leash(lp, rider, true, false);
                         // sendEventAndTriggers: the server players already on it.
@@ -5098,7 +5100,12 @@ impl crate::game::ServerGame<'_> {
             }
         }));
         if let Some(mob) = lp.common.lv.bodies.mobs.get(key) {
-            let mounted = mob.extra.mount.is_some();
+            let mounted = lp
+                .common
+                .lv
+                .store
+                .riding()
+                .is_passenger(ServerOccupant::Entity(key));
             let removed = mob.removed;
             if !removed && (mounted || self.has_seated_passengers(lp, id)) {
                 self.finish_mob_removal(lp, id);
@@ -5297,11 +5304,11 @@ impl crate::game::ServerGame<'_> {
                     && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                 {
                     m.attacker_aim = aim;
-                    let level = crate::game::entity_server::damage_level_at!(hit_dim; lp;
+                    crate::game::entity_server::damage_level_at!(hit_dim; lp;
                         self,
                         &attack,
                         &mut credit,
-                        None
+                        None => level
                     );
                     m.knockback(&mut base, level, power, x, z, &source, 0.0);
                     m.attacker_aim = None;
@@ -6280,53 +6287,9 @@ impl crate::game::ServerGame<'_> {
                 lp.pl.combat.0.explosion_in_water = false;
                 result?;
             }
-            (kind @ (ProjectileKind::Potion(..) | ProjectileKind::ExperienceBottle), hit) => {
+            (ProjectileKind::Potion(..) | ProjectileKind::ExperienceBottle, hit) => {
                 self.projectile_hit_landed_event(lp, shot, p.owner, hit);
-                let bottle;
-                let stack = match kind {
-                    ProjectileKind::Potion(stack, _) => stack,
-                    _ => {
-                        bottle = Box::new(ItemStack::new("minecraft:experience_bottle", 1));
-                        &bottle
-                    }
-                };
-                let block = match hit {
-                    Hit::Block { pos, face, .. } => Some((
-                        pos,
-                        Direction::approximate_nearest(Vec3::new(
-                            f64::from(face[0]),
-                            f64::from(face[1]),
-                            f64::from(face[2]),
-                        )),
-                    )),
-                    _ => None,
-                };
-                let mob = match hit {
-                    Hit::Entity {
-                        who: Who::Player, ..
-                    } => lp.common.pl.player.as_ref().map(|pv| pv.position),
-                    Hit::Entity {
-                        who: Who::Mob(id), ..
-                    } => self.mob_and_base(lp, id).map(|(_, _, b)| b.position()),
-                    _ => None,
-                };
-                let owner = self.potion_owner(lp, p.owner);
-                let item = stack.item.to_string();
-                self.splash(
-                    lp,
-                    stack,
-                    at,
-                    mob,
-                    block,
-                    p.age,
-                    shot,
-                    &owner,
-                    self.entity_silent(lp, shot),
-                    vel,
-                );
-                if stack.item.as_ref() != "minecraft:experience_bottle" {
-                    self.native_potion_splash(lp, &item, [at.x, at.y, at.z]);
-                }
+                self.potion_impact(lp, key, p, at, hit);
             }
             // LlamaSpit.onHitEntity hurts only when the resolved owner is a live LivingEntity.
             (ProjectileKind::LlamaSpit, Hit::Entity { .. })
@@ -7383,8 +7346,14 @@ impl crate::game::ServerGame<'_> {
         new_mob: NewMob,
     ) -> Option<u32> {
         let id = new_mob.base.id.get();
-        let NewMob { base, cold, mob } = new_mob;
+        let NewMob {
+            base,
+            cold,
+            mob,
+            rides,
+        } = new_mob;
         let key = self.admit_new_mob(lp, base, cold, mob);
+        self.seat_pending_rides(lp, &rides);
         if !self.announce_fresh_join(lp, key, id) {
             return None;
         }
@@ -8162,13 +8131,22 @@ impl crate::game::ServerGame<'_> {
         let mut base = *base;
         let mut events = Vec::new();
         let uuid = self.common.level.player_uuid;
+        let rides = self.mob_rides(lp);
         let others: Vec<_> = lp
             .common
             .lv
             .bodies
             .mobs
             .iter()
-            .filter_map(|(k, m)| Some(seen(m, lp.common.lv.store.base(k)?, uuid, self.items())))
+            .filter_map(|(k, m)| {
+                Some(seen(
+                    m,
+                    lp.common.lv.store.base(k)?,
+                    &rides,
+                    uuid,
+                    self.items(),
+                ))
+            })
             .collect();
         let Some(mut mob) = lp.common.lv.bodies.mobs.remove(key) else {
             return;

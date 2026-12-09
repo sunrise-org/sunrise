@@ -130,7 +130,12 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
     let root = prepared_root(&[STREAMING_INPUTS, MOB_WORLD_INPUTS]);
     let target = Mob::new(kind(), 0.0);
     let target_base = base_of(&target, 2, Vec3::new(0.0, 80.0, 1.6));
-    let others = [target.seen(&target_base, None, &sunrise_sim::items::Items::empty())];
+    let others = [target.seen(
+        &target_base,
+        &sunrise_sim::mobs::EmptyRides,
+        None,
+        &sunrise_sim::items::Items::empty(),
+    )];
     let charging = || {
         let mut m = spear_zombie();
         assert!(start_using_item(&mut m, false));

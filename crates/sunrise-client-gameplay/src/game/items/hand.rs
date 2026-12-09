@@ -487,8 +487,7 @@ impl crate::game::ClientGame<'_> {
             let look = super::view_vector(lp.common.pl.yaw, lp.common.pl.pitch);
             let reach = attack_reach(r, self.own_player_is_creative(lp));
             let boxes: Vec<(usize, Aabb)> = self
-                .common
-                .hittable_mob_boxes(&lp.common, self.local_vehicle())
+                .hittable_mob_boxes(lp, self.local_vehicle())
                 .into_iter()
                 .map(|(_, b)| b)
                 .enumerate()
@@ -657,6 +656,8 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::item_attack::ItemAttackGameExt2 as _;
 
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
+
+use sunrise_gameplay_common::game::spear::SpearGameExt1 as _;
 
 #[cfg(feature = "client")]
 #[cfg(test)]

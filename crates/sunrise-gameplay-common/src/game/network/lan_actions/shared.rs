@@ -100,7 +100,9 @@ mod issue_6825_tests {
         let mut record = TestRecord::new();
         let mut motion = sunrise_sim::motion::PlayerMotion::new(&resources, Vec3::ZERO);
         motion.dimensions = Pose::Standing.dimensions(1.0);
-        record.body_parts().body.install(|_| Box::new(motion));
+        let mut parts = record.body_parts();
+        parts.body.install(|_| Box::new(motion));
+        parts.body.settle(sunrise_sim::lan::HealthApply::Always);
         let set_range = |record: &mut TestRecord, amount: f64, present: bool| {
             record
                 .body_parts()

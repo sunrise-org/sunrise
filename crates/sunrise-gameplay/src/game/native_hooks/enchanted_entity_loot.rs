@@ -8,7 +8,6 @@ impl crate::game::ServerGame<'_> {
     /// `EnchantedEntityLootEvent`), in the middle of the roll. `level` comes
     /// in as the living attacker's level, 0 without one, and what is left in
     /// it is what the table uses.
-    #[allow(dead_code)]
     pub(in crate::game) fn native_enchanted_entity_loot(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,

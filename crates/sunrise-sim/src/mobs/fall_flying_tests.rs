@@ -23,7 +23,7 @@ fn husk(types: &crate::mobs::MobTypes, no_ai: bool, chest_damage: Option<u32>) -
 }
 
 fn tick_once(m: &mut TestMob, w: &MobWorld) {
-    let mut fixture = crate::health::TestLevel::new(2);
+    let mut fixture = crate::health::TestLevel::new(2).with_items(crate::items::Items::empty());
     let mut events = Vec::new();
     assert!(
         tick(
@@ -150,8 +150,12 @@ fn a_grounded_riding_or_levitating_mob_stops_gliding() {
             for no_ai in [false, true] {
                 let mut grounded = husk(types, no_ai, Some(0));
                 grounded.ground.on_ground = true;
-                let mut riding = husk(types, no_ai, Some(0));
-                riding.extra.mount = Some(99);
+                let riding = husk(types, no_ai, Some(0));
+                let rides = crate::mobs::WireRides(vec![(1, 99)]);
+                let riding_world = MobWorld {
+                    rides: &rides,
+                    ..w.clone()
+                };
                 let mut levitating = husk(types, no_ai, Some(0));
                 levitating.add_effect("minecraft:levitation", 200, 0);
                 for (what, mut m) in [
@@ -160,7 +164,8 @@ fn a_grounded_riding_or_levitating_mob_stops_gliding() {
                     ("levitating", levitating),
                 ] {
                     let mut events = Vec::new();
-                    update_fall_flying(&mut m.mob, &m.base, w, &mut events);
+                    let world = if what == "riding" { &riding_world } else { w };
+                    update_fall_flying(&mut m.mob, &m.base, world, &mut events);
                     assert!(!m.extra.fall_flying, "{what}, NoAI {no_ai}");
                     assert!(events.is_empty(), "{what}: no wear");
                 }
@@ -189,7 +194,9 @@ fn a_glider_wears_on_the_twentieth_and_fortieth_glide_ticks() {
                     &mut m.mob,
                     &mut m.base,
                     w,
-                    &mut crate::health::TestLevel::new(2).level(),
+                    &mut crate::health::TestLevel::new(2)
+                        .with_items(crate::items::Items::empty())
+                        .level(),
                     &mut events
                 ));
                 for e in &events {
@@ -330,7 +337,9 @@ fn a_gliding_mob_posts_elytra_glide_on_every_tenth_glide_tick() {
                     &mut m.mob,
                     &mut m.base,
                     w,
-                    &mut crate::health::TestLevel::new(2).level(),
+                    &mut crate::health::TestLevel::new(2)
+                        .with_items(crate::items::Items::empty())
+                        .level(),
                     &mut events
                 ));
                 let glides: Vec<_> = events

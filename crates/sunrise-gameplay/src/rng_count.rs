@@ -218,6 +218,7 @@ mod tests {
                     None,
                     &DamageHooks::NONE,
                     &damage_tags,
+                    &sunrise_sim::mobs::EmptyRides,
                 );
                 let random = damage_level
                     .random()

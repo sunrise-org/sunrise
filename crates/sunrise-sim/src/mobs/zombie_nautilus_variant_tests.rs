@@ -176,6 +176,7 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
             random: &mut random,
             difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
             created: Vec::new(),
+            rides: Vec::new(),
             jockey_rider: None,
         };
         finalize::finalize(
@@ -200,6 +201,7 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
             random: &mut random,
             difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
             created: Vec::new(),
+            rides: Vec::new(),
             jockey_rider: None,
         };
         finalize::finalize(

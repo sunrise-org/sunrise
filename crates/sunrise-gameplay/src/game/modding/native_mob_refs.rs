@@ -179,7 +179,13 @@ impl crate::game::ServerGame<'_> {
                 let Some((other, other_base)) = mob_row(lp, id).filter(|(m, _)| !m.removed) else {
                     return false;
                 };
-                let seen = [other.seen(other_base, self.common.level.player_uuid, self.items())];
+                let rides = self.mob_rides(lp);
+                let seen = [other.seen(
+                    other_base,
+                    &rides,
+                    self.common.level.player_uuid,
+                    self.items(),
+                )];
                 mob.valid_target(
                     &crate::game::server_side::ServerAtRef { g: self, lp }.mob_world_base(&seen),
                     &mobs::goals::TargetFacts::Mob {
@@ -683,7 +689,7 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        mob_body(lp, id).map(mobs::ai::requires_custom_persistence)
+        mob_body(lp, id).map(|m| mobs::ai::requires_custom_persistence(id, m, &self.mob_rides(lp)))
     }
 
     /// `Mob.isNoAi`: the mob stands where it is and its goals do not run,

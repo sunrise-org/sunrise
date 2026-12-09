@@ -294,6 +294,8 @@ pub(in crate::game) mod mob_gear;
 pub(in crate::game) mod mob_level;
 #[path = "mobs/mob_looting.rs"]
 pub(in crate::game) mod mob_looting;
+#[path = "entities/mob_rides.rs"]
+pub(in crate::game) mod mob_rides;
 #[path = "modding/mod_api_host_server.rs"]
 pub(in crate::game) mod mod_api_host_server;
 #[path = "modding/mod_container_openers.rs"]

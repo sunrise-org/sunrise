@@ -234,6 +234,7 @@ impl render::RenderDataSource for ClientMobRender<'_> {
 pub fn render_single_mob(
     mob: &Mob,
     base: &EntityBase,
+    riding: render::Riding,
     models: &ClientMobModels,
     alpha: f32,
     camera: glam::DVec3,
@@ -241,7 +242,7 @@ pub fn render_single_mob(
     light: u32,
     out: &mut Vec<Vertex>,
 ) {
-    render::render_single(mob, base, models, alpha, camera, uv, light, out);
+    render::render_single(mob, base, riding, models, alpha, camera, uv, light, out);
 }
 
 /// A parsed `entity-models.json` document, shared while loading model batches.

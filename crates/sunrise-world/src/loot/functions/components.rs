@@ -196,13 +196,23 @@ pub(super) fn arg_entity<'a>(
     }
 }
 
-/// `CustomData` as the stack sees it: the patch's compound, or nothing once removed or never set.
-fn effective_custom_data(view: &dyn LootStackAccess) -> Result<Option<Compound>, LootError> {
-    match patched(view, CUSTOM_DATA) {
-        Patched::Set(tag) => crate::custom_data::borrow(tag)
+/// Effective `CUSTOM_DATA` for a stack: the patch's compound, nothing once removed, else the item prototype's.
+fn effective_custom_data<I: LootItems>(
+    items: &I,
+    view: &dyn LootStackAccess,
+) -> Result<Option<Compound>, LootError> {
+    let owned = |tag: &Tag| {
+        crate::custom_data::borrow(tag)
             .map(|data| Some(data.into_owned()))
-            .map_err(LootError::Effect),
-        Patched::Removed | Patched::Untouched => Ok(None),
+            .map_err(LootError::Effect)
+    };
+    match patched(view, CUSTOM_DATA) {
+        Patched::Set(tag) => owned(tag),
+        Patched::Removed => Ok(None),
+        Patched::Untouched => match items.stack_components(view)?.get_str(CUSTOM_DATA) {
+            Some(tag) => owned(tag),
+            None => Ok(None),
+        },
     }
 }
 
@@ -260,7 +270,7 @@ fn copy_custom_data<I: LootItems>(
         })
         .collect::<Result<Vec<_>, LootError>>()?;
     let edit = items.edit(stack);
-    let original = effective_custom_data(edit.as_view())?;
+    let original = effective_custom_data(items, edit.as_view())?;
     let mut edited: Option<Tag> = None;
     for (from, to, strategy) in &parsed {
         let Ok(values) = from.get(&root) else {
@@ -496,7 +506,7 @@ pub(super) fn apply<I: LootItems>(
                 .ok_or_else(|| LootError::Effect("set_custom_data: `tag` is not NBT".into()))?;
             let patch = crate::custom_data::borrow(&encoded).map_err(LootError::Effect)?;
             let edit = items.edit(&mut stack);
-            let mut data = effective_custom_data(edit.as_view())?.unwrap_or_default();
+            let mut data = effective_custom_data(items, edit.as_view())?.unwrap_or_default();
             merge_compound(&mut data, &patch);
             put_component(
                 edit,

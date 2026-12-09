@@ -260,7 +260,7 @@ mod tests {
                 &PackOverlay::new(&files),
                 game.res.item_defaults(),
                 |_| {},
-                &crate::game::loot_facts::generation_sources(&tags),
+                &crate::game::loot_facts::generation_sources(&tags, game.res.items()),
             )
             .unwrap();
             game.server.server_loot.0.set(Some(Arc::new(loot)));

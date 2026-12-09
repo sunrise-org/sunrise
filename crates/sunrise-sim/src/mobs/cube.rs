@@ -375,7 +375,7 @@ fn hurt_touching_golems(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &m
     }
     let bounds = m.bounds(base);
     let own = w.teams.of(Who::Mob(base.id.get()));
-    let pushable = m.pushable();
+    let pushable = m.pushable(base.id.get(), w.rides);
     let golems: Vec<u32> = w
         .others_near(bounds)
         .filter(|o| {
@@ -625,7 +625,14 @@ mod golem_touch_tests {
             let mut cube = mob(1, name, Vec3::new(0.5 + x, 64.0, 0.5));
             set_size(&mut cube, size);
             cube.no_ai = no_ai;
-            out = Some((cube, golem.seen(None, &crate::items::Items::empty())));
+            out = Some((
+                cube,
+                golem.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                ),
+            ));
         });
         let (mut cube, golem) = out?;
         let mut events = Vec::new();

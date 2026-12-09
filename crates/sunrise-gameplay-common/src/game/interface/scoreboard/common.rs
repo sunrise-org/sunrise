@@ -1,10 +1,6 @@
 use crate::game::commands_common::Target;
 use sunrise_game_data::scoreboard::{self as sb, Scoreboard};
-use sunrise_sim::{
-    lan::playerdata::ints_uuid,
-    save::uuid_text,
-    store::{base::EntityBase, occupant::ServerOccupant},
-};
+use sunrise_sim::{lan::playerdata::ints_uuid, save::uuid_text, store::base::EntityBase};
 
 /// What `ServerPlayer` last recorded for the criteria that follow the player.
 #[derive(Default)]
@@ -102,7 +98,8 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         if self.score.board.teams.is_empty() {
             return None;
         }
-        let uuid = *lp.common.lv.persist.uuids.get(&id)?;
+        let key = self.side_entity_key_of_wire(lp, id)?;
+        let uuid = self.side_entity_base(lp, key)?.uuid;
         let own = self.scoreboard_name(id, uuid);
         self.score.board.players_team(&own)
     }
@@ -133,7 +130,8 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     where
         '__sg: '__loan,
     {
-        let uuid = *lp.common.lv.persist.uuids.get(&id)?;
+        let key = self.side_entity_key_of_wire(lp, id)?;
+        let uuid = self.side_entity_base(lp, key)?.uuid;
         let own = self.scoreboard_name(id, uuid);
         if let Some(team) = self.score.board.players_team(&own) {
             return Some(team);
@@ -153,9 +151,7 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let Target::Mob(pet) = self.target_by_uuid(lp, ints_uuid(uuid))? else {
                 return None;
             };
-            let key = mod_api::EntityId::new(pet)
-                .and_then(|id| lp.common.lv.store.by_id(id))
-                .and_then(ServerOccupant::entity_key)?;
+            let key = self.side_entity_key_of_wire(lp, pet)?;
             let pet = lp.common.lv.bodies.mobs.get(key).filter(|m| m.extra.tame)?;
             pet.extra.owner
         };
@@ -171,3 +167,4 @@ pub trait CommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 impl<'__sg, G: crate::game::SideGame<'__sg>> CommonGameExt1<'__sg> for G {}
 
 use crate::game::commands_common::CommandsCommonGameExt2 as _;
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;

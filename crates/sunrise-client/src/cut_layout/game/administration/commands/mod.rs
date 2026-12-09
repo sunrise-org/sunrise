@@ -37,6 +37,7 @@ pub(crate) mod peaceful_tests {
     use crate::game::execution_role::ExecutionRole;
 
     use sunrise_command::ParsedArg;
+    use sunrise_sim::store::occupant::ServerOccupant;
 
     pub(crate) use sunrise_gameplay::game::server_side::creatures_server::peaceful_fixture::with_types;
     #[test]
@@ -109,7 +110,14 @@ pub(crate) mod peaceful_tests {
                     .unwrap();
                 let cow = lp.common.lv.bodies.mobs.get(cow_key).unwrap();
                 assert_eq!(cow.kind.id, "minecraft:cow");
-                assert!(cow.extra.rider.is_none());
+                assert!(
+                    lp.common
+                        .lv
+                        .store
+                        .riding()
+                        .first_passenger(ServerOccupant::Entity(cow_key))
+                        .is_none()
+                );
             }
         })
         });

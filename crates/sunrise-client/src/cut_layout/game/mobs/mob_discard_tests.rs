@@ -222,8 +222,8 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     // Root save suppression alone is insufficient: a live but discarded
     // passenger must not reappear under an otherwise savable vehicle.
     let kind = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-    let k45 = admit_mob(game, lp, 45, Vec3::new(0.5, 65.0, 2.5), Mob::new(kind, 0.0));
-    lp.common.lv.bodies.mobs.get_mut(k45).unwrap().extra.mount = Some(44);
+    admit_mob(game, lp, 45, Vec3::new(0.5, 65.0, 2.5), Mob::new(kind, 0.0));
+    assert!(game.try_mount_mob(lp, 45, 44));
     let saved = game.entity_chunks(lp, &keys, false);
     let root = &saved[0].1[0];
     assert!(matches!(root.get("Passengers"), Some(Tag::List(list)) if list.len() == 1));

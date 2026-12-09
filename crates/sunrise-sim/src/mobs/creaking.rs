@@ -584,7 +584,11 @@ mod tests {
     fn activation_target_hook_cancels_and_redirects_without_suppressing_side_effects() {
         use super::super::TargetChange;
         let c = creaking();
-        let others = [c.seen(None, &crate::items::Items::empty())];
+        let others = [c.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         assert!(with_world(&others, |world, _| {
             for outcome in [
                 TargetChange::Keep,

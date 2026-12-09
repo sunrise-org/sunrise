@@ -3,6 +3,7 @@ use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::chests::facing_step;
 use sunrise_gameplay_common::chests::is_shulker_box;
+use sunrise_gameplay_common::game::LevelEntities;
 use sunrise_level::containers::{BlockEntity, is_chest_block};
 
 /// `close_ender_chest` for a player's own box, which a turn closes while another player's boxes are in place.
@@ -327,7 +328,11 @@ impl ServerGame<'_> {
         key: (i32, i32, i32),
     ) -> bool {
         self.conductor_above(lp, key)
-            || super::machines::cat_sitting_above(&lp.common.lv.store, &lp.common.lv.bodies, key)
+            || super::machines::cat_sitting_above(
+                LevelEntities::Server(&lp.common.lv.store),
+                &lp.common.lv.bodies,
+                key,
+            )
     }
 
     /// `ChestBlock.getMenuProvider` (`combine(.., false)`) and

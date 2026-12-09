@@ -268,10 +268,10 @@ impl Session {
     }
     /// The trading mob's random and ambient sound clock, which the session draws
     /// from and resets while it trades (the mob ticks meanwhile).
-    pub fn take_mob_clock(&mut self, m: &crate::mobs::Mob) {
+    pub fn take_mob_clock(&mut self, m: &crate::mobs::Mob, ridden: bool) {
         self.random.clone_from(&m.random);
         self.ambient_sound_time = m.ambient_timer;
-        self.ambient_interval = m.ambient_interval();
+        self.ambient_interval = m.ambient_interval(ridden);
     }
     /// The random and ambient sound clock back to the mob after a trade.
     pub fn give_mob_clock(&self, m: &mut crate::mobs::Mob) {
@@ -1011,7 +1011,7 @@ mod tests {
         let mut m = crate::mobs::Mob::new(std::sync::Arc::new(kind), 0.0);
         m.ambient_timer = 37;
         let mut s = Session::new(vec![offer(4, None)], true);
-        s.take_mob_clock(&m);
+        s.take_mob_clock(&m, false);
         s.notify_trade(0, None, &items);
         s.give_mob_clock(&mut m);
         assert_eq!(m.ambient_timer, -200);

@@ -1133,6 +1133,13 @@ impl crate::game::ServerGame<'_> {
                     false
                 };
                 if !refused_block && let Some((at, block, _)) = clip {
+                    self.trident_breaks_block(
+                        lp,
+                        id,
+                        &t,
+                        flight.length(),
+                        [block.x, block.y, block.z],
+                    );
                     t.stick_in_block(&mut pos, &mut vel, at, flight);
                     let stop = pos;
                     // Projectile.onHit on a block: PROJECTILE_LAND at block center with post-callback state.
@@ -1322,8 +1329,65 @@ impl crate::game::ServerGame<'_> {
         }
         true
     }
+
+    /// Breaks a chorus flower, decorated pot or speleothem struck by a thrown trident (`hit_speed` > 0.6 for speleothems, naming no breaker).
+    pub fn trident_breaks_block(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        shot: u32,
+        t: &ThrownTrident,
+        hit_speed: f64,
+        pos: [i32; 3],
+    ) {
+        use sunrise_command::args::GameMode;
+        if !self
+            .common
+            .ui
+            .rules
+            .bool_at(sunrise_game_data::gamerules::vanilla::PROJECTILES_CAN_BREAK_BLOCKS)
+        {
+            return;
+        }
+        let shooter_may_break = if t.guest.is_some() {
+            lp.common.pl.mode != GameMode::Adventure
+        } else {
+            let at = crate::game::server_side::ServerAtRef { g: self, lp: &*lp };
+            !t.owner_ref.is_some_and(|owner| {
+                sunrise_sim::entities::arrows::OwnerLookup::non_player_entity(
+                    &at,
+                    sunrise_sim::lan::playerdata::uuid_ints(owner.uuid()),
+                )
+            })
+        };
+        if !shooter_may_break {
+            return;
+        }
+        let state = lp.common.lv.world.block(pos[0], pos[1], pos[2]);
+        let at = BlockPos::new(pos[0], pos[1], pos[2]);
+        let entity = match &*self.common.res.facts().get(state).name {
+            "minecraft:chorus_flower" => Some(shot),
+            "minecraft:pointed_dripstone" | "minecraft:sulfur_spike" if hit_speed > 0.6 => None,
+            "minecraft:decorated_pot" => {
+                let registry = &self.common.pack.assets.registry;
+                let Some(mut pot) = registry.state(state).cloned() else {
+                    return;
+                };
+                pot.properties.insert("cracked".into(), "true".into());
+                let Ok(cracked) = registry.resolve(&pot) else {
+                    return;
+                };
+                self.with_level(lp, |b, level, ticks| {
+                    b.set_block(level, ticks, at, cracked, 260)
+                });
+                Some(shot)
+            }
+            _ => return,
+        };
+        let _ = self.destroy_block_by(lp, pos, entity);
+    }
 }
 
+use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 

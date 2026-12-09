@@ -874,22 +874,21 @@ impl B {
             // ForceUnmount: `Warden.canRide` is false, but `/ride` and a
             // summon's `Passengers` force it aboard; `unRide` gets it off.
             B::ForceUnmount(t) => {
-                if m.extra.mount.is_none() {
+                let id = cx.base.id.get();
+                let Some(vehicle) = cx.w.rides.vehicle(id) else {
                     return false;
-                }
+                };
                 if !cx.begin(t) {
                     return false;
                 }
                 cx.events.push(MobEvent::EjectPassengers {
-                    mob: cx.base.id.get(),
+                    mob: id,
                     from: cx.base.position(),
                 });
-                let at = m
-                    .extra
-                    .mount
-                    .and_then(|v| cx.w.seen(v))
-                    .map(|v| super::riders::dismount_location(cx.w, v, m.width(), m.height()));
-                super::riders::stop_riding(m, cx.base, at);
+                let at =
+                    cx.w.seen(vehicle)
+                        .map(|v| super::riders::dismount_location(cx.w, v, m.width(), m.height()));
+                cx.events.push(MobEvent::StopRiding { mob: id, at });
                 true
             }
             B::Digging(t) => {
@@ -1827,6 +1826,11 @@ mod tests {
             warden::register(m);
             let (mut fixture, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             let mut b = B::ForceUnmount(Timed::new(60, 60));
+            let rides = crate::mobs::WireRides(vec![(1, 7)]);
+            let riding = MobWorld {
+                rides: &rides,
+                ..w.clone()
+            };
             {
                 let mut cx = Bx {
                     base,
@@ -1836,15 +1840,15 @@ mod tests {
                     now: 100,
                 };
                 assert!(!b.try_start(m, &mut cx), "nothing to get off");
-                m.extra.mount = Some(7);
-                m.extra.passenger = true;
+                cx.w = &riding;
                 assert!(b.try_start(m, &mut cx));
             }
-            assert_eq!(m.extra.mount, None);
-            assert!(!m.extra.passenger);
             assert!(matches!(
                 events[..],
-                [MobEvent::EjectPassengers { mob: 1, .. }]
+                [
+                    MobEvent::EjectPassengers { mob: 1, .. },
+                    MobEvent::StopRiding { mob: 1, at: None }
+                ]
             ));
         });
         assert!(ran, "vanilla data is missing");

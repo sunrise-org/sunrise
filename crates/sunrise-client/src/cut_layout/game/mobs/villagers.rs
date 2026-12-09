@@ -153,9 +153,13 @@ pub(crate) mod birth_tests {
             .mobs
             .iter()
             .filter(|(key, m)| {
-                m.seen(lp.common.lv.store.base(*key).unwrap(), None, game.items())
-                    .bed
-                    == Some(BED)
+                m.seen(
+                    lp.common.lv.store.base(*key).unwrap(),
+                    &sunrise_sim::mobs::EmptyRides,
+                    None,
+                    game.items(),
+                )
+                .bed == Some(BED)
             })
             .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
             .collect()

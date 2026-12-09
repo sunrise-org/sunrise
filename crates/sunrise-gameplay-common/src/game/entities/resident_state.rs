@@ -92,7 +92,7 @@ impl LevelBodies {
             Family::Painting => Some(self.paintings.get_mut(key)?.attachment_lifetime()),
             Family::Cushion => Some(self.cushions.get_mut(key)?.attachment_lifetime()),
             Family::Knot => Some(self.knots.get_mut(key)?.attachment_lifetime()),
-            Family::EyeOfEnder => None,
+            Family::EyeOfEnder => Some(self.eyes.get_mut(key)?.attachment_lifetime()),
             Family::Hook => Some(self.hooks.get_mut(key)?.attachment_lifetime()),
             Family::Bolt => Some(self.bolts.get_mut(key)?.attachment_lifetime()),
             Family::Crystal => Some(self.crystals.get_mut(key)?.attachment_lifetime()),

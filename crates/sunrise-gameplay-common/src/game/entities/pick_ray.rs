@@ -91,25 +91,18 @@ impl PickAccumulator {
     }
 }
 
-impl crate::game::CommonGame<'_> {
+pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Entity.canBePickedFromInside`, false only for a sulfur cube holding a body item.
-    pub(in crate::game) fn pickable_from_inside(
-        &self,
-        lp: &crate::game::CommonTurn,
-        id: u32,
-    ) -> bool {
-        !mod_api::EntityId::new(id)
-            .and_then(|id| lp.lv.store.by_id(id))
-            .and_then(sunrise_sim::store::occupant::ServerOccupant::entity_key)
-            .and_then(|key| lp.lv.bodies.mobs.get(key))
+    fn pickable_from_inside(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> bool {
+        !self
+            .side_entity_key_of_wire(lp, id)
+            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
             .is_some_and(|m| {
                 m.species() == sunrise_sim::mobs::Species::SulfurCube
                     && sunrise_sim::mobs::sulfur_cube::has_body(m)
             })
     }
-}
 
-pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Vanilla `ProjectileUtil.getEntityHitResult` per-box test (`AABB.contains` and `AABB.clip`).
     fn test_pick_box(
         &self,
@@ -124,7 +117,7 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         }
         let clip_point = bb.clip(from, to);
         if bb.contains(from) {
-            if !self.pickable_from_inside(&lp.common, id) {
+            if !self.pickable_from_inside(lp, id) {
                 return None;
             }
             let at = clip_point.unwrap_or(from);
@@ -205,6 +198,8 @@ pub trait PickRayGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> PickRayGameExt1<'__sg> for G {}
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 use crate::game::side_ops::player::PlayerSideGameExt as _;
 

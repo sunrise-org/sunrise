@@ -664,8 +664,7 @@ impl crate::game::ClientGame<'_> {
             .as_ref()
             .map(|r| (r.entity_id, r.profile));
         if let Some((_, uuid)) = old_player {
-            self.common
-                .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
+            self.forget_entity_initialization(lp, Holder::Player(uuid));
         }
         if let Some(r) = self.client.remote.as_ref() {
             self.client.audio.0.remove_sound_entity(r.entity_id as u32);
@@ -983,3 +982,5 @@ impl crate::game::ClientGame<'_> {
 use sunrise_gameplay_common::game::tables::WorldTablesExt as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializationCommonGameExt1 as _;

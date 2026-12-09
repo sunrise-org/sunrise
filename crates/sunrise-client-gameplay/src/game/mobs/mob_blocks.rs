@@ -8,7 +8,7 @@ use sunrise_client::{mesher::Vertex, mobs::render, particles::ELDER_GUARDIAN_LIF
 use sunrise_core::geometry::trig::Mth as _;
 use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, ability};
 use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::{Mob, Species};
+use sunrise_sim::mobs::{Mob, MobRides as _, Species};
 use sunrise_sim::store::base::EntityBase;
 
 #[derive(Clone, Copy)]
@@ -356,7 +356,8 @@ impl ClientGame<'_> {
         {
             // CarriedBlockLayer: OverlayTexture.NO_OVERLAY, never the hurt tint;
             // the block's baked model (seed 42) on the unit cube, not centred.
-            let root = render::base_transform(mob, base, alpha as f32, camera);
+            let riding = self.mob_riding(base.id.get());
+            let root = render::base_transform(mob, base, riding, alpha as f32, camera);
             let t = carried_block_matrix(root);
             // Preserve cross models (flowers, fungi) and state properties (facing).
             self.block_layer_vertices(state, 42, t, light, out);
@@ -609,7 +610,8 @@ impl ClientGame<'_> {
         let flip = Mat4::from_scale(Vec3::new(-1.0, -1.0, 1.0));
         let at = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z));
         let spin = |degrees: f32| Mat4::from_rotation_y(degrees.to_radians());
-        let root = render::base_transform(mob, base, alpha, camera);
+        let riding = self.mob_riding(base.id.get());
+        let root = render::base_transform(mob, base, riding, alpha, camera);
         let transforms = [
             root * at(0.2, -0.35, 0.5) * spin(-48.0) * flip * unit,
             root * at(0.2, -0.35, 0.5)
@@ -651,6 +653,7 @@ impl ClientGame<'_> {
             alpha,
             light,
         } = view;
+        let rides = self.mob_rides();
         let (origins, origin_count) = layer_origins(mob, base, alpha as f32, camera, in_world);
         // ItemInHandLayer submits with OverlayTexture.NO_OVERLAY: no hurt tint.
         for (slot, off_hand) in [
@@ -672,7 +675,14 @@ impl ClientGame<'_> {
                 || mob.species() == Species::Mannequin)
                 && off_hand == mob.extra.using_off_hand
                 && mob.extra.using_item > 0
-                && sunrise_sim::mobs::anim::state(mob, alpha as f32).swing < 1.0e-5
+                && sunrise_sim::mobs::anim::state(
+                    mob,
+                    rides.vehicle(wire),
+                    rides.passenger_count(wire) > 0,
+                    alpha as f32,
+                )
+                .swing
+                    < 1.0e-5
                 && self.stack_scopes(lp, stack);
             let mut poses = [glam::Mat4::IDENTITY; sunrise_sim::mobs::illusioner::COPIES];
             let pose_count = if spyglass_to_eye {
@@ -847,6 +857,7 @@ impl ClientGame<'_> {
         {
             return;
         }
+        let rides = self.mob_rides();
         let local_player = self.is_local_avatar(wire, mob);
         let mut stack = if local_player {
             let Some(stack) = &lp.common.pl.armor[0] else {
@@ -929,13 +940,8 @@ impl ClientGame<'_> {
                     * glam::Mat4::from_translation(glam::Vec3::new(0.0, y_offset, 0.0))
                     * glam::Mat4::from_scale(glam::Vec3::splat(1.1875));
             }
-            // The local player's synthetic mob carries no `mount`.
-            let mount = mob.extra.mount.or(if local_player {
-                self.local_vehicle()
-            } else {
-                None
-            });
-            let mount = mount
+            let mount = rides
+                .vehicle(wire)
                 .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
                 .and_then(|key| lp.common.lv.bodies.mobs.get(key));
             let special = sunrise_assets::item_model::SpecialModel {
@@ -945,7 +951,13 @@ impl ClientGame<'_> {
                     sunrise_assets::item_model::SpecialKind::Head {
                         kind: kind.to_owned(),
                         texture: None,
-                        animation: worn_head_animation(mob, mount, alpha as f32),
+                        animation: worn_head_animation(
+                            mob,
+                            rides.vehicle(wire),
+                            rides.passenger_count(wire) > 0,
+                            mount,
+                            alpha as f32,
+                        ),
                     }
                 },
             };
@@ -1016,9 +1028,15 @@ impl ClientGame<'_> {
 /// `LivingEntityRenderer.extractRenderState`'s `wornHeadAnimationPos`: the
 /// walk position of the living mob `mount` carries the wearer on (a boat or
 /// minecart is no mob, so it is not found), else the wearer's own.
-fn worn_head_animation(wearer: &Mob, mount: Option<&Mob>, alpha: f32) -> f32 {
+fn worn_head_animation(
+    wearer: &Mob,
+    vehicle: Option<u32>,
+    ridden: bool,
+    mount: Option<&Mob>,
+    alpha: f32,
+) -> f32 {
     mount.map_or_else(
-        || sunrise_sim::mobs::anim::state(wearer, alpha).pos,
+        || sunrise_sim::mobs::anim::state(wearer, vehicle, ridden, alpha).pos,
         |v| sunrise_sim::mobs::anim::walk_position(v, alpha),
     )
 }
@@ -1066,14 +1084,20 @@ mod tests {
         horse.limb_position = 4.0;
         horse.limb_speed = 1.0;
         // Walking on its own: its own position (1 - 0.5 * 0.5).
-        assert_eq!(worn_head_animation(&wearer, None, 0.5), 0.75);
+        assert_eq!(worn_head_animation(&wearer, None, false, None, 0.5), 0.75);
         // Riding the horse (a passenger's own position is 0): the horse's.
         wearer.extra.passenger = true;
-        assert_eq!(worn_head_animation(&wearer, None, 0.5), 0.0);
-        assert_eq!(worn_head_animation(&wearer, Some(&horse), 0.5), 3.5);
+        assert_eq!(worn_head_animation(&wearer, None, false, None, 0.5), 0.0);
+        assert_eq!(
+            worn_head_animation(&wearer, Some(7), false, Some(&horse), 0.5),
+            3.5
+        );
         // Dead wearer, living vehicle: the vehicle's.
         wearer.health = 0.0;
-        assert_eq!(worn_head_animation(&wearer, Some(&horse), 0.5), 3.5);
+        assert_eq!(
+            worn_head_animation(&wearer, Some(7), false, Some(&horse), 0.5),
+            3.5
+        );
     }
 
     /// One plane of a cross model, turned 45 degrees about Y, as its two baked faces. Face

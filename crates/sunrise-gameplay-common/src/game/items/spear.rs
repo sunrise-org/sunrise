@@ -27,23 +27,6 @@ pub enum Target {
 }
 
 impl crate::game::CommonGame<'_> {
-    /// The keyed boxes of the mobs a spear can hit: alive, not the vehicle ridden (`PiercingWeapon.canHitEntity`).
-    pub fn hittable_mob_boxes(
-        &self,
-        lp: &crate::game::CommonTurn,
-        vehicle: Option<u32>,
-    ) -> Vec<(EntityKey, Aabb)> {
-        lp.lv
-            .bodies
-            .mobs
-            .iter()
-            .filter_map(|(key, m)| {
-                let base = lp.lv.store.base(key)?;
-                (m.alive() && !base.is_removed() && vehicle != Some(base.id.get()))
-                    .then(|| (key, m.bounds(base)))
-            })
-            .collect()
-    }
     /// Record `LivingEntity.onKineticHit` if the feedback cooldown has elapsed.
     pub fn kinetic_hit_feedback(&mut self, _lp: &mut crate::game::CommonTurn, entity: i32) -> bool {
         let now = self.level_data.game_time;
@@ -60,6 +43,25 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait SpearGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    /// The keyed boxes of the mobs a spear can hit: alive, not the vehicle ridden (`PiercingWeapon.canHitEntity`).
+    fn hittable_mob_boxes(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        vehicle: Option<u32>,
+    ) -> Vec<(EntityKey, Aabb)> {
+        lp.common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .filter_map(|(key, m)| {
+                let base = self.side_entity_base(lp, key)?;
+                (m.alive() && !base.is_removed() && vehicle != Some(base.id.get()))
+                    .then(|| (key, m.bounds(base)))
+            })
+            .collect()
+    }
+
     /// `Player.cannotAttackWithItem` for the held item: a spear needs its
     /// `minimum_attack_charge` of 1, counting `tolerance` ticks more than the
     /// `ticker` ticks charged.
@@ -77,3 +79,5 @@ pub trait SpearGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 impl<'__sg, G: crate::game::SideGame<'__sg>> SpearGameExt1<'__sg> for G {}
 
 use crate::game::held_items::HeldItemsGameExt1 as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;

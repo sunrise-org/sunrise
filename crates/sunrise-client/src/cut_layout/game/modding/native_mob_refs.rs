@@ -685,23 +685,10 @@ pub(crate) mod tests {
                 };
                 check(game, lp, cow, true);
                 check(game, lp, wither, false);
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get_mut(entity_key(lp, 12).unwrap())
-                    .unwrap()
-                    .extra
-                    .mount = Some(99);
+                add_mob(game, lp, 99, "minecraft:cow");
+                assert!(game.start_riding_target(lp, Target::Mob(12), Target::Mob(99), true));
                 check(game, lp, cow, false);
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get_mut(entity_key(lp, 12).unwrap())
-                    .unwrap()
-                    .extra
-                    .mount = None;
+                game.dismount_mob(lp, 12);
                 assert!(game.start_riding_target(lp, Target::Player, Target::Mob(12), true));
                 check(game, lp, cow, false);
                 game.stop_riding(lp);

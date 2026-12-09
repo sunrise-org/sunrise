@@ -12,7 +12,6 @@ use sunrise_client::{
 };
 #[allow(unused_imports)]
 use sunrise_game_data::text::Text;
-use sunrise_gameplay_common::game::commands_common::entity_key_of;
 #[allow(unused_imports)]
 use sunrise_level::{
     command_block::{CommandBlock, Mode},
@@ -60,7 +59,8 @@ impl crate::game::ClientGame<'_> {
         s: &CommandBlockScreen,
     ) -> Option<&'a CommandBlock> {
         match s.cart {
-            Some(id) => entity_key_of(&lp.common.lv.store, id)
+            Some(id) => mod_api::EntityId::new(id)
+                .and_then(|id| self.client.replicas.key_by_wire(id))
                 .and_then(|key| lp.common.lv.bodies.carts.get(key))
                 .map(|c| &c.command),
             None => self.common.command_block(&lp.common, s.pos),

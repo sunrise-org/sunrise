@@ -50,7 +50,9 @@ impl ServerGame<'_> {
         new: NewMob,
         action: u64,
     ) -> PendingMob {
-        let NewMob { base, cold, mob } = new;
+        let NewMob {
+            base, cold, mob, ..
+        } = new;
         let id = base.id.get();
         let (uuid, attachments, initialized) = self.take_pending_state(lp, id);
         PendingMob {
@@ -170,7 +172,12 @@ impl ServerGame<'_> {
                 .initialized
                 .insert(mod_api::Holder::Entity(id));
         }
-        NewMob { base, cold, mob }
+        NewMob {
+            base,
+            cold,
+            mob,
+            rides: Vec::new(),
+        }
     }
 
     /// Construct each original split proposal, including its own UUID and the parent's yaw draw.
@@ -270,9 +277,15 @@ impl ServerGame<'_> {
         for child in children {
             // A failure admitting one child leaves earlier joins alone and drops the rest
             // with their unpublished state, with no state on the level to clean up.
-            let NewMob { base, cold, mob } = self.issue_pending_child(lp, child, action);
+            let NewMob {
+                base,
+                cold,
+                mob,
+                rides,
+            } = self.issue_pending_child(lp, child, action);
             let id = base.id.get();
             let key = self.admit_new_mob(lp, base, cold, mob);
+            self.seat_pending_rides(lp, &rides);
             self.announce_fresh_join(lp, key, id);
         }
     }

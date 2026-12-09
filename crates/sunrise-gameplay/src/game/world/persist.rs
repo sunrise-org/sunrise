@@ -21,7 +21,7 @@ mod unload_sweep;
 
 use super::FallingBlock;
 use {
-    sunrise_gameplay_common::game::end_state::SummonedEye,
+    sunrise_gameplay_common::game::end_state::EyeOfEnder,
     sunrise_gameplay_common::game::entity_memory::EntityMemory,
     sunrise_gameplay_common::game::interactions_common::InteractionState,
     sunrise_gameplay_common::game::interactions_common::is_interaction,
@@ -41,6 +41,7 @@ use sunrise_core::{
     ticks::ChunkTicks,
 };
 use sunrise_game_data::{Result, scoreboard::Scoreboard};
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_level::{chunk::Chunk, random_source};
 use sunrise_mod_runtime::attachments::{ATTACHMENTS_KEY, attachment_compound};
 pub use sunrise_sim::entity_nbt::add_passengers;
@@ -51,7 +52,7 @@ use sunrise_sim::{
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         classes_generated::kind_spec,
-        codec::{BaseCodec, EntityBaseCodec, FamilyCodec, TopEncode},
+        codec::{BaseCodec, Decoded, EntityBaseCodec, FamilyCodec, TopEncode},
         cold::ColdBase,
         column::SlotColumn,
         entity_store::FamilyBody,
@@ -300,7 +301,7 @@ fn family_of_kind(kind: &str) -> Option<Family> {
         .map(|spec| spec.family)
 }
 
-/// The families `load_unlisted` loads, before `load_listed` sees them.
+/// The rider-less families `load_unlisted` loads, before `load_listed` sees them; it also loads eyes of ender, which keep their riders.
 fn is_unlisted(kind: &str) -> bool {
     matches!(
         family_of_kind(kind),
@@ -345,8 +346,21 @@ fn other_known_keys(kind: &str) -> &'static [&'static str] {
         "minecraft:block_display" => entity_nbt::BlockDisplayCodec::OWNS,
         "minecraft:item_display" => entity_nbt::ItemDisplayCodec::OWNS,
         "minecraft:interaction" | "interaction" => entity_nbt::InteractionCodec::OWNS,
-        "minecraft:eye_of_ender" => entity_nbt::EyeOfEnderCodec::OWNS,
         _ => entity_nbt::OtherEntityCodec::OWNS,
+    }
+}
+
+/// `EyeOfEnder.readAdditionalSaveData`'s `setItem`: one of the saved `Item`, else `getDefaultItem` (an ender eye) when it is missing, invalid or empty.
+pub(in crate::game) fn loaded_eye_item(tag: &Tag) -> sunrise_items::items::ItemStack {
+    match tag
+        .get("Item")
+        .and_then(sunrise_items::item_nbt::item_from_nbt)
+    {
+        Some(mut stack) if !stack.is_empty() => {
+            stack.count = 1;
+            stack
+        }
+        _ => sunrise_items::items::ItemStack::new("minecraft:ender_eye", 1),
     }
 }
 
@@ -685,6 +699,9 @@ impl crate::game::ServerGame<'_> {
             Some(Family::Painting) => self.load_painting(lp, tag, uuid, key),
             Some(Family::Bolt) => {
                 let _ = self.load_bolt(lp, tag, false);
+            }
+            Some(Family::EyeOfEnder) => {
+                let _ = self.load_eye(lp, tag);
             }
             _ => return Err(tag),
         }
@@ -1107,11 +1124,7 @@ impl crate::game::ServerGame<'_> {
         let mut unknown = Vec::new();
         for rider in riders {
             if self.loads_as_mob_passenger(&rider) {
-                if let Some(id) = self.load_mob_tree(lp, rider, Some(vehicle))
-                    && let Some(mob) = self.mob_object_mut(lp, vehicle)
-                {
-                    mob.extra.rider.get_or_insert(id);
-                }
+                let _ = self.load_mob_tree(lp, rider, Some(vehicle));
             } else if entity_nbt::kind(&rider).as_deref() == Some("minecraft:lightning_bolt") {
                 if let Some(key) = self.load_bolt(lp, rider, false)
                     && let Some(bolt) = lp.common.lv.store.base(key).map(|base| base.id)
@@ -1237,11 +1250,10 @@ impl crate::game::ServerGame<'_> {
         tree
     }
 
-    /// Read an unsimulated entity without assigning it a new identity; an eye
-    /// of ender's `Item` is normalised in `tag`, which is what it saves.
+    /// Read an unsimulated entity without assigning it a new identity.
     pub fn other_from_nbt(
         &self,
-        tag: &mut Tag,
+        tag: &Tag,
         id: u32,
         kind: &str,
     ) -> Option<sunrise_gameplay_common::game::commands_common::OtherEntity> {
@@ -1265,7 +1277,6 @@ impl crate::game::ServerGame<'_> {
                 pitch: rotation[1],
                 interaction,
                 knot_check,
-                eye: (kind == "minecraft:eye_of_ender").then(|| SummonedEye::load(tag)),
             },
         )
     }
@@ -1281,7 +1292,7 @@ impl crate::game::ServerGame<'_> {
         let quarantined = super::general::quarantined_kind(kind).then(|| tag.clone());
         strip_finalize(&mut tag);
         let id = candidate_entity_id(self.server.next_entity);
-        let other = self.other_from_nbt(&mut tag, id, kind)?;
+        let other = self.other_from_nbt(&tag, id, kind)?;
         let display = self.read_display_nbt(kind, &tag);
         if let Some(display) = &display {
             display::strip_display_nbt(display, &mut tag);
@@ -1317,46 +1328,132 @@ impl crate::game::ServerGame<'_> {
         Some(id)
     }
 
-    /// Writes a kept entity's own slots: an interaction's width, height and response, and an eye of ender's `DATA_ITEM_STACK` from its saved `Item` (`EyeOfEnder.setItem`).
+    /// `EyeOfEnder` from its NBT (`/summon`, a saved chunk): `Entity.load` and `setItem`; it has no target and does not survive (`signalTo` never ran).
+    pub fn load_eye(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut tag: Tag,
+    ) -> Option<u32> {
+        const KIND: &str = "minecraft:eye_of_ender";
+        strip_finalize(&mut tag);
+        let id = candidate_entity_id(self.server.next_entity);
+        let position = entity_nbt::position(&tag)?;
+        let item = loaded_eye_item(&tag);
+        let riders = if Self::other_takes_passengers(KIND) {
+            self.take_passengers(lp, &mut tag)
+        } else {
+            Vec::new()
+        };
+        commit_decoded_entity_id(&mut self.server.next_entity, id);
+        let uuid = with_constructor_uuid(entity_nbt::uuid(&tag));
+        self.remember(lp, id, uuid, tag.clone());
+        let eye = EyeOfEnder {
+            attachment_lifetime: Default::default(),
+            target: None,
+            life: 0,
+            survive: false,
+            item: Arc::new(item),
+        };
+        // `EntityTypes.EYE_OF_ENDER` is 0.25 by 0.25.
+        let bounds = box_at(position, 0.25, 0.25);
+        self.admit_loaded(
+            lp,
+            &tag,
+            entity_nbt::EyeOfEnderCodec::OWNS,
+            id,
+            KIND,
+            uuid,
+            bounds,
+            &[],
+            |b| &mut b.eyes,
+            eye,
+        )?;
+        self.load_passengers(lp, id, riders);
+        Some(id)
+    }
+
+    /// Syncs the eye's `DATA_ITEM_STACK` slot from the body's item.
+    pub(in crate::game) fn sync_eye_slots(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) {
+        use sunrise_sim::store::classes_generated::EyeOfEnderC;
+        let Some(eye) = lp.common.lv.bodies.eyes.get(key) else {
+            return;
+        };
+        let assign = self.display_item_assign(&Some((*eye.item).clone()));
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, _| {
+            if let Some(mut synced) = edit.synced(at)
+                && let Some(mut view) = synced.view::<EyeOfEnderC>()
+            {
+                let _ = view.assign(EyeOfEnderC::DATA_ITEM_STACK, assign);
+            }
+        });
+    }
+
+    /// `EyeOfEnder.saveWithoutId` from the store: `Entity`'s fields, then `addAdditionalSaveData`'s `Item`.
+    pub fn eye_to_nbt(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        include_id: bool,
+    ) -> Option<Tag> {
+        use entity_nbt::{EyeOfEnderCodec, EyeOfEnderFields};
+        let store = &lp.common.lv.store;
+        let (base, held) = (store.base(key)?, store.cold(key)?);
+        let eye = lp.common.lv.bodies.eyes.get(key)?;
+        let mut cold = ColdBase::with_tags(held.tags().clone());
+        cold.custom_name = held.custom_name.clone();
+        cold.unknown_nbt = held.unknown_nbt.clone();
+        let mut out = sunrise_core::nbt::Compound::new();
+        if include_id {
+            out.insert("id".into(), Tag::String("minecraft:eye_of_ender".into()));
+        }
+        EntityBaseCodec.write_base(&(*base, cold), &mut out);
+        // A non-living entity never counts `invulnerable_time` down, so it saves as loaded; a thrown eye was never loaded and keeps the constructor's 0.
+        let mut fields = match lp.common.lv.persist.raw.get(&base.id.get()) {
+            Some(Tag::Compound(raw)) => match EyeOfEnderCodec::read_fields(raw) {
+                Decoded::Known(fields) => fields,
+                _ => EyeOfEnderFields::default(),
+            },
+            _ => EyeOfEnderFields::default(),
+        };
+        fields.item = Some(sunrise_items::item_nbt::item_to_nbt(
+            &eye.item,
+            self.common.res.items(),
+        ));
+        EyeOfEnderCodec::write_fields(&fields, &mut out);
+        Some(Tag::Compound(out))
+    }
+
+    /// Writes a kept entity's own slots: an interaction's width, height and response.
     pub(in crate::game) fn sync_other_slots(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
-        use sunrise_sim::store::classes_generated::{EyeOfEnderC, InteractionC};
-        let Some(o) = lp.common.lv.bodies.others.get(key) else {
+        use sunrise_sim::store::classes_generated::InteractionC;
+        let Some((width, height, response)) = lp
+            .common
+            .lv
+            .bodies
+            .others
+            .get(key)
+            .and_then(|o| o.interaction.as_ref())
+            .map(|i| (i.width, i.height, i.response))
+        else {
             return;
         };
-        let interaction = o
-            .interaction
-            .as_ref()
-            .map(|i| (i.width, i.height, i.response));
-        let eye_item = o
-            .eye
-            .as_ref()
-            .and(lp.common.lv.persist.raw.get(&o.id))
-            .and_then(|tag| tag.get("Item"))
-            .and_then(sunrise_items::item_nbt::item_from_nbt);
-        if interaction.is_none() && eye_item.is_none() {
-            return;
-        }
-        let eye_assign = eye_item.map(|stack| self.display_item_assign(&Some(stack)));
         let at = ServerOccupant::Entity(key);
         self.edit_server_with_bodies(lp, |edit, _| {
-            let Some(mut synced) = edit.synced(at) else {
-                return;
-            };
-            if let Some((width, height, response)) = interaction
+            if let Some(mut synced) = edit.synced(at)
                 && let Some(mut view) = synced.view::<InteractionC>()
             {
                 let _ = view.set(InteractionC::DATA_WIDTH_ID, width);
                 let _ = view.set(InteractionC::DATA_HEIGHT_ID, height);
                 let _ = view.set(InteractionC::DATA_RESPONSE_ID, response);
-            }
-            if let Some(assign) = eye_assign
-                && let Some(mut view) = synced.view::<EyeOfEnderC>()
-            {
-                let _ = view.assign(EyeOfEnderC::DATA_ITEM_STACK, assign);
             }
         });
     }
@@ -1446,20 +1543,8 @@ impl crate::game::ServerGame<'_> {
                 &mut tag,
             );
         }
-        if let Some(eye) = o.eye
-            && let Tag::Compound(c) = &mut tag
-        {
-            // Entity.saveWithoutId: the live motion and the fire ticks.
-            let m = eye.motion;
-            c.insert(
-                "Motion".into(),
-                sunrise_sim::save::doubles(&[m.x, m.y, m.z]),
-            );
-            c.insert("Fire".into(), Tag::Short(eye.fire_ticks as i16));
-        }
-        // LeashFenceKnotEntity and EyeOfEnder still use the common fields
-        // of Entity.saveWithoutId, which their own saves leave out.
-        if o.eye.is_some() || o.kind == "minecraft:leash_knot" {
+        // LeashFenceKnotEntity still writes the common fields of Entity.saveWithoutId, which its own save leaves out.
+        if o.kind == "minecraft:leash_knot" {
             entity_nbt::fill_common_defaults(&mut tag);
         }
         with_raw(tag, None) // Entity.saveWithoutId's flags, as booleans.
@@ -1629,7 +1714,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter_map(|&id| {
                 let key = object_memory::key_of_id(lp, id)?;
-                let family = kind_spec(lp.common.lv.store.base(key)?.kind)?.family;
+                let family = store_family(lp.common.lv.store.base(key)?.kind)?;
                 Some((key, family))
             })
             .collect();
@@ -1670,7 +1755,7 @@ impl crate::game::ServerGame<'_> {
         let base = store.base(key).filter(|base| !base.is_removed())?;
         let id = base.id.get();
         let vehicle = matches!(
-            kind_spec(base.kind)?.family,
+            store_family(base.kind)?,
             Family::Mob | Family::Boat | Family::Cart
         );
         (vehicle || self.seat(lp, id).is_some()).then_some(id)
@@ -1857,8 +1942,7 @@ impl crate::game::ServerGame<'_> {
     pub fn forget_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         forget_entity_in_level(&mut lp.common.lv, id);
         self.server.last_hurt_by_player.remove(&id);
-        self.common
-            .forget_entity_initialization(&mut lp.common, mod_api::Holder::Entity(id));
+        self.forget_entity_initialization(lp, mod_api::Holder::Entity(id));
         self.common.entity_attachments.remove(&id);
         self.common.entity_attachments.remove_collider(id);
     }
@@ -2206,7 +2290,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Tag> {
         let base = lp.common.lv.store.base(key)?;
         let (id, uuid, at, velocity) = (base.id.get(), base.uuid, base.position(), base.velocity);
-        let family = kind_spec(base.kind)?.family;
+        let family = store_family(base.kind)?;
         let bodies = &lp.common.lv.bodies;
         let raw = lp.common.lv.persist.raw.get(&id);
         let tag = match family {
@@ -2352,9 +2436,10 @@ impl crate::game::ServerGame<'_> {
                     self.other_tag(lp, other, uuid, true)
                 }
             }
+            Family::EyeOfEnder => self.eye_to_nbt(lp, key, true)?,
             Family::General => return self.general_own_nbt(lp, id, false),
             // EntityType.noSave, or a family whose save codec has not landed on its store body.
-            Family::Knot | Family::EyeOfEnder | Family::Hook | Family::Bolt => return None,
+            Family::Knot | Family::Hook | Family::Bolt => return None,
         };
         Some(tag)
     }

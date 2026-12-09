@@ -7,9 +7,8 @@ pub trait GeneralGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         id: u32,
     ) -> Option<&'static str> {
         let lv = &lp.common.lv;
-        let row = mod_api::EntityId::new(id)
-            .and_then(|id| lv.store.by_id(id))
-            .and_then(sunrise_sim::store::occupant::ServerOccupant::entity_key)
+        let row = self
+            .side_entity_key_of_wire(lp, id)
             .and_then(|key| lv.bodies.general.get(key));
         let slot = match row {
             Some(row) => row.type_slot,
@@ -112,3 +111,5 @@ pub mod tests {
 }
 
 use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;

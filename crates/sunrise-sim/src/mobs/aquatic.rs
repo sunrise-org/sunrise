@@ -1273,7 +1273,12 @@ mod test_rows {
 
         pub(super) fn seen_at(&self, slot: usize) -> Seen {
             let (_, mob, base) = &self.0[slot];
-            mob.seen(base, None, &crate::items::Items::empty())
+            mob.seen(
+                base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )
         }
     }
 
@@ -1505,7 +1510,12 @@ mod pufferfish_sting_tests {
                 let target = Mob::new(Arc::new(types.types["minecraft:pig"].clone()), 0.0);
                 let target_base =
                     crate::mobs::living::test_base(&target, 2, Vec3::new(0.5, 64.0, 0.5));
-                let others = [target.seen(&target_base, None, &crate::items::Items::empty())];
+                let others = [target.seen(
+                    &target_base,
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
                 let world = MobWorld {
                     side: crate::motion::dry_side(),
                     variant_tables: None,
@@ -1573,7 +1583,14 @@ mod pufferfish_sting_tests {
         let ((mut fish, mut fish_base), targets) = built?;
         let seen: Vec<_> = targets
             .iter()
-            .map(|(m, base)| m.seen(base, None, &crate::items::Items::empty()))
+            .map(|(m, base)| {
+                m.seen(
+                    base,
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )
+            })
             .collect();
         let mut events = Vec::new();
         with_test_world(&seen, |w, _| {
@@ -1654,7 +1671,12 @@ mod pufferfish_sting_tests {
                         make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     deflated.extra.size = 0;
                     let (pig, pig_base) = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
-                    let seen = [pig.seen(&pig_base, None, &crate::items::Items::empty())];
+                    let seen = [pig.seen(
+                        &pig_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1687,8 +1709,12 @@ mod pufferfish_sting_tests {
                     fish.extra.size = 2;
                     let (far_pig, far_pig_base) =
                         make_mob(5, "minecraft:pig", Vec3::new(5.0, 64.0, 5.0));
-                    let seen_far =
-                        [far_pig.seen(&far_pig_base, None, &crate::items::Items::empty())];
+                    let seen_far = [far_pig.seen(
+                        &far_pig_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let world_far = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1715,8 +1741,12 @@ mod pufferfish_sting_tests {
                     let (mut invuln_pig, invuln_pig_base) =
                         make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
                     invuln_pig.invulnerable_flag = true;
-                    let seen =
-                        [invuln_pig.seen(&invuln_pig_base, None, &crate::items::Items::empty())];
+                    let seen = [invuln_pig.seen(
+                        &invuln_pig_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1761,6 +1791,7 @@ mod pufferfish_sting_tests {
                     cooldown_pig.last_hurt = 3.0; // Pufferfish deals 1 + 2 = 3.0 <= 3.0
                     let seen = [cooldown_pig.seen(
                         &cooldown_pig_base,
+                        &crate::mobs::EmptyRides,
                         None,
                         &crate::items::Items::empty(),
                     )];
@@ -1802,7 +1833,12 @@ mod pufferfish_sting_tests {
                         make_mob(1, "minecraft:pufferfish", Vec3::new(0.5, 64.0, 0.5));
                     fish.extra.size = 2;
                     let (pig, pig_base) = make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
-                    let seen = [pig.seen(&pig_base, None, &crate::items::Items::empty())];
+                    let seen = [pig.seen(
+                        &pig_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1882,7 +1918,12 @@ mod pufferfish_sting_tests {
                     let (mut noai_pig, noai_pig_base) =
                         make_mob(2, "minecraft:pig", Vec3::new(0.5, 64.0, 0.5));
                     noai_pig.no_ai = true;
-                    let seen = [noai_pig.seen(&noai_pig_base, None, &crate::items::Items::empty())];
+                    let seen = [noai_pig.seen(
+                        &noai_pig_base,
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
@@ -1928,8 +1969,18 @@ mod pufferfish_sting_tests {
                     let (pig_b, pig_b_base) =
                         make_mob(3, "minecraft:pig", Vec3::new(0.4, 64.0, 0.5));
                     let seen = [
-                        pig_a.seen(&pig_a_base, None, &crate::items::Items::empty()),
-                        pig_b.seen(&pig_b_base, None, &crate::items::Items::empty()),
+                        pig_a.seen(
+                            &pig_a_base,
+                            &crate::mobs::EmptyRides,
+                            None,
+                            &crate::items::Items::empty(),
+                        ),
+                        pig_b.seen(
+                            &pig_b_base,
+                            &crate::mobs::EmptyRides,
+                            None,
+                            &crate::items::Items::empty(),
+                        ),
                     ];
                     let world = MobWorld {
                         side: crate::motion::dry_side(),

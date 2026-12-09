@@ -88,7 +88,12 @@ impl GoalCx<'_, '_> {
     }
 
     pub(super) fn r_mob_requires_custom_persistence(&self, mob: MobRef) -> Option<bool> {
-        Some(mobs::ai::requires_custom_persistence(self.live_mob(mob)?))
+        let (m, base) = self.live_mob_row(mob)?;
+        Some(mobs::ai::requires_custom_persistence(
+            base.id.get(),
+            m,
+            self.w.rides,
+        ))
     }
 
     pub(super) fn r_mob_no_ai(&self, mob: MobRef) -> Option<bool> {

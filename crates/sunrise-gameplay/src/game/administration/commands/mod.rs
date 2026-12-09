@@ -862,6 +862,14 @@ impl crate::game::ServerGame<'_> {
                     self.teleport_store_pose(lp, key, v, None);
                 }
             }
+            Target::Eye(id) => {
+                if let Some(key) = entity_key_of(&lp.common.lv.store, id)
+                    && lp.common.lv.bodies.eyes.contains(key)
+                {
+                    let angles = base_angles(lp, key, rotation);
+                    self.teleport_store_pose(lp, key, v, angles);
+                }
+            }
             Target::Cloud(id) => {
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && let Some(c) = lp.common.lv.bodies.clouds.get_mut(key)
@@ -2662,6 +2670,7 @@ pub(in crate::game) mod look_at_tests {
             Target::Spawner(7),
             Target::Cloud(7),
             Target::Bolt(7),
+            Target::Eye(7),
         ] {
             assert_eq!(non_player_entity_id(t), Some(7), "{t:?}");
         }

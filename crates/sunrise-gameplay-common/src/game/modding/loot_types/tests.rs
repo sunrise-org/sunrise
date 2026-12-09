@@ -138,7 +138,8 @@ fn registered_types_bind_once_and_preserve_order_short_circuit_and_selected_rand
             mod_platform::__private::part_tests::install_parts_fixture(mod_api::__private::mods())
                 .unwrap();
             mod_api::__private::resolve_items(["minecraft:stick"]).unwrap();
-            let rig = Rig::new(&["minecraft:stick", "minecraft:diamond"]);
+            let defaults = fixture_defaults();
+            let rig = Rig::new(&["minecraft:stick", "minecraft:diamond"], &defaults);
             let sources = rig.sources(Some(registry()));
             let directory = tempfile::tempdir().unwrap();
             let root = directory.path();
@@ -178,7 +179,6 @@ fn registered_types_bind_once_and_preserve_order_short_circuit_and_selected_rand
                     json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:stick"}]}]}),
                 ),
             ];
-            let defaults = fixture_defaults();
             let mut data = loot::LootData::load(
                 root,
                 &loot::PackOverlay::new(&files),
@@ -530,7 +530,8 @@ fn panicking_rule_stays_poisoned_across_reloads_while_other_registrations_keep_r
             mod_platform::__private::part_tests::install_parts_fixture(mod_api::__private::mods())
                 .unwrap();
             mod_api::__private::resolve_items(["minecraft:stick"]).unwrap();
-            let rig = Rig::new(&["minecraft:stick"]);
+            let defaults = fixture_defaults();
+            let rig = Rig::new(&["minecraft:stick"], &defaults);
             let root = std::path::Path::new("scoped-loot-panic-overlay");
             let boom = json!({"pools":[{"rolls":1,"entries":[{"type":"minecraft:item","name":"minecraft:stick",
                 "modifier":[{"type":"panicmod:boom"}]}]}]});
@@ -540,7 +541,6 @@ fn panicking_rule_stays_poisoned_across_reloads_while_other_registrations_keep_r
                 file("loot_table/test:boom", boom),
                 file("loot_table/test:add", add),
             ];
-            let defaults = fixture_defaults();
             let data = loot::LootData::load(
                 root,
                 &loot::PackOverlay::new(&files),

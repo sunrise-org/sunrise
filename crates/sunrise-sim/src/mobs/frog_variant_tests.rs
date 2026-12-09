@@ -155,6 +155,7 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
         random: &mut random,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(
@@ -189,6 +190,7 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
         random: &mut random,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(

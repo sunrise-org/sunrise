@@ -167,15 +167,20 @@ impl<'a> PlayerView<'a> {
     pub(in crate::game) fn loot_entity_facts(
         &self,
         row: EntityTypeRow,
+        console_uuid: Option<[i32; 4]>,
         lazy: &'a dyn LootEntityReads,
     ) -> Option<LootEntityFacts<'a>> {
-        let uuid = self.records.identity(self.target.key)?.uuid;
+        let uuid = match self.records.identity(self.target.key) {
+            Some(identity) => u128_to_uuid(identity.uuid),
+            None if self.target.key == PlayerKey::CONSOLE => console_uuid?,
+            None => return None,
+        };
         let body = self.body();
         let [x, y, z] = body.body.position();
         let motion = body.body.motion();
         Some(LootEntityFacts {
             row,
-            uuid: u128_to_uuid(uuid),
+            uuid,
             pos: Vec3::new(x, y, z),
             flags: EntityFlagFacts {
                 on_fire: motion.is_some_and(|motion| motion.fire_ticks > 0),

@@ -151,10 +151,7 @@ impl Iterator for Slots<'_> {
 impl ExactSizeIterator for Slots<'_> {}
 
 /// State-level container queries shared by the game and comparator signals.
-pub struct Containers<
-    'a,
-    O: sunrise_sim::store::column::OccupantKey = sunrise_sim::store::occupant::ServerOccupant,
-> {
+pub struct Containers<'a> {
     pub world: &'a World,
     pub behaviours: &'a Behaviours,
     pub items: &'a Items,
@@ -162,7 +159,7 @@ pub struct Containers<
     /// Brewing recipes, for what a brewing stand accepts (not needed for signals).
     pub brewing: Option<&'a sunrise_level::brewing::Brewing>,
     /// The level's entity store, for the cat half of `ChestBlock.isChestBlockedAt`.
-    pub store: &'a sunrise_sim::store::entity_store::EntityStore<O>,
+    pub store: crate::game::LevelEntities<'a>,
     /// The level's typed bodies, keyed like `store`.
     pub bodies: &'a crate::game::resident_state::LevelBodies,
 }
@@ -315,7 +312,7 @@ impl EntitySnapshot {
     }
 }
 
-impl<O: sunrise_sim::store::column::OccupantKey> Containers<'_, O> {
+impl Containers<'_> {
     pub fn prop(&self, state: BlockStateId, key: &str) -> Option<&str> {
         self.registry
             .state(state)?
@@ -885,7 +882,7 @@ pub fn builtin_energy(
     Some(mod_energy_buffer(world, state, entity, side)?.is_some())
 }
 
-impl<O: sunrise_sim::store::column::OccupantKey> Containers<'_, O> {
+impl Containers<'_> {
     fn item_target(
         &self,
         state: BlockStateId,

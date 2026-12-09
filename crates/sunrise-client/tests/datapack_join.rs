@@ -110,7 +110,18 @@ struct Host {
 
 impl Host {
     fn start() -> Self {
-        let sync = Arc::new(SyncData::empty());
+        let mut sync = SyncData::empty();
+        sync.dynamic.registries.insert(
+            "minecraft:dimension_type".into(),
+            [
+                "minecraft:overworld",
+                "minecraft:the_nether",
+                "minecraft:the_end",
+            ]
+            .map(|name| (name.to_owned(), None))
+            .to_vec(),
+        );
+        let sync = Arc::new(sync);
         let net = NetConfig {
             announce: false,
             ..NetConfig::loopback(0, "Datapack join".into(), 8)

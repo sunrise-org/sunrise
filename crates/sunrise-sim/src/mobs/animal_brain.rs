@@ -3284,7 +3284,7 @@ mod axolotl_parity_tests {
         kind.species = Species::Cod;
         let mut prey = TestMob::new(2, Arc::new(kind), Vec3::new(2.0, 80.0, 0.0), 0.0);
         prey.fluids.in_water = true;
-        let others = [prey.seen(None, &items)];
+        let others = [prey.seen(&crate::mobs::EmptyRides, None, &items)];
         assert!(crate::mobs::world::with_test_world(
             &others,
             |world, types| {

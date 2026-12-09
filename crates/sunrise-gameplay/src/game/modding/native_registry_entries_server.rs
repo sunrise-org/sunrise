@@ -19,7 +19,7 @@ impl ServerGame<'_> {
                     self.items(),
                     &self.pack_files(),
                     &self.items().loot_generation_arc(),
-                    &crate::game::loot_facts::generation_sources(tags),
+                    &crate::game::loot_facts::generation_sources(tags, self.items()),
                 )
                 .ok()
             })

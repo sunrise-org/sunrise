@@ -282,7 +282,7 @@ impl ClientGame<'_> {
         each: &mut dyn FnMut(&sunrise_sim::entity_solids::Candidate, Option<EntityKey>),
     ) {
         use sunrise_sim::entity_solids::{Candidate, SolidKind};
-        let store = &lp.common.lv.store;
+        let store = &self.client.replica_store;
         match mover {
             Mover::Cart { id, area } => {
                 for o in lp
@@ -317,7 +317,7 @@ impl ClientGame<'_> {
                         continue;
                     };
                     if m.bounds(base).intersects(area) {
-                        let cand = m.solid_candidate(base);
+                        let cand = m.solid_candidate(base, self);
                         if solids.accepts(&cand, || None) {
                             each(&cand, Some(key));
                         }
@@ -339,7 +339,7 @@ impl ClientGame<'_> {
                         continue;
                     };
                     if !m.removed && m.bounds(base).intersects(area) {
-                        let cand = m.solid_candidate(base);
+                        let cand = m.solid_candidate(base, self);
                         if solids.accepts(&cand, || {
                             self.client_boat_collision_root(
                                 base.id.get(),

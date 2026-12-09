@@ -1296,7 +1296,8 @@ mod tests {
         assert_eq!(in_flight.as_slice(), [byte_entry(0, 1)]);
         assert_eq!(current.as_slice(), [byte_entry(0, 2)]);
         current.refresh(|entries| entries.push(byte_entry(1, 3)));
-        assert_eq!(current.as_slice(), [byte_entry(0, 2), byte_entry(1, 3)]);
+        assert_eq!(current.as_slice(), [byte_entry(1, 3)]);
+        assert_eq!(in_flight.as_slice(), [byte_entry(0, 1)]);
     }
 
     #[test]

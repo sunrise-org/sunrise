@@ -15,6 +15,7 @@ use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
     key::EntityKey,
+    occupant::ServerOccupant,
 };
 
 /// A server game with one empty, entity-ticking chunk at the origin.
@@ -225,7 +226,16 @@ fn discard_on_dismount_case(
     game.tick_mobs(lp).unwrap();
     let target = game.mob_object(lp, 72).unwrap();
     assert!(target.health < 20.0, "the stab hurt the villager");
-    assert_eq!(target.extra.mount, None, "the stab unseated the villager");
+    let target_key = entity_key(lp, 72).unwrap();
+    assert!(
+        lp.common
+            .lv
+            .store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(target_key))
+            .is_none(),
+        "the stab unseated the villager"
+    );
     assert_eq!(
         entity_key(lp, 71).is_some(),
         !discard,

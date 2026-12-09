@@ -459,6 +459,9 @@ pub(in crate::game) mod part_shearing_client;
 #[allow(dead_code)]
 #[path = "network/replica_facts.rs"]
 pub(in crate::game) mod replica_facts;
+#[cfg(feature = "client")]
+#[path = "network/replica_rides.rs"]
+pub(in crate::game) mod replica_rides;
 #[allow(dead_code)]
 #[path = "network/replicas.rs"]
 pub mod replicas;

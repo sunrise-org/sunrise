@@ -48,17 +48,6 @@ mod tests {
             .and_then(|occupant| occupant.entity_key())
     }
 
-    fn mount_of(lp: &ServerTurn, id: u32) -> Option<u32> {
-        lp.common
-            .lv
-            .bodies
-            .mobs
-            .get(entity_key(lp, id).unwrap())
-            .unwrap()
-            .extra
-            .mount
-    }
-
     /// A pig seated on a guest, then `case` run on the game: afterwards the pig rides nothing
     /// and `entity_mount` heard it get off the guest, a listener that cancels it or not.
     fn ejected(case: impl Fn(&mut sunrise_gameplay::game::ServerGame<'_>, u32)) {
@@ -98,7 +87,9 @@ mod tests {
                     game.with_turn(|game, lp| {
                         // The unload save takes the pig away with its chunk; every other case keeps it.
                         assert!(
-                            matches!(mount_of_opt(lp, 80), None | Some(None)),
+                            game.entity(lp, 80)
+                                .and_then(|pig| game.entity_vehicle(lp, pig))
+                                .is_none(),
                             "ejected, a cancelling listener or not"
                         );
                         assert_eq!(game.seated_passengers(lp, player.id().get()), Vec::new());
@@ -106,7 +97,9 @@ mod tests {
                         let _ = game.save_entities(lp, false);
                         let _ = game.tick_creature_entities(lp);
                         assert!(
-                            matches!(mount_of_opt(lp, 80), None | Some(None)),
+                            game.entity(lp, 80)
+                                .and_then(|pig| game.entity_vehicle(lp, pig))
+                                .is_none(),
                             "stays dismounted"
                         );
                         assert_eq!(game.seated_passengers(lp, player.id().get()), Vec::new());
@@ -117,12 +110,6 @@ mod tests {
                 });
             });
         }
-    }
-
-    fn mount_of_opt(lp: &ServerTurn, id: u32) -> Option<Option<u32>> {
-        entity_key(lp, id)
-            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-            .map(|m| m.extra.mount)
     }
 
     #[test]
@@ -278,7 +265,6 @@ mod tests {
                     Err(Refusal::SameEntity)
                 );
                 assert_eq!(game.entity_ride_player(lp, first, player, false), Ok(()));
-                assert_eq!(mount_of(lp, 80), Some(player.id().get()));
                 assert_eq!(game.entity_vehicle(lp, first), Some(player));
                 assert_eq!(
                     collect_entity_visit(|visit| player.visit_passengers(
@@ -304,8 +290,8 @@ mod tests {
                 let m = lp.common.lv.bodies.mobs.get(key).unwrap();
                 let offset = riders::vehicle_attachment(m, (high[0] - low[0]) as f32);
                 assert_eq!(
-                    m.extra.mount,
-                    Some(player.id().get()),
+                    game.entity_vehicle(lp, first),
+                    Some(player),
                     "a player vehicle stays valid"
                 );
                 let p = lp.common.lv.store.base(key).unwrap().position();
@@ -321,7 +307,7 @@ mod tests {
                 // Forced past the one-passenger limit, as vanilla's force is.
                 assert_eq!(game.entity_ride_player(lp, second, player, true), Ok(()));
                 assert!(game.entity_stop_riding(lp, first));
-                assert_eq!(mount_of(lp, 80), None);
+                assert_eq!(game.entity_vehicle(lp, first), None);
                 assert!(game.entity_eject_passengers(lp, player));
                 game.lan_riding(lp, &[], &mut riding);
                 assert!(riding.told_self.is_empty(), "told it carries nothing now");
@@ -364,7 +350,7 @@ mod tests {
                     });
                 // The player left the level: its passenger gets off.
                 game.tick_entities_walk(lp, true).unwrap();
-                assert_eq!(mount_of(lp, 80), None);
+                assert_eq!(game.entity_vehicle(lp, first), None);
             });
         });
     }

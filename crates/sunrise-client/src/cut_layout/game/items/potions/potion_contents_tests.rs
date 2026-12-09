@@ -20,10 +20,10 @@ fn player_game(
     {
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
-            lp.common
-                .pl
-                .player
-                .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+            game.hold_console_body(
+                lp,
+                Box::new(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5))),
+            );
             // A fixed name: no generated sunrise-player.txt in the working directory.
             game.options.player_name = Some("PotionContents".into());
             game.build_registries();

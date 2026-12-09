@@ -13,6 +13,7 @@ use sunrise_gameplay_common::game::commands_common::entity_key_of;
 use sunrise_gameplay_common::game::irrevocable_gate::{
     Affects, LevelInstance as GateInstance, Refusal, SharedResources,
 };
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::transactions::{
     After, AfterAt, BlockReplay, BlockStep, BodyGuard, ClosingPhase, DeferredEffect, Frame, Kept,
     KeptAttachments, KeptBlock, KeptClick, KeptEnergy, KeptEquipment, KeptMenus, KeptMobEffects,
@@ -28,9 +29,7 @@ use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::{
     lan::{PlayerData, PlayerPartsRef, PlayerRecords as _, guest::Guest},
     mobs::Mob,
-    store::{
-        base::RemovalReason, classes_generated::kind_spec, level_lifetime::LevelRegistryPin as _,
-    },
+    store::{base::RemovalReason, level_lifetime::LevelRegistryPin as _},
 };
 use sunrise_world::registry::BlockStateId;
 
@@ -170,7 +169,7 @@ fn resident_lifetime(
     id: u32,
 ) -> Option<&mut sunrise_mod_runtime::attachments::AttachmentLifetime> {
     let key = entity_key_of(&level.store, id)?;
-    let family = kind_spec(level.store.base(key)?.kind)?.family;
+    let family = store_family(level.store.base(key)?.kind)?;
     level.bodies.attachment_lifetime_mut(family, key)
 }
 
@@ -183,7 +182,7 @@ fn discard_entities(
 ) -> Vec<u32> {
     let picked: Vec<_> = (level.store.iter_live_bases())
         .filter(|(_, base)| doomed(base))
-        .filter_map(|(key, base)| Some((key, kind_spec(base.kind)?.family, base.id.get())))
+        .filter_map(|(key, base)| Some((key, store_family(base.kind)?, base.id.get())))
         .collect();
     if picked.is_empty() {
         return Vec::new();
@@ -2170,9 +2169,31 @@ impl crate::game::ServerGame<'_> {
                 apply_body_rows(level, &mut self.server.died, &catalog, id, body);
             }
         }
+        let mut velocities = Vec::new();
         for (key, kept) in journal.item_entities.drain() {
             if let Some(item) = level.bodies.items.get_mut(key) {
+                if let Some(velocity) = kept.velocity {
+                    velocities.push((key, velocity));
+                }
                 kept.restore(item);
+            }
+        }
+        if !velocities.is_empty() {
+            match lives.pin(level.store.lifetime()) {
+                Ok(pin) => {
+                    let mut edit = level.store.edit_server_direct(directory, pin);
+                    for (key, velocity) in velocities {
+                        if let Some((mut actor, _)) = edit.turn_view(key) {
+                            actor.set_velocity(velocity);
+                        }
+                    }
+                    edit.commit();
+                }
+                Err(why) => {
+                    log::error!(
+                        "Sunrise: an aborted transaction could not pin its level to restore item motion: {why}"
+                    );
+                }
             }
         }
         for (key, kept) in journal.general_entities.drain() {

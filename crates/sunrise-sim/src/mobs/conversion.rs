@@ -98,7 +98,7 @@ pub fn single(
     to_base: &mut EntityBase,
     params: Params,
 ) {
-    // copyPosition, setDeltaMovement and the old mob's vehicle.
+    // copyPosition and setDeltaMovement; the host moves the ride (`convert_riding`).
     super::set_base_position(to_base, from_base.position());
     to.previous = from_base.position();
     to.yaw = from.yaw;
@@ -108,7 +108,6 @@ pub fn single(
     to.head_pitch = from.head_pitch;
     to.previous_head_pitch = from.head_pitch;
     to_base.velocity = from_base.velocity;
-    to.extra.mount = from.extra.mount;
     to.extra.passenger = from.extra.passenger;
     if params.keep_equipment {
         // Every slot, copyAndClear, and setDropChance from the old mob.
@@ -278,7 +277,6 @@ mod tests {
                 armor.data_mut().custom_name = Some(sunrise_core::nbt::Tag::String("kept".into()));
                 s.extra.set_body_stack(Some(armor));
                 s.extra.leash = Some(crate::mobs::leash::Holder::Knot([3, 71, -3]));
-                s.extra.mount = Some(7);
                 s.extra.passenger = true;
                 let mut st = mob(2, "minecraft:stray");
                 single(&s.mob, &s.base, &mut st.mob, &mut st.base, Params::KEEP_ALL);
@@ -298,7 +296,7 @@ mod tests {
                     st.extra.leash,
                     Some(crate::mobs::leash::Holder::Knot([3, 71, -3]))
                 );
-                assert_eq!(st.extra.mount, Some(7));
+                assert!(st.extra.passenger);
                 assert_eq!(st.extra.body_id(), Some("minecraft:wolf_armor"));
                 assert_eq!(st.extra.body_damage(), 7);
                 assert_eq!(st.equipment_stacks()[1], Some(offhand));

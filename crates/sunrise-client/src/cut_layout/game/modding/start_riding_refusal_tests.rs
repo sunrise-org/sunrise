@@ -13,6 +13,7 @@ use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
     key::EntityKey,
+    occupant::ServerOccupant,
 };
 
 use {
@@ -25,13 +26,14 @@ fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> 
     lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
-fn mob_ref(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
+fn is_riding(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> bool {
+    let key = entity_key(lp, id).unwrap();
     lp.common
         .lv
-        .bodies
-        .mobs
-        .get(entity_key(lp, id).unwrap())
-        .unwrap()
+        .store
+        .riding()
+        .vehicle_of(ServerOccupant::Entity(key))
+        .is_some()
 }
 
 fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
@@ -125,7 +127,7 @@ fn a_player_vehicle_is_refused_by_name_forced_or_not_before_entity_mount() {
                     Err(StartRidingRefusal::PlayerVehicle)
                 );
             }
-            assert_eq!(mob_ref(lp, 40).extra.mount, None);
+            assert!(!is_riding(lp, 40));
             assert_eq!(*heard.lock().unwrap(), 0, "refused before the hook");
         });
     });
@@ -146,7 +148,7 @@ fn a_cycle_is_refused_by_name() {
                 try_both(game, lp, Target::Mob(31), Target::Mob(30), true),
                 Err(StartRidingRefusal::Cycle)
             );
-            assert_eq!(mob_ref(lp, 31).extra.mount, None);
+            assert!(!is_riding(lp, 31));
         });
     });
 }
@@ -168,7 +170,7 @@ fn a_removed_vehicle_is_refused_as_no_entity() {
                 try_both(game, lp, Target::Mob(50), Target::Mob(51), true),
                 Err(StartRidingRefusal::NoEntity)
             );
-            assert_eq!(mob_ref(lp, 50).extra.mount, None);
+            assert!(!is_riding(lp, 50));
         });
     });
 }
@@ -214,7 +216,7 @@ fn a_full_vehicle_is_refused_by_name_unless_forced() {
                 try_both(game, lp, Target::Mob(72), Target::Mob(71), false),
                 Err(StartRidingRefusal::Full)
             );
-            assert_eq!(mob_ref(lp, 72).extra.mount, None);
+            assert!(!is_riding(lp, 72));
             assert_eq!(
                 game.try_start_riding_target(lp, Target::Mob(72), Target::Mob(71), true),
                 Ok(())
@@ -278,7 +280,7 @@ fn a_canceled_entity_mount_is_refused_as_canceled_after_the_checks() {
                 Err(StartRidingRefusal::Canceled)
             );
             assert_eq!(*heard.lock().unwrap(), 1);
-            assert_eq!(mob_ref(lp, 100).extra.mount, None);
+            assert!(!is_riding(lp, 100));
         });
     });
 }

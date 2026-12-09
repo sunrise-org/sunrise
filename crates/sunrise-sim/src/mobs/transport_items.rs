@@ -501,7 +501,7 @@ impl Transport {
         let bx = at.x.floor() as i32;
         let by = at.y.floor() as i32;
         let bz = at.z.floor() as i32;
-        let (h, v): (i32, i32) = if m.extra.mount.is_some() {
+        let (h, v): (i32, i32) = if w.rides.vehicle(base.id.get()).is_some() {
             (1, 1)
         } else {
             (32, 8)

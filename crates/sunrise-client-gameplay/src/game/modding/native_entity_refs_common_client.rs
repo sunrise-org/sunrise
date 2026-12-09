@@ -170,6 +170,9 @@ impl crate::game::ClientGame<'_> {
             if bodies.rockets.contains(key) {
                 return Some(Target::Rocket(uid));
             }
+            if bodies.eyes.contains(key) {
+                return Some(Target::Eye(uid));
+            }
             if bodies.tridents.contains(key) {
                 return Some(Target::Trident(uid));
             }

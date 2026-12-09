@@ -628,6 +628,8 @@ pub struct DamageLevel<'a> {
     /// The world's frozen mob variant tables, for variant-backed hurt and death sounds
     /// (`Wolf.getHurtSound`/`getDeathSound`, `Cat.getHurtSound`/`getDeathSound`).
     variants: Option<&'a crate::mobs::variants::VariantTables>,
+    /// The level's riding graph, for hurt code that reads a mob's passengers (`getFirstPassenger`).
+    pub rides: &'a dyn crate::mobs::MobRides,
 }
 /// What a [`DamageLevel`] holds of its level: the blocks it reads, the random and attachments it may write.
 struct HeldLevel<'a> {
@@ -647,6 +649,7 @@ impl<'a> DamageLevel<'a> {
         block_registries: Option<&'a crate::command::args::Registries>,
         hooks: &'a DamageHooks,
         damage_tags: &'a sunrise_game_data::tags::TagGeneration,
+        rides: &'a dyn crate::mobs::MobRides,
     ) -> Self {
         Self {
             shape: held.shape,
@@ -673,6 +676,7 @@ impl<'a> DamageLevel<'a> {
             victim: None,
             causing: 0,
             variants: None,
+            rides,
         }
     }
     /// The level of `world`, whose blocks `registry` names and whose damage tags `damage_tags` publishes.
@@ -684,6 +688,7 @@ impl<'a> DamageLevel<'a> {
         block_registries: Option<&'a crate::command::args::Registries>,
         hooks: &'a DamageHooks,
         damage_tags: &'a sunrise_game_data::tags::TagGeneration,
+        rides: &'a dyn crate::mobs::MobRides,
     ) -> Self {
         let crate::world::World {
             chunks,
@@ -710,6 +715,7 @@ impl<'a> DamageLevel<'a> {
             block_registries,
             hooks,
             damage_tags,
+            rides,
         )
     }
     /// The level of `world`, with the random and attachments `lent` took out of it.
@@ -722,6 +728,7 @@ impl<'a> DamageLevel<'a> {
         block_registries: Option<&'a crate::command::args::Registries>,
         hooks: &'a DamageHooks,
         damage_tags: &'a sunrise_game_data::tags::TagGeneration,
+        rides: &'a dyn crate::mobs::MobRides,
     ) -> Self {
         let held = HeldLevel {
             shape: world.shape,
@@ -739,6 +746,7 @@ impl<'a> DamageLevel<'a> {
             block_registries,
             hooks,
             damage_tags,
+            rides,
         )
     }
     /// The same level, whose hit lends `lend` (its causing entity) to its listeners, where the
@@ -795,6 +803,7 @@ impl<'a> DamageLevel<'a> {
             victim: self.victim,
             causing: self.causing,
             variants: self.variants,
+            rides: self.rides,
         }
     }
     /// The owner's slot for a hit that must release its borrows before resuming.

@@ -558,7 +558,7 @@ impl crate::game::ClientGame<'_> {
         let Some(mut boat) = lp.common.lv.bodies.boats.remove(vehicle) else {
             return;
         };
-        self.tick_boat(lp, id, &mut boat, &mut pos, &mut vel, true);
+        self.tick_boat(lp, vehicle, &mut boat, &mut pos, &mut vel, true);
         boat.input = [keys.left, keys.right, keys.forward, keys.backward];
         lp.common.pl.yaw += boat.delta_rotation;
         lp.common.pl.yaw =
@@ -946,6 +946,7 @@ impl crate::game::ClientGame<'_> {
                 .as_ref()
                 .and_then(|r| r.tag_generation())
                 .expect("a predicted mount's world has synced tags"),
+            self,
         )
         .on_client(true)
     }

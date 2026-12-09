@@ -22,6 +22,7 @@ use sunrise_protocol::{
     item::Stack,
     packets::play::{self, Clientbound as C, SpawnInfo},
 };
+use sunrise_sim::mobs::MobRides;
 use sunrise_sim::motion::PlayerMotion;
 
 /// `Hud.getPlayerVehicleWithHealth` and `Hud.getAirBubbleYLine`: the watched rider can
@@ -95,7 +96,7 @@ fn a_watched_rider_gets_hearts_for_the_dragon_and_local_player_but_not_a_boat() 
                     game.handle_packet(lp, C::SetCamera(play::SetCamera { camera_id: WATCHED }))
                         .unwrap();
                     let camera = game.camera_player(lp);
-                    let CameraPlayer::Other(watched) = camera else {
+                    let CameraPlayer::Other(_) = camera else {
                         panic!("expected the watched player to be the camera");
                     };
 
@@ -117,7 +118,7 @@ fn a_watched_rider_gets_hearts_for_the_dragon_and_local_player_but_not_a_boat() 
                         )
                         .unwrap();
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(watched).unwrap().extra.mount,
+                            MobRides::vehicle(&*game, WATCHED as u32),
                             Some(vehicle as u32)
                         );
                         assert_eq!(

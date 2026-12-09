@@ -2,7 +2,7 @@ use sunrise_gameplay_common::game::creatures::{Mob, MobWorld, Species, Vec3, bre
 
 use sunrise_core::random::LegacyRandom;
 use sunrise_sim::mobs::{
-    BreedExperience,
+    BreedExperience, EmptyRides,
     goals::{Breed, Cx, Goal},
 };
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
@@ -187,7 +187,7 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
                 DEFAULT_MAX_AIR,
             );
             mate.extra.in_love = 600;
-            let others = [mate.seen(&mate_base, None, game.items())];
+            let others = [mate.seen(&mate_base, &EmptyRides, None, game.items())];
             let run = || {
                 let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,

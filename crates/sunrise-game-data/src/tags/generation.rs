@@ -5,7 +5,7 @@ use mod_vocab::EntityTypeKey;
 use std::marker::PhantomData;
 use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::identifier::Identifier;
-use sunrise_world::rows::{DamageTypeRow, EntityTypeRow, RegistryRows, RowRegistry};
+use sunrise_world::rows::{DamageTypeRow, EntityTypeRow, RegistryRows, RowRegistry, TagMembership};
 
 /// The ids one registry holds and its flattened tag membership, as a data load or a tag update gives them.
 #[derive(Clone, Debug, Default)]
@@ -89,11 +89,17 @@ impl<T: GeneratedTag> TagBits<T> {
     }
 }
 
+#[derive(Clone, Debug)]
+struct NamedTag {
+    bits: RowBits,
+    members: Box<[Identifier]>,
+}
+
 /// Every tag of every registry by name: pack, modded and remote tags beside the vanilla ones.
 #[derive(Clone, Debug, Default)]
 pub struct NamedTags {
     // LOOKUP
-    by_registry: [FxHashMap<Box<str>, RowBits>; 4],
+    by_registry: [FxHashMap<Box<str>, NamedTag>; 4],
 }
 
 impl NamedTags {
@@ -110,7 +116,13 @@ impl NamedTags {
             named.by_registry[index] = source
                 .tags
                 .iter()
-                .map(|(tag, members)| (tag.as_str().into(), row_bits(members, map)))
+                .map(|(tag, members)| {
+                    let named = NamedTag {
+                        bits: row_bits(members, map),
+                        members: members.as_slice().into(),
+                    };
+                    (tag.as_str().into(), named)
+                })
                 .collect();
         }
         named
@@ -119,7 +131,19 @@ impl NamedTags {
     pub fn contains(&self, registry: RowRegistry, tag: &str, row: u32) -> bool {
         slot_of(registry)
             .and_then(|index| self.by_registry[index].get(tag))
-            .is_some_and(|bits| bits.contains(row))
+            .is_some_and(|named| named.bits.contains(row))
+    }
+
+    /// The tag's members as its data listed them.
+    pub fn members(&self, registry: RowRegistry, tag: &str) -> TagMembership<'_> {
+        let Some(index) = slot_of(registry) else {
+            return TagMembership::Unavailable;
+        };
+        self.by_registry[index]
+            .get(tag)
+            .map_or(TagMembership::Missing, |named| {
+                TagMembership::Members(&named.members)
+            })
     }
 }
 
@@ -246,6 +270,10 @@ impl RegistryRows for TagGeneration {
     fn has_tag(&self, registry: RowRegistry, tag: &Identifier, row: u32) -> bool {
         self.named(registry, tag, row)
     }
+
+    fn tag_members(&self, registry: RowRegistry, tag: &Identifier) -> TagMembership<'_> {
+        self.named.members(registry, tag.as_str())
+    }
 }
 
 #[cfg(test)]
@@ -329,8 +357,21 @@ mod tests {
             );
         }
         assert!(rows.id_of(RowRegistry::ENTITY_TYPE, 3).is_none());
-        assert!(rows.id_of(RowRegistry::DAMAGE_TYPE, 0).is_some());
+        assert!(rows.id_of(RowRegistry::DAMAGE_TYPE, 0).is_none());
         assert!(rows.id_of(RowRegistry::ITEM, 0).is_none());
+        let damage = ["minecraft:freeze", "minecraft:generic"];
+        let generation = TagGeneration::bind(&Order(damage.to_vec()), &sources(&[]));
+        let rows = generation.rows();
+        for (row, name) in damage.iter().enumerate() {
+            let row = row as u32;
+            assert_eq!(rows.row(RowRegistry::DAMAGE_TYPE, name), Some(row));
+            assert_eq!(
+                rows.id_of(RowRegistry::DAMAGE_TYPE, row)
+                    .map(Identifier::as_str),
+                Some(*name)
+            );
+        }
+        assert!(rows.id_of(RowRegistry::DAMAGE_TYPE, 2).is_none());
     }
 
     #[test]

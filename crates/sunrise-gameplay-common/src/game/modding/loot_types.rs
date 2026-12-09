@@ -17,7 +17,7 @@ use sunrise_world::loot::{
     bind::{DecodedRule, LootRegistry},
     types::{InvalidBound, RollRandom},
 };
-use sunrise_world::rows::{RegistryRows, RowRegistry};
+use sunrise_world::rows::{RegistryRows, RowRegistry, TagMembership};
 
 fn codecs() -> Codecs {
     let (functions, conditions) = mod_api::__private::loot_type_declarations();
@@ -230,9 +230,31 @@ impl mod_api::RandomSource for FactsContext<'_> {
     }
 }
 
-/// Tag membership answered by the generation's rows; rows cannot list members, so list reads are unavailable.
+/// Tag membership answered by the generation's rows; fluid lists stay unavailable because rows hold no fluid registry.
 struct RowTags<'c>(&'c dyn RegistryRows);
 impl RowTags<'_> {
+    fn members<K, T>(
+        &self,
+        registry: RowRegistry,
+        tag: TagKey<T>,
+        mut key: impl FnMut(&str) -> Option<K>,
+    ) -> TagMembers<K> {
+        mod_api::__private::with_tag_name(tag.untyped(), |name| {
+            let Some(tag) = name.and_then(|name| Identifier::parse(name).ok()) else {
+                return TagMembers::Unavailable;
+            };
+            match self.0.tag_members(registry, &tag) {
+                TagMembership::Unavailable => TagMembers::Unavailable,
+                TagMembership::Missing => TagMembers::Missing,
+                TagMembership::Members(ids) => ids
+                    .iter()
+                    .map(|id| key(id.as_str()))
+                    .collect::<Option<Vec<_>>>()
+                    .map_or(TagMembers::Unavailable, TagMembers::Members),
+            }
+        })
+    }
+
     fn member<K>(&self, registry: RowRegistry, id: Option<&str>, tag: TagKey<K>) -> Option<bool> {
         let id = Identifier::parse(id?).ok()?;
         let row = self.0.row(registry, &id)?;
@@ -272,14 +294,19 @@ impl Tags for RowTags<'_> {
     fn fluid_in_tag(&self, _fluid: FluidKey, _tag: TagKey<FluidKey>) -> Option<bool> {
         None
     }
-    fn items(&self, _tag: TagKey<ItemKey>) -> TagMembers<ItemKey> {
-        TagMembers::Unavailable
+    fn items(&self, tag: TagKey<ItemKey>) -> TagMembers<ItemKey> {
+        self.members(RowRegistry::ITEM, tag, mod_api::__private::item_key)
     }
     fn fluids(&self, _tag: TagKey<FluidKey>) -> TagMembers<FluidKey> {
         TagMembers::Unavailable
     }
-    fn blocks(&self, _tag: TagKey<BlockKey>) -> TagMembers<BlockKey> {
-        TagMembers::Unavailable
+    fn blocks(&self, tag: TagKey<BlockKey>) -> TagMembers<BlockKey> {
+        self.members(RowRegistry::BLOCK, tag, mod_api::__private::block_key)
+    }
+    fn damage_types(&self, tag: TagKey<DamageTypeKey>) -> TagMembers<Identifier> {
+        self.members(RowRegistry::DAMAGE_TYPE, tag, |id| {
+            Identifier::parse(id).ok()
+        })
     }
 }
 

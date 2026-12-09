@@ -233,6 +233,16 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
+    fn side_entity_vehicle(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<u32> {
+        <Self::State as SideOps>::side_entity_vehicle(lp, self, id)
+    }
+
+    #[inline(always)]
+    fn side_first_passenger(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Option<u32> {
+        <Self::State as SideOps>::side_first_passenger(lp, self, id)
+    }
+
+    #[inline(always)]
     fn side_game_side_fields<'a>(
         &'a self,
         common: &crate::game::CommonTurn,
@@ -389,6 +399,18 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &Self::Game<'_>,
         mob_id: u32,
     ) -> usize;
+    /// What the entity or player wire id `id` names rides directly in this side's riding graph, as a wire id.
+    fn side_entity_vehicle(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<u32>;
+    /// The first seated passenger of the entity wire id `id` names in this side's riding graph, as a wire id.
+    fn side_first_passenger(
+        lp: &crate::game::Turn<Self::TurnSide>,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<u32>;
     fn side_game_side_fields<'a>(
         common: &crate::game::CommonTurn,
         pl: &'a <Self::TurnSide as crate::game::TurnSide>::Pl,

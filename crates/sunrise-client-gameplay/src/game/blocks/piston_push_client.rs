@@ -582,76 +582,49 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    /// Root vehicle of `id` in the client's riding graph, plus `mob.extra.mount` fallback for offline client fixtures.
-    fn client_vehicle_root(&self, lp: &crate::game::ClientTurn, id: u32) -> u32 {
-        let Some(mut key) = self.client.replicas.key_by_wire_i32(id as i32) else {
+    /// Root vehicle of `id` in the client's riding graph.
+    fn client_vehicle_root(&self, id: u32) -> u32 {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id as i32) else {
             return id;
         };
-        for _ in 0..16 {
-            key = self
-                .client
-                .replica_store
-                .view()
-                .riding()
-                .root_of(ClientOccupant(key))
-                .key();
-            let Some(mount) = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(key)
-                .and_then(|m| m.extra.mount)
-            else {
-                break;
-            };
-            let Some(mount_key) = self.client.replicas.key_by_wire_i32(mount as i32) else {
-                break;
-            };
-            if mount_key == key {
-                break;
-            }
-            key = mount_key;
-        }
+        let root = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .root_of(ClientOccupant(key))
+            .key();
         self.client
             .replicas
-            .wire_of_key(key)
+            .wire_of_key(root)
             .map_or(id, |wire| wire.get())
     }
 
-    fn client_lid_root(&self, lp: &crate::game::ClientTurn, lid: Lid) -> Option<u32> {
+    fn client_lid_root(&self, lid: Lid) -> Option<u32> {
         let id = lid.shulker()?;
-        Some(self.client_vehicle_root(lp, id))
+        Some(self.client_vehicle_root(id))
     }
 
     /// `Lid::spares` for `target`, reading a shulker target's kind from the replica store.
     fn client_lid_spares(
         &self,
-        lp: &crate::game::ClientTurn,
         lid: Lid,
         root: Option<u32>,
         target: MoveWho,
         no_physics: bool,
     ) -> bool {
         let is_shulker = matches!(target, MoveWho::Entity(key) if self.client.replica_store.base(key).is_some_and(|base| base.kind == vt::SHULKER));
-        lid.spares(
-            root,
-            is_shulker,
-            self.client_push_root(lp, target),
-            no_physics,
-        )
+        lid.spares(root, is_shulker, self.client_push_root(target), no_physics)
     }
 
-    fn client_push_root(&self, lp: &crate::game::ClientTurn, target: MoveWho) -> Option<u32> {
+    fn client_push_root(&self, target: MoveWho) -> Option<u32> {
         match target {
-            MoveWho::Player => self
-                .local_vehicle()
-                .map(|v| self.client_vehicle_root(lp, v)),
+            MoveWho::Player => self.local_vehicle().map(|v| self.client_vehicle_root(v)),
             MoveWho::Entity(key) => self
                 .client
                 .replicas
                 .wire_of_key(key)
-                .map(|wire| self.client_vehicle_root(lp, wire.get())),
+                .map(|wire| self.client_vehicle_root(wire.get())),
             _ => None,
         }
     }
@@ -666,7 +639,7 @@ impl crate::game::ClientGame<'_> {
         area: Aabb,
         movement: Vec3,
     ) {
-        let root = self.client_lid_root(lp, lid);
+        let root = self.client_lid_root(lid);
         let store = self.client.replica_store.view();
         let boats: Vec<PushTarget> = lp
             .common
@@ -692,7 +665,7 @@ impl crate::game::ClientGame<'_> {
             .player
             .as_ref()
             .is_some_and(|p| !p.spectator && p.bounds().intersects(area))
-            && !self.client_lid_spares(lp, lid, root, MoveWho::Player, false)
+            && !self.client_lid_spares(lid, root, MoveWho::Player, false)
         {
             let _ = self.client_move_local_player(lp, lid.mover(), movement, false);
         }
@@ -715,7 +688,7 @@ impl crate::game::ClientGame<'_> {
             let no_physics = self
                 .common
                 .pushed_no_physics(self.client.replica_store.view(), target);
-            if !self.client_lid_spares(lp, lid, root, target, no_physics) {
+            if !self.client_lid_spares(lid, root, target, no_physics) {
                 self.client_move_lid_boat(
                     lp,
                     lid.mover(),

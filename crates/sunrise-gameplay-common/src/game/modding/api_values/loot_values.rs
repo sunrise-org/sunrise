@@ -908,10 +908,12 @@ mod tests {
         victim.kind.sheep = Some(("red", true));
         victim.mount = Some(Box::new(Beast::new(1)));
         let mut equipment = stack();
-        sunrise_world::loot::LootStackEditAccess::push_component(
+        sunrise_world::loot::LootStackEditAccess::set_components(
             &mut equipment,
-            "test:byte".into(),
-            None,
+            vec![
+                ("test:array".into(), Some(Tag::ByteArray(vec![7]))),
+                ("test:byte".into(), None),
+            ],
         );
         victim.mainhand = Some(equipment);
         let (actor, source, direct) = (Beast::new(4), Beast::new(2), Beast::new(3));

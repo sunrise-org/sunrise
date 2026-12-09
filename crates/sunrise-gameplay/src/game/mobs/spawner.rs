@@ -87,6 +87,7 @@ fn fresh_new_mob(
         base,
         cold: ColdBase::new(),
         mob: Mob::new(kind.clone(), yaw),
+        rides: Vec::new(),
     }
 }
 
@@ -368,7 +369,10 @@ impl crate::game::ServerGame<'_> {
         }
         // Real ids in spawn order with riding links rewritten: the map the events resolve with.
         let mut ids = self.resolve_spawn_ids(lp, [&mut finalized, &mut created], &rides);
-        for NewMob { base, cold, mob } in finalized.into_iter().chain(created) {
+        for NewMob {
+            base, cold, mob, ..
+        } in finalized.into_iter().chain(created)
+        {
             self.admit_new_mob(lp, base, cold, mob);
         }
         self.seat_spawn_rides(lp, &rides, &ids);
@@ -438,7 +442,9 @@ impl crate::game::ServerGame<'_> {
         };
         let (base, cold, mob, tag) = match &mut plan {
             Planned::Finalized(new) => {
-                let NewMob { base, cold, mob } = &mut **new;
+                let NewMob {
+                    base, cold, mob, ..
+                } = &mut **new;
                 (base, cold, mob, None)
             }
             Planned::Loaded(tree, key) => {
@@ -478,14 +484,30 @@ impl crate::game::ServerGame<'_> {
                 random,
                 difficulty,
                 created: Vec::new(),
+                rides: Vec::new(),
                 jockey_rider: None,
             };
             sunrise_sim::mobs::finalize::finalize(&mut cx, base, cold, mob, reason, group);
             if decision.veto_admission {
                 l.rides.borrow_mut().retain(|&(_, rider)| rider != base.id);
             } else {
+                let mut pending = l.rides.borrow_mut();
+                for ride in &cx.rides {
+                    if let (Some(vehicle), Some(rider)) =
+                        (EntityId::new(ride.vehicle), EntityId::new(ride.rider))
+                        && !pending.contains(&(vehicle, rider))
+                    {
+                        pending.push((vehicle, rider));
+                    }
+                }
+                drop(pending);
                 for (base, cold, mob) in cx.created {
-                    let new = NewMob { base, cold, mob };
+                    let new = NewMob {
+                        base,
+                        cold,
+                        mob,
+                        rides: Vec::new(),
+                    };
                     l.record_pending(&new);
                     l.spawned.borrow_mut().push(new);
                 }

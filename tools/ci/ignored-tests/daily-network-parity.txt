@@ -13,3 +13,4 @@ sunrise-client-lib net::tests::unknown_entity_data_serializer_disconnects_play_s
 sunrise-protocol entity_data::tests::unknown_entity_data_serializers_fail_decode_like_26_3 lib daily resources
 sunrise-protocol entity_data::tests::valid_26_3_optional_global_pos_and_painting_variant_decode_completely lib daily resources
 sunrise-protocol packets::configuration::tests::configuration_decodes_post_effects_packet_26_3 lib daily resources
+sunrise-sim proof::entity_data_schema::tests::entity_data_schema_matches_26_3 lib daily resources

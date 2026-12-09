@@ -579,7 +579,6 @@ mod tests {
                         pitch: 0.0,
                         interaction: None,
                         knot_check: None,
-                        eye: None,
                     };
                     let (marker_id, _) = admit(
                         game,

@@ -40,8 +40,7 @@ pub(crate) mod off_level_tests {
                     at,
                     DEFAULT_MAX_AIR,
                 );
-                let mut vehicle = Mob::new(spider, 0.0);
-                vehicle.extra.rider = Some(72);
+                let vehicle = Mob::new(spider, 0.0);
                 let rider_base = EntityBase::new(
                     mod_api::EntityId::new(72).unwrap(),
                     skeleton.type_key,
@@ -49,10 +48,10 @@ pub(crate) mod off_level_tests {
                     at,
                     DEFAULT_MAX_AIR,
                 );
-                let mut rider = Mob::new(skeleton, 0.0);
-                rider.extra.mount = Some(71);
+                let rider = Mob::new(skeleton, 0.0);
                 game.admit_new_mob(lp, base, ColdBase::new(), vehicle);
                 game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
+                assert!(game.try_mount_mob(lp, 72, 71));
                 game.tick_creature_entities(lp).unwrap();
                 assert_eq!(
                     game.mob_object(lp, 71).unwrap().ai.goals.disabled & (MOVE | JUMP | LOOK),
@@ -90,17 +89,17 @@ pub(crate) mod off_level_tests {
                     DEFAULT_MAX_AIR,
                 );
                 let mut child = Mob::new(pig, 0.0);
-                child.extra.mount = Some(72);
                 child.no_ai = true;
                 child.age = 19;
                 child.fire_ticks = 20;
                 game.admit_new_mob(lp, parent_base, ColdBase::new(), parent);
                 game.admit_new_mob(lp, child_base, ColdBase::new(), child);
+                assert!(game.try_mount_mob(lp, 73, 72));
                 game.tick_creature_entities(lp).unwrap();
                 let child = game.mob_object(lp, 73).unwrap();
                 assert_eq!(child.age, 19);
                 assert_eq!(child.fire_ticks, 20);
-                game.mob_object_mut(lp, 73).unwrap().extra.mount = None;
+                game.dismount_mob(lp, 73);
                 game.tick_creature_entities(lp).unwrap();
                 assert_eq!(game.mob_object(lp, 73).unwrap().age, 20);
             });

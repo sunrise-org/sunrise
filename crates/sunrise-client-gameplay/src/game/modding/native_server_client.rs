@@ -7,6 +7,7 @@ use std::sync::Arc;
 use sunrise_command::{Arg, ArgType, Context, Dispatcher};
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::text::{RED, Text};
+use sunrise_gameplay_common::game::LevelEntities;
 use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::commands_common::{
     CommandsCommonGameExt1 as _, format_syntax_failure_context,
@@ -20,7 +21,6 @@ use sunrise_items::items::ItemStack;
 use sunrise_level::fast_hash::FxHashMap;
 use sunrise_level::world::World;
 use sunrise_sim::lan::abilities::PlayerAbilities;
-use sunrise_sim::store::occupant::ClientOccupant;
 
 pub(in crate::game) struct RegisteredClientExecutor {
     pub(in crate::game) callback: RetainedCallback,
@@ -260,14 +260,14 @@ impl crate::game::ClientGame<'_> {
         &'w self,
         lp: &'w crate::game::ClientTurn,
         world: &'w World,
-    ) -> Containers<'w, ClientOccupant> {
+    ) -> Containers<'w> {
         Containers {
             world,
             behaviours: self.common.res.behaviours(),
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: None,
-            store: &self.client.replica_store,
+            store: LevelEntities::Client(&self.client.replica_store),
             bodies: &lp.common.lv.bodies,
         }
     }

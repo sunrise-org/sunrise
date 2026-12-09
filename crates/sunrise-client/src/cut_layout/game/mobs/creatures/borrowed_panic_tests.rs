@@ -520,11 +520,6 @@ pub(crate) fn fixture_mob(
         // Collision on the vehicle's first tick must keep it grounded.
         velocity.y = -0.08;
         mob.ai.nav.speed_modifier = if id == 72 { 3.75 } else { 9.25 };
-        if id == 72 {
-            mob.extra.mount = Some(71);
-        } else {
-            mob.extra.rider = Some(72);
-        }
     }
     match id {
         71 => {
@@ -563,7 +558,12 @@ pub(crate) fn fixture_mob(
         DEFAULT_MAX_AIR,
     );
     base.velocity = velocity;
-    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    // 71 is admitted before 72 in every MountedGoal id list.
+    if family == Family::MountedGoal && id == 72 {
+        assert!(game.try_mount_mob(lp, 72, 71));
+    }
+    key
 }
 
 pub(crate) fn guest_health(game: &sunrise_gameplay::game::ServerGame<'_>) -> [f32; 2] {

@@ -2151,6 +2151,17 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> ModGameExt1<'__sg> for G {}
 
+#[cfg(any(test, feature = "test-support"))]
+const LIVING_MOD_TYPE_IDS: [&str; 7] = [
+    "ruby:ghoul",
+    "ruby:settler",
+    "ruby:merchant",
+    "ruby:hound",
+    "ruby:tabby",
+    "ruby:macaw",
+    "ruby:bolt",
+];
+
 /// Mob types loaded from a scratch root whose `entity-types.json` has a
 /// zombie, a villager, a wandering trader, a wolf, a cat and a parrot, and the
 /// rows a content root writes for a mod's types (`mod_content`): `ruby:ghoul`
@@ -2222,6 +2233,14 @@ pub fn with_living_mod_type_fixture<R>(
         }))
         .unwrap(),
     );
+    mod_api::__private::resolve_entity_types(
+        mod_api::__private::entity_types::VANILLA_NAMES
+            .iter()
+            .copied()
+            .chain(LIVING_MOD_TYPE_IDS),
+        |_| None,
+    )
+    .unwrap();
     let types = sunrise_sim::mobs::MobTypes::load_for_server(&root, attributes).unwrap();
     let result = run(
         &root,

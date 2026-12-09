@@ -186,7 +186,11 @@ fn a_sitting_baby_camel_does_not_follow_its_parent() {
     parent_kind.id = "minecraft:camel".into();
     parent_kind.species = Species::Camel;
     let parent = TestMob::new(2, Arc::new(parent_kind), Vec3::new(0.5, 64.0, 5.5), 0.0);
-    let seen = parent.seen(None, &crate::items::Items::empty());
+    let seen = parent.seen(
+        &crate::mobs::EmptyRides,
+        None,
+        &crate::items::Items::empty(),
+    );
     let mut outcome = None;
     let ran = with_built_test_world(&[seen], shelf, |w, types| {
         let kind = Arc::new(types.types["minecraft:camel"].clone());

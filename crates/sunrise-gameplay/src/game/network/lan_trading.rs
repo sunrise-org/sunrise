@@ -19,7 +19,20 @@ use sunrise_sim::lan::PlayerRecords as _;
 use sunrise_sim::{
     menu::{Env, Input, Kind, Menu, QuickCraftDrag},
     merchant::{self, TradeFeedback},
+    store::{key::EntityKey, occupant::ServerOccupant},
 };
+
+/// Whether another entity rides the mob under `key`.
+fn mob_ridden(lp: &crate::game::server_side::ServerTurn, key: Option<EntityKey>) -> bool {
+    key.is_some_and(|key| {
+        lp.common
+            .lv
+            .store
+            .riding()
+            .first_passenger(ServerOccupant::Entity(key))
+            .is_some()
+    })
+}
 
 /// A guest's UUID as gossip targets it.
 fn uuid_words(uuid: u128) -> [i32; 4] {
@@ -405,7 +418,12 @@ impl crate::game::ServerGame<'_> {
         op: impl FnOnce(&mut Menu, &Env),
     ) -> Option<(Menu, super::trading::MadeMaps)> {
         let mut session = gm.merchant.session.clone();
-        Self::merchant_sync_in(&mut session, gm.merchant.mob.and_then(|id| mob_ref(lp, id)));
+        let ridden = mob_ridden(lp, gm.merchant.mob.and_then(|id| mob_key(lp, id)));
+        Self::merchant_sync_in(
+            &mut session,
+            gm.merchant.mob.and_then(|id| mob_ref(lp, id)),
+            ridden,
+        );
         let next_map = self.peek_map_id();
         let tag = |t: &str| self.structure_tag(t);
         let maps = super::trading::GameMaps {
@@ -671,8 +689,9 @@ impl crate::game::ServerGame<'_> {
         }
         let carried = self.close_guest_menu_cursor(lp, gi, gm.window);
         let [a, b, _] = gm.slots;
+        let ridden = mob_ridden(lp, gm.merchant.mob.and_then(|id| mob_key(lp, id)));
         let mob = gm.merchant.mob.and_then(|id| mob_ref(lp, id));
-        Self::merchant_sync_in(&mut gm.merchant.session, mob);
+        Self::merchant_sync_in(&mut gm.merchant.session, mob, ridden);
         self.merchant_closed(lp, &mut gm.merchant);
         if removal == super::lan_crafting::MenuRemoval::Live {
             self.lan_place_back(
@@ -897,6 +916,7 @@ impl crate::game::ServerGame<'_> {
             self.journal_merchant_mob(lp, id);
             let items = server_world_items!(self);
             let mob_slot = mob_key(lp, id);
+            let ridden = mob_ridden(lp, mob_slot);
             let host = self.server.lan.as_ref().expect("the buyer's host");
             let Some(gm) = conn_player_mut(&mut self.server.players, &mut lp.pl, host, conn)
                 .and_then(|player| player.menus.merchant.as_mut())
@@ -907,7 +927,7 @@ impl crate::game::ServerGame<'_> {
             let base = mob_slot.and_then(|key| lv.store.base(key));
             let mob = mob_slot.and_then(|key| lv.bodies.mobs.get_mut(key));
             let session = &mut gm.merchant.session;
-            Self::merchant_sync_in(session, mob.as_deref().zip(base));
+            Self::merchant_sync_in(session, mob.as_deref().zip(base), ridden);
             session.reputation = reputation;
             session.update_special_prices();
             let [a, b, result] = &mut gm.slots;

@@ -392,7 +392,9 @@ pub(in crate::game) enum PlayerRestFault {
     FrameOpen,
     ConsoleBody,
     LeaseOpen(u32),
+    #[cfg(debug_assertions)]
     Slab(&'static str),
+    #[cfg(debug_assertions)]
     Links(&'static str),
 }
 
@@ -407,6 +409,7 @@ impl std::fmt::Display for PlayerRestFault {
             Self::FrameOpen => f.write_str("an actor frame outlived its scope"),
             Self::ConsoleBody => f.write_str("the console holds a body outside a lease"),
             Self::LeaseOpen(depth) => write!(f, "a console body is still leased ({depth} deep)"),
+            #[cfg(debug_assertions)]
             Self::Slab(why) | Self::Links(why) => f.write_str(why),
         }
     }

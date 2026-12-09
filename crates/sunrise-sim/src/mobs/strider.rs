@@ -68,9 +68,9 @@ pub fn pre_tick(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<M
         position.z.floor() as i32,
     ];
     let in_warm = warm(inside) || warm(m.block_on_legacy(base, w)) || m.fluids.lava > 0.0;
-    let on_warm_strider = m
-        .extra
-        .mount
+    let on_warm_strider = w
+        .rides
+        .vehicle(base.id.get())
         .and_then(|id| w.seen(id))
         .is_some_and(|v| v.species == Species::Strider && !v.cold_strider);
     m.extra.flag = !in_warm && !on_warm_strider;

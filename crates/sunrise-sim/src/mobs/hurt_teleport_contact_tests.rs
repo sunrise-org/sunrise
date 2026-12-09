@@ -496,7 +496,13 @@ fn freezing_and_cramming_each_teleport_inside_the_hurt() {
                 let crowd = [pig(11, 8.6), pig(12, 8.7), pig(13, 8.8)];
                 let seen: Vec<Seen> = crowd
                     .iter()
-                    .map(|o| o.seen(None, &crate::items::Items::empty()))
+                    .map(|o| {
+                        o.seen(
+                            &crate::mobs::EmptyRides,
+                            None,
+                            &crate::items::Items::empty(),
+                        )
+                    })
                     .collect();
                 let crowded = MobWorld {
                     side: crate::motion::dry_side(),
@@ -582,7 +588,13 @@ fn two_hurts_in_a_tick_each_teleport_inside_their_own_hurt() {
             let crowd = [pig(11, 8.6), pig(12, 8.7), pig(13, 8.8)];
             let seen: Vec<Seen> = crowd
                 .iter()
-                .map(|o| o.seen(None, &crate::items::Items::empty()))
+                .map(|o| {
+                    o.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )
+                })
                 .collect();
             let crowded = MobWorld {
                 side: crate::motion::dry_side(),
@@ -758,7 +770,13 @@ fn a_cactus_hurt_and_a_crammed_shulker_teleport_inside_the_hurt() {
                     let crowd = [pig(11, 8.6), pig(12, 8.7), pig(13, 8.8)];
                     let seen: Vec<Seen> = crowd
                         .iter()
-                        .map(|o| o.seen(None, &crate::items::Items::empty()))
+                        .map(|o| {
+                            o.seen(
+                                &crate::mobs::EmptyRides,
+                                None,
+                                &crate::items::Items::empty(),
+                            )
+                        })
                         .collect();
                     let crowded = MobWorld {
                         side: crate::motion::dry_side(),

@@ -170,8 +170,17 @@ impl crate::game::ServerGame<'_> {
         } else {
             CreditEntity::default()
         };
+        let ridden = mob
+            .and_then(|_| {
+                lp.common
+                    .lv
+                    .store
+                    .by_id(mod_api::EntityId::new(victim as u32)?)
+            })
+            .is_some_and(|at| lp.common.lv.store.riding().first_passenger(at).is_some());
         CreditPlan {
             victim,
+            ridden,
             player: player.map(credited_player),
             existing_player_live,
             previous_mob: previous_mob.unwrap_or_default(),

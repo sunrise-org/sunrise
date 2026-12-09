@@ -19,6 +19,7 @@ pub(crate) mod tests {
     use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
     use sunrise_sim::nether_portal::PLAYER_DELAY;
     use sunrise_sim::store::key::EntityKey;
+    use sunrise_sim::store::occupant::ServerOccupant;
 
     fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
         lp.common
@@ -26,6 +27,19 @@ pub(crate) mod tests {
             .store
             .by_id(mod_api::EntityId::new(id)?)?
             .entity_key()
+    }
+
+    fn mount_of(lp: &ServerTurn, id: u32) -> Option<u32> {
+        let vehicle = lp
+            .common
+            .lv
+            .store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(entity_key(lp, id)?))?;
+        match vehicle {
+            ServerOccupant::Entity(key) => lp.common.lv.store.view().base(key).map(|b| b.id.get()),
+            ServerOccupant::Player(_) => panic!("test vehicles are entities"),
+        }
     }
 
     fn position_of(lp: &ServerTurn, id: u32) -> Vec3 {
@@ -459,9 +473,9 @@ pub(crate) mod tests {
                     if let Some(owner) = owner {
                         assert!(game.entity(lp, owner).is_some());
                     }
-                    assert_eq!(game.mob_object(lp, held).unwrap().extra.mount, Some(root));
-                    assert_eq!(game.mob_object(lp, leaf).unwrap().extra.mount, Some(held));
-                    assert_eq!(game.mob_object(lp, sibling).unwrap().extra.mount, Some(root));
+                    assert_eq!(mount_of(lp, held), Some(root));
+                    assert_eq!(mount_of(lp, leaf), Some(held));
+                    assert_eq!(mount_of(lp, sibling), Some(root));
                     assert_eq!(position_of(lp, root), destination);
                     assert_eq!(position_of(lp, held), Vec3::new(32.0, 91.0, 48.0));
                     assert_eq!(position_of(lp, leaf), Vec3::new(32.0, 92.0, 48.0));
@@ -593,7 +607,7 @@ pub(crate) mod tests {
                 );
                 assert!(game.mob_object(lp, root).is_some());
                 assert!(game.mob_object(lp, held).is_some());
-                assert_eq!(game.mob_object(lp, held).unwrap().extra.mount, Some(root));
+                assert_eq!(mount_of(lp, held), Some(root));
                 assert_eq!(game.side_guest_vehicle(lp, conn), Some(held));
             });
         });

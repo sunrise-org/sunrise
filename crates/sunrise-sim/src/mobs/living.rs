@@ -929,7 +929,7 @@ impl Mob {
             crate::entity_solids::Mover::Mob {
                 id: base.id.get(),
                 happy_ghast: self.species() == super::Species::HappyGhast,
-                mount: self.extra.mount,
+                mount: w.rides.vehicle(base.id.get()),
             },
             Some(area),
         );
@@ -1355,7 +1355,7 @@ impl Mob {
         let boat = self
             .fluids
             .boat
-            .filter(|(id, _)| self.extra.mount == Some(*id));
+            .filter(|(id, _)| w.rides.vehicle(base.id.get()) == Some(*id));
         self.fluids = self.fluid_interaction(base, w, boat.map(|(_, b)| b));
         self.fluids.boat = boat;
         // EntityFluidInteraction.applyCurrentTo: the flow pushes the mob, but
@@ -1391,7 +1391,7 @@ impl Mob {
         moved: Vec3,
         events: &mut Vec<MobEvent>,
     ) {
-        if !super::ai::emits_movement(self) || self.extra.mount.is_some() {
+        if !super::ai::emits_movement(self) || w.rides.vehicle(base.id.get()).is_some() {
             return;
         }
         let full = (moved.length() * f64::from(0.6_f32)) as f32;
@@ -1458,7 +1458,9 @@ impl Mob {
                 let pitch = 1.0 + (self.random.next_float() - self.random.next_float()) * 0.4;
                 // Entity.playSwimSound asks getSwimSound for its sound even
                 // when the mob is silent, and a skeleton horse counts there.
-                let sound = super::ai::swim_sound(self);
+                let ridden =
+                    self.rider.is_some() || w.rides.first_passenger(base.id.get()).is_some();
+                let sound = super::ai::swim_sound(self, ridden);
                 if !self.silent {
                     let at = [base.position().x, base.position().y, base.position().z];
                     events.push(MobEvent::Sound(sound, at, volume, pitch));
@@ -1921,7 +1923,7 @@ impl Mob {
         let (distance, modifier) = self.mod_block_fall(base, level, contact, distance, modifier);
         let fall = PassengerFall { distance, modifier };
         // LivingEntity.causeFallDamage lets the riders fall first.
-        if !horse && self.fall_to_passengers(base, fall, events, handoff) {
+        if !horse && self.fall_to_passengers(base, level, fall, events, handoff) {
             return Err(FallHurtStop::BeforeOwnHurt(fall, source));
         }
         self.hurt_from_fall(base, level, fall, events, contact, source, horse, handoff)
@@ -1975,7 +1977,7 @@ impl Mob {
                 return Err(FallHurtStop::AfterHurt(horse.then_some(fall)));
             }
             if horse {
-                return self.finish_horse_fall(base, fall, events, contact, handoff);
+                return self.finish_horse_fall(base, level, fall, events, contact, handoff);
             }
             return Ok(true);
         }
@@ -1996,7 +1998,7 @@ impl Mob {
                 self.hurt_from_fall(base, level, fall, events, contact, source, false, handoff)
             }
             FallHurtStop::AfterHurt(Some(fall)) => {
-                self.finish_horse_fall(base, fall, events, contact, handoff)
+                self.finish_horse_fall(base, level, fall, events, contact, handoff)
             }
             FallHurtStop::AfterHurt(None) => Ok(true),
             FallHurtStop::AfterHorsePassengers(_) => {
@@ -2009,12 +2011,13 @@ impl Mob {
     fn finish_horse_fall(
         &self,
         base: &EntityBase,
+        level: &DamageLevel<'_>,
         fall: PassengerFall,
         events: &mut Vec<MobEvent>,
         contact: Option<(&MobWorld, [i32; 3])>,
         handoff: bool,
     ) -> Result<bool, FallHurtStop> {
-        if self.fall_to_passengers(base, fall, events, handoff) {
+        if self.fall_to_passengers(base, level, fall, events, handoff) {
             return Err(FallHurtStop::AfterHorsePassengers(fall));
         }
         self.block_fall_sound(base, contact, events);
@@ -2053,11 +2056,12 @@ impl Mob {
     fn fall_to_passengers(
         &self,
         base: &EntityBase,
+        level: &DamageLevel<'_>,
         fall: PassengerFall,
         events: &mut Vec<MobEvent>,
         handoff: bool,
     ) -> bool {
-        if self.rider.is_none() && self.extra.rider.is_none() {
+        if self.rider.is_none() && level.rides.first_passenger(base.id.get()).is_none() {
             return false;
         }
         if handoff {
@@ -2584,7 +2588,7 @@ impl Mob {
         // a passenger that is in `minecraft:can_float_while_ridden` and deeper
         // in the water than its jump threshold rises 0.04 a tick, which is
         // what keeps a ridden horse and its rider afloat.
-        if (self.rider.is_some() || self.extra.rider.is_some())
+        if (self.rider.is_some() || w.rides.first_passenger(base.id.get()).is_some())
             && w.entity_tag_bit(
                 &self.kind,
                 crate::items::EntityTypeTags::CAN_FLOAT_WHILE_RIDDEN,
@@ -3383,6 +3387,7 @@ mod tests {
                 others_grid: None,
                 others_index: None,
                 passenger_objects: &[],
+                rides: &crate::mobs::EmptyRides,
                 others_villagers: None,
                 others_solid: None,
                 daylight: true,
@@ -3527,6 +3532,7 @@ mod tests {
                 others_grid: None,
                 others_index: None,
                 passenger_objects: &[],
+                rides: &crate::mobs::EmptyRides,
                 others_villagers: None,
                 others_solid: None,
                 daylight: true,
@@ -3672,6 +3678,7 @@ mod tests {
             others_grid: None,
             others_index: None,
             passenger_objects: &[],
+            rides: &crate::mobs::EmptyRides,
             others_villagers: None,
             others_solid: None,
             daylight: true,
@@ -3791,7 +3798,12 @@ mod tests {
         // Where a zombie starting 3 blocks above `below`'s top ends after 20
         // falling moves, with `below` in the mobs it sees.
         let mut landing = |below: &Mob, below_base: &EntityBase| -> f64 {
-            let others = [below.seen(below_base, None, &crate::items::Items::empty())];
+            let others = [below.seen(
+                below_base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )];
             let w = MobWorld {
                 side: crate::motion::dry_side(),
                 variant_tables: None,
@@ -3828,6 +3840,7 @@ mod tests {
                 others_grid: None,
                 others_index: None,
                 passenger_objects: &[],
+                rides: &crate::mobs::EmptyRides,
                 others_villagers: None,
                 others_solid: None,
                 daylight: true,
@@ -3879,6 +3892,7 @@ mod tests {
                         None,
                         &crate::health::DamageHooks::NONE,
                         &damage_tags,
+                        w.rides,
                     ),
                     &mut Vec::new(),
                     &mut MoveGate::new(),
@@ -4903,9 +4917,13 @@ mod tests {
             let wet = |mount: Option<u32>, ridden: Option<crate::motion::RiddenBoat>| {
                 let mut m = Mob::new(kind.clone(), 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(2.5, 3.5, 2.5));
-                m.extra.mount = mount;
+                let rides = crate::mobs::WireRides(mount.map(|v| (1, v)).into_iter().collect());
+                let w = MobWorld {
+                    rides: &rides,
+                    ..w.clone()
+                };
                 m.fluids.boat = ridden.map(|b| (7, b));
-                m.update_fluids(&mut base, w, &mut Vec::new());
+                m.update_fluids(&mut base, &w, &mut Vec::new());
                 (m.fluids.in_water, m.fluids.water)
             };
             assert!(wet(None, None).0, "no boat");

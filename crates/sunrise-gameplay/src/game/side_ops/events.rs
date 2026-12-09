@@ -148,6 +148,9 @@ impl SideOps for crate::game::server_side::ServerState {
             game.server_tx_journal_menus(lp, player);
         }
     }
+    fn side_tx_entity_watermark(game: &Self::Game<'_>) -> u32 {
+        game.server.next_entity
+    }
 }
 use sunrise_gameplay_common::game::Result;
 use sunrise_gameplay_common::game::side_ops::events::SideOps;

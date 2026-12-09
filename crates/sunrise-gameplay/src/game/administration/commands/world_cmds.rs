@@ -1212,11 +1212,18 @@ impl crate::game::ServerGame<'_> {
         removed_y: Option<f64>,
         notified: bool,
     ) {
+        let Some(rider_key) = self.mob_key_by_id(lp, rider) else {
+            return;
+        };
         let Some((mob, _)) = mob_row(lp, rider) else {
             return;
         };
         let removing_rider = mob.removed;
-        let Some(v) = mob.extra.mount else {
+        let rider_at = ServerOccupant::Entity(rider_key);
+        let Some(vehicle) = lp.common.lv.store.riding().vehicle_of(rider_at) else {
+            return;
+        };
+        let Some(v) = self.occupant_wire(lp, vehicle) else {
             return;
         };
         if cart.is_some_and(|(id, _)| id != v) {
@@ -1228,32 +1235,17 @@ impl crate::game::ServerGame<'_> {
         // A callback can remove or remount the rider. Do not overwrite its decision.
         if self
             .mob_object(lp, rider)
-            .is_none_or(|mob| mob.removed != removing_rider || mob.extra.mount != Some(v))
+            .is_none_or(|mob| mob.removed != removing_rider)
+            || lp.common.lv.store.riding().vehicle_of(rider_at) != Some(vehicle)
         {
             return;
         }
-        if let Some(mob) = self.mob_object_mut(lp, rider) {
-            mob.extra.mount = None;
-        }
-        let store = &lp.common.lv.store;
-        let remaining = super::entity_key_of(store, v).and_then(|vehicle| {
-            store
-                .riding()
-                .passengers_of(ServerOccupant::Entity(vehicle))
-                .iter()
-                .filter_map(|o| o.entity_key())
-                .filter(|&key| {
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(key)
-                        .is_some_and(|m| m.extra.mount == Some(v))
-                })
-                .find_map(|key| store.base(key).map(|base| base.id.get()))
-        });
-        if let Some(vehicle) = self.mob_object_mut(lp, v) {
-            vehicle.extra.rider = remaining;
+        let Some(actor) = self.mint_wire_actor(lp, rider) else {
+            return;
+        };
+        // The dismount veto already ran through `native_mob_may_ride` or the notice that called here.
+        if !matches!(self.stop_riding_actor(lp, actor, true), Ok(true)) {
+            return;
         }
         // LivingEntity.dismountVehicle leaves a removed rider at its own position.
         if removing_rider {
@@ -1283,9 +1275,7 @@ impl crate::game::ServerGame<'_> {
                 None => self.mob_dismount_point(lp, v, rider),
             }
         };
-        let Some(key) = self.mob_key_by_id(lp, rider) else {
-            return;
-        };
+        let key = rider_key;
         let Some(mut base) = lp.common.lv.store.base(key).copied() else {
             return;
         };

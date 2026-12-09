@@ -23,6 +23,11 @@ pub fn entity_key_of(store: &LevelStore, id: u32) -> Option<sunrise_sim::store::
     store.by_id(mod_api::EntityId::new(id)?)?.entity_key()
 }
 
+/// The UUID of the live entity wire id `id` names in `store`.
+pub fn entity_uuid_of(store: &LevelStore, id: u32) -> Option<[i32; 4]> {
+    store.base(entity_key_of(store, id)?).map(|base| base.uuid)
+}
+
 /// The wire id of the live entity `key` names in `store`.
 pub fn entity_id_of(store: &LevelStore, key: sunrise_sim::store::key::EntityKey) -> Option<u32> {
     store.base(key).map(|base| base.id.get())
@@ -96,6 +101,8 @@ pub enum Target {
     Hook(u32),
     /// The fence knot a lead tie made, by entity id.
     Knot(u32),
+    /// A thrown, summoned or loaded eye of ender (`minecraft:eye_of_ender`), by entity id.
+    Eye(u32),
 }
 
 impl Target {
@@ -137,6 +144,7 @@ pub fn target_id(t: Target) -> Option<u32> {
         | Target::Bolt(id)
         | Target::Hook(id)
         | Target::Knot(id)
+        | Target::Eye(id)
         | Target::General(id) => Some(id),
         Target::Player | Target::Guest(_) => None,
     }
@@ -174,8 +182,6 @@ pub struct OtherEntity {
     pub interaction: Option<super::interactions_common::InteractionState>,
     /// Only explicitly loaded leash knots own this BlockAttachedEntity check counter.
     pub knot_check: Option<u8>,
-    /// A summoned or loaded `minecraft:eye_of_ender`'s flight; None for every other kind.
-    pub eye: Option<super::end_state::SummonedEye>,
     /// What `entity_size` answered at its last size refresh (`EntityEvent.Size`).
     pub size_answer: Option<sunrise_sim::pose::SizeAnswer>,
 }
@@ -211,8 +217,7 @@ impl OtherEntity {
     /// `Entity.getDimensions(pose)` of a display, a marker or an interaction this list holds,
     /// the kinds whose box follows their size here: an interaction's
     /// `EntityDimensions.scalable(width, height)`, none for a display or a marker. None for
-    /// every other kind the list keeps without simulating it (a leash knot, an eye of ender),
-    /// which isn't asked.
+    /// every other kind the list keeps without simulating it (a leash knot), which isn't asked.
     pub fn vanilla_dimensions(&self) -> Option<[f32; 3]> {
         if !matches!(
             self.kind.as_str(),
@@ -738,18 +743,6 @@ impl crate::game::CommonGame<'_> {
         Some(sunrise_game_data::scoreboard::remove_click_events(&decoded))
     }
 
-    pub(in crate::game) fn bolt_plain_name(&self, lp: &crate::game::CommonTurn, id: u32) -> Text {
-        if let Some(name) = entity_key_of(&lp.lv.store, id)
-            .filter(|&key| lp.lv.bodies.bolts.contains(key))
-            .and_then(|key| lp.lv.store.cold(key))
-            .and_then(|cold| cold.custom_name())
-            .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)
-        {
-            return sunrise_game_data::scoreboard::remove_click_events(&name);
-        }
-        Text::translate("entity.minecraft.lightning_bolt", &[])
-    }
-
     /// Shared `Entity.getDisplayName` decoration: `PlayerTeam.formatNameForTeam`
     /// of `getName()`, then `withHoverEvent(createHoverEvent())` (a `ShowEntity`
     /// of the type, UUID and name) and `withInsertion(getStringUUID())`.
@@ -786,10 +779,26 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
         crate::game::side_ops::player::SideOps::side_command_guest_view(self.side_state(), lp, conn)
     }
 
+    /// `LightningBolt.getName`: its decoded `CustomName` without click actions, else the type name.
+    fn bolt_plain_name(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Text {
+        if let Some(name) = self
+            .side_entity_key_of_wire(lp, id)
+            .filter(|&key| lp.common.lv.bodies.bolts.contains(key))
+            .and_then(|key| self.side_entity_cold(lp, key))
+            .and_then(|cold| cold.custom_name())
+            .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)
+        {
+            return sunrise_game_data::scoreboard::remove_click_events(&name);
+        }
+        Text::translate("entity.minecraft.lightning_bolt", &[])
+    }
+
     /// `Entity.getYRot` and `getXRot`: the entity's angles, not the direction its model faces.
     fn target_rotation(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> [f32; 2] {
-        use crate::game::entity::{EntityProjection, ProjectedBody, with_common_entity_projection};
+        use crate::game::entity::{EntityProjection, ProjectedBody};
         use sunrise_sim::entity_nbt::loaded_rotation;
+        let bodies = &lp.common.lv.bodies;
+        let key = |id| self.side_entity_key_of_wire(lp, id);
         let saved_rotation = |id| {
             lp.common
                 .lv
@@ -804,21 +813,19 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .command_guest_read(lp, conn)
                 .and_then(|guest| guest.projected_rotation())
                 .unwrap_or([0.0; 2]),
-            Target::Painting(id) => {
-                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.paintings, id)
-                    .map_or([0.0; 2], |a| {
-                        [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
-                    })
-            }
-            Target::Fangs(id) => entity_key_of(&lp.common.lv.store, id)
-                .filter(|&key| lp.common.lv.bodies.fangs.contains(key))
-                .and_then(|key| lp.common.lv.store.base(key))
+            Target::Painting(id) => key(id)
+                .and_then(|key| bodies.paintings.get(key))
+                .map_or([0.0; 2], |a| {
+                    [f32::from(a.facing) * 90.0, saved_rotation(id)[1]]
+                }),
+            Target::Fangs(id) => key(id)
+                .filter(|&key| bodies.fangs.contains(key))
+                .and_then(|key| self.side_entity_base(lp, key))
                 .map_or([0.0; 2], |base| [base.yaw, saved_rotation(id)[1]]),
             Target::Cloud(id) => saved_rotation(id),
-            Target::Cushion(id) => {
-                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.cushions, id)
-                    .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]])
-            }
+            Target::Cushion(id) => key(id)
+                .and_then(|key| bodies.cushions.get(key))
+                .map_or([0.0; 2], |a| [a.yaw, saved_rotation(id)[1]]),
             Target::Hook(id) => {
                 <Self::State as crate::game::side_ops::items::SideOps>::side_command_hook_rotation(
                     lp, self, id,
@@ -833,35 +840,29 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 )
                 .unwrap_or([0.0; 2])
             }
-            Target::General(id) => {
-                let store = &lp.common.lv.store;
-                entity_key_of(store, id)
-                    .and_then(|key| {
-                        let body = lp.common.lv.bodies.general.get(key)?;
-                        ProjectedBody::new(body, store.base(key)?).projected_rotation()
-                    })
-                    .or_else(|| {
-                        crate::game::side_ops::mobs_rest::SideOps::side_remote_general_rotation(
-                            self.side_state(),
-                            id,
-                        )
-                    })
-                    .unwrap_or([0.0; 2])
-            }
+            Target::General(id) => key(id)
+                .and_then(|key| {
+                    let body = bodies.general.get(key)?;
+                    ProjectedBody::new(body, self.side_entity_base(lp, key)?).projected_rotation()
+                })
+                .or_else(|| {
+                    crate::game::side_ops::mobs_rest::SideOps::side_remote_general_rotation(
+                        self.side_state(),
+                        id,
+                    )
+                })
+                .unwrap_or([0.0; 2]),
             // Dragon parts aren't admitted by UUID. Natural fence knots never turn.
             Target::DragonPart(_) | Target::Knot(_) => [0.0; 2],
-            other => with_common_entity_projection(&lp.common, self.common(), other, |entity| {
-                entity.projected_rotation()
-            })
-            .flatten()
-            .unwrap_or([0.0; 2]),
+            other => self
+                .side_entity_projection(lp, other, |entity| entity.projected_rotation())
+                .flatten()
+                .unwrap_or([0.0; 2]),
         }
     }
 
-    /// `ServerLevel.getEntity(UUID)`: any entity of the level in place, not
-    /// only mobs (displays, armor stands, items...). The map is keyed by id,
-    /// so a killed entity and a later summon of the same UUID can both be
-    /// in it; the one the level still holds is the entity.
+    /// `ServerLevel.getEntity(UUID)`: any entity the level in place holds, not
+    /// only mobs (displays, armor stands, items...).
     fn target_with_uuid(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
@@ -877,12 +878,9 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             }
             return Some(Target::Player);
         }
-        lp.common.lv.persist.uuids.iter().find_map(|(&id, found)| {
-            if *found != uuid {
-                return None;
-            }
-            self.level_entity(lp, i32::try_from(id).ok()?)
-        })
+        let key = self.side_entity_key_by_uuid(lp, sunrise_sim::store::base::uuid_to_u128(uuid))?;
+        let id = self.side_entity_base(lp, key)?.id.get();
+        self.level_entity(lp, i32::try_from(id).ok()?)
     }
 
     /// `Level.getEntity`: the entity of the level in place with a network
@@ -997,24 +995,27 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     fn target_type(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> String {
+        let bodies = &lp.common.lv.bodies;
+        let key = |id| self.side_entity_key_of_wire(lp, id);
         match t {
             Target::Player | Target::Guest(_) => "minecraft:player".into(),
-            Target::Mob(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
+            Target::Mob(id) => key(id)
+                .and_then(|key| bodies.mobs.get(key))
                 .map_or_else(String::new, |m| {
                     sunrise_command::args::normalize(&m.kind.id)
                 }),
             Target::Item(_) => "minecraft:item".into(),
             Target::Orb(_) => "minecraft:experience_orb".into(),
-            Target::Projectile(id) => {
-                body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)
-                    .map_or_else(String::new, |p| p.entity_type().into())
-            }
+            Target::Projectile(id) => key(id)
+                .and_then(|key| bodies.projectiles.get(key))
+                .map_or_else(String::new, |p| p.entity_type().into()),
             Target::Stand(_) => "minecraft:armor_stand".into(),
             Target::General(id) => self
                 .general_kind(lp, id)
                 .map_or_else(String::new, str::to_owned),
             Target::Frame(id) => {
-                if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, id)
+                if key(id)
+                    .and_then(|key| bodies.item_frames.get(key))
                     .is_some_and(|f| f.glow)
                 {
                     "minecraft:glow_item_frame".into()
@@ -1023,9 +1024,11 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 }
             }
             Target::Painting(_) => "minecraft:painting".into(),
-            Target::Boat(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.boats, id)
+            Target::Boat(id) => key(id)
+                .and_then(|key| bodies.boats.get(key))
                 .map_or_else(|| "minecraft:oak_boat".into(), |b| b.entity_type()),
-            Target::Cart(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.carts, id)
+            Target::Cart(id) => key(id)
+                .and_then(|key| bodies.carts.get(key))
                 .map_or_else(|| "minecraft:minecart".into(), |c| c.kind.id().into()),
             Target::Other(id) => crate::game::side_ops::player::SideOps::side_other_entity_kind(
                 self.side_state(),
@@ -1047,18 +1050,22 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             Target::Bolt(_) => "minecraft:lightning_bolt".into(),
             Target::Hook(_) => "minecraft:fishing_bobber".into(),
             Target::Knot(_) => "minecraft:leash_knot".into(),
+            Target::Eye(_) => "minecraft:eye_of_ender".into(),
         }
     }
 
     /// `Entity.getName`: the decoded `CustomName` with click actions removed,
     /// else the entity's type name, free of team formatting, hover or insertion.
     fn target_base_name(&self, lp: &crate::game::Turn<Self::TurnSide>, t: Target) -> Text {
+        let bodies = &lp.common.lv.bodies;
+        let key = |id| self.side_entity_key_of_wire(lp, id);
         match t {
             Target::Player => Text::literal(self.acting_player_name(lp)),
             Target::Guest(conn) => self
                 .command_guest(conn)
                 .map_or_else(Text::empty, |g| Text::literal(&g.name)),
-            Target::Mob(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
+            Target::Mob(id) => key(id)
+                .and_then(|key| bodies.mobs.get(key))
                 .map_or_else(|| Text::translate("entity.", &[]), |m| m.command_name()),
             // ItemEntity.getName: its CustomName, else the stack's item name
             // (`getItemName`: a mod item's Part, else the item's own `getName`).
@@ -1066,7 +1073,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 if let Some(name) = self.custom_name_of(&lp.common, id) {
                     return name;
                 }
-                match body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.items, id) {
+                match key(id).and_then(|key| bodies.items.get(key)) {
                     Some(item) => self.stack_item_name_text(&item.stack),
                     None => Text::literal(self.pack.names.display_item("")),
                 }
@@ -1074,7 +1081,8 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             // FallingBlockEntity.getTypeName: `entity.minecraft.falling_block_type`
             // with the block's name.
             Target::Falling(id) => {
-                let custom = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.falling, id)
+                let falling = key(id).and_then(|key| bodies.falling.get(key));
+                let custom = falling
                     .and_then(|f| f.saved.as_ref())
                     .and_then(|saved| saved.1.get("CustomName"))
                     .or_else(|| {
@@ -1086,16 +1094,17 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 if let Some(name) = custom {
                     return name;
                 }
-                let block = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.falling, id)
+                let block = falling
                     .map(|f| self.res.facts().get(f.state).name.replace(':', "."))
                     .unwrap_or_default();
                 let block = Text::translate(&format!("block.{block}"), &[]);
                 Text::translate("entity.minecraft.falling_block_type", &[block])
             }
-            Target::Bolt(id) => self.bolt_plain_name(&lp.common, id),
+            Target::Bolt(id) => self.bolt_plain_name(lp, id),
             // A general row keeps its name on the row, not in a saved compound.
             Target::General(id) => {
-                match body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.general, id)
+                match key(id)
+                    .and_then(|key| bodies.general.get(key))
                     .and_then(|row| row.custom_name.as_ref())
                 {
                     Some(name) => sunrise_game_data::scoreboard::remove_click_events(name),
@@ -1119,10 +1128,10 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.getDisplayName` for the mob `id`.
     fn mob_command_name(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Text {
-        let Some((m, base)) = entity_key_of(&lp.common.lv.store, id).and_then(|key| {
+        let Some((m, base)) = self.side_entity_key_of_wire(lp, id).and_then(|key| {
             Some((
                 lp.common.lv.bodies.mobs.get(key)?,
-                lp.common.lv.store.base(key)?,
+                self.side_entity_base(lp, key)?,
             ))
         }) else {
             return Text::translate("entity.", &[]);
@@ -1157,3 +1166,5 @@ use crate::game::remote::general::GeneralGameExt1 as _;
 use crate::game::scoreboard_common::CommonGameExt1 as _;
 
 use crate::game::stack_names::StackNamesGameExt1 as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;

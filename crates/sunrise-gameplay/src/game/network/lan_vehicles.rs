@@ -37,7 +37,6 @@ pub fn input_keys(flags: u8) -> Keys {
 }
 
 /// A boat or minecart a server player rode, followed for `native_vehicle_moved`.
-#[allow(dead_code)]
 pub(in crate::game) struct WatchedVehicle {
     pub(in crate::game) id: u32,
     pub(in crate::game) dim: Dim,
@@ -77,7 +76,6 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// Where the boat or minecart `id` of this level is.
-    #[allow(dead_code)]
     pub(in crate::game::server_side) fn watched_vehicle_position(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -100,7 +98,6 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// `VehicleMoveEvent` for the boats and minecarts server players ride (and left less than ten seconds ago): once a tick, after they moved.
-    #[allow(dead_code)]
     pub(in crate::game::server_side) fn tick_vehicle_watch(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -747,6 +744,7 @@ impl crate::game::ServerGame<'_> {
                     lp: &*lp,
                 };
                 let w = mob_at.mob_world_base(&[]);
+                let rides = self.mob_rides(lp);
                 let mut level = sunrise_sim::health::DamageLevel::lent(
                     &lp.common.lv.world,
                     self.common.level_data.game_time,
@@ -756,6 +754,7 @@ impl crate::game::ServerGame<'_> {
                     Some(&self.common.pack.block_registries),
                     &self.common.damage_hooks,
                     server_damage_tags!(self),
+                    &rides,
                 )
                 .with_variants(self.world_variants())
                 .with_reads(crate::game::entity_server::hit_reads_of!(lp; self))

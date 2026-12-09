@@ -55,7 +55,8 @@ impl ServerGame<'_> {
             | Target::Bolt(_)
             | Target::Fangs(_)
             | Target::Spawner(_)
-            | Target::Knot(_) => current(),
+            | Target::Knot(_)
+            | Target::Eye(_) => current(),
             _ => self.target_old_resident(lp, target, key),
         }
     }

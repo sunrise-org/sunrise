@@ -375,7 +375,8 @@ impl Goal for CamelPanic {
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         // CamelHusk.isMobControlled: not with a mob on its back either.
         m.rider.is_none()
-            && !(m.species() == super::Species::CamelHusk && m.extra.rider.is_some())
+            && !(m.species() == super::Species::CamelHusk
+                && super::equine::mob_passenger(m, cx.base.id.get(), cx.w.rides))
             && self.0.can_use(m, cx)
     }
     #[inline]
@@ -413,7 +414,7 @@ impl Goal for RandomSitting {
             && m.extra.leash.is_none()
             && m.ground.on_ground
             && !super::equine::controlled(m)
-            && !super::riders::mob_controlled(m, cx.w)
+            && !super::riders::mob_controlled(cx.base.id.get(), m, cx.w)
             && can_change_pose(m, cx.base, cx.w)
             && m.random.next_int_bound(4).unwrap_or(1) == 0
     }
@@ -609,6 +610,7 @@ mod tests {
         // Whether the goal starts in 64 tries (each passes 1 in 4).
         let sits = |rider: Option<&str>, leashed: bool| {
             let mut seen = Vec::new();
+            let mut rides = crate::mobs::WireRides(Vec::new());
             let mut camel = None;
             assert!(
                 with_test_world(&[], |_, types| {
@@ -618,10 +620,9 @@ mod tests {
                     };
                     let mut m = mob(1, "minecraft:camel");
                     if let Some(name) = rider {
-                        let mut r = mob(2, name);
-                        r.extra.mount = Some(m.base.id.get());
-                        m.extra.rider = Some(r.base.id.get());
-                        seen.push(r.seen(None, &crate::items::Items::empty()));
+                        let r = mob(2, name);
+                        rides.0.push((r.base.id.get(), m.base.id.get()));
+                        seen.push(r.seen(&rides, None, &crate::items::Items::empty()));
                     }
                     if leashed {
                         m.extra.leash = Some(Holder::Mob(3));
@@ -637,12 +638,16 @@ mod tests {
             let mut started = false;
             assert!(
                 with_test_world(&seen, |w, _| {
+                    let world = crate::mobs::MobWorld {
+                        rides: &rides,
+                        ..w.clone()
+                    };
                     let mut test_level = crate::health::TestLevel::new(0);
                     let level = &mut test_level.level();
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut m.base,
-                        w,
+                        w: &world,
                         level,
                         events: &mut events,
                     };
@@ -840,7 +845,11 @@ mod tests {
         let Some((mut a, b)) = pair else {
             return;
         };
-        let partner = b.seen(None, &crate::items::Items::empty());
+        let partner = b.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        );
         let mut events = Vec::new();
         let mut fixture = crate::health::TestLevel::new(0);
         let ran = with_test_world(&[partner], |w, _| {
@@ -862,7 +871,17 @@ mod tests {
                 "a wounded camel should not breed"
             );
             a.mob.health = max;
-            a.mob.extra.rider = Some(3);
+            let rides = crate::mobs::WireRides(vec![(3, a.base.id.get())]);
+            let ridden_world = crate::mobs::MobWorld {
+                rides: &rides,
+                ..w.clone()
+            };
+            let mut cx = Cx {
+                base: &mut a.base,
+                w: &ridden_world,
+                level: &mut fixture.level(),
+                events: &mut events,
+            };
             assert!(
                 !breed.can_use(&mut a.mob, &mut cx),
                 "a ridden camel should not breed"

@@ -15,7 +15,7 @@ use crate::game::server_side::lan_entities::commit_next_entity_id;
 use mod_api::EntityId;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_sim::mobs::{Mob, Species, finalize, spawn_rules::Reason, spawning};
-use sunrise_sim::store::{base::EntityBase, cold::ColdBase};
+use sunrise_sim::store::{base::EntityBase, cold::ColdBase, occupant::ServerOccupant};
 use sunrise_world::food::Difficulty;
 
 /// `Game` seen by a finalizeSpawn `Ctx`.
@@ -103,10 +103,10 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
     fn free_chicken(&self, bounds: Aabb) -> Option<EntityId> {
         self.game.finalize_free_chicken(self.lp, bounds)
     }
-    fn ride_chicken(&mut self, chicken: EntityId, rider: EntityId) {
+    fn ride_chicken(&mut self, chicken: EntityId, _: EntityId) {
+        // The rider's `startRiding` is the `Ctx.rides` entry, seated once the rider is admitted.
         if let Some(c) = self.game.mob_object_mut(self.lp, chicken.get()) {
             c.extra.jockey = true;
-            c.extra.rider = Some(rider.get());
         }
     }
     fn game_time(&self) -> i64 {
@@ -170,13 +170,15 @@ impl ServerGame<'_> {
         bounds: Aabb,
     ) -> Option<EntityId> {
         let lv = &lp.common.lv;
+        let riding = lv.store.riding();
         lv.bodies.mobs.iter().find_map(|(key, c)| {
             let base = lv.store.base(key)?;
+            let at = ServerOccupant::Entity(key);
             (c.species() == Species::Chicken
                 && c.alive()
                 && !base.is_removed()
-                && c.extra.rider.is_none()
-                && c.extra.mount.is_none()
+                && !riding.has_passengers(at)
+                && !riding.is_passenger(at)
                 && c.bounds(base).intersects(bounds))
             .then_some(base.id)
         })
@@ -225,10 +227,7 @@ impl ServerGame<'_> {
         self.finalize_spawn_event(lp, base, &mut cold, mob, reason, None, &mut None)
             .0
     }
-    /// The game's own finalization of a mob, with no event: the same
-    /// `finalize::Ctx` world generation runs, over the live level, with the
-    /// level's random (`world.random`). Mobs the call made (jockeys and
-    /// mounts) join the level beside it.
+    /// The game's own finalizeSpawn, with no event, over the live level and its random; the mobs it made join the level and the rides waiting for `new_mob` stay in its `rides`.
     pub fn finalize_plain(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -258,6 +257,7 @@ impl ServerGame<'_> {
             random: &mut random,
             difficulty: *difficulty,
             created: Vec::new(),
+            rides: Vec::new(),
             jockey_rider: None,
         };
         finalize::finalize(
@@ -269,10 +269,29 @@ impl ServerGame<'_> {
             group,
         );
         let created = std::mem::take(&mut cx.created);
+        let mut rides = std::mem::take(&mut cx.rides);
         *lp.common.lv.world.random.get_mut() = random;
         for (base, cold, mob) in created {
             let key = self.admit_new_mob(lp, base, cold, mob);
             self.sync_and_drain_mob(lp, key);
+        }
+        self.seat_admitted_rides(lp, &mut rides);
+        new_mob.rides.extend(rides);
+    }
+    /// Seats, in order, the finalizeSpawn rides whose rider and vehicle are both in the level now; the others stay in `rides`.
+    pub(in crate::game) fn seat_admitted_rides(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rides: &mut Vec<finalize::PendingRide>,
+    ) {
+        let store = &lp.common.lv.store;
+        let admitted = |id: u32| EntityId::new(id).is_some_and(|id| store.by_id(id).is_some());
+        let (ready, waiting): (Vec<_>, Vec<_>) = rides
+            .drain(..)
+            .partition(|ride| admitted(ride.rider) && admitted(ride.vehicle));
+        *rides = waiting;
+        if !ready.is_empty() {
+            self.seat_pending_rides(lp, &ready);
         }
     }
 }

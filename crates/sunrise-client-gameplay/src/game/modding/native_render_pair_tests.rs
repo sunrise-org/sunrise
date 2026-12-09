@@ -228,15 +228,6 @@ fn mob_mut<'a>(
     lp.common.lv.bodies.mobs.get_mut(key).unwrap()
 }
 
-/// Sets the fire ticks of the replica `wire` in the replica store.
-#[cfg(test)]
-fn set_fire_ticks(game: &mut crate::game::ClientGame<'_>, wire: i32, ticks: i32) {
-    let key = game.client.replicas.key_by_wire_i32(wire).unwrap();
-    let mut edit = game.client.replica_store.edit();
-    let (mut live, _query) = edit.turn_view(key).unwrap();
-    live.set_fire_ticks(ticks);
-}
-
 #[cfg(test)]
 fn events(heard: &Arc<Mutex<Heard>>) -> Vec<String> {
     std::mem::take(&mut heard.lock().unwrap().events)
@@ -718,7 +709,7 @@ fn zombie_frame(
     if mob_body(game, lp, 91).is_none() {
         spawn_entity(game, lp, "minecraft:zombie", 91, [0.5, 64.0, 0.5], 0);
     }
-    set_fire_ticks(game, 91, if burning { 100 } else { 0 });
+    mob_mut(game, lp, 91).fire_ticks = if burning { 100 } else { 0 };
     game.client.settings.entity_shadows = shadows;
     entity_frame(game, lp)
 }
@@ -811,6 +802,20 @@ fn admit_own_player(
     game.common.previous_position = at;
     if let Some(remote) = game.client.remote.as_mut() {
         remote.entity_id = 4321;
+    }
+    if game.client.replicas.local().is_none() {
+        let profile = game.client.remote.as_ref().map_or(0, |r| r.profile);
+        let key = game
+            .bind_local_replica(mod_api::EntityId::new(4321).unwrap(), profile, true)
+            .expect("the local player is admitted");
+        game.client
+            .replica_store
+            .edit()
+            .set_position(sunrise_sim::store::occupant::ClientOccupant(key), at);
+        game.client.replicas.set_live_pose(
+            key,
+            crate::game::client_side::replicas::LivePose::new(at, 0.0, 0.0),
+        );
     }
     game.client.camera_type = sunrise_level::camera_math::CameraType::ThirdPersonBack;
     game.tick_player_model(lp);

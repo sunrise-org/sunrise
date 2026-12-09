@@ -567,8 +567,9 @@ pub(crate) mod test_kit {
     };
     use sunrise_world::{
         enchant_values,
+        item_defaults::ItemDefaults,
         loot::{
-            LootData,
+            LootData, PackOverlay,
             access::{
                 ClockLayout, ClockValues, LootCx, LootError, LootFacts, LootOps, LootStreams,
                 ParamSet,
@@ -630,7 +631,7 @@ pub(crate) mod test_kit {
         }
     }
 
-    /// Item rows, reads and empty facts to roll bound loot over live item stacks.
+    /// Item rows, the catalog of the loot's item defaults, reads and empty facts to roll bound loot over live item stacks.
     pub(crate) struct Rig {
         generation: TagGeneration,
         items: Items,
@@ -638,10 +639,11 @@ pub(crate) mod test_kit {
         facts: LootFacts<'static>,
     }
     impl Rig {
-        pub(crate) fn new(item_ids: &[&str]) -> Self {
+        pub(crate) fn new(item_ids: &[&str], defaults: &ItemDefaults) -> Self {
+            let root = tempfile::tempdir().unwrap();
             Self {
                 generation: generation(item_ids),
-                items: Items::for_tests(Default::default()),
+                items: Items::catalog(root.path(), &PackOverlay::NONE, defaults).unwrap(),
                 reads: {
                     let layout = ClockLayout::builtin();
                     let totals: Arc<[i64]> = layout.ids().map(|_| 0).collect();
@@ -1015,7 +1017,6 @@ mod tests {
         });
         let raw_table = json!({
             "pools": [
-                {"rolls": 1, "entries": [{"type": "minecraft:loot_table", "value": "test:raw"}]},
                 {"rolls": 1, "entries": [{"type": "minecraft:item", "name": "minecraft:gold_ingot", "modifier": {"type": "minecraft:set_count", "count": 200}}]}
             ]
         });
@@ -1044,11 +1045,14 @@ mod tests {
                 ])
                 .unwrap();
 
-                let rig = Rig::new(&[
-                    "minecraft:stick",
-                    "minecraft:diamond",
-                    "minecraft:gold_ingot",
-                ]);
+                let rig = Rig::new(
+                    &[
+                        "minecraft:stick",
+                        "minecraft:diamond",
+                        "minecraft:gold_ingot",
+                    ],
+                    &defaults,
+                );
                 let sources = rig.sources(None);
                 let mut data = loot::LootData::load(
                     Path::new("scoped-glm-overlay"),
@@ -1241,7 +1245,7 @@ mod tests {
                     mod_api::__private::mods(),
                 )
                 .unwrap();
-                let rig = Rig::new(&["minecraft:stick"]);
+                let rig = Rig::new(&["minecraft:stick"], &defaults);
                 let sources = rig.sources(None);
                 let mut data = loot::LootData::load(
                     Path::new("scoped-glm-panic-overlay"),

@@ -8,7 +8,7 @@ use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::MobEvent;
 use sunrise_sim::mobs::MobWorld;
 use sunrise_sim::mobs::{
-    Species,
+    EmptyRides, Species,
     finalize::{Attr, set_base},
     goals::Breed,
 };
@@ -294,7 +294,7 @@ pub(crate) fn tick_breeding(
             seed,
         },
     );
-    let others = [partner.seen(&partner_base, None, game.items())];
+    let others = [partner.seen(&partner_base, &EmptyRides, None, game.items())];
     let mut events = Vec::new();
     let mut test_level = sunrise_sim::health::TestLevel::new(321);
     let mut experience = None;

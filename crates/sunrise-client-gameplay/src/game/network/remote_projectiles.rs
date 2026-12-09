@@ -24,6 +24,8 @@ use sunrise_core::{geometry::Aabb, random::EntityRandom};
 #[cfg(feature = "client")]
 use sunrise_gameplay_common::game::collision_source::{CollisionSourceGameExt1 as _, Mover};
 #[cfg(feature = "client")]
+use sunrise_gameplay_common::game::end_state::EyeOfEnder;
+#[cfg(feature = "client")]
 use sunrise_gameplay_common::game::fangs_common::Fangs;
 #[cfg(feature = "client")]
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
@@ -38,9 +40,9 @@ use sunrise_sim::mobs::Who;
 #[cfg(feature = "client")]
 use sunrise_sim::store::{
     classes_generated::{
-        AbstractArrowC, AreaEffectCloudC, ArrowC, EndCrystalC, EntityC, FallingBlockEntityC,
-        FireballC, FireworkRocketEntityC, PrimedTntC, ThrowableItemProjectileC, ThrownTridentC,
-        WitherSkullC, kind_spec,
+        AbstractArrowC, AreaEffectCloudC, ArrowC, EndCrystalC, EntityC, EyeOfEnderC,
+        FallingBlockEntityC, FireballC, FireworkRocketEntityC, PrimedTntC,
+        ThrowableItemProjectileC, ThrownTridentC, WitherSkullC, kind_spec,
     },
     column::SlotColumn,
     family::Family,
@@ -67,6 +69,7 @@ const SMALL_FAMILIES: &[Family] = &[
     Family::Trident,
     Family::Rocket,
     Family::Fangs,
+    Family::EyeOfEnder,
 ];
 #[cfg(feature = "client")]
 const HEAVY_FAMILIES: &[Family] = &[Family::Tnt, Family::Falling, Family::Crystal];
@@ -578,6 +581,14 @@ impl crate::game::ClientGame<'_> {
                     }
                     _ => {}
                 }
+            } else if let Some(e) = bodies.eyes.get_mut(key) {
+                // EyeOfEnder.DATA_ITEM_STACK: the item it is drawn as.
+                if let Value::Item(stack) = value
+                    && *index == EyeOfEnderC::DATA_ITEM_STACK.index()
+                    && let Some(stack) = self.to_stack(stack)
+                {
+                    e.item = stack.into();
+                }
             } else if let Some(p) = bodies.projectiles.get_mut(key) {
                 match (&mut p.kind, value) {
                     // Entity.DATA_SHARED_FLAGS_ID's FLAG_ONFIRE: the flag goes off when the server's fire is out.
@@ -1085,7 +1096,6 @@ impl crate::game::ClientGame<'_> {
     ) {
         self.retire_replica_in(lp, id, SMALL_FAMILIES);
         self.client.remote_clouds.retain(|c| c.id != id);
-        self.common.end.remove_remote_eye(id);
         self.remove_remote_hook(lp, id);
     }
 
@@ -1099,6 +1109,7 @@ impl crate::game::ClientGame<'_> {
             (Family::Projectile, column_keys(&bodies.projectiles)),
             (Family::Trident, column_keys(&bodies.tridents)),
             (Family::Rocket, column_keys(&bodies.rockets)),
+            (Family::EyeOfEnder, column_keys(&bodies.eyes)),
             (Family::Crystal, column_keys(&bodies.crystals)),
             (Family::Dragon, column_keys(&bodies.dragons)),
         ]
@@ -1116,7 +1127,6 @@ impl crate::game::ClientGame<'_> {
             }
         }
         self.client.remote_clouds.clear();
-        self.common.end.clear_remote_eyes();
         self.clear_remote_hooks(lp);
     }
 
@@ -1125,7 +1135,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
     ) -> Vec<serde_json::Value> {
-        let mut out = self.common.projectiles_status(&lp.common);
+        let mut out = self.projectiles_status(lp);
         out.extend(self.hooks_status(lp));
         out
     }
@@ -1567,10 +1577,22 @@ impl crate::game::ClientGame<'_> {
                 particle: default_cloud_particle(),
                 random: sunrise_level::random_source::entity(),
             }),
+            // EyeOfEnder's item stays the default ender eye until its DATA_ITEM_STACK arrives.
             "minecraft:eye_of_ender" => {
-                self.common
-                    .end
-                    .add_remote_eye(id, position, [velocity.x, velocity.y, velocity.z])
+                let bounds = crate::game::client_side::end_client::eye_bounds(at);
+                let key =
+                    self.admit_object_replica(lp, id, vt::EYE_OF_ENDER, at, [yaw, pitch], bounds);
+                self.set_replica_velocity(key, velocity);
+                lp.common.lv.bodies.eyes.insert(
+                    key,
+                    EyeOfEnder {
+                        attachment_lifetime: Default::default(),
+                        target: None,
+                        life: 0,
+                        survive: false,
+                        item: ItemStack::new("minecraft:ender_eye", 1).into(),
+                    },
+                );
             }
             // FishingHook.recreateFromPacket: the owner's id is the data.
             "minecraft:fishing_bobber" => self.spawn_remote_hook(
@@ -1907,6 +1929,8 @@ use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 use sunrise_gameplay_common::game::fireworks::FireworksGameExt1 as _;
 
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
+
+use sunrise_gameplay_common::game::remote::RemoteStatusGameExt1 as _;
 
 #[cfg(feature = "client")]
 #[cfg(test)]

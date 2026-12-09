@@ -893,9 +893,7 @@ impl crate::game::ClientGame<'_> {
             let stand = lp.common.lv.bodies.armor_stands.get(key)?;
             Some((id, stand.previous_body_yaw, stand.body_yaw))
         });
-        let mount = self.local_vehicle();
         if let Some(model) = self.client.player_model.as_mut() {
-            model.extra.mount = mount;
             model.extra.vehicle_body = vehicle_body;
         }
     }
@@ -1080,6 +1078,7 @@ impl crate::game::ClientGame<'_> {
             self.mod_layer_geometry_with_state(
                 lp,
                 m,
+                &base,
                 wire,
                 &pose,
                 Some(who),
@@ -1282,6 +1281,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(redrawn_wings) = self.mod_layer_geometry(
             lp,
             &m,
+            &base,
             wire,
             &pose,
             Some(who),
@@ -1359,7 +1359,13 @@ impl crate::game::ClientGame<'_> {
             stack,
             m.cape.as_deref(),
             false,
-            sunrise_client::mobs::render::base_transform(m, base, partial, camera),
+            sunrise_client::mobs::render::base_transform(
+                m,
+                base,
+                self.mob_riding(base.id.get()),
+                partial,
+                camera,
+            ),
             m.extra.elytra.angles(partial),
             m.extra.crouching,
             light,
@@ -1526,7 +1532,13 @@ impl crate::game::ClientGame<'_> {
         if layers.is_some_and(|k| k.contains_key("wings")) {
             return;
         }
-        let mut root = sunrise_client::mobs::render::base_transform(m, base, partial, camera);
+        let mut root = sunrise_client::mobs::render::base_transform(
+            m,
+            base,
+            self.mob_riding(base.id.get()),
+            partial,
+            camera,
+        );
         if layers.is_some_and(|k| k.contains_key("humanoid")) {
             root *= glam::Mat4::from_translation(glam::Vec3::new(0.0, -0.053125, 0.06875));
         }
@@ -1571,7 +1583,13 @@ impl crate::game::ClientGame<'_> {
             m,
             base,
             partial,
-            sunrise_client::mobs::render::base_transform(m, base, partial, camera),
+            sunrise_client::mobs::render::base_transform(
+                m,
+                base,
+                self.mob_riding(base.id.get()),
+                partial,
+                camera,
+            ),
             [rect.u0, rect.v0, rect.u1, rect.v1],
             light,
             &crate::game::client_side::ClientAtRef { g: self, lp },
@@ -1733,11 +1751,12 @@ impl crate::game::ClientGame<'_> {
         };
         let atlas = &self.client.gui.atlas;
         let lookup = |name: &str| atlas.sprites.get(name).map(|r| [r.u0, r.v0, r.u1, r.v1]);
-        let root = sunrise_client::mobs::render::base_transform(m, base, partial, camera);
+        let riding = self.mob_riding(base.id.get());
+        let root = sunrise_client::mobs::render::base_transform(m, base, riding, partial, camera);
         for left in [true, false] {
             if let Some(variant) = m.extra.shoulder_parrots[usize::from(!left)] {
                 sunrise_client::mobs::render::shoulder_parrot(
-                    m, parrot, variant, left, partial, root, &lookup, light, out,
+                    m, riding, parrot, variant, left, partial, root, &lookup, light, out,
                 );
             }
         }
@@ -1769,7 +1788,13 @@ impl crate::game::ClientGame<'_> {
         let age = m.age as f32 + partial;
         sunrise_client::mobs_render::render_model(
             model,
-            sunrise_client::mobs::render::base_transform(m, base, partial, camera),
+            sunrise_client::mobs::render::base_transform(
+                m,
+                base,
+                self.mob_riding(base.id.get()),
+                partial,
+                camera,
+            ),
             &|part| {
                 let mut p = part.pose;
                 if let Some(i) = part
@@ -2365,6 +2390,7 @@ pub(in crate::game) mod preview_tests {
             let transform = sunrise_client::mobs::render::base_transform_at(
                 &m,
                 &base,
+                sunrise_client::mobs::render::Riding::default(),
                 1.0,
                 glam::Mat4::IDENTITY,
             );

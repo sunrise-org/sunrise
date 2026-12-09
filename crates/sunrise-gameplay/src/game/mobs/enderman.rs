@@ -95,12 +95,13 @@ impl ServerGame<'_> {
             // A shulker's teleport reads every mob around it, itself included; an enderman's reads only blocks.
             let uuid = self.common.level.player_uuid;
             let lv = &lp.common.lv;
+            let rides = self.mob_rides(lp);
             let others: Vec<_> = if shulker {
                 lv.bodies
                     .mobs
                     .iter()
                     .filter_map(|(other, m)| {
-                        Some(m.seen(lv.store.base(other)?, uuid, self.items()))
+                        Some(m.seen(lv.store.base(other)?, &rides, uuid, self.items()))
                     })
                     .collect()
             } else {

@@ -44,6 +44,16 @@ fn integrated_enchant_updates_the_clients_selected_slot() {
     sync.dynamic
         .registries
         .insert("minecraft:enchantment".into(), vec![(RIPTIDE.into(), None)]);
+    sync.dynamic.registries.insert(
+        "minecraft:dimension_type".into(),
+        [
+            "minecraft:overworld",
+            "minecraft:the_nether",
+            "minecraft:the_end",
+        ]
+        .map(|name| (name.to_owned(), None))
+        .to_vec(),
+    );
     let sync = Arc::new(sync);
     let selected: usize = 3;
     let command = format!("enchant {target} {RIPTIDE} 3");

@@ -27,6 +27,7 @@ use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::end_state::EndLevelState;
 use sunrise_gameplay_common::game::entity::Entity as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::{store_family, store_kind_id};
 use sunrise_gameplay_common::game::transactions::LevelKey;
 use sunrise_gameplay_common::hoppers::HopperState;
 use sunrise_level::spans::time as span;
@@ -91,8 +92,8 @@ impl EntityCountView<'_> {
     pub(in crate::game::server_side) fn registry_counts(&self) -> Vec<(String, u32)> {
         let mut counts = std::collections::BTreeMap::<&'static str, u32>::new(); // LOOKUP
         for (_, base) in self.store.iter_live_bases() {
-            if let Some(spec) = kind_spec(base.kind) {
-                *counts.entry(spec.id).or_default() += 1;
+            if let Some(id) = store_kind_id(base.kind) {
+                *counts.entry(id).or_default() += 1;
             }
         }
         counts
@@ -105,8 +106,8 @@ impl EntityCountView<'_> {
     pub(in crate::game::server_side) fn by_family(&self) -> [usize; Family::COUNT] {
         let mut counts = [0; Family::COUNT];
         for (_, base) in self.store.iter_live_bases() {
-            if let Some(spec) = kind_spec(base.kind) {
-                counts[spec.family.index()] += 1;
+            if let Some(family) = store_family(base.kind) {
+                counts[family.index()] += 1;
             }
         }
         counts

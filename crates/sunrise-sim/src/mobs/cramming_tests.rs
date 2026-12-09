@@ -51,7 +51,13 @@ fn a_ridden_horse_is_not_counted_for_cramming() {
         ] {
             let seen: Vec<Seen> = crowd
                 .iter()
-                .map(|o| o.seen(None, &crate::items::Items::empty()))
+                .map(|o| {
+                    o.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )
+                })
                 .collect();
             let w = MobWorld {
                 side: crate::motion::dry_side(),

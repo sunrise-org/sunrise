@@ -137,8 +137,9 @@ impl crate::game::ServerGame<'_> {
         let added = self.with_lent_mobs(lp, |game, lp, rows| {
             let mut snapshot = Vec::new();
             if others {
+                let rides = game.mob_rides(lp);
                 rows.for_each(&mut |m, base| {
-                    snapshot.push(m.seen(base, player_uuid, world_items!(game)));
+                    snapshot.push(m.seen(base, &rides, player_uuid, world_items!(game)));
                 });
             }
             let view = crate::game::server_side::ServerAtRef {

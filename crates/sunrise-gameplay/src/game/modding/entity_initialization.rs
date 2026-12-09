@@ -55,8 +55,7 @@ impl ServerGame<'_> {
         conn: u32,
     ) {
         if self.common.entity_initialization.players.insert(uuid, conn) != Some(conn) {
-            self.common
-                .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
+            self.forget_entity_initialization(lp, Holder::Player(uuid));
         }
         self.initialize_construction(
             lp,
@@ -73,8 +72,7 @@ impl ServerGame<'_> {
         uuid: u128,
         conn: u32,
     ) {
-        self.common
-            .forget_entity_initialization(&mut lp.common, Holder::Player(uuid));
+        self.forget_entity_initialization(lp, Holder::Player(uuid));
         self.initialize_construction(
             lp,
             Construction::ServerPlayer { uuid, conn },

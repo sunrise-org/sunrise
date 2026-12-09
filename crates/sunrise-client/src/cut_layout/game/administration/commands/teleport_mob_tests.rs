@@ -1,11 +1,13 @@
 use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
+use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_sim::mobs::{Mob, path::Path};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
+    occupant::ServerOccupant,
 };
 
 fn set_velocity(
@@ -49,7 +51,6 @@ fn command_stops_navigation_and_dismounts() {
                 dist_to_target: 0.0,
                 reached: true,
             });
-            mob.extra.mount = Some(42);
             mob.extra.passenger = true;
             mob.fall_distance = 7.0;
             let zombie = game.admit_new_mob(lp, base, ColdBase::new(), mob);
@@ -59,7 +60,7 @@ fn command_stops_navigation_and_dismounts() {
                 .get("minecraft:skeleton")
                 .unwrap()
                 .clone();
-            let mut skeleton = Mob::new(kind, 0.0);
+            let skeleton = Mob::new(kind, 0.0);
             let skeleton_base = EntityBase::new(
                 EntityId::new(42).unwrap(),
                 skeleton.kind.type_key,
@@ -67,15 +68,22 @@ fn command_stops_navigation_and_dismounts() {
                 Vec3::new(0.0, 64.0, 0.0),
                 DEFAULT_MAX_AIR,
             );
-            skeleton.extra.rider = Some(12);
             let vehicle = game.admit_new_mob(lp, skeleton_base, ColdBase::new(), skeleton);
+            assert!(game.start_riding_target(lp, Target::Mob(12), Target::Mob(42), true));
             game.ui.registries.permission = 4;
             assert!(game.run_command(lp, "tp @e[type=minecraft:zombie] 10 70 10"));
             let mob = lp.common.lv.bodies.mobs.get(zombie).unwrap();
             let base = lp.common.lv.store.base(zombie).unwrap();
             assert_eq!(base.position(), Vec3::new(10.5, 70.0, 10.5));
             assert!(mob.ai.nav.path.is_none());
-            assert!(mob.extra.mount.is_none());
+            assert!(
+                lp.common
+                    .lv
+                    .store
+                    .riding()
+                    .vehicle_of(ServerOccupant::Entity(zombie))
+                    .is_none()
+            );
             assert!(!mob.extra.passenger);
             assert_eq!(mob.fall_distance, 7.0);
             assert_eq!(base.velocity, Vec3::ZERO);
@@ -83,12 +91,9 @@ fn command_stops_navigation_and_dismounts() {
             assert!(
                 lp.common
                     .lv
-                    .bodies
-                    .mobs
-                    .get(vehicle)
-                    .unwrap()
-                    .extra
-                    .rider
+                    .store
+                    .riding()
+                    .first_passenger(ServerOccupant::Entity(vehicle))
                     .is_none()
             );
             let mob = lp.common.lv.bodies.mobs.get_mut(zombie).unwrap();

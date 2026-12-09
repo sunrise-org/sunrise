@@ -75,9 +75,9 @@ fn a_ram_angers_no_mob_but_a_plain_mob_attack_does() {
             let mut victim = summon(types, victim_id, 2);
             let zombie = summon(types, "minecraft:zombie", 3);
             let seen = [
-                goat.seen(None, &items),
-                victim.seen(None, &items),
-                zombie.seen(None, &items),
+                goat.seen(&crate::mobs::EmptyRides, None, &items),
+                victim.seen(&crate::mobs::EmptyRides, None, &items),
+                zombie.seen(&crate::mobs::EmptyRides, None, &items),
             ];
             let mut scene = w.clone();
             scene.others = &seen;
@@ -114,7 +114,7 @@ fn a_ram_angers_no_mob_but_a_plain_mob_attack_does() {
         // A plain `mob_attack` (a zombie's blow) still angers its victim.
         let mut plain = summon(types, "minecraft:creeper", 4);
         let zombie = summon(types, "minecraft:zombie", 3);
-        let seen = [zombie.seen(None, &items)];
+        let seen = [zombie.seen(&crate::mobs::EmptyRides, None, &items)];
         let mut scene = w.clone();
         scene.others = &seen;
         out.push((

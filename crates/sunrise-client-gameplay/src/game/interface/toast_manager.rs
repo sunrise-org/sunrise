@@ -209,10 +209,21 @@ mod still_tests {
                                 "part of the way in: {:?}",
                                 rects[slot]
                             );
+                            let mut backdrop = HudBatch::scratch([640, 480]);
+                            sunrise_client::toasts::background(
+                                &game.client.gui.atlas,
+                                &mut backdrop,
+                                x,
+                                y,
+                                width,
+                            );
+                            let backdrop: Vec<_> =
+                                backdrop.vertices.iter().map(|v| (v.pos, v.uv)).collect();
                             let band = batch
                                 .vertices
                                 .iter()
                                 .filter(|v| v.pos[1] >= y && v.pos[1] < y + height)
+                                .filter(|v| !backdrop.contains(&(v.pos, v.uv)))
                                 .map(|v| v.pos[0]);
                             let (left, right) = band
                                 .fold((f32::MAX, f32::MIN), |(l, r), vx| (l.min(vx), r.max(vx)));

@@ -35,9 +35,14 @@ fn tick_registered_goals(
     let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
     let mut base = lp.common.lv.store.base(key).copied().unwrap();
     let mut goals = std::mem::take(&mut mob.ai.goals);
+    let rides = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    };
     let snapshot = [sunrise_gameplay_common::game::creatures::seen(
         &mob,
         &base,
+        &rides,
         None,
         game.items(),
     )];
@@ -60,6 +65,7 @@ fn tick_registered_goals(
             Some(&game.pack.block_registries),
             &game.damage_hooks,
             &damage_tags,
+            &sunrise_sim::mobs::EmptyRides,
         );
         goals.tick(
             &mut mob,

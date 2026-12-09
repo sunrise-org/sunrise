@@ -32,6 +32,7 @@ fn cube_wire(
 /// `FROM_BUCKET` (20, a boolean). A 26.3 client reads each index with its own
 /// serializer, and a boolean at 19 disconnected one (#13721).
 #[test]
+#[ignore = "daily"]
 fn a_sulfur_cube_sends_its_fuse_at_19_and_from_bucket_at_20() {
     use sunrise_core::nbt::Tag;
     use sunrise_protocol::entity_data::{Value, serializer};

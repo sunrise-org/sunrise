@@ -596,6 +596,10 @@ pub struct State<'a> {
     /// The resources the frame draws from, which answer its tag reads (a piglin's
     /// `#piglin_loved`); absent for tools, probes and tests, which then read no tag.
     pub data: Option<&'a dyn AnimDataSource>,
+    /// The wire id of the vehicle the mob rides (`getVehicle`).
+    pub vehicle: Option<u32>,
+    /// `Entity.isVehicle`: a player or a mob rides it.
+    pub ridden: bool,
 }
 
 impl State<'static> {
@@ -640,8 +644,8 @@ pub fn walk_position(m: &Mob, alpha: f32) -> f32 {
 /// `LivingEntityRenderer.extractRenderState`'s `bodyRot` (`solveBodyRot`):
 /// the rider of a living vehicle is drawn from the vehicle's body and its own
 /// head, any other mob from its own body.
-pub fn body_rot(m: &Mob, alpha: f32) -> f32 {
-    match m.extra.vehicle_body.filter(|v| m.extra.mount == Some(v.0)) {
+pub fn body_rot(m: &Mob, vehicle: Option<u32>, alpha: f32) -> f32 {
+    match m.extra.vehicle_body.filter(|v| vehicle == Some(v.0)) {
         Some((_, before, now)) => {
             let head = m.previous_head_yaw + wrap(m.head_yaw - m.previous_head_yaw) * alpha;
             super::riders::solve_body_rot(head, before + wrap(now - before) * alpha)
@@ -649,8 +653,8 @@ pub fn body_rot(m: &Mob, alpha: f32) -> f32 {
         None => m.previous_body_yaw + wrap(m.body_yaw - m.previous_body_yaw) * alpha,
     }
 }
-pub fn state(m: &Mob, alpha: f32) -> State<'static> {
-    let body = body_rot(m, alpha);
+pub fn state(m: &Mob, vehicle: Option<u32>, ridden: bool, alpha: f32) -> State<'static> {
+    let body = body_rot(m, vehicle, alpha);
     let head = m.previous_head_yaw + wrap(m.head_yaw - m.previous_head_yaw) * alpha;
     let mut swing = m.anim.attack_anim - m.anim.attack_anim_o;
     if swing < 0.0 {
@@ -678,6 +682,8 @@ pub fn state(m: &Mob, alpha: f32) -> State<'static> {
         partial: alpha,
         observer: None,
         data: None,
+        vehicle,
+        ridden,
     }
 }
 fn head(p: &mut Poses, s: &State) {
@@ -1406,7 +1412,7 @@ pub fn setup(
             // EquineSaddleModel.setupAnim: the reins show only while ridden
             // (`isRidden` is `Entity.isVehicle`: a player or a mob rides it).
             for part in ["left_saddle_line", "right_saddle_line"] {
-                p.visible(part, m.rider.is_some() || m.extra.rider.is_some());
+                p.visible(part, s.ridden);
             }
         }
         Anim::Hoglin => super::piglin::hoglin_anim(m, s, p),
@@ -1686,6 +1692,8 @@ mod flight_pose_tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let mut poses = Poses {
             map: [
@@ -1742,6 +1750,8 @@ mod flight_pose_tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let make = || Poses {
             map: [
@@ -1790,6 +1800,8 @@ mod flight_pose_tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let make = || Poses {
             map: ["head", "right_arm", "left_arm", "right_leg", "left_leg"]
@@ -1896,6 +1908,8 @@ mod flight_pose_tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let mut p = Poses {
             map: ["head", "right_arm", "left_arm"]
@@ -1949,6 +1963,8 @@ mod flight_pose_tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let make = || Poses {
             map: ["head", "right_arm", "left_arm"]
@@ -2015,6 +2031,8 @@ mod flight_pose_tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         let make = || Poses {
             map: ["head", "right_arm", "left_arm", "right_leg", "left_leg"]
@@ -2062,6 +2080,8 @@ mod flight_pose_tests {
             partial: 0.0,
             observer: None,
             data: None,
+            vehicle: None,
+            ridden: false,
         };
         for (anim, pose, expected) in [
             (Anim::Zombie, ArmPose::ThrowTrident, -PI),
@@ -2154,7 +2174,7 @@ mod flight_pose_tests {
                     mob.extra.main_hand_left = left;
                     mob.extra.using_item = i32::from(using);
                     mob.extra.crouching = crouching;
-                    let state = state(&mob, 0.5);
+                    let state = state(&mob, None, false, 0.5);
                     let observed = state.observed(&mob.mob, &mob.base, Some(&observer));
                     for _ in 0..2 {
                         let before = observer.0.get();
@@ -2193,7 +2213,8 @@ mod flight_pose_tests {
         ] {
             let mut mob = player();
             Arc::make_mut(&mut mob.kind).anim = animation;
-            let state = state(&mob, 0.5).observed(&mob.mob, &mob.base, Some(&observer));
+            let state =
+                state(&mob, None, false, 0.5).observed(&mob.mob, &mob.base, Some(&observer));
             let before = observer.0.get();
             setup(&mob.mob, &mob.base, &state, &mut make(), &HashMap::new());
             assert_eq!(observer.0.get(), before + 1, "{animation:?}");
@@ -2215,7 +2236,7 @@ mod flight_pose_tests {
         mob.extra.swim.old = 1.0;
         mob.extra.swim.amount = 1.0;
         mob.extra.swim.visually = true;
-        let state = state(&mob, 0.5).observed(&mob.mob, &mob.base, Some(&listener));
+        let state = state(&mob, None, false, 0.5).observed(&mob.mob, &mob.base, Some(&listener));
         let mut poses = Poses::default();
         poses.map.insert(
             key("head"),
@@ -2264,6 +2285,8 @@ mod flight_pose_tests {
                 partial: 0.0,
                 observer: None,
                 data: None,
+                vehicle: None,
+                ridden: false,
             };
             setup(&m.mob, &m.base, &state, &mut p, &HashMap::new());
             for arm in ["right_arm", "left_arm"] {

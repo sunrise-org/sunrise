@@ -590,6 +590,59 @@ impl crate::game::ServerGame<'_> {
         Ok(keep_primary_fault(exit_fault, drain_fault))
     }
 
+    /// Admits a newly settled guest body into the level store, directory and player-homes map.
+    fn admit_settled_guest_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+        conn: sunrise_sim::lan::track::lifecycle::ConnIncarnation,
+    ) {
+        let Some(guard) = lp.common.pl.player.current_guard() else {
+            return;
+        };
+        let Some(identity) = self.server.players.identity(key) else {
+            return;
+        };
+        let Some(id) = mod_api::EntityId::from_wire(identity.entity_id) else {
+            return;
+        };
+        let uuid = identity.uuid;
+        let body = sunrise_sim::lan::player_record::PlayerBody { key, guard };
+        let level = lp.common.lv.store.instance();
+        if lp.common.lv.store.player_body(body).is_none() && self.pin_level(level).is_some() {
+            let _ = self.edit_server(lp).register_player_body(
+                body,
+                sunrise_sim::store::entity_store::PlayerSyncedBody::new(),
+            );
+        }
+        if let Some(prev) = self.server.levels.0.player_homes().home(key) {
+            let _ = self.server.levels.0.directory_mut().remove_exact(
+                prev.level,
+                sunrise_sim::store::owner::DirectoryRow {
+                    id,
+                    uuid: prev.uuid,
+                    at: sunrise_sim::store::occupant::ServerOccupant::Player(prev.body),
+                },
+            );
+        }
+        let _ = self.server.levels.0.directory_mut().insert(
+            level,
+            sunrise_sim::store::owner::DirectoryRow {
+                id,
+                uuid,
+                at: sunrise_sim::store::occupant::ServerOccupant::Player(body),
+            },
+        );
+        self.server.levels.0.player_homes_mut().register(
+            crate::game::server_side::transfer::PlayerRecordHome {
+                level,
+                body,
+                uuid,
+                conn,
+            },
+        );
+    }
+
     /// The scoped part of `guest_turn`: whether it ended with no fault of the body, the exit callbacks or the publish.
     fn guest_scope_turn(
         &mut self,
@@ -670,11 +723,8 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             // Refusal leaves the canonical record as it was: the scope drops the body it built.
-            if turn_body_view(&lp.common.pl, &lp.pl)
-                .body
-                .motion()
-                .is_none()
-            {
+            let body = turn_body_view(&lp.common.pl, &lp.pl).body;
+            if body.motion().is_none() && !body.pending() {
                 return Err(TurnRefused::Gone);
             }
             sg.server.players.sync_identity(
@@ -753,6 +803,10 @@ impl crate::game::ServerGame<'_> {
                     let spectator = turn_mode_view(&lp.common.pl, &lp.pl).spectator();
                     // `ServerPlayer.isInvulnerableTo`'s connection term, as of now.
                     let client_loaded = g.client_loaded(turn_body_view(&lp.common.pl, &lp.pl));
+                    // A pending max-health change has not reached onAttributeUpdated, so only a differing health is set.
+                    turn_body_parts(&mut lp.common.pl, &mut lp.pl)
+                        .body
+                        .settle(HealthApply::IfChanged);
                     let motion = lp
                         .common
                         .pl
@@ -770,10 +824,6 @@ impl crate::game::ServerGame<'_> {
                     // A player frozen for a hand-over must keep its saved record unchanged.
                     motion.invulnerable = abilities.invulnerable || g.handover.is_some();
                     motion.client_loaded = client_loaded;
-                    // A pending max-health change has not reached onAttributeUpdated, so only a differing health is set.
-                    turn_body_parts(&mut lp.common.pl, &mut lp.pl)
-                        .body
-                        .settle(HealthApply::IfChanged);
                     lp.pl.out.silent_position = None;
                     lp.pl.out.rotation_forced = false;
                     let base = ActionBaseline::of(lp, vehicle, host.hub.guests[i].teleport_counter);
@@ -826,6 +876,15 @@ impl crate::game::ServerGame<'_> {
                     lp.common.pl.swings_started = swings;
                     reach(&mut stage, Setup::Settled);
                     if fresh {
+                        let conn_inc = sg
+                            .server
+                            .lan
+                            .as_ref()
+                            .and_then(|host| host.hub.guests.get(i))
+                            .map(|g| g.incarnation());
+                        if let Some(conn_inc) = conn_inc {
+                            sg.admit_settled_guest_body(lp, player_key, conn_inc);
+                        }
                         sg.apply_effect_status(lp);
                     }
                     #[cfg(test)]

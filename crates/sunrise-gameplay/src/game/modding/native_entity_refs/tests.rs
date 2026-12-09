@@ -118,6 +118,51 @@ pub fn bind_local_player(
     game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(uuid));
     game.server.players.forged_actor().entity = Some(id);
     game.server.players.forged_actor().uuid = Some(uuid);
+    let body = sunrise_sim::lan::player_record::PlayerBody {
+        key: game
+            .server
+            .players
+            .actor()
+            .unwrap_or(sunrise_sim::lan::PlayerKey::CONSOLE),
+        guard: lp
+            .common
+            .pl
+            .player
+            .current_guard()
+            .expect("fixture player body is live"),
+    };
+    if lp.common.lv.store.player_body(body).is_none() {
+        game.edit_server(lp)
+            .register_player_body(
+                body,
+                sunrise_sim::store::entity_store::PlayerSyncedBody::new(),
+            )
+            .expect("the fixture body is admitted once");
+    }
+    let level = lp.common.lv.store.instance();
+    game.server.levels.0.player_homes_mut().register(
+        crate::game::server_side::transfer::PlayerRecordHome {
+            level,
+            body,
+            uuid,
+            conn: sunrise_sim::lan::track::lifecycle::ConnIncarnation::new(
+                std::num::NonZeroU64::MAX,
+            ),
+        },
+    );
+    game.server
+        .levels
+        .0
+        .directory_mut()
+        .insert(
+            level,
+            sunrise_sim::store::owner::DirectoryRow {
+                id: mod_api::EntityId::new(id).expect("fixture entity ID is nonzero"),
+                uuid,
+                at: sunrise_sim::store::occupant::ServerOccupant::Player(body),
+            },
+        )
+        .expect("the fixture body's wire id is free");
 }
 
 /// Install the server record backing a fixture's already configured acting body.
@@ -279,6 +324,7 @@ fn with_fixture_game(
         mod_api::testing::engine_platform::register_game_keys,
     );
     let saves = tempfile::tempdir().unwrap();
+    let world = tempfile::tempdir().unwrap();
     let settings = SimSettings::default();
     let _language = lang::isolate_publication(Language::of("en_us", []));
     let load = if cached {
@@ -297,6 +343,8 @@ fn with_fixture_game(
     let mut game =
         crate::game::ServerGame::new(&resources, pack, options, settings, None, offline_profiles)
             .unwrap();
+    // Apart from the save folder, so a test may still lock that one as its own world.
+    game.server.session.install_fixture_root(world.path());
     game.with_turn(|game, lp| {
         game.native_lifecycle.begin_open(role.native_authority());
 
@@ -304,6 +352,25 @@ fn with_fixture_game(
         // short of the open, so do it here for the by-state part table.
         resolve_parts(&*game, &*lp).unwrap();
         game.install_root_registry_snapshots();
+        if role.is_logical_server()
+            && !mod_api::__private::listened(mod_api::HookId::DataPackFiles)
+            && !mod_api::__private::listened(mod_api::HookId::RegisterGameTests)
+            && !mod_api::__private::listened(mod_api::HookId::LootTableLoad)
+        {
+            let stack = crate::game::server_side::functions::pack_stack(
+                world.path(),
+                &root,
+                &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
+                &Default::default(),
+                false,
+                &[],
+                &[],
+            );
+            if let Ok(staged) = game.stage_world_tables(lp, &stack, false, &root) {
+                game.server.world_tables.0 = staged.tables;
+                game.common.health_resources = staged.health;
+            }
+        }
         // The title's save folder is under the working directory: give each test its own, so a
         // test that saves leaves the checkout clean and parallel tests don't share files.
         lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(

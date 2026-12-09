@@ -884,6 +884,16 @@ pub mod tests {
             "minecraft:particle_type".to_string(),
             sunrise_protocol::registry::Ids::from_names(particle_names),
         );
+        sync.dynamic.registries.insert(
+            "minecraft:dimension_type".to_owned(),
+            [
+                "minecraft:overworld",
+                "minecraft:the_end",
+                "minecraft:the_nether",
+            ]
+            .map(|name| (name.to_owned(), None))
+            .to_vec(),
+        );
         let sync = supplied_sync.unwrap_or_else(|| std::sync::Arc::new(sync));
         let lan = Lan::start_with(sync.clone(), config).unwrap();
         let encoder = ChunkEncoder::new(

@@ -138,6 +138,7 @@ pub fn villager_type(b: &BiomeFacts) -> u8 {
 pub(in crate::mobs) mod tests {
     use super::*;
     use crate::mobs::finalize::{Attr, has_modifier, value};
+    use sunrise_core::random::RandomSource;
 
     fn types() -> Option<crate::mobs::MobTypes> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -234,6 +235,7 @@ pub(in crate::mobs) mod tests {
             random: &mut random,
             difficulty,
             created: Vec::new(),
+            rides: Vec::new(),
             jockey_rider: None,
         };
         cx.finalize(m, base, crate::mobs::spawn_rules::Reason::Natural, None);
@@ -255,6 +257,8 @@ pub(in crate::mobs) mod tests {
             sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
             0.0,
         );
+        m.random
+            .set_seed(i64::from(id).wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as i64));
         run_finalize(&mut m.mob, &mut m.base, *difficulty);
         m
     }

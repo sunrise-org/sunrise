@@ -1277,8 +1277,9 @@ fn a_carried_vehicle_takes_its_passengers_and_theirs_with_it() {
                 f(lp.common.lv.bodies.mobs.get_mut(key).expect("a pig"));
             };
             update(game, lp, vehicle, &|m| m.ground.on_ground = true);
-            update(game, lp, middle, &|m| m.extra.mount = Some(vehicle));
-            update(game, lp, top, &|m| m.extra.mount = Some(middle));
+            let target = sunrise_gameplay_common::game::commands_common::Target::Mob;
+            assert!(game.start_riding_target(lp, target(middle), target(vehicle), true));
+            assert!(game.start_riding_target(lp, target(top), target(middle), true));
             for vehicle_id in [vehicle, middle] {
                 let occupant = lp
                     .common

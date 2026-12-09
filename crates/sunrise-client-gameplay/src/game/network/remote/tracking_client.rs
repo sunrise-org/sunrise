@@ -191,14 +191,6 @@ impl crate::game::ClientGame<'_> {
         if let Some(c) = self.client.remote_clouds.iter().find(|c| c.id == eid) {
             return Some(c.at);
         }
-        if let Some((_, p)) = self
-            .common
-            .end
-            .eye_positions()
-            .find(|(eye_id, _)| *eye_id == eid)
-        {
-            return Some(p);
-        }
         if let Some(h) = self.client.remote_hooks.iter().find(|h| h.id == eid) {
             return Some([h.position.x, h.position.y, h.position.z]);
         }
@@ -365,7 +357,9 @@ impl crate::game::ClientGame<'_> {
         [yaw, pitch, head]: [f32; 3],
     ) -> Option<EntityKey> {
         let id = EntityId::from_wire(wire)?;
-        let Some(kind_key) = kind_by_name(kind) else {
+        let Some(kind_key) =
+            kind_by_name(kind).or_else(|| mod_api::__private::resolved_entity_type_key(kind))
+        else {
             log::warn!("Sunrise: entity {wire} of unknown type {kind} has no replica");
             return None;
         };

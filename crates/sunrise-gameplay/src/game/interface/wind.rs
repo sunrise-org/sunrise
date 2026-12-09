@@ -13,6 +13,7 @@ use sunrise_core::{
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::entity::{Blast, Entity};
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::LevelShape;
@@ -22,7 +23,6 @@ use sunrise_sim::{
     projectiles::{Hit, Projectile, ProjectileKind},
     store::{
         base::EntityBase,
-        classes_generated::kind_spec,
         family::Family,
         key::EntityKey,
         occupant::ServerOccupant,
@@ -743,7 +743,7 @@ impl ServerGame<'_> {
             let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            let Some(family) = kind_spec(base.kind).map(|spec| spec.family) else {
+            let Some(family) = store_family(base.kind) else {
                 continue;
             };
             if !lp.pl.combat.0.visits(entity) {

@@ -20,7 +20,7 @@ use sunrise_sim::{
     advancements::{self as adv, EntityView, Frame, ItemView, Progress, Tree},
     lan::{PlayerKey, PlayerProgress as _},
     motion::PlayerMotion,
-    store::base::EntityBase,
+    store::{base::EntityBase, occupant::ServerOccupant},
 };
 
 use crate::game::server_side::trading::mob_ref;
@@ -276,7 +276,7 @@ impl crate::game::ServerGame<'_> {
                     .tag_generation(),
             );
             let generation = self.items().loot_generation_arc();
-            let sources = crate::game::loot_facts::generation_sources(&tags);
+            let sources = crate::game::loot_facts::generation_sources(&tags, self.items());
             self.common.adv.tree = if self.server.fns.0.store.predicates.is_empty() {
                 Tree::shared(
                     &self.common.options.resources.join("data"),
@@ -360,7 +360,7 @@ impl crate::game::ServerGame<'_> {
             .common
             .pl
             .adv_progress
-            .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
+            .to_ordered_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
         if let Ok(text) = serde_json::to_string_pretty(&json) {
             let _ =
                 self.in_adv_file(|path| sunrise_sim::save::write_durable(path, text.as_bytes()));
@@ -860,11 +860,19 @@ impl crate::game::ServerGame<'_> {
         id: u32,
     ) -> Vec<EntityView> {
         let lv = &lp.common.lv;
-        lv.bodies
-            .mobs
+        let Some(vehicle) =
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lv.store, id)
+        else {
+            return Vec::new();
+        };
+        lv.store
+            .riding()
+            .passengers_of(ServerOccupant::Entity(vehicle))
             .iter()
-            .filter(|(_, r)| r.extra.mount == Some(id))
-            .filter_map(|(key, r)| Some(self.mob_entity(lp, r, lv.store.base(key)?)))
+            .filter_map(|occupant| occupant.entity_key())
+            .filter_map(|key| {
+                Some(self.mob_entity(lp, lv.bodies.mobs.get(key)?, lv.store.base(key)?))
+            })
             .collect()
     }
     /// A dropped item as the predicates see it.
@@ -941,7 +949,13 @@ impl crate::game::ServerGame<'_> {
             super::persist::add_passengers(&mut tag, riders);
             tag
         });
-        let movement = (m.extra.mount.is_none()
+        let seated =
+            sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+                .is_some_and(|key| {
+                    let riding = lp.common.lv.store.riding();
+                    riding.is_passenger(ServerOccupant::Entity(key))
+                });
+        let movement = (!seated
             && m.rider.is_none()
             && self.server_acting_vehicle_id(lp) != Some(id)
             && self.server.lan.as_ref().is_none_or(|host| {

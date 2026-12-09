@@ -51,6 +51,7 @@ pub(in crate::game::server_side) fn gives_uuid(t: Target) -> Option<u32> {
         | Target::Bolt(id)
         | Target::General(id)
         | Target::Hook(id)
+        | Target::Eye(id)
         | Target::Orb(id) => Some(id),
         _ => None,
     }
@@ -284,6 +285,7 @@ impl crate::game::ServerGame<'_> {
             | Target::Fangs(id)
             | Target::Cloud(id)
             | Target::Bolt(id)
+            | Target::Eye(id)
             | Target::Hook(id) => lp.common.lv.persist.raw.get(&id),
             Target::DragonPart(_) => None,
             Target::Player => lp.pl.data.persistent.as_ref(),

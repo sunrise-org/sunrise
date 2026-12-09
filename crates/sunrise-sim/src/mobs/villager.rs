@@ -2001,8 +2001,8 @@ mod tests {
         let starved = crate::test_resources::villager_food_items(&[("minecraft:bread", 0)]);
         let (mut m, base) = villager();
         ext_mut(&mut m).inventory.push(stack("minecraft:bread", 3));
-        let fed = m.seen(&base, None, &vanilla);
-        let hungry = m.seen(&base, None, &starved);
+        let fed = m.seen(&base, &crate::mobs::EmptyRides, None, &vanilla);
+        let hungry = m.seen(&base, &crate::mobs::EmptyRides, None, &starved);
         assert_eq!(fed.villager.as_ref().map(|v| v.food_points), Some(12));
         assert!(fed.in_love && !fed.villager.unwrap().wants_more_food());
         assert_eq!(hungry.villager.as_ref().map(|v| v.food_points), Some(0));

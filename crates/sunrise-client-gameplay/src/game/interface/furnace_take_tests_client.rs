@@ -127,6 +127,14 @@ fn connect_menu_test(
     reader.recv().unwrap();
     reader.recv().unwrap();
     writer
+        .send(
+            &cfg::Clientbound::RegistryData(
+                crate::game::client_side::remote_tags::built_in_damage_types(),
+            )
+            .encode(),
+        )
+        .unwrap();
+    writer
         .send(&cfg::Clientbound::FinishConfiguration(Empty).encode())
         .unwrap();
     game.acknowledge_test_configuration(lp);
@@ -135,6 +143,7 @@ fn connect_menu_test(
         cfg::Serverbound::decode(id, &body).unwrap(),
         cfg::Serverbound::FinishConfiguration(_)
     ));
+    game.drain_test_remote_join(lp);
     (reader, writer)
 }
 
@@ -157,11 +166,11 @@ fn client_prediction_fires_item_smelted_with_client_host_and_no_xp() {
                     portal_cooldown: 0,
                     sea_level: 63,
                 };
-                game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
                 let remote = game.client.remote.as_mut().unwrap();
                 remote.logged_in = true;
                 remote.entity_id = 7;
                 remote.profile = 42;
+                game.enter_remote_dimension(lp, &spawn, RemoteDimensionEntry::Login, Reason::Other);
                 lp.common.pl.player.set_live(PlayerMotion::new(
                     game.common.motion,
                     Vec3::new(0.5, 65.0, 0.5),

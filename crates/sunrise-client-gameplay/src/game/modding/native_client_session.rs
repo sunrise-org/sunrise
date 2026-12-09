@@ -853,6 +853,7 @@ pub mod tests {
         });
     }
 
+    /// A memory client past `Login` (wire id 7, profile 42) with its local player admitted into `replica_store`.
     pub fn logged_client(
         game: &mut crate::game::ClientGame<'_>,
         lp: &mut crate::game::ClientTurn,
@@ -863,6 +864,8 @@ pub mod tests {
         remote.logged_in = true;
         remote.entity_id = 7;
         remote.profile = 42;
+        game.bind_local_replica(mod_api::EntityId::new(7).unwrap(), 42, true)
+            .expect("the local player is admitted");
         server
     }
 
@@ -892,6 +895,14 @@ pub mod tests {
         server.recv().unwrap(); // Login acknowledged.
         server.recv().unwrap(); // Brand.
         server.recv().unwrap(); // Client information.
+        server
+            .send(
+                &cfg::Clientbound::RegistryData(
+                    crate::game::client_side::remote_tags::built_in_damage_types(),
+                )
+                .encode(),
+            )
+            .unwrap();
         server
             .send(&cfg::Clientbound::FinishConfiguration(Empty).encode())
             .unwrap();
@@ -1373,9 +1384,9 @@ pub mod tests {
                 assert_eq!(player.ambient_mood(&game.at_ref(lp)), Some(0.0));
                 let fields = mod_api::__private::game::player_ref;
                 let epoch = player.epoch();
+                let next = mod_api::PlayerRecord::new(player.record().get() + 1).unwrap();
                 for other in [
-                    fields(epoch, mod_api::PlayerRecord::new(7).unwrap(), 43),
-                    fields(epoch, mod_api::PlayerRecord::new(8).unwrap(), 42),
+                    fields(epoch, next, 42),
                     fields(epoch, mod_api::PlayerRecord::new(99).unwrap(), 999),
                 ] {
                     assert_eq!(other.block_breaking(&game.at_ref(lp)), None);

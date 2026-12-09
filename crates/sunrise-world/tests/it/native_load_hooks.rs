@@ -143,9 +143,9 @@ fn load_hooks_are_noops_before_install_and_use_first_callbacks_after() {
     let server = load_plain().unwrap();
     let error = load_server().err().unwrap().to_string();
     assert!(
-        error.contains("native loot_table minecraft:malformed")
-            && error.contains("pools[0].entries[0].items")
-            && error.contains("no values"),
+        error.contains(
+            "loot table minecraft:malformed.pools[0].entries[0].items: expected a holder set (id, #tag or list of ids), found an object"
+        ),
         "{error}"
     );
     assert_eq!(
@@ -159,10 +159,9 @@ fn load_hooks_are_noops_before_install_and_use_first_callbacks_after() {
     let server = load_plain().unwrap();
     let error = load_server().err().unwrap().to_string();
     assert!(
-        error.contains("loot_table minecraft:bad_codec")
-            && error.contains("[data/minecraft/loot_table/bad_codec.json]")
-            && error.contains("$.modifier")
-            && error.contains("missing:codec"),
+        error.contains(
+            "loot table minecraft:bad_codec.modifier.type: unknown loot function type `missing:codec`"
+        ),
         "{error}"
     );
     assert_eq!(

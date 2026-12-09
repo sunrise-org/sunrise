@@ -27,6 +27,8 @@ pub struct CreditPlan {
     pub fixed: CreditEntity,
     /// Canonical UUIDs of the causing entity for a villager's hurt gossip.
     pub hurt_by: Option<HurtBy>,
+    /// Whether another entity rides the victim, for `Mob.getAmbientSoundInterval`.
+    pub ridden: bool,
 }
 
 pub struct HurtBy {
@@ -52,7 +54,7 @@ impl CreditPlan {
 impl KnockbackCredit for CreditLoan<'_> {
     fn accepted_mob_hit(&mut self, mob: &mut Mob, base: &EntityBase) {
         assert_eq!(base.id.get() as i32, self.plan.victim);
-        let interval = mob.ambient_interval();
+        let interval = mob.ambient_interval(self.plan.ridden);
         if let Some(hurt) = &mut self.plan.hurt_by
             && std::mem::take(&mut hurt.trade_feedback)
             && let Some(pending) = mob

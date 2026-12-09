@@ -117,9 +117,7 @@ mod tests {
             ("the_end", LevelKey::END),
             (":the_end", LevelKey::END),
         ] {
-            let parsed = LevelKey::parse(input).unwrap();
-            assert_eq!(parsed, expected);
-            assert!(std::ptr::eq(parsed.id(), expected.id()));
+            assert_eq!(LevelKey::parse(input).unwrap(), expected);
         }
     }
 

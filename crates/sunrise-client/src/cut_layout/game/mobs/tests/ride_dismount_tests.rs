@@ -13,6 +13,7 @@ use sunrise_sim::mobs::{Mob, Species};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::pose::Pose;
 use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ServerOccupant;
 use sunrise_world::living_air::escape_vector;
 
 /// A stone floor whose top is y 64, and the blocks listed above it.
@@ -266,8 +267,13 @@ fn a_mob_that_boards_a_happy_ghast_after_its_player_takes_the_next_seat() {
             .map(|(key, _)| key)
             .expect("the pig");
         assert_eq!(
-            lp.common.lv.bodies.mobs.get(pig_key).unwrap().extra.mount,
-            Some(id),
+            lp.common
+                .lv
+                .store
+                .riding()
+                .vehicle_of(ServerOccupant::Entity(pig_key))
+                .and_then(|v| v.entity_key()),
+            entity_key(lp, id),
             "the pig rides the ghast"
         );
         let ghast = at(lp, id);

@@ -230,7 +230,7 @@ mod tests {
         assert_eq!(wrap_degrees_i32(-180), -180);
         assert_eq!(wrap_degrees_i32(540), -180);
         assert_eq!(wrap_degrees_i32(-540), -180);
-        assert_eq!(wrap_degrees_i32(i32::MIN), 112);
+        assert_eq!(wrap_degrees_i32(i32::MIN), -128);
     }
 
     #[test]

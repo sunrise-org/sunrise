@@ -30,6 +30,7 @@ use sunrise_level::{
 use sunrise_sim::mobs::{
     Mob, MobType, MobWorld, Species,
     data::{self, MobData},
+    finalize::PendingRide,
     seen_grid::SeenGrid,
     spawn_rules::{Reason, SpawnLevel},
     spawn_selection::{
@@ -77,6 +78,38 @@ pub struct NewMob {
     pub base: EntityBase,
     pub cold: ColdBase,
     pub mob: Mob,
+    /// finalizeSpawn's `startRiding`s that wait for this mob's admission; the admitting site seats them.
+    pub rides: Vec<PendingRide>,
+}
+
+/// finalizeSpawn's rides between the bodies one call made (`primary` and `created`); one onto a mob already in the level (a free chicken jockey) goes through [`GameLevel::rides`].
+pub(in crate::game) fn rides_among_made(
+    primary: EntityId,
+    created: &[(EntityBase, ColdBase, Mob)],
+    rides: Vec<PendingRide>,
+) -> Vec<PendingRide> {
+    let made =
+        |id: u32| id == primary.get() || created.iter().any(|(base, ..)| base.id.get() == id);
+    rides
+        .into_iter()
+        .filter(|ride| made(ride.rider) && made(ride.vehicle))
+        .collect()
+}
+
+/// `ride` with its provisional ids replaced by the real ones `links` gives.
+pub(in crate::game) fn relink_ride(
+    links: &FxHashMap<EntityId, EntityId>, // LOOKUP
+    ride: PendingRide,
+) -> PendingRide {
+    let real = |id: u32| {
+        EntityId::new(id)
+            .and_then(|id| links.get(&id))
+            .map_or(id, |id| id.get())
+    };
+    PendingRide {
+        rider: real(ride.rider),
+        vehicle: real(ride.vehicle),
+    }
 }
 
 impl NewMob {
@@ -114,6 +147,7 @@ impl NewMob {
             base,
             cold: ColdBase::with_random(EntityRandom::own(random)),
             mob: Mob::new(kind, yaw),
+            rides: Vec::new(),
         })
     }
 
@@ -892,6 +926,7 @@ impl<'g> GameLevel<'g, '_> {
                 random,
                 difficulty,
                 created: Vec::new(),
+                rides: Vec::new(),
                 jockey_rider: None,
             };
             sunrise_sim::mobs::finalize::finalize(
@@ -902,10 +937,12 @@ impl<'g> GameLevel<'g, '_> {
                 r.reason,
                 group,
             );
+            mob.rides = rides_among_made(mob.base.id, &cx.created, std::mem::take(&mut cx.rides));
             passengers.extend(cx.created.into_iter().map(|(base, cold, mob)| NewMob {
                 base,
                 cold,
                 mob,
+                rides: Vec::new(),
             }));
         }
         Some(NaturalSpawn {
@@ -1725,6 +1762,7 @@ impl<'a> crate::game::ServerGame<'a> {
     fn mark_jockey_chicken(lp: &mut crate::game::server_side::ServerTurn, chicken: EntityId) {
         if let Some(ServerOccupant::Entity(key)) = lp.common.lv.store.by_id(chicken)
             && let Some(c) = lp.common.lv.bodies.mobs.get_mut(key)
+            && c.species() == Species::Chicken
         {
             c.extra.jockey = true;
         }
@@ -1779,10 +1817,19 @@ impl<'a> crate::game::ServerGame<'a> {
         }
         let links = self.resolve_spawn_ids(lp, [&mut pending, &mut created], &rides);
         let ids = pending.iter().map(|m| m.base.id).collect();
-        for NewMob { base, cold, mob } in pending.into_iter().chain(created) {
+        let mut made_rides = Vec::new();
+        for NewMob {
+            base,
+            cold,
+            mob,
+            rides: made,
+        } in pending.into_iter().chain(created)
+        {
             self.admit_new_mob(lp, base, cold, mob);
+            made_rides.extend(made.into_iter().map(|ride| relink_ride(&links, ride)));
         }
         self.seat_spawn_rides(lp, &rides, &links);
+        self.seat_pending_rides(lp, &made_rides);
         ids
     }
     /// Refill `out` with every player in the level in place.
@@ -2084,6 +2131,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 view.natural_search_level(&scratch.pass.players, Some(&scratch.pass.costed));
             laps.lap("sn_level");
             let lv = &lp.common.lv;
+            let rides = self.mob_rides(lp);
             // ORDER: ServerLevel.getAllEntities, the store's live order.
             let counted: Vec<Counted> = lv
                 .store
@@ -2101,7 +2149,11 @@ impl<'a> crate::game::ServerGame<'a> {
                         ],
                         is_mob: true,
                         persistent: m.persistent
-                            || sunrise_sim::mobs::ai::requires_custom_persistence(m),
+                            || sunrise_sim::mobs::ai::requires_custom_persistence(
+                                base.id.get(),
+                                m,
+                                &rides,
+                            ),
                     })
                 })
                 .collect();
@@ -2352,11 +2404,18 @@ impl<'a> crate::game::ServerGame<'a> {
             self.assign_spawn_ids(std::iter::once(&mut mob).chain(passengers.iter_mut()), ids);
         }
         let id = mob.base.id;
+        let mut made_rides: Vec<PendingRide> = std::mem::take(&mut mob.rides)
+            .into_iter()
+            .map(|ride| relink_ride(&*ids, ride))
+            .collect();
         let saved = self.server.natural_admission.take();
         let admitted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             // ServerLevelAccessor.addFreshEntityWithPassengers inserts one body at a time.
             // Until its turn, a passenger is only owned by this iterator.
-            for NewMob { base, cold, mob } in std::iter::once(mob).chain(passengers) {
+            for NewMob {
+                base, cold, mob, ..
+            } in std::iter::once(mob).chain(passengers)
+            {
                 let body_id = base.id;
                 if body_id == id && veto_admission {
                     self.server.natural_admission =
@@ -2384,6 +2443,7 @@ impl<'a> crate::game::ServerGame<'a> {
                         self.seat_spawn_rides(lp, &[(chicken, rider)], ids);
                     }
                 }
+                self.seat_admitted_rides(lp, &mut made_rides);
                 self.join_spawn_tags(lp, key);
                 self.native_joins_flush(lp, false, 0);
             }
@@ -2534,10 +2594,13 @@ impl<'a> crate::game::ServerGame<'a> {
                 let biome = l
                     .zoomed_biome(lp, bx, by, bz)
                     .map_or("", |b| b.name.as_str());
-                let Some(NewMob { base, cold, mob }) = (match l.checked.take().map(|c| c.body) {
+                let Some(NewMob {
+                    base, cold, mob, ..
+                }) = (match l.checked.take().map(|c| c.body) {
                     Some(CheckedBody::Identified(mob)) => Some(mob),
                     _ => l.identified_candidate(r.entity, r.position, r.yaw),
-                }) else {
+                })
+                else {
                     return false;
                 };
                 match terrain.spawn_generated(
@@ -5299,8 +5362,9 @@ mod tests {
                 for i in 0..40u32 {
                     let at = Vec3::new(f64::from(i % 8) * 3.0, 64.0, f64::from(i / 8) * 3.0);
                     let id = EntityId::new(1_000_000 + i).unwrap();
-                    let NewMob { base, cold, mob } =
-                        NewMob::fresh(id, kind.clone(), at, 0.0).unwrap();
+                    let NewMob {
+                        base, cold, mob, ..
+                    } = NewMob::fresh(id, kind.clone(), at, 0.0).unwrap();
                     keys.push(game.spawn_natural_body(lp, base, cold, mob).unwrap());
                 }
                 for &key in keys.iter().step_by(7) {
@@ -5377,7 +5441,9 @@ mod tests {
                 live.retain(|&key| key != keys[5]);
                 let id = EntityId::new(1_000_100).unwrap();
                 let at = Vec3::new(6.0, 64.0, 6.0);
-                let NewMob { base, cold, mob } = NewMob::fresh(id, kind, at, 0.0).unwrap();
+                let NewMob {
+                    base, cold, mob, ..
+                } = NewMob::fresh(id, kind, at, 0.0).unwrap();
                 live.push(game.spawn_natural_body(lp, base, cold, mob).unwrap());
                 let lv = &lp.common.lv;
                 let pooled = PooledMobBoxes::new(&pool);

@@ -15,11 +15,11 @@ use sunrise_gameplay_common::game::native_entity_motion_values::{
     corners, on_block_position, turned_view_vector,
 };
 use sunrise_gameplay_common::game::native_entity_refs_common::ClipRay;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_level::collisions::SceneCollisions;
 use sunrise_sim::motion::player_context;
 use sunrise_sim::store::{
-    classes_generated::kind_spec, entity_store::LiveActorMut, family::Family, key::EntityKey,
-    occupant::ServerOccupant,
+    entity_store::LiveActorMut, family::Family, key::EntityKey, occupant::ServerOccupant,
 };
 
 /// Maps `$body` over the live body of `$key` in `$family`, for the families the shared entity walk covers.
@@ -103,7 +103,7 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<(EntityKey, Family)> {
         let key = self.server_entity_key(lp, entity)?;
-        let family = kind_spec(lp.common.lv.store.base(key)?.kind)?.family;
+        let family = store_family(lp.common.lv.store.base(key)?.kind)?;
         walks(family).then_some((key, family))
     }
     /// Runs `f` on the live actor of `key` inside one journaled server edit, committed after.
@@ -1047,7 +1047,6 @@ pub(in crate::game) mod tests {
                     pitch: 0.0,
                     interaction: None,
                     knot_check: None,
-                    eye: None,
                 };
                 let family = sunrise_sim::store::entity_store::FamilyBody::for_kind(base.kind);
                 crate::game::server_side::entity_io::admit_loaded_body(

@@ -991,23 +991,17 @@ pub(crate) mod h255_mob_piston_ground_tests {
                 assert!(
                     lp.common
                         .lv
-                        .bodies
-                        .mobs
-                        .get(i)
-                        .unwrap()
-                        .extra
-                        .rider
+                        .store
+                        .riding()
+                        .first_passenger(sunrise_sim::store::occupant::ServerOccupant::Entity(i))
                         .is_none()
                 );
                 assert!(
                     lp.common
                         .lv
-                        .bodies
-                        .mobs
-                        .get(i)
-                        .unwrap()
-                        .extra
-                        .mount
+                        .store
+                        .riding()
+                        .vehicle_of(sunrise_sim::store::occupant::ServerOccupant::Entity(i))
                         .is_none()
                 );
                 assert!(!lp.common.lv.bodies.mobs.get(i).unwrap().extra.passenger);
@@ -1139,17 +1133,6 @@ pub(crate) mod lid_push_tests {
     use sunrise_core::geometry::{Aabb, Vec3};
     use sunrise_sim::mobs::{MobEvent, Species};
     use sunrise_sim::store::key::EntityKey;
-
-    fn entity_key(
-        lp: &sunrise_gameplay::game::server_side::ServerTurn,
-        id: u32,
-    ) -> Option<EntityKey> {
-        lp.common
-            .lv
-            .store
-            .by_id(mod_api::EntityId::new(id)?)?
-            .entity_key()
-    }
 
     fn at_x(
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -1479,8 +1462,6 @@ pub(crate) mod lid_push_tests {
                 assert!(game.run_command(lp, "summon minecraft:oak_boat 2.5 200 6.5"));
                 let boat_key = lp.common.lv.bodies.boats.iter().next().unwrap().0;
                 let boat = lp.common.lv.store.base(boat_key).unwrap().id.get();
-                let i = entity_key(lp, shulker).unwrap();
-                lp.common.lv.bodies.mobs.get_mut(i).unwrap().extra.mount = Some(boat);
                 use sunrise_gameplay_common::game::commands_common::Target;
                 assert!(game.start_riding_target(
                     lp,

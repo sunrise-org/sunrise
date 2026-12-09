@@ -1,6 +1,7 @@
 //! A death's loot reads the `vehicle` of `EntityPredicate`: a mob riding a boat or a minecart (`#5239`).
 use super::*;
 use crate::game::native_entity_refs::tests::{run_fresh_cases, with_game};
+use crate::game::server_side::ride_transitions::RideCause;
 use sunrise_gameplay_common::game::boats_common::Boat;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -42,7 +43,7 @@ fn install_loot(game: &mut ServerGame<'_>, files: &[(String, Vec<Vec<u8>>)]) {
             &PackOverlay::new(files),
             &defaults,
             |_| {},
-            &crate::game::loot_facts::generation_sources(tags),
+            &crate::game::loot_facts::generation_sources(tags, game.items()),
         )
         .unwrap()
     };
@@ -86,7 +87,6 @@ fn spawn_victim(
         .unwrap()
         .clone();
     let mut victim = Mob::new(zombie, 0.0);
-    victim.extra.mount = Some(mount);
     victim.last_damage = Some((sunrise_sim::mobs::Damage::fall(), 0));
     let base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
@@ -95,7 +95,9 @@ fn spawn_victim(
         Vec3::ZERO,
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), victim)
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), victim);
+    assert!(game.mount_with_cause(lp, id, mount, RideCause::Load));
+    key
 }
 
 /// The item entities a real death of `victim` spawns, by item id.
@@ -191,14 +193,7 @@ fn a_boat_mount_reaches_the_death_loot_vehicle_predicate() {
                 "the fire fact reaches the vehicle predicate"
             );
 
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(victim)
-                .unwrap()
-                .extra
-                .mount = Some(72);
+            assert!(game.mount_with_cause(lp, 71, 72, RideCause::Load));
             assert_eq!(table_drops(game, lp, 71), ["minecraft:gold_ingot"]);
             assert_eq!(
                 death_drops(game, lp, victim),

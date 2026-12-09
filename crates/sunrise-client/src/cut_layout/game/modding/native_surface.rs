@@ -795,7 +795,12 @@ mod tests {
                         .mobs
                         .iter()
                         .map(|(key, m)| {
-                            m.seen(lp.common.lv.store.base(key).unwrap(), None, game.items())
+                            m.seen(
+                                lp.common.lv.store.base(key).unwrap(),
+                                &sunrise_sim::mobs::EmptyRides,
+                                None,
+                                game.items(),
+                            )
                         })
                         .collect();
                     {

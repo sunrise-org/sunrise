@@ -629,6 +629,7 @@ impl ClientGame<'_> {
         self.mod_layer_geometry_with_state(
             lp,
             mob,
+            base,
             wire,
             pose,
             None,
@@ -858,13 +859,11 @@ mod tests {
         use sunrise_items::items::ItemStack;
         crate::game::native_entity_refs::tests::with_client_game(|game| {
             game.with_here(|game, lp| {
-                lp.common
-                    .pl
-                    .player
-                    .set_live(sunrise_sim::motion::PlayerMotion::new(
-                        game.common.motion,
-                        Position::ZERO,
-                    ));
+                let mut player =
+                    sunrise_sim::motion::PlayerMotion::new(game.common.motion, Position::ZERO);
+                // A local player always has an entity id; the screen copy draws with it.
+                player.entity_id = 7;
+                lp.common.pl.player.set_live(player);
                 game.ensure_player_model(lp);
                 let drawn =
                     |game: &crate::game::ClientGame<'_>,

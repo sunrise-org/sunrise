@@ -4801,15 +4801,32 @@ pub(super) mod tests {
         )
     }
 
+    /// Gives `sync` the dimension types of vanilla's three levels, which `Hub::register_level` looks up; a registry the test already set is kept.
+    pub(in crate::lan) fn add_vanilla_dimension_types(sync: &mut SyncData) {
+        sync.dynamic
+            .registries
+            .entry("minecraft:dimension_type".to_owned())
+            .or_insert_with(|| {
+                [
+                    "minecraft:overworld",
+                    "minecraft:the_end",
+                    "minecraft:the_nether",
+                ]
+                .map(|name| (name.to_owned(), None))
+                .to_vec()
+            });
+    }
+
     /// [`hub_with_sync`] on a network started from `config`.
     fn hub_with_net(
-        sync: SyncData,
+        mut sync: SyncData,
         config: crate::lan::NetConfig,
     ) -> (
         Hub,
         std::sync::mpsc::Receiver<crate::lan::Out>,
         crate::lan::TestSlab,
     ) {
+        add_vanilla_dimension_types(&mut sync);
         let sync = std::sync::Arc::new(sync);
         let lan = Lan::start_with(sync.clone(), config).unwrap();
         let encoder = ChunkEncoder::new(
@@ -5996,15 +6013,15 @@ pub(super) mod tests {
             let (mut hub, rx, mut slab) = hub_with_a_guest();
             let mut body = Box::new(crate::motion::PlayerMotion::new(&motion, Vec3::ZERO));
             body.velocity = Vec3::new(1.0, 0.25, 0.0);
-            let identity = std::ptr::from_ref(body.as_ref());
-            {
+            let identity = {
                 let mut parts = parts_of(&hub, &mut slab, 0);
                 parts.body.install(|_| body);
                 parts.body.settle(crate::lan::HealthApply::Always);
                 *parts.yaw = 15.0;
                 *parts.pitch = 24.0;
                 *parts.known_movement = Vec3::new(2.0, 0.5, 0.0);
-            }
+                std::ptr::from_ref(parts.body.into_motion_mut().unwrap())
+            };
             hub.guests.update(0, |g| g.landing = true);
             hub.land(0, at, turn, relatives, &mut slab);
             let body = parts_of(&hub, &mut slab, 0).body.into_motion_mut().unwrap();
@@ -8074,8 +8091,9 @@ pub(super) mod tests {
             .collect();
         assert!(!ow_times.is_empty());
         assert_eq!(ne_times.len(), 1);
-        assert_eq!(ne_times[0].len(), 1);
-        assert_eq!(ne_times[0][0].total_ticks, 1_500);
+        assert_eq!(ne_times[0].len(), 2);
+        assert!(ne_times[0].iter().any(|clock| clock.total_ticks == 1_500));
+        assert!(ne_times[0].iter().any(|clock| clock.total_ticks == 100));
     }
 
     #[test]
@@ -8224,7 +8242,7 @@ pub(super) mod tests {
         let mut reused_world = floor_at(0);
         let mut fresh_world = floor_at(0);
         let level = overworld(&reused);
-
+        let fresh_level = overworld(&fresh);
         let border = crate::worldborder::WorldBorder::default();
         for tick in 0..6usize {
             for (hub, slab, entities) in [
@@ -8244,7 +8262,7 @@ pub(super) mod tests {
             }
             fresh.track_placed = Vec::new();
             fresh.track_guest_states = Default::default();
-            fresh.levels[level].entities.reset_scratch_for_test();
+            fresh.levels[fresh_level].entities.reset_scratch_for_test();
 
             run_track_pass(
                 &mut reused,

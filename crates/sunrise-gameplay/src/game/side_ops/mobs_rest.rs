@@ -206,6 +206,20 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> usize {
         game.server_own_passenger_index(lp, mob_id)
     }
+    fn side_entity_vehicle(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<u32> {
+        game.mob_rides(lp).vehicle(id)
+    }
+    fn side_first_passenger(
+        lp: &crate::game::server_side::ServerTurn,
+        game: &Self::Game<'_>,
+        id: u32,
+    ) -> Option<u32> {
+        game.mob_rides(lp).first_passenger(id)
+    }
     fn side_game_side_fields<'a>(
         common: &sunrise_gameplay_common::game::CommonTurn,
         _pl: &'a Box<crate::game::server_side::ServerPlayer>,
@@ -226,6 +240,7 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::entities::ItemEntity;
 use sunrise_sim::entity_solids::Candidate;
 use sunrise_sim::entity_solids::Solids;
+use sunrise_sim::mobs::MobRides as _;
 use sunrise_sim::motion::BodyRestitution;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_world::ground_support::GroundState;

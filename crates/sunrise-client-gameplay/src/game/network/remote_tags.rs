@@ -92,6 +92,26 @@ pub(in crate::game) fn bind_synced_tag_generation(
     TagGeneration::bind_with_rows(rows, &sources)
 }
 
+/// The `minecraft:damage_type` registry data a test server syncs before play: ids only, as a client that knows the vanilla pack receives them, of every type a built-in `DamageSources` constructor picks.
+#[cfg(any(test, feature = "test-support"))]
+pub fn built_in_damage_types() -> sunrise_protocol::packets::configuration::RegistryData {
+    use sunrise_protocol::packets::configuration::{RegistryData, RegistryEntry};
+    let bare = bind_synced_tag_generation(&Builtin::default(), &Dynamic::default());
+    let missing = sunrise_sim::mobs::DamageKind::require_rows(&bare)
+        .expect_err("an empty damage type registry lacks every built-in type");
+    RegistryData {
+        registry: DAMAGE_TYPE.into(),
+        entries: missing
+            .0
+            .into_iter()
+            .map(|id| RegistryEntry {
+                id: id.into(),
+                data: None,
+            })
+            .collect(),
+    }
+}
+
 /// The synced registries with a tag packet applied and the generation bound from them, validated as one value.
 pub(in crate::game) struct StagedTags {
     registries: Arc<Dynamic>,
@@ -527,6 +547,12 @@ mod update_tags_rebind_tests {
         }
     }
 
+    /// The damage types a server syncs in configuration, which a session over an idle pipe never receives.
+    fn sync_damage_types(game: &mut ClientGame<'_>) {
+        let remote = game.client.remote.as_mut().unwrap();
+        Arc::make_mut(&mut remote.registries).add(built_in_damage_types());
+    }
+
     fn sharpness(
         supported_items: serde_json::Value,
     ) -> Vec<(String, Option<sunrise_core::nbt::Tag>)> {
@@ -557,6 +583,7 @@ mod update_tags_rebind_tests {
                 let (client, _server) = Pipe::pair();
                 game.connect_local(lp, client, "UpdateTagsRollback")
                     .unwrap();
+                sync_damage_types(game);
                 let remote = game.client.remote.as_mut().unwrap();
                 let sword = remote
                     .builtin
@@ -618,6 +645,7 @@ mod update_tags_rebind_tests {
             game.with_here(|game, lp| {
                 let (client, _server) = Pipe::pair();
                 game.connect_local(lp, client, "UpdateTagsRefusal").unwrap();
+                sync_damage_types(game);
                 let remote = game.client.remote.as_ref().unwrap();
                 let sword = remote
                     .builtin
@@ -705,6 +733,7 @@ mod update_tags_rebind_tests {
             game.with_here(|game, lp| {
                 let (client, _server) = Pipe::pair();
                 game.connect_local(lp, client, "UpdateTagsParts").unwrap();
+                sync_damage_types(game);
                 let remote = game.client.remote.as_ref().unwrap();
                 let sword = remote
                     .builtin
@@ -751,21 +780,14 @@ mod update_tags_rebind_tests {
     }
 
     fn configured_registries(item_tag: &str, sword: i32, include_in_fire: bool) -> Arc<Dynamic> {
-        let bare = bind_synced_tag_generation(&Builtin::default(), &Dynamic::default());
-        let mut damage_types = sunrise_sim::mobs::DamageKind::require_rows(&bare)
-            .unwrap_err()
-            .0;
+        let mut damage_types = built_in_damage_types();
         if !include_in_fire {
-            damage_types.retain(|name| *name != "minecraft:in_fire");
+            damage_types
+                .entries
+                .retain(|entry| entry.id != "minecraft:in_fire");
         }
         let mut dynamic = Dynamic::default();
-        dynamic.registries.insert(
-            DAMAGE_TYPE.into(),
-            damage_types
-                .into_iter()
-                .map(|name| (name.to_owned(), None))
-                .collect(),
-        );
+        dynamic.add(damage_types);
         dynamic.add_tags(&item_tags(item_tag, sword));
         Arc::new(dynamic)
     }

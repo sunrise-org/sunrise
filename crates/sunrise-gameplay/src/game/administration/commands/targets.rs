@@ -28,7 +28,8 @@ pub(in crate::game) fn non_player_entity_id(t: Target) -> Option<i32> {
     | Target::Bolt(id)
     | Target::Hook(id)
     | Target::General(id)
-    | Target::Knot(id)) = t
+    | Target::Knot(id)
+    | Target::Eye(id)) = t
     else {
         return None;
     };

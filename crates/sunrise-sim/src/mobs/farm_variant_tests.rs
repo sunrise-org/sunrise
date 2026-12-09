@@ -258,6 +258,7 @@ fn pack_pig_variant_spawns_round_trips_and_syncs() {
         random: &mut rng,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(
@@ -375,6 +376,7 @@ fn pack_cow_variant_spawns_round_trips_and_syncs() {
         random: &mut rng,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(
@@ -471,6 +473,7 @@ fn pack_chicken_variant_spawns_round_trips_loot_view_and_egg() {
         random: &mut rng,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(

@@ -43,7 +43,8 @@ fn pack() -> ResourceSource {
 }
 
 /// Joins a server whose Overworld's synchronized dimension type is the prepared resources' with
-/// its `minecraft:visual/cloud_height` set to `height`, through the `Login` packet a server sends.
+/// its `minecraft:visual/cloud_height` set to `height`, beside the damage types every server
+/// syncs, through the `Login` packet a server sends.
 fn join_overworld(
     game: &mut crate::game::ClientGame<'_>,
     lp: &mut crate::game::ClientTurn,
@@ -59,6 +60,7 @@ fn join_overworld(
     game.connect_local(lp, client, "CloudHeightFrameTest")
         .unwrap();
     let mut registries = (*game.client.remote.as_ref().unwrap().registries).clone();
+    registries.add(crate::game::client_side::remote_tags::built_in_damage_types());
     registries.registries.insert(
         "minecraft:dimension_type".into(),
         vec![(

@@ -67,15 +67,15 @@ impl ServerGame<'_> {
             // A `console stop` just before stops this server for the next request too.
             self.note_stopping(state.lists.lock().unwrap().stop);
             let line = java_trim(&request.line);
-            let reply = match line.split_once(' ') {
-                _ if line == "server-status" => self.server_status(lp, state),
-                _ if line == "server-mods" => server_mods(),
+            let reply: sunrise_sim::lan::arrivals::Reply = match line.split_once(' ') {
+                _ if line == "server-status" => self.server_status(lp, state).into(),
+                _ if line == "server-mods" => server_mods().into(),
                 // A proxy reading whether it may send players here (transfer.rs).
-                _ if line == "transfer-status" => self.transfer_status(),
+                _ if line == "transfer-status" => self.transfer_status().into(),
                 Some(("server-events", since)) => {
-                    super::events::since(java_trim(since).parse().unwrap_or(0))
+                    super::events::since(java_trim(since).parse().unwrap_or(0)).into()
                 }
-                Some(("management", rest)) => self.management(lp, state, rest),
+                Some(("management", rest)) => self.management(lp, state, rest).into(),
                 // A proxy moving a player here or away (transfer.rs, lan/arrivals.rs).
                 Some((verb, rest)) if verb.starts_with("player-") => {
                     self.player_request(lp, verb, rest)
@@ -89,7 +89,7 @@ impl ServerGame<'_> {
                                 .map_or(l.clone(), str::to_owned)
                         })
                         .collect();
-                    json!({ "output": output })
+                    json!({ "output": output }).into()
                 }
                 // An RCON command: run as the console, with the `Rcon` source, whose feedback the
                 // operators are told of when `broadcast-rcon-to-ops` is on.
@@ -101,11 +101,11 @@ impl ServerGame<'_> {
                                 .map_or(l.clone(), str::to_owned)
                         })
                         .collect();
-                    json!({ "output": output })
+                    json!({ "output": output }).into()
                 }
-                _ => json!({ "error": format!("unknown request {:?}", request.line) }),
+                _ => json!({ "error": format!("unknown request {:?}", request.line) }).into(),
             };
-            let _ = request.reply.send(reply.to_string());
+            let _ = request.reply.send(reply.into_text());
         }
     }
 

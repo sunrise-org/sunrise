@@ -399,6 +399,11 @@ impl ServerGame<'_> {
                 base.fire_ticks = stored_fire(id)?;
                 (FIRE, false)
             }
+            Target::Eye(id) => {
+                body_by_id(&lv.store, &lv.bodies.eyes, id)?;
+                base.fire_ticks = stored_fire(id)?;
+                (FIRE, false)
+            }
             Target::Dragon(_) => (0, BuiltinKind::EnderDragon.fire_immune()),
             Target::Cloud(_) => (0, BuiltinKind::AreaEffectCloud.fire_immune()),
             Target::General(id) => {
@@ -579,6 +584,15 @@ impl ServerGame<'_> {
                 }
                 return self.set_store_fire_ticks(lp, key, new.fire_ticks);
             }
+            Target::Eye(id) => {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return false;
+                };
+                if !lp.common.lv.bodies.eyes.contains(key) {
+                    return false;
+                }
+                return self.set_store_fire_ticks(lp, key, new.fire_ticks);
+            }
             Target::General(id) => {
                 let lv = &mut lp.common.lv;
                 let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) else {
@@ -647,6 +661,7 @@ fn synced_entity_base_id(t: Target) -> Option<u32> {
         | Target::General(id)
         | Target::Hook(id)
         | Target::Knot(id)
+        | Target::Eye(id)
         | Target::Frame(id)
         | Target::Painting(id)
         | Target::Cushion(id)

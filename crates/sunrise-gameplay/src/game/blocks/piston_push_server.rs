@@ -1808,6 +1808,7 @@ impl crate::game::ServerGame<'_> {
                 lp: &*lp,
             };
             let w = mob_at.mob_world_base(&[]);
+            let rides = self.mob_rides(lp);
             let mut level = sunrise_sim::health::DamageLevel::lent(
                 &lp.common.lv.world,
                 self.common.level_data.game_time,
@@ -1817,6 +1818,7 @@ impl crate::game::ServerGame<'_> {
                 Some(&self.common.pack.block_registries),
                 &self.common.damage_hooks,
                 server_damage_tags!(self),
+                &rides,
             )
             .with_variants(self.world_variants())
             .with_reads(crate::game::entity_server::hit_reads_of!(lp; self))

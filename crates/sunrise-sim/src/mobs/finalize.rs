@@ -161,14 +161,22 @@ pub struct SpawnData<'a> {
     pub camel_husk_size: (f32, f32),
 }
 
+/// A `startRiding` finalizeSpawn made, which the host seats once both ends are in the level.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PendingRide {
+    pub rider: u32,
+    pub vehicle: u32,
+}
+
 /// A finalizeSpawn call and the entities it made.
 pub struct Ctx<'a, L: FinalizeLevel + ?Sized, R: RandomSource> {
     pub level: &'a mut L,
     pub random: &'a mut R,
     pub difficulty: LocalDifficulty,
-    /// Jockeys and mounts made along the way, finalized, with their riding
-    /// links set (`Extra::mount` / `Extra::rider`).
+    /// Jockeys and mounts made along the way, finalized.
     pub created: Vec<(EntityBase, ColdBase, Mob)>,
+    /// The rides made along the way, in `startRiding` order, one per rider.
+    pub rides: Vec<PendingRide>,
     /// The rider as it was when its new chicken was added to the level, before
     /// its equipment and attributes: what a generated chunk keeps of it
     /// (`ProtoChunk.addEntity` saves the chicken with its passenger then).
@@ -2254,25 +2262,14 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         !event.veto_admission
     }
     /// `startRiding`: the rider leaves the vehicle it was on.
-    fn ride(
-        &mut self,
-        rider: &mut Mob,
-        rider_base: &EntityBase,
-        vehicle: &mut Mob,
-        vehicle_base: &EntityBase,
-    ) {
-        let (rider_id, vehicle_id) = (rider_base.id.get(), vehicle_base.id.get());
-        if let Some(old) = rider.extra.mount
-            && let Some(v) = self.created.iter_mut().find(|c| c.0.id.get() == old)
-            && v.2.extra.rider == Some(rider_id)
-        {
-            v.2.extra.rider = None;
-        }
-        rider.extra.mount = Some(vehicle_id);
+    fn ride(&mut self, rider: &mut Mob, rider_base: &EntityBase, vehicle: u32) {
+        let rider_id = rider_base.id.get();
+        self.rides.retain(|r| r.rider != rider_id);
+        self.rides.push(PendingRide {
+            rider: rider_id,
+            vehicle,
+        });
         rider.extra.passenger = true;
-        if vehicle.extra.rider.is_none() {
-            vehicle.extra.rider = Some(rider_id);
-        }
     }
 
     // ---- the classes --------------------------------------------------
@@ -2306,8 +2303,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                             .inflate(sunrise_core::geometry::Vec3::new(5.0, 3.0, 5.0));
                         if let Some(chicken) = self.level.free_chicken(search) {
                             self.level.ride_chicken(chicken, base.id);
-                            m.extra.mount = Some(chicken.get());
-                            m.extra.passenger = true;
+                            self.ride(m, base, chicken.get());
                         }
                     } else if f64::from(self.float()) < 0.05
                         && let Some(mut chicken) =
@@ -2315,7 +2311,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                         && self.rider_kept(&mut chicken, Reason::Jockey, None)
                     {
                         chicken.2.extra.jockey = true;
-                        self.ride(m, base, &mut chicken.2, &chicken.0);
+                        self.ride(m, base, chicken.0.id.get());
                         self.jockey_rider = Some((*base, m.clone()));
                         self.created.push(chicken);
                     }
@@ -2382,12 +2378,12 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                         super::set_base_position(&mut camel.0, base.position());
                         camel.2.previous = base.position();
                         if self.rider_kept(&mut camel, reason, None) {
-                            self.ride(m, base, &mut camel.2, &camel.0);
+                            self.ride(m, base, camel.0.id.get());
                             if let Some(mut parched) =
                                 self.create("minecraft:parched", Reason::Natural, m, base)
                                 && self.rider_kept(&mut parched, reason, None)
                             {
-                                self.ride(&mut parched.2, &parched.0, &mut camel.2, &camel.0);
+                                self.ride(&mut parched.2, &parched.0, camel.0.id.get());
                                 self.created.push(camel);
                                 self.created.push(parched);
                             } else {
@@ -2427,7 +2423,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             if reason == Reason::Structure {
                 nautilus.2.persistent = true;
             }
-            self.ride(m, base, &mut nautilus.2, &nautilus.0);
+            self.ride(m, base, nautilus.0.id.get());
             self.created.push(nautilus);
         }
         g
@@ -2455,7 +2451,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             && let Some(mut skeleton) = self.create("minecraft:skeleton", Reason::Jockey, m, base)
             && self.rider_kept(&mut skeleton, reason, None)
         {
-            self.ride(&mut skeleton.2, &skeleton.0, m, base);
+            self.ride(&mut skeleton.2, &skeleton.0, base.id.get());
             self.created.push(skeleton);
         }
         if g.is_none() {
@@ -2575,7 +2571,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
     ) -> Group {
         super::set_base_position(&mut jockey.0, base.position());
         jockey.2.yaw = m.yaw;
-        self.ride(&mut jockey.2, &jockey.0, m, base);
+        self.ride(&mut jockey.2, &jockey.0, base.id.get());
         Group::Ageable(Ageable::chance(0.0))
     }
     /// `AbstractHorse.finalizeSpawn` with each `randomizeAttributes`.
@@ -2864,7 +2860,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     && self.rider_kept(&mut zombie, reason, None)
                 {
                     set_item(&mut zombie.2, MAINHAND, "minecraft:iron_spear");
-                    self.ride(&mut zombie.2, &zombie.0, m, base);
+                    self.ride(&mut zombie.2, &zombie.0, base.id.get());
                     self.created.push(zombie);
                 }
                 self.horse(m, base, g)
@@ -3793,6 +3789,7 @@ mod tests {
                 random: &mut rng,
                 difficulty,
                 created: Vec::new(),
+                rides: Vec::new(),
                 jockey_rider: None,
             };
             finalize(
@@ -3878,6 +3875,7 @@ mod tests {
                 random: &mut rng,
                 difficulty,
                 created: Vec::new(),
+                rides: Vec::new(),
                 jockey_rider: None,
             };
             finalize(

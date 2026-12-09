@@ -7,12 +7,30 @@ use std::{path::PathBuf, sync::Arc};
 use sunrise_core::geometry::Vec3;
 use sunrise_mod_package::{Package, content::Content, enabled::EnabledMods};
 
+/// Every entity type the fixtures' `ruby` mod declares, frozen into the registry once.
+const RUBY_ENTITY_TYPES: [&str; 4] = ["ruby:archer", "ruby:diver", "ruby:tagged", "ruby:untagged"];
+
+fn register_ruby_entity_types() {
+    static REGISTERED: std::sync::Once = std::sync::Once::new();
+    REGISTERED.call_once(|| {
+        mod_api::__private::resolve_entity_types(
+            mod_api::__private::entity_types::VANILLA_NAMES
+                .iter()
+                .copied()
+                .chain(RUBY_ENTITY_TYPES),
+            |_| None,
+        )
+        .unwrap();
+    });
+}
+
 /// Load the mod `ruby` with these files in a world whose chunks hold `build`'s blocks.
 fn fixture(
     files: &[(&str, &[u8])],
     build: impl FnOnce(&mut crate::world::World, &sunrise_world::registry::BlockRegistry),
     run: impl FnOnce(&MobWorld, &MobTypes),
 ) {
+    register_ruby_entity_types();
     let base = std::env::var_os("SUNRISE_TEST_RESOURCES")
         .map(PathBuf::from)
         .unwrap_or_else(|| {

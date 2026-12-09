@@ -16,7 +16,7 @@ use crate::store::{
         write::{read_base_slot, read_plain_slot},
     },
 };
-use mod_api::__private::entity_types;
+use mod_api::{__private::entity_types, EntityTypeKey};
 use sunrise_protocol::{
     entity_data::Value,
     text::{literal, translatable},
@@ -213,6 +213,11 @@ pub fn player_has_dirty_data(
     player.synced_base().dirty != 0 || player.synced_slots().header.any_dirty()
 }
 
+// Kinds past KIND_COUNT (general and mod types) sync only the Entity base slots, which MARKER's layout is.
+fn entity_pack_spec(kind: EntityTypeKey) -> Option<&'static KindSpec> {
+    kind_spec(kind).or_else(|| kind_spec(entity_types::MARKER))
+}
+
 pub fn pack_entity_dirty(
     store: &EntityStore<ServerOccupant>,
     key: EntityKey,
@@ -224,7 +229,7 @@ pub fn pack_entity_dirty(
     if base.synced().dirty == 0 && !body.header().any_dirty() {
         return;
     }
-    let Some(spec) = kind_spec(base.kind) else {
+    let Some(spec) = entity_pack_spec(base.kind) else {
         return;
     };
     let source = EntityPackSource {
@@ -246,7 +251,7 @@ pub fn pack_entity_non_default(
     let (Some(base), Some(body)) = (store.base(key), store.body(key)) else {
         return;
     };
-    let Some(spec) = kind_spec(base.kind) else {
+    let Some(spec) = entity_pack_spec(base.kind) else {
         return;
     };
     let source = EntityPackSource {

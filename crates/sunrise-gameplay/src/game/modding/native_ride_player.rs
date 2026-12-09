@@ -5,7 +5,7 @@
 //!
 //! Vanilla never seats anything on a player (`/ride` refuses with
 //! `cant_ride_players`), so every path here is reached only after a mod's
-//! call left a mob's `extra.mount` naming a player: the mount checks, the
+//! call left a mob seated on a player: the mount checks, the
 //! seat (`server_position_riders`), the validity (`player_vehicle`) and the
 //! vehicle player's own `SetPassengers` (`tell_vehicle_players`) all start by
 //! finding a player behind that id, and find none in a vanilla game.
@@ -15,6 +15,7 @@ use mod_api::{EntityRef, RidePlayerRefusal};
 use sunrise_protocol::packets::play;
 use sunrise_sim::lan::entity::Riding;
 use sunrise_sim::mobs::Species;
+use sunrise_sim::store::occupant::ServerOccupant;
 
 impl crate::game::ServerGame<'_> {
     /// The entity id a player target has: the vehicle id its passengers keep.
@@ -72,7 +73,7 @@ impl crate::game::ServerGame<'_> {
         let mob = mob_body(lp, id)
             .filter(|m| !m.removed)
             .ok_or(RidePlayerRefusal::NoEntity)?;
-        if mob.extra.mount == Some(vehicle_id) {
+        if self.seated_passenger_vehicle(lp, id) == Some(vehicle_id) {
             return Err(RidePlayerRefusal::AlreadyRiding);
         }
         let cannot_ride = mob.extra.boarding_cooldown > 0
@@ -108,44 +109,28 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: Option<u32>,
     ) {
-        let own = lp
-            .common
-            .pl
-            .player
-            .as_ref()
-            .map(|_| self.own_entity_id(lp) as u32);
-        let is_player =
-            |game: &Self, v: u32| match vehicle {
-                Some(only) => v == only,
-                None => {
-                    own == Some(v)
-                        || game.server.lan.as_ref().is_some_and(|host| {
-                            host.hub.guests.iter().any(|g| g.entity_id as u32 == v)
-                        })
-                }
-            };
         let lv = &lp.common.lv;
-        if !lv
-            .bodies
-            .mobs
-            .iter()
-            .any(|(_, m)| !m.removed && m.extra.mount.is_some_and(|v| is_player(self, v)))
-        {
-            return;
-        }
         let riders: Vec<(u32, u32)> = lv
             .bodies
             .mobs
             .iter()
             .filter(|(_, m)| !m.removed)
-            .filter_map(|(key, m)| {
-                let v = m.extra.mount.filter(|&v| is_player(self, v))?;
+            .filter_map(|(key, _)| {
+                let seat = lv.store.riding().vehicle_of(ServerOccupant::Entity(key))?;
+                let v = self.occupant_wire(lp, seat)?;
+                let on_player = match vehicle {
+                    Some(only) => v == only,
+                    None => seat.player().is_some(),
+                };
+                if !on_player {
+                    return None;
+                }
                 Some((lv.store.base(key)?.id.get(), v))
             })
             .collect();
         for (id, v) in riders {
             self.dismount_mob(lp, id);
-            if mob_body(lp, id).is_some_and(|m| m.extra.mount == Some(v)) {
+            if self.seated_passenger_vehicle(lp, id) == Some(v) {
                 self.dismount_mob_reentrant(lp, id);
             }
         }

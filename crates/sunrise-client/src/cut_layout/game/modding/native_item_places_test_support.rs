@@ -213,6 +213,7 @@ fn with_game_role_and_facts_with(
     let _globals = ScopedFixtureGlobals::new();
     prepare_game_boot(&root);
     let saves = tempfile::tempdir().unwrap();
+    let world = tempfile::tempdir().unwrap();
     let settings = Settings::default();
     let load = if cached {
         load_fixture_server_resources
@@ -236,6 +237,7 @@ fn with_game_role_and_facts_with(
         crate::game::profile_resolver,
     )
     .unwrap();
+    game.server.session.install_fixture_root(world.path());
     game.with_turn(|game, lp| {
         game.native_lifecycle.begin_open(role.native_authority());
 
@@ -243,6 +245,25 @@ fn with_game_role_and_facts_with(
         // short of the open, so do it here for the by-state part table.
         resolve_parts(game, lp).unwrap();
         game.install_root_registry_snapshots();
+        if role.is_logical_server()
+            && !mod_api::__private::listened(mod_api::HookId::DataPackFiles)
+            && !mod_api::__private::listened(mod_api::HookId::RegisterGameTests)
+            && !mod_api::__private::listened(mod_api::HookId::LootTableLoad)
+        {
+            let stack = sunrise_gameplay::game::server_side::functions::pack_stack(
+                world.path(),
+                &root,
+                &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
+                &Default::default(),
+                false,
+                &[],
+                &[],
+            );
+            if let Ok(staged) = game.stage_world_tables(lp, &stack, false, &root) {
+                game.server.world_tables.0 = staged.tables;
+                game.common.health_resources = staged.health;
+            }
+        }
         // The title's save folder is under the working directory: give each test its own, so a
         // test that saves leaves the checkout clean and parallel tests don't share files.
         lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(
@@ -250,6 +271,7 @@ fn with_game_role_and_facts_with(
             sunrise_sim::save::LevelShape::OVERWORLD,
             Some(Default::default()),
         ));
+        game.refresh_attachment_codec_context(lp);
     });
     test(&mut game);
 }

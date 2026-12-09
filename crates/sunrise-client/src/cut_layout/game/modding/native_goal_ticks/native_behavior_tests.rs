@@ -137,21 +137,22 @@ fn with_mob_world(
     let key = key_of(lp, 8);
     let mut base = *lp.common.lv.store.base(key).unwrap();
     let mut mobs = std::mem::take(&mut lp.common.lv.bodies.mobs);
+    let at = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    };
     let snapshot: Vec<_> = mobs
         .iter()
         .map(|(k, m)| {
             creatures::seen(
                 m,
                 lp.common.lv.store.base(k).unwrap(),
+                &at,
                 game.level.player_uuid,
                 game.items(),
             )
         })
         .collect();
-    let at = sunrise_gameplay::game::server_side::ServerAtRef {
-        g: &*game,
-        lp: &*lp,
-    };
     let mut w = at.mob_world_base(&snapshot);
     w.goal_host = Some(&at);
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
@@ -480,21 +481,22 @@ fn with_brain_tick(
     // The base runs on a copy, written back through `commit_base`.
     let mut base = *lp.common.lv.store.base(key).unwrap();
     let mut mobs = std::mem::take(&mut lp.common.lv.bodies.mobs);
+    let at = sunrise_gameplay::game::server_side::ServerAtRef {
+        g: &*game,
+        lp: &*lp,
+    };
     let snapshot: Vec<_> = mobs
         .iter()
         .map(|(k, m)| {
             creatures::seen(
                 m,
                 lp.common.lv.store.base(k).unwrap(),
+                &at,
                 game.level.player_uuid,
                 game.items(),
             )
         })
         .collect();
-    let at = sunrise_gameplay::game::server_side::ServerAtRef {
-        g: &*game,
-        lp: &*lp,
-    };
     let mut w = at.mob_world_base(&snapshot);
     w.goal_host = Some(&at);
     let mut events = Vec::new();

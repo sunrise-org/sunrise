@@ -62,6 +62,7 @@ pub(crate) mod tests {
                                     Some(&game.pack.block_registries),
                                     &game.damage_hooks,
                                     &damage_tags,
+                                    &sunrise_sim::mobs::EmptyRides,
                                 );
                                 for walking in [false, true] {
                                     let (start_y, velocity) = if walking {

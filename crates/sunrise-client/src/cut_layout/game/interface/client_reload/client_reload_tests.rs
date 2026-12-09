@@ -1628,7 +1628,13 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
         models: &sunrise_client::mobs_render::ClientMobModels,
     ) -> [[f32; 9]; 2] {
         let mut poses = Poses::new(models.model(&m.kind.id).unwrap());
-        anim::setup(m, base, &anim::state(m, 0.0), &mut poses, &HashMap::new());
+        anim::setup(
+            m,
+            base,
+            &anim::state(m, None, false, 0.0),
+            &mut poses,
+            &HashMap::new(),
+        );
         [*poses.get("right_arm"), *poses.get("left_arm")]
     }
     with_client_game(|game| {

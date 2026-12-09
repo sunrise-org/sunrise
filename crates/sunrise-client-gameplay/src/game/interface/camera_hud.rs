@@ -78,18 +78,15 @@ impl ClientGame<'_> {
         let id = match camera {
             CameraPlayer::Absent | CameraPlayer::Detached => return None,
             CameraPlayer::Own => self.local_vehicle()?,
-            CameraPlayer::Other(key) => {
-                let vehicle = self
-                    .client
-                    .replica_store
-                    .view()
-                    .riding()
-                    .vehicle_of(ClientOccupant(key))
-                    .map(ClientOccupant::key)
-                    .and_then(|v| self.client.replicas.wire_of_key(v))
-                    .map(|wire| wire.get());
-                vehicle.or(lp.common.lv.bodies.mobs.get(key)?.extra.mount)?
-            }
+            CameraPlayer::Other(key) => self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .vehicle_of(ClientOccupant(key))
+                .map(ClientOccupant::key)
+                .and_then(|v| self.client.replicas.wire_of_key(v))
+                .map(|wire| wire.get())?,
         };
         // Another player can ride the local player, whose attributes and health
         // are kept on PlayerMotion rather than in the tracked entity table.

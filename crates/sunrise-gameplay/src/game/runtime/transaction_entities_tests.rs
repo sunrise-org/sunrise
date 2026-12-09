@@ -447,10 +447,7 @@ fn a_removal_then_abort_keeps_the_row_map_and_rider() {
             assert_eq!(game.entity(lp, pig.id().get()), None);
             assert!(!game.entity_discard(lp, boat), "not removed twice");
             assert!(boat_row(lp, boat.id().get()), "the row stays");
-            let mount = |lp: &ServerTurn| {
-                let key = mob_key(lp, cow.id().get()).unwrap();
-                lp.common.lv.bodies.mobs.get(key).unwrap().extra.mount
-            };
+            let mount = |lp: &ServerTurn| game.seated_passenger_vehicle(lp, cow.id().get());
             assert_eq!(mount(lp), Some(boat.id().get()), "the rider stays on");
             ((), false)
         });

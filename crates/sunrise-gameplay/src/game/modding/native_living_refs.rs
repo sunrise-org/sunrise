@@ -146,11 +146,11 @@ impl ServerGame<'_> {
                 let knocked = {
                     let plan = self.prepare_knockback_credit(lp, id.get() as i32, None, &NO_ATTACK);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                    let level = crate::game::server_side::entity_server::damage_level_of!(lp;
+                    crate::game::server_side::entity_server::damage_level_of!(lp;
                         self,
                         &NO_ATTACK,
                         &mut credit,
-                        None
+                        None => level
                     );
                     lp.common.lv.bodies.mobs.get_mut(key).map(|mob| {
                         mob.knockback(
@@ -175,11 +175,11 @@ impl ServerGame<'_> {
                 let resistance = self.dragon_knockback_resistance(lp);
                 let plan = self.prepare_knockback_credit(lp, id.get() as i32, None, &NO_ATTACK);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
+                crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &NO_ATTACK,
                     &mut credit,
-                    None
+                    None => level
                 );
                 let key = entity_key_of(&lp.common.lv.store, dragon_id);
                 key.and_then(|key| lp.common.lv.bodies.dragons.get_mut(key))
@@ -243,6 +243,7 @@ impl ServerGame<'_> {
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
             server_damage_tags!(self),
+            &sunrise_sim::mobs::EmptyRides,
         )
         .attacked_by(attack)
         .with_knockback_credit(&mut credit)
@@ -314,11 +315,11 @@ impl ServerGame<'_> {
             .unwrap_or(0.0);
         let plan = self.prepare_knockback_credit(lp, id as i32, None, attack);
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-        let level = crate::game::server_side::entity_server::damage_level_of!(lp;
+        crate::game::server_side::entity_server::damage_level_of!(lp;
             self,
             attack,
             &mut credit,
-            None
+            None => level
         );
         let pushed = Hurting::ArmorStand(id as i32, source);
         if level.knockback_canceled(pushed, &mut knock) {

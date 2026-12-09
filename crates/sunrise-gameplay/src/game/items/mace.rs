@@ -868,11 +868,11 @@ impl ServerGame<'_> {
                 if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
                     mob.attacker_aim = aim;
                 }
-                let level = crate::game::server_side::entity_server::damage_level_of!(lp;
+                crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
-                    None
+                    None => level
                 );
                 let base = lp.common.lv.store.base(key).copied();
                 if let (Some(mob), Some(mut base)) = (lp.common.lv.bodies.mobs.get_mut(key), base) {

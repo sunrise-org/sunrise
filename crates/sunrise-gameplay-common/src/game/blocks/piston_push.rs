@@ -3,12 +3,12 @@
 pub mod carrying;
 pub use super::move_gate::MoveWho;
 use crate::game::collision_source::Mover;
+use crate::game::native_entity_refs_common::store_family;
 use mod_api::EntityTypeKey;
 pub use sunrise_core::geometry::{Aabb, Direction, Vec3, border::BorderGeometry};
 use sunrise_core::position::BlockPos;
 use sunrise_level::collisions::{EntityCollisions, SceneCollisions, no_collision_empty};
 use sunrise_sim::store::base::BaseFlags;
-use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::column::OccupantKey;
 use sunrise_sim::store::entity_store::StoreView;
 use sunrise_sim::store::family::Family;
@@ -176,7 +176,7 @@ impl crate::game::CommonGame<'_> {
                 })
             };
         }
-        match kind_spec(view.base(key)?.kind)?.family {
+        match store_family(view.base(key)?.kind)? {
             Family::Mob => facts!(mobs),
             Family::Item => facts!(items),
             Family::Orb => facts!(orbs),
@@ -270,10 +270,7 @@ pub trait PistonPushGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         kind: EntityTypeKey,
         own: Aabb,
     ) -> Vec<Aabb> {
-        if matches!(
-            kind_spec(kind).map(|spec| spec.family),
-            Some(Family::Boat | Family::Cart)
-        ) {
+        if matches!(store_family(kind), Some(Family::Boat | Family::Cart)) {
             return Vec::new();
         }
         let mut boxes = self.entity_collisions(lp, Mover::Passive);

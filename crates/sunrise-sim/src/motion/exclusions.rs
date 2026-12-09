@@ -59,7 +59,7 @@ mod tests {
                 });
             let mut w = MotionWorld {
                 side: crate::motion::dry_side(),
-                tag_items: None,
+                tag_items: Some(&crate::motion::TEST_ITEMS),
                 block_registries: None,
                 loop_context: crate::test_resources::server_loop_context(),
                 damage_hooks: &crate::health::DamageHooks::NONE,

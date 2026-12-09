@@ -184,6 +184,7 @@ impl crate::game::ClientGame<'_> {
             None,
         );
         let view = self.client.replica_store.view();
+        let rides = self.mob_rides();
         lp.common
             .lv
             .bodies
@@ -192,7 +193,7 @@ impl crate::game::ClientGame<'_> {
             .filter(|&(other, m)| {
                 riding.root_of(ClientOccupant(other)) != stack && solids.takes(m.solid_kind())
             })
-            .filter_map(|(other, m)| Some(m.solid_candidate(view.base(other)?)))
+            .filter_map(|(other, m)| Some(m.solid_candidate(view.base(other)?, &rides)))
             .filter(|candidate| solids.accepts(candidate, || None))
             .map(|candidate| candidate.bounds)
             .collect()
@@ -314,6 +315,7 @@ impl crate::game::ClientGame<'_> {
                 || bodies.projectiles.contains(k)
                 || bodies.tridents.contains(k)
                 || bodies.rockets.contains(k)
+                || bodies.eyes.contains(k)
         }) {
             self.write_replica_motion(
                 key,
@@ -339,9 +341,8 @@ impl crate::game::ClientGame<'_> {
                     t.in_ground = false;
                 }
             }
-        } else if self.remote_hook_motion(lp, id as u32, v) {
         } else {
-            self.common.end.remote_eye_motion(id as u32, velocity);
+            self.remote_hook_motion(lp, id as u32, v);
         }
     }
 
@@ -569,7 +570,16 @@ impl crate::game::ClientGame<'_> {
                 );
                 return;
             }
-            if path.is_some() && self.common.end.move_remote_eye(id as u32, position) {
+            // EyeOfEnder keeps Entity's NO_OP InterpolationHandler too: placed at once, flown on by `tick_remote_eyes`.
+            if let Some(key) = key.filter(|&k| lp.common.lv.bodies.eyes.contains(k)) {
+                self.write_replica_motion(
+                    key,
+                    Motion {
+                        position: path.is_some().then_some(at),
+                        rotation,
+                        ..Motion::default()
+                    },
+                );
                 return;
             }
             // A fishing hook keeps a LinearInterpolationHandler: eased towards the update over three ticks (`tick_remote_hooks`).

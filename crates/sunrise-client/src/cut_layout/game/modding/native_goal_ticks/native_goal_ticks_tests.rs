@@ -269,6 +269,7 @@ fn seen_rows(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
 ) -> Vec<sunrise_sim::mobs::Seen> {
     let lv = &lp.common.lv;
+    let rides = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     lv.bodies
         .mobs
         .iter()
@@ -277,6 +278,7 @@ fn seen_rows(
             Some(creatures::seen(
                 m,
                 base,
+                &rides,
                 game.level.player_uuid,
                 game.items(),
             ))

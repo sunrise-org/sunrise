@@ -120,11 +120,12 @@ fn candidates(m: &Mob, base: &EntityBase, w: &MobWorld) -> Vec<Candidate> {
     }
     let r = 6.0;
     let area = m.bounds(base).inflate(Vec3::new(r, r, r));
+    let id = base.id.get();
     for s in w.others_near(area) {
-        if s.id == base.id.get()
+        if s.id == id
             || !s.alive
-            || m.extra.mount == Some(s.id)
-            || m.extra.rider == Some(s.id)
+            || w.rides.vehicle(id) == Some(s.id)
+            || w.rides.first_passenger(id) == Some(s.id)
         {
             continue;
         }
@@ -152,9 +153,9 @@ fn head_look_angle(m: &Mob) -> Vec3 {
 
 /// `KineticWeapon.getMotion`: the known speed per second of the attacker, or
 /// of the mount it rides.
-fn motion(m: &Mob, w: &MobWorld, known_speed: Vec3) -> Vec3 {
-    m.extra
-        .mount
+fn motion(w: &MobWorld, base: &EntityBase, known_speed: Vec3) -> Vec3 {
+    w.rides
+        .vehicle(base.id.get())
         .and_then(|id| w.seen(id))
         .map_or(known_speed, |s| s.known_speed)
         .scale(20.0)
@@ -179,7 +180,7 @@ fn damage_entities(
     let ticks_used = ticks_used - k.delay_ticks;
     let look = m.look_angle();
     let look = Vec3::new(look[0], look[1], look[2]);
-    let attacker_speed = look.dot(motion(m, w, known_speed));
+    let attacker_speed = look.dot(motion(w, base, known_speed));
     // `AttackRange.effectiveMinRange` and `effectiveMaxRange` of a mob.
     let reach = (
         REACH.min * REACH.mob_factor,
@@ -328,8 +329,9 @@ fn stab_attack(
 
 /// `Mob.chargeSpeedModifier` of the mount: a zombie horse runs 1.4 times as
 /// fast with a charging rider, a camel husk 4 times.
-fn charge_speed_modifier(m: &Mob, w: &MobWorld) -> f32 {
-    match m.extra.mount.and_then(|id| w.seen(id)).map(|s| s.species) {
+fn charge_speed_modifier(w: &MobWorld, base: &EntityBase) -> f32 {
+    let vehicle = w.rides.vehicle(base.id.get());
+    match vehicle.and_then(|id| w.seen(id)).map(|s| s.species) {
         Some(Species::ZombieHorse) => 1.4,
         Some(Species::CamelHusk) => 4.0,
         _ => 1.0,
@@ -337,8 +339,12 @@ fn charge_speed_modifier(m: &Mob, w: &MobWorld) -> f32 {
 }
 
 /// `Entity.isPassenger` as the 2 blocks it adds to the charge distances.
-fn passenger_distance(m: &Mob) -> i32 {
-    if m.extra.mount.is_some() { 2 } else { 0 }
+fn passenger_distance(w: &MobWorld, base: &EntityBase) -> i32 {
+    if w.rides.vehicle(base.id.get()).is_some() {
+        2
+    } else {
+        0
+    }
 }
 
 /// `ableToAttack` of `SpearUseGoal` and the spear behaviours: a target and a
@@ -438,8 +444,8 @@ impl SpearUse {
             return;
         };
         let target_dist_sqr = m.distance_sqr(cx.base, t.position);
-        let speed_modifier = f64::from(charge_speed_modifier(m, cx.w));
-        let mount_distance = passenger_distance(m);
+        let speed_modifier = f64::from(charge_speed_modifier(cx.w, cx.base));
+        let mount_distance = passenger_distance(cx.w, cx.base);
         let at = [t.position.x, t.eye_y, t.position.z];
         m.turn_to(cx.base, at, 30.0, 30.0);
         m.look_at_speed(at, 30.0, 30.0);
@@ -604,7 +610,7 @@ fn approach_can_still_use(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
 /// `SpearApproach.tick`: look at the target and walk up to it.
 fn approach_tick(m: &mut Mob, cx: &mut Cx) {
     let Some(t) = m.target_info(cx.w) else { return };
-    let speed_modifier = f64::from(charge_speed_modifier(m, cx.w));
+    let speed_modifier = f64::from(charge_speed_modifier(cx.w, cx.base));
     look_at_target(m, [t.position.x, t.eye_y, t.position.z]);
     m.nav_move_to_entity(
         cx.base,
@@ -655,8 +661,8 @@ fn attack_can_still_use(m: &Mob, w: &MobWorld) -> bool {
 fn attack_tick(m: &mut Mob, cx: &mut Cx) {
     let Some(t) = m.target_info(cx.w) else { return };
     let target_dist_sqr = m.distance_sqr(cx.base, t.position);
-    let speed_modifier = f64::from(charge_speed_modifier(m, cx.w));
-    let mount_distance = passenger_distance(m);
+    let speed_modifier = f64::from(charge_speed_modifier(cx.w, cx.base));
+    let mount_distance = passenger_distance(cx.w, cx.base);
     look_at_target(m, [t.position.x, t.eye_y, t.position.z]);
     let left = m.extra.piglin.spear.engage_time.unwrap_or(0) - 1;
     m.extra.piglin.spear.engage_time = Some(left);
@@ -715,7 +721,7 @@ fn retreat_check_extra_start_conditions(m: &mut Mob, cx: &mut Cx) -> bool {
     let Some(t) = m.target_info(cx.w) else {
         return false;
     };
-    let mount_distance = passenger_distance(m);
+    let mount_distance = passenger_distance(cx.w, cx.base);
     let distance = m.distance_sqr(cx.base, t.position).sqrt();
     let Some(away) = m.land_random_pos_away_between(
         cx.base,
@@ -749,7 +755,7 @@ fn retreat_can_still_use(m: &Mob, w: &MobWorld) -> bool {
 /// `SpearRetreat.tick`: look at the target, count the time and walk to the spot.
 fn retreat_tick(m: &mut Mob, cx: &mut Cx) {
     let Some(t) = m.target_info(cx.w) else { return };
-    let speed_modifier = f64::from(charge_speed_modifier(m, cx.w));
+    let speed_modifier = f64::from(charge_speed_modifier(cx.w, cx.base));
     look_at_target(m, [t.position.x, t.eye_y, t.position.z]);
     let time = m.extra.piglin.spear.fleeing_time.unwrap_or(0) + 1;
     m.extra.piglin.spear.fleeing_time = Some(time);
@@ -983,7 +989,11 @@ mod tests {
             Vec3::new(0.0, 80.0, 1.6),
             0.0,
         );
-        let others = [target.seen(None, &crate::items::Items::empty())];
+        let others = [target.seen(
+            &crate::mobs::EmptyRides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         let charge = |modifier: Option<f64>| {
             let mut m = spear_zombie();
             m.set_position(Vec3::new(0.0, 80.0, 0.0));
@@ -1060,8 +1070,8 @@ mod tests {
         kind.id = "test:rider".into();
         // Its place in the one-type registry the tags below bind, as a type's is set at load.
         kind.flags.entity_tag_slot = Some(0);
-        let mut rider = TestMob::new(2, std::sync::Arc::new(kind), Vec3::new(1.0, 80.0, 0.0), 0.0);
-        rider.extra.mount = Some(3);
+        let rider = TestMob::new(2, std::sync::Arc::new(kind), Vec3::new(1.0, 80.0, 0.0), 0.0);
+        let rides = crate::mobs::WireRides(vec![(2, 3)]);
         let bind = |members: Vec<String>| {
             let mut items = Items::empty();
             items.set_entity_type_tags(EntityTypeTags::from_ordered(
@@ -1075,7 +1085,7 @@ mod tests {
             items
         };
         let (tagged, untagged) = (bind(vec!["test:rider".into()]), bind(Vec::new()));
-        let others = [rider.seen(None, &tagged)];
+        let others = [rider.seen(&rides, None, &tagged)];
         assert!(crate::mobs::world::with_test_world(&others, |world, _| {
             for (items, seated) in [(&tagged, true), (&untagged, false), (&tagged, true)] {
                 let w = MobWorld {

@@ -110,22 +110,40 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             ),
         };
         let solids = Solids::new(rule, area);
+        struct SideRides<'a, G, T> {
+            game: &'a G,
+            lp: &'a T,
+        }
+        impl<'a, G> sunrise_sim::mobs::MobRides for SideRides<'_, G, crate::game::Turn<G::TurnSide>>
+        where
+            G: crate::game::SideGame<'a>,
+        {
+            fn vehicle(&self, id: u32) -> Option<u32> {
+                self.game.side_entity_vehicle(self.lp, id)
+            }
+            fn first_passenger(&self, id: u32) -> Option<u32> {
+                self.game.side_first_passenger(self.lp, id)
+            }
+            fn passenger_count(&self, id: u32) -> usize {
+                usize::from(self.game.side_first_passenger(self.lp, id).is_some())
+            }
+        }
+        let rides = SideRides { game: self, lp };
         match mover {
             Mover::Player | Mover::PlayerAt { .. } | Mover::Passive => {
-                let store = &lp.common.lv.store;
                 for (key, m) in lp.common.lv.bodies.mobs.iter() {
-                    let Some(base) = store.base(key) else {
+                    let Some(base) = self.side_entity_base(lp, key) else {
                         continue;
                     };
                     if solids.takes(m.solid_kind()) {
-                        let c = m.solid_candidate(base);
+                        let c = m.solid_candidate(base, &rides);
                         if solids.accepts(&c, || None) {
                             each(&c, Some(key));
                         }
                     }
                 }
                 for (key, b) in lp.common.lv.bodies.boats.iter() {
-                    let Some(base) = store.base(key) else {
+                    let Some(base) = self.side_entity_base(lp, key) else {
                         continue;
                     };
                     let b = boat(
@@ -149,6 +167,8 @@ impl<'__sg, G: crate::game::SideGame<'__sg>> CollisionSourceGameExt1<'__sg> for 
 use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
 
 use crate::game::side_ops::modapi_hooks::ModapiHooksSideGameExt as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
 
 use crate::game::side_ops::player::PlayerSideGameExt as _;
 

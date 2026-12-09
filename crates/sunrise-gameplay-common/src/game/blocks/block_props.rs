@@ -172,7 +172,7 @@ pub trait BlockPropsGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     ) -> bool {
         let id = base.id.get();
         sunrise_sim::mobs::mob_can_use_portal(m)
-            && m.extra.mount.is_none()
+            && self.side_entity_vehicle(lp, id).is_none()
             && self.side_player_vehicle(lp) != Some(id)
             && (!self.guest_rides(lp, id) || self.carries_riders())
     }
@@ -203,6 +203,8 @@ impl crate::game::CommonGame<'_> {
 }
 
 use crate::game::side_ops::lan::LanSideGameExt as _;
+
+use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
 
 use crate::game::tables::WorldTablesExt as _;
 

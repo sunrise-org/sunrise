@@ -5,6 +5,8 @@ use super::super::replica_facts::{LiveReplicaFactSource, ReplicaFacts};
 #[cfg(feature = "client")]
 use mod_api::EntityId;
 #[cfg(feature = "client")]
+use sunrise_sim::mobs::MobRides as _;
+#[cfg(feature = "client")]
 use sunrise_sim::store::{
     base::EntityBase,
     classes_generated::EntityC,
@@ -1374,7 +1376,7 @@ impl crate::game::ClientGame<'_> {
             // on-ground flag and the shoulder it sits on (the glide is the
             // server's).
             if m.species() == sunrise_sim::mobs::Species::Parrot {
-                sunrise_sim::mobs::parrot::flap(m);
+                sunrise_sim::mobs::parrot::flap(m, self.mob_rides().vehicle(id).is_some());
             }
             // LivingEntity.updatingUsingItem: the ticks the item has been
             // used before this one. Another player's use particles; a mob's
@@ -1419,7 +1421,9 @@ impl crate::game::ClientGame<'_> {
                     m.head_pitch = 0.0;
                     m.previous_head_pitch = 0.0;
                 }
-            } else if m.alive() && !sunrise_sim::mobs::ai::client_body_control(m, &base) {
+            } else if m.alive()
+                && !sunrise_sim::mobs::ai::client_body_control(m, &base, &self.mob_rides())
+            {
                 remote_player_head_turn(m, &base);
             }
             // WalkAnimationState.update from the horizontal distance.

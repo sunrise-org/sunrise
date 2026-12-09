@@ -27,6 +27,15 @@ pub(crate) mod tests {
         lp.common.lv.bodies.mobs.get(entity_key(lp, id)?)
     }
 
+    fn mount_id(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<u32> {
+        use sunrise_sim::store::occupant::ServerOccupant;
+        let store = &lp.common.lv.store;
+        let vehicle = store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(entity_key(lp, id)?))?;
+        store.base(vehicle.entity_key()?).map(|base| base.id.get())
+    }
+
     #[test]
     #[ignore = "daily"]
     fn conversion_post_reads_original_and_lightning_outcome() {
@@ -236,8 +245,7 @@ pub(crate) mod tests {
                     DEFAULT_MAX_AIR,
                 );
                 let old_key = game.admit_new_mob(lp, old_base, ColdBase::new(), old.clone());
-                let mut rider = Mob::new(pig_type, 0.0);
-                rider.extra.mount = Some(904);
+                let rider = Mob::new(pig_type, 0.0);
                 let rider_base = EntityBase::new(
                     EntityId::new(905).unwrap(),
                     rider.kind.type_key,
@@ -246,6 +254,7 @@ pub(crate) mod tests {
                     DEFAULT_MAX_AIR,
                 );
                 game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
+                assert!(game.try_mount_mob(lp, 905, 904));
                 assert!(
                     game.convert_to(
                         lp,
@@ -258,7 +267,7 @@ pub(crate) mod tests {
                     )
                     .is_none()
                 );
-                assert_eq!(live_mob(lp, 905).unwrap().extra.mount, Some(904));
+                assert_eq!(mount_id(lp, 905), Some(904));
                 assert!(!live_mob(lp, 904).unwrap().removed);
                 let seen = seen.lock().unwrap();
                 assert_eq!(seen.len(), 4);

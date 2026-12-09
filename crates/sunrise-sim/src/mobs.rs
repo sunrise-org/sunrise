@@ -835,10 +835,6 @@ pub struct Extra {
     /// The sniffer's and the ghastling's brain.
     pub animal_brain: Option<Box<animal_brain::Brain>>,
     pub axolotl: axolotl::Animation,
-    /// The mob or boat this one rides, and the mob riding it (`getVehicle`,
-    /// `getFirstPassenger`).
-    pub mount: Option<u32>,
-    pub rider: Option<u32>,
     /// Where `positionRider` last seated this rider: its own vehicle
     /// attachment (`getPassengerRidingPosition(this).y` is its feet plus this)
     /// and the vehicle's box (`Mob.getAttackBoundingBox`, `getHitbox`).
@@ -1815,11 +1811,15 @@ pub enum MobEvent {
         from: Who,
         at: [f64; 3],
     },
-    /// `Entity.startRiding` from a mob's brain (`Mount.create`): `rider` boards
-    /// `vehicle` if `Piglin.startRiding` and `canRide` allow it.
+    /// A mob's brain asks for `rider` to board `vehicle` when allowed.
     StartRiding {
         rider: u32,
         vehicle: u32,
+    },
+    /// A mob's brain gets `mob` off what it rides; `at` is where it steps down, none for the vehicle's own dismount spot.
+    StopRiding {
+        mob: u32,
+        at: Option<Vec3>,
     },
     /// `projectile` leaving its shooter at `velocity`, with the fresh entity random it was made with.
     Projectile {
@@ -2508,6 +2508,7 @@ impl Mob {
     pub fn seen(
         &self,
         base: &EntityBase,
+        rides: &dyn MobRides,
         _player: Option<[i32; 4]>,
         items: &crate::items::Items,
     ) -> Seen {
@@ -2515,16 +2516,19 @@ impl Mob {
         let species = m.species();
         let villager = species == Species::Villager;
         let bounds = m.bounds(base);
+        let id = base.id.get();
+        let vehicle = rides.vehicle(id);
+        let carrying = m.rider.is_some() || rides.first_passenger(id).is_some();
         Seen {
             kind: Arc::clone(&m.kind),
             in_water: self.fluids.in_water,
             playing_dead: axolotl::is_playing_dead(self),
             last_damage: self.last_damage.map(|(d, _)| d),
-            id: base.id.get(),
+            id,
             species,
             position: base.position(),
             bounds,
-            hitbox: m.hitbox_from_bounds(base, bounds),
+            hitbox: m.hitbox_from_bounds(base, bounds, vehicle),
             eye_y: m.eye_y(base),
             alive: m.alive(),
             removed: m.removed,
@@ -2562,9 +2566,9 @@ impl Mob {
             panicking: m.ai.panicking,
             active_raid: raider::has_active_raid(m),
             opened_chest: m.extra.opened_chest,
-            passenger: m.extra.mount.is_some(),
-            vehicle: m.extra.mount,
-            pushable: m.pushable(),
+            passenger: vehicle.is_some(),
+            vehicle,
+            pushable: m.pushable(id, rides),
             sleeping: villager::sleeping(m)
                 || (species == Species::Fox && fox::flag(m, fox::SLEEPING)),
             cold_strider: strider::suffocating(m),
@@ -2585,10 +2589,10 @@ impl Mob {
             sitting: m.extra.sitting,
             silent: m.silent,
             lying: species == Species::Cat && (m.extra.flag || m.extra.relax_one),
-            ridden: m.rider.is_some() || m.extra.rider.is_some() || m.extra.mount.is_some(),
-            is_vehicle: equine::is_vehicle(m),
+            ridden: carrying || vehicle.is_some(),
+            is_vehicle: equine::is_vehicle(m, id, rides),
             still: species == Species::HappyGhast && happy_ghast::on_still_timeout(m),
-            carrying: m.rider.is_some() || m.extra.rider.is_some(),
+            carrying,
             knockback_resistance: m.attrs.knockback_resistance,
             effects: m
                 .extra
@@ -2939,6 +2943,8 @@ struct HurtTail {
     crackiness: Option<Option<&'static str>>,
     kind: DamageKind,
     success: bool,
+    /// Whether anything rode it when hit, for the ambient clock the hurt sound resets.
+    ridden: bool,
 }
 
 impl ProtectedHurt {
@@ -3041,10 +3047,6 @@ pub fn apply_brain_events_until_hurt(
                 if let Some(m) = mob_by_id(mobs, mob) {
                     piglin::receive_retreat(m, from, at);
                 }
-                events.remove(i);
-            }
-            MobEvent::StartRiding { rider, vehicle } => {
-                riders::start_riding(mobs, rider, vehicle);
                 events.remove(i);
             }
             MobEvent::StartFollowing { fish, leader } => {
@@ -3289,6 +3291,40 @@ pub trait LiveMobs {
     /// Visit each mob in the disjoint loan, without allocating a snapshot.
     fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase));
 }
+/// The level's riding graph by wire id, as the mob code reads it (`getVehicle`, `getFirstPassenger`, `getPassengers().size()`).
+pub trait MobRides {
+    fn vehicle(&self, id: u32) -> Option<u32>;
+    fn first_passenger(&self, id: u32) -> Option<u32>;
+    fn passenger_count(&self, id: u32) -> usize;
+}
+/// A level with no riding at all: dry and probe worlds only.
+pub struct EmptyRides;
+impl MobRides for EmptyRides {
+    fn vehicle(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    fn first_passenger(&self, _id: u32) -> Option<u32> {
+        None
+    }
+    fn passenger_count(&self, _id: u32) -> usize {
+        0
+    }
+}
+/// Rider→vehicle pairs in seat order, for fixtures.
+#[cfg(any(test, feature = "test-support"))]
+pub struct WireRides(pub Vec<(u32, u32)>);
+#[cfg(any(test, feature = "test-support"))]
+impl MobRides for WireRides {
+    fn vehicle(&self, id: u32) -> Option<u32> {
+        self.0.iter().find(|(r, _)| *r == id).map(|&(_, v)| v)
+    }
+    fn first_passenger(&self, id: u32) -> Option<u32> {
+        self.0.iter().find(|(_, v)| *v == id).map(|&(r, _)| r)
+    }
+    fn passenger_count(&self, id: u32) -> usize {
+        self.0.iter().filter(|(_, v)| *v == id).count()
+    }
+}
 #[derive(Clone)]
 pub struct MobWorld<'a> {
     pub mob_maps: &'a crate::neoforge_mob_maps::NeoForgeMobMaps,
@@ -3333,6 +3369,8 @@ pub struct MobWorld<'a> {
     pub others: &'a [Seen],
     /// Retained passenger objects for topology only, never targets or colliders.
     pub passenger_objects: &'a [Seen],
+    /// Who rides what in the level, players included.
+    pub rides: &'a dyn MobRides,
     /// Disjoint live mob state, available only while an actor is ticked.
     pub live_mobs: Option<&'a dyn LiveMobs>,
     /// The separately simulated dragon, visible to revenge and melee goals.
@@ -3868,12 +3906,12 @@ impl Mob {
     #[inline]
     /// `LivingEntity.getHitbox`: a rider's box starts no lower than its seat
     /// (`vehicle.getPassengerRidingPosition(this).y`).
-    pub fn hitbox(&self, base: &EntityBase) -> Aabb {
-        self.hitbox_from_bounds(base, self.bounds(base))
+    pub fn hitbox(&self, base: &EntityBase, vehicle: Option<u32>) -> Aabb {
+        self.hitbox_from_bounds(base, self.bounds(base), vehicle)
     }
 
-    fn hitbox_from_bounds(&self, base: &EntityBase, bounds: Aabb) -> Aabb {
-        match self.extra.seat.filter(|s| self.extra.mount == Some(s.0)) {
+    fn hitbox_from_bounds(&self, base: &EntityBase, bounds: Aabb, vehicle: Option<u32>) -> Aabb {
+        match self.extra.seat.filter(|s| vehicle == Some(s.0)) {
             Some((_, offset, _)) => {
                 let (lo, hi) = (bounds.min_position(), bounds.max_position());
                 let y = (base.position().y + offset).max(lo.y);
@@ -3887,7 +3925,7 @@ impl Mob {
     pub(crate) fn attack_box(&self, base: &EntityBase, range: f64, vehicle: Option<Aabb>) -> Aabb {
         let b = self.bounds(base);
         let (mut lo, mut hi) = (b.min_position(), b.max_position());
-        if let Some(vehicle) = vehicle.filter(|_| self.extra.mount.is_some()) {
+        if let Some(vehicle) = vehicle {
             let (vlo, vhi) = (vehicle.min_position(), vehicle.max_position());
             lo = Vec3::new(lo.x.min(vlo.x), lo.y, lo.z.min(vlo.z));
             hi = Vec3::new(hi.x.max(vhi.x), hi.y, hi.z.max(vhi.z));
@@ -3907,18 +3945,23 @@ impl Mob {
         solid_kind(self.species())
     }
     /// This mob as an obstacle for [`crate::entity_solids::Solids`].
-    pub fn solid_candidate(&self, base: &EntityBase) -> crate::entity_solids::Candidate {
+    pub fn solid_candidate(
+        &self,
+        base: &EntityBase,
+        rides: &dyn MobRides,
+    ) -> crate::entity_solids::Candidate {
+        let id = base.id.get();
         crate::entity_solids::Candidate {
-            id: base.id.get(),
+            id,
             kind: self.solid_kind(),
             bounds: self.bounds(base),
             alive: self.alive(),
             removed: base.is_removed(),
             baby: self.is_baby(),
             still: self.species() == Species::HappyGhast && happy_ghast::on_still_timeout(self),
-            carrying: self.rider.is_some() || self.extra.rider.is_some(),
-            pushable: self.pushable(),
-            mount: self.extra.mount,
+            carrying: self.rider.is_some() || rides.first_passenger(id).is_some(),
+            pushable: self.pushable(id, rides),
+            mount: rides.vehicle(id),
         }
     }
     /// `Entity.makeBoundingBox(position)`.
@@ -4569,7 +4612,7 @@ impl Mob {
             };
             self.knockback(base, level, f64::from(0.4f32), dx, dz, &source, incoming);
         }
-        ai::after_hurt(self, base, &source, tags);
+        ai::after_hurt(self, base, level.rides, &source, tags);
         let protection = if self.health <= 0.0 {
             self.health = 0.0;
             self.use_death_protection(base, level, &source)
@@ -4583,6 +4626,7 @@ impl Mob {
             crackiness,
             kind: source.kind,
             success,
+            ridden: self.rider.is_some() || level.rides.first_passenger(base.id.get()).is_some(),
         };
         if let Some((stack, effects)) = protection {
             let post = level
@@ -4629,6 +4673,7 @@ impl Mob {
             crackiness,
             kind,
             success,
+            ridden,
         } = tail;
         if knock {
             // playHurtSound (Mob: also resets the ambient sound clock) or the
@@ -4669,7 +4714,7 @@ impl Mob {
                 entity_sounds::voices(self)[if dead { 2 } else { 1 }]
             };
             if !dead {
-                self.ambient_timer = self.ambient_interval().wrapping_neg();
+                self.ambient_timer = self.ambient_interval(ridden).wrapping_neg();
             }
             let at = base.position().components();
             let voice = if let Some(id) = variant_sound {
@@ -5436,10 +5481,8 @@ impl Mob {
         let at = base.position().components();
         events.extend((!self.silent).then_some(MobEvent::Sound(event, at, 1.0, 1.0)));
     }
-    /// `Mob.getAmbientSoundInterval`; `HappyGhast` waits six times as long
-    /// while it carries a passenger.
-    pub fn ambient_interval(&self) -> i32 {
-        let ridden = self.rider.is_some() || self.extra.rider.is_some();
+    /// Ambient sound interval; `HappyGhast` waits six times as long while it carries a passenger.
+    pub fn ambient_interval(&self, ridden: bool) -> i32 {
         if self.species() == Species::HappyGhast && ridden {
             self.kind.ambient_interval.wrapping_mul(6)
         } else {
@@ -5918,6 +5961,19 @@ impl std::ops::DerefMut for TestMob {
         &mut self.mob
     }
 }
+/// The item table's `wolf_armor` prototype: 64 points of durability, none lost.
+#[cfg(test)]
+pub(crate) fn test_wolf_armor() -> crate::items::ItemStack {
+    let mut armor = crate::items::ItemStack::new("minecraft:wolf_armor", 1);
+    armor.data_mut().set_loot_component(
+        "minecraft:max_damage",
+        &Some(sunrise_core::nbt::Tag::Int(64)),
+    );
+    armor
+        .data_mut()
+        .set_loot_component("minecraft:damage", &Some(sunrise_core::nbt::Tag::Int(0)));
+    armor
+}
 #[cfg(test)]
 impl TestMob {
     pub(crate) fn new(id: u32, kind: Arc<MobType>, position: Vec3, yaw: f32) -> Self {
@@ -5941,8 +5997,13 @@ impl TestMob {
     pub(crate) fn bounds(&self) -> Aabb {
         self.mob.bounds(&self.base)
     }
-    pub(crate) fn seen(&self, player: Option<[i32; 4]>, items: &crate::items::Items) -> Seen {
-        self.mob.seen(&self.base, player, items)
+    pub(crate) fn seen(
+        &self,
+        rides: &dyn MobRides,
+        player: Option<[i32; 4]>,
+        items: &crate::items::Items,
+    ) -> Seen {
+        self.mob.seen(&self.base, rides, player, items)
     }
     pub(crate) fn damage(
         &mut self,
@@ -6178,7 +6239,12 @@ pub mod sensor_scan_tests {
                     at,
                     crate::store::base::DEFAULT_MAX_AIR,
                 );
-                Mob::new(kind.clone(), 0.0).seen(&base, None, &crate::items::Items::empty())
+                Mob::new(kind.clone(), 0.0).seen(
+                    &base,
+                    &EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )
             })
             .collect();
         let grid = seen_grid::SeenGrid::new(seen.iter().map(|s| s.bounds));
@@ -7927,7 +7993,7 @@ mod named_damage_tests {
         {
             let mut wolf = pig();
             Arc::make_mut(&mut wolf.kind).species = Species::Wolf;
-            wolf.extra.set_body(Some("minecraft:wolf_armor".into()));
+            wolf.extra.set_body_stack(Some(test_wolf_armor()));
             assert!(wolf.damage(level, 2.0, named(name)));
             assert_eq!(wolf.health, health);
             assert_eq!(wolf.extra.body_damage(), armor_damage);
@@ -8000,6 +8066,7 @@ mod silent_voice_tests {
                 Vec3::new(0.5, 64.0, 0.5),
                 0.0,
             );
+            m.random.set_seed(1);
             m.silent = silent;
             let mut events = Vec::new();
             crate::mobs::ai::ambient_sound(&mut m.mob, &m.base, w, &mut events);
@@ -9016,7 +9083,7 @@ mod live_damage_reduction_tests {
         kind.max_health = 20.0;
         kind.armor = 11.0;
         let mut wolf = TestMob::new(4110, Arc::new(kind), Vec3::ZERO, 0.0);
-        wolf.extra.set_body(Some("minecraft:wolf_armor".into()));
+        wolf.extra.set_body_stack(Some(super::test_wolf_armor()));
         wolf.add_effect("minecraft:resistance", 600, 0);
         gear::upgrade(&mut wolf, gear::HEAD, "minecraft:protection", 4);
         wolf.absorption = 4.0;

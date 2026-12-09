@@ -801,7 +801,76 @@ impl EmptyBody {
     }
 }
 
-/// Dispatches one expression over the 19 non-mob family bodies; `$rest` holds the remaining arms.
+/// Client-side player replica synced slots (`LivingEntity` + `Avatar` + `Player`).
+#[derive(Clone, Debug)]
+pub struct PlayerReplicaBody {
+    synced: PlayerSyncedSlots,
+    pub latch_flags: u32,
+}
+
+impl Default for PlayerReplicaBody {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl PlayerReplicaBody {
+    pub fn new() -> Self {
+        Self {
+            synced: default_player_synced_slots(),
+            latch_flags: 0,
+        }
+    }
+
+    pub fn living(&self) -> &LivingSlots {
+        &self.synced.living
+    }
+
+    pub fn header(&self) -> &SyncedHeader {
+        &self.synced.header
+    }
+
+    pub fn header_mut(&mut self) -> &mut SyncedHeader {
+        &mut self.synced.header
+    }
+
+    pub fn read_plain(&self, index: u8) -> Option<SyncedWireValue> {
+        read_player_plain(&self.synced, index)
+    }
+
+    pub fn write_plain(&mut self, index: u8, value: SyncedWireValue) -> Option<SyncedWireValue> {
+        write_player_plain(&mut self.synced, index, value)
+    }
+
+    pub fn identified_slot(&self, index: u8) -> Option<IdentifiedSlotRef<'_>> {
+        player_particles(&self.synced, index)
+    }
+
+    pub fn identified_slot_mut(&mut self, index: u8) -> Option<IdentifiedSlotMut<'_>> {
+        player_particles_mut(&mut self.synced, index)
+    }
+
+    pub fn read_for_pack(&self, index: u8) -> Option<Value> {
+        match index {
+            8..=14 => read_living_for_pack(&self.synced.living, index),
+            _ => read_player_plain(&self.synced, index),
+        }
+    }
+
+    pub fn is_default_identified(&self, index: u8) -> Option<bool> {
+        match index {
+            10 => Some(
+                self.synced
+                    .living
+                    .data_effect_particles
+                    .is_set_to_default(&SlotParticles::canonical_default()),
+            ),
+            _ => None,
+        }
+    }
+}
+
+/// Dispatches one expression over the 20 non-mob family bodies; `$rest` holds the remaining arms.
 macro_rules! family_extra {
     ($value:expr, $b:ident => $body:expr, $($rest:tt)*) => {
         match $value {
@@ -824,6 +893,7 @@ macro_rules! family_extra {
             FamilyBody::Interaction($b) => $body,
             FamilyBody::OminousSpawner($b) => $body,
             FamilyBody::Mannequin($b) => $body,
+            FamilyBody::PlayerReplica($b) => $body,
             $($rest)*
         }
     };
@@ -857,6 +927,7 @@ pub enum FamilyBody {
     Interaction(InteractionBody),
     OminousSpawner(Box<OminousSpawnerBody>),
     Mannequin(Box<MannequinBody>),
+    PlayerReplica(Box<PlayerReplicaBody>),
 }
 
 impl FamilyBody {
@@ -924,6 +995,8 @@ impl FamilyBody {
             Self::OminousSpawner(Box::default())
         } else if has(ClassId::Mannequin) {
             Self::Mannequin(Box::default())
+        } else if has(ClassId::Player) {
+            Self::PlayerReplica(Box::default())
         } else {
             Self::Empty(EmptyBody::new())
         }
@@ -957,6 +1030,7 @@ impl FamilyBody {
             Self::Dragon(b) => Some(&b.synced.living),
             Self::ArmorStand(b) => Some(b.living()),
             Self::Mannequin(b) => Some(b.living()),
+            Self::PlayerReplica(b) => Some(b.living()),
             _ => None,
         }
     }
@@ -4177,7 +4251,7 @@ impl<O: OccupantKey> EntityStore<O> {
                 defer_mob = special.is_none();
                 special
             }
-            FamilyBody::Mannequin(_) => {
+            FamilyBody::Mannequin(_) | FamilyBody::PlayerReplica(_) => {
                 defer_mob = true;
                 None
             }
@@ -6017,5 +6091,44 @@ impl Drop for ServerTransferEdit<'_> {
         };
         let (_, src_pin) = self.source.abort_scope_with(&mut src_auth);
         drop(src_pin);
+    }
+}
+
+#[cfg(test)]
+mod family_body_coverage_tests {
+    use super::*;
+    use crate::store::classes_generated::{EqRule, KINDS};
+
+    #[test]
+    fn every_vanilla_kind_family_body_covers_all_declared_class_slots() {
+        for spec in KINDS {
+            let mut body = FamilyBody::for_kind(spec.kind);
+            for slot in spec.layout.slots {
+                if slot.index < 8 {
+                    continue;
+                }
+                match slot.eq {
+                    EqRule::Equals => {
+                        let current = body.read_plain(slot.index).unwrap_or_else(|| {
+                            panic!("{} missing plain slot {}", spec.id, slot.index)
+                        });
+                        assert!(
+                            body.write_plain(slot.index, current).is_some(),
+                            "{} failed to write plain slot {}",
+                            spec.id,
+                            slot.index
+                        );
+                    }
+                    EqRule::Identity => {
+                        assert!(
+                            body.identified_slot(slot.index).is_some(),
+                            "{} missing identity slot {}",
+                            spec.id,
+                            slot.index
+                        );
+                    }
+                }
+            }
+        }
     }
 }

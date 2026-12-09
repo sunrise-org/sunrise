@@ -266,8 +266,14 @@ impl ServerGame<'_> {
             let at = new.mob.center(&new.base).components();
             self.server_play_sound(&format!("minecraft:{sound}"), at, 1.0, 1.0);
         }
-        let NewMob { base, cold, mob } = new;
+        let NewMob {
+            base,
+            cold,
+            mob,
+            rides,
+        } = new;
         let key = self.admit_new_mob(lp, base, cold, mob);
+        self.seat_pending_rides(lp, &rides);
         self.announce_fresh_join(lp, key, id);
         true
     }
@@ -630,11 +636,12 @@ impl ServerGame<'_> {
             return;
         };
         let lv = &lp.common.lv;
+        let rides = self.mob_rides(lp);
         let snapshot: Vec<_> = lv
             .bodies
             .mobs
             .iter()
-            .filter_map(|(k, m)| Some(m.seen(lv.store.base(k)?, None, self.items())))
+            .filter_map(|(k, m)| Some(m.seen(lv.store.base(k)?, &rides, None, self.items())))
             .collect();
         let witnesses = villager_brain::murder_witnesses(
             &mut victim.clone(),

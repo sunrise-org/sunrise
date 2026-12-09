@@ -486,7 +486,9 @@ pub(crate) mod tests {
             assert!(!lp.common.lv.bodies.mobs.get(key).unwrap().persistent);
             assert!(
                 !sunrise_sim::mobs::ai::requires_custom_persistence(
-                    lp.common.lv.bodies.mobs.get(key).unwrap()
+                    7,
+                    lp.common.lv.bodies.mobs.get(key).unwrap(),
+                    &sunrise_sim::mobs::EmptyRides,
                 ),
                 "nothing else keeps it: the click must"
             );
@@ -512,6 +514,21 @@ pub(crate) mod tests {
 pub(crate) mod off_level_tests {
     use super::*;
     use sunrise_gameplay::game::server_side::mounts::dismounts_underwater;
+    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_sim::store::occupant::ServerOccupant;
+
+    fn vehicle_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        rider: u32,
+    ) -> Option<EntityKey> {
+        let rider = entity_key(lp, rider)?;
+        lp.common
+            .lv
+            .store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(rider))?
+            .entity_key()
+    }
 
     #[test]
     #[ignore = "daily"]
@@ -554,7 +571,6 @@ pub(crate) mod off_level_tests {
                         ] {
                             let kind = game.res.mob_types().get(kind).unwrap().clone();
                             let mut mob = Mob::new(kind, 0.0);
-                            mob.extra.mount = mount;
                             mob.fluids.eye_in_water = true;
                             let base = EntityBase::new(
                                 EntityId::new(id).unwrap(),
@@ -564,6 +580,14 @@ pub(crate) mod off_level_tests {
                                 DEFAULT_MAX_AIR,
                             );
                             game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                            if let Some(vehicle) = mount {
+                                assert!(game.start_riding_target(
+                                    lp,
+                                    Target::Mob(id),
+                                    Target::Mob(vehicle),
+                                    true
+                                ));
+                            }
                         }
                         let mut items = game.items().clone();
                         items.set_entity_type_tags(EntityTypeTags::from_ordered(
@@ -577,8 +601,8 @@ pub(crate) mod off_level_tests {
                         game.server_items = Some(std::sync::Arc::new(items));
 
                         game.dismount_underwater_mob_riders(lp);
-                        assert_eq!(game.mob_object(lp, 72).unwrap().extra.mount, Some(71));
-                        assert_eq!(game.mob_object(lp, 74).unwrap().extra.mount, None);
+                        assert_eq!(vehicle_key(lp, 72), entity_key(lp, 71));
+                        assert_eq!(vehicle_key(lp, 74), None);
                     });
                 });
             },
@@ -591,9 +615,14 @@ pub(crate) mod off_level_tests {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                for (id, mount) in [(73, Some(72)), (74, Some(73)), (75, None), (76, Some(75))] {
+                for (id, mount) in [
+                    (72, None),
+                    (73, Some(72)),
+                    (74, Some(73)),
+                    (75, None),
+                    (76, Some(75)),
+                ] {
                     let mut m = sunrise_sim::mobs::Mob::new(pig.clone(), 0.0);
-                    m.extra.mount = mount;
                     m.fluids.eye_in_water = true;
                     let base = EntityBase::new(
                         EntityId::new(id).unwrap(),
@@ -603,10 +632,18 @@ pub(crate) mod off_level_tests {
                         DEFAULT_MAX_AIR,
                     );
                     game.admit_new_mob(lp, base, ColdBase::new(), m);
+                    if let Some(vehicle) = mount {
+                        assert!(game.start_riding_target(
+                            lp,
+                            Target::Mob(id),
+                            Target::Mob(vehicle),
+                            true
+                        ));
+                    }
                 }
                 game.dismount_underwater_mob_riders(lp);
-                assert_eq!(game.mob_object(lp, 74).unwrap().extra.mount, Some(73));
-                assert_eq!(game.mob_object(lp, 76).unwrap().extra.mount, None);
+                assert_eq!(vehicle_key(lp, 74), entity_key(lp, 73));
+                assert_eq!(vehicle_key(lp, 76), None);
             });
         });
     }

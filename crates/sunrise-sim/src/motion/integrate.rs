@@ -252,6 +252,7 @@ impl MotionWorld<'_, '_, '_> {
                 self.block_registries,
                 self.damage_hooks,
                 self.damage_tags,
+                &crate::mobs::EmptyRides,
             )
             .with_player_equipment(self.side.player_equipment())
             .with_reads(self.side.hit_reads()),
@@ -493,6 +494,7 @@ impl MotionWorld<'_, '_, '_> {
                 self.block_registries,
                 self.damage_hooks,
                 self.damage_tags,
+                &crate::mobs::EmptyRides,
             )
             .with_player_equipment(self.side.player_equipment())
             .with_reads(self.side.hit_reads()),
@@ -748,6 +750,7 @@ impl MotionWorld<'_, '_, '_> {
             self.block_registries,
             self.damage_hooks,
             self.damage_tags,
+            &crate::mobs::EmptyRides,
         )
         .with_reads(self.side.hit_reads());
         if let Some(hooks) = crate::block_contact::HOOKS.get() {
@@ -925,6 +928,7 @@ impl MotionWorld<'_, '_, '_> {
                     self.block_registries,
                     self.damage_hooks,
                     self.damage_tags,
+                    &crate::mobs::EmptyRides,
                 )
                 .with_player_equipment(self.side.player_equipment())
                 .with_reads(self.side.hit_reads()),

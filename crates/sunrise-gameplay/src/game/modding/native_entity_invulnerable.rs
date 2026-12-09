@@ -388,6 +388,7 @@ impl crate::game::ServerGame<'_> {
             Some(&self.common.pack.block_registries),
             &self.common.damage_hooks,
             damage_tags,
+            &self.mob_rides(lp),
             sunrise_sim::health::Hurting::Mob(mob, base, &source),
             vanilla,
         )

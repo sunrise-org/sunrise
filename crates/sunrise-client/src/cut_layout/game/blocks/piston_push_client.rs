@@ -50,8 +50,7 @@ mod client_lid_tests {
                     .unwrap()
                     .clone();
                 let shell_at = Vec3::new(6.5, 200.0, 6.5);
-                let mut shell = Mob::new(kind, 0.0);
-                shell.extra.mount = Some(71);
+                let shell = Mob::new(kind, 0.0);
                 let boat_at = Vec3::new(2.5, 200.0, 6.5);
                 let boat = Boat::new("oak".into(), boat_at, 0.0);
                 let boat_key = game.admit_object_replica(
@@ -72,6 +71,7 @@ mod client_lid_tests {
                     shell.bounds_at(shell_at),
                 );
                 lp.common.lv.bodies.mobs.insert(shell_key, shell);
+                game.remote_set_passengers(lp, 71, vec![72]);
                 game.seat_local_on(71);
 
                 let around = Aabb::new(Vec3::new(1.0, 200.0, 1.0), Vec3::new(4.0, 201.0, 8.0));
@@ -95,14 +95,8 @@ mod client_lid_tests {
                 );
                 assert_eq!(player_y(game, lp), 200.0, "a client's own player stays too");
 
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get_mut(shell_key)
-                    .unwrap()
-                    .extra
-                    .mount = None;
+                game.remote_set_passengers(lp, 71, vec![]);
+                game.seat_local_on(71);
                 game.lid_push_local(lp, Lid::Shulker(72), around, lift);
                 assert_eq!(
                     player_y(game, lp),

@@ -1,5 +1,7 @@
 #[cfg(feature = "client")]
 use super::Dim;
+#[cfg(feature = "client")]
+use sunrise_assets::item_model::DisplayContext;
 use sunrise_client::{gfx::CelestialBody, mesher::Vertex};
 #[cfg(feature = "client")]
 use sunrise_core::geometry::{Aabb, Vec3};
@@ -12,7 +14,7 @@ use sunrise_level::environment::Environment;
 #[cfg(feature = "client")]
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 #[cfg(feature = "client")]
-use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant};
 
 #[cfg(feature = "client")]
 pub(in crate::game) struct CrystalDrawFrame<'a> {
@@ -21,38 +23,13 @@ pub(in crate::game) struct CrystalDrawFrame<'a> {
     pub(in crate::game) partial: f32,
 }
 
-/// item/generated's ground display `translation [0, 2, 0]` is 2/16 of a block, and
-/// ThrownItemRenderer draws the eye at scale 1.0.
-pub(in crate::game) const GROUND_LIFT: f32 = 0.125;
-
-/// `ThrownItemRenderer.submit`: the four camera-facing vertices of an eye of ender at `at` (the
-/// entity's position; the quad itself is lifted above it). `right` and `up` are the camera's axes
-/// times the quad's 0.25 half extent.
-pub(in crate::game) fn eye_quad(
-    at: glam::Vec3,
-    right: glam::Vec3,
-    up: glam::Vec3,
-    r: sunrise_client::hud::Rect,
-) -> [Vertex; 4] {
-    // The lift is along the billboard's own up axis (the camera's up, so world +Y only at pitch 0):
-    // item/ender_eye parents item/generated with no display override, so its ground transform's
-    // `translation [0, 2, 0]` = 0.125 blocks applies here.
-    let c = at + up.normalize() * GROUND_LIFT;
-    [
-        (c - right - up, [r.u0, r.v1]),
-        (c + right - up, [r.u1, r.v1]),
-        (c + right + up, [r.u1, r.v0]),
-        (c - right + up, [r.u0, r.v0]),
-    ]
-    .map(|(pos, uv)| Vertex {
-        normal: [0; 4],
-        pos: pos.to_array(),
-        uv,
-        layer: 0,
-        color: 0xFFFF_FFFF,
-        light: (15 * 16) | ((15 * 16) << 8),
-        glint_uv: [0.0, 0.0],
-    })
+/// `EntityType.EYE_OF_ENDER`'s 0.25 by 0.25 box at `at`.
+#[cfg(feature = "client")]
+pub(in crate::game) fn eye_bounds(at: Vec3) -> Aabb {
+    Aabb::new(
+        Vec3::new(at.x - 0.125, at.y, at.z - 0.125),
+        Vec3::new(at.x + 0.125, at.y + 0.25, at.z + 0.125),
+    )
 }
 
 /// SkyRenderer.renderEndFlash's quad: the end_flash `sprite` at height 100, scale 60, turned by
@@ -243,34 +220,51 @@ impl crate::game::ClientGame<'_> {
         }
     }
 
-    /// ThrownItemRenderer: the ender eye item facing the camera.
+    /// `ThrownItemRenderer(context, 1.0, true)`: each eye's synced item on the ground transform, facing the camera, full bright.
     pub(in crate::game) fn eye_geometry(
         &self,
         lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         out: &mut Vec<Vertex>,
     ) {
-        let Some(r) = self.client.gui.atlas.sprites.get("item/ender_eye").copied() else {
-            return;
-        };
         let alpha = self.common.clock.fraction();
-        let (yaw, pitch) = (
-            jmath::to_radians(f64::from(lp.common.pl.yaw)),
-            jmath::to_radians(f64::from(lp.common.pl.pitch)),
-        );
-        let right = glam::Vec3::new(-jmath::cos(yaw) as f32, 0.0, -jmath::sin(yaw) as f32) * 0.25;
-        let up = glam::Vec3::new(
-            (-jmath::sin(yaw) * jmath::sin(pitch)) as f32,
-            jmath::cos(pitch) as f32,
-            (jmath::cos(yaw) * jmath::sin(pitch)) as f32,
-        ) * 0.25;
-        for eye in &self.common.end.eyes {
-            if self.hides_as_camera(lp, eye.id) {
+        let orientation = glam::Mat4::from_quat(self.camera_orientation(lp));
+        for (key, eye) in lp.common.lv.bodies.eyes.iter() {
+            let (Some(base), Some(pose)) = (
+                self.client.replica_store.base(key),
+                self.client.replicas.live_pose(key),
+            ) else {
+                continue;
+            };
+            let (id, pos, previous) = (base.id.get(), base.position(), pose.old_pos);
+            if self.hides_as_camera(lp, id) {
                 continue;
             }
-            let p = eye.previous + (eye.position - eye.previous) * alpha - camera;
-            out.extend(eye_quad(p.as_vec3(), right, up, r));
+            let p = glam::DVec3::new(
+                previous.x + (pos.x - previous.x) * alpha,
+                previous.y + (pos.y - previous.y) * alpha,
+                previous.z + (pos.z - previous.z) * alpha,
+            );
+            let mut owner = super::item_draw::owner_at(p.to_array(), 0.0, "minecraft:eye_of_ender");
+            owner.entity_id = Some(id);
+            let state = self.resolve_item(lp, &eye.item, DisplayContext::Ground, Some(&owner), 0);
+            if state.is_empty() {
+                continue;
+            }
+            let pose = glam::Mat4::from_translation((p - camera).as_vec3()) * orientation;
+            self.mark_motion(
+                out.len(),
+                sunrise_gameplay_common::game::MOTION_OBJECT | u64::from(id),
+            );
+            self.submit_item_world(
+                lp,
+                &state,
+                pose,
+                sunrise_client::mobs::render::FULL_BRIGHT,
+                out,
+            );
         }
+        self.mark_motion(out.len(), 0);
     }
 
     pub(in crate::game::client_side) fn begin_crystal_geometry(
@@ -356,40 +350,56 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
-        let side = self.client_mob_side(lp);
-        let actors = crate::game::client_side::scoreboard_client::ClientActors::new(
-            &self.client,
-            &lp.common.lv,
-        );
-        let world = self.client_mob_world_base(lp, &[], &side, &actors);
-        // EntityType.EYE_OF_ENDER is 0.25 x 0.25.
-        let pushed: Vec<Vec3> = self
-            .common
-            .end
-            .eyes
-            .iter()
-            .map(|e| {
-                let (at, half) = (e.position, 0.125);
-                let bounds = Aabb::new(
-                    Vec3::new(at.x - half, at.y, at.z - half),
-                    Vec3::new(at.x + half, at.y + 0.25, at.z + half),
-                );
-                world
-                    .pushed_by_currents(bounds, Vec3::new(e.velocity.x, e.velocity.y, e.velocity.z))
-            })
-            .collect();
-        for (eye, v) in self.common.end.eyes.iter_mut().zip(pushed) {
-            eye.velocity = glam::DVec3::new(v.x, v.y, v.z);
+        let flights: Vec<(EntityKey, Vec3, f32, f32, Vec3)> = {
+            let side = self.client_mob_side(lp);
+            let actors = crate::game::client_side::scoreboard_client::ClientActors::new(
+                &self.client,
+                &lp.common.lv,
+            );
+            let world = self.client_mob_world_base(lp, &[], &side, &actors);
+            let view = self.client.replica_store.view();
+            lp.common
+                .lv
+                .bodies
+                .eyes
+                .iter()
+                .filter_map(|(key, _)| {
+                    let base = view.base(key)?;
+                    let at = base.position();
+                    let v = world.pushed_by_currents(eye_bounds(at), base.velocity);
+                    Some((key, at, base.yaw, base.pitch, v))
+                })
+                .collect()
+        };
+        let mut edit = self.client.replica_store.edit();
+        for (key, at, yaw, pitch, v) in flights {
+            if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                (pose.old_pos, pose.old_yaw, pose.old_pitch) = (at, yaw, pitch);
+            }
+            let _ = edit.set_position(ClientOccupant(key), at.add_vector(v));
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_velocity(v);
+            }
         }
-        self.common.end.step_remote_eyes();
     }
     /// `EyeOfEnder.tick` on a client: behind each eye (a quarter of its last
     /// move back), four bubbles in water, else a portal particle.
     pub(in crate::game::client_side) fn eye_particles(&mut self, lp: &mut crate::game::ClientTurn) {
-        for i in 0..self.common.end.eyes.len() {
-            let e = &self.common.end.eyes[i];
-            let movement = (e.position - e.previous).to_array();
-            let origin = (e.position - (e.position - e.previous) * 0.25).to_array();
+        let moves: Vec<(Vec3, Vec3)> = lp
+            .common
+            .lv
+            .bodies
+            .eyes
+            .iter()
+            .filter_map(|(key, _)| {
+                let at = self.client.replica_store.base(key)?.position();
+                Some((self.client.replicas.live_pose(key)?.old_pos, at))
+            })
+            .collect();
+        for (previous, at) in moves {
+            let moved = at.subtract(previous);
+            let movement = moved.components();
+            let origin = at.subtract(moved.scale(0.25)).components();
             let block = origin.map(|v| v.floor() as i32);
             let water = self
                 .common

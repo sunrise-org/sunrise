@@ -118,7 +118,12 @@ fn a_hoglin_keeps_cannot_be_hunted_and_is_no_prey() {
     assert!(protected.extra.cannot_be_hunted);
     assert!(
         !protected
-            .seen(&base, None, &crate::items::Items::empty())
+            .seen(
+                &base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty()
+            )
             .huntable
     );
     let saved = mob_to_nbt(
@@ -134,8 +139,13 @@ fn a_hoglin_keeps_cannot_be_hunted_and_is_no_prey() {
         let (base, prey) = mob_from_nbt(&raw, &types, 2, None).unwrap();
         assert!(!prey.extra.cannot_be_hunted);
         assert!(
-            prey.seen(&base, None, &crate::items::Items::empty())
-                .huntable
+            prey.seen(
+                &base,
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty()
+            )
+            .huntable
         );
         let saved = mob_to_nbt(
             &prey,

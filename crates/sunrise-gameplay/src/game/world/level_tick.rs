@@ -182,14 +182,21 @@ impl crate::game::ServerGame<'_> {
         Ok(())
     }
 
-    /// The unified entity walk, then on a running level the work vanilla leaves for after it.
+    /// The cart pushes, the unified entity walk, then on a running level the work vanilla leaves for after it.
     fn tick_entities(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         running: bool,
     ) -> Result<()> {
+        if running {
+            span("push_carts", || self.push_carts(lp));
+        }
         self.tick_entities_walk(lp, running)?;
         if running {
+            self.tick_vehicle_watch(lp);
+            if self.common.is_logical_server() {
+                span("hoppers_catch_items", || self.hoppers_catch_items(lp));
+            }
             self.run_mob_residuals(lp);
             span("mods_leaves_flush", || self.native_leaves_flush(lp));
         }

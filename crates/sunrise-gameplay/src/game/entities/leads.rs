@@ -313,13 +313,14 @@ impl crate::game::ServerGame<'_> {
     }
     /// `Leashable.canHaveALeashAttachedTo` for the mob `key` and a holder whose box centre is `center`.
     pub fn can_attach_lead(&self, lp: &ServerTurn, key: EntityKey, center: glam::DVec3) -> bool {
-        let (Some(m), Some(bounds)) = (
+        let (Some(m), Some(base), Some(bounds)) = (
             lp.common.lv.bodies.mobs.get(key),
+            lp.common.lv.store.base(key),
             lp.common.lv.store.bounds(key),
         ) else {
             return false;
         };
-        if !leash::can_be_leashed(m) || !m.alive() {
+        if !leash::can_be_leashed(m, base.id.get(), &self.mob_rides(lp)) || !m.alive() {
             return false;
         }
         let (lo, hi) = (bounds.min_position(), bounds.max_position());
@@ -857,7 +858,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         }
         // Sneaking with mobs in hand: tie them to this one.
-        if sneaking && leash::can_be_leashed(m) && !m.is_baby() {
+        if sneaking && leash::can_be_leashed(m, id, &self.mob_rides(lp)) && !m.is_baby() {
             let (lo, hi) = (bounds.min_position(), bounds.max_position());
             let center = glam::DVec3::new(
                 (lo.x + hi.x) / 2.0,

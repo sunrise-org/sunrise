@@ -290,7 +290,9 @@ impl Goal for SpiderAttack {
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         // SpiderAttackGoal.canUse: not while it is a vehicle (`isVehicle`:
         // a player or a mob on its back).
-        self.0.can_use(m, cx) && m.rider.is_none() && m.extra.rider.is_none()
+        self.0.can_use(m, cx)
+            && m.rider.is_none()
+            && cx.w.rides.first_passenger(cx.base.id.get()).is_none()
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {

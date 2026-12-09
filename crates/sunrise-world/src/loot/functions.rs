@@ -8,28 +8,29 @@ pub mod display;
 pub mod enchant;
 pub mod item;
 
-use super::access::{LootCx, LootError, LootItems, LootRegistries, RegisteredCall};
+use super::access::{LootError, LootItems, LootRegistries, LootSession, RegisteredCall};
 use super::bind::LootGeneration;
-use super::eval::{apply_function, registered_failure};
+use super::eval::{apply_function_in, registered_failure};
 use super::item_predicates;
 use super::schema::FunctionBody;
 use super::visit::VisitStack;
 use crate::rows::RowRegistry;
 use sunrise_core::identifier::Identifier;
 
-/// Applies one function body to a candidate; its condition and visit-stack entry were handled by `apply_function`.
-pub(super) fn route<I: LootItems>(
+/// Applies one function body to a candidate; its condition and visit-stack entry were handled by `apply_function_in`.
+pub(super) fn route<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     body: &FunctionBody,
     stack: I::Candidate,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
 ) -> Result<I::Candidate, LootError> {
+    let items = session.items();
     match body {
         FunctionBody::Sequence { functions } => {
             let mut stack = stack;
             for &function in functions.iter() {
-                stack = apply_function(gen_, function, stack, cx, visit)?;
+                stack = apply_function_in(gen_, function, stack, session, visit)?;
             }
             Ok(stack)
         }
@@ -39,44 +40,47 @@ pub(super) fn route<I: LootItems>(
             on_fail,
         } => {
             let mut stack = stack;
-            let held = filter_holds(item_filter, &mut stack, cx)?;
+            let held = filter_holds(item_filter, &mut stack, items);
             let branch = if held { on_pass } else { on_fail };
             match branch {
-                Some(function) => apply_function(gen_, *function, stack, cx, visit),
+                Some(function) => apply_function_in(gen_, *function, stack, session, visit),
                 None => Ok(stack),
             }
         }
         FunctionBody::Discard => {
             let mut stack = stack;
-            let edit = cx.ops.items.edit(&mut stack);
+            let edit = items.edit(&mut stack);
             edit.set_item_id("minecraft:air");
             edit.set_count(0);
             Ok(stack)
         }
         FunctionBody::Registered(rule) => {
             let mut stack = stack;
-            let items = cx.ops.items;
-            let call = RegisteredCall {
-                facts: cx.ops.facts,
-                rows: items.registries(),
-                reads: cx.ops.reads,
-                stream: &mut *cx.stream,
-            };
-            rule.rule
-                .apply(call, items.edit(&mut stack))
-                .map_err(|error| {
-                    registered_failure(error, "function", &rule.kind, &rule.location)
-                })?;
+            session.with(|cx| {
+                let call = RegisteredCall {
+                    facts: cx.ops.facts,
+                    rows: items.registries(),
+                    reads: cx.ops.reads,
+                    stream: &mut *cx.stream,
+                };
+                rule.rule
+                    .apply(call, items.edit(&mut stack))
+                    .map_err(|error| {
+                        registered_failure(error, "function", &rule.kind, &rule.location)
+                    })
+            })?;
             Ok(stack)
         }
         FunctionBody::SetCount { .. }
         | FunctionBody::LimitCount { .. }
         | FunctionBody::ApplyBonus { .. }
         | FunctionBody::EnchantedCountIncrease { .. }
-        | FunctionBody::ExplosionDecay => count::apply(gen_, body, stack, cx, visit),
+        | FunctionBody::ExplosionDecay => count::apply(gen_, body, stack, session, visit),
         FunctionBody::EnchantWithLevels { .. }
         | FunctionBody::EnchantRandomly { .. }
-        | FunctionBody::SetEnchantments { .. } => enchant::apply(gen_, body, stack, cx, visit),
+        | FunctionBody::SetEnchantments { .. } => {
+            session.with(|cx| enchant::apply(gen_, body, stack, cx, visit))
+        }
         FunctionBody::SetItem { .. }
         | FunctionBody::SetDamage { .. }
         | FunctionBody::FurnaceSmelt { .. }
@@ -84,7 +88,7 @@ pub(super) fn route<I: LootItems>(
         | FunctionBody::SetRandomPotion { .. }
         | FunctionBody::SetStewEffect { .. }
         | FunctionBody::SetOminousBottleAmplifier { .. } => {
-            item::apply(gen_, body, stack, cx, visit)
+            session.with(|cx| item::apply(gen_, body, stack, cx, visit))
         }
         FunctionBody::SetComponents { .. }
         | FunctionBody::SetCustomData { .. }
@@ -94,24 +98,28 @@ pub(super) fn route<I: LootItems>(
         | FunctionBody::SetAttributes { .. }
         | FunctionBody::SetInstrument { .. }
         | FunctionBody::SetCustomModelData { .. } => {
-            components::apply(gen_, body, stack, cx, visit)
+            session.with(|cx| components::apply(gen_, body, stack, cx, visit))
         }
         FunctionBody::SetContents { .. }
         | FunctionBody::ModifyContents { .. }
-        | FunctionBody::SetLootTable { .. } => contents::apply(gen_, body, stack, cx, visit),
+        | FunctionBody::SetLootTable { .. } => contents::apply(gen_, body, stack, session, visit),
         FunctionBody::SetBookCover { .. }
         | FunctionBody::SetWrittenBookPages { .. }
         | FunctionBody::SetWritableBookPages { .. }
         | FunctionBody::SetBannerPattern { .. }
         | FunctionBody::SetFireworks { .. }
-        | FunctionBody::SetFireworkExplosion { .. } => books::apply(gen_, body, stack, cx, visit),
+        | FunctionBody::SetFireworkExplosion { .. } => {
+            session.with(|cx| books::apply(gen_, body, stack, cx, visit))
+        }
         FunctionBody::SetName { .. }
         | FunctionBody::CopyName { .. }
         | FunctionBody::SetLore { .. }
         | FunctionBody::FillPlayerHead { .. }
         | FunctionBody::ExplorationMap { .. }
         | FunctionBody::SetRandomDyes { .. }
-        | FunctionBody::ToggleTooltips { .. } => display::apply(gen_, body, stack, cx, visit),
+        | FunctionBody::ToggleTooltips { .. } => {
+            session.with(|cx| display::apply(gen_, body, stack, cx, visit))
+        }
     }
 }
 
@@ -119,15 +127,12 @@ pub(super) fn route<I: LootItems>(
 pub(super) fn filter_holds<I: LootItems>(
     filter: &serde_json::Value,
     stack: &mut I::Candidate,
-    cx: &mut LootCx<'_, '_, I>,
-) -> Result<bool, LootError> {
-    let items = cx.ops.items;
+    items: &I,
+) -> bool {
     let view = items.edit(stack).as_view();
-    Ok(item_predicates::matches(
-        filter,
-        view,
-        |registry, tag, id| contains_tag(items, registry, tag, id),
-    ))
+    item_predicates::matches(filter, view, |registry, tag, id| {
+        contains_tag(items, registry, tag, id)
+    })
 }
 
 /// Whether `id` is in `tag` of `registry`: the row tables where the registry has rows, else `LootItems::in_tag`.

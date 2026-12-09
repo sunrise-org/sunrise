@@ -330,18 +330,18 @@ fn roll_weather_table(
             .map(|(id, row)| (RowRegistry::ITEM, id, row)),
         &sources,
     );
+    let items = sunrise_items::items::Items::for_tests(Default::default());
     let loot = LootData::load(
         root,
         &PackOverlay::NONE,
         &defaults,
         |_| {},
-        &crate::game::loot_facts::generation_sources(&tags),
+        &crate::game::loot_facts::generation_sources(&tags, &items),
     )
     .unwrap();
     let id = loot
         .table_id(&Identifier::parse("minecraft:weather_check").unwrap())
         .unwrap();
-    let items = sunrise_items::items::Items::for_tests(Default::default());
     let registries = ItemRegistries::bind(&tags);
     let caps = ItemCaps::new(&items, &registries);
     let layout = ClockLayout::builtin();

@@ -1,6 +1,6 @@
 //! Container loot functions: `set_contents`, `modify_contents`, `set_loot_table`.
 #![deny(clippy::wildcard_enum_match_arm)]
-use super::super::access::{LootCx, LootError, LootItems};
+use super::super::access::{LootError, LootItems, LootSession};
 use super::super::bind::LootGeneration;
 use super::super::eval;
 use super::super::schema::FunctionBody;
@@ -10,14 +10,14 @@ use sunrise_core::nbt::{Compound, Tag};
 
 const CONTAINER_LOOT: &str = "minecraft:container_loot";
 
-pub(super) fn apply<I: LootItems>(
+pub(super) fn apply<'i, I: LootItems + 'i, S: LootSession<'i, I>>(
     gen_: &LootGeneration,
     body: &FunctionBody,
     mut stack: I::Candidate,
-    cx: &mut LootCx<'_, '_, I>,
+    session: &mut S,
     visit: &mut VisitStack,
 ) -> Result<I::Candidate, LootError> {
-    let items = cx.ops.items;
+    let items = session.items();
     match body {
         FunctionBody::SetContents { component, entries } => {
             if is_empty(items.edit(&mut stack).as_view()) {
@@ -25,7 +25,7 @@ pub(super) fn apply<I: LootItems>(
             }
             let mut raw = Vec::new();
             for &entry in entries.iter() {
-                eval::expand_entry(gen_, entry, cx, visit, &mut raw)?;
+                eval::expand_entry_in(gen_, entry, session, visit, &mut raw)?;
             }
             let contents = eval::split_candidates(raw, items);
             items.set_contents(&mut stack, *component, contents)?;
@@ -38,7 +38,7 @@ pub(super) fn apply<I: LootItems>(
                 return Ok(stack);
             }
             items.modify_contents(&mut stack, *component, &mut |inner| {
-                eval::apply_function(gen_, *modifier, inner, cx, visit)
+                eval::apply_function_in(gen_, *modifier, inner, session, visit)
             })?;
         }
         FunctionBody::SetLootTable {

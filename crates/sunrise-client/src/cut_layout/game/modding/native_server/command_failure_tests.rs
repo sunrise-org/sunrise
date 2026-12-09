@@ -324,8 +324,13 @@ fn cart_failure_metadata_keeps_timestamp_and_literal_fragments() {
                     // 65,535 and 65,536 modified UTF-8 bytes, respectively.
                     for (command, first) in [("rejectmetaedge", 32_762), ("rejectmetaover", 32_763)]
                     {
+                        let key = sunrise_gameplay_common::game::commands_common::entity_key_of(
+                            &lp.common.lv.store,
+                            99,
+                        )
+                        .unwrap();
                         game.common
-                            .edit_command_cart(&mut lp.common, 99, |cart| {
+                            .edit_command_cart(&mut lp.common, key, |cart| {
                                 cart.command.set_command(command)
                             })
                             .unwrap();

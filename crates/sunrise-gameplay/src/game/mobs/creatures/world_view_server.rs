@@ -6,6 +6,7 @@ use sunrise_gameplay_common::game::side_ops::{
 };
 use sunrise_items::items::Items;
 use sunrise_level::world::World;
+use sunrise_sim::mobs::MobRides;
 use sunrise_sim::motion::SideLevel;
 use sunrise_world::registry::BlockRegistry;
 
@@ -99,6 +100,21 @@ impl sunrise_sim::mobs::WhoLookup for crate::game::server_side::ServerAtRef<'_, 
     }
 }
 
+/// The level's riding graph for a mob world that outlives any one `ServerMobRides`.
+impl MobRides for crate::game::server_side::ServerAtRef<'_, '_> {
+    fn vehicle(&self, id: u32) -> Option<u32> {
+        self.g.mob_rides(self.lp).vehicle(id)
+    }
+
+    fn first_passenger(&self, id: u32) -> Option<u32> {
+        self.g.mob_rides(self.lp).first_passenger(id)
+    }
+
+    fn passenger_count(&self, id: u32) -> usize {
+        self.g.mob_rides(self.lp).passenger_count(id)
+    }
+}
+
 impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
     pub fn mob_world_base<'s>(&'s self, others: &'s [Seen]) -> MobWorld<'s>
     where
@@ -120,6 +136,7 @@ impl<'a, 'g> crate::game::server_side::ServerAtRef<'a, 'g> {
                 leash_boats: &g.server.leash_boats,
                 teams: self.teams_view(),
                 armor_stands: Some(self),
+                rides: self,
                 lid_openers: &lp.lv.lid_openers,
                 mod_effects: Some(self),
                 mob_hooks: (authoritative && hooks.mob_hooks())

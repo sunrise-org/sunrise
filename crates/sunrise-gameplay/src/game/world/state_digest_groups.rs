@@ -497,7 +497,7 @@ pub(super) fn level(
     decorations(game, lp, shared, &mut out);
     transient(game, lp, shared, items, &mut out);
     end_entities(game, lp, shared, items, &mut out);
-    server_projectiles(lp, &mut out);
+    server_projectiles(game, lp, shared, items, &mut out);
     seats(game, lp).append(&mut out, "seats");
     players(game, lp, items, details).append(&mut out, "players");
     memory::level(game, lp, shared, &mut out);
@@ -630,11 +630,6 @@ fn decorations(
                 )
             })
             .hash(h);
-        e.eye.is_some().hash(h);
-        if let Some(eye) = e.eye {
-            vec3(h, eye.motion);
-            (eye.life, eye.synced_fire, eye.has_visual_fire).hash(h);
-        }
         entity_shared(
             game,
             lp,
@@ -642,9 +637,7 @@ fn decorations(
             id,
             Some(Target::Other(id)),
             Shared {
-                fire: e.eye.map(|eye| eye.fire_ticks),
                 size: e.size_answer,
-                visual_fire: e.eye.map(|eye| eye.has_visual_fire),
                 ..Shared::default()
             },
         );
@@ -928,20 +921,37 @@ fn transient(
     hooks.append(out, "fishing_hooks");
 }
 
-fn server_projectiles(lp: &crate::game::server_side::ServerTurn, out: &mut String) {
+fn server_projectiles(
+    game: &ServerGame<'_>,
+    lp: &crate::game::server_side::ServerTurn,
+    shared: &mut EntityGroups,
+    items: &Items,
+    out: &mut String,
+) {
     let potions = Group::default();
     potions.append(out, "server_thrown_potions");
     let mut eyes = Group::default();
-    for (id, _, e) in rows(lp, &lp.common.lv.bodies.eyes) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.eyes) {
         let h = eyes.row(id);
         (
-            vec_bits(e.position.to_array()),
-            vec_bits(e.velocity.to_array()),
-            vec_bits(e.target.to_array()),
+            vec3_bits(base.position()),
+            vec3_bits(base.velocity),
+            e.target.map(|t| vec_bits(t.to_array())),
             e.life,
             e.survive,
+            base.synced().shared_flag(SHARED_FLAG_ON_FIRE),
+            cold_random(lp, base),
         )
             .hash(h);
+        stack(h, Some(&*e.item), items);
+        entity_shared(
+            game,
+            lp,
+            shared,
+            id,
+            Some(Target::Eye(id)),
+            Shared::of_store(lp, base),
+        );
     }
     eyes.append(out, "server_thrown_eyes");
 }

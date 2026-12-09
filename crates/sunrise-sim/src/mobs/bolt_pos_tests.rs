@@ -48,8 +48,6 @@ fn horse(seed: i64, types: &crate::mobs::MobTypes) -> TestMob {
     let mut m = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
     m.random = LegacyRandom::new(seed);
     m.ground.on_ground = true;
-    // `isVehicle`: a mob's back is enough to bolt.
-    m.extra.rider = Some(9);
     m
 }
 
@@ -63,6 +61,12 @@ fn a_bucking_horse_bolts_only_where_the_filters_allow() {
     use crate::mobs::world::with_built_test_world;
     let mut out = None;
     if !with_built_test_world(&[], shelf, |w, types| {
+        // `isVehicle`: a mob's back is enough to bolt.
+        let rides = crate::mobs::WireRides(vec![(9, 1)]);
+        let w = &MobWorld {
+            rides: &rides,
+            ..w.clone()
+        };
         let mut trials = Vec::new();
         for seed in 0..SEEDS {
             let mut m = horse(seed, types);

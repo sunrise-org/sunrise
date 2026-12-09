@@ -1,7 +1,8 @@
 //! `explosion_detonate`: the blocks and entities a server explosion is about to reach (NeoForge's `ExplosionEvent.Detonate`), and the list of them the listeners leave behind.
 use crate::game::ServerGame;
 use mod_api::EntityId;
-use sunrise_sim::store::{classes_generated::kind_spec, family::Family, key::EntityKey};
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
+use sunrise_sim::store::{family::Family, key::EntityKey};
 
 impl ServerGame<'_> {
     /// `ServerExplosion.explode` posting `onExplosionDetonate`: the entities `level.getEntities(source, box)` lists, which the listeners edit.
@@ -45,7 +46,7 @@ impl ServerGame<'_> {
     ) -> Option<EntityKey> {
         let store = &lp.common.lv.store;
         let key = store.by_id(EntityId::new(id)?)?.entity_key()?;
-        let family = kind_spec(store.base(key)?.kind)?.family;
+        let family = store_family(store.base(key)?.kind)?;
         matches!(
             family,
             Family::Mob

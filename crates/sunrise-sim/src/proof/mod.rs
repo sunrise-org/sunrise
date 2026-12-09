@@ -1,4 +1,6 @@
 //! W1 compile-only proof slices for sunrise-sim.
+#[cfg(test)]
+mod entity_data_schema;
 mod k_tag;
 mod p1_identity;
 mod p2_p7_store;

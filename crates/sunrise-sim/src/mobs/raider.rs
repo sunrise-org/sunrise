@@ -632,7 +632,7 @@ impl Goal for Celebration {
         }
         // Raider.RaiderCelebration.tick: a raider riding a ravager (or any
         // vehicle) does not jump. The roll is skipped too, as in vanilla.
-        if m.extra.mount.is_none()
+        if cx.w.rides.vehicle(cx.base.id.get()).is_none()
             && m.random
                 .next_int_bound(super::goals::reduced(50))
                 .unwrap_or(1)
@@ -816,7 +816,13 @@ mod tests {
             .collect();
         let seen: Vec<Seen> = mobs
             .iter()
-            .map(|m| m.seen(None, &crate::items::Items::empty()))
+            .map(|m| {
+                m.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )
+            })
             .collect();
         let grid = SeenGrid::new(seen.iter().map(|s| s.bounds));
         assert!(
@@ -917,15 +923,18 @@ mod tests {
                     let mut m = TestMob::new(1, Arc::new(k), Vec3::ZERO, 0.0);
                     m.random.set_seed(seed);
                     m.extra.raider = Some(Box::default());
-                    if riding {
-                        m.extra.mount = Some(9);
-                    }
+                    let rides =
+                        crate::mobs::WireRides(if riding { vec![(1, 9)] } else { Vec::new() });
+                    let w = MobWorld {
+                        rides: &rides,
+                        ..w.clone()
+                    };
                     let mut goal = Celebration;
                     let mut test_level = crate::health::TestLevel::new(1);
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut m.base,
-                        w,
+                        w: &w,
                         level: &mut test_level.level(),
                         events: &mut events,
                     };

@@ -1137,6 +1137,7 @@ impl crate::game::ServerGame<'_> {
         let mut leaders: FxHashSet<(i32, i32)> = FxHashSet::default(); // LOOKUP
         let mut ridden: FxHashSet<u32> = FxHashSet::default(); // LOOKUP
         let mut positions: Vec<(EntityKey, u32, Vec3, bool)> = Vec::new();
+        let rides = self.mob_rides(lp);
         for (key, m) in lv.bodies.mobs.iter() {
             let Some(s) = raider::state(m) else { continue };
             let Some(base) = lv.store.base(key) else {
@@ -1148,7 +1149,7 @@ impl crate::game::ServerGame<'_> {
             if let (Some(id), true) = (s.raid_id, s.patrol_leader) {
                 leaders.insert((id, s.wave));
             }
-            if let Some(v) = m.extra.mount {
+            if let Some(v) = sunrise_sim::mobs::MobRides::vehicle(&rides, base.id.get()) {
                 ridden.insert(v);
             }
             positions.push((key, base.id.get(), base.position(), s.active_raid));

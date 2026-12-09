@@ -558,15 +558,19 @@ mod tests {
             br#"{"type":"minecraft:smelting","ingredient":"test:ore","result":{"id":"test:ingot"}}"#,
         )
         .unwrap();
-        let fuel_component =
-            r#"{"minecraft:cooking_fuel": {"burn_time": 200, "speed_multiplier": 1.0}}"#;
-        fs::write(
-            root.join("items.json"),
-            format!(
-                r#"{{"test:ore": {{}}, "test:ingot": {{}}, "test:coal": {fuel_component}, "test:cell": {fuel_component}, "test:husk": {{}}}}"#
-            ),
-        )
-        .unwrap();
+        let stackable = json!({"minecraft:max_stack_size": 64});
+        let fuel_component = json!({
+            "minecraft:max_stack_size": 64,
+            "minecraft:cooking_fuel": {"burn_time": 200, "speed_multiplier": 1.0}
+        });
+        let table = json!({
+            "test:ore": stackable,
+            "test:ingot": stackable,
+            "test:coal": fuel_component,
+            "test:cell": fuel_component,
+            "test:husk": stackable,
+        });
+        fs::write(root.join("items.json"), table.to_string()).unwrap();
         fs::write(
             root.join(sunrise_items::items::MOD_CRAFT_REMAINDERS),
             r#"{"test:cell": "test:husk"}"#,

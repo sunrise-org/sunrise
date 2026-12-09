@@ -3,7 +3,7 @@
 //! the ridden movement and jump, offspring stats and `AbstractEquineModel`.
 use super::finalize::{Attr, base_value, set_base};
 use super::{
-    Mob, MobEvent, MobWorld, Seen, Species,
+    Mob, MobEvent, MobRides, MobWorld, Seen, Species,
     anim::{Poses, State},
     goals::{
         Breed, Cx, Float, FollowParent, Goal, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll,
@@ -466,9 +466,13 @@ impl Goal for MountPanic {
         self.0.stop(m, cx)
     }
 }
+/// A mob, not a player, is the first passenger (the `isMobControlled` overrides read this).
+pub(crate) fn mob_passenger(m: &Mob, id: u32, rides: &dyn MobRides) -> bool {
+    m.rider.is_none() && rides.first_passenger(id).is_some()
+}
 /// `ZombieHorse.isMobControlled`: a mob on its back keeps it from bolting.
-fn mob_controlled_rider(m: &Mob) -> bool {
-    m.species() == Species::ZombieHorse && m.extra.rider.is_some()
+fn mob_controlled_rider(m: &Mob, id: u32, rides: &dyn MobRides) -> bool {
+    m.species() == Species::ZombieHorse && mob_passenger(m, id, rides)
 }
 /// `RunAroundLikeCrazyGoal`: an untamed horse with a rider bolts about until
 /// it is tamed (temper) or throws the rider off.
@@ -492,7 +496,9 @@ impl Goal for RunAroundLikeCrazy {
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         // `RunAroundLikeCrazyGoal.canUse`: `!isMobControlled() && !isTamed()
         // && isVehicle()`; `isVehicle` is any rider, not only the player.
-        if m.extra.tame || mob_controlled_rider(m) || !is_vehicle(m) {
+        let id = cx.base.id.get();
+        if m.extra.tame || mob_controlled_rider(m, id, cx.w.rides) || !is_vehicle(m, id, cx.w.rides)
+        {
             return false;
         }
         // `DefaultRandomPos.getPos(horse, 5, 4)`: ten filtered attempts, the
@@ -507,9 +513,9 @@ impl Goal for RunAroundLikeCrazy {
         }
     }
     #[inline]
-    fn can_continue(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
+    fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         // `canContinueToUse` has no `isMobControlled` check (RunAroundLikeCrazyGoal:47).
-        !m.extra.tame && !m.ai.nav.is_done() && is_vehicle(m)
+        !m.extra.tame && !m.ai.nav.is_done() && is_vehicle(m, cx.base.id.get(), cx.w.rides)
     }
     #[inline]
     fn every_tick(&self) -> bool {
@@ -679,21 +685,20 @@ impl Goal for RandomStand {
 pub(crate) fn hoof_steps(s: Species) -> bool {
     HORSES.contains(&s)
 }
-/// `Entity.isVehicle`: someone on its back, the player steering it
-/// (`rider`) or a mob that boarded it (`extra.rider`).
-pub fn is_vehicle(m: &Mob) -> bool {
-    m.rider.is_some() || m.extra.rider.is_some()
+/// `Entity.isVehicle`: someone on its back, the player steering it (`rider`) or any passenger in the level's riding graph.
+pub fn is_vehicle(m: &Mob, id: u32, rides: &dyn MobRides) -> bool {
+    m.rider.is_some() || rides.first_passenger(id).is_some()
 }
 /// `SkeletonHorse.getSwimSound`: an undead horse splashes its own way. In the
 /// water it swims; on the ground a horse with nobody on it splashes, and a
 /// ridden one counts on the same `gallopSoundCounter` its hoof steps use, so
 /// it splashes for the first five steps, then gallops through the water every
 /// third and swims in between.
-pub(crate) fn skeleton_horse_swim_sound(m: &mut Mob) -> &'static str {
+pub(crate) fn skeleton_horse_swim_sound(m: &mut Mob, ridden: bool) -> &'static str {
     if !m.ground.on_ground {
         return "entity.skeleton_horse.swim";
     }
-    if !is_vehicle(m) {
+    if !ridden {
         return "entity.skeleton_horse.step_water";
     }
     m.ai.steps.gallop += 1;
@@ -1540,17 +1545,16 @@ mod tests {
     /// through the water every third step and a swim sound in between.
     #[test]
     fn a_skeleton_horse_splashes_and_swims_with_its_own_sounds() {
-        let sound = |m: &mut Mob| crate::mobs::ai::swim_sound(m);
+        let sound = |m: &mut Mob, ridden: bool| crate::mobs::ai::swim_sound(m, ridden);
         let (mut m, _) = equine(1, Species::SkeletonHorse, "minecraft:skeleton_horse");
         // In the water it swims; every other animal's default is the generic
         // splash (Entity.getSwimSound).
         m.ground.on_ground = false;
-        assert_eq!(sound(&mut m), "entity.skeleton_horse.swim");
+        assert_eq!(sound(&mut m, false), "entity.skeleton_horse.swim");
         // Standing on the ground with nobody on it, it splashes.
         m.ground.on_ground = true;
-        assert_eq!(sound(&mut m), "entity.skeleton_horse.step_water");
-        m.extra.rider = Some(9);
-        let ridden: Vec<&str> = (0..9).map(|_| sound(&mut m)).collect();
+        assert_eq!(sound(&mut m, false), "entity.skeleton_horse.step_water");
+        let ridden: Vec<&str> = (0..9).map(|_| sound(&mut m, true)).collect();
         assert_eq!(
             ridden,
             [
@@ -1568,7 +1572,7 @@ mod tests {
         assert_eq!(m.ai.steps.gallop, 9);
         // A plain horse keeps the generic splash.
         let (mut horse, _) = equine(2, Species::Horse, "minecraft:horse");
-        assert_eq!(sound(&mut horse), "entity.generic.swim");
+        assert_eq!(sound(&mut horse, false), "entity.generic.swim");
     }
 
     /// `SkeletonHorse.playSwimSound`: 0.3 on the ground, and no more than 0.1
@@ -1598,9 +1602,8 @@ mod tests {
         let (mut horse, mut horse_base) = horse(Species::Horse);
         crate::mobs::set_base_position(&mut horse_base, Vec3::new(0.5, 1.0, 0.5));
         horse.ground.on_ground = true;
-        horse.extra.rider = Some(9);
         let (mut zombie, mut zombie_base) = zombie_horse();
-        zombie.extra.rider = Some(9);
+        let rides = crate::mobs::WireRides(vec![(9, horse_base.id.get())]);
         let mut outcomes = Vec::new();
         if !with_built_test_world(
             &[],
@@ -1628,6 +1631,11 @@ mod tests {
                 }
             },
             |w, _| {
+                let world = crate::mobs::MobWorld {
+                    rides: &rides,
+                    ..w.clone()
+                };
+                let w = &world;
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 for (m, base) in [
@@ -1694,7 +1702,11 @@ mod follow_mommy_tests {
                 .map(|(i, (name, x, bred))| {
                     let mut m = mob(i as u32 + 2, name, Vec3::new(*x, 1.0, 0.5));
                     m.extra.bred = *bred;
-                    m.seen(None, &crate::items::Items::empty())
+                    m.seen(
+                        &crate::mobs::EmptyRides,
+                        None,
+                        &crate::items::Items::empty(),
+                    )
                 })
                 .collect();
             let mut foal = mob(1, "minecraft:horse", Vec3::new(0.5, 1.0, 0.5));

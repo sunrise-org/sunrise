@@ -18,7 +18,11 @@ fn crowd(types: &crate::mobs::MobTypes) -> Vec<Seen> {
             let mut p = TestMob::new(id, kind, Vec3::new(x, 64.0, 0.5), 0.0);
             p.no_ai = true;
             p.no_gravity = true;
-            p.seen(None, &crate::items::Items::empty())
+            p.seen(
+                &crate::mobs::EmptyRides,
+                None,
+                &crate::items::Items::empty(),
+            )
         })
         .collect()
 }

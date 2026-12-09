@@ -5,7 +5,6 @@ use sunrise_items::items::BlockLootRoll;
 impl GameLevel<'_> {
     /// NeoForge's `EnchantedBlockLootEvent`: a mod changes the enchantment level a block's loot table reads (authoritative levels only).
     #[inline(always)]
-    #[allow(dead_code)]
     pub(in crate::game) fn native_enchanted_block_loot(
         &self,
         call: super::fire::EnchantedBlockLootCall<'_>,
@@ -17,7 +16,7 @@ impl GameLevel<'_> {
         &mut self,
         pos: BlockPos,
         state: BlockStateId,
-        _entity: Option<EntityRef>,
+        entity: Option<EntityRef>,
         roll: BlockLootRoll<'_>,
         source: Option<&sunrise_world::loot::copy::BlockSource>,
     ) -> Vec<ItemStack> {
@@ -39,7 +38,6 @@ impl GameLevel<'_> {
         let Some(table) = self.items.block_loot_table(self.registry, state) else {
             return Vec::new();
         };
-        // The roll reads enchantment levels from the tool itself, so `native_enchanted_block_loot` has no read to answer yet.
         self.roll_block_table(BlockTableRoll {
             table: &table,
             pos,
@@ -47,6 +45,7 @@ impl GameLevel<'_> {
             kind: BlockRollKind::Break,
             roll,
             source: source.or(captured.as_deref()),
+            entity,
         })
         .unwrap_or_else(|error| {
             log::error!("block loot {table} at {pos:?}: {error}");

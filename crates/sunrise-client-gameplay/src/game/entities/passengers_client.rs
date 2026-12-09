@@ -11,6 +11,7 @@ use sunrise_gameplay_common::game::seats_common::Seat;
 use sunrise_gameplay_common::minecart_seat::cart_seat_offset;
 use sunrise_level::camera_math::wrap_degrees;
 use sunrise_level::fast_hash::FxHashMap;
+use sunrise_sim::mobs::MobRides as _;
 use sunrise_sim::mobs::drops::is_animal;
 use sunrise_sim::mobs::riders;
 use sunrise_sim::store::base::EntityBase;
@@ -694,6 +695,7 @@ impl ClientGame<'_> {
                         rider.kind.flags.entity_tag_slot,
                         sunrise_items::items::EntityTypeTags::NON_CONTROLLING_RIDER,
                     ),
+                    self.mob_rides().first_passenger(v),
                 );
                 let takes_body = riders::takes_vehicle_body(vehicle, rider, controlling);
                 let vehicle_width = vehicle.width();

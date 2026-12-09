@@ -1057,7 +1057,7 @@ impl crate::game::ServerGame<'_> {
             items.clone(),
             self.common.res.biomes(),
             items.loot_generation_arc(),
-            crate::game::loot_facts::owned_generation_sources(Arc::new(tags)),
+            crate::game::loot_facts::owned_generation_sources(Arc::new(tags), &items),
         );
         let opened_packs = self.with_turn(|g, lp| g.finish_open_world(lp, prepared))?;
         // WorldLoader: the world's packs must load before the server starts. The data store is read

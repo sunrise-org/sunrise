@@ -2,10 +2,10 @@
 use super::Keys;
 use super::actors::ActorRef;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use sunrise_gameplay_common::game::seats_common::Seat;
 use sunrise_sim::store::{
-    classes_generated::kind_spec,
     family::Family,
     occupant::ServerOccupant,
     riding_authority::{accepts_passenger_kind, can_serialize_vehicle_kind},
@@ -17,7 +17,7 @@ pub(in crate::game::server_side) fn saves_with_chunk(kind: mod_api::EntityTypeKe
 }
 
 /// The families Sunrise keeps as a compound with no seats of their own.
-const fn has_static_seat(family: Family) -> bool {
+pub(in crate::game) const fn has_static_seat(family: Family) -> bool {
     matches!(
         family,
         Family::ArmorStand | Family::General | Family::Other | Family::Cloud
@@ -53,21 +53,36 @@ impl crate::game::ServerGame<'_> {
         let ServerOccupant::Entity(key) = self.level_occupant(lp, id)? else {
             return None;
         };
-        let base = lp
-            .common
-            .lv
-            .store
-            .view()
-            .base(key)
-            .filter(|b| !b.is_removed())?;
-        if !admits(kind_spec(base.kind)?.family) || !accepts_passenger_kind(base.kind) {
+        self.static_seat(lp, key, admits)
+    }
+
+    /// The seat of the entity at `key` when its family is one `admits` takes and its type accepts passengers.
+    pub(in crate::game) fn static_seat(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: sunrise_sim::store::key::EntityKey,
+        admits: impl FnOnce(Family) -> bool,
+    ) -> Option<Seat> {
+        let lv = &lp.common.lv;
+        let view = lv.store.view();
+        let base = view.base(key).filter(|b| !b.is_removed())?;
+        let family = store_family(base.kind)?;
+        if !admits(family) || !accepts_passenger_kind(base.kind) {
             return None;
         }
-        Some(Seat::general(
-            u32::from(&base.kind) as usize,
-            base.position(),
-            base.yaw,
-        ))
+        if family == Family::General {
+            let row = lv.bodies.general.get(key)?;
+            return Some(Seat::general(row.type_slot, base.position(), base.yaw));
+        }
+        // `Entity.getDefaultPassengerAttachmentPoint`: the top center of the vehicle's current box.
+        let size = view.bounds(key)?.size();
+        Some(Seat {
+            position: base.position(),
+            height: size.y,
+            width: size.x as f32,
+            attachment: [0.0, size.y, 0.0],
+            yaw: 0.0,
+        })
     }
 
     /// Seats the player in place on such a vehicle; `start_riding` tells its client (`ServerPlayer.startRiding`: at once, as a teleport).
@@ -150,13 +165,8 @@ impl crate::game::ServerGame<'_> {
         }
         use sunrise_gameplay_common::game::native_hooks::rider_position::GameHooks as _;
         let overridden = vehicle_at.entity_key().and_then(|key| {
-            let kind = lp.common.lv.store.view().base(key)?.kind;
-            self.rider_position_override(
-                lp,
-                u32::from(&kind) as usize,
-                vehicle,
-                self.own_entity_id(lp) as u32,
-            )
+            let slot = self.general_type_slot(lp, key)?;
+            self.rider_position_override(lp, slot, vehicle, self.own_entity_id(lp) as u32)
         });
         let at = overridden.unwrap_or_else(|| seat.player_seat());
         if let Some(p) = lp.common.pl.player.as_mut() {

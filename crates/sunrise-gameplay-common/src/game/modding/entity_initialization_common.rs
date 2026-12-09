@@ -44,25 +44,21 @@ impl EntityInitialization {
     }
 }
 
-impl crate::game::CommonGame<'_> {
-    pub fn forget_entity_initialization(
+pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
+    fn forget_entity_initialization(
         &mut self,
-        lp: &mut crate::game::CommonTurn,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
         holder: Holder,
     ) {
         if let Holder::Entity(id) = holder
-            && let Some(id) = mod_api::EntityId::new(id)
-            && let Some(sunrise_sim::store::occupant::ServerOccupant::Entity(key)) =
-                lp.lv.store.by_id(id)
-            && let Some(mob) = lp.lv.bodies.mobs.get_mut(key)
+            && let Some(key) = self.side_entity_key_of_wire(lp, id)
+            && let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key)
         {
             mob.accepted_hit = None;
         }
         self.entity_initialization.initialized.remove(&holder);
     }
-}
 
-pub trait EntityInitializationCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// Tell the listeners about a new entity of type `kind`, unless it was already told.
     fn initialize_entity(
         &mut self,

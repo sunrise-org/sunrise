@@ -49,7 +49,11 @@ fn zombie(id: u32, invulnerable: bool) -> Seen {
     kind.species = Species::Zombie;
     let mut m = TestMob::new(id, Arc::new(kind), Vec3::new(2.5, 64.0, 0.5), 0.0);
     m.invulnerable_flag = invulnerable;
-    m.seen(None, &crate::items::Items::empty())
+    m.seen(
+        &crate::mobs::EmptyRides,
+        None,
+        &crate::items::Items::empty(),
+    )
 }
 
 fn dig_cooldown(m: &mut Mob) -> i64 {

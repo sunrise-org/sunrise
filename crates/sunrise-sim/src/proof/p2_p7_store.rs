@@ -89,6 +89,15 @@ mod tests {
         Aabb::new(pos, pos.add_vector(Vec3::new(0.7, 0.7, 0.7)))
     }
 
+    fn pufferfish_box(at: Vec3) -> Aabb {
+        let half = f64::from(0.35_f32) / 2.0;
+        let side = f64::from(0.35_f32);
+        Aabb::new(
+            Vec3::new(at.x - half, at.y, at.z - half),
+            Vec3::new(at.x + half, at.y + side, at.z + half),
+        )
+    }
+
     struct Harness {
         lives: LevelLives,
         dir: ServerDirectory,
@@ -1106,9 +1115,10 @@ mod tests {
                 write_pose_in(&mut edit, key, EntityPose::Swimming),
                 Changed::Changed
             );
+            assert_eq!(edit.view().bounds(key), Some(pufferfish_box(home)));
             assert_eq!(
                 edit.set_bounds(o, 0.6, 0.6, 0.4, swim_home),
-                Some(bounds_before)
+                Some(pufferfish_box(home))
             );
             let delta = home.vector_to(next);
             let mut gate = MoveGate::arm(MoverType::SelfMovement, delta);
@@ -1137,7 +1147,7 @@ mod tests {
                     )
                 })
                 .count();
-            assert_eq!(derived, 2);
+            assert_eq!(derived, 3);
             assert!(inverse.iter().any(|i| matches!(
                 i,
                 Inverse::Moved {
@@ -1169,6 +1179,7 @@ mod tests {
         let key = h.spawn_at(1, Vec3::new(1.0, 64.0, 1.0), false);
         let o = occ(key);
         let before = synced_of(&h.store, key);
+        let bounds_before = h.store.bounds(key).expect("bounds");
         assert_eq!(size_of::<EntityPose>(), 1);
         assert_eq!((before.bits, before.dirty), (0, 0));
 
@@ -1216,21 +1227,37 @@ mod tests {
                 SyncedHost::read_plain(edit.store(), o, BASE_SLOT_POSE),
                 Some(Value::Id(5))
             );
+            assert_eq!(
+                edit.view().bounds(key),
+                Some(pufferfish_box(Vec3::new(1.0, 64.0, 1.0)))
+            );
             let slots: Vec<u8> = edit
                 .store()
                 .journal()
                 .inverse()
                 .iter()
-                .map(|inverse| match inverse {
+                .filter_map(|inverse| match inverse {
                     Inverse::Synced {
                         slot, was_dirty, ..
                     } => {
                         assert!(!was_dirty);
-                        *slot
+                        Some(*slot)
                     }
+                    Inverse::Derived {
+                        undo: DerivedUndo::Bounds { .. },
+                        ..
+                    } => None,
                     other => panic!("unexpected inverse {other:?}"),
                 })
                 .collect();
+            assert_eq!(edit.store().journal().inverse().len(), 5);
+            assert!(matches!(
+                &edit.store().journal().inverse()[4],
+                Inverse::Derived {
+                    undo: DerivedUndo::Bounds { width, height, eye_height, aabb },
+                    ..
+                } if (*width, *height, *eye_height) == (0.35, 0.35, 0.0) && *aabb == bounds_before
+            ));
             assert_eq!(
                 slots,
                 [
@@ -1250,6 +1277,7 @@ mod tests {
             assert!(edit.abort());
         }
         assert_eq!(synced_of(&h.store, key), before);
+        assert_eq!(h.store.bounds(key), Some(bounds_before));
         assert_eq!(
             SyncedHost::read_plain(&h.store, o, BASE_SLOT_NO_GRAVITY),
             Some(Value::Bool(false))

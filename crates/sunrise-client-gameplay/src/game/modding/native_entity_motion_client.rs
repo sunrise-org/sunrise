@@ -2,9 +2,7 @@ use mod_api::{EntityId, EntityReadError, EntityRef, MoveCause, MoveWriteError};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::CollisionContext;
 use sunrise_gameplay_common::game::commands_common::Target;
-use sunrise_gameplay_common::game::entity::{
-    DragonPartRef, Entity as _, EntityProjection as _, with_common_entity_projection,
-};
+use sunrise_gameplay_common::game::entity::{DragonPartRef, Entity as _, EntityProjection as _};
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::fishing_common::bounds;
 use sunrise_gameplay_common::game::native_entity_motion_values::corners;
@@ -845,10 +843,16 @@ impl crate::game::ClientGame<'_> {
                 )));
             }
             Target::Cushion(_) | Target::Frame(_) | Target::Painting(_) => {
-                with_common_entity_projection(&lp.common, &self.common, t, |entity| {
-                    entity.projected_raw_bounds()
-                })
-                .flatten()?
+                let key = self.client_walk_entity(uid)?;
+                let bodies = &lp.common.lv.bodies;
+                match t {
+                    Target::Painting(_) => bodies.paintings.get(key)?.bounds(),
+                    Target::Frame(_) => bodies.item_frames.get(key)?.bounds(),
+                    _ => bodies
+                        .cushions
+                        .get(key)?
+                        .bounds_at(self.client.replica_store.base(key)?.position()),
+                }
             }
             _ => return None,
         };

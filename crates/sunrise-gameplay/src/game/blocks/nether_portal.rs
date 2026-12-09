@@ -18,12 +18,12 @@ use sunrise_core::{
 };
 use sunrise_gameplay::teleport_transition::{TeleportMotion, Transition, cart_known_movement_with};
 use sunrise_gameplay_common::game::entity::Entity as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_sim::mobs::{Species, spawn_rules};
 use sunrise_sim::nether_portal::{ENTITY_DELAY, PLAYER_DELAY, PortalState};
 use sunrise_sim::store::{
-    base::EntityBase, classes_generated::kind_spec, family::Family, key::EntityKey,
-    occupant::ServerOccupant, owner::ServerTarget,
+    base::EntityBase, family::Family, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
 };
 use sunrise_world::level::flags as level_flags;
 use {
@@ -57,9 +57,9 @@ macro_rules! server_entity {
     }};
 }
 
-/// The family of a live entity's generated kind; a kind a mod registered has none.
+/// The storage family of a live entity's kind.
 fn family_of(base: &EntityBase) -> Option<Family> {
-    kind_spec(base.kind).map(|spec| spec.family)
+    store_family(base.kind)
 }
 
 /// The store key of entity `id` in the level in place.

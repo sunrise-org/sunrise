@@ -4,7 +4,7 @@
 //! the rider's goals use), and the saved jockey fields. The game links the
 //! two (`game/entities/passengers.rs`) and spawns the jockeys.
 use super::{
-    LiveMobs, Mob, MobRows, MobWorld, Seen, Species,
+    LiveMobs, Mob, MobRides, MobRows, MobWorld, Seen, Species,
     goals::{JUMP, LOOK, MOVE, TARGET},
 };
 use crate::store::{base::EntityBase, key::EntityKey};
@@ -13,8 +13,6 @@ use sunrise_core::nbt::Tag;
 
 /// The goal flags a controlling passenger takes from its vehicle.
 const CONTROLLED: u8 = MOVE | JUMP | LOOK;
-/// `Entity.removePassenger`: a passenger that got off cannot board for 60 ticks.
-const BOARDING_COOLDOWN: i32 = 60;
 /// `Piglin.startRiding`: how many baby piglins stack on one hoglin.
 pub const MAX_PASSENGERS_ON_ONE_HOGLIN: i32 = 3;
 
@@ -323,29 +321,6 @@ pub fn seat(attachment: [f64; 3], rider_offset: f64, at: Vec3, yaw: f32) -> Vec3
     Vec3::new(at.x + x, at.y + y - rider_offset, at.z + z)
 }
 
-/// `Entity.startRiding`: the link it makes, `rider` on `vehicle` as its first
-/// passenger (`addPassenger`).
-pub fn link(mobs: &mut impl MobRows, rider: u32, vehicle: u32) {
-    if rider == vehicle {
-        return;
-    }
-    if let Some(m) = super::mob_by_id(mobs, rider) {
-        super::shulker::on_start_riding(m);
-        m.extra.mount = Some(vehicle);
-        m.extra.passenger = true;
-    }
-    if let Some(m) = super::mob_by_id(mobs, vehicle)
-        && m.extra.rider.is_none()
-    {
-        m.extra.rider = Some(rider);
-    }
-}
-/// The mob row with wire id `id`, removed or not.
-fn find(mobs: &impl MobRows, id: u32) -> Option<&Mob> {
-    mobs.key_of(id)
-        .and_then(|key| mobs.row(key))
-        .map(|(m, _)| m)
-}
 /// `canAddPassenger` with `aboard` passengers on `v`: a camel takes another
 /// while it carries at most two (`Camel`: `getPassengers().size() <= 2`, a baby
 /// too), a happy ghast up to four, anything else only when empty (`Entity`).
@@ -354,73 +329,6 @@ pub fn can_add_passenger(v: &Mob, aboard: usize) -> bool {
         s if super::camel::is_camel(s) => aboard <= 2,
         Species::HappyGhast => aboard < 4,
         _ => aboard == 0,
-    }
-}
-/// `Piglin.getTopPassenger`: down the chain of first passengers from
-/// `vehicle`, stopping at the `counter`th seat.
-fn top_passenger(mobs: &impl MobRows, vehicle: u32, counter: i32) -> u32 {
-    let first = find(mobs, vehicle).and_then(|m| m.extra.rider);
-    match first {
-        Some(passenger) if counter != 1 => top_passenger(mobs, passenger, counter - 1),
-        _ => vehicle,
-    }
-}
-/// `Piglin.startRiding` over `Entity.startRiding` for two mobs: a baby piglin
-/// that boards a hoglin sits on the top of up to three piglins stacked on it.
-/// Not the vehicle it is on already, nor one it carries itself, and only
-/// after its boarding cooldown, onto a vehicle with no passenger
-/// (`canRide`, `canAddPassenger`). Returns whether it boarded.
-pub fn start_riding(mobs: &mut impl MobRows, rider: u32, vehicle: u32) -> bool {
-    // `Shulker.startRiding` puts its attach face back before the ride is
-    // decided, so a shulker that is refused still ends up lid up.
-    if let Some(m) = super::mob_by_id(mobs, rider) {
-        super::shulker::on_start_riding(m);
-    }
-    let Some(r) = find(mobs, rider) else {
-        return false;
-    };
-    let on_hoglin = find(mobs, vehicle).is_some_and(|m| m.species() == Species::Hoglin);
-    let vehicle = if r.species() == Species::Piglin && r.is_baby() && on_hoglin {
-        top_passenger(mobs, vehicle, MAX_PASSENGERS_ON_ONE_HOGLIN)
-    } else {
-        vehicle
-    };
-    if rider == vehicle || r.extra.mount == Some(vehicle) {
-        return false;
-    }
-    // Nothing that rides the rider (through any number of vehicles) can be
-    // its vehicle.
-    let mut up = Some(vehicle);
-    while let Some(v) = up {
-        up = find(mobs, v).and_then(|m| m.extra.mount);
-        if up == Some(rider) {
-            return false;
-        }
-    }
-    let Some(v) = find(mobs, vehicle) else {
-        return false;
-    };
-    let mut mounted = 0;
-    mobs.for_each(&mut |m, _| mounted += usize::from(m.extra.mount == Some(vehicle)));
-    let count = usize::from(v.rider.is_some()) + mounted.max(usize::from(v.extra.rider.is_some()));
-    if r.extra.boarding_cooldown > 0 || !can_add_passenger(v, count) {
-        return false;
-    }
-    link(mobs, rider, vehicle);
-    true
-}
-/// `LivingEntity.stopRiding` for the mob itself: it leaves its vehicle (which
-/// forgets it when the riders are next synced), cannot board again for 60
-/// ticks (`Entity.removePassenger`) and is set down at `at`, where
-/// `dismountVehicle` puts it (`dismountTo`), or stays where it is.
-pub fn stop_riding(m: &mut Mob, base: &mut EntityBase, at: Option<Vec3>) {
-    if m.extra.mount.take().is_none() {
-        return;
-    }
-    m.extra.passenger = false;
-    m.extra.boarding_cooldown = BOARDING_COOLDOWN;
-    if let Some(at) = at {
-        super::living::teleports::snap_to(m, base, at);
     }
 }
 /// `Animal.getDismountLocationForPassenger` for a standing passenger of
@@ -511,14 +419,14 @@ const NON_PATHFINDERS: [Species; 3] = [Species::Bat, Species::Ghast, Species::Ph
 fn ranged(s: Species) -> bool {
     RANGED_RIDERS.contains(&s)
 }
-/// `Mob.getControllingPassenger`: NoAI belongs to the vehicle, not its rider.
-fn controller<'a>(m: &Mob, w: &'a MobWorld) -> Option<&'a Seen> {
+/// `Mob.getControllingPassenger` of the mob `id`: NoAI belongs to the vehicle, not its rider.
+fn controller<'a>(id: u32, m: &Mob, w: &'a MobWorld) -> Option<&'a Seen> {
     if m.no_ai {
         return None;
     }
-    m.extra
-        .rider
-        .and_then(|id| w.passenger_object(id))
+    w.rides
+        .first_passenger(id)
+        .and_then(|rider| w.passenger_object(rider))
         .filter(|r| {
             r.alive
                 && !w.entity_tag_bit(&r.kind, crate::items::EntityTypeTags::NON_CONTROLLING_RIDER)
@@ -528,7 +436,7 @@ fn controller<'a>(m: &Mob, w: &'a MobWorld) -> Option<&'a Seen> {
 /// Ravager.updateControlFlags permits a rider in `#minecraft:raiders` (the resolved
 /// tag, so a data pack's change applies), unlike Mob.updateControlFlags.
 pub fn drive(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
-    let rider = controller(m, w);
+    let rider = controller(base.id.get(), m, w);
     let disabled = rider.is_some_and(|r| {
         m.species() != Species::Ravager
             || !w.entity_tag_bit(&r.kind, crate::items::EntityTypeTags::RAIDERS)
@@ -562,8 +470,9 @@ pub fn drive(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
         m.nav_move_to_entity(base, w, [t.position.x, t.position.y, t.position.z], 0, 1.0);
     }
 }
-pub fn mob_controlled(m: &Mob, w: &MobWorld) -> bool {
-    controller(m, w).is_some()
+/// Whether a passenger steers the mob `id`.
+pub fn mob_controlled(id: u32, m: &Mob, w: &MobWorld) -> bool {
+    controller(id, m, w).is_some()
 }
 /// `Mob.getControllingPassenger` is `rider`: the vehicle's first passenger (a
 /// player aboard sits first, `Entity.addPassenger`), the vehicle not NoAI,
@@ -575,11 +484,9 @@ pub fn controls_vehicle(
     rider: &EntityBase,
     player_aboard: bool,
     non_controlling: bool,
+    first_passenger: Option<u32>,
 ) -> bool {
-    !vehicle.no_ai
-        && !player_aboard
-        && !non_controlling
-        && vehicle.extra.rider == Some(rider.id.get())
+    !vehicle.no_ai && !player_aboard && !non_controlling && first_passenger == Some(rider.id.get())
 }
 /// Whether a mob rider takes its mob vehicle's `yBodyRot` each tick, as
 /// 26.3 does in `AbstractHorse.positionRider` and `Chicken.positionRider`
@@ -615,14 +522,19 @@ struct NavigationLoan<'a> {
 }
 
 impl<'a> NavigationLoan<'a> {
-    fn new(rider: &'a mut Mob, vehicle: &'a mut Mob, vehicle_base: &EntityBase) -> Self {
+    fn new(
+        rider: &'a mut Mob,
+        vehicle: &'a mut Mob,
+        vehicle_base: &EntityBase,
+        vehicle_passenger: bool,
+    ) -> Self {
         let body = vehicle.path_mob(vehicle_base);
         std::mem::swap(&mut rider.ai.nav, &mut vehicle.ai.nav);
         rider.ai.navigation_redirect = Some(Box::new(super::nav::Redirect {
             own: std::mem::take(&mut vehicle.ai.nav),
             body,
             follow_range: vehicle.attrs.follow_range as f32,
-            passenger: vehicle.extra.mount.is_some(),
+            passenger: vehicle_passenger,
             in_liquid: vehicle.is_in_liquid(),
         }));
         Self { rider, vehicle }
@@ -893,11 +805,12 @@ fn navigation_owner(mobs: &impl MobRows, key: EntityKey, w: &MobWorld) -> Entity
         return owner;
     }
     // Each hop is steered by the previous owner, so a mount cycle returns to `key` and stops.
-    while let Some((rider, rider_base)) = mobs.row(owner)
-        && let Some(vehicle_key) = rider.extra.mount.and_then(|id| mobs.key_of(id))
+    while let Some((_, rider_base)) = mobs.row(owner)
+        && let Some(vehicle_id) = w.rides.vehicle(rider_base.id.get())
+        && let Some(vehicle_key) = mobs.key_of(vehicle_id)
         && vehicle_key != key
         && let Some((vehicle, _)) = mobs.row(vehicle_key)
-        && controller(vehicle, w).is_some_and(|r| r.id == rider_base.id.get())
+        && controller(vehicle_id, vehicle, w).is_some_and(|r| r.id == rider_base.id.get())
     {
         owner = vehicle_key;
     }
@@ -934,7 +847,8 @@ fn tick_with<R>(
         let ((rider, base), (vehicle, vehicle_base)) = mobs
             .pair_mut(key, owner)
             .expect("rider and vehicle are distinct and present");
-        let loan = NavigationLoan::new(rider, vehicle, vehicle_base);
+        let passenger = w.rides.vehicle(vehicle_base.id.get()).is_some();
+        let loan = NavigationLoan::new(rider, vehicle, vehicle_base, passenger);
         return step(loan.rider, base, w, level, events);
     }
     mobs.with_rest(
@@ -946,7 +860,8 @@ fn tick_with<R>(
                 scoped.live_mobs = Some(live);
                 return step(rider, base, &scoped, level, events);
             };
-            let loan = NavigationLoan::new(rider, vehicle, vehicle_base);
+            let passenger = w.rides.vehicle(vehicle_base.id.get()).is_some();
+            let loan = NavigationLoan::new(rider, vehicle, vehicle_base, passenger);
             let live = LiveWithVehicle {
                 rest: live,
                 vehicle: (&*loan.vehicle, &*vehicle_base),
@@ -959,8 +874,8 @@ fn tick_with<R>(
     .expect("rider and vehicle are present")
 }
 /// `Mob.requiresCustomPersistence`: a passenger never despawns.
-pub fn keeps_alive(m: &Mob) -> bool {
-    m.extra.mount.is_some()
+pub fn keeps_alive(id: u32, rides: &dyn MobRides) -> bool {
+    rides.vehicle(id).is_some()
 }
 
 /// `IsChickenJockey`, `SkeletonTrap` and `SkeletonTrapTime`.
@@ -999,6 +914,7 @@ pub fn read_nbt(m: &mut Mob, tag: &Tag) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mobs::{EmptyRides, WireRides};
 
     struct Rows(Vec<(Mob, EntityBase)>);
 
@@ -1127,7 +1043,7 @@ mod tests {
         kind.id = "minecraft:zombie".into();
         let mut rider = Mob::new(Arc::new(kind), 0.0);
         let rider_base = base_of(&rider, 72, Vec3::new(2.0, 80.0, 0.5));
-        rider.extra.mount = Some(71);
+        let rides = WireRides(vec![(72, 71)]);
         rider.ground.on_ground = true;
         rider.ai.nav.speed_modifier = 3.75;
         rider.ai.nav.target_pos = Some([1, 2, 3]);
@@ -1139,10 +1055,9 @@ mod tests {
             .ai
             .goals
             .add(0, UnwindGoal(calls.clone(), payload.clone()));
-        let seen = [rider.seen(&rider_base, None, &crate::items::Items::empty())];
+        let seen = [rider.seen(&rider_base, &rides, None, &crate::items::Items::empty())];
         let mut vehicle = Mob::new(crate::mobs::sensor_scan_tests::kind(), 0.0);
         let vehicle_base = base_of(&vehicle, 71, Vec3::ZERO);
-        vehicle.extra.rider = Some(72);
         vehicle.ai.nav.speed_modifier = 9.25;
         let mut mobs = Rows(vec![(rider, rider_base), (vehicle, vehicle_base)]);
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES").expect("prepared resources required");
@@ -1153,7 +1068,11 @@ mod tests {
             true,
             |_, _| {},
             |w, _| {
-                assert!(mob_controlled(&mobs.0[1].0, w));
+                let w = &MobWorld {
+                    rides: &rides,
+                    ..w.clone()
+                };
+                assert!(mob_controlled(71, &mobs.0[1].0, w));
                 let mut health = crate::health::TestLevel::new(0);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     tick(
@@ -1196,14 +1115,13 @@ mod tests {
         let vehicle_base = base_of(&vehicle, 71, Vec3::ZERO);
         let mut rider = of(Species::Skeleton);
         let rider_base = base_of(&rider, 72, Vec3::ZERO);
-        rider.extra.mount = Some(vehicle_base.id.get());
-        vehicle.extra.rider = Some(rider_base.id.get());
+        let rides = WireRides(vec![(rider_base.id.get(), vehicle_base.id.get())]);
         let custom = std::sync::Arc::make_mut(&mut rider.kind);
         custom.id = "test:custom_rider".into();
         // Its place in the one-type registry the tags below bind, as a content type's is set
         // at load; in the resource world's registry that slot is a type outside the tag.
         custom.flags.entity_tag_slot = Some(0);
-        let retained = [rider.seen(&rider_base, None, &crate::items::Items::empty())];
+        let retained = [rider.seen(&rider_base, &rides, None, &crate::items::Items::empty())];
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES").expect("prepared resources required");
         assert!(crate::mobs::world::with_resource_test_world(
             std::path::Path::new(&root),
@@ -1216,6 +1134,7 @@ mod tests {
                     side: crate::motion::dry_side(),
                     variant_tables: None,
                     passenger_objects: &retained,
+                    rides: &rides,
                     ..w.clone()
                 };
                 drive(&mut vehicle, &vehicle_base, &w);
@@ -1246,10 +1165,15 @@ mod tests {
                 );
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
 
-                vehicle.extra.rider = None;
-                drive(&mut vehicle, &vehicle_base, &w);
+                drive(
+                    &mut vehicle,
+                    &vehicle_base,
+                    &MobWorld {
+                        rides: &EmptyRides,
+                        ..w.clone()
+                    },
+                );
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
-                vehicle.extra.rider = Some(rider_base.id.get());
                 vehicle.no_ai = true;
                 drive(&mut vehicle, &vehicle_base, &w);
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
@@ -1277,7 +1201,6 @@ mod tests {
             .zip(["minecraft:pillager", "minecraft:zombie"])
             .enumerate()
         {
-            rider.extra.mount = Some(ravager_base.id.get());
             let kind = std::sync::Arc::make_mut(&mut rider.kind);
             kind.id = id.into();
             kind.flags.entity_tag_slot = Some(slot);
@@ -1295,8 +1218,18 @@ mod tests {
             ));
             items
         };
-        let retained =
-            [0, 1].map(|i| riders[i].seen(&rider_bases[i], None, &crate::items::Items::empty()));
+        let aboard = rider_bases
+            .each_ref()
+            .map(|b| (b.id.get(), ravager_base.id.get()));
+        let all_aboard = WireRides(aboard.to_vec());
+        let retained = [0, 1].map(|i| {
+            riders[i].seen(
+                &rider_bases[i],
+                &all_aboard,
+                None,
+                &crate::items::Items::empty(),
+            )
+        });
         let (pillager, zombie) = (ids[0].as_str(), ids[1].as_str());
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES").expect("prepared resources required");
         assert!(crate::mobs::world::with_resource_test_world(
@@ -1315,14 +1248,15 @@ mod tests {
                 ];
                 for (members, rider, steers) in cases {
                     let items = raiders(members);
+                    let first = WireRides(vec![aboard[rider]]);
                     let w = MobWorld {
                         side: crate::motion::dry_side(),
                         variant_tables: None,
                         passenger_objects: &retained,
                         items: Some(&items),
+                        rides: &first,
                         ..w.clone()
                     };
-                    ravager.extra.rider = Some(rider_bases[rider].id.get());
                     drive(&mut ravager, &ravager_base, &w);
                     let off = ravager.ai.goals.disabled & CONTROLLED == CONTROLLED;
                     assert_eq!(!off, steers, "{members:?}, rider {}", ids[rider]);
@@ -1344,7 +1278,7 @@ mod tests {
             vehicle.ai.nav.speed_modifier = 2.5;
             let payload = std::sync::Arc::new(17);
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let loan = NavigationLoan::new(&mut rider, &mut vehicle, &vehicle_base);
+                let loan = NavigationLoan::new(&mut rider, &mut vehicle, &vehicle_base, false);
                 assert_eq!(loan.rider.ai.nav.target_pos, Some([4, 5, 6]));
                 loan.rider.ai.nav.target_pos = Some([7, 8, 9]);
                 loan.rider.ai.nav.speed_modifier = 3.75;
@@ -1443,15 +1377,13 @@ mod tests {
         let mut spider = of(Species::Spider);
         let skeleton = of(Species::Skeleton);
         let skeleton = base_of(&skeleton, 2, Vec3::ZERO);
-        spider.extra.rider = Some(2);
-        assert!(controls_vehicle(&spider, &skeleton, false, false));
-        assert!(!controls_vehicle(&spider, &skeleton, true, false));
-        assert!(!controls_vehicle(&spider, &skeleton, false, true));
-        spider.extra.rider = Some(3);
-        assert!(!controls_vehicle(&spider, &skeleton, false, false));
-        spider.extra.rider = Some(2);
+        assert!(controls_vehicle(&spider, &skeleton, false, false, Some(2)));
+        assert!(!controls_vehicle(&spider, &skeleton, true, false, Some(2)));
+        assert!(!controls_vehicle(&spider, &skeleton, false, true, Some(2)));
+        assert!(!controls_vehicle(&spider, &skeleton, false, false, Some(3)));
+        assert!(!controls_vehicle(&spider, &skeleton, false, false, None));
         spider.no_ai = true;
-        assert!(!controls_vehicle(&spider, &skeleton, false, false));
+        assert!(!controls_vehicle(&spider, &skeleton, false, false, Some(2)));
     }
     /// `LivingEntityRenderer.extractRenderState` draws a rider of a living
     /// vehicle from `solveBodyRot` (the vehicle's body, interpolated with
@@ -1463,18 +1395,18 @@ mod tests {
         m.previous_body_yaw = 0.0;
         m.head_yaw = 100.0;
         m.previous_head_yaw = 100.0;
-        m.extra.mount = Some(7);
         m.extra.vehicle_body = Some((7, 30.0, 50.0));
         let close = |a: f32, b: f32| (a - b).abs() < 1e-4;
         // Halfway, the vehicle's body is at 40: the head is 60 off, so the
         // body is 85-clamped to 40 and turned a fifth of 60 toward the head.
-        assert!(close(super::super::anim::body_rot(&m, 0.5), 52.0));
-        assert!(close(super::super::anim::state(&m, 0.5).y_rot, 48.0));
+        assert!(close(super::super::anim::body_rot(&m, Some(7), 0.5), 52.0));
+        assert!(close(
+            super::super::anim::state(&m, Some(7), false, 0.5).y_rot,
+            48.0
+        ));
         // Off that vehicle (or onto a boat), its own body again.
-        m.extra.mount = Some(8);
-        assert!(close(super::super::anim::body_rot(&m, 0.5), 0.0));
-        m.extra.mount = None;
-        assert!(close(super::super::anim::body_rot(&m, 0.5), 0.0));
+        assert!(close(super::super::anim::body_rot(&m, Some(8), 0.5), 0.0));
+        assert!(close(super::super::anim::body_rot(&m, None, 0.5), 0.0));
     }
     fn npc(scale: f32) -> Mob {
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
@@ -1556,6 +1488,18 @@ mod tests {
         }
     }
 
+    /// `Camel.canAddPassenger` takes a third rider, `HappyGhast` a fourth, any other mob one.
+    #[test]
+    fn a_camel_carries_three_and_other_mobs_one() {
+        let camel = of(Species::CamelHusk);
+        assert!((0..=2).all(|aboard| can_add_passenger(&camel, aboard)));
+        assert!(!can_add_passenger(&camel, 3));
+        let ghast = of(Species::HappyGhast);
+        assert!(can_add_passenger(&ghast, 3) && !can_add_passenger(&ghast, 4));
+        let chicken = of(Species::Chicken);
+        assert!(can_add_passenger(&chicken, 0) && !can_add_passenger(&chicken, 1));
+    }
+
     #[test]
     fn archers_keep_their_distance_and_brawlers_close_in() {
         assert!(ranged(Species::Skeleton) && ranged(Species::Pillager));
@@ -1587,82 +1531,6 @@ mod tests {
             big.extra.model_scale = 2.0;
             assert!(close(vehicle_attachment(&big, chicken), 0.4375));
         });
-    }
-
-    /// `Shulker.startRiding`: `setAttachFace(Direction.DOWN)` runs before
-    /// `Entity.startRiding` decides, so a shulker that boards a vehicle sits
-    /// lid up whatever face it was stuck to - and one whose board is refused
-    /// still ends up lid up. No other rider's face data moves.
-    #[test]
-    fn a_shulker_that_boards_sits_lid_up() {
-        let mob = |id: u32, name: &str, species: Species, face: u8| {
-            let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
-            kind.id = name.into();
-            kind.species = species;
-            let mut m = Mob::new(std::sync::Arc::new(kind), 0.0);
-            m.extra.variant3 = face;
-            let base = base_of(&m, id, Vec3::ZERO);
-            (m, base)
-        };
-        // Attached to the block to its east (face 5) and saddled by nobody.
-        let mut mobs = Rows(vec![
-            mob(1, "minecraft:shulker", Species::Shulker, 5),
-            mob(2, "minecraft:pig", Species::Pig, 0),
-        ]);
-        assert!(start_riding(&mut mobs, 1, 2), "the shulker boards");
-        assert_eq!(mobs.0[0].0.extra.variant3, 0, "riding lid up");
-        assert_eq!(mobs.0[1].0.extra.rider, Some(1));
-
-        // A vehicle that already carries someone refuses the board, but the
-        // face has already gone back to `DOWN`.
-        let mut refused = Rows(vec![
-            mob(1, "minecraft:shulker", Species::Shulker, 3),
-            mob(2, "minecraft:pig", Species::Pig, 0),
-            mob(9, "minecraft:zombie", Species::Zombie, 0),
-        ]);
-        refused.0[1].0.extra.rider = Some(9);
-        assert!(!start_riding(&mut refused, 1, 2));
-        assert_eq!(refused.0[0].0.extra.variant3, 0);
-        assert_eq!(refused.0[0].0.extra.mount, None);
-
-        // `Entity.startRiding` for anything else leaves the data alone.
-        let mut others = Rows(vec![
-            mob(1, "minecraft:cow", Species::Cow, 4),
-            mob(2, "minecraft:pig", Species::Pig, 0),
-        ]);
-        assert!(start_riding(&mut others, 1, 2));
-        assert_eq!(others.0[0].0.extra.variant3, 4);
-
-        // A camel takes riders while it carries at most two: the first stays
-        // extra.rider, and a fourth is refused.
-        let mut camel_ride = Rows(vec![
-            mob(1, "minecraft:husk", Species::Husk, 0),
-            mob(2, "minecraft:parched", Species::Parched, 0),
-            mob(3, "minecraft:zombie", Species::Zombie, 0),
-            mob(4, "minecraft:husk", Species::Husk, 0),
-            mob(10, "minecraft:camel_husk", Species::CamelHusk, 0),
-        ]);
-        assert!(start_riding(&mut camel_ride, 1, 10), "first rider boards");
-        assert_eq!(
-            camel_ride.0[4].0.extra.rider,
-            Some(1),
-            "first rider is driver"
-        );
-        assert!(start_riding(&mut camel_ride, 2, 10), "second rider boards");
-        assert_eq!(camel_ride.0[1].0.extra.mount, Some(10));
-        assert_eq!(camel_ride.0[4].0.extra.rider, Some(1), "driver stays");
-        assert!(start_riding(&mut camel_ride, 3, 10), "a third still fits");
-        assert!(!start_riding(&mut camel_ride, 4, 10), "a fourth is refused");
-        assert_eq!(camel_ride.0[3].0.extra.mount, None);
-
-        // Any other mob carries one.
-        let mut single = Rows(vec![
-            mob(1, "minecraft:zombie", Species::Zombie, 0),
-            mob(2, "minecraft:husk", Species::Husk, 0),
-            mob(10, "minecraft:chicken", Species::Chicken, 0),
-        ]);
-        assert!(start_riding(&mut single, 1, 10));
-        assert!(!start_riding(&mut single, 2, 10));
     }
 }
 

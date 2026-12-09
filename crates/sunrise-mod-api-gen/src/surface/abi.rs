@@ -982,7 +982,7 @@ mod tests {
         let cases = [
             ("pub(crate) ", "pub "),
             ("pub ", ""),
-            ("pub(super) ", "pub(crate) "),
+            ("pub(in crate) ", "pub(crate) "),
         ];
         for (item_vis, field_vis) in cases {
             let after = export_with("", item_vis, field_vis);

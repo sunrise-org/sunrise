@@ -86,7 +86,12 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
                     Vec3::new(2.0, 64.0, 0.0),
                     DEFAULT_MAX_AIR,
                 );
-                let seen = [target.seen(&target_base, None, game.items())];
+                let seen = [target.seen(
+                    &target_base,
+                    &sunrise_sim::mobs::EmptyRides,
+                    None,
+                    game.items(),
+                )];
                 let epoch = game.native_lifecycle.epoch().unwrap();
                 let replacement = LivingRef::new(EntityRef::new(
                     epoch,

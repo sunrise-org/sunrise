@@ -556,6 +556,79 @@ pub struct LootCx<'a, 's, I: LootItems> {
     pub stream: &'s mut dyn RollRandom,
 }
 
+/// An enchantment level a roll reads mid-roll, carrying the level the roll's own facts give.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LevelRead<'a> {
+    /// The living attacker's level of `enchantment`, 0 without a living attacker.
+    Attacker {
+        enchantment: &'a Identifier,
+        level: i32,
+    },
+    /// The tool's stored level of `enchantment`, 0 without a tool.
+    Tool {
+        enchantment: &'a Identifier,
+        level: i32,
+    },
+}
+
+impl LevelRead<'_> {
+    /// The level the roll's own facts give, used when no owner is asked.
+    pub const fn level(self) -> i32 {
+        match self {
+            Self::Attacker { level, .. } | Self::Tool { level, .. } => level,
+        }
+    }
+}
+
+/// An owner that answers a roll's enchantment-level reads; the roll uses the answer.
+pub trait LootLevels {
+    fn level(&mut self, read: LevelRead<'_>) -> i32;
+}
+
+/// A roll in progress: the operands are lent for one step at a time, so an owner can be asked between steps.
+pub trait LootSession<'i, I: LootItems> {
+    fn items(&self) -> &'i I;
+    /// Lends the roll's operands for one step; nothing borrowed from them outlives `f`.
+    fn with<R>(
+        &mut self,
+        f: impl FnOnce(&mut LootCx<'_, '_, I>) -> Result<R, LootError>,
+    ) -> Result<R, LootError>;
+    /// Asks the owner for the level `read` names, with no operand lent.
+    fn level(&mut self, read: LevelRead<'_>) -> Result<i32, LootError>;
+}
+
+/// A session over operands the caller already holds; without `levels` every read keeps its own level.
+pub struct BorrowedSession<'c, 'a, 's, I: LootItems> {
+    cx: &'c mut LootCx<'a, 's, I>,
+    levels: Option<&'c mut dyn LootLevels>,
+}
+
+impl<'c, 'a, 's, I: LootItems> BorrowedSession<'c, 'a, 's, I> {
+    pub fn new(cx: &'c mut LootCx<'a, 's, I>, levels: Option<&'c mut dyn LootLevels>) -> Self {
+        Self { cx, levels }
+    }
+}
+
+impl<'a, I: LootItems> LootSession<'a, I> for BorrowedSession<'_, 'a, '_, I> {
+    fn items(&self) -> &'a I {
+        self.cx.ops.items
+    }
+
+    fn with<R>(
+        &mut self,
+        f: impl FnOnce(&mut LootCx<'_, '_, I>) -> Result<R, LootError>,
+    ) -> Result<R, LootError> {
+        f(self.cx)
+    }
+
+    fn level(&mut self, read: LevelRead<'_>) -> Result<i32, LootError> {
+        Ok(match self.levels.as_deref_mut() {
+            Some(levels) => levels.level(read),
+            None => read.level(),
+        })
+    }
+}
+
 /// `Seeded` is a non-zero container seed, `Given` ignores the table's sequence, `Level` selects it.
 pub enum LootStreams<'r> {
     Seeded(NonZeroI64),
@@ -569,9 +642,13 @@ pub enum LootStreams<'r> {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum LootError {
     Bound(InvalidBound),
-    Weight { total: i64 },
+    Weight {
+        total: i64,
+    },
     Registered(String),
     Effect(String),
+    /// The owner a session lends its operands from could not lend them or answer a read.
+    Owner(String),
 }
 
 impl From<InvalidBound> for LootError {
@@ -587,6 +664,7 @@ impl std::fmt::Display for LootError {
             Self::Weight { total } => write!(f, "loot weights total {total}, above i32::MAX"),
             Self::Registered(message) => write!(f, "registered loot callback: {message}"),
             Self::Effect(message) => write!(f, "loot effect: {message}"),
+            Self::Owner(message) => write!(f, "loot owner: {message}"),
         }
     }
 }

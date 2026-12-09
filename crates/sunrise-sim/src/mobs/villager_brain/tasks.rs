@@ -1122,7 +1122,7 @@ impl B {
                 r
             }
             B::SleepInBed { t, next_ok } => {
-                if m.extra.mount.is_some() {
+                if cx.w.rides.vehicle(cx.base.id.get()).is_some() {
                     return false;
                 }
                 let mm = mem(m);
@@ -2366,7 +2366,8 @@ fn restock_if_due(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec
         .uuid
         .zip(super::villager::ext(m))
         .map_or(0, |(uuid, ext)| ext.gossips.reputation(uuid));
-    let interval = m.ambient_interval();
+    let interval =
+        m.ambient_interval(m.rider.is_some() || w.rides.first_passenger(base.id.get()).is_some());
     for step in catch_up.into_iter().chain(restock) {
         let pitch = (player.paying
             && crate::merchant::reset_trade_update_clock(&mut m.ambient_timer, interval))

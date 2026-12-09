@@ -38,7 +38,7 @@ pub(in crate::game) fn write_player_json(
     root: &RootHandle,
     dir: RecordDir,
     uuid: [i32; 4],
-    json: &serde_json::Value,
+    json: &impl serde::Serialize,
 ) -> std::result::Result<(), String> {
     let rel = dir.rel(uuid);
     let text =
@@ -124,7 +124,7 @@ impl crate::game::ServerGame<'_> {
         let json = play
             .common
             .adv_progress
-            .to_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
+            .to_ordered_json(&self.common.adv.tree, sunrise_world::DATA_VERSION);
         if let Err(error) = write_player_json(root, RecordDir::Advancements, uuid, &json) {
             log::warn!("Sunrise: {error}");
         }

@@ -6,6 +6,7 @@ use sunrise_core::{
     },
     random::{LegacyRandom, RandomSource},
 };
+use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::vanillagen::VanillaTerrain;
 
@@ -109,8 +110,6 @@ pub struct EndState {
     /// the chunk each landed in, kept loaded for the ticks left of its
     /// `TicketType.PORTAL`, so that it can come down and take its owner there.
     pub tickets: Vec<((i32, i32), u32)>,
-    /// Thrown eyes of ender in flight.
-    pub eyes: Vec<EyeOfEnder>,
     pub flash: EndFlash,
 }
 
@@ -167,143 +166,22 @@ pub fn flash_pose(x_angle: f32, y_angle: f32) -> glam::Mat4 {
         * glam::Mat4::from_rotation_x((-90.0 - x_angle) * trig::DEG_TO_RAD)
 }
 
-impl EndState {
-    /// The eyes' entity ids, for a server to number them.
-    pub fn eye_ids(&mut self) -> impl Iterator<Item = &mut u32> {
-        self.eyes.iter_mut().map(|e| &mut e.id)
-    }
-    /// The numbered eyes as a server's clients track them: (id, position, motion).
-    pub fn eyes_tracked(&self) -> impl Iterator<Item = (u32, [f64; 3], [f64; 3])> {
-        self.eyes
-            .iter()
-            .filter(|e| e.id != 0)
-            .map(|e| (e.id, e.position.to_array(), e.velocity.to_array()))
-    }
-    /// `handleAddEntity` for an eye of ender on a server's client: it flies
-    /// where the server says.
-    pub fn add_remote_eye(&mut self, id: u32, at: [f64; 3], velocity: [f64; 3]) {
-        self.eyes.retain(|e| e.id != id);
-        let at = glam::DVec3::from_array(at);
-        self.eyes.push(EyeOfEnder {
-            id,
-            position: at,
-            previous: at,
-            velocity: glam::DVec3::from_array(velocity),
-            target: at,
-            life: 0,
-            survive: false,
-        });
-    }
-    /// Where each eye in flight was last tick and is now (the hitbox view).
-    pub fn eye_motions(&self) -> impl Iterator<Item = (glam::DVec3, glam::DVec3)> + '_ {
-        self.eyes.iter().map(|e| (e.previous, e.position))
-    }
-    /// `EyeOfEnder.tick` on a server's client: it moves by its last known
-    /// motion; only the server steers it.
-    pub fn step_remote_eyes(&mut self) {
-        for e in &mut self.eyes {
-            e.previous = e.position;
-            e.life += 1;
-            e.position += e.velocity;
-        }
-    }
-    /// A server's move: an eye has no interpolation handler, so
-    /// `moveOrInterpolateTo` puts it there at once. False when `id` isn't one.
-    pub fn remote_eye_pose(&self, id: u32) -> Option<([f64; 3], [f64; 3])> {
-        let e = self.eyes.iter().find(|e| e.id == id)?;
-        Some((e.position.to_array(), e.previous.to_array()))
-    }
-    pub fn move_remote_eye(&mut self, id: u32, at: [f64; 3]) -> bool {
-        let Some(e) = self.eyes.iter_mut().find(|e| e.id == id) else {
-            return false;
-        };
-        e.position = glam::DVec3::from_array(at);
-        true
-    }
-    /// `handleSetEntityMotion` for an eye. False when `id` isn't one.
-    pub fn remote_eye_motion(&mut self, id: u32, velocity: [f64; 3]) -> bool {
-        let Some(e) = self.eyes.iter_mut().find(|e| e.id == id) else {
-            return false;
-        };
-        e.velocity = glam::DVec3::from_array(velocity);
-        true
-    }
-    pub fn remove_remote_eye(&mut self, id: u32) {
-        self.eyes.retain(|e| e.id != id);
-    }
-    pub fn clear_remote_eyes(&mut self) {
-        self.eyes.clear();
-    }
-    /// Where each eye is, for `status`.
-    pub fn eye_positions(&self) -> impl Iterator<Item = (u32, [f64; 3])> {
-        self.eyes.iter().map(|e| (e.id, e.position.to_array()))
-    }
-}
-
-/// An eye of ender from `/summon` or a saved chunk. `signalTo` never ran for
-/// it, so it has no target and `surviveAfterDeath` stays false.
-#[derive(Clone, Copy, Debug)]
-pub struct SummonedEye {
-    /// `getDeltaMovement`, which nothing changes without a target.
-    pub motion: Vec3,
-    /// `EyeOfEnder.life`: not saved, so a loaded eye starts again at 0.
-    pub life: u32,
-    /// `Entity.remainingFireTicks`, counted down by `baseTick`.
-    pub fire_ticks: i32,
-    /// `Entity.DATA_SHARED_FLAGS_ID` on-fire bit, set after `baseTick` fire processing.
-    pub synced_fire: bool,
-    /// `Entity.hasVisualFire` (`HasVisualFire` in NBT).
-    pub has_visual_fire: bool,
-}
-impl SummonedEye {
-    /// `Entity.load`'s motion and `EyeOfEnder.readAdditionalSaveData`'s
-    /// `setItem`, which keeps one of the saved item, or an eye of ender.
-    pub fn load(tag: &mut sunrise_core::nbt::Tag) -> Self {
-        use sunrise_core::nbt::Tag;
-        let motion = sunrise_sim::entity_nbt::loaded_motion(tag);
-        let fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(tag);
-        let has_visual_fire = sunrise_sim::entity_nbt::flag(tag, "HasVisualFire");
-        if let Tag::Compound(c) = tag {
-            let mut item = match c.remove_str("Item") {
-                Some(Tag::Compound(item)) => item,
-                _ => Default::default(),
-            };
-            let id = match item.get_str("id") {
-                Some(Tag::String(s)) => {
-                    sunrise_game_data::identifier::normalize_id(&s.to_string_lossy())
-                }
-                _ => None,
-            }
-            .filter(|id| id != "minecraft:air");
-            if id.is_none() {
-                item.clear();
-            }
-            let id = id.unwrap_or_else(|| "minecraft:ender_eye".into());
-            item.insert("id".into(), Tag::String(id.as_str().into()));
-            item.insert("count".into(), Tag::Int(1));
-            c.insert("Item".into(), Tag::Compound(item));
-        }
-        Self {
-            motion,
-            life: 0,
-            fire_ticks,
-            synced_fire: false,
-            has_visual_fire,
-        }
-    }
-}
-
-/// The EyeOfEnder entity.
+/// The EyeOfEnder entity's own state; its id, position, motion and fire live on the store's `EntityBase`.
+#[derive(Clone)]
 pub struct EyeOfEnder {
-    /// Its entity id once a server's clients track it (0 until then).
-    pub id: u32,
-    pub position: glam::DVec3,
-    pub previous: glam::DVec3,
-    pub velocity: glam::DVec3,
-    pub target: glam::DVec3,
-    pub life: u32,
+    /// Entity-owned registration metadata; content clones are detached.
+    pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
+    /// `EyeOfEnder.target`: set by `signalTo` for a thrown eye; a summoned or loaded eye has none and flies on by its motion.
+    pub target: Option<glam::DVec3>,
+    /// `EyeOfEnder.life`, counted on the server only and not saved.
+    pub life: i32,
+    /// `EyeOfEnder.surviveAfterDeath`: drops its item at the end instead of shattering.
     pub survive: bool,
+    /// `EyeOfEnder.getItem`, kept whole for the drop; the synced `DATA_ITEM_STACK` slot carries its wire form.
+    pub item: Arc<ItemStack>,
 }
+sunrise_mod_runtime::impl_attachment_lifetime!(EyeOfEnder);
+
 impl EyeOfEnder {
     /// EyeOfEnder.updateDeltaMovement.
     pub fn update_delta(

@@ -1451,13 +1451,43 @@ mod tests {
         sprites: &[&str],
         custom: bool,
     ) -> Vec<usize> {
+        sprite_counts_worn(mob, visuals, models, sprites, custom, |_| Vec::new())
+    }
+
+    /// A data source whose equipment layers are `worn`'s, as the game's resource owner resolves them.
+    struct Worn<'a> {
+        render: crate::mobs_render::ClientMobRender<'a>,
+        worn: fn(&super::super::Mob) -> Vec<super::super::render::Layer>,
+    }
+
+    impl super::super::render::RenderDataSource for Worn<'_> {
+        fn mob_tables(&self) -> crate::mobs_render::ClientMobRender<'_> {
+            self.render
+        }
+        fn equipment_layers(&self, mob: &super::super::Mob) -> Vec<super::super::render::Layer> {
+            (self.worn)(mob)
+        }
+    }
+
+    /// [`sprite_counts`] with the equipment layers `worn` resolves for the mob.
+    fn sprite_counts_worn(
+        mob: &super::super::Mob,
+        visuals: &ClientMobModels,
+        models: &Arc<CemModels>,
+        sprites: &[&str],
+        custom: bool,
+        worn: fn(&super::super::Mob) -> Vec<super::super::render::Layer>,
+    ) -> Vec<usize> {
         let data = crate::mobs_render::ClientMobData {
             cem: std::sync::RwLock::new(models.clone()),
             ..Default::default()
         };
-        let source = crate::mobs_render::ClientMobRender {
-            models: visuals,
-            data: &data,
+        let source = Worn {
+            render: crate::mobs_render::ClientMobRender {
+                models: visuals,
+                data: &data,
+            },
+            worn,
         };
         // Sprite i spans u and v from 0.2 i to 0.2 i + 0.1.
         let atlas = |name: &str| -> Option<[f32; 4]> {
@@ -1614,8 +1644,25 @@ mod tests {
         let mut mob = Mob::new(kind, 0.0);
         mob.extra.tame = true;
         mob.extra.set_body(Some("minecraft:wolf_armor".into()));
-        // Worn through: the high cracks.
+        // Worn through the wolf armour item's 64 durability: the high cracks.
         mob.extra.set_body_damage(64);
+        fn worn(mob: &Mob) -> Vec<super::super::render::Layer> {
+            use super::super::render::{Layer, wolf_armor_cracks};
+            let Some(armor) = mob.extra.body_stack() else {
+                return Vec::new();
+            };
+            let mut layers = vec![Layer::equipment(
+                "wolf_armor#main",
+                "entity/equipment/wolf_body/armadillo_scute",
+                0xFFFF_FFFF,
+                0,
+            )];
+            layers.extend(
+                wolf_armor_cracks(armor, 64)
+                    .map(|cracks| Layer::equipment("wolf_armor#main", cracks, 0xFFFF_FFFF, 0)),
+            );
+            layers
+        }
         let sprites = [
             "entity/wolf/custom_armor",
             "entity/equipment/wolf_body/armadillo_scute",
@@ -1625,11 +1672,11 @@ mod tests {
         // The armour's custom box in the `.jem`'s texture, the cracks' over the same box in
         // theirs, and the collar on the vanilla body (whose own texture isn't in the atlas).
         assert_eq!(
-            sprite_counts(&mob, &visuals, &cem, &sprites, true),
+            sprite_counts_worn(&mob, &visuals, &cem, &sprites, true, worn),
             [24, 0, 24, 4]
         );
         assert_eq!(
-            sprite_counts(&mob, &visuals, &cem, &sprites, false),
+            sprite_counts_worn(&mob, &visuals, &cem, &sprites, false, worn),
             [0, 24, 24, 4]
         );
     }

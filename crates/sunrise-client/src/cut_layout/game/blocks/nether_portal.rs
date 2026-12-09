@@ -554,10 +554,7 @@ pub(crate) mod tests {
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
                 let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                 for id in [101, 102, 103] {
-                    let mut mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
-                    if id != 101 {
-                        mob.extra.mount = Some(101);
-                    }
+                    let mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
                     admit_mob(game, lp, id, Vec3::new(0.5, 64.0, 0.5), mob);
                 }
                 seat(game, lp, 102, 101);
@@ -571,9 +568,13 @@ pub(crate) mod tests {
                 game.set_root_dim(lp, Dim::Overworld).unwrap();
                 assert_eq!(mob_ids(lp), [102]);
                 let survivor = entity_key(lp, 102).unwrap();
-                assert_eq!(
-                    lp.common.lv.bodies.mobs.get(survivor).unwrap().extra.mount,
-                    None
+                assert!(
+                    lp.common
+                        .lv
+                        .store
+                        .riding()
+                        .vehicle_of(ServerOccupant::Entity(survivor))
+                        .is_none()
                 );
                 assert_eq!(
                     heard
@@ -598,10 +599,7 @@ pub(crate) mod tests {
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
                 let kind = game.res.mob_types().get("minecraft:camel").unwrap().clone();
                 for id in [101, 102, 103] {
-                    let mut mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
-                    if id != 101 {
-                        mob.extra.mount = Some(101);
-                    }
+                    let mob = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
                     admit_mob(game, lp, id, Vec3::new(0.5, 64.0, 0.5), mob);
                 }
                 seat(game, lp, 102, 101);

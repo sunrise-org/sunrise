@@ -87,7 +87,7 @@ impl crate::game::ClientGame<'_> {
     }
     fn own_hook_position(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<glam::DVec3> {
         let owner = self.client_own_profile_uuid()?;
-        self.common.hook_position(&lp.common, owner, alpha)
+        self.hook_position(lp, owner, alpha)
     }
     pub(in crate::game) fn discard_own_hook(&mut self, lp: &mut crate::game::ClientTurn) {
         if let Some((_, id)) = self.own_hook_entry(lp) {

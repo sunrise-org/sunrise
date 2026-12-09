@@ -5,6 +5,7 @@
 pub(in crate::game) mod loot_access;
 use crate::game::ServerGame;
 use sunrise_core::nbt::Tag;
+use sunrise_gameplay_common::game::LevelEntities;
 use sunrise_gameplay_common::game::machine_containers::{
     Containers, EntitySnapshot, Kind, PartSnapshot, PlacementAttempt, PlacementQuery,
     TakeThroughFace, View, bone_meal_stack,
@@ -229,7 +230,7 @@ impl ServerGame<'_> {
             items: self.items(),
             registry: self.common.pack.assets.registry,
             brewing: Some(&self.stations().brewing),
-            store: &lp.common.lv.store,
+            store: LevelEntities::Server(&lp.common.lv.store),
             bodies: &lp.common.lv.bodies,
         }
     }
@@ -911,7 +912,6 @@ impl ServerGame<'_> {
     /// tick: an item whose box meets the hopper's bowl (`Hopper.INSIDE`) and
     /// its suck area runs `tryMoveItems` with that item as the pickup, in the
     /// entity phase, before the hopper's own tick counts its cooldown down.
-    #[allow(dead_code)]
     pub(in crate::game::server_side) fn hoppers_catch_items(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -978,7 +978,6 @@ impl ServerGame<'_> {
         }
     }
     /// `tryMoveItems(…, () -> addItem(hopper, itemEntity))`; true when the item entity was taken whole.
-    #[allow(dead_code)]
     pub(in crate::game::server_side) fn hopper_take_item(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2371,7 +2370,7 @@ pub(in crate::game) mod mod_container_tests {
 
 #[cfg(test)]
 pub(in crate::game) mod capacity_tests {
-    use super::{Containers, Kind, View};
+    use super::{Containers, Kind, LevelEntities, View};
     use std::collections::HashSet;
     use sunrise_items::items::ItemStack;
     use sunrise_level::{brewing::Brewing, containers::BlockEntity};
@@ -2436,7 +2435,7 @@ pub(in crate::game) mod capacity_tests {
         >::new(lives.open(sunrise_core::LevelKey::OVERWORLD));
         let bodies = super::LevelBodies::default();
         let c = Containers {
-            store: &store,
+            store: LevelEntities::Server(&store),
             bodies: &bodies,
             world: &world,
             behaviours: &behaviours,

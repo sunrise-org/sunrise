@@ -215,7 +215,17 @@ fn roll_tag_table(
         eval::roll_root,
     };
     let registries = ItemRegistries::bind(generation);
-    let items = sunrise_items::items::Items::for_tests(Default::default());
+    let defaults = sunrise_world::item_defaults::ItemDefaults::decode(
+        br#"{"minecraft:stick":{"minecraft:max_stack_size":64}}"#,
+    )
+    .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let items = sunrise_items::items::Items::catalog(
+        root.path(),
+        &sunrise_world::loot::PackOverlay::NONE,
+        &defaults,
+    )
+    .unwrap();
     let caps = sunrise_items::loot_caps::ItemCaps::new(&items, &registries);
     let id = mod_api::Identifier::parse("proof:table").unwrap();
     let mut named = NamedValues::default();

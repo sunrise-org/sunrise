@@ -4,11 +4,11 @@ use super::Result;
 use super::actors::{ActorRef, Actors as _, Located};
 use mod_api::EntityTypeKey;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::native_ticks::TickRound as HookRound;
 use sunrise_sim::{
     store::{
-        classes_generated::kind_spec, family::Family, key::EntityKey,
-        level_lifetime::LevelInstance, occupant::ServerOccupant,
+        family::Family, key::EntityKey, level_lifetime::LevelInstance, occupant::ServerOccupant,
     },
     tick_schedule::{Continuation, TickRound, TurnFrame},
 };
@@ -47,8 +47,8 @@ pub(in crate::game) trait StillHolds {
 type Lp<'a> = &'a mut crate::game::server_side::ServerTurn;
 
 fn family_of(kind: EntityTypeKey) -> Family {
-    // A kind a mod registered has no generated spec and is only told its tick.
-    kind_spec(kind).map_or(Family::Other, |spec| spec.family)
+    // A mod kind that is no declared general type is only told its tick.
+    store_family(kind).unwrap_or(Family::Other)
 }
 
 fn occupant_removed(lp: &crate::game::server_side::ServerTurn, at: ServerOccupant) -> bool {
@@ -289,7 +289,7 @@ impl crate::game::ServerGame<'_> {
             Family::Cushion => self.tick_cushion_body(lp, key),
             Family::Knot => self.tick_knot_body(lp, key),
             Family::EyeOfEnder => {
-                self.tick_summoned_eye(lp, key);
+                self.tick_eye(lp, key);
                 Ok(())
             }
             Family::Hook => self.tick_hook_body(lp, key),

@@ -152,7 +152,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(());
             };
             self.with_entity_held_out(lp, id, |game, lp| {
-                game.tick_boat(lp, id, &mut b, &mut pos, &mut vel, false);
+                game.tick_boat(lp, key, &mut b, &mut pos, &mut vel, false);
             });
             let (yaw, pitch, on_ground, fall) =
                 (b.yaw, b.pitch, b.ground.on_ground, b.fall_distance);

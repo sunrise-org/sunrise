@@ -188,6 +188,7 @@ fn pack_wolf_variant_with_higher_priority_biome_condition_is_selected_on_spawn()
         random: &mut random,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     let group = finalize::finalize(
@@ -386,6 +387,7 @@ fn pack_wolf_sound_variant_is_chosen_and_played_for_bark() {
         random: &mut random,
         difficulty: LocalDifficulty::new(2, 0, 0, 0.0),
         created: Vec::new(),
+        rides: Vec::new(),
         jockey_rider: None,
     };
     finalize::finalize(

@@ -312,6 +312,7 @@ impl MotionWorld<'_, '_, '_> {
                 self.block_registries,
                 self.damage_hooks,
                 self.damage_tags,
+                &crate::mobs::EmptyRides,
             ),
             crate::block_contact::Contact {
                 entity: self.player.entity_id,
@@ -817,6 +818,7 @@ impl LivingFallWorld for FallCall<'_, '_, '_, '_> {
                 self.world.block_registries,
                 self.world.damage_hooks,
                 self.world.damage_tags,
+                &crate::mobs::EmptyRides,
             )
             .with_player_equipment(self.world.side.player_equipment())
             .with_reads(self.world.side.hit_reads()),

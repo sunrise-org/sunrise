@@ -1,14 +1,13 @@
 //! The block phases of a level's tick (`ServerLevel.tick`): `tick_blocks` runs scheduled and random ticks, `tick_block_events` the block events.
 use super::*;
+use sunrise_gameplay_common::game::LevelEntities;
 use sunrise_gameplay_common::game::entity::Entity;
-use sunrise_sim::store::{
-    classes_generated::kind_spec, column::SlotColumn, entity_store::EntityStore, family::Family,
-    occupant::ServerOccupant,
-};
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
+use sunrise_sim::store::{column::SlotColumn, family::Family};
 
 /// Touches the box of every entity in `column` that triggers blocks, sweeps them and ticks in a chunk `entity_ticking` accepts.
 fn touch_triggering<E: Entity>(
-    store: &EntityStore<ServerOccupant>,
+    store: LevelEntities<'_>,
     column: &SlotColumn<E>,
     entity_ticking: &impl Fn(i32, i32) -> bool,
     touch: &mut impl FnMut(Aabb),
@@ -55,7 +54,7 @@ impl crate::game::ServerGame<'_> {
         self.lan_block_trigger_boxes_into(lp, &mut scratch.guest_boxes);
         let store = lp.common.lv.store.view();
         let is_family = |base: &sunrise_sim::store::base::EntityBase, family: Family| {
-            kind_spec(base.kind).is_some_and(|spec| spec.family == family)
+            store_family(base.kind) == Some(family)
         };
         let boxes = lp
             .common
@@ -690,9 +689,14 @@ mod tests {
                     Err(TickError::NotCollecting)
                 );
                 assert!(game.server.spill.0.orbs.is_empty());
-                assert!(lp.common.lv.store.view().iter_bases().any(|(_, base)| {
-                    kind_spec(base.kind).is_some_and(|spec| spec.family == Family::Orb)
-                }));
+                assert!(
+                    lp.common
+                        .lv
+                        .store
+                        .view()
+                        .iter_bases()
+                        .any(|(_, base)| store_family(base.kind) == Some(Family::Orb))
+                );
 
                 // Warmed finish path with an active collecting cycle and no spills allocates zero.
                 lp.common

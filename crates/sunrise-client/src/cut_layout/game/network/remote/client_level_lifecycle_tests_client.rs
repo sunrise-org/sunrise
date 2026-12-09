@@ -146,8 +146,6 @@ fn client_level_notices_pair_across_replacement_reconfiguration_leave_and_quit()
                         sea_level: 63,
                     };
                     let _server = connect_play_test(game, lp, |_, _| {});
-                    game.wait_for_test_remote_event(|event| matches!(event, Event::Joined { .. }));
-                    game.poll_remote_events(lp, true).unwrap();
                     {
                         let remote = game.client.remote.as_mut().unwrap();
                         remote.logged_in = true;

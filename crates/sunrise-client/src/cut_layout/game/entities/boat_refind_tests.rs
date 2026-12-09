@@ -3,6 +3,8 @@
 use crate::game::server_side::hook_meddler_tests::with_meddler;
 use sunrise_core::position::ChunkPos;
 use sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood;
+use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt2 as _;
 
 fn entity_key(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
@@ -60,17 +62,9 @@ fn a_boat_the_listener_removed_ends_the_contact_pass() {
                 game.boat_contacts(lp, key);
                 assert!(gate.fired());
                 assert_eq!(lp.common.lv.bodies.boats.iter().len(), 0);
+                let pig = mob_id(game, lp, "minecraft:pig");
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .iter()
-                        .next()
-                        .unwrap()
-                        .1
-                        .extra
-                        .mount,
+                    game.native_vehicle_id(lp, Target::Mob(pig)),
                     None,
                     "the pig boarded nothing"
                 );
@@ -104,11 +98,7 @@ fn a_boat_the_listener_filled_skips_the_mob() {
                 assert!(gate.fired());
                 assert_eq!(game.seated_passenger_count(lp, boat), 2, "a boat seats two");
                 let pig = mob_id(game, lp, "minecraft:pig");
-                let pig_key = entity_key(lp, pig).unwrap();
-                assert_eq!(
-                    lp.common.lv.bodies.mobs.get(pig_key).unwrap().extra.mount,
-                    None
-                );
+                assert_eq!(game.native_vehicle_id(lp, Target::Mob(pig)), None);
             });
         },
     );

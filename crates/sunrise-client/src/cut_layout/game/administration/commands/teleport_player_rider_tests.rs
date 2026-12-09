@@ -77,6 +77,7 @@ pub(crate) mod teleport_rider_tests {
         base::{DEFAULT_MAX_AIR, EntityBase},
         cold::ColdBase,
         key::EntityKey,
+        occupant::ServerOccupant,
     };
 
     fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
@@ -95,15 +96,12 @@ pub(crate) mod teleport_rider_tests {
             .unwrap()
     }
 
-    fn mount_of(lp: &ServerTurn, id: u32) -> Option<u32> {
+    fn mount_of(lp: &ServerTurn, id: u32) -> Option<ServerOccupant> {
         lp.common
             .lv
-            .bodies
-            .mobs
-            .get(entity_key(lp, id).unwrap())
-            .unwrap()
-            .extra
-            .mount
+            .store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(entity_key(lp, id).unwrap()))
     }
 
     fn base(id: u32, mob: &Mob, at: Vec3, yaw: f32) -> EntityBase {
@@ -134,10 +132,10 @@ pub(crate) mod teleport_rider_tests {
                 let vehicle = Mob::new(horse, 0.0);
                 let vehicle_base = base(42, &vehicle, Vec3::new(3.0, 64.0, 5.0), 0.0);
                 game.admit_new_mob(lp, vehicle_base, ColdBase::new(), vehicle);
-                let mut rider = Mob::new(villager, 30.0);
-                rider.extra.mount = Some(42);
+                let rider = Mob::new(villager, 30.0);
                 let rider_base = base(43, &rider, Vec3::new(3.0, 64.5, 5.0), 30.0);
                 game.admit_new_mob(lp, rider_base, ColdBase::new(), rider);
+                assert!(game.start_riding_target(lp, Target::Mob(43), Target::Mob(42), true));
                 // Entity.teleportPassengers: the rider keeps its offset from the vehicle and turns by what the vehicle turned.
                 game.teleport_to_in_level(
                     lp,
@@ -156,7 +154,7 @@ pub(crate) mod teleport_rider_tests {
                 );
                 assert_eq!(
                     mount_of(lp, 43),
-                    Some(42),
+                    entity_key(lp, 42).map(ServerOccupant::Entity),
                     "a teleported vehicle keeps its riders"
                 );
                 // A relative yaw (`~90`) is the same turn: the transition carries the 90-degree delta and the rider adds it.
@@ -209,10 +207,10 @@ pub(crate) mod teleport_rider_tests {
                 let vehicle2 = Mob::new(horse2, 0.0);
                 let vehicle2_base = base(50, &vehicle2, Vec3::new(10.0, 64.0, 10.0), 0.0);
                 game.admit_new_mob(lp, vehicle2_base, ColdBase::new(), vehicle2);
-                let mut rider2 = Mob::new(villager2, 30.0);
-                rider2.extra.mount = Some(50);
+                let rider2 = Mob::new(villager2, 30.0);
                 let rider2_base = base(51, &rider2, Vec3::new(10.0, 64.5, 10.0), 30.0);
                 game.admit_new_mob(lp, rider2_base, ColdBase::new(), rider2);
+                assert!(game.start_riding_target(lp, Target::Mob(51), Target::Mob(50), true));
                 // Absolute turn: vehicle 0 -> 40, rider keeps its 30-degree offset.
                 game.teleport_to_in_level(
                     lp,
@@ -269,9 +267,7 @@ pub(crate) mod teleport_rider_tests {
                 let root = Mob::new(kind.clone(), 0.0);
                 let mut middle = Mob::new(kind.clone(), 30.0);
                 let mut leaf = Mob::new(kind, 60.0);
-                middle.extra.mount = Some(60);
                 middle.extra.passenger = true;
-                leaf.extra.mount = Some(61);
                 leaf.extra.passenger = true;
                 let mut middle_base = base(61, &middle, Vec3::new(3.0, 65.0, 5.0), 30.0);
                 middle_base.velocity = Vec3::new(0.125, -0.25, 0.375);
@@ -283,6 +279,8 @@ pub(crate) mod teleport_rider_tests {
                 game.admit_new_mob(lp, root_base, ColdBase::new(), root);
                 game.admit_new_mob(lp, middle_base, ColdBase::new(), middle);
                 game.admit_new_mob(lp, leaf_base, ColdBase::new(), leaf);
+                assert!(game.start_riding_target(lp, Target::Mob(61), Target::Mob(60), true));
+                assert!(game.start_riding_target(lp, Target::Mob(62), Target::Mob(61), true));
 
                 game.teleport_to_in_level(
                     lp,
@@ -297,12 +295,18 @@ pub(crate) mod teleport_rider_tests {
                 assert_eq!(base_at(lp, 61).yaw, 120.0);
                 assert_eq!(base_at(lp, 61).velocity, Vec3::ZERO);
                 assert_eq!(base_at(lp, 61).fall_distance, 3.5);
-                assert_eq!(mount_of(lp, 61), Some(60));
+                assert_eq!(
+                    mount_of(lp, 61),
+                    entity_key(lp, 60).map(ServerOccupant::Entity)
+                );
                 assert_eq!(base_at(lp, 62).position(), Vec3::new(10.0, 72.0, -4.0));
                 assert_eq!(base_at(lp, 62).yaw, 150.0);
                 assert_eq!(base_at(lp, 62).velocity, Vec3::ZERO);
                 assert_eq!(base_at(lp, 62).fall_distance, 7.25);
-                assert_eq!(mount_of(lp, 62), Some(61));
+                assert_eq!(
+                    mount_of(lp, 62),
+                    entity_key(lp, 61).map(ServerOccupant::Entity)
+                );
             });
         });
     }

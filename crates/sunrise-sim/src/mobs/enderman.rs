@@ -668,7 +668,8 @@ mod tests {
     fn enderman() -> (Mob, EntityBase) {
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.species = Species::Enderman;
-        let m = Mob::new(Arc::new(kind), 0.0);
+        let mut m = Mob::new(Arc::new(kind), 0.0);
+        m.random = sunrise_core::random::LegacyRandom::new(1);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
         (m, base)
     }

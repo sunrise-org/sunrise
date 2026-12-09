@@ -216,6 +216,10 @@ mod tests {
             game.with_turn(|game, lp| {
                 let handle = mob_in_game(game, lp, "minecraft:zombie", 99);
                 mob_in_game(game, lp, "minecraft:zombie", 100);
+                let rides = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let snapshot: Vec<_> = lp
                     .common
                     .lv
@@ -227,6 +231,7 @@ mod tests {
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
                             base,
+                            &rides,
                             game.level.player_uuid,
                             game.items(),
                         )
@@ -308,6 +313,10 @@ mod tests {
                 let mut base = *lp.common.lv.store.base(key).unwrap();
                 raider::state_mut(&mut mob).patrolling = true;
                 mob.ai.target = Some(Who::Player);
+                let rides = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let mut snapshot: Vec<_> = lp
                     .common
                     .lv
@@ -319,6 +328,7 @@ mod tests {
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
                             base,
+                            &rides,
                             game.level.player_uuid,
                             game.items(),
                         )
@@ -327,6 +337,7 @@ mod tests {
                 snapshot.push(sunrise_gameplay_common::game::creatures::seen(
                     &mob,
                     &base,
+                    &rides,
                     game.level.player_uuid,
                     game.items(),
                 ));
@@ -392,6 +403,10 @@ mod tests {
                 let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
                 let mut base = *lp.common.lv.store.base(key).unwrap();
                 mob.extra.leader = Some(100);
+                let rides = sunrise_gameplay::game::server_side::ServerAtRef {
+                    g: &*game,
+                    lp: &*lp,
+                };
                 let mut snapshot: Vec<_> = lp
                     .common
                     .lv
@@ -403,6 +418,7 @@ mod tests {
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
                             base,
+                            &rides,
                             game.level.player_uuid,
                             game.items(),
                         )
@@ -411,6 +427,7 @@ mod tests {
                 snapshot.push(sunrise_gameplay_common::game::creatures::seen(
                     &mob,
                     &base,
+                    &rides,
                     game.level.player_uuid,
                     game.items(),
                 ));
