@@ -18,7 +18,8 @@ impl crate::game::ClientGame<'_> {
         // runs on the client's copy of whatever is at pos (a piston's
         // moveBlocks builds the moving block entities it animates, a note
         // block plays); what it doesn't handle reaches the client copy of
-        // the block entity (chest lids, shulker boxes).
+        // the block entity (chest lids, shulker boxes). The packet's block
+        // id is never read: a server or Via proxy may name a different block.
         let pos = sunrise_core::position::BlockPos::new(p.pos[0], p.pos[1], p.pos[2]);
         let triggered = self.with_level(|b, level, ticks| {
             b.client_block_event(level, ticks, pos, i32::from(p.b0), i32::from(p.b1))
@@ -26,17 +27,7 @@ impl crate::game::ClientGame<'_> {
         self.client.moving_pistons_stale = true;
         self.client_process_level_events()?;
         if !triggered {
-            let state = self.common.world.block(p.pos[0], p.pos[1], p.pos[2]);
-            let block = &self.common.res.facts().get(state).name;
-            let named = self.client.remote.as_ref().and_then(|r| {
-                r.builtin
-                    .get("minecraft:block")?
-                    .name(p.block)
-                    .map(str::to_owned)
-            });
-            if named.as_deref() == Some(&**block) {
-                self.block_entity_event(p.pos, i32::from(p.b0), i32::from(p.b1));
-            }
+            self.block_entity_event(p.pos, i32::from(p.b0), i32::from(p.b1));
         }
         Ok(())
     }
