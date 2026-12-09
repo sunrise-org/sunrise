@@ -1,10 +1,11 @@
 //! A player's permission level for native server mods, through a
 //! `PlayerRef` (docs/modding/src/how-to/native-mods.md): the `Player` reads the handle's game
 //! mode reads don't give, and what the player may do to blocks and other
-//! players (`mayUseItemAt`, `canHarmPlayer`). They return None for a stale
+//! players (`mayUseItemAt`, `mayInteract`, `canHarmPlayer`). They return None for a stale
 //! handle or a player who isn't online here.
 use crate::game::ServerGame;
 use mod_api::{BlockFace, GameMode, PlayerRef};
+use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
 use sunrise_gameplay_common::game::native_server::PlayerRead;
 use sunrise_gameplay_common::game::native_world_read_common::block_face_direction;
@@ -76,6 +77,28 @@ impl ServerGame<'_> {
         let may_build = self.player_may_build(player)?;
         Some(self.may_use_item_at(may_build, pos, block_face_direction(face), stack))
     }
+    /// `ServerLevel.mayInteract(player, pos)`: whether the player may change
+    /// the block at `pos` in the level in place, as the game's own block use,
+    /// buckets and breaks ask (`may_interact_at` for the acting player). A
+    /// guest's spawn protection comes from `spawn_protection_for`. Loads no
+    /// chunks. None for a stale or unavailable player, and for a guest in
+    /// another level than the one in place.
+    pub(in crate::game) fn player_may_interact(
+        &self,
+        player: PlayerRef,
+        pos: [i32; 3],
+    ) -> Option<bool> {
+        let spawn_protection = match self.player_handle_read(player)? {
+            PlayerRead::Acting { .. } => self.server.lan_acting_spawn_protection,
+            PlayerRead::Guest(guest) if guest.dimension != self.common.dim.id() => return None,
+            PlayerRead::Guest(guest) => self
+                .server
+                .lan
+                .as_ref()
+                .and_then(|host| self.spawn_protection_for(host, guest.uuid)),
+        };
+        Some(self.may_interact_under(spawn_protection, BlockPos::new(pos[0], pos[1], pos[2])))
+    }
     /// `ServerPlayer.canHarmPlayer(other)`: the `pvp` rule and the two
     /// players' teams, as an attack, an arrow or a trident asks them
     /// (`player_may_harm`). None when either handle is stale or unavailable.
@@ -146,6 +169,86 @@ mod instabuild_tests {
                 ))
                 .unwrap(),
                 (Some(false), Some(false))
+            );
+        });
+    }
+}
+
+#[cfg(test)]
+mod may_interact_tests {
+    use super::*;
+    use crate::game::native_guest_turn_tests::{with_guests, with_guests_for_role};
+    use sunrise_gameplay_common::game::{
+        execution_role::ExecutionRole, test_fixtures::fixture_root,
+    };
+
+    /// The world spawn at the origin, a spawn protection radius of 4 and guest 12 an operator:
+    /// guest 13 is the one vanilla's `DedicatedServer.isUnderSpawnProtection` protects against.
+    fn protect_spawn(game: &mut crate::game::ServerGame<'_>, radius: i32) {
+        game.level.world_spawn = Some([0, 64, 0]);
+        game.set_spawn_protection(radius);
+        game.server.lan.as_mut().unwrap().hub.ops.insert(12, 4);
+    }
+
+    #[ignore = "daily"]
+    #[test]
+    fn a_dedicated_servers_spawn_protection_and_the_border_refuse_a_player() {
+        mod_platform::__private::test_platform::install();
+        with_guests_for_role(fixture_root(), ExecutionRole::DedicatedServer, |game| {
+            assert_eq!(game.dim.id(), "minecraft:overworld");
+            protect_spawn(game, 4);
+            let (op, player) = (game.player(12).unwrap(), game.player(13).unwrap());
+            let (inside, edge, outside) = ([4, 70, -4], [-4, 0, 4], [5, 64, 0]);
+            for pos in [inside, edge] {
+                assert_eq!(op.may_interact(&*game, pos), Some(true), "an operator");
+                assert_eq!(
+                    player.may_interact(&*game, pos),
+                    Some(false),
+                    "a non-operator"
+                );
+            }
+            assert_eq!(player.may_interact(&*game, outside), Some(true));
+            // In their own turn the player gets the answer the game's own block use reads.
+            let acting = game
+                .as_guest(13, |game| {
+                    let at = sunrise_core::position::BlockPos::new(4, 70, -4);
+                    (
+                        player.may_interact(&*game, inside),
+                        game.may_interact_at(at),
+                    )
+                })
+                .unwrap();
+            assert_eq!(acting, (Some(false), false));
+
+            // Past the world border (half of 59999968 from the origin) no one may.
+            let past_border = [29_999_984, 64, 0];
+            assert_eq!(op.may_interact(&*game, past_border), Some(false));
+            assert_eq!(player.may_interact(&*game, [29_999_983, 64, 0]), Some(true));
+            assert_eq!(player.may_interact(&*game, past_border), Some(false));
+
+            game.set_spawn_protection(0);
+            assert_eq!(player.may_interact(&*game, inside), Some(true), "radius 0");
+
+            let entity = player.entity();
+            let stale = mod_api::__private::game::player_ref(
+                mod_api::EntityRef::new(entity.epoch(), entity.id() + 100),
+                player.uuid(),
+            );
+            assert_eq!(stale.may_interact(&*game, inside), None);
+        });
+    }
+
+    #[ignore = "daily"]
+    #[test]
+    fn an_integrated_server_has_no_spawn_protection() {
+        mod_platform::__private::test_platform::install();
+        with_guests(|game| {
+            protect_spawn(game, 4);
+            let player = game.player(13).unwrap();
+            assert_eq!(player.may_interact(&*game, [4, 70, -4]), Some(true));
+            assert_eq!(
+                player.may_interact(&*game, [29_999_984, 64, 0]),
+                Some(false)
             );
         });
     }
