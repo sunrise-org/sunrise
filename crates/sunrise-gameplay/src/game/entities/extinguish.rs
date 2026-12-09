@@ -11,17 +11,26 @@ impl ServerGame<'_> {
     /// under spawn protection or outside the world border may not change the
     /// block (`ServerPlayer.mayInteract`). The fire goes out either way.
     pub(in crate::game) fn may_interact_at(&self, pos: BlockPos) -> bool {
+        self.may_interact_under(self.server.lan_acting_spawn_protection, pos)
+    }
+    /// `ServerLevel.mayInteract` in the level in place for a player whose
+    /// spawn protection radius is `spawn_protection` (`spawn_protection_for`:
+    /// None for an operator, the integrated server's players and a radius of
+    /// 0): false outside the world border or within the radius of the world
+    /// spawn in the Overworld.
+    pub(in crate::game) fn may_interact_under(
+        &self,
+        spawn_protection: Option<i32>,
+        pos: BlockPos,
+    ) -> bool {
         self.common
             .border
             .geometry()
             .is_within_bounds(f64::from(pos.x), f64::from(pos.z), 0.0)
-            && !self
-                .server
-                .lan_acting_spawn_protection
-                .is_some_and(|radius| {
-                    self.common
-                        .spawn_protects(radius, self.common.dim.id(), [pos.x, pos.y, pos.z])
-                })
+            && !spawn_protection.is_some_and(|radius| {
+                self.common
+                    .spawn_protects(radius, self.common.dim.id(), [pos.x, pos.y, pos.z])
+            })
     }
     /// `Entity.applyEffectsFromBlocks` along a server player's moves: the
     /// blocks that put the fire out (`PowderSnowBlock.entityInside`'s
