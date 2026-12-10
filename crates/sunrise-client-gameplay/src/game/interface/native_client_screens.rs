@@ -45,7 +45,7 @@ impl ClientGame<'_> {
         self.client.screen != before
     }
     /// Escape on a screen opened in front of the others, in the order `window_event` gives
-    /// it the key: the death-exit confirmation answers no after its delay, a command's or
+    /// it the key: the death-exit confirmation dismisses after its delay, a command's or
     /// link's confirmation answers no, `CodeOfConductScreen` stays, `PackConfirmScreen`
     /// declines (disconnecting for a required pack), and a dialog runs its own Escape.
     /// Returns whether it closed, or `None` when no such screen is open.
@@ -53,10 +53,10 @@ impl ClientGame<'_> {
         if self.client.screen == Screen::Dead
             && let Some(shown) = self.client.chat_ui.death_confirm
         {
-            if shown.elapsed().as_millis() >= 1000
-                && let Err(e) = self.death_confirm_answer(false)
-            {
-                log::warn!("Sunrise: closing the death-exit confirmation: {e:#}");
+            // MC-254668: Escape dismisses the confirmation, it does not
+            // answer no (which respawns).
+            if shown.elapsed().as_millis() >= 1000 {
+                self.death_confirm_dismiss();
             }
             return Some(self.client.chat_ui.death_confirm.is_none());
         }
