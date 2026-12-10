@@ -613,8 +613,10 @@ pub mod tests {
         lp: &mut crate::game::server_side::ServerTurn,
         projectile: sunrise_sim::projectiles::Projectile,
     ) -> u32 {
-        let random =
-            sunrise_core::random::EntityRandom::own(sunrise_core::random::LegacyRandom::new(1));
+        // The next entity id is distinct per call, so no two projectiles draw the same UUID.
+        let random = sunrise_core::random::EntityRandom::own(
+            sunrise_core::random::LegacyRandom::new(i64::from(game.server.next_entity)),
+        );
         game.add_projectile(lp, projectile, Vec3::ZERO, random)
             .expect("a test projectile is admitted")
             .1
@@ -902,7 +904,7 @@ pub mod tests {
                         game_time: game.common.level_data.game_time,
                         health_rules: game.common.level_data.health_rules,
                         health: &game.common.health_resources,
-                        tag_items: None,
+                        tag_items: Some(server_world_items!(game)),
                         damage_tags: &damage_tags,
                         loop_context: &game.common.loop_context,
                         damage_hooks: &game.common.damage_hooks,
@@ -1100,8 +1102,10 @@ pub mod tests {
                     assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(40));
                     game.find_entity_portals(lp);
                     game.handle_entity_portals(lp);
+                    let root = crate::game::server_side::actors::ActorRef::Entity(mob.id());
                     assert!(
-                        lp.common.lv.bodies.mobs.contains(mob_key),
+                        lp.common.lv.bodies.mobs.contains(mob_key)
+                            && !game.server.portals.is_pending(root),
                         "the mob stays in its portal"
                     );
                     let held = mob.portal_cooldown(&game.at_ref(lp)).unwrap();
@@ -1126,8 +1130,9 @@ pub mod tests {
                     assert_eq!(mob.portal_cooldown(&game.at_ref(lp)), Some(0));
                     game.find_entity_portals(lp);
                     game.handle_entity_portals(lp);
+                    // The source keeps the mob until the destination loads, so the crossing is the answer.
                     assert!(
-                        !lp.common.lv.bodies.mobs.contains(mob_key),
+                        game.server.portals.is_pending(root),
                         "0 lets the mob through"
                     );
                 })

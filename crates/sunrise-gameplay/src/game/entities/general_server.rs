@@ -138,14 +138,14 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let chunk = chunk_of(at);
-        let quarantined_here = lp
-            .common
-            .lv
-            .bodies
-            .others
-            .iter()
-            .filter(|(_, other)| quarantined_kind(&other.kind) && chunk_of(other.position) == chunk)
-            .count();
+        let quarantined_here = lp.common.lv.persist.unknown.get(&chunk).map_or(0, |kept| {
+            kept.iter()
+                .filter(|record| {
+                    sunrise_sim::entity_nbt::kind(record)
+                        .is_some_and(|kind| quarantined_kind(&kind))
+                })
+                .count()
+        });
         if quarantined_here >= limits::QUARANTINE_CHUNK_LIMIT {
             log::warn!(
                 "Sunrise: chunk {:?} already holds {} quarantined general entity records; skipping the next",
@@ -155,6 +155,12 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         true
+    }
+
+    /// The outer transfer boundary for a fixture turn: stages and publishes the cross-level moves it raised.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn drain_raised_transfers(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        self.drain_transfers(lp);
     }
 
     /// `EntityType.loadEntityRecursive`: an entity that cannot be created never

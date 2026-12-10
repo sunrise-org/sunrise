@@ -49,6 +49,30 @@ fn admit_mob(
     );
     game.admit_new_mob(lp, base, ColdBase::new(), mob)
 }
+
+#[cfg(test)]
+fn stage_fixture_world_tables(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+) {
+    let resources = game.options.resources.clone();
+    let world = game.options.game_dir.clone().unwrap_or_default();
+    let stack = sunrise_gameplay::game::functions::pack_stack(
+        &world,
+        &resources,
+        &sunrise_assets::resource_source::ResourceSource::directory(resources.clone()),
+        &Default::default(),
+        false,
+        &[],
+        &[],
+    );
+    let staged = game
+        .stage_world_tables(lp, &stack, false, &resources)
+        .expect("stage test world tables");
+    game.server.world_tables.0 = staged.tables;
+    game.common.health_resources = staged.health;
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
@@ -144,11 +168,34 @@ pub(crate) mod tests {
             sunrise_gameplay_common::game::mods::resolve_particle_providers(&Default::default())
                 .unwrap();
             PARTICLE_MAP_READS.set(0);
-            let (hub, _, _) = test_hub(
+            let (mut hub, _, _) = test_hub(
                 "CloudParticleOptions",
                 vec!["minecraft:entity_effect".into()],
                 None,
             );
+            for at in 0..hub.guests.len() {
+                let (conn, uuid, entity_id, name) = {
+                    let g = &hub.guests[at];
+                    (g.conn, g.uuid, g.entity_id, g.name.as_str().into())
+                };
+                let key = sunrise_sim::lan::PlayerSlab::allocate(
+                    &mut game.server.players,
+                    sunrise_sim::lan::ActorIdentity {
+                        conn,
+                        uuid,
+                        entity_id,
+                        fake: false,
+                        name,
+                    },
+                )
+                .unwrap();
+                sunrise_sim::lan::PlayerSlab::set_link(
+                    &mut game.server.players,
+                    key,
+                    sunrise_sim::lan::GuestLink::Listed,
+                );
+                hub.guests.update(at, |g| g.player = key);
+            }
             game.install_test_hub(lp, hub);
             let (tag, _) = sunrise_core::nbt::parse_snbt(
                 r#"{Pos:[0d,80d,0d],Duration:200,WaitTime:0,Radius:3f,custom_particle:{type:"test:measured",measure:257,ignored:42}}"#,
@@ -231,6 +278,9 @@ pub(crate) mod tests {
                         game.hold_console_body(
                             lp,
                             Box::new(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5))),
+                        );
+                        super::super::native_entity_refs::tests::bind_local_player(
+                            game, lp, 20, 123,
                         );
                         lp.common
                             .pl
@@ -512,6 +562,7 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.hold_console_body(lp, Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                super::super::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
                 let player = lp.common.pl.player.as_mut().unwrap();
                 player.set_health(18.0, false).unwrap();
                 player.health.food.food = 14;
@@ -546,6 +597,7 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.hold_console_body(lp, Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                super::super::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
                 let id = brewing::effect("test:effect").unwrap().id;
                 lp.common
                     .pl
@@ -576,12 +628,14 @@ pub(crate) mod tests {
                 // Death drops read the server's loot, which a world open loads.
                 game.load_server_loot();
                 use std::sync::Arc;
-                use sunrise_level::chunk::Chunk;
-                lp.common
-                    .lv
-                    .world
-                    .chunks
-                    .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                lp.common.lv.world.chunks.remove(&(0, 0));
+                sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
+                    game,
+                    lp,
+                    sunrise_core::position::ChunkPos::new(0, 0),
+                );
+                assert!(game.as_console(lp, |g, turn| g.run_command(turn, "forceload add 0 0")));
+                game.sync_tick_chunks(lp);
                 let kind = game
                     .res
                     .mob_types()
@@ -627,6 +681,7 @@ pub(crate) mod tests {
         super::super::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.hold_console_body(lp, Box::new(PlayerMotion::new(game.motion, Vec3::ZERO)));
+                super::super::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
                 lp.common
                     .pl
                     .player
@@ -1086,6 +1141,7 @@ pub(crate) mod mob_absorption_max_tests {
         .unwrap();
         game.with_turn(|game, lp| {
             game.build_registries();
+            super::stage_fixture_world_tables(game, lp);
             game.set_allow_commands(true);
             lp.common
                 .lv
@@ -1298,6 +1354,7 @@ pub(crate) mod mob_health_boost_tests {
         .unwrap();
         game.with_turn(|game, lp| {
             game.build_registries();
+            super::stage_fixture_world_tables(game, lp);
             game.set_allow_commands(true);
             lp.common
                 .lv
@@ -1610,6 +1667,7 @@ pub(crate) mod depleted_absorption_tests {
         .unwrap();
         game.with_turn(|game, lp| {
             game.build_registries();
+            super::stage_fixture_world_tables(game, lp);
             game.set_allow_commands(true);
             lp.common
                 .lv

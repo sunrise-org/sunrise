@@ -4,7 +4,7 @@ use crate::game::native_entity_refs::tests::{
     fixture_root, prepare_entity_ticking_neighborhood, run_fresh_cases, run_with_game_stack,
     with_game_role,
 };
-use crate::game::native_guest_turn_tests::open_fixture_hub;
+use crate::game::native_guest_turn_tests::{give_admitted_guest_body, open_fixture_hub};
 use crate::game::server_side::server_travel::TravelCause;
 use mod_api::{
     BlockPart, CommandSource, Flow, Hooks, HostSide, InteractionResult, ModEntry, PermissionLevel,
@@ -209,6 +209,18 @@ fn add_player(game: &mut ServerGame<'_>, conn: u32) -> impl Fn() -> Vec<C> + use
     }
 }
 
+fn add_admitted_player(
+    game: &mut ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    conn: u32,
+) -> impl Fn() -> Vec<C> + use<> {
+    let out = add_player(game, conn);
+    let at = sunrise_core::geometry::Vec3::new(3.5, 64.0, 6.0);
+    let body = sunrise_sim::motion::PlayerMotion::new(game.motion, at);
+    give_admitted_guest_body(game, lp, conn, body, false);
+    out
+}
+
 fn use_on(
     game: &mut ServerGame<'_>,
     lp: &mut crate::game::server_side::ServerTurn,
@@ -384,8 +396,8 @@ fn spectator_arrival(role: ExecutionRole, mode: Travel) {
             game.server_lifecycle_world_ready(lp);
             assert_eq!(std::mem::take(&mut *events.lock().unwrap()), ["authority"]);
             open_fixture_hub(game, lp);
-            let out = add_player(game, A);
-            let watcher = add_player(game, B);
+            let out = add_admitted_player(game, lp, A);
+            let watcher = add_admitted_player(game, lp, B);
             let host = game.server.lan.as_ref().unwrap();
             game.server
                 .players
@@ -742,8 +754,8 @@ fn placement_packet_restores_actor_and_source_and_corrects_prediction() {
                 game.build_registries();
                 open_fixture_hub(game, lp);
                 game.register_native_commands(lp);
-                let out = add_player(game, A);
-                let watcher = add_player(game, B);
+                let out = add_admitted_player(game, lp, A);
+                let watcher = add_admitted_player(game, lp, B);
                 game.set_root_dim(lp, Dim::Nether).unwrap();
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
                 game.set_state_named(lp, HIT, "minecraft:gold_block", &[])
@@ -967,23 +979,15 @@ fn falling_continuation_in_a_moving_level(level_closes: bool) {
                 0,
                 "nothing lands in the installed level"
             );
-            if level_closes {
-                assert_eq!(
-                    home.bodies.falling.iter().len(),
-                    0,
-                    "a closed incarnation takes no late write"
-                );
-            } else {
-                assert_eq!(
-                    home.bodies
-                        .falling
-                        .iter()
-                        .map(|(key, _)| home.store.base(key).unwrap().id.get())
-                        .collect::<Vec<_>>(),
-                    [id],
-                    "it stays in the level it was spawned in"
-                );
-            }
+            assert_eq!(
+                home.bodies
+                    .falling
+                    .iter()
+                    .map(|(key, _)| home.store.base(key).unwrap().id.get())
+                    .collect::<Vec<_>>(),
+                [id],
+                "it stays in the level it was spawned in, closed and reopened or not"
+            );
         });
     });
 }
@@ -1160,6 +1164,7 @@ fn mounted_vehicle_arrival(stale_source: bool) {
                 TravelCause::NetherPortal,
                 &[],
             );
+            game.drain_transfers(lp);
             let arrived = has_cart(&lp.common.lv, id);
             assert_eq!(arrived, !stale_source);
             assert!(

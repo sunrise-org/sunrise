@@ -49,7 +49,8 @@ pub(crate) fn with_horse(
     .into();
     mod_platform::testing::with_mods(mods, || {
         let mut resources = None;
-        let mut game = game(&mut resources);
+        let mut fixture = game(&mut resources);
+        let game = fixture.game_mut();
         // A server hears its mounts' `entity_mount`.
         let horse = game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
@@ -65,7 +66,7 @@ pub(crate) fn with_horse(
                 .0;
             lp.common.lv.store.base(key).unwrap().id.get()
         });
-        test(&mut game, horse, &keep, &leaves);
+        test(game, horse, &keep, &leaves);
     });
 }
 

@@ -177,22 +177,37 @@ fn send_to_nether(
     at: [f64; 3],
     rotation: Option<[f32; 2]>,
 ) -> bool {
-    game.as_console(lp, |g, lp| {
+    let raised = game.as_console(lp, |g, lp| {
         g.teleport_to_level(lp, Target::General(id), Dim::Nether, at, rotation)
-    })
+    });
+    game.drain_raised_transfers(lp);
+    raised
+}
+
+/// Makes chunk (0, 0) and its neighbours entity-ticking, as `ChunkMap` does for a forceloaded area.
+fn tick_area(game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut ServerTurn) {
+    lp.common.lv.world.chunks.remove(&(0, 0));
+    sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
+        game,
+        lp,
+        sunrise_core::position::ChunkPos::new(0, 0),
+    );
+    assert!(game.as_console(lp, |g, turn| g.run_command(turn, "forceload add 0 0")));
+    game.sync_tick_chunks(lp);
+    assert!(game.entity_ticking_area(lp)(8, 8));
 }
 
 fn other_count(lp: &ServerTurn) -> usize {
     lp.common.lv.bodies.others.iter().len()
 }
 
-fn first_other_kind(lp: &ServerTurn) -> &str {
-    let others = &lp.common.lv.bodies.others;
-    others
-        .iter()
-        .next()
-        .map(|(_, other)| other.kind.as_str())
-        .unwrap()
+fn kept_count(lp: &ServerTurn) -> usize {
+    lp.common.lv.persist.unknown.values().map(Vec::len).sum()
+}
+
+fn first_kept_kind(lp: &ServerTurn) -> String {
+    let kept = lp.common.lv.persist.unknown.values().flatten().next();
+    sunrise_sim::entity_nbt::kind(kept.expect("a kept record")).expect("a kept kind")
 }
 
 fn has_row(lp: &ServerTurn, id: u32) -> bool {
@@ -800,7 +815,7 @@ fn mixed_passengers_sit_and_unload_with_their_actual_root() {
                 game.entity_start_riding(lp, root_ref, leaf_ref, true),
                 Err(StartRidingRefusal::Cycle)
             );
-            lp.lv.chunk_ticking.tickets.update(None);
+            tick_area(game, lp);
             game.tick_world(lp, true).unwrap();
             assert_eq!(
                 pig_ref.position(&sunrise_gameplay::game::server_side::ServerAtRef {
@@ -1042,9 +1057,7 @@ fn general_row_unloads_with_its_chunk_and_reloads_once() {
     });
 }
 
-/// The missing-mod quarantine: a record of a namespace no loaded mod owns
-/// keeps the existing unknown-kind path — held as loaded (`persist.raw`),
-/// never ticked, written back from that store — byte for byte.
+/// Missing-mod quarantine: records of an unloaded namespace stay in `persist.unknown` and save back byte-for-byte.
 #[test]
 #[ignore = "daily"]
 fn quarantine_preserves_a_missing_mods_record_byte_for_byte() {
@@ -1058,8 +1071,9 @@ fn quarantine_preserves_a_missing_mods_record_byte_for_byte() {
             }
             let loaded = tag.clone();
             game.spawn_loaded_entity(lp, (0, 0), tag);
-            assert_eq!(other_count(lp), 1);
-            assert_eq!(first_other_kind(lp), "gone:robot");
+            assert_eq!(other_count(lp), 0);
+            assert_eq!(kept_count(lp), 1);
+            assert_eq!(first_kept_kind(lp), "gone:robot");
             // What leaves the chunk is the very compound that arrived.
             let mut chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), false);
             let (_, mut records) = chunks.remove(0);
@@ -1086,7 +1100,7 @@ fn loaded_mods_unknown_type_skips() {
                     (0, 0),
                     record_tag("mymod:mystery", [7, 7, 7, 7], b"", Vec::new()),
                 );
-                assert_eq!(other_count(lp), 0);
+                assert_eq!(kept_count(lp), 0);
                 let chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), false);
                 assert!(chunks.iter().all(|(_, records)| records.is_empty()));
             });
@@ -1109,8 +1123,8 @@ fn unknown_minecraft_kind_keeps_its_existing_path() {
                 );
             }
             game.spawn_loaded_entity(lp, (0, 0), oversized);
-            assert_eq!(other_count(lp), 1);
-            assert_eq!(first_other_kind(lp), "minecraft:mystery");
+            assert_eq!(kept_count(lp), 1);
+            assert_eq!(first_kept_kind(lp), "minecraft:mystery");
         });
     });
 }
@@ -1134,9 +1148,9 @@ fn quarantine_record_limit_skips_one_byte_over() {
             let fill = limits::QUARANTINE_RECORD_LIMIT - base;
             assert!(fill > 1, "the base record must sit below the bound");
             game.spawn_loaded_entity(lp, (0, 0), sized(fill));
-            assert_eq!(other_count(lp), 1, "a record at the bound is kept");
+            assert_eq!(kept_count(lp), 1, "a record at the bound is kept");
             game.spawn_loaded_entity(lp, (0, 0), sized(fill + 1));
-            assert_eq!(other_count(lp), 1, "one byte over skips");
+            assert_eq!(kept_count(lp), 1, "one byte over skips");
         });
     });
 }
@@ -1155,16 +1169,16 @@ fn quarantine_chunk_limit_skips_past_256() {
             for slot in 0..limits::QUARANTINE_CHUNK_LIMIT - 1 {
                 game.spawn_loaded_entity(lp, (0, 0), tag(slot));
             }
-            assert_eq!(other_count(lp), limits::QUARANTINE_CHUNK_LIMIT - 1);
+            assert_eq!(kept_count(lp), limits::QUARANTINE_CHUNK_LIMIT - 1);
             game.spawn_loaded_entity(lp, (0, 0), tag(250));
             assert_eq!(
-                other_count(lp),
+                kept_count(lp),
                 limits::QUARANTINE_CHUNK_LIMIT,
                 "the bound's own record is kept"
             );
             game.spawn_loaded_entity(lp, (0, 0), tag(251));
             assert_eq!(
-                other_count(lp),
+                kept_count(lp),
                 limits::QUARANTINE_CHUNK_LIMIT,
                 "the next record skips"
             );
@@ -1181,7 +1195,7 @@ fn quarantine_chunk_limit_skips_past_256() {
                 );
             }
             game.spawn_loaded_entity(lp, (64, 0), elsewhere);
-            assert_eq!(other_count(lp), limits::QUARANTINE_CHUNK_LIMIT + 1);
+            assert_eq!(kept_count(lp), limits::QUARANTINE_CHUNK_LIMIT + 1);
         });
     });
 }
@@ -1206,12 +1220,13 @@ fn transferred_general_tree_loads_as_the_same_logical_entity() {
             .unwrap();
             let id = row_ids(lp)[0];
             admit_nether(game, lp);
-            // The transfer boundary drains when the console scope finishes.
+            // The helper drains the transfer boundary once the console scope has finished.
             send_to_nether(game, lp, id, [8.5, 100.0, 8.5], None);
             game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(row_count(lp), 1);
-            assert_eq!(row_of(lp, row_ids(lp)[0]).uuid, [1, 2, 3, 4]);
-            assert!(game.entity_attachments.contains_key(&id));
+            let moved = row_ids(lp)[0];
+            assert_eq!(row_of(lp, moved).uuid, [1, 2, 3, 4]);
+            assert!(game.entity_attachments.contains_key(&moved));
         });
     });
 }
@@ -1713,6 +1728,7 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
             let at = Vec3::new(0.5, 64.0, 0.5);
             game.options.dedicated = Some(Vec::new());
             game.build_registries();
+            tick_area(game, lp);
             let mut outcomes = Vec::new();
             for (case, vehicle) in [
                 "cart damage",
@@ -1815,10 +1831,6 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
                         assert!(game.break_armor_stand_by_anything(lp, key, "minecraft:in_fire", 0))
                     }
                     "mob death" | "mob death with only a mob rider" => {
-                        lp.common.lv.world.chunks.insert(
-                            (0, 0),
-                            std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
-                        );
                         let key = key_of(lp, vehicle);
                         let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                         mob.health = 0.0;
@@ -2119,10 +2131,11 @@ fn a_cross_level_general_tree_applies_each_riders_transition_on_arrival() {
                 Some([90.0, 20.0])
             ));
             game.set_root_dim(lp, Dim::Nether).unwrap();
-            assert_eq!(pos_of(lp, ids[1]), Vec3::new(9.5, 101.25, 7.5));
-            assert_eq!(row_of(lp, ids[1]).rotation, [120.0, 30.0]);
-            assert_eq!(mount_of(lp, ids[1]), Some(ids[0]));
-            assert_eq!(row_of(lp, ids[0]).rotation, [90.0, 20.0]);
+            let [root, rider] = [0, 1].map(|n| row_id_by_uuid(lp, [8, n, 0, 0]));
+            assert_eq!(pos_of(lp, rider), Vec3::new(9.5, 101.25, 7.5));
+            assert_eq!(row_of(lp, rider).rotation, [120.0, 30.0]);
+            assert_eq!(mount_of(lp, rider), Some(root));
+            assert_eq!(row_of(lp, root).rotation, [90.0, 20.0]);
         });
     });
 }
@@ -2145,9 +2158,10 @@ fn a_general_rider_targeted_across_levels_leaves_its_vehicle_first() {
             assert!(send_to_nether(game, lp, ids[1], [8.0, 100.0, 8.0], None));
             assert_eq!(row_ids(lp), [ids[0]]);
             game.set_root_dim(lp, Dim::Nether).unwrap();
-            assert_eq!(row_ids(lp), [ids[1]]);
-            assert_eq!(mount_of(lp, ids[1]), None);
-            assert_eq!(pos_of(lp, ids[1]), Vec3::new(8.0, 100.0, 8.0));
+            let moved = row_id_by_uuid(lp, [9, 1, 0, 0]);
+            assert_eq!(row_ids(lp), [moved]);
+            assert_eq!(mount_of(lp, moved), None);
+            assert_eq!(pos_of(lp, moved), Vec3::new(8.0, 100.0, 8.0));
         });
     });
 }
@@ -2238,7 +2252,6 @@ fn no_save_rider_is_omitted_from_saved_tree() {
 #[test]
 #[ignore = "daily"]
 fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
-    use sunrise_level::chunk::Chunk;
     use {
         sunrise_gameplay_common::game::minecarts::CartKind,
         sunrise_gameplay_common::game::minecarts::Minecart,
@@ -2248,11 +2261,7 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
             let at = Vec3::new(8.5, 64.0, 8.5);
             let cart_id = 5000;
             let pig_id = 5001;
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((0, 0), Chunk::empty(0, 0).into());
+            tick_area(game, lp);
             let registry = game.pack.assets.registry;
             let stone = registry.default_state("minecraft:stone").unwrap();
             let rail = registry.default_state("minecraft:powered_rail").unwrap();
@@ -2296,7 +2305,6 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
             // The pig touches the moving cart, but the coincident starting positions
             // mean it applies no initial push to the cart.
             admit_mob(game, lp, pig_id, "minecraft:pig", at);
-            lp.lv.chunk_ticking.tickets.update(None);
             game.tick_world(lp, true).unwrap();
             // The unpowered rail halves the speed. The occupied cart moves at
             // three quarters of that speed, then uses 0.997 rather than 0.96 drag.
@@ -2440,7 +2448,7 @@ fn a_general_records_no_gravity_ground_and_fall_survive_save_and_load() {
         owner: None,
         custom_name: None,
         custom_name_visible: false,
-        base: sunrise_gameplay_common::game::native_entity_base::EntityBase {
+        base: sunrise_gameplay_common::game::native_entity_base::NativeEntityBase {
             no_gravity: true,
             ..Default::default()
         },

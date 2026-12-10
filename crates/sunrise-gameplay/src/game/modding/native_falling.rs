@@ -1036,6 +1036,7 @@ mod tests {
                                 ((), false)
                             });
                             assert_eq!(falling_count(lp), 0);
+                            assert!(heard.lock().unwrap().is_empty());
 
                             game.set_root_dim(lp, Dim::Nether).unwrap();
                             let joined = game.storage_scope(lp, |game, lp, _| {
@@ -1051,9 +1052,10 @@ mod tests {
                                     .unwrap();
                                 assert_eq!(lp.common.lv.dim(), Dim::Nether);
                                 assert_eq!(falling_count(lp), 0);
-                                assert_eq!(*heard.lock().unwrap(), [home.id()]);
-                                (joined, false)
+                                assert!(heard.lock().unwrap().is_empty());
+                                (joined, true)
                             });
+                            assert_eq!(*heard.lock().unwrap(), [home.id()]);
                             game.set_root_dim(lp, home).unwrap();
                             assert_eq!(game.entity_position(lp, joined), Some(at));
                             assert_eq!(falling_count(lp), 1);

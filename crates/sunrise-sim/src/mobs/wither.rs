@@ -52,7 +52,7 @@ pub fn register(m: &mut Mob) {
     m.ai.targets.add(1, HurtByTarget::new());
     m.ai.targets.add(
         2,
-        NearestTarget::new(Prey::Filter(|s| !undead(s.species)), false).interval(0),
+        NearestTarget::new(Prey::NotTagged(EntityTypeTag::WitherFriends), false).interval(0),
     );
     m.ai.targets
         .add(2, NearestTarget::player(false).interval(0));
@@ -65,30 +65,6 @@ pub(super) fn shielded_from_id(victim: Species, attacker: &str, tags: &TagGenera
             .and_then(|key| tags.entity_row(key))
             .is_some_and(|row| tags.entity_has(EntityTypeTag::WitherFriends, row))
 }
-/// `#wither_friends`, for the target filter that has no level to read it from.
-fn undead(s: Species) -> bool {
-    // tag: minecraft:wither_friends
-    UNDEAD.contains(&s)
-}
-const UNDEAD: [Species; 17] = [
-    Species::Zombie,
-    Species::Husk,
-    Species::Drowned,
-    Species::ZombieVillager,
-    Species::Skeleton,
-    Species::Stray,
-    Species::Bogged,
-    Species::Parched,
-    Species::WitherSkeleton,
-    Species::ZombieHorse,
-    Species::SkeletonHorse,
-    Species::CamelHusk,
-    Species::ZombieNautilus,
-    Species::Phantom,
-    Species::ZombifiedPiglin,
-    Species::Zoglin,
-    Species::Wither,
-];
 /// `WitherDoNothingGoal`: still while charging.
 #[derive(Clone, Debug)]
 struct DoNothing;
@@ -812,7 +788,39 @@ mod upstream_sync_tests {
         assert!(shielded(Species::Wither, "minecraft:zombie_nautilus"));
         assert!(!shielded(Species::Wither, "minecraft:creeper"));
         assert!(!shielded(Species::Zombie, "minecraft:wither"));
-        assert!(UNDEAD.contains(&Species::CamelHusk) && UNDEAD.contains(&Species::ZombieNautilus));
+    }
+    #[test]
+    fn wither_hunts_what_the_bound_wither_friends_tag_leaves_out() {
+        use std::sync::Arc;
+        let tags = crate::mobs::entity_tag_generation(&[(
+            "minecraft:wither_friends",
+            &["minecraft:skeleton", "minecraft:camel_husk"],
+        )]);
+        crate::mobs::world::with_test_world(&[], |w, types| {
+            let seen = |id: &str| {
+                let mob = crate::mobs::TestMob::new(
+                    1,
+                    Arc::new(types.types[id].clone()),
+                    Vec3::new(0.5, 64.0, 0.5),
+                    0.0,
+                );
+                mob.seen(
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )
+            };
+            let mut world = w.clone();
+            world.tags = Some(&tags);
+            let prey = Prey::NotTagged(EntityTypeTag::WitherFriends);
+            for (id, hunted) in [
+                ("minecraft:skeleton", false),
+                ("minecraft:camel_husk", false),
+                ("minecraft:cow", true),
+            ] {
+                assert_eq!(prey.accepts_mob(&seen(id), &world), hunted, "{id}");
+            }
+        });
     }
     /// `WitherBoss.hurtServer` tests `instanceof WindCharge`: a powered wither
     /// took a point of damage from every charge (#8779), and a breeze's charge,

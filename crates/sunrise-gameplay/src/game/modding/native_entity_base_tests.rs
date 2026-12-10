@@ -195,7 +195,9 @@ fn a_fishing_hook_keeps_its_base_state_in_memory() {
             let id = game.take_entity_id();
             let base = admit_parts(id, "minecraft:fishing_bobber", Vec3::ZERO);
             admit_body(game, lp, base, |bodies, key| {
-                bodies.hooks.insert(key, Hook::remote(Vec3::ZERO));
+                let mut hook = Hook::remote(Vec3::ZERO);
+                hook.owner_ref = Some(sunrise_sim::store::owner::EntityOwner::new(1));
+                bodies.hooks.insert(key, hook);
             });
             let entity = game.entity(lp, id).unwrap();
             write_and_read_back(game, lp, entity);

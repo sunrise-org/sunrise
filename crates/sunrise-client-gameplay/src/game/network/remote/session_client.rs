@@ -240,6 +240,18 @@ impl crate::game::ClientGame<'_> {
         entry: RemoteDimensionEntry,
         reason: sunrise_client_render::level_loading::Reason,
     ) {
+        self.enter_remote_dimension_with_roles(lp, spawn, entry, reason, None);
+    }
+
+    /// `enter_remote_dimension`; `roles` is a respawn's view-role rebuild (its travel slot), run once the old level's Unload has returned.
+    pub(in crate::game::client_side) fn enter_remote_dimension_with_roles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        spawn: &play::SpawnInfo,
+        entry: RemoteDimensionEntry,
+        reason: sunrise_client_render::level_loading::Reason,
+        mut roles: Option<Option<i32>>,
+    ) {
         // The replacement player starts with its inventory menu, even if the
         // server switched levels without closing the previous container.
         self.remote_close_local(lp);
@@ -294,6 +306,7 @@ impl crate::game::ClientGame<'_> {
         let format: LevelFormat = r.level_format(spawn);
         let level_key = mod_api::__private::dimension_key(&spawn.dimension);
         let replacement = if same {
+            self.apply_respawn_roles(lp, &spawn.dimension, roles.take());
             None
         } else {
             // ClientLevel's constructor posts Load before Minecraft.setLevel unloads
@@ -323,6 +336,7 @@ impl crate::game::ClientGame<'_> {
                 .unwrap();
             self.abort_abandoned_transactions(lp, 0);
             self.unload_client_level(lp);
+            self.apply_respawn_roles(lp, &spawn.dimension, roles.take());
             self.forget_all_remote_columns(lp);
             Some(level)
         };

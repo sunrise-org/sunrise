@@ -7,7 +7,7 @@ use sunrise_gameplay_common::game::{
     commands_common::Target,
     general::general_type_catalog,
     native_components::NativeComponentsGameExt1 as _,
-    native_entity_base::{BuiltinKind, EntityBase, owned},
+    native_entity_base::{BuiltinKind, NativeEntityBase, owned},
 };
 use sunrise_sim::store::base::{BaseFlags, SHARED_FLAG_GLOWING};
 use sunrise_sim::store::classes_generated::EntityC;
@@ -16,7 +16,7 @@ use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant};
 /// An entity's base state with what the host reads beside it.
 #[derive(Clone, Copy, Debug)]
 pub(in crate::game) struct BaseView {
-    pub base: EntityBase,
+    pub base: NativeEntityBase,
     /// `Entity.fireImmune`: the type's immunity, or the live grant the body carries.
     pub fire_immune: bool,
     /// The entity's [`BuiltinKind`], when it is one.
@@ -55,7 +55,7 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         t: Target,
     ) -> Option<BaseView> {
-        let mut base = EntityBase::read(self.saved_entity_compound(lp, t));
+        let mut base = NativeEntityBase::read(self.saved_entity_compound(lp, t));
         let (owned, fire_immune) = self.load_owned_base(lp, t, &mut base)?;
         let kind = self.builtin_kind(lp, t);
         Some(BaseView {
@@ -71,7 +71,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
-        edit: impl FnOnce(&mut EntityBase),
+        edit: impl FnOnce(&mut NativeEntityBase),
     ) -> bool {
         let Some(view) = self.read_entity_base(lp, t) else {
             return false;
@@ -126,7 +126,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
-        new: &EntityBase,
+        new: &NativeEntityBase,
     ) -> bool {
         self.ensure_host_store_scope(lp);
         let Ok(pin) = self
@@ -187,7 +187,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        new: &EntityBase,
+        new: &NativeEntityBase,
         mask: u8,
     ) {
         let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
@@ -283,7 +283,7 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         t: Target,
-        base: &mut EntityBase,
+        base: &mut NativeEntityBase,
     ) -> Option<(u8, bool)> {
         use owned::*;
         let lv = &lp.common.lv;
@@ -301,7 +301,7 @@ impl ServerGame<'_> {
             }
             Target::Mob(id) => {
                 let m = body_by_id(&lv.store, &lv.bodies.mobs, id)?;
-                *base = EntityBase {
+                *base = NativeEntityBase {
                     fire_ticks: m.fire_ticks,
                     invulnerable: m.invulnerable_flag,
                     no_gravity: m.no_gravity,
@@ -333,7 +333,7 @@ impl ServerGame<'_> {
             }
             Target::Boat(id) => {
                 let b = body_by_id(&lv.store, &lv.bodies.boats, id)?;
-                base.fire_ticks = b.fire_ticks;
+                base.fire_ticks = stored_fire(id)?;
                 base.no_gravity = b.no_gravity;
                 (FIRE | NO_GRAVITY, false)
             }
@@ -383,7 +383,7 @@ impl ServerGame<'_> {
             Target::Bolt(id) => {
                 body_by_id(&lv.store, &lv.bodies.bolts, id)?;
                 let stored = lv.store.base(entity_key_of(&lv.store, id)?)?;
-                *base = EntityBase {
+                *base = NativeEntityBase {
                     fire_ticks: stored.fire_ticks,
                     invulnerable: stored.flags.contains(BaseFlags::INVULNERABLE),
                     no_gravity: stored.synced().no_gravity(),
@@ -424,7 +424,7 @@ impl ServerGame<'_> {
             }
             Target::Knot(id) => {
                 let k = body_by_id(&lv.store, &lv.bodies.knots, id)?;
-                *base = EntityBase {
+                *base = NativeEntityBase {
                     fire_ticks: k.fire_ticks,
                     invulnerable: k.invulnerable,
                     no_gravity: k.no_gravity,
@@ -446,8 +446,8 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
-        old: &EntityBase,
-        new: &EntityBase,
+        old: &NativeEntityBase,
+        new: &NativeEntityBase,
     ) -> bool {
         let changed = new.differing(old);
         let sync = changed & (owned::FIRE | owned::NO_GRAVITY | owned::GLOWING) != 0;
@@ -505,12 +505,14 @@ impl ServerGame<'_> {
                 return self.set_store_fire_ticks(lp, key, new.fire_ticks);
             }
             Target::Boat(id) => {
-                let lv = &mut lp.common.lv;
-                let Some(b) = body_by_id_mut(&lv.store, &mut lv.bodies.boats, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
                     return false;
                 };
-                b.fire_ticks = new.fire_ticks;
+                let Some(b) = lp.common.lv.bodies.boats.get_mut(key) else {
+                    return false;
+                };
                 b.no_gravity = new.no_gravity;
+                return self.set_store_fire_ticks(lp, key, new.fire_ticks);
             }
             Target::Cart(id) => {
                 let lv = &mut lp.common.lv;
@@ -639,7 +641,7 @@ impl ServerGame<'_> {
 }
 
 /// Writes the `mask` values of `base` into a saved entity compound.
-fn write_saved(base: &EntityBase, tag: &mut Tag, mask: u8) {
+fn write_saved(base: &NativeEntityBase, tag: &mut Tag, mask: u8) {
     if let Tag::Compound(map) = tag {
         base.write(map, mask);
     }

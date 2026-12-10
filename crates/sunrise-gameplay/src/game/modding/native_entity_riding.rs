@@ -3,9 +3,10 @@
 //! packet state; riding writes and the remaining reads are server-only.
 use super::{
     actors::ActorRef,
+    boarding::PlayerVehicleRidePolicy,
     commands::Target,
     mounts_common::steering_item,
-    ride_transitions::{RideCause, ServerRidePolicy as _, VanillaRidePolicy, occupant_kind},
+    ride_transitions::{RideCause, ServerRidePolicy, VanillaRidePolicy, occupant_kind},
 };
 use core::ops::ControlFlow;
 use mod_api::{
@@ -13,6 +14,7 @@ use mod_api::{
 };
 use sunrise_gameplay_common::game::commands_common::target_id;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
+use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt as _;
 use sunrise_sim::{
     lan::{PlayerBodies as _, player_record::PlayerBody, playerdata::ints_uuid},
     mobs::{Mob, Species, equine, happy_ghast, leash::Holder, nautilus},
@@ -80,7 +82,10 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<EntityRef> {
         match o {
             ServerOccupant::Entity(key) => {
-                let base = lp.common.lv.store.base(key).filter(|b| !b.is_removed())?;
+                if crate::game::ordered_tick::entity_removed(lp, key) {
+                    return None;
+                }
+                let base = lp.common.lv.store.base(key)?;
                 Some(EntityRef::new(
                     self.native_lifecycle.epoch()?,
                     base.id,
@@ -156,12 +161,7 @@ impl crate::game::ServerGame<'_> {
 
     fn riding_live(&self, lp: &crate::game::server_side::ServerTurn, o: ServerOccupant) -> bool {
         match o {
-            ServerOccupant::Entity(key) => lp
-                .common
-                .lv
-                .store
-                .base(key)
-                .is_some_and(|base| !base.is_removed()),
+            ServerOccupant::Entity(key) => !crate::game::ordered_tick::entity_removed(lp, key),
             ServerOccupant::Player(_) => true,
         }
     }
@@ -584,7 +584,12 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return Err(StartRidingRefusal::NoEntity);
         };
-        self.start_riding_actor(lp, rider_actor, vehicle_actor, force, cause)
+        let policy: &'static dyn ServerRidePolicy = if onto_player {
+            &PlayerVehicleRidePolicy
+        } else {
+            &VanillaRidePolicy
+        };
+        self.start_riding_actor_with(lp, rider_actor, vehicle_actor, force, cause, policy)
             .map_err(named_refusal)?;
         self.seated_rider(lp, rider, vehicle);
         Ok(())
@@ -662,7 +667,11 @@ impl crate::game::ServerGame<'_> {
                 .entity_key()
                 .and_then(|key| lp.common.lv.bodies.mobs.get(key))
                 .is_none_or(|mob| !mob.alive());
-        if !self.riding_live(lp, vehicle_at) || !self.riding_live(lp, rider_at) || dead_mob_vehicle
+        if !self.riding_live(lp, vehicle_at)
+            || !self.riding_live(lp, rider_at)
+            || self.target_removed(lp, &vehicle)
+            || self.target_removed(lp, &rider)
+            || dead_mob_vehicle
         {
             return Err(R::NoEntity);
         }
@@ -710,11 +719,8 @@ impl crate::game::ServerGame<'_> {
         {
             return Err(R::UnsupportedVehicle);
         }
-        // A boat or minecart keeps its storage limit even for a forced mount.
-        let storage_limited = matches!(
-            self.riding_family(lp, vehicle_at),
-            Some(Family::Boat | Family::Cart)
-        );
+        // A boat keeps its storage limit even for a forced mount.
+        let storage_limited = matches!(self.riding_family(lp, vehicle_at), Some(Family::Boat));
         if riding.seat_count(vehicle_at) >= VanillaRidePolicy.max_passengers(kind)
             && (!force || storage_limited)
         {
@@ -1452,7 +1458,7 @@ pub mod tests {
                     assert!(game.start_riding_target(lp, Target::Mob(42), Target::Mob(41), true));
                     assert!(game.start_riding_target(lp, Target::Mob(43), Target::Boat(44), true));
                     add_riding_guest(game, lp);
-                    give_riding_body(game, 1);
+                    give_riding_body(game, lp, 1);
                     assert!(game.start_riding_target(
                         lp,
                         Target::Guest(1),
@@ -1503,7 +1509,7 @@ pub mod tests {
                 }
                 // Capacity counts real player bodies.
                 let player = add_riding_guest(game, lp);
-                give_riding_body(game, 1);
+                give_riding_body(game, lp, 1);
                 let player_id = guest_entity(game, lp, player).id().get();
                 assert!(game.start_riding_target(lp, Target::Guest(1), Target::Mob(70), true));
                 assert!(game.start_riding_target(lp, Target::Mob(73), Target::Mob(70), false));
@@ -1725,9 +1731,15 @@ pub mod tests {
     }
 
     /// Gives guest `conn` a motion state at the origin so its body can ride.
-    fn give_riding_body(game: &mut ServerGame<'_>, conn: u32) {
+    fn give_riding_body(
+        game: &mut ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conn: u32,
+    ) {
         let motion = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::ZERO);
-        crate::game::native_guest_turn_tests::give_guest_body(game, conn, motion, false);
+        crate::game::native_guest_turn_tests::give_admitted_guest_body(
+            game, lp, conn, motion, false,
+        );
     }
 
     /// The exact entity handle of the player's current body.
@@ -1992,8 +2004,8 @@ pub mod tests {
                 let second_player = add_guest(game, lp, 2, 456, Some(21));
                 for conn in [1, 2] {
                     let motion = PlayerMotion::new(game.motion, at);
-                    crate::game::native_guest_turn_tests::give_guest_body(
-                        game, conn, motion, false,
+                    crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                        game, lp, conn, motion, false,
                     );
                 }
                 let one = guest_entity(game, lp, first_player);
@@ -2060,9 +2072,9 @@ pub mod tests {
                     ravager.controlling_passenger(&game.at_ref(lp)),
                     Some(LivingRef::new(zombie))
                 );
-                mob_mut(game, lp, 90).no_ai = true;
+                assert!(game.mob_set_no_ai(lp, mod_api::MobRef::new(ravager), true));
                 assert_eq!(ravager.controlling_passenger(&game.at_ref(lp)), None);
-                mob_mut(game, lp, 90).no_ai = false;
+                assert!(game.mob_set_no_ai(lp, mod_api::MobRef::new(ravager), false));
 
                 // `#non_controlling_rider` keeps a mob from steering.
                 let cow = add_mob(game, lp, 92, "minecraft:cow", Vec3::ZERO);
@@ -2076,7 +2088,7 @@ pub mod tests {
 
                 // A player steers a boat at once, a pig only saddled and with the stick in hand.
                 let guest = add_riding_guest(game, lp);
-                give_riding_body(game, 1);
+                give_riding_body(game, lp, 1);
                 let player = guest_entity(game, lp, guest);
                 let conn = 1;
                 let boat = add_boat(game, lp, 95, "oak", Vec3::ZERO, 0.0);
@@ -2211,9 +2223,11 @@ pub mod tests {
 
                 // Neither does `Entity.dropAllLeashConnections`, which calls it for a player's mobs.
                 let guest = add_riding_guest(game, lp);
-                let player = guest_entity(game, lp, guest);
                 let motion = PlayerMotion::new(game.motion, at);
-                crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
+                crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                    game, lp, 1, motion, false,
+                );
+                let player = guest_entity(game, lp, guest);
                 assert!(cow.leash_to(&mut game.at(lp), player));
                 let dropped = game.as_player(lp, 1, |game, lp| game.drop_all_leash_connections(lp));
                 assert_eq!(dropped, Some(true));
@@ -2302,7 +2316,9 @@ pub mod tests {
                 let at = Vec3::new(0.5, 64.0, 0.5);
                 let guest = add_riding_guest(game, lp);
                 let motion = PlayerMotion::new(game.motion, at);
-                crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
+                crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                    game, lp, 1, motion, false,
+                );
                 let player = guest_entity(game, lp, guest);
 
                 // Animal searches neighbouring block centres, then the other side past a wall.
@@ -2343,7 +2359,9 @@ pub mod tests {
                 let at = Vec3::new(0.5, 64.0, 0.5);
                 let guest = add_riding_guest(game, lp);
                 let motion = PlayerMotion::new(game.motion, at);
-                crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
+                crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                    game, lp, 1, motion, false,
+                );
                 crate::game::native_guest_turn_tests::with_guest_body(game, 1, |body| {
                     *body.yaw = 45.0
                 });
@@ -2388,6 +2406,7 @@ pub mod tests {
                 let living = LivingRef::new(rider);
                 // Nothing rides a player: the top of its box.
                 let guest = add_riding_guest(game, lp);
+                give_riding_body(game, lp, 1);
                 let player = guest_entity(game, lp, guest);
                 let [_, [_, top, _]] = game.entity_bounding_box(lp, player).unwrap();
                 let [x, _, z] = game.entity_position(lp, player).unwrap();
@@ -2402,6 +2421,9 @@ pub mod tests {
                     None
                 );
                 // A player with no motion state has nothing to measure.
+                crate::game::native_guest_turn_tests::with_guest_body(game, 1, |parts| {
+                    parts.body.take()
+                });
                 assert_eq!(
                     cow.dismount_location(&game.at_ref(lp), LivingRef::new(player)),
                     None
@@ -2517,6 +2539,10 @@ pub mod tests {
 
                     // A player holds it by UUID, whether in the hub's record or on their own turn.
                     let guest = add_riding_guest(game, lp);
+                    let motion = PlayerMotion::new(game.motion, at);
+                    crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                        game, lp, 1, motion, false,
+                    );
                     let player = guest_entity(game, lp, guest);
                     assert!(cow.leash_to(&mut game.at(lp), player));
                     assert_eq!(
@@ -2525,8 +2551,6 @@ pub mod tests {
                     );
                     assert!(!player.leash_to(&mut game.at(lp), cow));
                     assert_eq!(player.leash_holder(&game.at_ref(lp)), None);
-                    let motion = PlayerMotion::new(game.motion, at);
-                    crate::game::native_guest_turn_tests::give_guest_body(game, 1, motion, false);
                     assert!(cow.detach_leash(&mut game.at(lp), false));
                     game.as_player(lp, 1, |game, lp| {
                         assert!(cow.leash_to(&mut game.at(lp), player));

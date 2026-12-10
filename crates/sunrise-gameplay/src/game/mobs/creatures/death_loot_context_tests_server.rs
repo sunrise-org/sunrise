@@ -25,6 +25,20 @@ fn admit(
     game.admit_new_mob(lp, base_of(id, ty), ColdBase::new(), mob)
 }
 
+/// Admits `mob` and returns the stored body and base, which `mob_die` finds through the store.
+fn admit_stored(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    ty: &Arc<sunrise_sim::mobs::MobType>,
+    mob: Mob,
+) -> (Mob, EntityBase) {
+    let key = admit(game, lp, id, ty, mob);
+    let body = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
+    let base = lp.common.lv.store.base(key).copied().unwrap();
+    (body, base)
+}
+
 fn load_loot(game: &crate::game::ServerGame<'_>) -> sunrise_world::loot::LootData {
     let tags = crate::game::server_side::world_entry_server::bind_tag_generation(
         game.items(),
@@ -200,7 +214,7 @@ fn death_loot_killer_is_not_the_acting_guest() {
                     let mut victim = Mob::new(ty.clone(), 0.0);
                     victim.ai.last_hurt_by_player = 100;
                     victim.last_damage = Some((Damage::player([0.0; 3]), 0));
-                    let base = base_of(id, &ty);
+                    let (victim, base) = admit_stored(game, lp, id, &ty, victim);
                     game.server.last_hurt_by_player.insert(
                         id,
                         sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
@@ -264,7 +278,7 @@ fn death_loot_nested_death_keeps_outer_context() {
                 mod_api::ModEntry::new("nested_probe", Box::new(Probe(seen.clone()))),
             ]
             .into();
-            let victim_base = base_of(90, &ty);
+            let (victim, victim_base) = admit_stored(game, lp, 90, &ty, victim);
             mod_platform::testing::with_mods(mods, || game.mob_die(lp, &victim, &victim_base));
             assert_eq!(
                 *seen.lock().unwrap(),
@@ -328,7 +342,8 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                             },
                             0,
                         ));
-                        game.mob_die(lp, &victim, &base_of(id, &ty));
+                        let (victim, base) = admit_stored(game, lp, id, &ty, victim);
+                        game.mob_die(lp, &victim, &base);
                     }
                     let mut killer = Mob::new(ty.clone(), 0.0);
                     killer
@@ -344,7 +359,8 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                         let mut damage = Damage::of(kind);
                         damage.attacker = attacker;
                         victim.last_damage = Some((damage, 0));
-                        game.mob_die(lp, &victim, &base_of(id, &ty));
+                        let (victim, base) = admit_stored(game, lp, id, &ty, victim);
+                        game.mob_die(lp, &victim, &base);
                     }
                     // Predicate attempts cannot become the source of a later unrelated death.
                     for (id, refused) in [(76, false), (77, true)] {
@@ -377,7 +393,8 @@ fn death_loot_uses_call_scoped_source_and_hand() {
                     let mut damage = Damage::of(DamageKind::Arrow);
                     damage.attacker = Some(Who::Mob(41));
                     victim.last_damage = Some((damage, 0));
-                    game.mob_die(lp, &victim, &base_of(73, &ty));
+                    let (victim, base) = admit_stored(game, lp, 73, &ty, victim);
+                    game.mob_die(lp, &victim, &base);
                     let mods = vec![
                         mod_api::ModEntry::new(
                             "cancel_once",

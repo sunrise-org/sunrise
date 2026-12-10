@@ -704,6 +704,21 @@ mod update_tags_rebind_tests {
         vec![ModEntry::new("reserve", Box::new(Reserve(block)))].into()
     }
 
+    /// Binds the game to a fresh registry wrapper, whose worker slot the current mods' block keys can claim.
+    fn resolve_block_keys_for_mods(game: &mut ClientGame<'_>) {
+        let old = &game.common.pack.assets;
+        let registry = old.registry.fork_wrapper();
+        let assets = sunrise_level::assets::Assets {
+            registry,
+            properties: old.properties.clone(),
+            material_states: old.material_states,
+            blocks_fluid_flow: old.blocks_fluid_flow.clone(),
+        };
+        game.common.pack.assets = Arc::new(assets);
+        let _ =
+            sunrise_gameplay_common::game::api_values::resolve_block_keys_from_registry(registry);
+    }
+
     fn update_with(
         game: &mut ClientGame<'_>,
         lp: &mut crate::game::ClientTurn,
@@ -713,6 +728,7 @@ mod update_tags_rebind_tests {
         let mods = reserve(block);
         mod_platform::testing::with_mods(mods.clone(), || {
             mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
+            resolve_block_keys_for_mods(game);
             game.remote_update_tags(lp, tags);
         });
     }
@@ -801,6 +817,7 @@ mod update_tags_rebind_tests {
         let mods = reserve(block);
         mod_platform::testing::with_mods(mods.clone(), || {
             mod_platform::__private::part_tests::install_parts_fixture(&mods).unwrap();
+            resolve_block_keys_for_mods(game);
             game.publish_configured_registries(
                 lp,
                 registries,
@@ -839,7 +856,13 @@ mod update_tags_rebind_tests {
                     .unwrap() as i32;
 
                 let initial = configured_registries("minecraft:swords", sword, true);
-                assert!(publish_configured_with(game, lp, "minecraft:stone", initial).is_ok());
+                if let Err(
+                    crate::game::client_side::remote_client::connection::ConfigurationRefusal::Registry(reason)
+                    | crate::game::client_side::remote_client::connection::ConfigurationRefusal::DatapackVanillaValues(reason),
+                ) = publish_configured_with(game, lp, "minecraft:stone", initial)
+                {
+                    panic!("initial publish_configured_with refused: {reason}");
+                }
 
                 let remote = game.client.remote.as_ref().unwrap();
                 let generation = remote.tag_generation().cloned().unwrap();

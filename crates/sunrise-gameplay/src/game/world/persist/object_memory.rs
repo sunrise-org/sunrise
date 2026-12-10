@@ -662,7 +662,6 @@ impl crate::game::ServerGame<'_> {
         );
         b.no_gravity = entity_nbt::flag(&tag, "NoGravity");
         b.ground.on_ground = entity_nbt::flag(&tag, "OnGround");
-        b.fire_ticks = crate::game::boats::saved_fire(&tag);
         b.ticks_frozen = sunrise_gameplay_common::game::boats_common::saved_ticks_frozen(&tag);
         b.pitch = entity_nbt::rotation(&tag)[1];
         // Entity.load: OnGround and fall_distance, as saved.

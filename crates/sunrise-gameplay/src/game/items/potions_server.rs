@@ -685,16 +685,25 @@ impl crate::game::ServerGame<'_> {
     }
     /// `AreaEffectCloud.readAdditionalSaveData`: loaded clouds join the same
     /// simulation as lingering potions, with their own timing and potion data.
-    /// The caller retains their UUID and original compound for command queries.
+    /// The caller retains their original compound for command queries.
     pub fn load_potion_cloud(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         tag: &Tag,
     ) -> Option<u32> {
+        self.load_potion_cloud_with_uuid(lp, tag, sunrise_sim::entity_nbt::uuid(tag))
+    }
+    /// `load_potion_cloud` with the saved UUID the chunk or command named; `None` keeps the constructor's.
+    pub fn load_potion_cloud_with_uuid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        tag: &Tag,
+        uuid: Option<[i32; 4]>,
+    ) -> Option<u32> {
         let (_, cloud) = potion_cloud_from_nbt(tag)?;
         let mut cold = ColdBase::new();
         crate::game::server_side::entity_io::capture_unknown_on_load(tag, CLOUD_KNOWN, &mut cold);
-        self.spawn_cloud_body_with_cold(lp, cloud, cold)
+        self.spawn_cloud_body_with_cold(lp, cloud, cold, uuid)
             .map(|(id, _)| id)
     }
     /// `ServerLevel.addFreshEntity` of an `AreaEffectCloud`: its store row and its body under one key.
@@ -703,17 +712,19 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         cloud: Breath,
     ) -> Option<(u32, EntityKey)> {
-        self.spawn_cloud_body_with_cold(lp, cloud, ColdBase::new())
+        self.spawn_cloud_body_with_cold(lp, cloud, ColdBase::new(), None)
     }
-    /// `spawn_cloud_body` keeping the unknown saved keys a loaded cloud carried in `cold`.
+    /// `spawn_cloud_body` keeping the unknown saved keys and the saved UUID a loaded cloud carried.
     fn spawn_cloud_body_with_cold(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         cloud: Breath,
         cold: ColdBase,
+        saved_uuid: Option<[i32; 4]>,
     ) -> Option<(u32, EntityKey)> {
         let id = self.take_entity_id();
-        let uuid = sunrise_sim::save::insecure_uuid(&mut random_source::entity());
+        let made = sunrise_sim::save::insecure_uuid(&mut random_source::entity());
+        let uuid = saved_uuid.unwrap_or(made);
         let at = Vec3::new(cloud.at[0], cloud.at[1], cloud.at[2]);
         let mut base = EntityBase::new(
             mod_api::EntityId::new(id)?,
@@ -725,6 +736,7 @@ impl crate::game::ServerGame<'_> {
         base.velocity = Vec3::new(cloud.motion[0], cloud.motion[1], cloud.motion[2]);
         base.fall_distance = cloud.fall_distance;
         base.fire_ticks = cloud.fire_ticks;
+        crate::game::server_side::entity_io::set_constructed_no_physics(&mut base);
         let bounds = cloud_bounds(cloud.at, cloud.radius);
         let mut edit = self.edit_server_tx(lp);
         let key = edit.spawn(base, cold, bounds, true).ok()?;

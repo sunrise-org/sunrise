@@ -423,7 +423,11 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                         .expect("original typed payload");
                     assert_eq!(Some(token as *const PanicToken as usize), payload_address);
                     assert_eq!(token.0, 0xdecaf);
-                    assert_eq!(lp.common.lv.world.path_writes, writes);
+                    assert_eq!(
+                        lp.common.lv.world.path_writes,
+                        Some(Vec::new()),
+                        "the walk starts a fresh path write log"
+                    );
                 } else {
                     assert_panic_report(FAILING_MOD, family.hook());
                     assert_eq!(std::mem::take(&mut *probe.posts.lock().unwrap()), ids);
@@ -473,16 +477,10 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                     }
                 }
 
-                assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .iter()
-                        .map(|(k, _)| k)
-                        .collect::<Vec<_>>(),
-                    rows
-                );
+                // The column's dense order moves when a turn takes a body out and puts it back.
+                let mut present: Vec<_> = lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).collect();
+                present.sort();
+                assert_eq!(present, rows);
                 assert!(
                     game.creatures.ticked.contains(&71),
                     "earlier mob progress was lost"
@@ -582,7 +580,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                             "BORROWED_MOUNTED_RESTORED:{dim:?}:rider=3.75:vehicle=1.25:path=Some"
                         );
                     }
-                    game.tick_creature_entities(lp).unwrap();
+                    tick_in_level(game, lp).unwrap();
                     assert_eq!(
                         probe.posts.lock().unwrap().as_slice(),
                         ids,
@@ -764,6 +762,7 @@ pub(crate) fn with_consumer_game(
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+                assert!(game.entity_ticking_area(lp)(1, 0));
             });
             test(game, &probe);
         });

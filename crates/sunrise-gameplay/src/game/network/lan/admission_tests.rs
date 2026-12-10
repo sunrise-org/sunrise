@@ -66,7 +66,9 @@ impl Transport {
         lp: &mut crate::game::server_side::ServerTurn,
         allow: Arc<AtomicBool>,
     ) {
-        let sync = Arc::new(SyncData::empty());
+        let mut sync = SyncData::empty();
+        sync.add_vanilla_dimension_types();
+        let sync = Arc::new(sync);
         let net = NetConfig {
             listen: matches!(self, Self::Tcp),
             gate: Some(Arc::new(move |_, _, _, _| {

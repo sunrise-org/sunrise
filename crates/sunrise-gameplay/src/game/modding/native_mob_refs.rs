@@ -4,7 +4,9 @@ use mod_api::{EntityId, EntityRef, Incarnation, LivingRef, MobRef};
 use sunrise_core::geometry::{Aabb, Axis};
 use sunrise_game_data::scoreboard::Team;
 use sunrise_sim::mobs::{self, Mob, MobWorld, Species, Who, ai::brain_target};
-use sunrise_sim::store::{base::EntityBase, key::EntityKey};
+use sunrise_sim::store::{
+    base::EntityBase, classes_generated::MobC, key::EntityKey, occupant::ServerOccupant,
+};
 
 type ServerTurn = crate::game::server_side::ServerTurn;
 
@@ -714,10 +716,21 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        mob_body_mut(lp, id)
-            .filter(|m| !m.removed)
-            .map(|m| m.no_ai = no_ai)
-            .is_some()
+        let Some(key) = mob_key(lp, id) else {
+            return false;
+        };
+        let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
+            return false;
+        };
+        mob.no_ai = no_ai;
+        let mut edit = self.edit_server(lp);
+        if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+            && let Some(mut view) = synced.view::<MobC>()
+        {
+            let flags = view.get(MobC::DATA_MOB_FLAGS_ID);
+            let _ = view.set(MobC::DATA_MOB_FLAGS_ID, (flags & !1) | i8::from(no_ai));
+        }
+        true
     }
 
     /// `LivingEntity.getNoActionTime`: the ticks since the mob last had a

@@ -91,7 +91,7 @@ fn hub_answered(uuids: &[u128], answer: Answer) -> (Rig, Vec<Receiver<Out>>) {
         "minecraft:entity_type".into(),
         sunrise_protocol::registry::Ids::from_names(vec!["minecraft:player".into()]),
     );
-    crate::lan::hub::tests::add_vanilla_dimension_types(&mut sync);
+    sync.add_vanilla_dimension_types();
     sync.dynamic.registries.insert(
         "minecraft:world_clock".into(),
         vec![(

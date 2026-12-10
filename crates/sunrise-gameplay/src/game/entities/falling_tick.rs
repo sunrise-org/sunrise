@@ -83,9 +83,10 @@ impl ServerGame<'_> {
     }
 
     /// Puts the ticked block back in its column and tells its parts it ended the tick in the air.
-    fn store_falling_back(&mut self, lp: &mut ServerTurn, key: EntityKey, f: FallingBlock) {
+    fn store_falling_back(&mut self, lp: &mut ServerTurn, key: EntityKey, mut f: FallingBlock) {
         let state = f.state;
         if let Some(slot) = lp.common.lv.bodies.falling.get_mut(key) {
+            std::mem::swap(&mut f.attachment_lifetime, &mut slot.attachment_lifetime);
             *slot = f;
         }
         self.notify_falling_tick(lp, key, state);

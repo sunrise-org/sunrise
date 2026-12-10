@@ -1906,6 +1906,7 @@ struct LevelSide<'a> {
     store: &'a mut EntityStore<ServerOccupant>,
     bodies: &'a mut LevelBodies,
     portals: &'a mut PortalLevelState,
+    persist: &'a mut sunrise_gameplay_common::game::entity_memory::EntityMemory,
 }
 
 /// The dimension holding exactly `lifetime`, installed or parked.
@@ -1931,6 +1932,7 @@ fn level_side<'a>(
             store: &mut lv.store,
             bodies: &mut lv.bodies,
             portals: &mut lp.lv.portal_states,
+            persist: &mut lv.persist,
         });
     }
     let dim = dim_of(levels, lp, lifetime)?;
@@ -1943,6 +1945,7 @@ fn level_side<'a>(
         store: &mut common.store,
         bodies: &mut common.bodies,
         portals: &mut record.server.portal_states,
+        persist: &mut common.persist,
     })
 }
 
@@ -2052,9 +2055,11 @@ impl GameTransferSteps<'_, '_> {
         if let Some(source) = level_side(&mut self.game.server.levels.0, self.lp, from) {
             for (&(src, _, old, _, family, _), carried) in moves.iter().zip(carried) {
                 let left = source.portals.entities.remove(&old).map(|s| s.cooldown);
+                let transient = source.persist.transient.remove(&old);
                 lifted.push((
                     MovedBody::take(source.bodies, family, src),
                     carried.or(left),
+                    transient,
                 ));
             }
         } else {
@@ -2073,9 +2078,14 @@ impl GameTransferSteps<'_, '_> {
                 log::error!("transfer destination {to:?} closed before its bodies settled");
                 return;
             };
-            for (&(_, dst, _, new, _, plan_index), (body, cooldown)) in moves.iter().zip(lifted) {
+            for (&(_, dst, _, new, _, plan_index), (body, cooldown, transient)) in
+                moves.iter().zip(lifted)
+            {
                 if let Some(body) = body {
                     body.put(dest.bodies, dst);
+                }
+                if transient && let Some(new) = new {
+                    dest.persist.transient.insert(new);
                 }
                 if let (Some(new), Some(cooldown)) = (new, cooldown.filter(|&c| c != 0)) {
                     dest.portals.entities.insert(

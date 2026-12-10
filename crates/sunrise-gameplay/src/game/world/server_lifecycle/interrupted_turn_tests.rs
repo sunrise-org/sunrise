@@ -105,10 +105,6 @@ fn scenario(interruption: Interruption) {
                 Some(Default::default()),
             ));
             game.level.name = "interrupted turn".into();
-            game.server
-                .session
-                .0
-                .set_lock(sunrise_sim::save::SessionLock::acquire(&root).unwrap());
             game.server.world_adopted = true;
             assert!(
                 !game.advancement_tree().list.is_empty(),
@@ -1787,7 +1783,7 @@ mod exit_contract {
         use crate::game::server_side::lan::Owner;
         use std::sync::Arc;
         use sunrise_core::nbt::parse_snbt;
-        use sunrise_sim::save::{LevelShape, SaveDir, SessionLock, read_dat, write_dat};
+        use sunrise_sim::save::{LevelShape, SaveDir, read_dat, write_dat};
 
         run_with_game_stack(move || {
             with_guests(|game| {
@@ -1808,10 +1804,6 @@ mod exit_contract {
                         LevelShape::OVERWORLD,
                         Some(Default::default()),
                     ));
-                    game.server
-                        .session
-                        .0
-                        .set_lock(SessionLock::acquire(root).unwrap());
                     game.server.world_adopted = true;
                     game.level.name = "guest turn checkpoint".into();
 

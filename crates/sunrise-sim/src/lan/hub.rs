@@ -2566,7 +2566,10 @@ impl Hub {
         let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
         self.guests.update(i, |g| {
             g.teleport_tick = ticks;
-            g.held_ticket_chunk = Some(g.ticket_chunk(body.view())); // teleport has no move
+            // The body may already sit at the destination; the last reported spot is the chunk it left.
+            let [x, _, z] = g.last_reported.0;
+            let origin = ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
+            g.held_ticket_chunk = Some(g.held_ticket_chunk.unwrap_or(origin)); // teleport has no move
             // Entity.teleportSetPosition clears movementThisTick. The body
             // must not walk or glide along the old path after a teleport.
             g.moves.clear();
@@ -5120,22 +5123,6 @@ pub(super) mod tests {
         )
     }
 
-    /// Gives `sync` the dimension types of vanilla's three levels, which `Hub::register_level` looks up; a registry the test already set is kept.
-    pub(in crate::lan) fn add_vanilla_dimension_types(sync: &mut SyncData) {
-        sync.dynamic
-            .registries
-            .entry("minecraft:dimension_type".to_owned())
-            .or_insert_with(|| {
-                [
-                    "minecraft:overworld",
-                    "minecraft:the_end",
-                    "minecraft:the_nether",
-                ]
-                .map(|name| (name.to_owned(), None))
-                .to_vec()
-            });
-    }
-
     /// [`hub_with_sync`] on a network started from `config`.
     fn hub_with_net(
         mut sync: SyncData,
@@ -5145,7 +5132,7 @@ pub(super) mod tests {
         std::sync::mpsc::Receiver<crate::lan::Out>,
         crate::lan::TestSlab,
     ) {
-        add_vanilla_dimension_types(&mut sync);
+        sync.add_vanilla_dimension_types();
         let sync = std::sync::Arc::new(sync);
         let lan = Lan::start_with(sync.clone(), config).unwrap();
         let encoder = ChunkEncoder::new(

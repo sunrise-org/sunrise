@@ -464,6 +464,15 @@ mod tests {
                     .guests
                     .push(second, &mut game.server.players);
                 let (a, b) = (game.player(lp, 123).unwrap(), game.player(lp, 456).unwrap());
+                for conn in [1, 2] {
+                    let body = sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+                    );
+                    crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                        game, lp, conn, body, false,
+                    );
+                }
                 let text = mod_api::Text::literal;
                 assert_eq!(
                     ScoreboardServerHost::visit_teams(

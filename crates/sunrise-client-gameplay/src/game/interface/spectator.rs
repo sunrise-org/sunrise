@@ -1,18 +1,26 @@
 //! The spectator menu (`SpectatorGui`): its players and teams from the
 //! server's player list and teams, and the teleport request.
 use crate::game::ClientGame;
+use std::cell::RefCell;
 use sunrise_client::{
     hud::HudBatch,
     hud_layout, keybinds,
     spectator_menu::{Member, Outcome, PlayerInfo, SpectatorMenu, Team},
     tab_list::default_skin,
 };
+use sunrise_core::random::{ClientRandom, RandomSource as _};
 use sunrise_game_data::{
     scoreboard::{comp_text, team_color_rgb},
     text::Text,
 };
 use sunrise_level::profile_lookup::SPECTATOR;
 use sunrise_protocol::packets::play::{self, Serverbound as S};
+
+thread_local! {
+    // `RandomSource.create()` of `TeleportToTeamMenuCategory`'s icon pick.
+    static CLIENT_RANDOM: RefCell<ClientRandom> =
+        RefCell::new(sunrise_level::random_source::fresh_client_random());
+}
 
 /// The `PlayerInfo` of a menu member, read from this connection when an item
 /// asks for it: the roster is frozen when the menu opens, its values are not.
@@ -85,10 +93,9 @@ impl ClientGame<'_> {
             .map(|(name, color, players)| {
                 // A random member's face is the team's icon; its skin is read
                 // when the icon is drawn (`iconSkin`).
-                let pick = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| d.subsec_nanos() as usize)
-                    % players.len();
+                let pick = CLIENT_RANDOM.with_borrow_mut(|r| {
+                    r.next_int_bound(players.len() as i32).unwrap_or(0) as usize
+                });
                 Team {
                     name,
                     color,

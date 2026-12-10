@@ -247,10 +247,10 @@ fn disabled_tnt_rule_discards_primed_carts_but_keeps_unprimed_ticks() {
                     tnt_cart.fall_distance = 10.0;
                     admit_cart(game, lp, 71, tnt_cart, Vec3::new(0.4, -1.0, 0.0));
                     if ridden {
-                        lp.common
-                            .pl
-                            .player
-                            .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, start));
+                        game.hold_console_body(
+                            lp,
+                            Box::new(sunrise_sim::motion::PlayerMotion::new(game.motion, start)),
+                        );
                         super::super::native_entity_refs::tests::bind_local_player(
                             game, lp, 70, 70,
                         );

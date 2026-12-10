@@ -178,5 +178,6 @@ fn an_acting_guests_blast_gives_the_projectile_the_guest() {
             Some([0, 0, 0, 9]),
             "the acting guest's UUID, not the host's"
         );
+        *game.server.players.forged_actor() = Default::default();
     });
 }

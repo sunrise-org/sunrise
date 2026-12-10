@@ -6,7 +6,7 @@
 //! them directly; `from_mob` adapters fill them from what a `Mob` tracks.
 use super::{
     Mob, Species,
-    anim::{Poses, State, quadruped},
+    anim::{Poses, State, quadruped, rot_lerp_rad},
     keyframes::{Animation, AnimationState},
 };
 use crate::store::base::EntityBase;
@@ -21,17 +21,6 @@ fn rad(v: f64) -> f32 {
 }
 fn lerp(a: f32, p: f32, q: f32) -> f32 {
     p + a * (q - p)
-}
-/// `Mth.rotLerpRad`.
-fn rot_lerp_rad(a: f32, from: f32, to: f32) -> f32 {
-    let mut diff = to - from;
-    while diff < -FPI {
-        diff += rad(PI * 2.0);
-    }
-    while diff >= FPI {
-        diff -= rad(PI * 2.0);
-    }
-    from + a * diff
 }
 fn head_look(p: &mut Poses, s: &State) {
     p.xrot("head", s.x_rot * DEG_TO_RAD);

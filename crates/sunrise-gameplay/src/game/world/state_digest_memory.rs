@@ -52,7 +52,6 @@ fn saved(
     let mut group = Group::default();
     let h = &mut group.hash;
     sorted(p.transient.iter()).hash(h);
-    ordered(p.no_physics.iter()).hash(h);
     p.removals.hash(h);
     sorted(p.restored.iter()).hash(h);
     sorted(p.sync_body_position.iter()).hash(h);

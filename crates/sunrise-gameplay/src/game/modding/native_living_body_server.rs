@@ -49,7 +49,7 @@ mod issue_6336_tests {
 
     use crate::game::{
         native_entity_refs::tests::with_game,
-        native_guest_turn_tests::{open_fixture_hub, place_host},
+        native_guest_turn_tests::{give_admitted_guest_body, open_fixture_hub, place_host},
     };
 
     /// A guest id with the high bit set is stored as a negative `i32`; reading
@@ -139,6 +139,12 @@ mod issue_6336_tests {
                             .seed([3.0, 64.0, 5.0]);
                         let lan = game.server.lan.as_mut().unwrap();
                         lan.hub.guests.push(guest, &mut game.server.players);
+                        let mut body = sunrise_sim::motion::PlayerMotion::new(
+                            game.motion,
+                            sunrise_core::geometry::Vec3::new(3.0, 64.0, 5.0),
+                        );
+                        body.entity_id = GUEST_ID as i32;
+                        give_admitted_guest_body(game, lp, CONN, body, false);
 
                         // DamageSource.getEntity names the parked guest while the host takes the hit.
                         let _ = game.hurt_player_from(

@@ -265,6 +265,14 @@ mod tests {
     use super::*;
     use sunrise_gameplay_common::game::transactions::TransactionsGameExt as _;
 
+    /// The fixture game serving a single-player world, whose owner the console resolves as.
+    fn with_game(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
+        crate::game::native_entity_refs::tests::with_game(|game| {
+            game.server.serving = Some(crate::game::server_side::integrated::Serving::fixture(0));
+            test(game);
+        });
+    }
+
     fn id_of(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> u32 {
         lp.common.lv.store.base(key).unwrap().id.get()
     }
@@ -286,7 +294,6 @@ mod tests {
     ) -> &sunrise_sim::entities::ExperienceOrb {
         lp.common.lv.bodies.orbs.iter().next().unwrap().1
     }
-    use crate::game::native_entity_refs::tests::with_game;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_item_entity_refs::NativeItemEntityRefsGameExt1 as _;

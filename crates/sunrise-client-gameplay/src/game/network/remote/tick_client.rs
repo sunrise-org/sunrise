@@ -62,7 +62,7 @@ impl crate::game::ClientGame<'_> {
         }
     }
     /// Clears the latched display changes of each replica into its text display and render version.
-    fn consume_display_latches(&mut self) {
+    pub(in crate::game) fn consume_display_latches(&mut self) {
         let latched: Vec<(EntityId, EntityKey)> = self
             .client
             .replicas
@@ -335,6 +335,8 @@ impl crate::game::ClientGame<'_> {
         }
         if riding {
             self.remote_ride(lp, keys);
+        } else {
+            self.remote_charge_jump(lp, keys);
         }
         // The server sends no passenger's position: they sit where their vehicles are now.
         self.client_position_riders(lp);

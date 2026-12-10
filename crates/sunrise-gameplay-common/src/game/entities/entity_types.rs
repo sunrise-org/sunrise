@@ -11,7 +11,7 @@ use sunrise_level::collisions::{PowderSnowSubject, SceneCollisions};
 use sunrise_sim::entities::{ArmorStand, ExperienceOrb, ItemEntity};
 use sunrise_sim::entity_rules::EntityRules;
 use sunrise_sim::mobs::{Mob, Species};
-use sunrise_sim::projectiles::{Projectile, ProjectileKind};
+use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::thrown_trident::ThrownTrident;
 use sunrise_world::{
@@ -301,12 +301,9 @@ pub trait Entity: EntityRules {
     fn is_vehicle(&self) -> bool {
         false
     }
-    /// `Entity.noPhysics` between ticks: its moves pass through the blocks,
-    /// and a shulker's lid leaves it be. `stored` is the value a mod wrote for
-    /// a kind that keeps no field of its own (`EntityMemory.no_physics`); None
-    /// when none was written, so the kind answers its own default.
-    fn no_physics(&self, stored: Option<bool>) -> bool {
-        stored.unwrap_or(false)
+    /// `Entity.noPhysics` held by the body itself; the kinds that set it in their constructor keep it in `BaseFlags::NO_PHYSICS`.
+    fn no_physics(&self) -> bool {
+        false
     }
     /// Set the ground flag for a push, or for the carry pass's collider contact.
     /// Terrain support still comes from `Entity.checkSupportingBlock`; a collider
@@ -437,10 +434,8 @@ impl Entity for Mob {
         let (context, subject) = Mob::support_collision(self, base, Some(tags));
         (context, Some(subject))
     }
-    /// `Entity.noPhysics`: written through the mod API; no mob tick rewrites it
-    /// (a vex sets it only for the length of its own, custom travel). Its own
-    /// field is the write's store, so `stored` is None for a mob.
-    fn no_physics(&self, _stored: Option<bool>) -> bool {
+    /// `Entity.noPhysics`: written through the mod API; no mob tick rewrites it.
+    fn no_physics(&self) -> bool {
         self.no_physics
     }
     fn native_type(&self) -> Cow<'_, str> {
@@ -773,10 +768,8 @@ impl Entity for ArmorStand {
     fn pushed_by_explosion(&self) -> bool {
         false
     }
-    /// `Entity.noPhysics`: `Marker` or `NoGravity` unless a mod wrote it,
-    /// recomputed from them on load because `readAdditionalSaveData` does.
-    /// Its own field is the write's store, so `stored` is None for a stand.
-    fn no_physics(&self, _stored: Option<bool>) -> bool {
+    /// `Entity.noPhysics`: `Marker` or `NoGravity` unless a mod wrote it, recomputed on load.
+    fn no_physics(&self) -> bool {
         self.no_physics.unwrap_or(self.marker || self.no_gravity)
     }
     /// `ArmorStand.getPistonPushReaction`: a marker is ignored.
@@ -952,14 +945,9 @@ impl Entity for Projectile {
     fn bounds_at(&self, pos: Vec3) -> Aabb {
         Projectile::bounds_at(self, pos)
     }
-    /// A shulker bullet's, set when it is made, unless a mod wrote one: the
-    /// write has no field on this struct and lands in `stored`, so a cleared
-    /// flag is what the movement code reads; an arrow's `AbstractArrow.noPhysics`.
-    fn no_physics(&self, stored: Option<bool>) -> bool {
-        stored.unwrap_or_else(|| {
-            matches!(self.kind, ProjectileKind::ShulkerBullet { .. })
-                || self.arrow.as_ref().is_some_and(|a| a.no_physics)
-        })
+    /// An arrow's `AbstractArrow.noPhysics`; a shulker bullet's lives in `BaseFlags::NO_PHYSICS`.
+    fn no_physics(&self) -> bool {
+        self.arrow.as_ref().is_some_and(|a| a.no_physics)
     }
     fn piston_slime_bounce(&mut self, velocity: &mut Vec3, movement: Direction) {
         Projectile::piston_slime_bounce(self, velocity, movement);
@@ -1059,9 +1047,8 @@ impl Entity for ThrownTrident {
     fn bounds_at(&self, pos: Vec3) -> Aabb {
         ThrownTrident::bounds_at(self, pos)
     }
-    /// `AbstractArrow.noPhysics`, set once a loyal trident turns back. Its own
-    /// field is the write's store, so `stored` is None for a trident.
-    fn no_physics(&self, _stored: Option<bool>) -> bool {
+    /// `AbstractArrow.noPhysics`, set once a loyal trident turns back.
+    fn no_physics(&self) -> bool {
         self.no_physics
     }
     fn piston_slime_bounce(&mut self, velocity: &mut Vec3, movement: Direction) {

@@ -46,6 +46,7 @@ fn entity_base(id: u32, kind: &str, at: Vec3) -> EntityBase {
 }
 
 fn admit_mob(game: &mut Game<'_>, lp: &mut Turn, id: u32, mob: Mob, at: Vec3) -> EntityKey {
+    game.server.next_entity = game.server.next_entity.max(id);
     let base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
         mob.kind.type_key,
@@ -57,6 +58,7 @@ fn admit_mob(game: &mut Game<'_>, lp: &mut Turn, id: u32, mob: Mob, at: Vec3) ->
 }
 
 fn admit_boat(game: &mut Game<'_>, lp: &mut Turn, id: u32, boat: Boat, at: Vec3) -> EntityKey {
+    game.server.next_entity = game.server.next_entity.max(id);
     let base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
         boat.kind(),
@@ -68,6 +70,7 @@ fn admit_boat(game: &mut Game<'_>, lp: &mut Turn, id: u32, boat: Boat, at: Vec3)
 }
 
 fn admit_cart(game: &mut Game<'_>, lp: &mut Turn, id: u32, cart: Minecart, at: Vec3) -> EntityKey {
+    game.server.next_entity = game.server.next_entity.max(id);
     let base = entity_base(id, cart.kind.id(), at);
     game.admit_new_cart(lp, base, ColdBase::new(), cart)
 }
@@ -593,7 +596,11 @@ pub(crate) mod nested_vehicle_discard_tests {
                         "deferred sweep must not notify again"
                     );
                     assert!(game.entity(lp, 71).is_none());
-                    assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
+                    assert_eq!(
+                        game.side_entity_vehicle(lp, 72),
+                        None,
+                        "removing a vehicle cuts every rider edge, a canceled dismount included"
+                    );
                 });
             });
         });
@@ -700,12 +707,13 @@ pub(crate) mod nested_vehicle_discard_tests {
                             assert!(game.hurt_boat(lp, vehicle_key, 5.0, false));
                         }
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(game.side_guest_vehicle(lp, 1), None);
                         game.guest_vehicle_tick(lp, 1);
-                        assert_eq!(calls.load(Ordering::Relaxed), 2);
-                        assert_eq!(game.side_guest_vehicle(lp, 1), Some(71));
-                        cancel.store(false, Ordering::Relaxed);
-                        game.guest_vehicle_tick(lp, 1);
-                        assert_eq!(calls.load(Ordering::Relaxed), 3);
+                        assert_eq!(
+                            calls.load(Ordering::Relaxed),
+                            1,
+                            "a removed vehicle's dismount is never retried"
+                        );
                         assert_eq!(game.side_guest_vehicle(lp, 1), None);
                     });
                 });
@@ -735,12 +743,11 @@ pub(crate) mod nested_vehicle_discard_tests {
                             assert!(game.hurt_boat(lp, vehicle_key, 5.0, false));
                         }
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
-                        assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
+                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                         assert_eq!(mob_position(lp, 72), Vec3::new(30.5, 180.0, 40.5));
                         game.dismount_mob(lp, 72);
-                        assert_eq!(calls.load(Ordering::Relaxed), 2);
-                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
-                        assert_eq!(mob_position(lp, 72), Vec3::new(30.5, 200.0, 40.5));
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(mob_position(lp, 72), Vec3::new(30.5, 180.0, 40.5));
                     });
                 });
             });
@@ -791,7 +798,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                             assert!(game.hurt_boat(lp, vehicle_key, 5.0, false));
                         }
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
-                        assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
+                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                     });
                 });
             });
@@ -901,12 +908,12 @@ pub(crate) mod nested_vehicle_discard_tests {
                             assert!(game.hurt_boat(lp, vehicle_key, 5.0, false));
                         }
                         assert!(game.native_entity_target(lp, vehicle).is_none());
-                        assert_eq!(game.entity_is_passenger(lp, rider), Some(true));
+                        assert_eq!(game.entity_is_passenger(lp, rider), Some(false));
                         assert_eq!(game.entity_vehicle(lp, rider), None);
-                        cancel.store(false, Ordering::Relaxed);
-                        assert!(game.entity_stop_riding(lp, rider));
-                        assert_eq!(calls.load(Ordering::Relaxed), 2);
-                        assert_eq!(mob_position(lp, 72), Vec3::new(2.0, 200.0, 3.0));
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert!(!game.entity_stop_riding(lp, rider));
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(mob_position(lp, 72), Vec3::new(2.0, 190.0, 3.0));
                     });
                 });
             });
@@ -942,6 +949,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         assert!(game.start_riding_target(lp, Target::Mob(73), vehicle, true));
                         let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
                         admit_mob(game, lp, 74, Mob::new(kind, 0.0), Vec3::ZERO);
+                        count.store(0, Ordering::Relaxed);
                         match mode {
                             0 => {
                                 assert!(game.kill_target_in_level(
@@ -983,7 +991,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                                 );
                             }
                         }
-                        assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
+                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                         assert_eq!(game.side_entity_vehicle(lp, 73), Some(74));
                         assert_eq!(
                             count.load(Ordering::Relaxed),
@@ -1026,13 +1034,13 @@ pub(crate) mod nested_vehicle_discard_tests {
                         let vehicle_key = entity_key(lp, 71).unwrap();
                         game.server.settings.simulation_distance = 4;
                         game.server.settings.render_distance = 12;
-                        lp.common
-                            .pl
-                            .player
-                            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.hold_console_body(
+                            lp,
+                            Box::new(sunrise_sim::motion::PlayerMotion::new(
                                 game.motion,
                                 Vec3::new(8.5, 200.0, 8.5),
-                            ));
+                            )),
+                        );
                         super::super::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
                             game,
                             lp,
@@ -1048,33 +1056,31 @@ pub(crate) mod nested_vehicle_discard_tests {
                         assert!(!game.entity_ticking_area(lp)(136, 3));
                         hurt_vehicle(game, lp, vehicle_key, cart);
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                         cancel_mount.store(false, Ordering::Relaxed);
                         move_to(game, lp, 72, Vec3::new(136.0, 190.0, 3.0));
                         game.tick_entities_walk(lp, true).unwrap();
                         assert_eq!(
                             calls.load(Ordering::Relaxed),
                             1,
-                            "non-ticking resident must not retry"
+                            "non-ticking resident must not notify"
                         );
-                        assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
                         move_to(game, lp, 72, Vec3::new(2.0, 190.0, 3.0));
                         game.tick_entities_walk(lp, true).unwrap();
                         assert_eq!(
                             calls.load(Ordering::Relaxed),
                             1,
-                            "canceled Pre must suppress retry"
+                            "canceled Pre must not notify"
                         );
-                        assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
                         cancel_tick.store(false, Ordering::Relaxed);
                         game.tick_entities_walk(lp, true).unwrap();
-                        assert_eq!(calls.load(Ordering::Relaxed), 2);
-                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                         game.tick_entities_walk(lp, true).unwrap();
                         assert_eq!(
                             calls.load(Ordering::Relaxed),
-                            2,
-                            "completed dismount must not replay"
+                            1,
+                            "an eligible tick must not replay the dismount"
                         );
+                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                     });
                 });
             });
@@ -1100,13 +1106,13 @@ pub(crate) mod nested_vehicle_discard_tests {
                         let vehicle_key = entity_key(lp, 71).unwrap();
                         fixture_resident_column(&mut lp.common.lv.world, (0, 1));
                         lp.common.lv.bodies.mobs = Default::default();
-                        lp.common
-                            .pl
-                            .player
-                            .set_live(sunrise_sim::motion::PlayerMotion::new(
+                        game.hold_console_body(
+                            lp,
+                            Box::new(sunrise_sim::motion::PlayerMotion::new(
                                 game.motion,
                                 Vec3::new(2.0, 190.0, 3.0),
-                            ));
+                            )),
+                        );
                         sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                             game, lp, 70, 70,
                         );
@@ -1119,7 +1125,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         let vehicle = game.entity(lp, 71).unwrap();
                         hurt_vehicle(game, lp, vehicle_key, cart);
                         assert_eq!(calls.load(Ordering::Relaxed), 1);
-                        assert_eq!(game.side_player_vehicle(lp), Some(71));
+                        assert_eq!(game.side_player_vehicle(lp), None);
                         assert!(game.native_entity_target(lp, vehicle).is_none());
                         assert_eq!(
                             game.entity_visit_passengers(lp, vehicle, &mut |_| panic!(
@@ -1128,11 +1134,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                             Err(mod_api::EntityReadError::Stale)
                         );
                         game.stop_riding(lp);
-                        assert_eq!(calls.load(Ordering::Relaxed), 2);
-                        assert_eq!(game.side_player_vehicle(lp), Some(71));
-                        cancel.store(false, Ordering::Relaxed);
-                        game.stop_riding(lp);
-                        assert_eq!(calls.load(Ordering::Relaxed), 3);
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
                         assert_eq!(game.side_player_vehicle(lp), None);
                     });
                 });
@@ -1283,7 +1285,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                             assert_eq!(mounts.load(Ordering::Relaxed), 1);
                             assert_eq!(leaves.load(Ordering::Relaxed), 1);
                             assert_eq!(destroys.load(Ordering::Relaxed), usize::from(mode < 2));
-                            assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
+                            assert_eq!(game.side_entity_vehicle(lp, 72), None);
                             assert!(lp.common.lv.persist.mount_notifications.is_empty());
                             game.prune_entity_memory(lp);
                             assert_eq!(
@@ -1309,10 +1311,6 @@ pub(crate) mod nested_vehicle_discard_tests {
                                 .map(|score| score.value),
                             Some(11)
                         );
-                        cancel.store(false, Ordering::Relaxed);
-                        game.dismount_mob(lp, 72);
-                        assert_eq!(mounts.load(Ordering::Relaxed), 2);
-                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                         assert_eq!(game.entity_uuid_in_level(lp, 71), None);
                         assert!(!game.entity_attachments.contains_key(&71));
                         game.native_removals_flush(lp);
@@ -1322,7 +1320,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                             kind,
                             &key,
                         );
-                        assert_eq!(mounts.load(Ordering::Relaxed), 2);
+                        assert_eq!(mounts.load(Ordering::Relaxed), 1);
                         assert_eq!(leaves.load(Ordering::Relaxed), 1);
                         assert_eq!(destroys.load(Ordering::Relaxed), usize::from(mode < 2));
                         assert_eq!(
@@ -1427,11 +1425,10 @@ pub(crate) mod nested_vehicle_discard_tests {
                                 game.prune_entity_memory(lp);
                                 assert_eq!(diamonds(lp), 5);
                             }
-                            cancel.store(false, Ordering::Relaxed);
                             game.dismount_mob(lp, 72);
                             game.native_removals_flush(lp);
                             assert_eq!(diamonds(lp), 5);
-                            assert_eq!(calls.load(Ordering::Relaxed), 2);
+                            assert_eq!(calls.load(Ordering::Relaxed), 1);
                         });
                     });
                 });
@@ -1491,18 +1488,12 @@ pub(crate) mod nested_vehicle_discard_tests {
                             game.score.board.score(&holder, "retained").map(|s| s.value),
                             Some(11)
                         );
-                        assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
-                        assert_eq!(mob_position(lp, 73), Vec3::ZERO);
-                        cancel.store(false, Ordering::Relaxed);
-                        game.dismount_mob(lp, 72);
-                        assert_eq!(calls.load(Ordering::Relaxed), 2);
                         assert_eq!(game.side_entity_vehicle(lp, 72), None);
-                        assert_eq!(mob_position(lp, 72), Vec3::new(2.0, 200.0, 3.0));
-                        let child = mob_position(lp, 73);
                         assert_eq!(game.side_entity_vehicle(lp, 73), Some(72));
-                        assert_eq!(child.x, 2.0);
-                        assert_eq!(child.z, 3.0);
-                        assert!((child.y - 200.86875).abs() < 1e-6);
+                        assert_eq!(mob_position(lp, 73), Vec3::ZERO);
+                        game.dismount_mob(lp, 72);
+                        assert_eq!(calls.load(Ordering::Relaxed), 1);
+                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                     });
                 });
             });
@@ -1512,10 +1503,10 @@ pub(crate) mod nested_vehicle_discard_tests {
     #[ignore = "daily"]
     fn removed_vehicle_dismount_snaps_each_recursive_multiseat_passenger() {
         for cart in [false, true] {
-            let cancel = Arc::new(AtomicBool::new(true));
+            let cancel = Arc::new(AtomicBool::new(false));
             let calls = Arc::new(AtomicUsize::new(0));
             let mods: mod_api::Mods = vec![mod_api::ModEntry::new(
-                "cancel_multiseat",
+                "allow_multiseat",
                 Box::new(CancelUntilAllowed {
                     cancel: cancel.clone(),
                     calls,
@@ -1535,8 +1526,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         admit_mob(game, lp, 75, grandchild, Vec3::ZERO);
                         seat(game, lp, 75, 73);
                         hurt_vehicle(game, lp, vehicle_key, cart);
-                        cancel.store(false, Ordering::Relaxed);
-                        game.dismount_mob(lp, 72);
+                        assert_eq!(game.side_entity_vehicle(lp, 72), None);
                         let parent = mob_position(lp, 72);
                         let front = mob_position(lp, 73);
                         let back = mob_position(lp, 74);
@@ -1586,7 +1576,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                             game.native_removals_flush(lp);
                             assert_eq!(count.load(Ordering::Relaxed), 1);
                             assert!(game.entity(lp, 71).is_none());
-                            assert_eq!(game.side_entity_vehicle(lp, 72), Some(71));
+                            assert_eq!(game.side_entity_vehicle(lp, 72), None);
                             assert_eq!(mob_position(lp, 72), Vec3::new(2.0, 190.0, 3.0));
                             let child = mob_body(lp, 73);
                             assert_eq!(game.side_entity_vehicle(lp, 73), Some(72));

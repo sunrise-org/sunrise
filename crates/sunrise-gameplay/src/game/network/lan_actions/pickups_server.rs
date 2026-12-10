@@ -4,10 +4,7 @@ use sunrise_gameplay_common::game::GameGameExt3 as _;
 use sunrise_sim::store::key::EntityKey;
 
 impl crate::game::ServerGame<'_> {
-    /// `Player.aiStep` touching arrows in the guest's box grown by (1, 0.5, 1):
-    /// `AbstractArrow.playerTouch` for a guest, as `touch_arrows` does for the
-    /// host's player. The guest's own client plays the pickup sound
-    /// (`handleTakeItemEntity`).
+    /// `Player.aiStep` touching arrows in the guest's box grown by (1, 0.5, 1): `AbstractArrow.playerTouch`.
     pub fn guest_arrows(&mut self, lp: &mut crate::game::server_side::ServerTurn, gi: usize) {
         use sunrise_sim::entities::arrows::Touch;
         let Some(conn) = self

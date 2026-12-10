@@ -2,7 +2,7 @@ use super::classes_generated::kind_spec;
 use mod_api::__private::entity_types as vt;
 use mod_api::EntityTypeKey;
 
-const MAX_CHAIN_DEPTH: usize = 64;
+const MAX_CHAIN_DEPTH: usize = 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Side {

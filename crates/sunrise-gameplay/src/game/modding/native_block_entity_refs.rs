@@ -1866,9 +1866,11 @@ mod tests {
                                 outer_outcome
                             });
                             assert_eq!(settled, outer_outcome.map_err(TransactionError::Aborted));
-                            assert!(
-                                game.block_entity(lp, nether, pos).is_none(),
-                                "Nether removal must survive outer {outer_outcome:?}"
+                            let nether_survives = game.block_entity(lp, nether, pos).is_some();
+                            assert_eq!(
+                                nether_survives,
+                                outer_outcome.is_err(),
+                                "the nested Nether removal merges into outer {outer_outcome:?}"
                             );
                             assert_eq!(game.block_entity(lp, overworld, pos), Some(overworld_ref));
                             (
@@ -1889,7 +1891,7 @@ mod tests {
                         });
                         assert_eq!(
                             cooling_down,
-                            [(true, false), (true, false)],
+                            [(true, false), (true, true)],
                             "gateway cooldowns (Overworld, Nether) after outer commit and outer abort"
                         );
                     });

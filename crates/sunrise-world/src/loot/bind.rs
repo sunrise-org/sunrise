@@ -4,7 +4,7 @@ use super::kinds::*;
 use super::number::int_value;
 use super::schema::{
     ConditionBody, FloatBody, FunctionBody, IntBody, LevelValueBody, SlotSourceBody,
-    VALUE_EFFECT_COMPONENTS, ValueEffectShape,
+    VALUE_EFFECT_COMPONENTS, ValueEffectBody, ValueEffectShape,
 };
 use super::tree::*;
 use crate::nbt_path::NbtPath as ParsedNbtPath;
@@ -1401,15 +1401,22 @@ impl<'a> Binder<'a> {
     ) -> Result<ValueEffectId, BindError> {
         let obj = self.b_obj(v, p)?;
         let id = type_id(obj, p)?;
-        let kind = ValueEffectKind::from_id(id.as_str()).ok_or_else(|| {
-            fail(
-                &at(p, "type"),
-                BindErrorKind::UnknownKind {
-                    registry: "enchantment value effect type",
-                    id: id.to_string(),
-                },
-            )
-        })?;
+        let Some(kind) = ValueEffectKind::from_id(id.as_str()) else {
+            if id.namespace() == "minecraft" {
+                return Err(fail(
+                    &at(p, "type"),
+                    BindErrorKind::UnknownKind {
+                        registry: "enchantment value effect type",
+                        id: id.to_string(),
+                    },
+                ));
+            }
+            // A mod's value effect is bound and run by its codec in sunrise-items, so the loot tree holds an identity node.
+            let identity = ValueEffectBody::AllOf {
+                effects: Box::default(),
+            };
+            return Ok(ValueEffectId::at(self.arenas.effects.push(identity)));
+        };
         let body = self.bind_effect_body(kind, obj, p)?;
         Ok(ValueEffectId::at(self.arenas.effects.push(body)))
     }

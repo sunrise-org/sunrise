@@ -425,7 +425,9 @@ impl crate::game::ServerGame<'_> {
     /// Let go of every entity of the level (saved first): the next world
     /// opened must not inherit them, nor save them as its own.
     pub fn clear_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let instance = lp.common.lv.store.lifetime().instance;
         self.common.clear_shared_entities(&mut lp.common);
+        self.server.levels.0.directory_mut().retire_level(instance);
         self.clear_pending_mob_actions();
         self.clear_entities_server_missing_professions();
         self.server.levels.0.clear();
@@ -3354,10 +3356,8 @@ mod tests {
             game.with_turn(|game, lp| {
                 // Populate every input list, including signed-zero coordinates, projectiles, hooks, bolts, and guests.
                 let pos = Vec3::new(1.5, 64.0, -0.0);
-                lp.common
-                    .pl
-                    .player
-                    .set_live(sunrise_sim::motion::PlayerMotion::new(game.motion, pos));
+                let body = sunrise_sim::motion::PlayerMotion::new(game.motion, pos);
+                game.hold_console_body(lp, Box::new(body));
                 lp.common.pl.container = Some((4, 64, 4));
                 lp.common
                     .lv
@@ -3605,20 +3605,20 @@ mod tests {
                      with_level_sched={with_level_sched_allocs}",
                     lp.common.lv.world.chunks.len(),
                 );
-                assert_eq!(allocs, 135, "idle flat tick_world allocation count changed");
+                assert_eq!(allocs, 1, "idle flat tick_world allocation count changed");
                 assert_eq!(spawn_allocs, 0);
                 assert_eq!(sculk_ent_allocs, 0);
                 assert_eq!(sculk_blk_allocs, 0);
                 assert_eq!(effects_allocs, 0);
-                assert_eq!(with_level_full_allocs, 10);
-                assert_eq!(with_level_sched_allocs, 10);
-                assert_eq!(blocks_allocs, 73);
-                assert_eq!(sched_allocs, 40);
-                assert_eq!(pistons_allocs, 10);
-                assert_eq!(be_allocs, 2);
-                assert_eq!(mobs_allocs, 39);
-                assert_eq!(creatures_allocs, 9);
-                assert_eq!(be_srv_allocs, 1);
+                assert_eq!(with_level_full_allocs, 0);
+                assert_eq!(with_level_sched_allocs, 0);
+                assert_eq!(blocks_allocs, 0);
+                assert_eq!(sched_allocs, 0);
+                assert_eq!(pistons_allocs, 0);
+                assert_eq!(be_allocs, 1);
+                assert_eq!(mobs_allocs, 0);
+                assert_eq!(creatures_allocs, 1);
+                assert_eq!(be_srv_allocs, 0);
             });
         });
     }
@@ -3629,7 +3629,7 @@ mod player_fire_tests {
     use crate::game::{
         commands::{Target, data::DataRef},
         native_entity_refs::tests::{bind_acting_guest, bind_local_player, with_game_at},
-        native_guest_turn_tests::{give_guest_body, with_guest_body},
+        native_guest_turn_tests::{give_admitted_guest_body, with_guest_body},
         server_side::ServerTurn,
     };
     use sunrise_core::{
@@ -3681,10 +3681,8 @@ mod player_fire_tests {
     fn player_fire_vanilla_owner_save_and_command_keep_the_low_short() {
         with_fire_test_game(|game, lp| {
             let at = Vec3::new(8.5, 200.0, 8.5);
-            lp.common
-                .pl
-                .player
-                .set_live(PlayerMotion::new(game.motion, at));
+            let body = PlayerMotion::new(game.motion, at);
+            game.hold_console_body(lp, Box::new(body));
             bind_local_player(game, lp, 1, 1);
             for (ticks, expected) in FIRE_CASES {
                 lp.common
@@ -3754,7 +3752,7 @@ mod player_fire_tests {
             let key = host.hub.guests[0].player;
             game.server.players.get_mut(key).unwrap().server.permission = 2;
             let body = PlayerMotion::new(game.motion, at);
-            give_guest_body(game, 2, body, false);
+            give_admitted_guest_body(game, lp, 2, body, false);
 
             test(game, lp, &rx);
         });

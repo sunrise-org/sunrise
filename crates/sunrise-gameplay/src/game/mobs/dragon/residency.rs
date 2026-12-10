@@ -229,7 +229,11 @@ mod departure_order_tests {
                 game.replace_resident_dragon(lp, dragon);
                 let ids = (0..8).map(|part| dragon_part_id(100, part)).chain([100]);
                 for id in ids.clone() {
-                    lp.common.lv.persist.no_physics.insert(id, true);
+                    lp.common
+                        .lv
+                        .persist
+                        .raw
+                        .insert(id, sunrise_core::nbt::Tag::Byte(1));
                 }
 
                 let key = dragon_key(lp).expect("the dragon is resident");
@@ -237,7 +241,7 @@ mod departure_order_tests {
 
                 assert!(dragon_key(lp).is_none());
                 for id in ids {
-                    assert!(!lp.common.lv.persist.no_physics.contains_key(&id));
+                    assert!(!lp.common.lv.persist.raw.contains_key(&id));
                     assert!(game.entity_uuid_in_level(lp, id).is_none());
                 }
             });

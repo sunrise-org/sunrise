@@ -182,7 +182,7 @@ fn a_boat_mount_reaches_the_death_loot_vehicle_predicate() {
             assert_eq!(table_drops(game, lp, 71), ["minecraft:diamond"]);
             assert_eq!(death_drops(game, lp, victim), ["minecraft:diamond"]);
 
-            lp.common.lv.bodies.boats.get_mut(oak).unwrap().fire_ticks = 1;
+            assert!(game.set_store_fire_ticks(lp, oak, 1));
             assert_eq!(
                 table_drops(game, lp, 71),
                 ["minecraft:diamond", "minecraft:emerald"]

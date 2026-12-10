@@ -622,10 +622,12 @@ pub(crate) mod tests {
                 return;
             };
             let mut rows = Vec::new();
+            let mut seed = 0_i64;
             silenced_turn(&mut game, |game, lp| {
                 for kind in ["splash_potion", "lingering_potion"] {
                     for potion in ["awkward", "swiftness", "healing"] {
                         for silent in [false, true] {
+                            seed += 1;
                             game.server.pending_sounds.clear();
                             lp.lv.lan_events.clear();
                             let stack = ItemStack::new(&format!("minecraft:{kind}"), 1)
@@ -637,7 +639,7 @@ pub(crate) mod tests {
                                     Projectile::new(ProjectileKind::potion(stack), at, None),
                                     Vec3::ZERO,
                                     sunrise_core::random::EntityRandom::own(
-                                        sunrise_core::random::LegacyRandom::new(0),
+                                        sunrise_core::random::LegacyRandom::new(seed),
                                     ),
                                 )
                                 .unwrap();

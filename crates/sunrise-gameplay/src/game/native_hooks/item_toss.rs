@@ -14,6 +14,10 @@ impl crate::game::ServerGame<'_> {
         item: ItemEntityRef,
         canceled: &mut bool,
     ) {
+        #[cfg(test)]
+        crate::game::server_side::players::failpoint::hit(
+            crate::game::server_side::players::failpoint::At::ItemToss,
+        );
         self.fire_item_toss(lp, player, item, canceled);
     }
 }

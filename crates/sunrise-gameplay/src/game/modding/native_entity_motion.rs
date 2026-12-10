@@ -339,30 +339,40 @@ impl crate::game::ServerGame<'_> {
             Target::Hook(id) => self.set_fishing_hook_ground(lp, id, on_ground),
             // A general row keeps the flag itself, with no support block to refresh.
             Target::General(id) => {
-                let row = entity_key_of(&lp.common.lv.store, id)
-                    .and_then(|key| lp.common.lv.bodies.general.get_mut(key))
-                    .ok_or(MoveWriteError::Stale)?;
-                row.on_ground = on_ground;
+                let key = entity_key_of(&lp.common.lv.store, id).ok_or(MoveWriteError::Stale)?;
+                lp.common
+                    .lv
+                    .bodies
+                    .general
+                    .get_mut(key)
+                    .ok_or(MoveWriteError::Stale)?
+                    .on_ground = on_ground;
+                self.edit_actor(lp, key, |actor| actor.set_on_ground(on_ground));
                 Ok(())
             }
             _ => {
                 let (key, family) = self.walked(lp, entity).ok_or(MoveWriteError::Unavailable)?;
                 let lv = &mut lp.common.lv;
                 let base = *lv.store.base(key).ok_or(MoveWriteError::Unavailable)?;
-                walk_body_mut!(&mut lv.bodies, family, key, e => {
-                    match e.update_retained_ground(
+                let scan = walk_body_mut!(&mut lv.bodies, family, key, e => {
+                    e.update_retained_ground(
                         &base,
                         &lv.world,
                         self.common.collision,
                         &server_world_items!(self).entity_type_tags,
                         on_ground,
                         None,
-                    ) {
-                        Ok(true) => Ok(()),
-                        Ok(false) | Err(_) => Err(MoveWriteError::Unavailable),
-                    }
+                    )
                 })
-                .ok_or(MoveWriteError::Unavailable)?
+                .ok_or(MoveWriteError::Unavailable)?;
+                // The flag is written before the support scan, so a failed scan keeps it.
+                if !matches!(scan, Ok(false)) {
+                    self.edit_actor(lp, key, |actor| actor.set_on_ground(on_ground));
+                }
+                match scan {
+                    Ok(true) => Ok(()),
+                    Ok(false) | Err(_) => Err(MoveWriteError::Unavailable),
+                }
             }
         }
     }
@@ -1000,11 +1010,8 @@ pub(in crate::game) mod tests {
                 goal_mob.head_pitch = 0.0;
                 let mut goal_base =
                     admit_parts(41, "minecraft:zombie", Vec3::new(4.5, 65.0, 4.5), 90.0).0;
-                let goal_entity = EntityRef::new(
-                    entity.epoch(),
-                    mod_api::EntityId::new(42).unwrap(),
-                    mod_api::Incarnation::ENTITY,
-                );
+                let goal_entity =
+                    EntityRef::new(entity.epoch(), entity.id(), mod_api::Incarnation::ENTITY);
                 let goal_block = super::super::native_goal_ticks::test_goal_pick(
                     game,
                     lp,
@@ -1178,17 +1185,15 @@ pub(in crate::game) mod tests {
                 assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(false));
 
                 // A scan with invalid bounds fails, but vanilla sets the flag before the query.
-                move_to(
-                    game,
-                    lp,
-                    key,
-                    Vec3::new(position.x, f64::INFINITY, position.z),
-                );
+                let lost = Vec3::new(position.x, f64::INFINITY, position.z);
+                let (base, cold) = admit_parts(43, "minecraft:armor_stand", lost, 25.0);
+                game.admit_new_armor_stand(lp, base, cold, ArmorStand::new(lost, 25.0));
+                let lost = game.entity(lp, 43).unwrap();
                 assert_eq!(
-                    entity.set_on_ground(&mut game.at(lp), true),
+                    lost.set_on_ground(&mut game.at(lp), true),
                     Err(mod_api::MoveWriteError::Unavailable)
                 );
-                assert_eq!(entity.on_ground(&game.at_ref(lp)), Some(true));
+                assert_eq!(lost.on_ground(&game.at_ref(lp)), Some(true));
 
                 // A fall over 2.5 blocks selects PowderSnowBlock's 0.9f-high shape.
                 // Only the edge of either body overlaps the snow.
@@ -1255,12 +1260,9 @@ pub(in crate::game) mod tests {
                 let registry = game.pack.assets.registry;
                 let stone = registry.default_state("minecraft:stone").unwrap();
                 let scaffolding = registry.default_state("minecraft:scaffolding").unwrap();
+                assert!(game.entity(lp, 12).is_none(), "no body yet");
+                crate::game::native_guest_turn_tests::admit_fixture_guests(game, lp, &[12]);
                 let entity = game.entity(lp, 12).unwrap();
-                assert_eq!(
-                    entity.set_on_ground(&mut game.at(lp), true),
-                    Err(mod_api::MoveWriteError::Unavailable),
-                    "no body yet"
-                );
                 game.as_player(lp, 12, |_, _| {}).unwrap();
                 crate::game::native_guest_turn_tests::with_guest_body(game, 12, |body| {
                     body.body.set_position([0.9, 65.0, 0.5])
@@ -1300,11 +1302,14 @@ pub(in crate::game) mod tests {
                         let hook_at = Vec3::new(0.95, 65.0, 0.5);
                         let hook_base =
                             admit_parts(900, "minecraft:fishing_bobber", hook_at, 0.0).0;
+                        let mut cast =
+                            sunrise_gameplay_common::game::fishing_common::Hook::remote(hook_at);
+                        cast.owner_ref = Some(sunrise_sim::store::owner::EntityOwner::new(12));
                         game.spawn_fishing_hook(
                             lp,
                             hook_base,
                             sunrise_core::random::LegacyRandom::new(0),
-                            sunrise_gameplay_common::game::fishing_common::Hook::remote(hook_at),
+                            cast,
                         )
                         .unwrap();
                         let hook = game.entity(lp, 900).unwrap();

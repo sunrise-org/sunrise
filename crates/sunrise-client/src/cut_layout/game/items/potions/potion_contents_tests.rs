@@ -228,7 +228,7 @@ fn a_water_potion_refills_an_axolotl_once() {
             .next()
             .unwrap();
         assert_eq!(
-            lp.common.lv.store.base(axolotl).unwrap().synced().air,
+            lp.common.lv.bodies.mobs.get(axolotl).unwrap().air,
             1800,
             "one rehydrate, capped at the max"
         );

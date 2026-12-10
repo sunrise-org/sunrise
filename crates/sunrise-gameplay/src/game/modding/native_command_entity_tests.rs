@@ -149,6 +149,7 @@ fn execute_as_at_rotated_and_facing_set_the_entity_and_rotation() {
             with_where(|game, lp, heard| {
                 let acting = game.player(lp, 12).unwrap();
                 let other = game.player(lp, 13).unwrap();
+                super::native_guest_turn_tests::admit_fixture_guests(game, lp, &[12, 13]);
                 set_rotation(game, 12, 12.0, -8.0);
                 set_rotation(game, 13, 50.0, 20.0);
                 assert!(
@@ -310,6 +311,7 @@ fn blocks_carts_and_functions_keep_their_entity() {
             with_where(|game, lp, heard| {
                 let acting = game.player(lp, 12).unwrap();
                 let other = game.player(lp, 13).unwrap();
+                super::native_guest_turn_tests::admit_fixture_guests(game, lp, &[12, 13]);
                 set_rotation(game, 12, 12.0, -8.0);
 
                 // A command block: no entity; its rotation faces its `facing` (north: yaw 180,

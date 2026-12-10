@@ -6,6 +6,19 @@ pub enum Prey {
     Species(Vec<Species>),
     /// Any mob matching a predicate on its snapshot.
     Filter(fn(&Seen) -> bool),
+    /// Any mob whose entity type is outside the tag, read from the level's bound generation.
+    NotTagged(sunrise_game_data::tags::EntityTypeTag),
+}
+impl Prey {
+    /// Whether a mob snapshot is prey: `Player` never matches a mob.
+    pub(crate) fn accepts_mob(&self, s: &Seen, w: &MobWorld) -> bool {
+        match self {
+            Self::Player => false,
+            Self::Species(list) => list.contains(&s.species),
+            Self::Filter(f) => f(s),
+            Self::NotTagged(tag) => !w.entity_type_has(*tag, s.kind.type_key),
+        }
+    }
 }
 /// NearestAttackableTargetGoal (+ TargetGoal's continue rules).
 #[derive(Clone, Debug)]
@@ -194,11 +207,7 @@ impl Goal for NearestTarget {
                     s.id != id
                         && !s.playing_dead
                         && !illager_spares(attacker, s)
-                        && match prey {
-                            Prey::Species(list) => list.contains(&s.species),
-                            Prey::Filter(f) => f(s),
-                            Prey::Player => false,
-                        }
+                        && prey.accepts_mob(s, cx.w)
                 }) {
                     let cid = candidate.id;
                     let distance_sqr = m.distance_sqr(cx.base, candidate.position);

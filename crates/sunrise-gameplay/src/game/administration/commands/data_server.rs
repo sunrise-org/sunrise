@@ -410,7 +410,6 @@ impl crate::game::ServerGame<'_> {
                 b.pitch = entity_nbt::rotation(&tag)[1];
                 b.no_gravity = entity_nbt::flag(&tag, "NoGravity");
                 b.ground.on_ground = entity_nbt::flag(&tag, "OnGround");
-                b.fire_ticks = crate::game::boats::saved_fire(&tag);
                 b.ticks_frozen =
                     sunrise_gameplay_common::game::boats_common::saved_ticks_frozen(&tag);
                 if b.chest {
@@ -419,7 +418,8 @@ impl crate::game::ServerGame<'_> {
                         sunrise_gameplay_common::game::boats_common::CHEST_SLOTS,
                     );
                 }
-                let (pitch, on_ground, fire_ticks) = (b.pitch, b.ground.on_ground, b.fire_ticks);
+                let fire_ticks = crate::game::boats::saved_fire(&tag);
+                let (pitch, on_ground) = (b.pitch, b.ground.on_ground);
                 self.write_loaded_base(lp, key, position, |base| {
                     base.velocity = velocity;
                     (base.yaw, base.pitch) = (yaw, pitch);

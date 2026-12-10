@@ -833,7 +833,15 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         };
         let id = base.id.get();
+        let ticks = base.tick_count.wrapping_add(1);
         let has_equipment = !stand.equipment.is_empty();
+        // Entity.commonTick's `tickCount++` precedes the stand's tick.
+        {
+            let mut edit = self.edit_server(lp);
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                *actor.tick_count_mut() = ticks;
+            }
+        }
         if has_equipment {
             self.tick_equipment_enchantments(lp, super::commands::Target::Stand(id), id);
         }
@@ -1029,7 +1037,7 @@ impl crate::game::ServerGame<'_> {
         let Some((_, stand)) = stand_row(lp, key) else {
             return Ok(());
         };
-        if step.is_some() && !stand.no_physics(None) {
+        if step.is_some() && !stand.no_physics() {
             let (footprint, ground) = ((pos, stand.bounds_at(pos)), stand.ground);
             let writes = self.body_step_on(lp, (id, TYPE_ID), footprint, &ground, &mut vel);
             // A stand has no stuck multiplier or active-effect list in its travel row.

@@ -250,9 +250,68 @@ fn sync_tamable(
     }
 }
 
+#[derive(Clone, Copy, Default)]
+struct SyncedMatches {
+    custom_name: bool,
+    mannequin_profile: bool,
+    mannequin_description: bool,
+}
+
+static DEFAULT_MANNEQUIN_DESCRIPTION: std::sync::LazyLock<sunrise_core::nbt::Tag> =
+    std::sync::LazyLock::new(|| {
+        sunrise_sim::mobs::MannequinDescription::Default
+            .component()
+            .expect("the default mannequin description is a component")
+    });
+
+fn custom_name_matches(current: Option<&sunrise_core::nbt::Tag>, m: &Mob) -> bool {
+    use sunrise_core::nbt::Tag;
+    match (m.custom_name.as_deref(), &m.custom_name_text) {
+        (None, None) => current.is_none(),
+        (Some(name), None) => {
+            matches!(current, Some(Tag::String(s)) if s.0.iter().copied().eq(name.encode_utf16()))
+        }
+        _ => false,
+    }
+}
+
+fn mannequin_description_matches(
+    current: Option<&sunrise_sim::store::synced::types::SlotComponent>,
+    description: &sunrise_sim::mobs::MannequinDescription,
+) -> bool {
+    use sunrise_sim::mobs::MannequinDescription;
+    match description {
+        MannequinDescription::Default => {
+            current.is_some_and(|c| c.0 == *DEFAULT_MANNEQUIN_DESCRIPTION)
+        }
+        MannequinDescription::Hidden => current.is_none(),
+        MannequinDescription::Custom(tag) => current.is_some_and(|c| c.0 == *tag),
+    }
+}
+
+/// Which synced slots already hold what `m` would write, read from the store without allocating.
+fn synced_matches(edit: &ServerEdit<'_>, key: EntityKey, m: &Mob) -> SyncedMatches {
+    let mut matches = SyncedMatches {
+        custom_name: custom_name_matches(edit.cold(key).and_then(|cold| cold.custom_name()), m),
+        ..SyncedMatches::default()
+    };
+    if m.species() == Species::Mannequin
+        && let Some(body) = edit.body(key).and_then(|body| body.mannequin_body())
+    {
+        matches.mannequin_profile = m
+            .profile
+            .as_ref()
+            .is_some_and(|profile| body.profile().0 == *profile);
+        matches.mannequin_description =
+            mannequin_description_matches(body.description(), &m.extra.description);
+    }
+    matches
+}
+
 fn sync_mob_species_slots(
     synced: &mut sunrise_sim::store::synced::write::SyncedMut<'_, ServerOccupant>,
     m: &Mob,
+    unchanged: SyncedMatches,
 ) {
     use sunrise_sim::store::base::uuid_to_u128;
     use sunrise_sim::store::classes_generated::{
@@ -854,17 +913,21 @@ fn sync_mob_species_slots(
                 );
             }
             if let Some(mut v) = synced.view::<MannequinC>() {
-                if let Some(profile) = &m.profile {
+                if let Some(profile) = &m.profile
+                    && !unchanged.mannequin_profile
+                {
                     let _ = v.set(
                         MannequinC::DATA_PROFILE,
                         SlotResolvableProfile(profile.clone()),
                     );
                 }
                 let _ = v.set(MannequinC::DATA_IMMOVABLE, e.immovable);
-                let _ = v.set(
-                    MannequinC::DATA_DESCRIPTION,
-                    e.description.component().map(SlotComponent),
-                );
+                if !unchanged.mannequin_description {
+                    let _ = v.set(
+                        MannequinC::DATA_DESCRIPTION,
+                        e.description.component().map(SlotComponent),
+                    );
+                }
             }
         }
         _ => {}
@@ -879,6 +942,7 @@ pub(crate) fn sync_mob_to_edit(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mo
     };
     use sunrise_sim::store::classes_generated::{AgeableMobC, EntityC, LivingEntityC, MobC};
     use sunrise_sim::store::synced::types::{SlotComponent, SlotPose};
+    let unchanged = synced_matches(edit, key, m);
     let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
         return;
     };
@@ -915,18 +979,20 @@ pub(crate) fn sync_mob_to_edit(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mo
         }) as i8;
         let _ = v.set(EntityC::DATA_SHARED_FLAGS_ID, shared);
         let _ = v.set(EntityC::DATA_AIR_SUPPLY_ID, m.air);
-        let custom_name = if let Some(name) = m.custom_name.as_deref() {
-            Some(SlotComponent(
-                sunrise_gameplay_common::game::name_component::name_component(m, name),
-            ))
-        } else {
-            m.custom_name_text.as_ref().map(|text| {
-                SlotComponent(sunrise_game_data::scoreboard::component_tag(
-                    &text.component(),
+        if !unchanged.custom_name {
+            let custom_name = if let Some(name) = m.custom_name.as_deref() {
+                Some(SlotComponent(
+                    sunrise_gameplay_common::game::name_component::name_component(m, name),
                 ))
-            })
-        };
-        let _ = v.set(EntityC::DATA_CUSTOM_NAME, custom_name);
+            } else {
+                m.custom_name_text.as_ref().map(|text| {
+                    SlotComponent(sunrise_game_data::scoreboard::component_tag(
+                        &text.component(),
+                    ))
+                })
+            };
+            let _ = v.set(EntityC::DATA_CUSTOM_NAME, custom_name);
+        }
         let _ = v.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, m.name_visible);
         let _ = v.set(EntityC::DATA_SILENT, m.silent);
         let _ = v.set(EntityC::DATA_NO_GRAVITY, m.no_gravity);
@@ -960,7 +1026,7 @@ pub(crate) fn sync_mob_to_edit(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mo
         let _ = v.set(AgeableMobC::DATA_BABY_ID, m.is_baby());
         let _ = v.set(AgeableMobC::AGE_LOCKED, m.extra.age_locked);
     }
-    sync_mob_species_slots(&mut synced, m);
+    sync_mob_species_slots(&mut synced, m, unchanged);
 }
 
 /// Route each player event to the player selected when it was emitted.

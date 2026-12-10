@@ -239,6 +239,141 @@ all.sort();
 `a.iter_utf16().eq(b.iter_utf16())` is still the ordered comparison, now over traversal order, which two views of the
 same set share. See [Entity tags](../concepts/parts/entity-parts-and-mob-goals.md#entity-tags).
 
+## Riding errors and the transition layer
+
+The mod API did not change shape for riding: `EntityRef::start_riding(host, vehicle, force)` still returns
+`Result<(), StartRidingRefusal>`, `EntityRef::stop_riding(host)` and `EntityRef::eject_passengers(host)` still return
+`bool`, and `EntityRef::ride_player` still returns `Result<(), RidePlayerRefusal>`. What changed is where the answer
+comes from: every server mount, dismount and ejection now goes through one transition layer in
+`crates/sunrise-gameplay/src/game/entities/ride_transitions.rs`, so the refusals below are the only ones a call can
+return, and each names one cause.
+
+| Game transition | Mod call it serves | Answer |
+|---|---|---|
+| `ride_start(host, rider, vehicle, force, cause)` | `start_riding`, `ride_player` | `Result<u16, RideRefusal>`; the `u16` is the seat |
+| `ride_stop(host, rider, force)` | `stop_riding` | `Result<bool, RideRefusal>`; `Ok(false)` when the rider rides nothing or is gone |
+| `ride_eject(host, vehicle)` | `eject_passengers` | the number of passengers that left, last seat first |
+
+The transitions are internal to the game; a mod calls the handle methods and reads `StartRidingRefusal`. The game's
+own `RideRefusal` (in `sunrise_sim::store::riding`) maps onto it one for one:
+
+| `RideRefusal` | `StartRidingRefusal` |
+|---|---|
+| `SelfRide` | `SameEntity` |
+| `Cycle` | `Cycle` |
+| `AlreadyRiding` | `AlreadyRiding` |
+| `DifferentLevel` | `NoEntity` |
+| `Disallowed` | `UnsupportedVehicle` |
+| `Vetoed` | `Canceled` |
+
+`StartRidingRefusal` also has `PlayerVehicle`, `UnsupportedRider`, `CannotRide` and `Full`, which the game raises from
+its own checks before the store is asked. A match on `StartRidingRefusal` must keep a `_` arm: the enum is
+`#[non_exhaustive]`.
+
+Two things follow from the exact handles:
+
+- A handle that went stale between the call and the transition answers `NoEntity`, not a refusal about another entity
+  that took its id. `stop_riding` and `eject_passengers` return `false` for a stale handle.
+- `Canceled` and `false` from `stop_riding` mean an `entity_mount` listener kept the rider seated; the transition
+  re-resolves both handles after the listener runs and refuses rather than mounting a replacement.
+
+Before, a mod that matched the refusal to find out why a mount failed had nothing to do. After, match the cause you
+can act on and leave the rest to the log:
+
+```rust,ignore
+match rider.start_riding(host, vehicle, false) {
+    Ok(()) => {}
+    Err(StartRidingRefusal::Full | StartRidingRefusal::CannotRide) => retry_next_tick(),
+    Err(StartRidingRefusal::NoEntity) => forget_this_pair(),
+    Err(other) => eprintln!("can't mount: {other}"),
+}
+```
+
+## Settlement gates: `Unsettled`, `ConfigHost` and world tables
+
+### `Refusal::Unsettled`
+
+Rows 13 to 16 all come from one place. An irrevocable operation (one that cannot be rolled back with the transaction)
+asks `IrrevocableGate::admit` in `crates/sunrise-gameplay-common/src/game/irrevocable_gate.rs` first. The gate reads
+the footprint of the operation (`Affects`: levels, players, windows and shared resources) and refuses with
+`Refusal::Unsettled` while an open frame, an unsealed commit or a level pin overlaps it. The game does nothing in
+that case. The gate checks twice, before and after recomputing the footprint, and `GateToken::revalidate` checks again
+at each callback gap, so a listener that opens a transaction mid-operation gets `Unsettled` from the next gap instead
+of a half-applied effect.
+
+`Refusal` has one variant, and it is what the four `Unsettled` variants of rows 13 to 16 report. Handle it as before:
+run the operation after the transaction ends.
+
+### `ConfigHost` reads that need a world
+
+`ConfigHost` and `ConfigServerHost` (`crates/sunrise-mod-vocab/src/host/config.rs`) are the `config` areas of `Host`
+and `ServerHost`, and the server reads below are gated on the world or the server being there. They do not panic and
+do not guess: a gated read answers in its return type.
+
+| Call | Gate | Answer when the gate is shut |
+|---|---|---|
+| `world_dir()` | a world is open | `None` |
+| `visit_game_rules(visit)` | the server-wide rule store exists | `Err(ServerReadError::Unavailable)` |
+| `game_rule(id)` | the rule store exists and `id` is known | `Err(GameRuleReadError)`, `UnknownRule` for an unknown id |
+| `server_view_distance()`, `server_simulation_distance()` | a logical server player list exists | `None` |
+| `tick_rate_is_frozen()` | the host is a server | `None` |
+| `visit_tick_times(visit)` | the host has a server clock | `Err(ServerReadError::Unavailable)` |
+| `on(mod_id)` | the player left the mod on in Options > Mods | `false`; a mod that is off does nothing, so test it first in each hook |
+
+`ServerReadError::Unavailable` means the view has no backend or the current phase cannot read it. Treat it like a
+stale handle: skip the work and try again at the next hook.
+
+World tables are the recipes, loot tables and tags a server builds from the world's pack stack when the world opens
+and on `/reload` (`WorldTables` in `crates/sunrise-gameplay-common/src/game.rs`). A `ServerReloadListener::prepare`
+runs only after they prepare: if the server cannot prepare them, no listener applies its new state and the previous
+data stays. A mod that reads world data in `prepare` must not assume another listener's new state is visible.
+
+## Replacement ABI fingerprint
+
+A replacement slot's signature now reaches the new handle types, so the build's replacement ABI changes with them. The
+game exports that ABI as `replaceable_abi.json`, beside the surface document, from `sunrise-stage surface <tree> <out>
+--with-replaceable-abi` (`crates/sunrise-mod-api-gen/src/surface/abi.rs`). It lists each admitted slot's resolved
+signature and the canonical definition of every type the signature reaches, with a SHA-256 `fingerprint` of each
+definition. A slot is dirty when its signature changed or when any type it reaches has a new fingerprint, so changing
+the layout of `EntityRef`, `PlayerRef` or `EntityId` moves every slot whose signature reaches one.
+
+`tools/ci/surface_report.py` compares the base's export with the head's and prints the result in the surface report:
+
+```sh
+python3 tools/ci/surface_report.py --base <sha>             # this checkout against a commit, as CI does
+python3 tools/ci/surface_report.py --base <sha> --abi-only  # the replacement ABI alone
+```
+
+The report lists the changed types, then the slots that changed signature, reach a changed type, or were added or
+removed. `--abi-head-tool` exports both trees with the head's analyzer, for a base whose `sunrise-stage` cannot export
+the ABI.
+
+For a mod, this has one consequence: a native binary that replaces a slot was built against the old fingerprints, so
+it must rebuild and re-pin (self-check step 9). A fingerprint change with no signature change is a layout change, not a
+rename: the compiler will not point at it, and the surface report is where you find which slots moved.
+
+## Worked example: `sunrise-machine-sample`
+
+[sunrise-machine-sample](https://github.com/sunrise-org/sunrise-machine-sample) builds against the commit's mod API
+(the daily `machine-sample` leg), so it moves with every row above. Its fluid tour (`src/tour/fluids.rs`) read the
+player's entity from a `PlayerRef`; it is the model for the rewrite in
+[Compile errors and fixes](#no-method-named-entity-found-for-struct-playerref-rows-8-and-9):
+
+Before:
+
+```rust,ignore
+let entity = player.entity();
+```
+
+After, in a function that returns `Option`:
+
+```rust,ignore
+let entity = player.body(host)?.entity();
+```
+
+A player between death and respawn has no body, so the `?` skips the work as it would for a stale handle. Update the
+sample in the same change as the API, as the clean-break rules require.
+
 ## Behaviour that compiles unchanged
 
 ### A retained `EntityRef` goes stale instead of resolving to a replacement (row 18)
@@ -312,6 +447,9 @@ Work through this list before shipping the rebuilt mod:
 8. `cargo sunrise-mod check` passes, then `cargo test`, then run the mod once on a world with a respawn, a death
    and a dimension change.
 9. `cargo sunrise-mod pin` (the tool's own command) has re-pinned the mod to the build you rebuilt against.
+10. Every `start_riding` match keeps a `_` arm (`StartRidingRefusal` is `#[non_exhaustive]`), and no code treats `false`
+    from `stop_riding` as an error: it also means the rider rode nothing.
+11. Every `host.game_rule`, `world_dir` and `visit_game_rules` call has a path for the unavailable answer.
 
 For the rules a changed signature follows, see [The manifest and the package](manifest.md) and
 [Wire types](../concepts/wire-types.md). For how the API reports a change between two builds, see

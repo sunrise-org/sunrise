@@ -466,7 +466,7 @@ pub(in crate::game) fn ride_start<H: RideTransitionHost + ?Sized>(
     check_not_riding(host, r, v)?;
     host.preflight_ride(r.level, r.at, v.at, force)?;
     let (r, v) = if host.current_vehicle(r.level, r.at).is_some() {
-        ride_stop(host, rider, force)?;
+        ride_stop(host, rider, false)?;
         resolve_pair(host, rider, vehicle)?
     } else {
         (r, v)

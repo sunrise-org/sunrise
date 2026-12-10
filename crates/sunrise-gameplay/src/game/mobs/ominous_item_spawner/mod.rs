@@ -148,13 +148,14 @@ impl ServerGame<'_> {
     ) -> Option<EntityKey> {
         let entity_id = mod_api::EntityId::new(id)?;
         let position = Vec3::new(at[0], at[1], at[2]);
-        let base = EntityBase::new(
+        let mut base = EntityBase::new(
             entity_id,
             mod_api::__private::entity_types::OMINOUS_ITEM_SPAWNER,
             uuid,
             position,
             DEFAULT_MAX_AIR,
         );
+        crate::game::server_side::entity_io::set_constructed_no_physics(&mut base);
         let mut edit = self.edit_server_tx(lp);
         let key = edit
             .spawn(base, cold, spawner_bounds(position), true)

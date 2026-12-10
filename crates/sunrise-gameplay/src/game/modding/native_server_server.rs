@@ -387,8 +387,22 @@ impl crate::game::ServerGame<'_> {
             .install(|_| Box::new(motion));
         let mut guest = Guest::connectionless(player, conn, uuid, name.into(), entity_id, [0.0; 3]);
         guest.dimension = level.dimension_id().to_owned();
+        let incarnation = guest.incarnation();
         host.hub.guests.push(guest, &mut self.server.players);
         self.server.next_entity = id;
+        let record = self
+            .server
+            .players
+            .get_mut(player)
+            .expect("a record just allocated is in its slot");
+        record
+            .body_parts()
+            .body
+            .settle(sunrise_sim::lan::HealthApply::IfChanged);
+        let guard = record.body_view().body.current_guard();
+        if let Some(guard) = guard {
+            self.register_settled_guest_body(lp, player, guard, incarnation);
+        }
         self.server_player_ref(lp, player)
     }
     /// The player whose action or command a hook hears, as their state is

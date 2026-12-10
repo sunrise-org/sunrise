@@ -164,6 +164,12 @@ pub(crate) mod tests {
         let mut fixture = super::super::game_tests::tests::server_game(&mut resources);
         let game = fixture.game_mut();
         game.with_turn(|game, lp| {
+            for column in (0..3).flat_map(|x| (0..3).map(move |z| (x, z))) {
+                sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
+                    &mut lp.common.lv.world,
+                    column,
+                );
+            }
             let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             // A small LCG keeps the scene the same on every run.
             let mut seed = 0x2545_f491_4f6c_dd1du64;

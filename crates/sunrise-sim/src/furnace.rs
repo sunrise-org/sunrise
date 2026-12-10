@@ -3,7 +3,7 @@
 use crate::{
     containers::{Furnace, recipe_used_key},
     crafting::Recipes,
-    items::{ItemStack, Items},
+    items::{ItemStack, Items, item_max_stack},
 };
 use sunrise_core::identifier::Identifier;
 use sunrise_items::item_data::cooking_fuel::{self, CookingFuel, Resolvable};
@@ -101,7 +101,7 @@ impl FurnaceCooking for Furnace {
                 match recipes.cook(context, self.kind.recipe_type(), input) {
                     None => CookAction::None,
                     Some(recipe) => {
-                        let max = items.get(&recipe.result.item).map_or(64, |i| i.max_stack);
+                        let max = item_max_stack(items, &recipe.result);
                         if self.items[2].as_ref().is_none_or(|out| {
                             out.same_item_same_components(&recipe.result)
                                 && out.count + recipe.result.count <= max

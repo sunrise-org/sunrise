@@ -118,12 +118,40 @@ pub fn bind_local_player(
     game.level.player_uuid = Some(sunrise_sim::lan::playerdata::uuid_ints(uuid));
     game.server.players.forged_actor().entity = Some(id);
     game.server.players.forged_actor().uuid = Some(uuid);
+    let key = game
+        .server
+        .players
+        .actor()
+        .unwrap_or(sunrise_sim::lan::PlayerKey::CONSOLE);
+    let prev_id = game
+        .server
+        .players
+        .header(key)
+        .and_then(|header| mod_api::EntityId::from_wire(header.identity.entity_id));
+    if let (Some(prev), Some(prev_id)) = (game.server.levels.0.player_homes().home(key), prev_id) {
+        game.server.levels.0.directory_mut().remove_exact(
+            prev.level,
+            sunrise_sim::store::owner::DirectoryRow {
+                id: prev_id,
+                uuid: prev.uuid,
+                at: sunrise_sim::store::occupant::ServerOccupant::Player(prev.body),
+            },
+        );
+    }
+    if game.server.players.actor().is_none() {
+        use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
+        let name = game.acting_player_name(lp).to_owned();
+        game.server.players.sync_identity(
+            key,
+            u32::MAX,
+            uuid,
+            i32::try_from(id).expect("fixture entity ID fits the protocol"),
+            false,
+            &name,
+        );
+    }
     let body = sunrise_sim::lan::player_record::PlayerBody {
-        key: game
-            .server
-            .players
-            .actor()
-            .unwrap_or(sunrise_sim::lan::PlayerKey::CONSOLE),
+        key,
         guard: lp
             .common
             .pl
@@ -352,25 +380,13 @@ fn with_fixture_game(
         // short of the open, so do it here for the by-state part table.
         resolve_parts(&*game, &*lp).unwrap();
         game.install_root_registry_snapshots();
-        if role.is_logical_server()
-            && !mod_api::__private::listened(mod_api::HookId::DataPackFiles)
-            && !mod_api::__private::listened(mod_api::HookId::RegisterGameTests)
-            && !mod_api::__private::listened(mod_api::HookId::LootTableLoad)
-        {
-            let stack = crate::game::server_side::functions::pack_stack(
-                world.path(),
-                &root,
-                &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
-                &Default::default(),
-                false,
-                &[],
-                &[],
-            );
-            if let Ok(staged) = game.stage_world_tables(lp, &stack, false, &root) {
-                game.server.world_tables.0 = staged.tables;
-                game.common.health_resources = staged.health;
-            }
-        }
+        crate::game::game_tests::tests::stage_fixture_world_tables(
+            game,
+            lp,
+            role,
+            &root,
+            world.path(),
+        );
         // The title's save folder is under the working directory: give each test its own, so a
         // test that saves leaves the checkout clean and parallel tests don't share files.
         lp.lv.save.0 = std::sync::Arc::new(sunrise_sim::save::SaveDir::new(

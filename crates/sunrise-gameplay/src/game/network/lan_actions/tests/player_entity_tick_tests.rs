@@ -77,11 +77,13 @@ fn far_chests(
     lp: &mut crate::game::server_side::ServerTurn,
     cancel: &Mutex<Option<u32>>,
 ) -> [u32; 2] {
-    lp.common
-        .lv
-        .world
-        .chunks
-        .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+    if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((0, 0), Arc::new(Chunk::empty(0, 0)));
+    }
     let guests = &game.server.lan.as_ref().unwrap().hub.guests;
     let ids = [0, 1].map(|gi| guests[gi].entity_id as u32);
     let eyes = [0, 1].map(|gi| guest_position(game, gi));
@@ -214,7 +216,13 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
     mod_platform::testing::with_mods(mods, || {
         crate::game::native_guest_turn_tests::with_guests(|game| {
             game.with_turn(|game, lp| {
+                crate::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
+                    game,
+                    lp,
+                    sunrise_core::position::ChunkPos::new(0, 0),
+                );
                 let [rider, other] = far_chests(game, lp, &cancel);
+                crate::game::native_guest_turn_tests::admit_fixture_guests(game, lp, &[12]);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let at = guest_position(game, 0);
                 let mut pig = Mob::new(kind, 0.0);

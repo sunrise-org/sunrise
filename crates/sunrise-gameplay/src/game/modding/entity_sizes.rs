@@ -27,7 +27,7 @@ use sunrise_gameplay_common::game::entity::Entity;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::lan::PlayerBodies;
 use sunrise_sim::pose::SizeAnswer;
-use sunrise_sim::store::{column::SlotColumn, key::EntityKey};
+use sunrise_sim::store::{column::SlotColumn, key::EntityKey, occupant::ServerOccupant};
 
 type ServerTurn = crate::game::server_side::ServerTurn;
 
@@ -142,10 +142,16 @@ impl ServerGame<'_> {
             let Some(id) = lp.common.lv.store.base(key).map(|base| base.id.get()) else {
                 continue;
             };
+            let Some(at) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+                continue;
+            };
             if let Some(answer) = self.ask_entity_size(lp, id, Pose::Standing, vanilla, previous)
                 && let Some(e) = column(&mut lp.common.lv.bodies).get_mut(key)
             {
                 e.set_size_answer(answer);
+                let bounds = e.bounds_at(at);
+                self.edit_server(lp)
+                    .set_bounds(ServerOccupant::Entity(key), 0.0, 0.0, 0.0, bounds);
             }
         }
     }
@@ -653,7 +659,37 @@ pub(in crate::game) mod tests {
             insert,
         )
         .unwrap();
+        if let Some(real) = body_box(&lp.common.lv.bodies, key, at) {
+            game.edit_server(lp).set_bounds(
+                sunrise_sim::store::occupant::ServerOccupant::Entity(key),
+                0.0,
+                0.0,
+                0.0,
+                real,
+            );
+        }
         (id, key)
+    }
+
+    fn body_box(
+        bodies: &sunrise_gameplay_common::game::resident_state::LevelBodies,
+        key: sunrise_sim::store::key::EntityKey,
+        at: sunrise_core::geometry::Vec3,
+    ) -> Option<sunrise_core::geometry::Aabb> {
+        use sunrise_gameplay_common::game::entity::Entity;
+        bodies
+            .items
+            .get(key)
+            .map(|e| e.bounds_at(at))
+            .or_else(|| bodies.orbs.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.boats.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.carts.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.armor_stands.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.tnts.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.falling.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.projectiles.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.rockets.get(key).map(|e| e.bounds_at(at)))
+            .or_else(|| bodies.tridents.get(key).map(|e| e.bounds_at(at)))
     }
 
     /// Each client-copy test boots the normal resource loader, which replaces process-wide

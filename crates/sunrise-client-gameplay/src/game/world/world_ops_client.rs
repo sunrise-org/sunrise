@@ -510,7 +510,6 @@ impl crate::game::ClientGame<'_> {
         self.common.entity_attachments.remove(&id);
         self.common.entity_attachments.remove_collider(id);
         lp.common.lv.persist.raw.remove(&id);
-        lp.common.lv.persist.no_physics.remove(&id);
         lp.common.lv.persist.piston_movement.remove(&id);
     }
 

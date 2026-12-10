@@ -374,7 +374,6 @@ pub(in crate::game) fn forget_entity_in_level(
     persist.untrack_scored(id);
     persist.score_destroyed.remove(&id);
     persist.raw.remove(&id);
-    persist.no_physics.remove(&id);
     persist.piston_movement.remove(&id);
 }
 
@@ -685,8 +684,7 @@ impl crate::game::ServerGame<'_> {
     ) -> std::result::Result<(), Tag> {
         match family_of_kind(kind) {
             Some(Family::Cloud) => {
-                if let Some(id) = self.load_potion_cloud(lp, &tag) {
-                    let uuid = with_constructor_uuid(uuid);
+                if let Some(id) = self.load_potion_cloud_with_uuid(lp, &tag, uuid) {
                     self.remember(lp, id, uuid, tag);
                 }
             }
@@ -926,7 +924,8 @@ impl crate::game::ServerGame<'_> {
         uuid: Option<[i32; 4]>,
     ) {
         // The constructor's draws; the saved UUID replaces the one it drew.
-        let (drawn, _) = sunrise_gameplay_common::game::dragon_common::Crystal::own_draws();
+        let (drawn, made) = sunrise_gameplay_common::game::dragon_common::Crystal::own_draws();
+        let uuid = Some(uuid.unwrap_or(made));
         let Some(mut c) =
             sunrise_gameplay_common::game::dragon_common::Crystal::from_nbt(&tag, drawn)
         else {
@@ -972,6 +971,7 @@ impl crate::game::ServerGame<'_> {
         };
         let item = f.item.take();
         f.set_item(item);
+        let uuid = with_constructor_uuid(uuid);
         let (id, bounds) = (self.server.next_entity, pair_box(f.bounds()));
         self.remember_loaded_entity_before_bound_install(
             lp,
@@ -1008,6 +1008,7 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return;
         };
+        let uuid = with_constructor_uuid(uuid);
         let (id, bounds) = (self.server.next_entity, pair_box(c.bounds_at(at)));
         self.remember(lp, id, uuid, tag.clone());
         self.admit_loaded(
@@ -1055,6 +1056,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let id = commit_next_entity_id(&mut self.server.next_entity);
+        let uuid = with_constructor_uuid(uuid);
         self.remember(lp, id, uuid, tag.clone());
         let mut painting = sunrise_sim::entities::Painting {
             attachment_lifetime: Default::default(),
@@ -1281,15 +1283,24 @@ impl crate::game::ServerGame<'_> {
         )
     }
 
-    /// An entity of a type Sunrise does not simulate, kept as its compound.
+    /// An entity of a registered type Sunrise does not simulate; a kind the registry lacks keeps its compound untouched for the chunk's next save and returns `None`.
     pub fn load_other(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         mut tag: Tag,
         kind: &str,
     ) -> Option<u32> {
-        // A missing mod's record is opaque, not a vanilla fallback entity to normalize.
-        let quarantined = super::general::quarantined_kind(kind).then(|| tag.clone());
+        if sunrise_sim::lan::track::settings::kind_by_name(kind).is_none() {
+            let at = entity_nbt::position(&tag)?;
+            lp.common
+                .lv
+                .persist
+                .unknown
+                .entry(chunk_of(at))
+                .or_default()
+                .push(tag);
+            return None;
+        }
         strip_finalize(&mut tag);
         let id = candidate_entity_id(self.server.next_entity);
         let other = self.other_from_nbt(&tag, id, kind)?;
@@ -1297,7 +1308,7 @@ impl crate::game::ServerGame<'_> {
         if let Some(display) = &display {
             display::strip_display_nbt(display, &mut tag);
         }
-        let riders = if quarantined.is_none() && Self::other_takes_passengers(kind) {
+        let riders = if Self::other_takes_passengers(kind) {
             self.take_passengers(lp, &mut tag)
         } else {
             Vec::new()
@@ -1306,9 +1317,6 @@ impl crate::game::ServerGame<'_> {
         let uuid = with_constructor_uuid(entity_nbt::uuid(&tag));
         let position = other.position;
         self.remember(lp, id, uuid, tag.clone());
-        if let Some(original) = quarantined {
-            lp.common.lv.persist.raw.insert(id, original);
-        }
         let key = self.admit_loaded(
             lp,
             &tag,
@@ -1458,7 +1466,7 @@ impl crate::game::ServerGame<'_> {
         });
     }
 
-    /// A kept entity carries passengers in its save when it accepts and saves (quarantined records stay raw).
+    /// A kept entity carries passengers in its save when it accepts and saves (a quarantined record is kept whole, never a live entity).
     pub(in crate::game::server_side) fn other_takes_passengers(kind: &str) -> bool {
         sunrise_gameplay_common::game::seats_common::could_accept_passenger(kind)
             && kind_saves_with_chunk(kind)
@@ -2452,14 +2460,7 @@ impl crate::game::ServerGame<'_> {
                     raw,
                 )
             }
-            Family::Other => {
-                let other = bodies.others.get(key)?;
-                if super::general::quarantined_kind(&other.kind) {
-                    raw?.clone()
-                } else {
-                    self.other_tag(lp, other, uuid, true)
-                }
-            }
+            Family::Other => self.other_tag(lp, bodies.others.get(key)?, uuid, true),
             Family::EyeOfEnder => self.eye_to_nbt(lp, key, true)?,
             Family::General => return self.general_own_nbt(lp, id, false),
             // EntityType.noSave, or a family whose save codec has not landed on its store body.

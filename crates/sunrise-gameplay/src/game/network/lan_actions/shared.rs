@@ -1158,8 +1158,13 @@ pub(in crate::game) mod respawn_position_tests {
                         body.seed([0.5, 64.0, 0.5]);
                         body.death.dead = true;
                     }
-                    *game.server.players.get_mut(key).unwrap().mode_parts().spawn =
-                        Some(sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5));
+                    game.server
+                        .players
+                        .get_mut(key)
+                        .unwrap()
+                        .server
+                        .respawn
+                        .set_legacy(sunrise_core::geometry::Vec3::new(5.5, 64.0, 5.5));
                     game.server
                         .lan
                         .as_mut()
@@ -1183,8 +1188,8 @@ pub(in crate::game) mod respawn_position_tests {
                         [original[0] + 10.0, original[1], original[2]]
                     );
                     assert_eq!(body.yaw, 180.0);
-                    let mode = game.server.players.get(key).unwrap().mode_view();
-                    assert_eq!((mode.spawn, mode.respawn_saved), (None, None));
+                    let respawn = &game.server.players.get(key).unwrap().server.respawn;
+                    assert_eq!((respawn.legacy, respawn.saved.as_ref()), (None, None));
                 })
             });
         });

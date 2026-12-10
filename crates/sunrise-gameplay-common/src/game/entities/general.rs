@@ -11,7 +11,7 @@ pub use mod_api::general_entity_limits as limits;
 
 pub use crate::game::commands_common::Target;
 pub use crate::game::entity::Entity;
-use crate::game::native_entity_base::{EntityBase, owned};
+use crate::game::native_entity_base::{NativeEntityBase, owned};
 use std::borrow::Cow;
 use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 pub use sunrise_core::geometry::{Aabb, Vec3};
@@ -48,7 +48,7 @@ pub struct GeneralEntityRecord {
     /// `Entity.isCustomNameVisible`, saved as `CustomNameVisible`; absent means false.
     pub custom_name_visible: bool,
     /// The `Entity` base state: `Fire`, `Invulnerable`, `NoGravity`, `Silent`, `Glowing`.
-    pub base: EntityBase,
+    pub base: NativeEntityBase,
     /// `Entity.onGround`, saved as `OnGround`; absent means false.
     pub on_ground: bool,
     /// `Entity.fallDistance`, saved as `fall_distance`; absent or not a number means zero.
@@ -515,7 +515,7 @@ pub fn read_general_record(
         owner,
         custom_name,
         custom_name_visible,
-        base: EntityBase::read(Some(tag)),
+        base: NativeEntityBase::read(Some(tag)),
         on_ground,
         fall_distance,
         envelope: GeneralTypeEnvelope {
@@ -755,7 +755,7 @@ pub struct GeneralRow {
     /// `Entity.isCustomNameVisible`; synced as `Entity.DATA_CUSTOM_NAME_VISIBLE`.
     pub custom_name_visible: bool,
     /// The persisted entity flags and fire ticks, including the no-gravity flag read by the type's tick.
-    pub base: EntityBase,
+    pub base: NativeEntityBase,
     /// The payload's schema version, as the record carried it and the writer
     /// returns it: no decoder owns it before stage 4.
     pub payload_version: u16,
@@ -932,7 +932,7 @@ impl Entity for GeneralRow {
     fn set_piston_on_ground(&mut self, on_ground: bool) {
         self.on_ground = on_ground;
     }
-    fn no_physics(&self, _stored: Option<bool>) -> bool {
+    fn no_physics(&self) -> bool {
         self.no_physics
     }
     fn is_pickable(&self) -> bool {

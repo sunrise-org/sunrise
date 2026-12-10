@@ -361,7 +361,8 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         l.pitch += b.pitch - l.last.2;
         let alpha = 1.0 / f64::from(l.steps);
         *pos = pos.lerp(l.target, alpha);
-        let yaw = f64::from(b.yaw) + alpha * wrap_degrees_f64(f64::from(l.yaw) - f64::from(b.yaw));
+        let yaw = f64::from(b.yaw)
+            + alpha * sunrise_core::mth::wrap_degrees_f64(f64::from(l.yaw) - f64::from(b.yaw));
         let pitch = f64::from(b.pitch) + alpha * (f64::from(l.pitch) - f64::from(b.pitch));
         // Entity.setRot
         b.yaw = yaw as f32 % 360.0;
@@ -660,7 +661,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             &game_side!(lp.common; self, self.side_game_side_fields(&lp.common, &lp.pl)),
         )
         .apply_block_speed(*pos, vel);
-        self.boat_step_on(lp, id, b, *pos, vel);
+        self.boat_step_on(lp, key, id, b, *pos, vel);
         self.boat_stuck_in_blocks(&lp.common, b, *pos);
     }
 
@@ -719,6 +720,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     fn boat_step_on(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
+        key: EntityKey,
         id: u32,
         boat: &mut Boat,
         pos: Vec3,
@@ -734,7 +736,14 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         );
         let (writes, hurts) = split_boat_contact_hurts(writes);
         *vel = velocity;
-        boat.apply_step_writes(vel, writes);
+        let was = self
+            .side_entity_base(lp, key)
+            .map_or(0, |base| base.fire_ticks);
+        let mut fire = was;
+        boat.apply_step_writes(vel, writes, &mut fire);
+        if fire != was {
+            self.side_set_boat_fire_ticks(lp, key, fire);
+        }
         self.side_queue_boat_contact_hurts(id, hurts);
     }
 
@@ -748,7 +757,7 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(base) = self.side_entity_base(lp, key) else {
             return false;
         };
-        let (id, pos) = (base.id.get(), base.position());
+        let (id, pos, was) = (base.id.get(), base.position(), base.fire_ticks);
         let Some(b) = lp.common.lv.bodies.boats.get(key) else {
             return false;
         };
@@ -759,8 +768,12 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             let writes = self.body_step_on(lp, (id, &kind), footprint, &ground, &mut velocity);
             let (writes, hurts) = split_boat_contact_hurts(writes);
             *vel = velocity;
+            let mut fire = was;
             if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
-                b.apply_step_writes(vel, writes);
+                b.apply_step_writes(vel, writes, &mut fire);
+            }
+            if fire != was {
+                self.side_set_boat_fire_ticks(lp, key, fire);
             }
             self.side_queue_boat_contact_hurts(id, hurts);
             // The stored row is current here, so the hurt applies at once; a
@@ -880,9 +893,6 @@ pub struct Boat {
     pub hurt_time: i32,
     pub hurt_dir: i32,
     pub damage: f32,
-    /// `Entity.remainingFireTicks` (`Fire` in its save): burning while
-    /// positive, a fire block's cooldown while negative.
-    pub fire_ticks: i32,
     /// `Entity.ticksFrozen` (`TicksFrozen` in its save): powder snow builds
     /// it up (`InsideBlockEffectType.FREEZE`); only a living entity melts it.
     pub ticks_frozen: i32,
@@ -937,17 +947,6 @@ pub struct DrivenLerp {
 /// `LinearInterpolationHandler.DEFAULT_INTERPOLATION_STEPS`, the length
 /// `AbstractBoat.createInterpolationHandler` gives it.
 pub(in crate::game) const LERP_STEPS: u32 = 3;
-/// `Mth.wrapDegrees(double)`.
-pub(in crate::game) fn wrap_degrees_f64(angle: f64) -> f64 {
-    let mut a = angle % 360.0;
-    if a >= 180.0 {
-        a -= 360.0;
-    }
-    if a < -180.0 {
-        a += 360.0;
-    }
-    a
-}
 /// `ChestBoat.CONTAINER_SIZE`.
 pub const CHEST_SLOTS: usize = 27;
 /// `AbstractBoat.BUBBLE_TIME`: the ticks over a bubble column before it
@@ -998,13 +997,14 @@ impl Boat {
         &mut self,
         velocity: &mut Vec3,
         writes: Vec<mod_api::EntityWrite>,
+        fire_ticks: &mut i32,
     ) {
         super::entity::apply_contact_writes(
             writes,
             velocity,
             Some(&mut self.fall_distance),
             Some(&mut self.stuck),
-            Some(&mut self.fire_ticks),
+            Some(fire_ticks),
         );
     }
 
@@ -1063,7 +1063,6 @@ impl Boat {
             hurt_time: 0,
             hurt_dir: 1,
             damage: 0.0,
-            fire_ticks: 0,
             ticks_frozen: 0,
             no_gravity: false,
             paddles: [0.0; 2],
@@ -1165,7 +1164,7 @@ impl Boat {
             self.no_gravity,
         );
         if let Tag::Compound(map) = &mut tag {
-            map.insert("Fire".into(), Tag::Short(self.fire_ticks as i16));
+            map.insert("Fire".into(), Tag::Short(base.fire_ticks as i16));
             put_ticks_frozen(map, self.ticks_frozen);
         }
         tag

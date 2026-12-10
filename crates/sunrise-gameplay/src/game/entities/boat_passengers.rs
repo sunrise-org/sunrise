@@ -658,6 +658,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         crate::game::record_departure!(lp.common.lv.dim(), id, name, None);
+        self.score_destroyed_vehicle_once(lp, id);
         self.remove_vehicle_rows(lp, &[id], RemovalReason::Killed);
     }
 

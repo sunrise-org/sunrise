@@ -159,6 +159,13 @@ impl SideOps for crate::game::client_side::ClientState {
         _hurts: Vec<(&'static str, f32)>,
     ) {
     }
+    fn side_set_boat_fire_ticks(
+        _lp: &mut crate::game::ClientTurn,
+        _game: &mut Self::Game<'_>,
+        _key: EntityKey,
+        _ticks: i32,
+    ) {
+    }
     fn side_apply_boat_contact_hurts(
         _lp: &mut crate::game::ClientTurn,
         _game: &mut Self::Game<'_>,

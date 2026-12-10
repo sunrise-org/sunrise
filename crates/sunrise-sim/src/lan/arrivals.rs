@@ -988,7 +988,7 @@ mod hub_tests {
             "minecraft:chat_type".to_string(),
             vec![("minecraft:chat".to_string(), None)],
         );
-        crate::lan::hub::tests::add_vanilla_dimension_types(&mut sync);
+        sync.add_vanilla_dimension_types();
         let sync = std::sync::Arc::new(sync);
         // No listener: these tests drive the hub directly and never connect.
         let config = NetConfig {

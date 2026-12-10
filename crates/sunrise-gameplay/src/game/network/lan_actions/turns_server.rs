@@ -600,6 +600,43 @@ impl crate::game::ServerGame<'_> {
         let Some(guard) = lp.common.pl.player.current_guard() else {
             return;
         };
+        self.register_settled_guest_body(lp, key, guard, conn);
+    }
+
+    /// Admits a guest's settled body at rest, reading its guard and connection from the record and hub row.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(in crate::game) fn admit_settled_guest_body_at_rest(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+    ) {
+        let Some(guard) = self
+            .server
+            .players
+            .body_view(key)
+            .and_then(|view| view.body.current_guard())
+        else {
+            return;
+        };
+        let Some(conn) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guests.iter().find(|g| g.player == key))
+            .map(|g| g.incarnation())
+        else {
+            return;
+        };
+        self.register_settled_guest_body(lp, key, guard, conn);
+    }
+
+    pub(in crate::game) fn register_settled_guest_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: PlayerKey,
+        guard: sunrise_sim::lan::player_record::BodyGuard,
+        conn: sunrise_sim::lan::track::lifecycle::ConnIncarnation,
+    ) {
         let Some(identity) = self.server.players.identity(key) else {
             return;
         };
@@ -673,7 +710,7 @@ impl crate::game::ServerGame<'_> {
             return Err(TurnRefused::Gone);
         }
         let at_rest = self.server.players.body_view(player_key);
-        let fresh = at_rest.is_some_and(|b| b.body.motion().is_none());
+        let fresh = at_rest.is_some_and(|b| b.body.motion().is_none() && !b.body.pending());
         let loaded_cooldown = (fresh && at_rest.is_some_and(|b| b.carry.loaded_body.is_some()))
             .then(|| {
                 self.server

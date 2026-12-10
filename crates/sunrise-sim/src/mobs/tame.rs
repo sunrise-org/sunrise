@@ -134,16 +134,10 @@ impl NonTameTarget {
         Self(inner.named("NonTameRandomTargetGoal"))
     }
     fn prey_matches(prey: &Prey, who: Who, w: &MobWorld) -> bool {
-        match prey {
-            Prey::Player => who == Who::Player,
-            Prey::Species(list) => match who {
-                Who::Player => false,
-                Who::Mob(id) => w.seen(id).is_some_and(|s| list.contains(&s.species)),
-            },
-            Prey::Filter(f) => match who {
-                Who::Player => false,
-                Who::Mob(id) => w.seen(id).is_some_and(f),
-            },
+        match (prey, who) {
+            (Prey::Player, who) => who == Who::Player,
+            (_, Who::Player) => false,
+            (prey, Who::Mob(id)) => w.seen(id).is_some_and(|s| prey.accepts_mob(s, w)),
         }
     }
 }

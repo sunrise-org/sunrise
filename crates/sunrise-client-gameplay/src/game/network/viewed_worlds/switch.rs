@@ -45,17 +45,31 @@ impl ClientGame<'_> {
         reason: Reason,
     ) {
         let Some(travel) = self.take_travel(p) else {
-            self.rebuild_view_roles(lp, &p.spawn.dimension, None);
-            if let Some(r) = self.client.remote.as_mut() {
-                r.viewed.clear();
-            }
-            self.enter_remote_dimension(lp, &p.spawn, entry, reason);
+            self.enter_remote_dimension_with_roles(lp, &p.spawn, entry, reason, Some(None));
             return;
         };
         self.rebuild_view_roles(lp, &p.spawn.dimension, Some(travel.slot));
         self.keep_as_viewed(lp, travel.slot, travel.entered.columns, p.spawn.seed);
         self.enter_remote_dimension(lp, &p.spawn, entry, reason);
         self.adopt_viewed_world(lp, travel.entered);
+    }
+
+    /// A respawn's role rebuild at its place in the level entry: a respawn that is no travel also drops every viewed world.
+    pub(in crate::game::client_side) fn apply_respawn_roles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        dimension: &str,
+        roles: Option<Option<i32>>,
+    ) {
+        let Some(travel_slot) = roles else {
+            return;
+        };
+        self.rebuild_view_roles(lp, dimension, travel_slot);
+        if travel_slot.is_none()
+            && let Some(r) = self.client.remote.as_mut()
+        {
+            r.viewed.clear();
+        }
     }
 
     /// Rebuilds the replica registry's view roles on Respawn, swapping on travel or resetting otherwise.

@@ -79,6 +79,7 @@ pub struct PreparedClick {
     in_menu: bool,
     source: Option<Slots>,
     shulker: bool,
+    creative: bool,
     drag: Option<(u8, Vec<usize>)>,
 
     items: Option<Vec<Option<ItemStack>>>,
@@ -1158,6 +1159,7 @@ impl Hub {
             self.resend_menu(conn, p.container, world, players);
             return None;
         }
+        let creative = mode.creative();
         let open = self.guests[i].menu.as_ref().filter(|_| in_menu);
         // Reject a target that isn't in the declared layout before forwarding it to a mod.
         if let Some(m) = open
@@ -1246,6 +1248,7 @@ impl Hub {
             in_menu,
             source,
             shulker,
+            creative,
             drag,
 
             items,
@@ -1274,6 +1277,10 @@ impl Hub {
         if guest.player != prepared.player || !same_menu || players.view(guest.player).is_none() {
             return false;
         }
+        let Some(mode) = players.mode_view(guest.player) else {
+            return false;
+        };
+        prepared.creative = mode.creative();
         prepared.i = i;
         true
     }
@@ -1289,13 +1296,10 @@ impl Hub {
         players: &mut impl PlayerRecords,
     ) -> (Vec<ItemStack>, Vec<usize>) {
         let loop_context = &self.loop_context;
-        let creative = players
-            .mode_view(self.guests[prepared.i].player)
-            .expect(NO_RECORD)
-            .creative();
         let player = players
             .parts(self.guests[prepared.i].player)
             .expect(NO_RECORD);
+        let creative = prepared.creative;
         self.guests.update(prepared.i, |guest| {
             let mut view = View {
                 guest,
@@ -1376,10 +1380,7 @@ impl Hub {
             _ => return None,
         };
         let loop_context = &self.loop_context;
-        let creative = players
-            .mode_view(self.guests[prepared.i].player)
-            .expect(NO_RECORD)
-            .creative();
+        let creative = prepared.creative;
         let player = players
             .parts(self.guests[prepared.i].player)
             .expect(NO_RECORD);
@@ -1412,10 +1413,7 @@ impl Hub {
         players: &mut impl PlayerRecords,
     ) -> bool {
         let loop_context = &self.loop_context;
-        let creative = players
-            .mode_view(self.guests[prepared.i].player)
-            .expect(NO_RECORD)
-            .creative();
+        let creative = prepared.creative;
         let mut player = players
             .parts(self.guests[prepared.i].player)
             .expect(NO_RECORD);

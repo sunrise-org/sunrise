@@ -1,17 +1,21 @@
 //! Server boarding: seats are read off the level's riding graph and every change goes through `ride_transitions`.
 use super::actors::{ActorRef, ActorResolveError, Actors, Located};
 use super::ride_transitions::{
-    RideCause, RideNotice, RideTransitionHost, RideVeto, ServerRideRules, StoreRideEdit,
-    VanillaRidePolicy, ride_eject, ride_input, ride_start, ride_stop, ride_take_jump,
+    RideCause, RideNotice, RideTransitionHost, RideVeto, ServerRidePolicy, ServerRideRules,
+    StoreRideEdit, VanillaRidePolicy, ride_eject, ride_input, ride_start, ride_stop,
+    ride_take_jump,
 };
 use crate::game::ServerGame;
+use crate::game::ordered_tick;
 use crate::game::server_side::{
     ServerAtRef, ServerPlayer, entity_io,
     players::{Home, Players, turn_body_parts},
 };
-use mod_api::{EntityId, PlayerRecord};
+use mod_api::{__private::entity_types as vt, EntityId, EntityTypeKey, PlayerRecord};
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::CommonPlayer;
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
+use sunrise_gameplay_common::game::side_ops::world::WorldSideGameExt as _;
 use sunrise_sim::lan::{
     BodyParts, BodyState, PlayerBodies as _, PlayerKey, player_record::PlayerBody,
 };
@@ -90,10 +94,21 @@ impl Actors for PlayerBodyActors<'_> {
     }
 }
 
+/// Vanilla's answers, except that a player takes a mob rider: only `entity_ride_player` asks for it.
+#[derive(Clone, Copy, Debug, Default)]
+pub(in crate::game) struct PlayerVehicleRidePolicy;
+
+impl ServerRidePolicy for PlayerVehicleRidePolicy {
+    fn accepts_passengers(&self, kind: EntityTypeKey) -> bool {
+        matches!(kind, vt::PLAYER) || VanillaRidePolicy.accepts_passengers(kind)
+    }
+}
+
 /// `RideTransitionHost` over one server turn: exact resolution and vetoes read the game, edits open one pinned store edit.
 struct ServerGameRideHost<'h, 'g> {
     game: &'h mut ServerGame<'g>,
     lp: &'h mut crate::game::server_side::ServerTurn,
+    policy: &'static dyn ServerRidePolicy,
 }
 
 impl ServerGameRideHost<'_, '_> {
@@ -125,9 +140,27 @@ impl ServerGameRideHost<'_, '_> {
             &mut open,
             &actors,
             &self.game.server.control_table,
-            &VanillaRidePolicy,
+            self.policy,
         );
         Ok(edit(&mut ride))
+    }
+
+    /// An entity a handle has removed, or a transaction is about to: it reads as gone before the sweep takes its row.
+    fn logically_removed(&self, at: ServerOccupant) -> bool {
+        let Some(key) = at.entity_key() else {
+            return false;
+        };
+        if ordered_tick::entity_removed(self.lp, key) {
+            return true;
+        }
+        let Some(base) = self.lp.common.lv.store.base(key) else {
+            return true;
+        };
+        store_family(base.kind).is_some()
+            && self
+                .game
+                .side_server_resident_entity(self.lp, base.id.get())
+                .is_none()
     }
 
     fn acts_as(&self, body: PlayerBody) -> bool {
@@ -177,12 +210,18 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
         if level != self.lp.common.lv.store.instance() {
             return Err(RideRefusal::DifferentLevel);
         }
+        if [rider, vehicle]
+            .into_iter()
+            .any(|at| self.logically_removed(at))
+        {
+            return Err(RideRefusal::Disallowed);
+        }
         let view = self.lp.common.lv.store.view();
         let actors = ServerAtRef {
             g: &*self.game,
             lp: &*self.lp,
         };
-        let rules = ServerRideRules::new(level, view, &actors, &VanillaRidePolicy);
+        let rules = ServerRideRules::new(level, view, &actors, self.policy);
         view.riding()
             .preflight_start_riding(rider, vehicle, force, &rules)
     }
@@ -343,8 +382,9 @@ impl ServerGame<'_> {
             ActorRef::Player(body) => self
                 .server
                 .players
-                .identity(body.key)
-                .map(|identity| identity.entity_id as u32),
+                .header(body.key)
+                .and_then(|header| EntityId::from_wire(header.identity.entity_id))
+                .map(EntityId::get),
             ActorRef::Part { .. } => None,
         }
     }
@@ -553,7 +593,24 @@ impl ServerGame<'_> {
         force: bool,
         cause: RideCause,
     ) -> Result<u16, RideRefusal> {
-        let mut host = ServerGameRideHost { game: self, lp };
+        self.start_riding_actor_with(lp, rider, vehicle, force, cause, &VanillaRidePolicy)
+    }
+
+    /// `start_riding_actor` under `policy`, which `entity_ride_player` sets to admit a player vehicle.
+    pub(in crate::game) fn start_riding_actor_with(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        rider: ActorRef,
+        vehicle: ActorRef,
+        force: bool,
+        cause: RideCause,
+        policy: &'static dyn ServerRidePolicy,
+    ) -> Result<u16, RideRefusal> {
+        let mut host = ServerGameRideHost {
+            game: self,
+            lp,
+            policy,
+        };
         ride_start(&mut host, rider, vehicle, force, cause)
     }
 
@@ -564,7 +621,11 @@ impl ServerGame<'_> {
         rider: ActorRef,
         force: bool,
     ) -> Result<bool, RideRefusal> {
-        let mut host = ServerGameRideHost { game: self, lp };
+        let mut host = ServerGameRideHost {
+            game: self,
+            lp,
+            policy: &VanillaRidePolicy,
+        };
         ride_stop(&mut host, rider, force)
     }
 
@@ -620,7 +681,11 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: ActorRef,
     ) -> usize {
-        let mut host = ServerGameRideHost { game: self, lp };
+        let mut host = ServerGameRideHost {
+            game: self,
+            lp,
+            policy: &VanillaRidePolicy,
+        };
         ride_eject(&mut host, vehicle)
     }
 
@@ -632,7 +697,11 @@ impl ServerGame<'_> {
         vehicle: ActorRef,
         power: u8,
     ) -> bool {
-        let mut host = ServerGameRideHost { game: self, lp };
+        let mut host = ServerGameRideHost {
+            game: self,
+            lp,
+            policy: &VanillaRidePolicy,
+        };
         ride_input(&mut host, rider, vehicle, power)
     }
 
@@ -642,7 +711,11 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: ActorRef,
     ) -> Option<u8> {
-        let mut host = ServerGameRideHost { game: self, lp };
+        let mut host = ServerGameRideHost {
+            game: self,
+            lp,
+            policy: &VanillaRidePolicy,
+        };
         ride_take_jump(&mut host, vehicle)
     }
 

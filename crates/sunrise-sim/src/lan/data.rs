@@ -706,6 +706,24 @@ impl SyncData {
             content_identity: None,
         }
     }
+
+    /// Gives the sync the dimension types of vanilla's three levels, which `Hub::register_level` looks up; a registry already set is kept.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn add_vanilla_dimension_types(&mut self) {
+        self.dynamic
+            .registries
+            .entry("minecraft:dimension_type".to_owned())
+            .or_insert_with(|| {
+                [
+                    "minecraft:overworld",
+                    "minecraft:the_end",
+                    "minecraft:the_nether",
+                ]
+                .map(|name| (name.to_owned(), None))
+                .to_vec()
+            });
+    }
+
     pub fn load(
         resources: &Path,
         overlay: &sunrise_world::loot::PackOverlay,

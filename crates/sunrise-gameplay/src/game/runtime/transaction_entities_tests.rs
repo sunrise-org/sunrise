@@ -726,10 +726,15 @@ fn a_traveller_arriving_inside_an_aborted_action_stays() {
                 None
             ));
             game.set_root_dim(lp, Dim::Overworld).unwrap();
-            assert_eq!(diamonds(lp), 1, "arrived in the action's level");
+            assert_eq!(diamonds(lp), 0, "the crossing waits for the outer boundary");
             ((), false)
         });
-        assert_eq!(diamonds(lp), 1, "not taken out with the spawns");
+        game.drain_transfers(lp);
+        assert_eq!(
+            diamonds(lp),
+            1,
+            "arrived, and not taken out with the spawns"
+        );
     });
 }
 

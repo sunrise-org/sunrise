@@ -152,6 +152,14 @@ impl SideOps for crate::game::server_side::ServerState {
     ) {
         game.queue_vehicle_contact_hurts(Target::Boat(id), hurts);
     }
+    fn side_set_boat_fire_ticks(
+        lp: &mut crate::game::server_side::ServerTurn,
+        game: &mut Self::Game<'_>,
+        key: EntityKey,
+        ticks: i32,
+    ) {
+        game.set_store_fire_ticks(lp, key, ticks);
+    }
     fn side_apply_boat_contact_hurts(
         lp: &mut crate::game::server_side::ServerTurn,
         game: &mut Self::Game<'_>,

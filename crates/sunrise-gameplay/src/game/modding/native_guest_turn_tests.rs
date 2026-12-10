@@ -178,6 +178,32 @@ pub fn give_guest_body(
     });
 }
 
+/// [`give_guest_body`], then admits the settled body into the level store, directory and player homes.
+pub fn give_admitted_guest_body(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    conn: u32,
+    motion: sunrise_sim::motion::PlayerMotion,
+    on_ground: bool,
+) {
+    give_guest_body(game, conn, motion, on_ground);
+    let host = game.server.lan.as_ref().unwrap();
+    let key = game.server.players.locate(host, conn).unwrap();
+    game.admit_settled_guest_body_at_rest(lp, key);
+}
+
+/// Gives each fixture guest in `conns` a settled, admitted body where the fixture seeded it.
+pub fn admit_fixture_guests(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    conns: &[u32],
+) {
+    for &conn in conns {
+        let motion = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(3.0, 64.0, 5.0));
+        give_admitted_guest_body(game, lp, conn, motion, false);
+    }
+}
+
 /// Lists `guest` under a fresh player record, replacing the key it carried.
 pub fn list_guest(game: &mut crate::game::ServerGame<'_>, mut guest: Guest) {
     guest.player = game
@@ -254,8 +280,8 @@ pub fn place_host(
 ) {
     let mut body = sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.0, 64.0, 0.0));
     body.entity_id = 99;
-    game.hold_console_body(lp, Box::new(body));
     game.level.player_uuid = Some([0, 0, 0, 99]);
+    game.hold_console_body(lp, Box::new(body));
 }
 
 /// Put the follow-up blow outside the victim's damage cooldown.
@@ -414,12 +440,13 @@ fn a_guests_first_and_respawned_turns_start_from_fresh_values() {
 }
 
 /// A guest's combat record is in its boxes: absent before its first turn, kept between turns,
-/// absent for the outer guest of a nested turn, cleared by a new body.
+/// kept in the slot of the outer guest of a nested turn, cleared by a new body.
 #[test]
 #[ignore = "daily"]
 fn a_guests_combat_record_lives_in_its_boxes() {
     with_guests(|game| {
         game.with_turn(|game, lp| {
+            admit_fixture_guests(game, lp, &[12, 13]);
             let at = game.level_data.game_time;
             assert!(game.guest_combat_record(lp, 12).is_none());
             game.as_player(lp, 12, |game, lp| {
@@ -443,10 +470,7 @@ fn a_guests_combat_record_lives_in_its_boxes() {
                 );
                 game.as_player(lp, 13, |game, lp| {
                     assert!(game.guest_combat_record(lp, 13).is_some());
-                    assert!(
-                        game.guest_combat_record(lp, 12).is_none(),
-                        "12 is the outer player"
-                    );
+                    assert_eq!(credit(game, lp), Some(7), "12 keeps its record in its slot");
                     assert!(lp.pl.combat.0.player_credit(at).is_none());
                 })
                 .unwrap();

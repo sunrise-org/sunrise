@@ -1432,7 +1432,7 @@ mod tests {
                         game.draw_pause_menu(lp, &mut batch);
                         widgets::end_frame(1);
                         assert!(
-                            widgets::last_targets()
+                            widgets::last_drawn_targets()
                                 .iter()
                                 .any(|t| t.rect == [x, y, width, 20.0])
                         );

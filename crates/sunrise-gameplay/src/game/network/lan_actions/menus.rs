@@ -650,6 +650,10 @@ impl crate::game::ServerGame<'_> {
         let Some((pos, partner)) = openers else {
             return;
         };
+        #[cfg(test)]
+        crate::game::server_side::players::failpoint::hit(
+            crate::game::server_side::players::failpoint::At::ContainerClose,
+        );
         self.guest_container_opener(lp, conn, pos, partner, false);
     }
 
@@ -1135,90 +1139,98 @@ impl crate::game::ServerGame<'_> {
 mod menu_close_unwind_tests {
     use super::MenuRemoval;
     use crate::game::server_side::native_guest_turn_tests::with_resident_guests;
-    use mod_api::{Flow, Hooks, ItemTossEvent, ModEntry, ServerHost, VanillaGameEventEvent};
-    use mod_platform::testing::with_mods;
-    use std::sync::{
-        Arc,
-        atomic::{AtomicBool, Ordering},
-    };
+    use crate::game::server_side::players::failpoint::{self, At};
     use sunrise_core::nbt::Tag;
     use sunrise_items::items::ItemStack;
     use sunrise_level::chunk::block_entity::BlockEntity;
     use sunrise_level::containers::{mod_menu_type, with_mod_menu_types};
     use sunrise_sim::lan::{PlayerRecords as _, menu::Slots};
 
-    #[test]
-    #[ignore = "daily"]
-    fn guest_remove_menus_preserves_unextracted_window_when_container_close_event_unwinds() {
-        struct PanicOnContainerClose(Arc<AtomicBool>);
+    /// The resident guests with an `item_toss` listener, so a drop enters `native_item_toss`.
+    fn with_toss_listened_guests(test: impl FnOnce(&mut crate::game::ServerGame<'_>)) {
+        use mod_api::{Flow, Hooks, ItemTossEvent, ModEntry, ServerHost};
+
+        struct Listener;
         #[mod_api::__subscriptions]
-        impl Hooks for PanicOnContainerClose {
-            fn vanilla_game_event(
-                &self,
-                _host: &mut dyn ServerHost,
-                event: &mut VanillaGameEventEvent<'_>,
-            ) -> Flow {
-                if event.event == "minecraft:container_close"
-                    && self.0.swap(false, Ordering::AcqRel)
-                {
-                    panic!("container_close unwind before extraction");
-                }
+        impl Hooks for Listener {
+            fn item_toss(&self, _: &mut dyn ServerHost, _: &mut ItemTossEvent) -> Flow {
                 Flow::Continue
             }
         }
+        let mods = vec![ModEntry::new("item-toss-listener", Box::new(Listener))];
+        mod_platform::testing::with_mods(mods.into(), || with_resident_guests(test));
+    }
 
-        let armed = Arc::new(AtomicBool::new(true));
-        let mods = vec![ModEntry::new(
-            "panic-close",
-            Box::new(PanicOnContainerClose(armed.clone())),
-        )]
-        .into();
-        with_mods(mods, || {
-            with_resident_guests(|game| {
-                game.with_turn(|game, lp| {
-                    let pos = (1, 64, 1);
-                    let chest = game
-                        .pack
-                        .assets
-                        .registry
-                        .default_state("minecraft:chest")
+    #[test]
+    #[ignore = "daily"]
+    fn guest_remove_menus_preserves_unextracted_window_when_container_close_event_unwinds() {
+        with_resident_guests(|game| {
+            game.with_turn(|game, lp| {
+                let pos = (1, 64, 1);
+                let chest = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:chest")
+                    .unwrap();
+                lp.common.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
+                lp.common
+                    .lv
+                    .world
+                    .block_entities
+                    .insert(pos, BlockEntity::Chest(vec![None; 27]));
+                let (conn, key) = {
+                    let host = game.server.lan.as_mut().unwrap();
+                    let conn = host.hub.guests[0].conn;
+                    let key = host.hub.guests[0].player;
+                    host.hub
+                        .open_menu_window(
+                            &lp.common.lv.world,
+                            conn,
+                            "minecraft:generic_9x3",
+                            Tag::String("Chest".into()),
+                            Some(pos),
+                            Slots::Block(pos),
+                            vec![None; 27],
+                            None,
+                            &mut game.server.players,
+                        )
                         .unwrap();
-                    lp.common.lv.world.set(pos.0, pos.1, pos.2, chest).unwrap();
-                    lp.common
-                        .lv
-                        .world
-                        .block_entities
-                        .insert(pos, BlockEntity::Chest(vec![None; 27]));
-                    let (conn, key) = {
-                        let host = game.server.lan.as_mut().unwrap();
-                        let conn = host.hub.guests[0].conn;
-                        let key = host.hub.guests[0].player;
-                        host.hub
-                            .open_menu_window(
-                                &lp.common.lv.world,
-                                conn,
-                                "minecraft:generic_9x3",
-                                Tag::String("Chest".into()),
-                                Some(pos),
-                                Slots::Block(pos),
-                                vec![None; 27],
-                                None,
-                                &mut game.server.players,
-                            )
-                            .unwrap();
-                        (conn, key)
-                    };
-                    game.guest_container_opener(lp, conn, pos, None, true);
-                    let cursor = ItemStack::new("minecraft:diamond", 5);
-                    *game.server.players.parts(key).unwrap().items.carried = Some(cursor.clone());
+                    (conn, key)
+                };
+                game.guest_container_opener(lp, conn, pos, None, true);
+                let cursor = ItemStack::new("minecraft:diamond", 5);
+                *game.server.players.parts(key).unwrap().items.carried = Some(cursor.clone());
 
-                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
-                    }));
-                    assert!(unwound.is_err());
-                    assert!(!game.guest_menus(lp, conn).is_some_and(|m| m.closing));
-                    let menu = game
-                        .server
+                failpoint::arm(
+                    At::ContainerClose,
+                    "container_close unwind before extraction",
+                );
+                let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                }));
+                assert!(unwound.is_err());
+                assert!(!game.guest_menus(lp, conn).is_some_and(|m| m.closing));
+                let menu = game
+                    .server
+                    .lan
+                    .as_ref()
+                    .unwrap()
+                    .hub
+                    .guest(conn)
+                    .unwrap()
+                    .menu
+                    .as_ref()
+                    .expect("unextracted window stays open on pre-extraction unwind");
+                assert!(!menu.removed);
+                assert_eq!(
+                    *game.server.players.view(key).unwrap().items.carried,
+                    Some(cursor)
+                );
+
+                game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                assert!(
+                    game.server
                         .lan
                         .as_ref()
                         .unwrap()
@@ -1226,40 +1238,21 @@ mod menu_close_unwind_tests {
                         .guest(conn)
                         .unwrap()
                         .menu
-                        .as_ref()
-                        .expect("unextracted window stays open on pre-extraction unwind");
-                    assert!(!menu.removed);
-                    assert_eq!(
-                        *game.server.players.view(key).unwrap().items.carried,
-                        Some(cursor)
-                    );
-
-                    game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
-                    assert!(
-                        game.server
-                            .lan
-                            .as_ref()
-                            .unwrap()
-                            .hub
-                            .guest(conn)
-                            .unwrap()
-                            .menu
-                            .is_none()
-                    );
-                    assert!(
-                        game.server
-                            .players
-                            .view(key)
-                            .unwrap()
-                            .items
-                            .inventory
-                            .iter()
-                            .flatten()
-                            .any(|stack| {
-                                stack.item.as_ref() == "minecraft:diamond" && stack.count == 5
-                            })
-                    );
-                });
+                        .is_none()
+                );
+                assert!(
+                    game.server
+                        .players
+                        .view(key)
+                        .unwrap()
+                        .items
+                        .inventory
+                        .iter()
+                        .flatten()
+                        .any(|stack| {
+                            stack.item.as_ref() == "minecraft:diamond" && stack.count == 5
+                        })
+                );
             });
         });
     }
@@ -1267,20 +1260,7 @@ mod menu_close_unwind_tests {
     #[test]
     #[ignore = "daily"]
     fn guest_remove_menus_retains_processing_inputs_when_cursor_overflow_unwinds() {
-        struct PanicOnToss(Arc<AtomicBool>);
-        #[mod_api::__subscriptions]
-        impl Hooks for PanicOnToss {
-            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
-                if self.0.swap(false, Ordering::AcqRel) {
-                    panic!("item_toss unwind during cursor overflow");
-                }
-                Flow::Continue
-            }
-        }
-
         const MENU: &str = "minecraft:anvil";
-        let armed = Arc::new(AtomicBool::new(true));
-        let mods = vec![ModEntry::new("panic-toss", Box::new(PanicOnToss(armed)))].into();
         with_mod_menu_types(
             [(
                 MENU.into(),
@@ -1292,70 +1272,69 @@ mod menu_close_unwind_tests {
                 None,
                 None,
                 true,
-                None,
+                Some(vec![64, 64]),
             )],
             || {
                 let kind = mod_menu_type(MENU).unwrap();
-                with_mods(mods, || {
-                    with_resident_guests(|game| {
-                        game.with_turn(|game, lp| {
-                            let input = ItemStack::new("minecraft:diamond", 3);
-                            let cursor = ItemStack::new("minecraft:emerald", 1);
-                            let (conn, key) = {
-                                let host = game.server.lan.as_mut().unwrap();
-                                let conn = host.hub.guests[0].conn;
-                                let key = host.hub.guests[0].player;
-                                host.hub
-                                    .open_menu_window_at(
-                                        conn,
-                                        MENU,
-                                        Tag::String("Proc".into()),
-                                        None,
-                                        Slots::Native,
-                                        vec![Some(input.clone()), None],
-                                        None,
-                                        Some(kind),
-                                        None,
-                                        &mut game.server.players,
-                                    )
-                                    .unwrap();
-                                (conn, key)
-                            };
-                            {
-                                let parts = game.server.players.parts(key).unwrap();
-                                for slot in parts.items.inventory.iter_mut() {
-                                    *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
-                                }
-                                *parts.items.carried = Some(cursor);
+                with_toss_listened_guests(|game| {
+                    game.with_turn(|game, lp| {
+                        let input = ItemStack::new("minecraft:diamond", 3);
+                        let cursor = ItemStack::new("minecraft:emerald", 1);
+                        let (conn, key) = {
+                            let host = game.server.lan.as_mut().unwrap();
+                            let conn = host.hub.guests[0].conn;
+                            let key = host.hub.guests[0].player;
+                            host.hub
+                                .open_menu_window_at(
+                                    conn,
+                                    MENU,
+                                    Tag::String("Proc".into()),
+                                    None,
+                                    Slots::Native,
+                                    vec![Some(input.clone()), None],
+                                    None,
+                                    Some(kind),
+                                    None,
+                                    &mut game.server.players,
+                                )
+                                .unwrap();
+                            (conn, key)
+                        };
+                        {
+                            let parts = game.server.players.parts(key).unwrap();
+                            for slot in parts.items.inventory.iter_mut() {
+                                *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
                             }
+                            *parts.items.carried = Some(cursor);
+                        }
 
-                            let unwound =
-                                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                                    game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
-                                }));
-                            assert!(unwound.is_err());
-                            assert!(!game.guest_menus(lp, conn).is_some_and(|m| m.closing));
-                            assert!(
-                                game.server
-                                    .lan
-                                    .as_ref()
-                                    .unwrap()
-                                    .hub
-                                    .guest(conn)
-                                    .unwrap()
-                                    .menu
-                                    .is_none()
-                            );
-                            let (to_return, to_drop) = game
-                                .server
+                        failpoint::arm(At::ItemToss, "item_toss unwind during cursor overflow");
+                        let unwound =
+                            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                                game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                            }));
+                        assert!(unwound.is_err());
+                        assert!(!game.guest_menus(lp, conn).is_some_and(|m| m.closing));
+                        assert!(
+                            game.server
                                 .lan
-                                .as_mut()
+                                .as_ref()
                                 .unwrap()
                                 .hub
-                                .take_closed_processing_inputs(conn);
-                            assert_eq!(to_return, vec![input]);
-                            assert!(to_drop.is_empty());
-                        });
+                                .guest(conn)
+                                .unwrap()
+                                .menu
+                                .is_none()
+                        );
+                        let (to_return, to_drop) = game
+                            .server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .take_closed_processing_inputs(conn);
+                        assert_eq!(to_return, vec![input]);
+                        assert!(to_drop.is_empty());
                     });
                 });
             },
@@ -1365,78 +1344,59 @@ mod menu_close_unwind_tests {
     #[test]
     #[ignore = "daily"]
     fn guest_remove_menus_killed_and_replay_retain_unattempted_suffix_on_drop_unwinds() {
-        struct PanicOnToss(Arc<AtomicBool>);
-        #[mod_api::__subscriptions]
-        impl Hooks for PanicOnToss {
-            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
-                if self.0.swap(false, Ordering::AcqRel) {
-                    panic!("item_toss unwind during drop settlement");
-                }
-                Flow::Continue
-            }
-        }
-
-        let armed = Arc::new(AtomicBool::new(true));
-        let mods = vec![ModEntry::new(
-            "panic-toss-drop",
-            Box::new(PanicOnToss(armed.clone())),
-        )]
-        .into();
-        with_mods(mods, || {
-            with_resident_guests(|game| {
-                game.with_turn(|game, lp| {
-                    let first = ItemStack::new("minecraft:diamond", 1);
-                    let second = ItemStack::new("minecraft:emerald", 2);
-                    let third = ItemStack::new("minecraft:gold_ingot", 3);
-                    let (conn, key) = {
-                        let host = game.server.lan.as_mut().unwrap();
-                        let conn = host.hub.guests[0].conn;
-                        let key = host.hub.guests[0].player;
-                        host.hub.requeue_closed_processing_inputs(
-                            conn,
-                            vec![first.clone(), second.clone()],
-                            true,
-                        );
-                        (conn, key)
-                    };
-                    *game.server.players.parts(key).unwrap().items.carried = Some(third.clone());
-
-                    let first_unwind =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
-                        }));
-                    assert!(first_unwind.is_err());
-
-                    armed.store(true, Ordering::Release);
-                    let replay_unwind =
-                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                            game.run_native_menu_events(lp);
-                        }));
-                    assert!(replay_unwind.is_err());
-
-                    let (to_return, to_drop) = game
-                        .server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .take_closed_processing_inputs(conn);
-                    assert!(to_return.is_empty());
-                    assert_eq!(to_drop, vec![third.clone()]);
-
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .requeue_closed_processing_inputs(conn, to_drop, true);
-                    game.run_native_menu_events(lp);
-                    assert!(
-                        lp.common.lv.bodies.items.iter().any(
-                            |(_, d)| d.stack.item == third.item && d.stack.count == third.count
-                        )
+        with_toss_listened_guests(|game| {
+            game.with_turn(|game, lp| {
+                let first = ItemStack::new("minecraft:diamond", 1);
+                let second = ItemStack::new("minecraft:emerald", 2);
+                let third = ItemStack::new("minecraft:gold_ingot", 3);
+                let conn = {
+                    let host = game.server.lan.as_mut().unwrap();
+                    let conn = host.hub.guests[0].conn;
+                    host.hub.requeue_closed_processing_inputs(
+                        conn,
+                        vec![first, second, third.clone()],
+                        true,
                     );
-                });
+                    conn
+                };
+
+                failpoint::arm(At::ItemToss, "item_toss unwind during drop settlement");
+                let first_unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
+                }));
+                assert!(first_unwind.is_err());
+
+                failpoint::arm(At::ItemToss, "item_toss unwind during drop settlement");
+                let replay_unwind = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.run_native_menu_events(lp);
+                }));
+                assert!(replay_unwind.is_err());
+
+                let (to_return, to_drop) = game
+                    .server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .take_closed_processing_inputs(conn);
+                assert!(to_return.is_empty());
+                assert_eq!(to_drop, vec![third.clone()]);
+
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .requeue_closed_processing_inputs(conn, to_drop, true);
+                game.run_native_menu_events(lp);
+                assert!(
+                    lp.common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .any(|(_, d)| d.stack.item == third.item && d.stack.count == third.count)
+                );
             });
         });
     }
@@ -1448,167 +1408,148 @@ mod menu_close_unwind_tests {
         use sunrise_gameplay_common::game::Dim;
         use sunrise_sim::lan::menu::NativeMenuEvent;
 
-        struct PanicOnToss(Arc<AtomicBool>);
-        #[mod_api::__subscriptions]
-        impl Hooks for PanicOnToss {
-            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
-                if self.0.swap(false, Ordering::AcqRel) {
-                    panic!("item_toss unwind during native_menu_events");
+        with_toss_listened_guests(|game| {
+            game.with_turn(|game, lp| {
+                assert!(LevelId::loaded(lp, game, Dim::Nether).is_none());
+                let (conn0, key0, conn1) = {
+                    let host = game.server.lan.as_mut().unwrap();
+                    let conn0 = host.hub.guests[0].conn;
+                    let key0 = host.hub.guests[0].player;
+                    let conn1 = host.hub.guests[1].conn;
+                    host.hub
+                        .update_guest(conn0, |g| {
+                            g.dimension = "minecraft:the_nether".to_owned();
+                        })
+                        .unwrap();
+                    (conn0, key0, conn1)
+                };
+                for slot in game
+                    .server
+                    .players
+                    .parts(key0)
+                    .unwrap()
+                    .items
+                    .inventory
+                    .iter_mut()
+                {
+                    *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
                 }
-                Flow::Continue
-            }
-        }
 
-        let armed = Arc::new(AtomicBool::new(false));
-        let mods = vec![ModEntry::new(
-            "panic-toss-defer",
-            Box::new(PanicOnToss(armed.clone())),
-        )]
-        .into();
-        with_mods(mods, || {
-            with_resident_guests(|game| {
-                game.with_turn(|game, lp| {
-                    assert!(LevelId::loaded(lp, game, Dim::Nether).is_none());
-                    let (conn0, key0, conn1) = {
-                        let host = game.server.lan.as_mut().unwrap();
-                        let conn0 = host.hub.guests[0].conn;
-                        let key0 = host.hub.guests[0].player;
-                        let conn1 = host.hub.guests[1].conn;
-                        host.hub
-                            .update_guest(conn0, |g| {
-                                g.dimension = "minecraft:the_nether".to_owned();
-                            })
-                            .unwrap();
-                        (conn0, key0, conn1)
-                    };
-                    for slot in game
-                        .server
-                        .players
-                        .parts(key0)
-                        .unwrap()
+                let diamond = ItemStack::new("minecraft:diamond", 1);
+                let emerald = ItemStack::new("minecraft:emerald", 2);
+                let gold = ItemStack::new("minecraft:gold_ingot", 3);
+                {
+                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                    hub.requeue_closed_processing_inputs(conn0, vec![diamond.clone()], true);
+                    hub.native_menu_events.push(NativeMenuEvent::ReturnCarried {
+                        conn: conn0,
+                        item: emerald.clone(),
+                    });
+                    hub.requeue_closed_processing_inputs(conn1, vec![gold.clone()], true);
+                }
+
+                game.run_native_menu_events(lp);
+                assert!(
+                    lp.common
+                        .lv
+                        .bodies
                         .items
-                        .inventory
-                        .iter_mut()
-                    {
-                        *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
-                    }
+                        .iter()
+                        .any(|(_, d)| d.stack == gold)
+                );
+                assert!(
+                    !lp.common
+                        .lv
+                        .bodies
+                        .items
+                        .iter()
+                        .any(|(_, d)| d.stack == diamond || d.stack == emerald)
+                );
+                assert_eq!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .native_menu_events
+                        .as_slice(),
+                    &[NativeMenuEvent::ReturnProcessingInputs {
+                        conn: conn0,
+                        items: vec![diamond.clone(), emerald.clone()],
+                        drop_instead: true,
+                    }]
+                );
 
-                    let diamond = ItemStack::new("minecraft:diamond", 1);
-                    let emerald = ItemStack::new("minecraft:emerald", 2);
-                    let gold = ItemStack::new("minecraft:gold_ingot", 3);
-                    {
-                        let hub = &mut game.server.lan.as_mut().unwrap().hub;
-                        hub.requeue_closed_processing_inputs(conn0, vec![diamond.clone()], true);
-                        hub.native_menu_events.push(NativeMenuEvent::ReturnCarried {
-                            conn: conn0,
-                            item: emerald.clone(),
-                        });
-                        hub.requeue_closed_processing_inputs(conn1, vec![gold.clone()], true);
-                    }
-
+                let iron = ItemStack::new("minecraft:iron_ingot", 4);
+                let coal = ItemStack::new("minecraft:coal", 5);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .requeue_closed_processing_inputs(conn1, vec![iron, coal.clone()], true);
+                failpoint::arm(At::ItemToss, "item_toss unwind during native_menu_events");
+                let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     game.run_native_menu_events(lp);
+                }));
+                assert!(unwound.is_err());
+                assert!(!failpoint::armed());
+                assert_eq!(
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .take_closed_processing_inputs(conn1),
+                    (Vec::new(), vec![coal])
+                );
+                assert_eq!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .native_menu_events
+                        .as_slice(),
+                    &[NativeMenuEvent::ReturnProcessingInputs {
+                        conn: conn0,
+                        items: vec![diamond.clone(), emerald.clone()],
+                        drop_instead: true,
+                    }]
+                );
+
+                game.set_root_dim(lp, Dim::Nether).unwrap();
+                game.set_root_dim(lp, Dim::Overworld).unwrap();
+                let nether = LevelId::loaded(lp, game, Dim::Nether).expect("nether loaded");
+                game.run_native_menu_events(lp);
+                assert!(
+                    game.server
+                        .lan
+                        .as_ref()
+                        .unwrap()
+                        .hub
+                        .native_menu_events
+                        .is_empty()
+                );
+                game.run_in_level(lp, nether, |_g, lp| {
                     assert!(
                         lp.common
                             .lv
                             .bodies
                             .items
                             .iter()
-                            .any(|(_, d)| d.stack == gold)
+                            .any(|(_, d)| d.stack == diamond)
                     );
                     assert!(
-                        !lp.common
+                        lp.common
                             .lv
                             .bodies
                             .items
                             .iter()
-                            .any(|(_, d)| d.stack == diamond || d.stack == emerald)
+                            .any(|(_, d)| d.stack == emerald)
                     );
-                    assert_eq!(
-                        game.server
-                            .lan
-                            .as_ref()
-                            .unwrap()
-                            .hub
-                            .native_menu_events
-                            .as_slice(),
-                        &[NativeMenuEvent::ReturnProcessingInputs {
-                            conn: conn0,
-                            items: vec![diamond.clone(), emerald.clone()],
-                            drop_instead: true,
-                        }]
-                    );
-
-                    let iron = ItemStack::new("minecraft:iron_ingot", 4);
-                    let coal = ItemStack::new("minecraft:coal", 5);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .requeue_closed_processing_inputs(conn1, vec![iron, coal.clone()], true);
-                    armed.store(true, Ordering::Release);
-                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        game.run_native_menu_events(lp);
-                    }));
-                    assert!(unwound.is_err());
-                    assert!(!armed.load(Ordering::Acquire));
-                    assert_eq!(
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .take_closed_processing_inputs(conn1),
-                        (Vec::new(), vec![coal])
-                    );
-                    assert_eq!(
-                        game.server
-                            .lan
-                            .as_ref()
-                            .unwrap()
-                            .hub
-                            .native_menu_events
-                            .as_slice(),
-                        &[NativeMenuEvent::ReturnProcessingInputs {
-                            conn: conn0,
-                            items: vec![diamond.clone(), emerald.clone()],
-                            drop_instead: true,
-                        }]
-                    );
-
-                    game.set_root_dim(lp, Dim::Nether).unwrap();
-                    game.set_root_dim(lp, Dim::Overworld).unwrap();
-                    let nether = LevelId::loaded(lp, game, Dim::Nether).expect("nether loaded");
-                    game.run_native_menu_events(lp);
-                    assert!(
-                        game.server
-                            .lan
-                            .as_ref()
-                            .unwrap()
-                            .hub
-                            .native_menu_events
-                            .is_empty()
-                    );
-                    game.run_in_level(lp, nether, |_g, lp| {
-                        assert!(
-                            lp.common
-                                .lv
-                                .bodies
-                                .items
-                                .iter()
-                                .any(|(_, d)| d.stack == diamond)
-                        );
-                        assert!(
-                            lp.common
-                                .lv
-                                .bodies
-                                .items
-                                .iter()
-                                .any(|(_, d)| d.stack == emerald)
-                        );
-                    })
-                    .unwrap();
-                });
+                })
+                .unwrap();
             });
         });
     }
@@ -1622,178 +1563,161 @@ mod menu_close_unwind_tests {
         };
         use sunrise_sim::merchant::Session;
 
-        struct PanicOnToss(Arc<AtomicBool>);
-        #[mod_api::__subscriptions]
-        impl Hooks for PanicOnToss {
-            fn item_toss(&self, _host: &mut dyn ServerHost, _event: &mut ItemTossEvent) -> Flow {
-                if self.0.swap(false, Ordering::AcqRel) {
-                    panic!("item_toss unwind during station or merchant removal");
+        const PANIC: &str = "item_toss unwind during station or merchant removal";
+
+        with_toss_listened_guests(|game| {
+            game.with_turn(|game, lp| {
+                let (conn, key) = {
+                    let host = game.server.lan.as_ref().unwrap();
+                    (host.hub.guests[0].conn, host.hub.guests[0].player)
+                };
+
+                // Anvil death removal drops two inputs; unwinding on slot 0 retains slot 1.
+                let anvil_a = ItemStack::new("minecraft:iron_sword", 1);
+                let anvil_b = ItemStack::new("minecraft:iron_ingot", 2);
+                assert!(game.lan_open_station(
+                    lp,
+                    conn,
+                    &Station::new(StationKind::Anvil, [1, 64, 1]),
+                ));
+                {
+                    let gs = game
+                        .guest_menus_mut(lp, conn)
+                        .and_then(|p| p.station.as_mut())
+                        .unwrap();
+                    gs.menu.load_slot(0, Some(anvil_a));
+                    gs.menu.load_slot(1, Some(anvil_b.clone()));
                 }
-                Flow::Continue
-            }
-        }
+                failpoint::arm(At::ItemToss, PANIC);
+                let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
+                }));
+                assert!(unwound.is_err());
+                assert!(!failpoint::armed());
+                assert_eq!(
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .take_closed_processing_inputs(conn),
+                    (Vec::new(), vec![anvil_b])
+                );
 
-        let armed = Arc::new(AtomicBool::new(false));
-        let mods = vec![ModEntry::new(
-            "panic-toss-station-merchant",
-            Box::new(PanicOnToss(armed.clone())),
-        )]
-        .into();
-        with_mods(mods, || {
-            with_resident_guests(|game| {
-                game.with_turn(|game, lp| {
-                    let (conn, key) = {
-                        let host = game.server.lan.as_ref().unwrap();
-                        (host.hub.guests[0].conn, host.hub.guests[0].player)
-                    };
+                // Beacon live close returns carried before dropping payment; cursor unwind retains payment.
+                let cursor = ItemStack::new("minecraft:emerald", 1);
+                let payment = ItemStack::new("minecraft:diamond", 1);
+                assert!(game.lan_open_station(
+                    lp,
+                    conn,
+                    &Station::new(StationKind::Beacon, [1, 64, 1]),
+                ));
+                {
+                    let gs = game
+                        .guest_menus_mut(lp, conn)
+                        .and_then(|p| p.station.as_mut())
+                        .unwrap();
+                    gs.menu.load_slot(0, Some(payment.clone()));
+                }
+                {
+                    let parts = game.server.players.parts(key).unwrap();
+                    for slot in parts.items.inventory.iter_mut() {
+                        *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
+                    }
+                    *parts.items.carried = Some(cursor.clone());
+                }
+                failpoint::arm(At::ItemToss, PANIC);
+                let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
+                }));
+                assert!(unwound.is_err());
+                assert!(!failpoint::armed());
+                assert_eq!(
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .take_closed_processing_inputs(conn),
+                    (Vec::new(), vec![payment])
+                );
 
-                    // Anvil death removal drops two inputs; unwinding on slot 0 retains slot 1.
-                    let anvil_a = ItemStack::new("minecraft:iron_sword", 1);
-                    let anvil_b = ItemStack::new("minecraft:iron_ingot", 2);
-                    assert!(game.lan_open_station(
-                        lp,
-                        conn,
-                        &Station::new(StationKind::Anvil, [1, 64, 1]),
-                    ));
-                    {
-                        let gs = game
-                            .guest_menus_mut(lp, conn)
-                            .and_then(|p| p.station.as_mut())
-                            .unwrap();
-                        gs.menu.load_slot(0, Some(anvil_a));
-                        gs.menu.load_slot(1, Some(anvil_b.clone()));
-                    }
-                    armed.store(true, Ordering::Release);
-                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
-                    }));
-                    assert!(unwound.is_err());
-                    assert!(!armed.load(Ordering::Acquire));
-                    assert_eq!(
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .take_closed_processing_inputs(conn),
-                        (Vec::new(), vec![anvil_b])
-                    );
+                // Merchant non-Live removal retains both payments if carried overflow unwinds.
+                let pay_a = ItemStack::new("minecraft:emerald", 3);
+                let pay_b = ItemStack::new("minecraft:book", 1);
+                game.lan_open_merchant(
+                    lp,
+                    conn,
+                    MerchantState {
+                        session: Box::new(Session::new(Vec::new(), false)),
+                        scroll: 0,
+                        dragging: false,
+                        focused: None,
+                        mob: None,
+                        name: None,
+                    },
+                );
+                {
+                    let gm = game
+                        .guest_menus_mut(lp, conn)
+                        .and_then(|p| p.merchant.as_mut())
+                        .unwrap();
+                    gm.slots[0] = Some(pay_a.clone());
+                    gm.slots[1] = Some(pay_b.clone());
+                }
+                *game.server.players.parts(key).unwrap().items.carried = Some(cursor);
+                failpoint::arm(At::ItemToss, PANIC);
+                let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.guest_remove_menus(lp, conn, MenuRemoval::ChangedDimension, false);
+                }));
+                assert!(unwound.is_err());
+                assert!(!failpoint::armed());
+                assert_eq!(
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .take_closed_processing_inputs(conn),
+                    (Vec::new(), vec![pay_a.clone(), pay_b.clone()])
+                );
 
-                    // Beacon live close returns carried before dropping payment; cursor unwind retains payment.
-                    let cursor = ItemStack::new("minecraft:emerald", 1);
-                    let payment = ItemStack::new("minecraft:diamond", 1);
-                    assert!(game.lan_open_station(
-                        lp,
-                        conn,
-                        &Station::new(StationKind::Beacon, [1, 64, 1]),
-                    ));
-                    {
-                        let gs = game
-                            .guest_menus_mut(lp, conn)
-                            .and_then(|p| p.station.as_mut())
-                            .unwrap();
-                        gs.menu.load_slot(0, Some(payment.clone()));
-                    }
-                    {
-                        let parts = game.server.players.parts(key).unwrap();
-                        for slot in parts.items.inventory.iter_mut() {
-                            *slot = Some(ItemStack::new("minecraft:cobblestone", 64));
-                        }
-                        *parts.items.carried = Some(cursor.clone());
-                    }
-                    armed.store(true, Ordering::Release);
-                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        game.guest_remove_menus(lp, conn, MenuRemoval::Live, false);
-                    }));
-                    assert!(unwound.is_err());
-                    assert!(!armed.load(Ordering::Acquire));
-                    assert_eq!(
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .take_closed_processing_inputs(conn),
-                        (Vec::new(), vec![payment])
-                    );
-
-                    // Merchant non-Live removal retains both payments if carried overflow unwinds.
-                    let pay_a = ItemStack::new("minecraft:emerald", 3);
-                    let pay_b = ItemStack::new("minecraft:book", 1);
-                    game.lan_open_merchant(
-                        lp,
-                        conn,
-                        MerchantState {
-                            session: Box::new(Session::new(Vec::new(), false)),
-                            scroll: 0,
-                            dragging: false,
-                            focused: None,
-                            mob: None,
-                            name: None,
-                        },
-                    );
-                    {
-                        let gm = game
-                            .guest_menus_mut(lp, conn)
-                            .and_then(|p| p.merchant.as_mut())
-                            .unwrap();
-                        gm.slots[0] = Some(pay_a.clone());
-                        gm.slots[1] = Some(pay_b.clone());
-                    }
-                    *game.server.players.parts(key).unwrap().items.carried = Some(cursor);
-                    armed.store(true, Ordering::Release);
-                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        game.guest_remove_menus(lp, conn, MenuRemoval::ChangedDimension, false);
-                    }));
-                    assert!(unwound.is_err());
-                    assert!(!armed.load(Ordering::Acquire));
-                    assert_eq!(
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .take_closed_processing_inputs(conn),
-                        (Vec::new(), vec![pay_a.clone(), pay_b.clone()])
-                    );
-
-                    // Merchant drop settlement retains slot 1 if slot 0 unwinds.
-                    game.lan_open_merchant(
-                        lp,
-                        conn,
-                        MerchantState {
-                            session: Box::new(Session::new(Vec::new(), false)),
-                            scroll: 0,
-                            dragging: false,
-                            focused: None,
-                            mob: None,
-                            name: None,
-                        },
-                    );
-                    {
-                        let gm = game
-                            .guest_menus_mut(lp, conn)
-                            .and_then(|p| p.merchant.as_mut())
-                            .unwrap();
-                        gm.slots[0] = Some(pay_a);
-                        gm.slots[1] = Some(pay_b.clone());
-                    }
-                    armed.store(true, Ordering::Release);
-                    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
-                    }));
-                    assert!(unwound.is_err());
-                    assert!(!armed.load(Ordering::Acquire));
-                    assert_eq!(
-                        game.server
-                            .lan
-                            .as_mut()
-                            .unwrap()
-                            .hub
-                            .take_closed_processing_inputs(conn),
-                        (Vec::new(), vec![pay_b])
-                    );
-                });
+                // Merchant drop settlement retains slot 1 if slot 0 unwinds.
+                game.lan_open_merchant(
+                    lp,
+                    conn,
+                    MerchantState {
+                        session: Box::new(Session::new(Vec::new(), false)),
+                        scroll: 0,
+                        dragging: false,
+                        focused: None,
+                        mob: None,
+                        name: None,
+                    },
+                );
+                {
+                    let gm = game
+                        .guest_menus_mut(lp, conn)
+                        .and_then(|p| p.merchant.as_mut())
+                        .unwrap();
+                    gm.slots[0] = Some(pay_a);
+                    gm.slots[1] = Some(pay_b.clone());
+                }
+                failpoint::arm(At::ItemToss, PANIC);
+                let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    game.guest_remove_menus(lp, conn, MenuRemoval::Killed, false);
+                }));
+                assert!(unwound.is_err());
+                assert!(!failpoint::armed());
+                assert_eq!(
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .take_closed_processing_inputs(conn),
+                    (Vec::new(), vec![pay_b])
+                );
             });
         });
     }

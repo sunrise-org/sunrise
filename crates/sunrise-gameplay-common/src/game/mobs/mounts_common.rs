@@ -87,6 +87,8 @@ pub fn charge_mount_jump_state(st: &mut MountState, saddled_jumpable: bool, keys
             };
         }
         st.was_jumping = keys.jump;
+    } else {
+        st.jump_scale = 0.0;
     }
     jump
 }

@@ -1147,7 +1147,7 @@ pub fn humanoid_with_setup(p: &mut Poses, s: &State, h: &Hum, setup: impl FnOnce
     }
 }
 /// `Mth.rotLerpRad`.
-fn rot_lerp_rad(a: f32, from: f32, to: f32) -> f32 {
+pub(super) fn rot_lerp_rad(a: f32, from: f32, to: f32) -> f32 {
     let mut diff = to - from;
     // A mod's `humanoid_setup_anim` answer may be any finite angle: past a few turns, bring it
     // into one turn first, or the wrapping loops below never finish (adding 2π to a huge f32 rounds

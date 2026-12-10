@@ -2047,11 +2047,37 @@ pub mod tests {
     };
     use sunrise_level::sim_settings::SimSettings;
 
+    /// Minimal RAII temp folder usable under both `test` and `test-support`.
+    struct TempWorldDir(std::path::PathBuf);
+
+    impl TempWorldDir {
+        fn new() -> Self {
+            static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+            let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("sunrise-fixture-world-{}-{n}", std::process::id()));
+            std::fs::create_dir_all(&dir).expect("create fixture world temp dir");
+            Self(dir)
+        }
+
+        fn path(&self) -> &std::path::Path {
+            &self.0
+        }
+    }
+
+    impl Drop for TempWorldDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     /// An owned server fixture whose language is installed on the calling thread.
     /// Drop nested fixtures in reverse construction order, like other language scopes.
     pub struct TestServerGame<'a> {
         // Drop the game while its language is still installed on this thread.
         game: crate::game::ServerGame<'a>,
+        // Declared after the game so the world folder outlives it.
+        _world_dir: TempWorldDir,
         _language: lang::PublicationGuard,
     }
 
@@ -2070,9 +2096,10 @@ pub mod tests {
         let root = fixture_root();
         let settings = SimSettings::default();
         let language = lang::isolate_publication(Language::of("en_us", []));
+        let world_dir = TempWorldDir::new();
         let (loaded, pack) = load_fixture_server_resources(&root, ExecutionRole::IntegratedServer);
         let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
-        options.resources = root;
+        options.resources = root.clone();
         options.execution_role = ExecutionRole::IntegratedServer;
         let res = resources.insert(loaded);
         let mut game =
@@ -2090,10 +2117,48 @@ pub mod tests {
                 .world
                 .chunks
                 .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
+            stage_fixture_world_tables(
+                game,
+                lp,
+                ExecutionRole::IntegratedServer,
+                &root,
+                world_dir.path(),
+            );
         });
         TestServerGame {
             game,
+            _world_dir: world_dir,
             _language: language,
+        }
+    }
+
+    /// Stage the world's content tables into a fixture game unless a mod listens for the pack hooks.
+    pub(in crate::game) fn stage_fixture_world_tables(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        role: ExecutionRole,
+        root: &std::path::Path,
+        world: &std::path::Path,
+    ) {
+        if role.is_logical_server()
+            && !mod_api::__private::listened(mod_api::HookId::DataPackFiles)
+            && !mod_api::__private::listened(mod_api::HookId::RegisterGameTests)
+            && !mod_api::__private::listened(mod_api::HookId::LootTableLoad)
+        {
+            let stack = crate::game::server_side::functions::pack_stack(
+                world,
+                root,
+                &sunrise_assets::resource_source::ResourceSource::directory(root.to_path_buf()),
+                &Default::default(),
+                false,
+                &[],
+                &[],
+            );
+            let staged = game
+                .stage_world_tables(lp, &stack, false, root)
+                .expect("stage test world tables");
+            game.server.world_tables.0 = staged.tables;
+            game.common.health_resources = staged.health;
         }
     }
 }

@@ -904,18 +904,21 @@ pub mod tests {
         id: u32,
         silent: bool,
     ) {
-        game.remember_tags(
-            lp,
-            id,
-            &sunrise_core::nbt::Tag::Compound(
-                [(
-                    "Silent".into(),
-                    sunrise_core::nbt::Tag::Byte(i8::from(silent)),
-                )]
-                .into_iter()
-                .collect(),
-            ),
-        );
+        use sunrise_sim::store::classes_generated::EntityC;
+        use sunrise_sim::store::occupant::ServerOccupant;
+        let key = lp
+            .common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id).expect("a wire id"))
+            .and_then(|occupant| occupant.entity_key())
+            .expect("a live entity");
+        let mut edit = game.edit_server(lp);
+        let mut synced = edit
+            .synced(ServerOccupant::Entity(key))
+            .expect("the entity's synced data");
+        let mut view = synced.view::<EntityC>().expect("an entity view");
+        let _ = view.set(EntityC::DATA_SILENT, silent);
     }
 }
 

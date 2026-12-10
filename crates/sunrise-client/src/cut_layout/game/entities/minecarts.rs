@@ -732,11 +732,13 @@ pub(crate) mod container_drop_tests {
                         let mut b = Boat::new(Arc::from("oak"), at, 0.0);
                         b.chest = true;
                         b.items = slots.clone();
+                        game.server.next_entity = game.server.next_entity.max(1);
                         let base = base_at(1, boat_keys("oak").unwrap()[1], at, Vec3::ZERO);
                         game.admit_new_boat(lp, base, ColdBase::new(), b)
                     } else {
                         let mut c = Minecart::new(CartKind::Chest, at);
                         c.items = slots.clone();
+                        game.server.next_entity = game.server.next_entity.max(1);
                         let base = base_at(1, cart_key(CartKind::Chest), at, Vec3::ZERO);
                         game.admit_new_cart(lp, base, ColdBase::new(), c)
                     };

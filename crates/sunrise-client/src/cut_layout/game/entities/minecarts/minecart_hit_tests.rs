@@ -188,6 +188,7 @@ fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
     let mut fixture = game_with_player(&mut resources);
     let game = fixture.game_mut();
     game.with_turn(|game, lp| {
+        game.server.next_entity = game.server.next_entity.max(74);
         assert!(game.run_command(
             lp,
             "summon piglin 8.5 64 12.5 {NoAI:1b,PersistenceRequired:1b}"
@@ -207,10 +208,10 @@ fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
                 .bool_at(sunrise_game_data::gamerules::vanilla::ENTITY_DROPS)
         );
         let at = Vec3::new(8.5, 64.0, 8.5);
-        admit_cart(game, lp, 1, Minecart::new(CartKind::Chest, at));
-        admit_cart(game, lp, 2, Minecart::new(CartKind::Chest, at));
+        admit_cart(game, lp, 71, Minecart::new(CartKind::Chest, at));
+        admit_cart(game, lp, 72, Minecart::new(CartKind::Chest, at));
         // A creative hit discards the cart: nothing drops, no one is angered.
-        let first = entity_key(lp, 1).unwrap();
+        let first = entity_key(lp, 71).unwrap();
         assert!(game.hurt_cart_result(lp, first, 0.0, true, false, CartHit::player()));
         assert!(lp.common.lv.bodies.items.is_empty());
         assert!(
@@ -251,7 +252,7 @@ fn a_chest_cart_broken_by_a_player_angers_the_piglins_that_see_them() {
         );
         calm(game, lp, piglin);
         // A player's own hit that breaks it does.
-        admit_cart(game, lp, 3, Minecart::new(CartKind::Chest, at));
+        admit_cart(game, lp, 73, Minecart::new(CartKind::Chest, at));
         let third = first_cart_key(lp);
         assert!(game.hurt_cart_result(lp, third, 100.0, false, false, CartHit::player()));
         assert_eq!(lp.common.lv.bodies.carts.iter().len(), 0);

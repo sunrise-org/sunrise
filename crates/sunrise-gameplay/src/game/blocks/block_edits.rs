@@ -649,7 +649,7 @@ mod tests {
                 };
 
                 game.storage_scope(lp, |game, lp, _| {
-                    // Only the overworld transaction is open. The parked nether commits immediately.
+                    // The parked nether joins the outer transaction: its edit lands but publishes at the outermost commit.
                     assert_eq!(nether.edit_blocks(&mut game.at(lp), &edit), Ok(1));
                     let back = (lp.common.lv.dim() != Dim::Nether
                         && !game.common.options.execution_role.is_client())
@@ -657,8 +657,8 @@ mod tests {
                     .filter(|_| game.set_root_dim(lp, Dim::Nether).is_ok())
                     .expect("entered Nether");
                     assert_eq!(lp.common.lv.world.block(1, 64, 0), cobblestone);
-                    assert!(lp.common.lv.world.modified.contains(&(0, 0)));
-                    assert!(lp.common.lv.world.bulk_log.contains(&(0, 0)));
+                    assert!(!lp.common.lv.world.modified.contains(&(0, 0)));
+                    assert!(!lp.common.lv.world.bulk_log.contains(&(0, 0)));
                     // The parked overworld still has its own open frame.
                     assert_eq!(overworld.edit_blocks(&mut game.at(lp), &edit), Ok(1));
                     let parked = game
@@ -672,10 +672,10 @@ mod tests {
                     assert!(parked.modified.is_empty());
                     assert!(parked.bulk_log.is_empty());
 
-                    // A nether transaction commits its own edits even with an overworld parent.
+                    // A committed nested nether transaction merges into the overworld parent and aborts with it.
                     game.storage_scope(lp, |game, lp, _| {
                         let reset = BlockEdit {
-                            palette: vec![dirt.try_into_api().unwrap()],
+                            palette: vec![stone.try_into_api().unwrap()],
                             ..edit
                         };
                         assert_eq!(nether.edit_blocks(&mut game.at(lp), &reset), Ok(1));
@@ -698,7 +698,8 @@ mod tests {
                         .map(|l| &l.common.world)
                         .unwrap()
                         .block(1, 64, 0),
-                    dirt
+                    dirt,
+                    "the aborted outer transaction rolls back the nested nether commit"
                 );
             });
         });

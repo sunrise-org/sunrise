@@ -1,32 +1,14 @@
-//! An entity's `Entity.noPhysics` for native server mods, through an
-//! `EntityRef` (docs/modding/src/how-to/native-mods.md, "Entity and level
-//! handles"): whether its moves pass through blocks. Offered only for the
-//! kinds whose flag has one value between ticks; an item recomputes its own
-//! inside its tick, so it reads None, as do the other kinds, a stale handle
-//! and a client. The write is refused for the three kinds whose own tick
-//! rewrites the flag; the ender dragon, an area-effect cloud, an ominous item
-//! spawner and a shulker bullet take it, starting from the true value their
-//! constructors set.
+//! An entity's `Entity.noPhysics` for native server mods, through an `EntityRef`.
 use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of};
 use super::native_mob_refs::{mob_body, mob_body_mut};
 use mod_api::EntityRef;
 use sunrise_sim::mobs::Species;
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
-use sunrise_sim::store::base::RemovalReason;
+use sunrise_sim::store::base::{BaseFlags, RemovalReason};
 use sunrise_sim::store::key::EntityKey;
 
 impl crate::game::ServerGame<'_> {
-    /// `Entity.noPhysics`: a player's is whether it spectates (`Player.tick`
-    /// sets it from `isSpectator`); a general row's is the flag a mod wrote, false until
-    /// then (nothing rewrites it); a mob's is the flag a mod wrote, false
-    /// until then (a vex sets it only for the length of its own tick); an
-    /// arrow's or a trident's is its `AbstractArrow.noPhysics`, set once a
-    /// loyal trident turns back. The ender dragon, an area-effect cloud, an
-    /// ominous item spawner and a shulker bullet set it in their constructors
-    /// and never clear it, so theirs is the value a mod wrote, or that
-    /// constructor default (`true`) until then. An armor stand's is recomputed
-    /// on load, so it keeps a written value only until then; a kind Sunrise
-    /// does not simulate keeps it in its saved compound.
+    /// `Entity.noPhysics` between ticks; the dragon, cloud, ominous spawner, bolt and shulker bullet keep it in `BaseFlags::NO_PHYSICS`.
     pub(in crate::game) fn entity_no_physics(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -46,14 +28,12 @@ impl crate::game::ServerGame<'_> {
                 Some(body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.general, id)?.no_physics)
             }
             Target::Dragon(id) | Target::Cloud(id) | Target::Spawner(id) | Target::Bolt(id) => {
-                Some(self.stored_no_physics(lp, id))
+                self.stored_no_physics(lp, id)
             }
             Target::Projectile(id) => {
                 let p = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.projectiles, id)?;
                 match (&p.kind, &p.arrow) {
-                    (ProjectileKind::ShulkerBullet { .. }, _) => {
-                        Some(self.stored_no_physics(lp, id))
-                    }
+                    (ProjectileKind::ShulkerBullet { .. }, _) => self.stored_no_physics(lp, id),
                     (_, Some(arrow)) => Some(arrow.no_physics),
                     _ => None,
                 }
@@ -77,28 +57,36 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `Entity.noPhysics` for a kind that keeps no field of its own: the value
-    /// a mod wrote, or the kind's constructor default (`true` for the dragon,
-    /// an area-effect cloud, an ominous item spawner and a shulker bullet).
-    fn stored_no_physics(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
-        lp.common
-            .lv
-            .persist
-            .no_physics
-            .get(&id)
-            .copied()
-            .unwrap_or(true)
+    /// `Entity.noPhysics` of entity `id` from the store base's `BaseFlags::NO_PHYSICS`.
+    fn stored_no_physics(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<bool> {
+        let store = &lp.common.lv.store;
+        let base = store.base(entity_key_of(store, id)?)?;
+        Some(base.flags.contains(BaseFlags::NO_PHYSICS))
     }
 
-    /// `Entity.noPhysics` for a native server mod: the value
-    /// `entity_no_physics` reads. Server-only; a player, an item entity and a
-    /// vex rewrite the flag every tick (`Player.tick`, `ItemEntity.tick`,
-    /// `Vex.tick`), so they are refused by kind, and so is a client's write.
-    /// An arrow's or a trident's write carries the synced flag clients read.
-    /// An armor stand recomputes the flag on load, so its write is not
-    /// persisted; an unsimulated kind keeps it in its saved compound. The
-    /// dragon, an area-effect cloud, an ominous item spawner and a shulker
-    /// bullet take the write, which replaces their constructor's `true`.
+    /// Writes `BaseFlags::NO_PHYSICS` of entity `id` through the store; false for a gone entity.
+    fn set_stored_no_physics(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        no_physics: bool,
+    ) -> bool {
+        let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+            return false;
+        };
+        let mut edit = self.edit_server(lp);
+        let Some((mut actor, _)) = edit.turn_view(key) else {
+            return false;
+        };
+        actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
+        true
+    }
+
+    /// `Entity.noPhysics` for a native server mod; refused for a client, a player, an item and a vex.
     pub(in crate::game) fn entity_set_no_physics(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -128,18 +116,14 @@ impl crate::game::ServerGame<'_> {
             }
             Some(
                 Target::Dragon(id) | Target::Cloud(id) | Target::Spawner(id) | Target::Bolt(id),
-            ) => {
-                lp.common.lv.persist.no_physics.insert(id, no_physics);
-                true
-            }
+            ) => self.set_stored_no_physics(lp, id, no_physics),
             Some(Target::Projectile(id)) => {
                 let lv = &mut lp.common.lv;
                 let Some(p) = body_by_id_mut(&lv.store, &mut lv.bodies.projectiles, id) else {
                     return false;
                 };
                 if matches!(p.kind, ProjectileKind::ShulkerBullet { .. }) {
-                    lv.persist.no_physics.insert(id, no_physics);
-                    return true;
+                    return self.set_stored_no_physics(lp, id, no_physics);
                 }
                 p.set_no_physics(no_physics)
             }
@@ -178,8 +162,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `/kill` and the native discard drop a projectile from its list: the
-    /// `noPhysics` write stored for a shulker bullet leaves with it.
+    /// `/kill` and the native discard drop a projectile from its list.
     pub(in crate::game::server_side) fn remove_projectile(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -192,8 +175,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// A player's blow takes the projectile at `key` out (`hit_shulker_bullet`):
-    /// the `noPhysics` write stored for a shulker bullet leaves with it.
+    /// A player's blow takes the projectile at `key` out (`hit_shulker_bullet`).
     pub(in crate::game::server_side) fn remove_projectile_at(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -227,8 +209,7 @@ impl crate::game::ServerGame<'_> {
         edit.commit();
     }
 
-    /// A command drops an ominous item spawner: its stored `noPhysics` write
-    /// leaves with it.
+    /// A command drops an ominous item spawner.
     pub(in crate::game::server_side) fn remove_ominous_spawner(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -248,8 +229,7 @@ impl crate::game::ServerGame<'_> {
         self.forget_entity(lp, id);
     }
 
-    /// A command drops one breath cloud: its stored `noPhysics` write leaves
-    /// with it.
+    /// A command drops one breath cloud.
     pub(in crate::game::server_side) fn remove_breath_cloud(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -280,8 +260,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Drop every breath cloud the predicate rejects and forget each one's
-    /// stored `noPhysics` write (the dragon's flame going).
+    /// Drop every breath cloud the predicate rejects (the dragon's flame going).
     #[allow(dead_code)]
     pub(in crate::game::server_side) fn retain_breath_clouds(
         &mut self,
@@ -303,8 +282,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// A breath cloud expiring inside a `retain_mut`: forget its stored
-    /// `noPhysics` write and refuse it, in one call.
+    /// A breath cloud expiring inside a `retain_mut`: forget it and refuse it, in one call.
     pub(in crate::game::server_side) fn forget_expired_cloud(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -314,8 +292,7 @@ impl crate::game::ServerGame<'_> {
         false
     }
 
-    /// An ominous item spawner finishing inside a `retain_mut`: forget its
-    /// stored `noPhysics` write and refuse it, in one call.
+    /// An ominous item spawner finishing inside a `retain_mut`: forget it and refuse it, in one call.
     pub(in crate::game::server_side) fn forget_finished_spawner(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -399,6 +376,16 @@ mod tests {
         );
         game.admit_new_mob(lp, base, ColdBase::new(), mob);
         id
+    }
+
+    fn no_physics_flag(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> bool {
+        let base = lp.common.lv.store.base(key).unwrap();
+        base.flags.contains(BaseFlags::NO_PHYSICS)
+    }
+
+    fn entity_gone(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> bool {
+        let base = lp.common.lv.store.base(key);
+        base.is_none_or(|base| base.is_removed())
     }
 
     fn shulker_bullet(at: sunrise_core::geometry::Vec3) -> sunrise_sim::projectiles::Projectile {
@@ -721,7 +708,7 @@ mod tests {
                     );
                     let loaded = sunrise_sim::entity_nbt::armor_stand_from_nbt(&saved).unwrap();
                     assert!(
-                        !loaded.0.no_physics(None),
+                        !loaded.0.no_physics(),
                         "a stand recomputes the flag on load"
                     );
 
@@ -822,12 +809,10 @@ mod tests {
         });
     }
 
-    /// The stored value leaves the world with its entity: a projectile unloaded
-    /// with its chunk is removed without `forget_entity` on the removal path,
-    /// so the sweep has to drop the entry itself.
+    /// A projectile unloaded with its chunk takes its `noPhysics` flag with it.
     #[test]
     #[ignore = "daily"]
-    fn no_physics_entry_is_cleared_when_the_bullet_leaves_with_its_chunk() {
+    fn no_physics_flag_leaves_with_the_bullet_and_its_chunk() {
         use super::super::native_entity_refs::tests::with_resident_game;
         use std::collections::HashSet;
         use sunrise_core::geometry::Vec3;
@@ -836,28 +821,23 @@ mod tests {
             game.with_turn(|game, lp| {
                 let at = Vec3::new(4.5, 200.0, 4.5);
                 let bullet = shulker_bullet(at);
-                let (id, _) = admit(game, lp, "minecraft:shulker_bullet", at, |bodies, key| {
+                let (id, key) = admit(game, lp, "minecraft:shulker_bullet", at, |bodies, key| {
                     bodies.projectiles.insert(key, bullet);
                 });
                 let bullet = game.entity(lp, id).expect("the bullet handle");
                 assert!(bullet.set_no_physics(&mut game.at(lp), false));
-                assert!(lp.common.lv.persist.no_physics.contains_key(&id));
+                assert!(!no_physics_flag(lp, key));
 
                 let _ = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
-                assert!(
-                    !lp.common.lv.persist.no_physics.contains_key(&id),
-                    "the entry left with its entity"
-                );
+                assert!(entity_gone(lp, key), "the flag left with its entity");
             });
         });
     }
 
-    /// `/kill` (and the native discard that shares `kill_target_in_level`)
-    /// takes a shulker bullet out of its list: the `noPhysics` write stored
-    /// for it has to leave with it.
+    /// `/kill` (and the native discard that shares `kill_target_in_level`) takes a shulker bullet and its flag out.
     #[test]
     #[ignore = "daily"]
-    fn no_physics_entry_is_cleared_when_a_command_kills_a_shulker_bullet() {
+    fn no_physics_flag_leaves_when_a_command_kills_a_shulker_bullet() {
         use super::super::native_entity_refs::tests::with_resident_game;
         use sunrise_core::geometry::Vec3;
 
@@ -870,7 +850,7 @@ mod tests {
                 });
                 let bullet = game.entity(lp, id).expect("the bullet handle");
                 assert!(bullet.set_no_physics(&mut game.at(lp), false));
-                assert!(lp.common.lv.persist.no_physics.contains_key(&id));
+                assert!(!no_physics_flag(lp, key));
 
                 game.set_allow_commands(true);
                 assert!(
@@ -879,18 +859,17 @@ mod tests {
                 );
                 assert!(!lp.common.lv.bodies.projectiles.contains(key));
                 assert!(
-                    !lp.common.lv.persist.no_physics.contains_key(&id),
-                    "the entry left with the entity the command killed"
+                    entity_gone(lp, key),
+                    "the flag left with the entity the command killed"
                 );
             });
         });
     }
 
-    /// A player's blow removes a shulker bullet (`hit_shulker_bullet`): the
-    /// `noPhysics` write stored for it has to leave with it.
+    /// A player's blow removes a shulker bullet (`hit_shulker_bullet`) and its flag.
     #[test]
     #[ignore = "daily"]
-    fn no_physics_entry_is_cleared_when_a_players_blow_removes_a_shulker_bullet() {
+    fn no_physics_flag_leaves_when_a_players_blow_removes_a_shulker_bullet() {
         use super::super::native_entity_refs::tests::with_resident_game;
         use sunrise_core::geometry::Vec3;
 
@@ -903,23 +882,22 @@ mod tests {
                 });
                 let bullet = game.entity(lp, id).expect("the bullet handle");
                 assert!(bullet.set_no_physics(&mut game.at(lp), false));
-                assert!(lp.common.lv.persist.no_physics.contains_key(&id));
+                assert!(!no_physics_flag(lp, key));
 
                 game.hit_shulker_bullet(lp, key);
                 assert!(!lp.common.lv.bodies.projectiles.contains(key));
                 assert!(
-                    !lp.common.lv.persist.no_physics.contains_key(&id),
-                    "the entry left with the bullet the player's blow removed"
+                    entity_gone(lp, key),
+                    "the flag left with the bullet the player's blow removed"
                 );
             });
         });
     }
 
-    /// An ominous item spawner that finishes its countdown is taken away by
-    /// `tick_ominous_item_spawners`: its entry goes with it.
+    /// An ominous item spawner that finishes its countdown takes its flag with it.
     #[test]
     #[ignore = "daily"]
-    fn no_physics_entry_is_cleared_when_an_ominous_item_spawner_finishes() {
+    fn no_physics_flag_leaves_when_an_ominous_item_spawner_finishes() {
         use super::super::native_entity_refs::tests::with_game;
         use sunrise_items::items::ItemStack;
 
@@ -941,8 +919,9 @@ mod tests {
                     .map(|(key, _)| key)
                     .unwrap();
                 let id = lp.common.lv.store.base(key).unwrap().id.get();
-                lp.common.lv.persist.no_physics.insert(id, false);
-                assert!(lp.common.lv.persist.no_physics.contains_key(&id));
+                assert!(no_physics_flag(lp, key), "a spawner starts without physics");
+                assert!(game.set_stored_no_physics(lp, id, false));
+                assert!(!no_physics_flag(lp, key));
 
                 game.tick_ominous_spawner_body(lp, key).unwrap();
                 assert!(
@@ -950,18 +929,17 @@ mod tests {
                     "the spawner finished"
                 );
                 assert!(
-                    !lp.common.lv.persist.no_physics.contains_key(&id),
-                    "the entry left with the spawner that finished"
+                    entity_gone(lp, key),
+                    "the flag left with the spawner that finished"
                 );
             });
         });
     }
 
-    /// A breath cloud that runs out of time is taken away by `tick_breath`,
-    /// not by a command: its entry goes with it.
+    /// A breath cloud that runs out of time takes its flag with it.
     #[test]
     #[ignore = "daily"]
-    fn no_physics_entry_is_cleared_when_a_breath_cloud_expires() {
+    fn no_physics_flag_leaves_when_a_breath_cloud_expires() {
         use super::super::native_entity_refs::tests::with_game;
         use sunrise_gameplay_common::game::dragon_common::Breath;
 
@@ -990,8 +968,9 @@ mod tests {
                         bodies.clouds.insert(key, cloud);
                     },
                 );
-                lp.common.lv.persist.no_physics.insert(id, false);
-                assert!(lp.common.lv.persist.no_physics.contains_key(&id));
+                assert!(no_physics_flag(lp, key), "a cloud starts without physics");
+                assert!(game.set_stored_no_physics(lp, id, false));
+                assert!(!no_physics_flag(lp, key));
 
                 game.tick_breath(lp);
                 assert!(
@@ -999,18 +978,17 @@ mod tests {
                     "the cloud expired"
                 );
                 assert!(
-                    !lp.common.lv.persist.no_physics.contains_key(&id),
-                    "the entry left with the cloud that expired"
+                    entity_gone(lp, key),
+                    "the flag left with the cloud that expired"
                 );
             });
         });
     }
 
-    /// Leaving the flaming phase removes the dragon's flame cloud
-    /// (`end_dragon_flame`): its entry leaves with it too.
+    /// Leaving the flaming phase removes the dragon's flame cloud (`end_dragon_flame`) and its flag.
     #[test]
     #[ignore = "daily"]
-    fn no_physics_entry_is_cleared_when_the_dragons_flame_is_removed() {
+    fn no_physics_flag_leaves_when_the_dragons_flame_is_removed() {
         use super::super::native_entity_refs::tests::with_game;
         use sunrise_core::geometry::Vec3;
         use sunrise_gameplay_common::game::dragon_common::{Breath, Dragon};
@@ -1054,8 +1032,8 @@ mod tests {
                         bodies.clouds.insert(key, cloud);
                     },
                 );
-                lp.common.lv.persist.no_physics.insert(id, false);
-                assert!(lp.common.lv.persist.no_physics.contains_key(&id));
+                assert!(game.set_stored_no_physics(lp, id, false));
+                assert!(!no_physics_flag(lp, key));
 
                 lp.common
                     .lv
@@ -1069,10 +1047,7 @@ mod tests {
                     !lp.common.lv.bodies.clouds.contains(key),
                     "the flame cloud is gone"
                 );
-                assert!(
-                    !lp.common.lv.persist.no_physics.contains_key(&id),
-                    "the entry left with the flame cloud"
-                );
+                assert!(entity_gone(lp, key), "the flag left with the flame cloud");
             });
         });
     }

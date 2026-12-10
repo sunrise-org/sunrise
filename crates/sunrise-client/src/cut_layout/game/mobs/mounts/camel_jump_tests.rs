@@ -4,15 +4,13 @@
 //! from the camel beside its dash sound
 //! (tools/test_camel_jump_parity.py measures the same on vanilla 26.3).
 use std::sync::{Arc, atomic::AtomicI32, mpsc};
+use sunrise_gameplay::game::game_tests::tests::{TestServerGame, server_game};
+use sunrise_gameplay_common::game::Vec3;
 use sunrise_level::chunk::Chunk;
 use sunrise_protocol::packets::configuration::ClientInformation;
 use sunrise_sim::{
     lan::{Joined, NetConfig, PlayerSender, guest::Guest, hub::HubConfig},
     motion::PlayerMotion,
-};
-use {
-    crate::game::*,
-    sunrise_gameplay_common::game::{Options, Progress, Vec3, execution_role},
 };
 
 const GUEST: &str = "CamelGuest";
@@ -20,58 +18,25 @@ const GUEST: &str = "CamelGuest";
 /// A host on a stone floor with one connected, placed guest (conn 2).
 pub(crate) fn game<'a>(
     resources: &'a mut Option<std::sync::Arc<sunrise_gameplay_common::game::Resources>>,
-) -> sunrise_gameplay::game::ServerGame<'a> {
-    let root = std::path::PathBuf::from(
-        std::env::var_os("SUNRISE_TEST_RESOURCES")
-            .expect("set SUNRISE_TEST_RESOURCES to prepared resources"),
-    );
-    let settings = Settings::default();
-    let loaded = load_resources(
-        sunrise_assets::resource_source::ResourceRoot::directory(root.clone()),
-        Vec::new(),
-        None,
-        &root,
-        &settings,
-        std::time::Instant::now(),
-        false,
-        execution_role::ExecutionRole::IntegratedServer,
-        &Progress::new(),
-        &mut |_, _| unreachable!(),
-    )
-    .unwrap();
-    let mut options = Options::parse(std::iter::empty()).unwrap().unwrap();
-    options.resources = root.clone();
-    options.execution_role = execution_role::ExecutionRole::IntegratedServer;
-    let res = &*resources.insert(loaded.resources);
-    let mut game = sunrise_gameplay::game::ServerGame::new(
-        res,
-        loaded.pack,
-        options,
-        settings.sim_settings(),
-        None,
-        crate::game::profile_resolver,
-    )
-    .unwrap();
+) -> TestServerGame<'a> {
+    let mut fixture = server_game(resources);
+    let game = fixture.game_mut();
     game.with_turn(|game, lp| {
-        game.native_lifecycle
-            .begin_open(Some(mod_api::Authority::IntegratedServer));
         game.build_registries();
         game.set_allow_commands(true);
-        for x in 0..2 {
-            lp.common
-                .lv
-                .world
-                .chunks
-                .insert((x, 0), Arc::new(Chunk::empty(x, 0)));
-        }
+        lp.common
+            .lv
+            .world
+            .chunks
+            .insert((1, 0), Arc::new(Chunk::empty(1, 0)));
         for x in 0..2 {
             lp.common.load_ticking_neighbourhood(x, 0);
         }
         assert!(game.run_command(lp, "fill 0 99 0 31 99 15 stone"));
-        lp.common
-            .pl
-            .player
-            .set_live(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5)));
+        game.hold_console_body(
+            lp,
+            Box::new(PlayerMotion::new(game.motion, Vec3::new(4.5, 100.0, 6.5))),
+        );
         let net = NetConfig {
             announce: false,
             ..NetConfig::lan(0, "camel-jump-test".into(), 2)
@@ -148,7 +113,7 @@ pub(crate) fn game<'a>(
         // Reserve its entity ID before commands allocate the camel and sensor mob.
         game.server.next_entity = game.server.next_entity.max(2);
     });
-    game
+    fixture
 }
 
 /// Runs `command`: whether it succeeded and what the issuer was told.
@@ -247,8 +212,8 @@ fn selected(
 #[ignore = "daily"]
 fn a_saddled_camels_riding_jump_posts_entity_action() {
     let mut resources = None;
-    let mut game = game(&mut resources);
-    game.with_turn(|game, lp| {
+    let mut fixture = game(&mut resources);
+    fixture.game_mut().with_turn(|game, lp| {
         scene(game, lp, true);
         jump(game, lp, 100);
         // The jump is accepted: Camel.handleStartJump's setDashing(true).
@@ -276,15 +241,15 @@ fn a_saddled_camels_riding_jump_posts_entity_action() {
 #[ignore = "daily"]
 fn a_jump_without_power_or_saddle_posts_nothing() {
     let mut resources = None;
-    let mut game = game(&mut resources);
-    game.with_turn(|game, lp| {
+    let mut fixture = game(&mut resources);
+    fixture.game_mut().with_turn(|game, lp| {
         scene(game, lp, true);
         jump(game, lp, 0);
         assert_eq!(selected(game, lp), None, "no power");
     });
     let mut resources = None;
-    let mut game = self::game(&mut resources);
-    game.with_turn(|game, lp| {
+    let mut fixture = self::game(&mut resources);
+    fixture.game_mut().with_turn(|game, lp| {
         scene(game, lp, false);
         jump(game, lp, 100);
         assert_eq!(selected(game, lp), None, "no saddle");
@@ -295,8 +260,8 @@ fn a_jump_without_power_or_saddle_posts_nothing() {
 #[ignore = "daily"]
 fn the_scene_sensor_hears_a_mob_beside_it() {
     let mut resources = None;
-    let mut game = game(&mut resources);
-    game.with_turn(|game, lp| {
+    let mut fixture = game(&mut resources);
+    fixture.game_mut().with_turn(|game, lp| {
         scene(game, lp, true);
         assert!(game.run_command(
             lp,
@@ -335,8 +300,8 @@ fn posted_actions(
 #[ignore = "daily"]
 fn control_each_accepted_jump_posts_one_entity_action() {
     let mut resources = None;
-    let mut game = game(&mut resources);
-    game.with_turn(|game, lp| {
+    let mut fixture = game(&mut resources);
+    fixture.game_mut().with_turn(|game, lp| {
         scene(game, lp, true);
         assert_eq!(posted_actions(game, lp, &[0]), 0, "refused: no power");
         assert_eq!(posted_actions(game, lp, &[100]), 1, "one accepted jump");
@@ -347,8 +312,8 @@ fn control_each_accepted_jump_posts_one_entity_action() {
         );
     });
     let mut resources = None;
-    let mut game = self::game(&mut resources);
-    game.with_turn(|game, lp| {
+    let mut fixture = self::game(&mut resources);
+    fixture.game_mut().with_turn(|game, lp| {
         scene(game, lp, false);
         assert_eq!(posted_actions(game, lp, &[100]), 0, "refused: no saddle");
     });

@@ -80,23 +80,12 @@ pub(in crate::game) fn apply_stand_data(a: &mut ArmorStand, index: u8, value: &V
     }
 }
 
-/// `Mth.rotLerp(alpha, from, to)`: `from` turned `alpha` of the way to `to` by the shorter arc.
-pub(in crate::game::client_side) fn rot_lerp(alpha: f32, from: f32, to: f32) -> f32 {
-    let mut d = (to - from) % 360.0;
-    if d >= 180.0 {
-        d -= 360.0;
-    } else if d < -180.0 {
-        d += 360.0;
-    }
-    from + alpha * d
-}
-
 /// One `LinearInterpolationHandler` step of a yaw with `steps` ticks left, so the last step lands on `target`.
 pub(in crate::game) fn lerp_yaw_step(yaw: f32, target: f32, steps: u32) -> f32 {
     if steps == 0 {
         yaw
     } else {
-        rot_lerp(1.0 / steps as f32, yaw, target)
+        sunrise_core::mth::rot_lerp_f32(1.0 / steps as f32, yaw, target)
     }
 }
 
@@ -1222,10 +1211,11 @@ mod tests {
     #[test]
     fn rot_lerp_takes_the_short_way_round() {
         // 350 to 10 is 20 degrees by the short arc, not -340.
-        assert!((rot_lerp(0.5, 350.0, 10.0) - 360.0).abs() < 1e-4);
-        assert!((rot_lerp(0.5, 10.0, 350.0) - 0.0).abs() < 1e-4);
-        assert!((rot_lerp(0.25, -90.0, 80.0) - -47.5).abs() < 1e-4);
-        assert_eq!(rot_lerp(0.0, 33.0, 200.0), 33.0);
+        use sunrise_core::mth::rot_lerp_f32;
+        assert!((rot_lerp_f32(0.5, 350.0, 10.0) - 360.0).abs() < 1e-4);
+        assert!((rot_lerp_f32(0.5, 10.0, 350.0) - 0.0).abs() < 1e-4);
+        assert!((rot_lerp_f32(0.25, -90.0, 80.0) - -47.5).abs() < 1e-4);
+        assert_eq!(rot_lerp_f32(0.0, 33.0, 200.0), 33.0);
     }
 
     #[test]

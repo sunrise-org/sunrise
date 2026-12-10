@@ -1640,15 +1640,29 @@ pub mod tests {
             ]);
             with_guests_at(root, |game| {
                 game.with_turn(|game, lp| {
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |guest| {
-                            guest.entity_id = -2_147_483_647;
-                        });
+                    const HIGH_BIT_ID: i32 = -2_147_483_647;
+                    let hub = &mut game.server.lan.as_mut().unwrap().hub;
+                    hub.guests.update(0, |guest| guest.entity_id = HIGH_BIT_ID);
+                    let (key, conn, uuid) = {
+                        let guest = &hub.guests[0];
+                        (guest.player, guest.conn, guest.uuid)
+                    };
+                    game.server.players.sync_identity(
+                        key,
+                        conn,
+                        uuid,
+                        HIGH_BIT_ID,
+                        false,
+                        "guest12",
+                    );
+                    let mut body = sunrise_sim::motion::PlayerMotion::new(
+                        game.motion,
+                        sunrise_core::geometry::Vec3::new(3.0, 64.0, 5.0),
+                    );
+                    body.entity_id = HIGH_BIT_ID;
+                    crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                        game, lp, conn, body, false,
+                    );
                     fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                     let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
                     let living = game.living(lp, game.entity(lp, pig).unwrap()).unwrap();

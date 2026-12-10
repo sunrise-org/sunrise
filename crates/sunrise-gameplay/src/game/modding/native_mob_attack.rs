@@ -206,6 +206,13 @@ mod tests {
                 // (`ServerPlayer.isInvulnerableTo`'s `hasClientLoaded`).
                 let host = game.server.lan.as_mut().unwrap();
                 host.hub.update_guest(conn, |g| g.load_timeout = 0);
+                let body = sunrise_sim::motion::PlayerMotion::new(
+                    game.motion,
+                    sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
+                );
+                crate::game::native_guest_turn_tests::give_admitted_guest_body(
+                    game, lp, conn, body, true,
+                );
                 game.level_data.health_rules.difficulty = Difficulty::Normal;
                 let epoch = game.common.native_lifecycle.epoch().unwrap();
                 let spawn = |game: &mut ServerGame<'_>,

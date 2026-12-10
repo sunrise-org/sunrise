@@ -6665,7 +6665,15 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .map(|(key, _)| key)
             .collect();
+        let listed = self.entity_tick_listed_area(lp);
         for key in keys {
+            let in_list = lp.common.lv.store.base(key).is_some_and(|b| {
+                let at = b.position();
+                listed(at.x.floor() as i32, at.z.floor() as i32)
+            });
+            if !in_list {
+                continue;
+            }
             self.mob_check_despawn(lp, key);
             if lp
                 .common
@@ -6701,6 +6709,10 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
+        let at = base.position();
+        if !self.entity_tick_listed_area(lp)(at.x.floor() as i32, at.z.floor() as i32) {
+            return;
+        }
         let Some(mut m) = lp.common.lv.bodies.mobs.remove(key) else {
             return;
         };
@@ -6831,87 +6843,6 @@ impl crate::game::ServerGame<'_> {
             self.tick_fangs_body(lp, key)?;
         }
         Ok(())
-    }
-    pub fn touch_arrows(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        use sunrise_sim::entities::arrows::Touch;
-        let Some(p) = lp.common.pl.player.as_ref() else {
-            return;
-        };
-        if p.health.dead_or_dying() || self.common.spectator(&lp.common) {
-            return;
-        }
-        let w = f64::from(p.dimensions.width) / 2.0;
-        let reach = Aabb::new(
-            Vec3::new(p.position.x - w, p.position.y, p.position.z - w),
-            Vec3::new(
-                p.position.x + w,
-                p.position.y + f64::from(p.dimensions.height),
-                p.position.z + w,
-            ),
-        )
-        .inflate(Vec3::new(1.0, 0.5, 1.0));
-        let creative = lp.common.pl.creative;
-        let keys: Vec<EntityKey> = lp
-            .common
-            .lv
-            .bodies
-            .projectiles
-            .iter()
-            .map(|(key, _)| key)
-            .collect();
-        for key in keys {
-            let lv = &lp.common.lv;
-            let Some((touch, at)) = lv
-                .bodies
-                .projectiles
-                .get(key)
-                .zip(lv.store.base(key).filter(|b| !b.is_removed()))
-                .and_then(|(shot, base)| {
-                    let a = shot.arrow.as_ref().filter(|a| !a.removed)?;
-                    Some((a.player_touch(creative), base.position()))
-                })
-            else {
-                continue;
-            };
-            let bounds = Aabb::new(
-                Vec3::new(at.x - 0.25, at.y, at.z - 0.25),
-                Vec3::new(at.x + 0.25, at.y + 0.5, at.z + 0.25),
-            );
-            if !bounds.intersects(reach) {
-                continue;
-            }
-            let taken = match touch {
-                Touch::Ignore => false,
-                Touch::Take => true,
-                Touch::Give(stack) => self.add_stack_to_inventory(lp, stack).is_none() || creative,
-            };
-            if !taken {
-                continue;
-            }
-            // The host's own client hears `handleTakeItemEntity` on its listener random, never the level's.
-            let mut r = sunrise_level::random_source::fresh_client_random();
-            let pitch = ((r.next_float() - r.next_float()) * 0.7 + 1.0) * 2.0;
-            self.server_play_sound(
-                "minecraft:entity.item.pickup",
-                [at.x, at.y, at.z],
-                0.2,
-                pitch,
-            );
-            crate::game::record_departure!(
-                lp.common.lv.dim(),
-                lp.common.lv.store.base(key).map_or(0, |b| b.id.get()),
-                lp.common
-                    .lv
-                    .bodies
-                    .projectiles
-                    .get(key)
-                    .map_or("", |shot| shot.entity_type()),
-                Some("discarded")
-            );
-            let _ = self
-                .edit_server(lp)
-                .remove(key, sunrise_sim::store::base::RemovalReason::Discarded);
-        }
     }
     /// `stack.getItem() instanceof SpawnEggItem`: only eggs carry a default `minecraft:entity_data`.
     pub(in crate::game) fn is_spawn_egg(&self, stack: &ItemStack) -> bool {

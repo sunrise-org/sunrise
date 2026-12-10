@@ -250,7 +250,13 @@ fn the_sneak_key_counts_while_riding() {
         with_client_game(|game| {
             game.with_here(|game, lp| {
                 let server = connect(game, lp);
+                use sunrise_client_gameplay::game::client_side::remote_tags::built_in_damage_types;
+                let damage_types = built_in_damage_types();
+                let remote = game.client.remote.as_mut().unwrap();
+                std::sync::Arc::make_mut(&mut remote.registries).add(damage_types);
+                game.install_remote_tags(lp);
                 crate::game::remote::tests::spawn_menu_test(game, lp);
+                game.client.remote.as_mut().unwrap().level_load.finish();
                 reset_player(game, lp, 20);
                 game.spawn_entity(lp, 5, "minecraft:oak_boat", [8.0, 64.0, 8.0], [0.0; 3]);
                 let boat_key = game

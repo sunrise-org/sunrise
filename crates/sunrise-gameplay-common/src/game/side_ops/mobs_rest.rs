@@ -177,6 +177,15 @@ pub trait MobsRestSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
         <Self::State as SideOps>::side_queue_boat_contact_hurts(self, id, hurts);
     }
 
+    fn side_set_boat_fire_ticks(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        key: EntityKey,
+        ticks: i32,
+    ) {
+        <Self::State as SideOps>::side_set_boat_fire_ticks(lp, self, key, ticks);
+    }
+
     fn side_apply_boat_contact_hurts(
         &mut self,
         lp: &mut crate::game::Turn<Self::TurnSide>,
@@ -360,6 +369,12 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &mut Self::Game<'_>,
         id: u32,
         hurts: Vec<(&'static str, f32)>,
+    );
+    fn side_set_boat_fire_ticks(
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        game: &mut Self::Game<'_>,
+        key: EntityKey,
+        ticks: i32,
     );
     fn side_apply_boat_contact_hurts(
         lp: &mut crate::game::Turn<Self::TurnSide>,

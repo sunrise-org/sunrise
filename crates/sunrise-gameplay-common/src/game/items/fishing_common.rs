@@ -56,7 +56,7 @@ pub struct Hook {
     /// `FishingHook.syncronizedRandom`, reseeded each tick; never the entity's own random.
     pub sync_random: HookSyncRandom,
     /// The bobber's base entity state, which is never saved.
-    pub base: crate::game::native_entity_base::EntityBase,
+    pub base: crate::game::native_entity_base::NativeEntityBase,
 }
 
 sunrise_mod_runtime::impl_attachment_lifetime!(Hook);

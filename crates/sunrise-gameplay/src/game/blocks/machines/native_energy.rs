@@ -626,28 +626,35 @@ mod tests {
                 // Nether middle -> Overworld inner commits -> Nether commits -> Overworld outer aborts.
                 lp.common.lv.world.modified.clear();
                 let overworld_dim = lp.common.lv.dim();
-                let nether_dim = sunrise_gameplay_common::game::Dim::Nether;
-                let outer_frame = game.open_storage_transaction(lp);
-                // Simulate a cross-dimension middle frame (Nether) between Overworld outer and inner.
-                game.adopt_level_dim(lp, nether_dim).unwrap();
-                let middle_frame = game.open_storage_transaction(lp);
-                game.adopt_level_dim(lp, overworld_dim).unwrap();
-                {
-                    let host: &mut dyn ServerHost = &mut game.at(lp);
-                    let source = level.capability(host, &ENERGY, from, None).unwrap();
-                    let target = level.capability(host, &ENERGY, to, None).unwrap();
-                    let inner = host.transaction(|host, tx| {
-                        Ok::<u32, ()>(move_energy(host, &source, &target, 150, tx).unwrap())
+                let overworld_id =
+                    crate::game::server_side::levels::LevelId::loaded(lp, game, overworld_dim)
+                        .unwrap();
+                let nether_id = game.test_admit_dim(lp, sunrise_gameplay_common::game::Dim::Nether);
+                game.storage_scope(lp, |game, lp, _| {
+                    let nether_entered = game.run_in_level(lp, nether_id, |game, lp| {
+                        game.storage_scope(lp, |game, lp, _| {
+                            let overworld_entered =
+                                game.run_in_level(lp, overworld_id, |game, lp| {
+                                    let host: &mut dyn ServerHost = &mut game.at(lp);
+                                    let source =
+                                        level.capability(host, &ENERGY, from, None).unwrap();
+                                    let target = level.capability(host, &ENERGY, to, None).unwrap();
+                                    let inner = host.transaction(|host, tx| {
+                                        Ok::<u32, ()>(
+                                            move_energy(host, &source, &target, 150, tx).unwrap(),
+                                        )
+                                    });
+                                    assert_eq!(inner, Ok(150));
+                                    assert_eq!(source.amount(host), 350);
+                                    assert_eq!(target.amount(host), 450);
+                                });
+                            assert!(overworld_entered.is_ok(), "the inner level is entered");
+                            ((), true)
+                        })
                     });
-                    assert_eq!(inner, Ok(150));
-                    assert_eq!(source.amount(host), 350);
-                    assert_eq!(target.amount(host), 450);
-                }
-                // Close Nether middle frame (commits), then abort Overworld outer frame.
-                game.adopt_level_dim(lp, nether_dim).unwrap();
-                assert!(game.close_storage_frame(lp, middle_frame, true).is_some());
-                game.adopt_level_dim(lp, overworld_dim).unwrap();
-                assert!(game.close_storage_frame(lp, outer_frame, false).is_some());
+                    assert!(nether_entered.is_ok(), "the middle level is entered");
+                    ((), false)
+                });
                 assert_eq!(held(game, lp), [500, 300]);
                 assert!(
                     lp.common.lv.world.modified.is_empty(),

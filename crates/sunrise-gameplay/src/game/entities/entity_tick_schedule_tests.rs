@@ -13,7 +13,7 @@ use mod_api::{
 use std::sync::{Arc, Mutex};
 use sunrise_core::{
     geometry::{Aabb, Vec3},
-    nbt::{Tag, parse_snbt},
+    nbt::{JavaString, Tag, parse_snbt},
     position::ChunkPos,
     random::{EntityRandom, LegacyRandom, LevelRandom, RandomSource},
 };
@@ -396,17 +396,19 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         let cart = id(summon(game, lp, "minecraft:minecart", 7.5, 8.5, "{}"));
         let before_fishing = marker(game, lp);
         cast_bobber(game, lp);
+        let (bobber_key, _) = lp.common.lv.bodies.hooks.iter().next().unwrap();
+        let bobber = row_id(lp, bobber_key);
         let before_tridents = marker(game, lp);
         let trident = id(summon(game, lp, "minecraft:trident", 13.5, 13.5, "{}"));
         let before_rockets = marker(game, lp);
-        summon(
+        let rocket = id(summon(
             game,
             lp,
             "minecraft:firework_rocket",
             2.5,
             12.5,
             "{LifeTime:100}",
-        );
+        ));
         let before_items = marker(game, lp);
         let item = id(summon(
             game,
@@ -455,8 +457,8 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         let phases = level_phases(game, lp, true);
         let expected = [
             turns(&[
-                painting,
                 frame,
+                painting,
                 before_stands,
                 early_stand,
                 before_boats,
@@ -464,9 +466,11 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
                 before_carts,
                 cart,
                 before_fishing,
+                bobber,
                 before_tridents,
                 trident,
                 before_rockets,
+                rocket,
                 before_items,
                 item,
                 before_mobs,
@@ -499,75 +503,37 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             "tick_effects",
             "tick_using",
             "postprocess_chunks",
-            "tick_lan_ingress",
             "tick_blocks",
             "mods_joins_flush",
-            "lan_mark_synced",
-            "ordered_ticks",
-            "tick_paintings",
-            "tick_item_frames",
-            "ordered_ticks",
-            "tick_armor_stands",
-            "tick_cushions",
-            "portal_arrivals",
-            "vehicle_portals",
-            "ordered_ticks",
-            "tick_boats",
-            "ordered_ticks",
-            "tick_carts",
+            "tick_chunk_map",
+            "tick_block_events",
             "tick_thunder",
             "tick_lecterns",
             "tick_maps",
-            "tick_bolts",
             "marker_before_fishing",
-            "ordered_ticks",
-            "tick_fishing",
             "marker_before_tridents",
-            "ordered_ticks",
-            "tick_tridents",
             "marker_before_rockets",
-            "ordered_ticks",
-            "tick_rockets",
-            "tick_ominous_item_spawners",
-            "entity_portals",
             "marker_before_items",
-            "ordered_ticks",
-            "tick_items",
-            "hoppers_catch_items",
-            "mods_leaves_flush",
-            "mods_joins_flush",
-            "touch_arrows",
-            "spawn_loaded_entities",
-            "ordered_ticks",
-            "tick_mobs",
-            "mods_leaves_flush",
+            "tick_entities",
             "recheck_golem_openers",
             "mod_viewers",
-            "ordered_ticks",
-            "tick_general",
-            "ordered_ticks",
-            "tick_experience",
-            "mods_leaves_flush",
-            "entity_portals",
-            "mods_joins_flush",
-            "mods_leaves_flush",
-            "tick_lan",
-            "tick_sleep",
-            "sleep_status",
-            "sleep_status",
             "tick_end",
             "end_gateways",
             "end_gateways",
-            "ordered_ticks",
+            "mods_joins_flush",
+            "mods_leaves_flush",
+            "tick_sleep",
+            "sleep_status",
+            "sleep_status",
             "tick_moving_pistons",
             "tick_block_entities",
             "tick_sculk_entities",
             "tick_sculk_blocks",
             "tick_block_entity_servers",
             "settle_hurt_teleports",
+            "spawn_loaded_entities",
             "tick_game_tests",
             "publish_boss_bars",
-            "lan_note_joined",
         ];
         assert_eq!(phases, phase_order);
 
@@ -595,7 +561,7 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         }).collect();
         assert_eq!(
             resumed,
-            turns(&[joined_cow, before_projectiles, joined_arrow, before_general])
+            turns(&[before_projectiles, before_general, joined_cow, joined_arrow])
         );
     });
 }
@@ -637,16 +603,11 @@ fn general_roots_and_foreign_riders_keep_their_separate_walks_on_cancel() {
         assert_eq!(
             events(witness),
             [
-                turns(&[id(boat)]),
+                turns(&[id(boat), id(foreign_first), id(foreign_second)]),
                 vec![Event::Pre(id(root))],
                 turns(&[id(child)]),
                 vec![Event::Spawned(true)],
-                turns(&[
-                    id(grandchild),
-                    id(sibling),
-                    id(foreign_first),
-                    id(foreign_second)
-                ]),
+                turns(&[id(grandchild), id(sibling)]),
             ]
             .concat(),
         );
@@ -666,13 +627,13 @@ fn general_roots_and_foreign_riders_keep_their_separate_walks_on_cancel() {
             events(witness),
             turns(&[
                 id(boat),
+                id(foreign_first),
+                id(foreign_second),
                 id(root),
                 id(child),
                 id(grandchild),
                 id(sibling),
                 joined,
-                id(foreign_first),
-                id(foreign_second)
             ]),
         );
     });
@@ -725,7 +686,6 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
                 vec![Event::Spawned(true)],
                 turns(&[second, boat]),
                 vec![Event::Spawned(true)],
-                turns(&[afloat]),
             ]
             .concat(),
         );
@@ -743,7 +703,7 @@ fn boat_cursor_sees_its_append_and_painting_snapshot_defers_its_append() {
         game.tick_world(lp, true).unwrap();
         assert_eq!(
             events(witness),
-            turns(&[first, second, painted, boat, afloat])
+            turns(&[first, second, boat, painted, afloat])
         );
         assert_eq!(
             lp.common
@@ -773,7 +733,7 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             FALLING,
         ));
         let frozen = level_phases(game, lp, false);
-        assert!(frozen.contains(&"tick_lan"));
+        assert!(frozen.contains(&"tick_entities"));
         assert!(!frozen.contains(&"tick_end"));
         assert_eq!(ordered(&lp.common.lv.bodies.tnts)[0].1.fuse, 80);
         assert_eq!(ordered(&lp.common.lv.bodies.falling)[0].1.age, 1);
@@ -817,15 +777,22 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         assert_eq!(
             events(witness),
             [
-                Event::Pre(between_early),
-                Event::Moved([Some(true), Some(false), Some(false), Some(false)]),
-                Event::Post(between_early),
-                Event::Pre(after_early),
-                Event::Moved([Some(true), Some(true), Some(false), Some(false)]),
-                Event::Post(after_early),
-                Event::Spawned(true),
-                Event::Spawned(true),
-            ],
+                turns(&[old_tnt]),
+                vec![
+                    Event::Pre(between_early),
+                    Event::Moved([Some(true), Some(false), Some(false), Some(false)]),
+                    Event::Post(between_early),
+                ],
+                turns(&[old_fall, late_tnt, late_fall]),
+                vec![
+                    Event::Pre(after_early),
+                    Event::Moved([Some(true), Some(true), Some(true), Some(true)]),
+                    Event::Post(after_early),
+                    Event::Spawned(true),
+                    Event::Spawned(true),
+                ],
+            ]
+            .concat(),
         );
         assert_eq!(
             lp.common
@@ -849,8 +816,28 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
         );
 
         witness.lock().unwrap().samples.clear();
+        let born = |lp: &Turn| {
+            let bodies = &lp.common.lv.bodies;
+            [
+                row_id(lp, ordered(&bodies.tnts).last().unwrap().0),
+                row_id(lp, ordered(&bodies.falling).last().unwrap().0),
+            ]
+        };
+        let [born_tnt, born_fall] = born(lp);
         game.tick_world(lp, true).unwrap();
-        assert_eq!(events(witness), turns(&[between_early, after_early]));
+        assert_eq!(
+            events(witness),
+            turns(&[
+                old_tnt,
+                between_early,
+                old_fall,
+                late_tnt,
+                late_fall,
+                after_early,
+                born_tnt,
+                born_fall,
+            ])
+        );
         assert_eq!(
             lp.common
                 .lv
@@ -932,14 +919,7 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
 
                 let yields_before = BORROWED_MOB_YIELDS.get();
                 let phases = level_phases(game, lp, true);
-                let batches = [
-                    "tick_paintings",
-                    "tick_item_frames",
-                    "tick_armor_stands",
-                    "tick_tridents",
-                    "tick_mobs",
-                    "tick_end",
-                ];
+                let batches = ["tick_entities", "tick_end"];
                 assert_eq!(
                     phases
                         .into_iter()
@@ -1046,10 +1026,15 @@ impl ProjectionOutcome {
                     let mut seen = mob.seen(base, &rides, None, items);
                     // Absolute section serials are allocated process-wide.
                     seen.section.1 = 0;
+                    let mut saved = mob_to_nbt(mob, base, None, None, |_| None, items);
+                    // Each spawn draws a fresh random UUID.
+                    if let Tag::Compound(compound) = &mut saved {
+                        compound.remove(&JavaString::from("UUID"));
+                    }
                     (
                         base.id.get(),
                         mob.age,
-                        mob_to_nbt(mob, base, None, None, |_| None, items),
+                        saved,
                         seen,
                         std::array::from_fn(|_| random.next_long()),
                     )
@@ -1107,16 +1092,16 @@ fn ordered_projection_outcome(
     reseed_entities(game, lp);
     game.tick_world(lp, true).unwrap();
     assert_eq!(events(witness), turns(&expected));
-    assert_eq!(
-        lp.common
-            .lv
-            .bodies
-            .mobs
-            .iter()
-            .map(|(key, _)| row_id(lp, key))
-            .collect::<Vec<_>>(),
-        mobs
-    );
+    let mut resident: Vec<_> = lp
+        .common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .map(|(key, _)| row_id(lp, key))
+        .collect();
+    resident.sort_unstable();
+    assert_eq!(resident, mobs);
     assert!(
         lp.common
             .lv
@@ -1907,9 +1892,11 @@ fn install_bench_guests(
             guest.loading = false;
             guest.load_timeout = 0;
             crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
-            let mut body = guest_record(game, conn as usize - 1).body_parts();
-            body.seed([f64::from(2 * conn) + 0.5, 100.0, 70.5]);
-            body.body.set_on_ground(true);
+            let at = Vec3::new(f64::from(2 * conn) + 0.5, 100.0, 70.5);
+            let body = PlayerMotion::new(game.motion, at);
+            crate::game::server_side::native_guest_turn_tests::give_admitted_guest_body(
+                game, lp, conn, body, true,
+            );
             rx
         })
         .collect()
@@ -2169,8 +2156,8 @@ fn mob_projection_rebuilds_after_visiting_a_departed_row() {
         let tape = events(witness);
         assert!(tape.contains(&Event::Edited(true)), "cross-level departure");
         assert!(
-            !tape.contains(&Event::Pre(departing)),
-            "unvisited departing row"
+            tape.contains(&Event::Pre(departing)),
+            "the departing row is visited before the transfer boundary"
         );
         assert!(
             lp.common
@@ -2243,11 +2230,23 @@ fn mob_projection_keeps_a_split_parent_until_owning_removal() {
                     [parent],
                     "split dispatches once before the final removal"
                 );
-                assert_eq!(
-                    lp.common.lv.bodies.mobs.len(),
-                    2,
-                    "the parent leaves and no children join"
-                );
+                let resident = lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .iter()
+                    .filter(|(key, mob)| {
+                        !mob.removed
+                            && lp
+                                .common
+                                .lv
+                                .store
+                                .base(*key)
+                                .is_some_and(|base| !base.is_removed())
+                    })
+                    .count();
+                assert_eq!(resident, 2, "the parent leaves and no children join");
                 let tail_key = key_of(lp, tail);
                 assert_eq!(
                     lp.common.lv.bodies.mobs.get(tail_key).unwrap().age,
@@ -3380,10 +3379,9 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
             }
         }
 
-        assert_eq!(
-            pairs.iter().map(|a| a.id as u32).collect::<Vec<_>>(),
-            [old, late, falling]
-        );
+        let mut announced = pairs.iter().map(|a| a.id as u32).collect::<Vec<_>>();
+        announced.sort_unstable();
+        assert_eq!(announced, [old, falling, late]);
         assert!(
             packet_ids
                 .windows(4)

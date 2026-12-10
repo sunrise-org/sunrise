@@ -15,7 +15,7 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::{
     FallingBlock, boats_common::Boat, commands_common::Target, dragon_common::dragon_part_id,
     entity::Entity, fireworks::Rocket, fishing_common::State, general::GeneralRow,
-    minecarts::Minecart, native_entity_base::EntityBase, tnt_common::PrimedTnt,
+    minecarts::Minecart, native_entity_base::NativeEntityBase, tnt_common::PrimedTnt,
 };
 use sunrise_items::{
     equipment::Equipment,
@@ -114,7 +114,7 @@ pub(super) struct Shared<'a> {
     air: Option<i32>,
     portal: Option<i32>,
     active_portal: Option<PortalState>,
-    base: Option<EntityBase>,
+    base: Option<NativeEntityBase>,
     no_gravity: Option<bool>,
     silent: Option<bool>,
     no_physics: Option<bool>,
@@ -141,7 +141,7 @@ impl<'a> Shared<'a> {
             fire: Some(base.fire_ticks),
             air: Some(synced.air),
             portal: Some(base.portal_cooldown),
-            base: Some(EntityBase {
+            base: Some(NativeEntityBase {
                 fire_ticks: base.fire_ticks,
                 invulnerable: flag(BaseFlags::INVULNERABLE),
                 no_gravity: synced.no_gravity(),
@@ -198,7 +198,7 @@ macro_rules! shared_parts {
 shared_parts!(Mob, Mob, |e, _game, _base| Shared {
     fire: Some(e.fire_ticks),
     air: Some(e.air),
-    base: Some(EntityBase {
+    base: Some(NativeEntityBase {
         fire_ticks: e.fire_ticks,
         invulnerable: e.invulnerable_flag,
         no_gravity: e.no_gravity,
@@ -220,8 +220,8 @@ shared_parts!(ItemEntity, Item, |e, _game, base| Shared {
     collisions: [None, Some(e.vertical_collision), None, None],
     ..Shared::default()
 });
-shared_parts!(Boat, Boat, |e, _game, _base| Shared {
-    fire: Some(e.fire_ticks),
+shared_parts!(Boat, Boat, |e, _game, base| Shared {
+    fire: Some(base.fire_ticks),
     ticks_frozen: Some(e.ticks_frozen),
     ..Shared::default()
 });
@@ -302,7 +302,7 @@ pub(super) fn typed_shared(
         live.base
             .map_or_else(|| e.is_no_gravity(), |owned| owned.no_gravity),
     );
-    live.no_physics = Some(e.no_physics(lp.common.lv.persist.no_physics.get(&id).copied()));
+    live.no_physics = Some(base.flags.contains(BaseFlags::NO_PHYSICS) || e.no_physics());
     hash_support(&mut groups.shared, ground);
     entity_shared(game, lp, groups, id, Some(e.target(base)), live);
 }
@@ -348,7 +348,7 @@ fn entity_values(
         .unwrap_or(0)
         .hash(h);
     portal.and_then(|p| p.process).map(process_values).hash(h);
-    let base = live.base.unwrap_or_else(|| EntityBase::read(raw));
+    let base = live.base.unwrap_or_else(|| NativeEntityBase::read(raw));
     (
         base.invulnerable,
         live.no_gravity.unwrap_or(base.no_gravity),
@@ -365,8 +365,7 @@ fn entity_values(
         live.invulnerable_time
             .or_else(|| number("InvulnerableTime")),
         live.ticks_frozen.or_else(|| number("TicksFrozen")),
-        live.no_physics
-            .or_else(|| lp.common.lv.persist.no_physics.get(&id).copied()),
+        live.no_physics,
     )
         .hash(h);
     live.fall_distance

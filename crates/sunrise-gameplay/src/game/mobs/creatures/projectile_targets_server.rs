@@ -16,7 +16,12 @@ use sunrise_sim::mobs::{MobWorld, Who};
 use sunrise_sim::projectiles::{
     Projectile, ProjectileKind, ProjectileWorld, TargetCandidate, TargetOrder,
 };
-use sunrise_sim::store::{column::SlotColumn, key::EntityKey, occupant::ServerOccupant};
+use sunrise_sim::store::{
+    base::{BaseFlags, EntityBase},
+    column::SlotColumn,
+    key::EntityKey,
+    occupant::ServerOccupant,
+};
 
 /// The store key of the body with wire id `id` in `column`, removed or not.
 fn body_key<T>(
@@ -63,7 +68,8 @@ fn visit_hittable<T: Entity>(
         let id = base.id.get();
         if base.is_removed()
             || !body.can_be_hit_by_projectile()
-            || (query.skip_no_physics && body.no_physics(lv.persist.no_physics.get(&id).copied()))
+            || (query.skip_no_physics
+                && (base.flags.contains(BaseFlags::NO_PHYSICS) || body.no_physics()))
         {
             continue;
         }
@@ -1001,24 +1007,23 @@ impl<'r> crate::game::ServerGame<'r> {
         extra_projectiles: &[TargetCandidate],
         mut visit: impl FnMut(TargetCandidate),
     ) {
-        let allows = |id: u32, default_no_physics: bool| {
-            !query.skip_no_physics
-                || !lp
-                    .common
-                    .lv
-                    .persist
-                    .no_physics
-                    .get(&id)
-                    .copied()
-                    .unwrap_or(default_no_physics)
-        };
         let lv = &lp.common.lv;
         let (store, bodies) = (&lv.store, &lv.bodies);
+        let allows = |base: &EntityBase| {
+            !query.skip_no_physics || !base.flags.contains(BaseFlags::NO_PHYSICS)
+        };
+        let extra_allows = |id: u32| {
+            mod_api::EntityId::new(id)
+                .and_then(|id| store.by_id(id))
+                .and_then(|occupant| occupant.entity_key())
+                .and_then(|key| store.base(key))
+                .is_none_or(allows)
+        };
         for (key, m) in bodies.mobs.iter() {
             let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            if m.can_be_hit_by_projectile() && (!query.skip_no_physics || !m.no_physics(None)) {
+            if m.can_be_hit_by_projectile() && (!query.skip_no_physics || !m.no_physics()) {
                 visit(candidate(base.id.get(), m.bounds(base), base.position()));
             }
         }
@@ -1082,7 +1087,7 @@ impl<'r> crate::game::ServerGame<'r> {
                 let (Some(base), Some(bounds)) = (store.base(key), store.bounds(key)) else {
                     continue;
                 };
-                if !base.is_removed() && allows(base.id.get(), false) {
+                if !base.is_removed() && allows(base) {
                     visit(candidate(base.id.get(), bounds, base.position()));
                 }
             }
@@ -1097,7 +1102,7 @@ impl<'r> crate::game::ServerGame<'r> {
             let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            if allows(base.id.get(), false) {
+            if allows(base) {
                 let bounds = extents(f.bounds());
                 visit(candidate(base.id.get(), bounds, bounds.center()));
             }
@@ -1106,7 +1111,7 @@ impl<'r> crate::game::ServerGame<'r> {
             let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            if allows(base.id.get(), false) {
+            if allows(base) {
                 let bounds = extents(p.bounds());
                 visit(candidate(base.id.get(), bounds, bounds.center()));
             }
@@ -1115,7 +1120,7 @@ impl<'r> crate::game::ServerGame<'r> {
             let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            if allows(base.id.get(), false) {
+            if allows(base) {
                 let bounds = extents(c.bounds_at(base.position()));
                 visit(candidate(base.id.get(), bounds, base.position()));
             }
@@ -1124,7 +1129,7 @@ impl<'r> crate::game::ServerGame<'r> {
             let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            if allows(base.id.get(), false) {
+            if allows(base) {
                 let pos = sunrise_sim::mobs::leash::knot_state(k.fence).position;
                 visit(candidate(base.id.get(), knot_bounds(pos), pos));
             }
@@ -1133,7 +1138,7 @@ impl<'r> crate::game::ServerGame<'r> {
             let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            if o.kind == "minecraft:leash_knot" && allows(base.id.get(), false) {
+            if o.kind == "minecraft:leash_knot" && allows(base) {
                 let pos = base.position();
                 visit(candidate(base.id.get(), knot_bounds(pos), pos));
             }
@@ -1147,7 +1152,7 @@ impl<'r> crate::game::ServerGame<'r> {
             if !base.is_removed()
                 && row.is_pickable()
                 && !lv.persist.removals.contains(&Target::General(id))
-                && (!query.skip_no_physics || !row.no_physics(None))
+                && (!query.skip_no_physics || !row.no_physics())
             {
                 visit(candidate(id, bounds, base.position()));
             }
@@ -1169,7 +1174,7 @@ impl<'r> crate::game::ServerGame<'r> {
             {
                 continue;
             }
-            if !allows(id, false) {
+            if !allows(base) {
                 continue;
             }
             visit(candidate(id, q.bounds_at(base.position()), base.position()));
@@ -1177,7 +1182,7 @@ impl<'r> crate::game::ServerGame<'r> {
         for &c in extra_projectiles {
             if let Who::Mob(id) = c.who
                 && query.skip_self_id != Some(id)
-                && allows(id, false)
+                && extra_allows(id)
             {
                 visit(c);
             }
@@ -1187,7 +1192,7 @@ impl<'r> crate::game::ServerGame<'r> {
                 let (Some(base), Some(bounds)) = (store.base(key), store.bounds(key)) else {
                     continue;
                 };
-                if !base.is_removed() && item.health > 0 && allows(base.id.get(), false) {
+                if !base.is_removed() && item.health > 0 && allows(base) {
                     visit(candidate(base.id.get(), bounds, base.position()));
                 }
             }

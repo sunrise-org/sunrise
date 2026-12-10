@@ -163,6 +163,7 @@ fn a_packs_text_draws_its_expression_uniforms() {
                 )],
             );
             game.client.text_displays.0.insert(1, display);
+            game.consume_display_latches();
             game.tick_text_displays(lp, game.clock.runs_normally());
             // The world text over the frame with the GUI hidden (F1), then the GUI's (F3's text)
             // over it.

@@ -61,12 +61,28 @@ pub(in crate::game) struct RootVehicleSave {
     pub entity: Option<Tag>,
 }
 
+/// Sets `Entity.noPhysics` on `base` for the kinds whose vanilla constructor sets it and nothing clears it.
+pub(in crate::game) fn set_constructed_no_physics(base: &mut EntityBase) {
+    use mod_api::__private::entity_types as vt;
+    if matches!(
+        base.kind,
+        vt::ENDER_DRAGON
+            | vt::AREA_EFFECT_CLOUD
+            | vt::OMINOUS_ITEM_SPAWNER
+            | vt::LIGHTNING_BOLT
+            | vt::SHULKER_BULLET
+    ) {
+        base.flags
+            .insert(sunrise_sim::store::base::BaseFlags::NO_PHYSICS);
+    }
+}
+
 /// Spawns a loaded body into the level's store and files its family body under the minted key.
 #[allow(clippy::too_many_arguments)]
 pub fn admit_loaded_body(
     game: &mut ServerGame<'_>,
     lp: &mut ServerTurn,
-    base: EntityBase,
+    mut base: EntityBase,
     cold: ColdBase,
     bounds: Aabb,
     family_body: FamilyBody,
@@ -74,6 +90,7 @@ pub fn admit_loaded_body(
     ticking: bool,
     insert_body: impl FnOnce(&mut LevelBodies, EntityKey),
 ) -> Option<EntityKey> {
+    set_constructed_no_physics(&mut base);
     game.ensure_host_store_scope(lp);
     let pin = game
         .server

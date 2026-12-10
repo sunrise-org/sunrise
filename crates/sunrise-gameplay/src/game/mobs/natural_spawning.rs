@@ -131,6 +131,24 @@ impl NewMob {
         )
     }
 
+    /// The mob a spawner's fresh spawn creates before its checks, drawing exactly what `spawner::fresh_new_mob` draws, in its order.
+    fn spawner_fresh(id: EntityId, kind: &Arc<MobType>, position: Vec3, yaw: f32) -> Self {
+        let mut base = EntityBase::new(
+            id,
+            kind.type_key,
+            sunrise_sim::save::random_uuid(),
+            position,
+            DEFAULT_MAX_AIR,
+        );
+        base.yaw = yaw;
+        Self {
+            base,
+            cold: ColdBase::new(),
+            mob: Mob::new(Arc::clone(kind), yaw),
+            rides: Vec::new(),
+        }
+    }
+
     fn build(
         id: EntityId,
         kind: Arc<MobType>,
@@ -142,10 +160,11 @@ impl NewMob {
         let entity_type = mod_api::__private::resolved_entity_type_key(&kind.id)?;
         let mut base = EntityBase::new(id, entity_type, uuid, position, DEFAULT_MAX_AIR);
         base.yaw = yaw;
+        let mob = Mob::with_random(kind, yaw, random);
         Some(Self {
             base,
-            cold: ColdBase::with_random(EntityRandom::own(random)),
-            mob: Mob::new(kind, yaw),
+            cold: ColdBase::with_random(EntityRandom::own(mob.random.clone())),
+            mob,
             rides: Vec::new(),
         })
     }
@@ -1231,15 +1250,14 @@ impl NaturalLevel for GameLevel<'_, '_> {
             self.identified_candidate(entity, at, pending.yaw)
                 .map(CheckedBody::Identified)
         } else {
-            self.game.res.mob_types().get(entity).and_then(|kind| {
+            self.game.res.mob_types().get(entity).map(|kind| {
                 let [x, y, z] = at;
-                NewMob::fresh(
+                CheckedBody::Fresh(NewMob::spawner_fresh(
                     self.provisional_id(),
-                    kind.clone(),
+                    kind,
                     Vec3::new(x, y, z),
                     pending.yaw,
-                )
-                .map(CheckedBody::Fresh)
+                ))
             })
         };
         let Some(body) = body else {
@@ -2395,34 +2413,37 @@ impl<'a> crate::game::ServerGame<'a> {
     ) {
         let NaturalSpawn {
             primary: mut mob,
-            mut passengers,
+            passengers,
             veto_admission,
         } = spawn;
         mob.mob.persistent = false;
         ids.clear();
-        if passengers.is_empty() {
-            let id = commit_next_entity_id(&mut self.server.next_entity);
-            let id = EntityId::new(id).expect("entity ids start at 1");
-            ids.insert(mob.base.id, id);
-            mob.base.id = id;
-        } else {
-            self.assign_spawn_ids(std::iter::once(&mut mob).chain(passengers.iter_mut()), ids);
-        }
-        let id = mob.base.id;
-        let mut made_rides: Vec<PendingRide> = std::mem::take(&mut mob.rides)
-            .into_iter()
-            .map(|ride| relink_ride(&*ids, ride))
-            .collect();
+        let mut made_rides: Vec<PendingRide> = std::mem::take(&mut mob.rides);
         let saved = self.server.natural_admission.take();
         let admitted = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            // ServerLevelAccessor.addFreshEntityWithPassengers inserts one body at a time.
-            // Until its turn, a passenger is only owned by this iterator.
-            for NewMob {
-                base, cold, mob, ..
-            } in std::iter::once(mob).chain(passengers)
+            let mut primary_id = None;
+            // addFreshEntityWithPassengers inserts one body at a time, each taking its id at its own turn so the join mark never passes a passenger not yet in the level.
+            for (
+                turn,
+                NewMob {
+                    mut base,
+                    cold,
+                    mob,
+                    ..
+                },
+            ) in std::iter::once(mob).chain(passengers).enumerate()
             {
-                let body_id = base.id;
-                if body_id == id && veto_admission {
+                let body_id = EntityId::new(commit_next_entity_id(&mut self.server.next_entity))
+                    .expect("entity ids start at 1");
+                ids.insert(base.id, body_id);
+                base.id = body_id;
+                for ride in &mut made_rides {
+                    *ride = relink_ride(&*ids, *ride);
+                }
+                if turn == 0 {
+                    primary_id = Some(body_id);
+                }
+                if turn == 0 && veto_admission {
                     self.server.natural_admission =
                         Some(NaturalAdmission::Detached(DetachedNaturalCandidate {
                             base,
@@ -2435,10 +2456,10 @@ impl<'a> crate::game::ServerGame<'a> {
                 let Some(key) = self.spawn_natural_body(lp, base, cold, mob) else {
                     continue;
                 };
-                if body_id == id {
+                if turn == 0 {
                     self.server.natural_admission = Some(NaturalAdmission::Placed {
                         level: lp.common.lv.dim(),
-                        id,
+                        id: body_id,
                         key,
                     });
                 }
@@ -2491,7 +2512,10 @@ impl<'a> crate::game::ServerGame<'a> {
                 let limit = self.spawn_cluster_size(lp, mob_ref, &kind, vanilla);
                 cluster.check_limit(candidate, limit, true);
             } else {
-                log::error!("natural spawn admission lost candidate {}", id.get());
+                log::error!(
+                    "natural spawn admission lost candidate {}",
+                    primary_id.map_or(0, EntityId::get)
+                );
             }
         }));
         self.server.natural_admission = saved;
@@ -2836,6 +2860,7 @@ mod tests {
         )
         .expect("the admission settles");
         scope.finish().expect("the level random settles");
+        game.drain_transfers(lp);
     }
     /// Runs `go` with no mod (`None`), or with a position-check listener answering `answer`
     /// beside `extra` mods, and what that listener heard.
@@ -3787,10 +3812,16 @@ mod tests {
                     game.server.next_entity = entities;
                     out
                 };
-                let (unlistened, _) = with_checks(None, Vec::new, || tick(game, lp, None));
+                let ((unlistened, tape), _) = with_checks(None, Vec::new, || {
+                    sunrise_level::random_source::record_seeds(|| tick(game, lp, None))
+                });
                 assert!(!unlistened.0.is_empty(), "the spawner spawns");
-                let (listened, heard) =
-                    with_checks(Some(SpawnCheck::Default), Vec::new, || tick(game, lp, None));
+                let (listened, heard) = with_checks(Some(SpawnCheck::Default), Vec::new, || {
+                    sunrise_level::random_source::replay_seeds(tape.clone(), || {
+                        tick(game, lp, None)
+                    })
+                });
+                assert!(tape.complete(), "the listened run takes the same seeds");
                 assert_eq!(listened, unlistened, "same draws, ids and mobs");
                 assert!(heard.iter().any(|h| h.hook == "placement"));
                 assert!(heard.iter().any(|h| h.hook == "position"));
@@ -4028,12 +4059,17 @@ mod tests {
                     game.server.next_entity = entities;
                     out
                 };
-                let (unlistened, _) = with_checks(None, Vec::new, || tick(game, lp, false));
+                let ((unlistened, tape), _) = with_checks(None, Vec::new, || {
+                    sunrise_level::random_source::record_seeds(|| tick(game, lp, false))
+                });
                 assert_eq!(unlistened.0.len(), 1, "the trial spawner spawns one mob");
                 assert!(unlistened.0[0].4, "a trial spawner's mob is persistent");
                 let (listened, heard) = with_checks(Some(SpawnCheck::Default), Vec::new, || {
-                    tick(game, lp, false)
+                    sunrise_level::random_source::replay_seeds(tape.clone(), || {
+                        tick(game, lp, false)
+                    })
                 });
+                assert!(tape.complete(), "the listened run takes the same seeds");
                 assert_eq!(listened, unlistened, "same draws, ids and mob");
                 assert!(heard.iter().all(|h| h.hook != "position"));
                 assert!(heard.iter().any(|h| h.hook == "placement"));
@@ -4679,11 +4715,18 @@ mod tests {
                         "Default rolls vanilla's nextInt(800)"
                     );
                     assert_eq!(asked.load(Relaxed), 4);
-                    // No chunk is loaded here, so the mob loop skips the mob before
-                    // the hook: an unloaded mob is never asked.
+                    // Without tickets every chunk is listed; only a far forced chunk takes the mob's off the entity tick list.
+                    lp.lv
+                        .chunk_ticking
+                        .tickets
+                        .update(Some(sunrise_sim::ticket_levels::Sources {
+                            forced: vec![(10, 10)],
+                            ..Default::default()
+                        }));
+                    assert!(!game.entity_tick_listed_area(lp)(8, 8));
                     *answer.lock().unwrap() = Deny;
                     game.tick_creatures(lp).unwrap();
-                    assert_eq!(asked.load(Relaxed), 4, "an unloaded mob is not asked");
+                    assert_eq!(asked.load(Relaxed), 4, "an unlisted mob is not asked");
                 });
             });
         });

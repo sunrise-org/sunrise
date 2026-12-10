@@ -4,7 +4,7 @@
 #[cfg(test)]
 use crate::game::native_entity_refs::tests::with_game;
 #[cfg(test)]
-use crate::game::native_guest_turn_tests::with_guests;
+use crate::game::native_guest_turn_tests::{admit_fixture_guests, with_guests};
 use mod_api::{Hooks, MenuPart, MenuSlotRulesEvent, ModEntry, Mods, Registrar};
 use std::cell::RefCell;
 use sunrise_gameplay_common::game::SideGame as _;
@@ -704,6 +704,7 @@ fn a_can_equip_part_reads_its_own_armour_slot_without_recursing() {
     with_mods(vec![ModEntry::new("reads", Box::new(ReadsMod))], || {
         with_guests(|game| {
             game.with_turn(|game, lp| {
+                admit_fixture_guests(game, lp, &[12]);
                 let player = game.player(lp, 12).unwrap();
                 let inventory = player.container_menu(&game.at_ref(lp)).unwrap();
                 MENU.set(Some(inventory));

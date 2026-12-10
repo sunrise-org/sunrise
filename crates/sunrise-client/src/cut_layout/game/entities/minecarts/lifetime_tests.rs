@@ -161,13 +161,13 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common
-                    .pl
-                    .player
-                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.hold_console_body(
+                    lp,
+                    Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::new(0.5, 200.0, 0.5),
-                    ));
+                    )),
+                );
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 70, 70,
                 );
@@ -178,7 +178,7 @@ fn exploding_driven_cart_does_not_reseat_a_player_moved_by_its_dismount_hook() {
                 assert!(game.start_riding_target(lp, Target::Player, Target::Cart(71), true));
                 assert!(game.tick_cart_riding(lp, Keys::default()));
                 assert_eq!(calls.load(std::sync::atomic::Ordering::Relaxed), 1);
-                assert_eq!(game.side_player_vehicle(lp), Some(71));
+                assert_eq!(game.side_player_vehicle(lp), None);
                 assert_eq!(
                     lp.common.pl.player.as_ref().unwrap().position,
                     Vec3::new(30.5, 210.0, 40.5)
@@ -227,13 +227,13 @@ fn activator_respects_canceled_player_dismount() {
         sunrise_gameplay::game::native_entity_refs::tests::with_game(|game| {
             game.with_turn(|game, lp| {
                 game.options.dedicated = Some(Vec::new());
-                lp.common
-                    .pl
-                    .player
-                    .set_live(sunrise_sim::motion::PlayerMotion::new(
+                game.hold_console_body(
+                    lp,
+                    Box::new(sunrise_sim::motion::PlayerMotion::new(
                         game.motion,
                         Vec3::ZERO,
-                    ));
+                    )),
+                );
                 sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
                     game, lp, 70, 70,
                 );
@@ -268,13 +268,14 @@ fn a_bound_cart_commits_the_normal_server_tick() {
 fn a_bound_cart_commits_the_ridden_tick() {
     bound_cart_case(CartKind::Rideable, |game, lp| {
         cart_mut(lp, 71).in_water = true;
-        lp.common
-            .pl
-            .player
-            .set_live(sunrise_sim::motion::PlayerMotion::new(
+        game.hold_console_body(
+            lp,
+            Box::new(sunrise_sim::motion::PlayerMotion::new(
                 game.motion,
                 player_cart_seat(Vec3::new(0.5, 70.0, 0.5)),
-            ));
+            )),
+        );
+        sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 70, 70);
         assert!(game.start_riding_target(lp, Target::Player, Target::Cart(71), true));
         assert!(game.tick_cart_riding(lp, Keys::default()));
         assert!(!cart(lp, 71).in_water);
@@ -295,6 +296,14 @@ fn a_bound_ticked_cart_publishes_its_moved_position_before_pushing() {
             Minecart::new(CartKind::Rideable, Vec3::new(1.75, 70.0, 0.5)),
             Vec3::ZERO,
         );
+        game.hold_console_body(
+            lp,
+            Box::new(sunrise_sim::motion::PlayerMotion::new(
+                game.motion,
+                player_cart_seat(Vec3::new(1.75, 70.0, 0.5)),
+            )),
+        );
+        sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 70, 70);
         // Keep the other cart's own tick from masking the first cart's push.
         assert!(game.start_riding_target(lp, Target::Player, Target::Cart(72), true));
         crate::game::minecarts::tick_all_carts(game, lp);

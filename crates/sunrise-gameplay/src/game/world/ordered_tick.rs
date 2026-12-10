@@ -4,6 +4,7 @@ use super::Result;
 use super::actors::{ActorRef, Actors as _, Located};
 use mod_api::EntityTypeKey;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::commands_common::target_id;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::native_ticks::TickRound as HookRound;
 use sunrise_sim::{
@@ -51,9 +52,26 @@ fn family_of(kind: EntityTypeKey) -> Family {
     store_family(kind).unwrap_or(Family::Other)
 }
 
+/// Whether the entity is gone to simulation: removed, or discarded by a handle and waiting for the level's removal sweep.
+pub(in crate::game) fn entity_removed(
+    lp: &crate::game::server_side::ServerTurn,
+    key: EntityKey,
+) -> bool {
+    let lv = &lp.common.lv;
+    let Some(base) = lv.store.base(key) else {
+        return true;
+    };
+    let id = base.id.get();
+    base.is_removed()
+        || lv.bodies.mobs.get(key).is_some_and(|mob| mob.removed)
+        || (lv.persist.removals.iter())
+            .chain(lv.persist.destroying_vehicles.iter())
+            .any(|target| target_id(*target) == Some(id))
+}
+
 fn occupant_removed(lp: &crate::game::server_side::ServerTurn, at: ServerOccupant) -> bool {
     match at {
-        ServerOccupant::Entity(key) => lp.common.lv.store.base(key).is_none_or(|b| b.is_removed()),
+        ServerOccupant::Entity(key) => entity_removed(lp, key),
         ServerOccupant::Player(body) => lp.common.lv.store.player_body(body).is_none(),
     }
 }
@@ -111,7 +129,9 @@ impl crate::game::ServerGame<'_> {
                 return Ok(());
             }
         }
-        if lp.common.lv.store.riding().vehicle_of(at).is_some() {
+        let seated = (lp.common.lv.store.riding().vehicle_of(at))
+            .is_some_and(|vehicle| !occupant_removed(lp, vehicle));
+        if seated {
             return Ok(());
         }
         let root = TurnFrame {
@@ -165,7 +185,8 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         let result = self.turn_seam(lp, frame, |game, lp| game.tick_entity_body(lp, key, family));
-        if !occupant_removed(lp, frame.occupant) {
+        let stored = lp.common.lv.store.view().is_live(key);
+        if stored {
             self.native_tick_post_one(lp, hooks, id, name);
         }
         result
@@ -233,7 +254,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `ServerLevel.tickPassenger` for each rider that still rides this turn's vehicle and is listed or a player.
+    /// `ServerLevel.tickPassenger` for each rider that still rides this turn's vehicle and is listed or a player; a removed vehicle's riders tick at their own slots.
     fn tick_passengers(
         &mut self,
         lp: Lp<'_>,
@@ -242,7 +263,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<()> {
         let vehicle = frame.occupant;
         let riders = lp.common.lv.store.riding().passengers_of(vehicle);
-        if riders.is_empty() {
+        if riders.is_empty() || occupant_removed(lp, vehicle) {
             return Ok(());
         }
         let riders = riders.to_vec();

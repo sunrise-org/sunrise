@@ -285,14 +285,7 @@ pub fn frame_scene(
     lp.common.pl.player.set_live(player);
     game.client.particles.0.camera = [0.5, 65.5, 1.5];
     // Ordinary (non-particle) entity geometry and an unrelated item light.
-    crate::game::client_side::native_render_pair_tests::spawn_entity(
-        game,
-        lp,
-        "minecraft:item",
-        2,
-        [0.5, 65.0, 4.5],
-        0,
-    );
+    game.spawn_entity(lp, 2, "minecraft:item", [0.5, 65.0, 4.5], [0.0; 3]);
     let torch = game.client.replicas.key_by_wire_i32(2).unwrap();
     lp.common.lv.bodies.items.get_mut(torch).unwrap().stack =
         sunrise_items::items::ItemStack::new("minecraft:torch", 1);

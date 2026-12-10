@@ -2337,7 +2337,7 @@ impl crate::game::ServerGame<'_> {
         edit.commit().ok_or_else(failed)?;
         Ok(key)
     }
-    /// `Entity.kill` of the body wire id `id` names: its store row leaves with `Killed`.
+    /// `Entity.kill` of the body wire id `id` names: its store row leaves with `Killed`, then its body column entry.
     pub(in crate::game::server_side) fn kill_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2346,9 +2346,20 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
             return false;
         };
-        self.edit_server(lp)
+        let family = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .and_then(|base| store_family(base.kind));
+        let removed = self
+            .edit_server(lp)
             .remove(key, sunrise_sim::store::base::RemovalReason::Killed)
-            .is_some()
+            .is_some();
+        if removed && let Some(family) = family {
+            lp.common.lv.bodies.remove(family, key);
+        }
+        removed
     }
     /// The entries of a data pack tag of `registry`, nested tags expanded.
     pub(in crate::game) fn tag_entries(&self, registry: &str, tag: &str) -> Vec<String> {

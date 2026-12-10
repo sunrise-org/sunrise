@@ -454,7 +454,14 @@ fn datapack_dimensions_open_prepare_save_and_close_in_creation_order() {
                                 vec!["load:minecraft:overworld".into(), "initialize-spawn".into()];
                             expected.extend(order[1..].iter().map(|id| format!("load:{id}")));
                             expected.extend(order.iter().map(|id| format!("save:{id}")));
-                            expected.extend(order.iter().map(|id| format!("unload:{id}")));
+                            // Stop closes the root level (the nether here) last.
+                            expected.extend(
+                                order
+                                    .iter()
+                                    .filter(|&&id| id != "minecraft:the_nether")
+                                    .chain(["minecraft:the_nether"].iter())
+                                    .map(|id| format!("unload:{id}")),
+                            );
                             assert_eq!(*log.lock().unwrap(), expected);
                         })
                     })
@@ -515,9 +522,14 @@ fn per_level_close_failure_skips_only_that_levels_unload() {
             });
         },
     );
+    // The nether's failed flush faults its close; stop still finishes its owed unload, and the root closes last.
     assert_eq!(
         *log.lock().unwrap(),
-        ["minecraft:overworld", "minecraft:the_end"]
+        [
+            "minecraft:the_nether",
+            "minecraft:the_end",
+            "minecraft:overworld"
+        ]
     );
 }
 

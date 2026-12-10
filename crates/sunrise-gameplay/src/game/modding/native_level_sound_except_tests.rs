@@ -2,7 +2,7 @@
 //! connection inside the game.
 
 #[cfg(test)]
-use crate::game::native_guest_turn_tests::with_guests;
+use crate::game::native_guest_turn_tests::{admit_fixture_guests, place_host, with_guests};
 #[cfg(test)]
 use mod_api::{HostTransaction, SoundSource};
 #[cfg(test)]
@@ -316,6 +316,7 @@ fn committed_effects_leave_unrelated_queues_intact_prevent_sound_recursion_and_k
                 with_guests(|game| {
                     game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
+                    admit_fixture_guests(game, lp, &[12, 13]);
                     assert!(game.ui.rules.set("global_sound_events", Value::Bool(true)));
                     let (tx12, rx12) = mpsc::channel();
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
@@ -601,6 +602,8 @@ fn sound_listener_transaction_preserves_mixed_play_and_stop_packet_order() {
                 with_guests(|game| {
                     game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
+                    admit_fixture_guests(game, lp, &[12, 13]);
+                    place_host(game, lp);
                     let (tx12, rx12) = mpsc::channel();
                     game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                         g.sender = PlayerSender::new(tx12, Arc::default());
@@ -955,6 +958,7 @@ fn always_producing_sound_listener_stops_at_one_nested_sound_in_and_out_of_trans
                 with_guests(|game| {
                     game.with_turn(|game, lp| {
                         game.options.dedicated = Some(Vec::new());
+                        admit_fixture_guests(game, lp, &[12, 13]);
                         let (tx12, rx12) = mpsc::channel();
                         game.server.lan.as_mut().unwrap().hub.guests.update(0, |g| {
                             g.sender = PlayerSender::new(tx12, Arc::default());
@@ -1304,10 +1308,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                     .into();
 
                     mod_platform::testing::with_mods(mods, || {
-                        // 1. Direct listener write in Nether during an Overworld transaction that ABORTS:
-                        // level-owned journals are per-dimension, so Nether's direct write does not
-                        // enter Overworld's journal and Overworld's abort never overwrites Overworld's
-                        // diamond_block with Nether's original netherrack.
+                        // 1. A direct Nether write inside an Overworld transaction that ABORTS is journaled per level and rolled back with it.
                         let aborted = game.storage_transaction(lp, |game, lp, _| {
                             assert!(game.level_play_sound(
                                 lp,
@@ -1328,11 +1329,9 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         assert_eq!(calls.load(Ordering::SeqCst), 1);
                         assert_eq!(lp.common.lv.dim(), super::Dim::Overworld);
                         assert_eq!(block_in(game, lp, super::Dim::Overworld), diamond);
-                        assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
+                        assert_eq!(block_in(game, lp, super::Dim::Nether), netherrack);
 
-                        // 2. Direct listener write in Nether when the Overworld transaction ALSO edits the
-                        // same coordinates, then ABORTS: Overworld restores diamond_block cleanly while
-                        // Nether keeps its unjournaled emerald_block write.
+                        // 2. The same Nether write beside an Overworld write at the same coordinates: the abort restores each level's own block.
                         crate::game::server_side::levels::LevelId::loaded(
                             lp,
                             game,
@@ -1377,7 +1376,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         assert!(aborted_both.is_err());
                         assert_eq!(calls.load(Ordering::SeqCst), 2);
                         assert_eq!(block_in(game, lp, super::Dim::Overworld), diamond);
-                        assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
+                        assert_eq!(block_in(game, lp, super::Dim::Nether), netherrack);
 
                         // 3. Nested Nether transaction that ABORTS during an Overworld transaction:
                         // rolls back Nether without disturbing Overworld's tentative write.
@@ -1437,9 +1436,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                             .set(pos[0], pos[1], pos[2], diamond)
                             .unwrap();
 
-                        // 4. Nested transaction in Nether COMMITS its own dimension's root independently;
-                        // when the outer Overworld transaction later ABORTS (even while Overworld also
-                        // wrote to `pos`), Overworld restores diamond_block and Nether stays emerald_block.
+                        // 4. A committed nested Nether transaction merges into its parent, so the outer Overworld abort also restores the Nether.
                         tx_mode.store(1, Ordering::SeqCst);
                         let nested_abort = game.storage_transaction(lp, |game, lp, _| {
                             assert_eq!(
@@ -1469,7 +1466,7 @@ fn cross_level_sound_listener_block_writes_journal_by_dimension_on_abort_commit_
                         assert!(nested_abort.is_err());
                         assert_eq!(calls.load(Ordering::SeqCst), 4);
                         assert_eq!(block_in(game, lp, super::Dim::Overworld), diamond);
-                        assert_eq!(block_in(game, lp, super::Dim::Nether), emerald);
+                        assert_eq!(block_in(game, lp, super::Dim::Nether), netherrack);
 
                         // 5. Nested Nether commit + same-coordinate Overworld write both commit without
                         // deduplicating or clobbering each other across dimensions.

@@ -107,7 +107,14 @@ impl SideOps for crate::game::server_side::ServerState {
                 let target = match entry.occupant {
                     ServerOccupant::Entity(key) => {
                         let base = store.base(key).filter(|base| !base.is_removed())?;
-                        family_target(store_family(base.kind)?, id)
+                        let target = family_target(store_family(base.kind)?, id);
+                        if !game.resident_source_target_visible(lp, dim.key(), target)
+                            || (matches!(target, Target::Mob(_))
+                                && mob_body_removed(lp, game, entry.level, key))
+                        {
+                            return None;
+                        }
+                        target
                     }
                     ServerOccupant::Player(body) => player_target(lp, game, body)?,
                 };
@@ -121,7 +128,14 @@ impl SideOps for crate::game::server_side::ServerState {
             ServerTarget::Part(alias) => {
                 let (store, dim) = level_store(lp, game, alias.level)?;
                 let key = alias.dragon_occupant.entity_key()?;
-                store.base(key).filter(|base| !base.is_removed())?;
+                let base = store.base(key).filter(|base| !base.is_removed())?;
+                if !game.resident_source_target_visible(
+                    lp,
+                    dim.key(),
+                    Target::Dragon(base.id.get()),
+                ) {
+                    return None;
+                }
                 store
                     .part_aliases(key)
                     .iter()
@@ -238,6 +252,7 @@ impl SideOps for crate::game::server_side::ServerState {
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::Dim;
+use sunrise_gameplay_common::game::GameGameExt3 as _;
 use sunrise_gameplay_common::game::GameLevel;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
@@ -275,6 +290,25 @@ fn level_store<'a>(
     }
     let (common, _) = game.server.levels.0.parked_level_by_instance(level)?;
     Some((&common.store, common.dim()))
+}
+
+fn mob_body_removed(
+    lp: &crate::game::server_side::ServerTurn,
+    game: &crate::game::ServerGame<'_>,
+    level: LevelInstance,
+    key: EntityKey,
+) -> bool {
+    let installed = &lp.common.lv;
+    let mob = if installed.store.instance() == level {
+        installed.bodies.mobs.get(key)
+    } else {
+        game.server
+            .levels
+            .0
+            .parked_level_by_instance(level)
+            .and_then(|(common, _)| common.bodies.mobs.get(key))
+    };
+    mob.is_some_and(|mob| mob.removed)
 }
 
 fn family_target(family: Family, id: u32) -> Target {

@@ -160,6 +160,7 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                 )],
             );
             game.client.text_displays.0.insert(1, display);
+            game.consume_display_latches();
             game.tick_text_displays(lp, game.clock.runs_normally());
             assert_eq!(
                 corner(game, lp, frame),
@@ -180,6 +181,7 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                     (25, serializer::INT, Value::Int(0)),
                 ],
             );
+            game.consume_display_latches();
             game.tick_text_displays(lp, game.clock.runs_normally());
             assert_eq!(corner(game, lp, frame), empty, "an empty display");
 
@@ -195,10 +197,12 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                     (3, serializer::BOOLEAN, Value::Bool(true)),
                 ],
             );
+            game.consume_display_latches();
             game.tick_text_displays(lp, game.clock.runs_normally());
             assert_eq!(corner(game, lp, frame), GREEN, "a name tag");
 
             write_display(game, 1, &[(0, serializer::BYTE, Value::Byte(0x02))]);
+            game.consume_display_latches();
             game.tick_text_displays(lp, game.clock.runs_normally());
             let discrete = if improved { MAGENTA } else { WHITE };
             assert_eq!(corner(game, lp, frame), discrete, "a discrete name tag");
@@ -216,6 +220,7 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                         (25, serializer::INT, Value::Int(0x8000_00FFu32 as i32)),
                     ],
                 );
+                game.consume_display_latches();
                 game.tick_text_displays(lp, game.clock.runs_normally());
                 // Half blue over the tag's white glyphs: (0.5, 0.5, 1); a unorm byte rounds 127.5
                 // either way, so one step of tolerance. Drawn the other way round, the background's
@@ -353,6 +358,7 @@ fn a_world_view_draws_the_name_tag() {
                 ],
             );
             game.client.text_displays.0.insert(1, display);
+            game.consume_display_latches();
             game.tick_text_displays(lp, game.clock.runs_normally());
             let unnamed = picture(game, lp);
             write_display(
@@ -367,6 +373,7 @@ fn a_world_view_draws_the_name_tag() {
                     (3, serializer::BOOLEAN, Value::Bool(true)),
                 ],
             );
+            game.consume_display_latches();
             game.tick_text_displays(lp, game.clock.runs_normally());
             let named = picture(game, lp);
             assert!(named != unnamed, "the view shows the name tag");

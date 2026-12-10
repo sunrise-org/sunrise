@@ -250,7 +250,7 @@ impl mod_api::Hooks for Hooks {
         _: mod_api::HostSide<'_>,
         event: &mut mod_api::EntityTickPostEvent<'_>,
     ) {
-        if self.panics {
+        if self.panics && is_fixture_mob(event.entity) {
             self.probe.posts.lock().unwrap().push(event.entity);
         }
     }
@@ -431,6 +431,11 @@ pub(crate) fn eggs(
         .sum()
 }
 
+/// The fixture mobs (ids 70..=73); the walk also ticks the eggs they lay.
+pub(crate) fn is_fixture_mob(entity: u32) -> bool {
+    (70..=73).contains(&entity)
+}
+
 pub(crate) fn tick_in_level(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -438,7 +443,12 @@ pub(crate) fn tick_in_level(
     sunrise_sim::block_contact::in_level(
         sunrise_sim::parallel::TickThread::mint(),
         Some(lp.common.lv.dim().id()),
-        || game.tick_creature_entities(lp),
+        || {
+            game.tick_mobs(lp)?;
+            // The level tick's `FlushEntityChanges` step: joins held during the walk are announced.
+            game.native_joins_flush(lp, false, 0);
+            Ok(())
+        },
     )
 }
 
@@ -714,7 +724,7 @@ impl mod_api::Hooks for Consumer {
         _: mod_api::HostSide<'_>,
         event: &mut mod_api::EntityTickPostEvent<'_>,
     ) {
-        if self.panics {
+        if self.panics && is_fixture_mob(event.entity) {
             self.probe.posts.lock().unwrap().push(event.entity);
         }
     }
@@ -770,7 +780,7 @@ fn retained_consumer_tail() {
                 );
                 keys.push(game.admit_new_mob(lp, base, ColdBase::new(), mob));
             }
-            game.tick_creature_entities(lp).unwrap();
+            tick_in_level(game, lp).unwrap();
             assert_panic_report("consumer", "item_spawn");
             probe.assert_tick(game, lp, 2);
             assert!(
@@ -783,7 +793,7 @@ fn retained_consumer_tail() {
             );
 
             // An ordinary tick neither loses nor replays either accepted egg.
-            game.tick_creature_entities(lp).unwrap();
+            tick_in_level(game, lp).unwrap();
             probe.assert_tick(game, lp, 2);
             assert!(take_hook_panics().is_empty());
 
@@ -795,7 +805,7 @@ fn retained_consumer_tail() {
                 .unwrap()
                 .extra
                 .egg_time = 1;
-            game.tick_creature_entities(lp).unwrap();
+            tick_in_level(game, lp).unwrap();
             probe.assert_tick(game, lp, 3);
             assert!(take_hook_panics().is_empty());
         });
@@ -901,7 +911,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                 guests: Vec::new(),
             });
 
-            game.tick_creature_entities(lp).unwrap();
+            tick_in_level(game, lp).unwrap();
             assert_panic_report("consumer", "item_spawn");
             probe.assert_tick(game, lp, 1);
             assert_eq!(lp.common.lv.world.block(4, 80, 4), lp.common.lv.world.air);
@@ -921,7 +931,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                 mob.ai.jumping = false;
             }
             queue_egg(game, lp);
-            game.tick_creature_entities(lp).unwrap();
+            tick_in_level(game, lp).unwrap();
             probe.assert_tick(game, lp, 2);
             assert!(
                 lp.common.lv.bodies.mobs.iter().all(|(_, m)| !m.ai.jumping),

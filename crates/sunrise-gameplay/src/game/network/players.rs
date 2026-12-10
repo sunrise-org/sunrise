@@ -2538,6 +2538,8 @@ pub(in crate::game) mod failpoint {
     pub(in crate::game) enum At {
         PostExit,
         Leave,
+        ItemToss,
+        ContainerClose,
     }
 
     #[derive(Clone, Copy)]

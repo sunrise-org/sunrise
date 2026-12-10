@@ -6,7 +6,7 @@
 //! sets the stacks the listener names and is Applied. The abort outcomes are a stale read, an
 //! invalid answer and a failing listener; each undoes every write the listener made.
 #[cfg(test)]
-use crate::game::native_guest_turn_tests::with_guests;
+use crate::game::native_guest_turn_tests::{admit_fixture_guests, with_guests};
 #[cfg(test)]
 use crate::game::server_side::ServerTurn;
 use mod_api::{
@@ -179,7 +179,12 @@ pub fn with_mod(test: impl FnOnce()) {
 pub(in crate::game) fn with_guest_turn(
     test: impl FnOnce(&mut crate::game::ServerGame<'_>, &mut ServerTurn),
 ) {
-    with_guests(|game| game.with_turn(test));
+    with_guests(|game| {
+        game.with_turn(|game, lp| {
+            admit_fixture_guests(game, lp, &[12, 13]);
+            test(game, lp);
+        })
+    });
 }
 /// A local game with a player, stone 3 on the cursor and nothing in slot 9 (the first slot of
 /// the main inventory, menu slot 9).

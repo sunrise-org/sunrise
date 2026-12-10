@@ -4291,6 +4291,11 @@ impl crate::game::ServerGame<'_> {
             );
             record.server.set_hub_level(Some(id));
         }
+        if let Some(old) = self.server.lan.as_mut() {
+            old.hub
+                .guests
+                .remove_where(&mut self.server.players, |_| false);
+        }
         self.server.lan = Some(LanHost::for_test(hub));
     }
 }
@@ -4475,7 +4480,9 @@ pub(in crate::game) mod tests {
                         })),
                         ..NetConfig::loopback(0, "Handshake fixture".into(), 8)
                     };
-                    let sync = Arc::new(SyncData::empty());
+                    let mut sync = SyncData::empty();
+                    sync.add_vanilla_dimension_types();
+                    let sync = Arc::new(sync);
                     let lan = Lan::start_with_spawn_preparation(sync.clone(), net).unwrap();
                     let port = lan.port;
                     let shared = lan.shared.clone();
@@ -6162,6 +6169,7 @@ pub mod world_spawn_sync_tests {
             },
         )
         .unwrap();
+        game.server.next_entity = game.server.next_entity.max(1);
         let (tx, rx) = mpsc::channel();
         let key = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,
@@ -6338,6 +6346,7 @@ pub(in crate::game) mod merchant_packet_tests {
                         sunrise_protocol::registry::Ids::from_names(names),
                     );
                 }
+                sync.add_vanilla_dimension_types();
                 let sync = Arc::new(sync);
                 let net = NetConfig {
                     listen: false,

@@ -337,19 +337,32 @@ impl crate::game::ServerGame<'_> {
         {
             let _ = self.edit_server(lp).unregister_player_body(body);
         }
-        if self
+        let Some(home) = self
             .server
             .levels
             .0
             .player_homes()
             .home(PlayerKey::CONSOLE)
-            .is_some_and(|h| h.body == body)
-        {
-            self.server
-                .levels
-                .0
-                .player_homes_mut()
-                .remove(PlayerKey::CONSOLE);
+            .filter(|h| h.body == body)
+        else {
+            return;
+        };
+        let id = self
+            .server
+            .players
+            .identity(PlayerKey::CONSOLE)
+            .and_then(|identity| mod_api::EntityId::from_wire(identity.entity_id));
+        let levels = &mut self.server.levels.0;
+        levels.player_homes_mut().remove(PlayerKey::CONSOLE);
+        if let Some(id) = id {
+            levels.directory_mut().remove_exact(
+                home.level,
+                sunrise_sim::store::owner::DirectoryRow {
+                    id,
+                    uuid: home.uuid,
+                    at: sunrise_sim::store::occupant::ServerOccupant::Player(home.body),
+                },
+            );
         }
     }
 
@@ -369,6 +382,36 @@ impl crate::game::ServerGame<'_> {
             );
         }
         let uuid = self.common.level.player_uuid.map_or(0, ints_uuid);
+        let entity_id = self.server_own_entity_id(lp);
+        let id = mod_api::EntityId::from_wire(entity_id);
+        let prev_id = self
+            .server
+            .players
+            .identity(PlayerKey::CONSOLE)
+            .and_then(|identity| mod_api::EntityId::from_wire(identity.entity_id));
+        let levels = &mut self.server.levels.0;
+        if let (Some(prev), Some(prev_id)) =
+            (levels.player_homes().home(PlayerKey::CONSOLE), prev_id)
+        {
+            levels.directory_mut().remove_exact(
+                prev.level,
+                sunrise_sim::store::owner::DirectoryRow {
+                    id: prev_id,
+                    uuid: prev.uuid,
+                    at: sunrise_sim::store::occupant::ServerOccupant::Player(prev.body),
+                },
+            );
+        }
+        if let Some(id) = id {
+            let _ = levels.directory_mut().insert(
+                level,
+                sunrise_sim::store::owner::DirectoryRow {
+                    id,
+                    uuid,
+                    at: sunrise_sim::store::occupant::ServerOccupant::Player(body),
+                },
+            );
+        }
         self.server.levels.0.player_homes_mut().register(
             crate::game::server_side::transfer::PlayerRecordHome {
                 level,
@@ -378,6 +421,15 @@ impl crate::game::ServerGame<'_> {
                     std::num::NonZeroU64::MAX,
                 ),
             },
+        );
+        let name = self.acting_player_name(lp).to_owned();
+        self.server.players.sync_identity(
+            PlayerKey::CONSOLE,
+            u32::MAX,
+            uuid,
+            entity_id,
+            false,
+            &name,
         );
     }
 
@@ -1028,22 +1080,10 @@ impl<'s, 'g> ConsoleLease<'s, 'g> {
             lp.common.pl.player.is_none(),
             "the console already holds a body"
         );
-        let entity_id = body.entity_id;
         lp.common.pl.player.set_live_boxed(body);
         game.admit_console_body(lp);
         game.server.console_lease_depth += 1;
-        let lease = Self { game, lp };
-        let uuid = lease.game.common.level.player_uuid.map_or(0, ints_uuid);
-        let name = lease.game.acting_player_name(lease.lp).to_owned();
-        lease.game.server.players.sync_identity(
-            PlayerKey::CONSOLE,
-            u32::MAX,
-            uuid,
-            entity_id,
-            false,
-            &name,
-        );
-        lease
+        Self { game, lp }
     }
 
     pub(in crate::game) fn run<R>(

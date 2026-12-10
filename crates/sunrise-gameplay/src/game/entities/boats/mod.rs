@@ -441,14 +441,11 @@ impl crate::game::ServerGame<'_> {
         let low = b.previous.y.min(at.y);
         let top = b.bounds_at(at).max_position().y;
         let rain = self.in_rain(lp, at, top);
+        let fire_of = |lp: &crate::game::server_side::ServerTurn| {
+            lp.common.lv.store.base(key).map_or(0, |b| b.fire_ticks)
+        };
         for _ in 0..2 {
-            let before = lp
-                .common
-                .lv
-                .bodies
-                .boats
-                .get(key)
-                .map_or(0, |b| b.fire_ticks);
+            let before = fire_of(lp);
             let mut in_snow = false;
             let mut seen = Vec::new();
             for &bounds in &steps {
@@ -459,14 +456,14 @@ impl crate::game::ServerGame<'_> {
                     .filter_map(|&p| self.fire_damage_at(lp, p))
                     .collect();
                 if !fires.is_empty() {
-                    if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
-                        if b.fire_ticks < 0 {
-                            b.fire_ticks += 1;
-                        }
-                        if b.fire_ticks >= 0 {
-                            b.fire_ticks = b.fire_ticks.max(160);
-                        }
+                    let mut fire = fire_of(lp);
+                    if fire < 0 {
+                        fire += 1;
                     }
+                    if fire >= 0 {
+                        fire = fire.max(160);
+                    }
+                    self.set_store_fire_ticks(lp, key, fire);
                     for &damage in &fires {
                         if self.burn_boat(lp, key, damage, "minecraft:in_fire") {
                             return true;
@@ -480,13 +477,7 @@ impl crate::game::ServerGame<'_> {
                     .filter(|&p| self.common.is_powder_snow(&lp.common, p))
                     .collect();
                 in_snow |= !snow.is_empty();
-                if lp
-                    .common
-                    .lv
-                    .bodies
-                    .boats
-                    .get(key)
-                    .is_some_and(|b| b.fire_ticks > 0)
+                if fire_of(lp) > 0
                     && self
                         .common
                         .ui
@@ -497,26 +488,20 @@ impl crate::game::ServerGame<'_> {
                         self.powder_snow_melt(lp, BlockPos::new(cell[0], cell[1], cell[2]));
                     }
                 }
-                if (water || !snow.is_empty())
-                    && let Some(b) = lp.common.lv.bodies.boats.get_mut(key)
-                {
-                    b.fire_ticks = b.fire_ticks.min(0);
+                if (water || !snow.is_empty()) && fire_of(lp) > 0 {
+                    self.set_store_fire_ticks(lp, key, 0);
                 }
             }
-            let now = lp.common.lv.bodies.boats.get_mut(key).map_or(0, |b| {
-                if in_snow {
-                    b.ticks_frozen = (b.ticks_frozen + 1)
-                        .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
-                }
-                if rain {
-                    b.fire_ticks = b.fire_ticks.min(0);
-                }
-                let now = b.fire_ticks;
-                if now <= 0 && now <= before {
-                    b.fire_ticks = 0;
-                }
-                now
-            });
+            if in_snow && let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
+                b.ticks_frozen = (b.ticks_frozen + 1)
+                    .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
+            }
+            let stored = fire_of(lp);
+            let now = if rain { stored.min(0) } else { stored };
+            let settled = if now <= 0 && now <= before { 0 } else { now };
+            if settled != stored {
+                self.set_store_fire_ticks(lp, key, settled);
+            }
             self.sync_boat_slots(lp, key);
             if before > 0 && now <= 0 {
                 self.extinguish_sound([at.x, at.y, at.z]);

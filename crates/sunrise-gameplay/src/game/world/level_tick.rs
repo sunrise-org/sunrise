@@ -193,12 +193,31 @@ impl crate::game::ServerGame<'_> {
         }
         self.tick_entities_walk(lp, running)?;
         if running {
+            self.deliver_walk_mob_outputs(lp)?;
             self.tick_vehicle_watch(lp);
             if self.common.is_logical_server() {
                 span("hoppers_catch_items", || self.hoppers_catch_items(lp));
             }
             self.run_mob_residuals(lp);
             span("mods_leaves_flush", || self.native_leaves_flush(lp));
+        }
+        Ok(())
+    }
+
+    /// The batches and pushes the walk's mob turns queued, delivered once the walk is over; an idle level costs no allocation.
+    fn deliver_walk_mob_outputs(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) -> Result<()> {
+        let level_id = lp.common.lv.dim().id();
+        let queued = self
+            .common
+            .creatures
+            .pending
+            .get(level_id)
+            .is_some_and(|pending| !pending.batches.is_empty() || !pending.pushes.is_empty());
+        if queued {
+            self.deliver_pending_mob_actions(lp, level_id)?;
         }
         Ok(())
     }

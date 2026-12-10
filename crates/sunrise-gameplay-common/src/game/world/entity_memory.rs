@@ -29,8 +29,6 @@ pub struct EntityMemory {
     pub needs_sync_entities: HashSet<u32>,
     /// Entities that set `Entity.syncVelocity` this tick, cleared after tracking.
     pub sync_velocity_entities: HashSet<u32>,
-    /// `Entity.noPhysics` a native mod wrote for a kind whose struct keeps no field for it, never saved.
-    pub no_physics: HashMap<u32, bool>,
     /// `Entity.pistonDeltas` and `pistonDeltasGameTime` for entities whose struct keeps no field for it.
     pub piston_movement: HashMap<u32, sunrise_world::piston_movement::PistonMovement>,
     /// Entities of types Sunrise does not simulate, kept per chunk and written back unchanged.

@@ -686,6 +686,7 @@ pub struct Levels {
     depth: u32,
     order: Vec<Dim>,
     tick_order: Vec<Dim>,
+    tick_dimensions: Vec<Dim>,
     incarnations: Vec<LevelIncarnation>,
     scope: LevelRegistryScope,
     reset_generation: u64,
@@ -1087,6 +1088,7 @@ impl Levels {
         self.incarnations
             .retain(|level| retained.iter().any(|kept| kept.dim == level.dim));
         self.tick_order.clear();
+        self.tick_dimensions.clear();
         self.requested_saves.clear();
         self.runtime.clear();
         for (slot, is_turn) in kept {
@@ -3322,7 +3324,9 @@ impl crate::game::ServerGame<'_> {
         }
         let observe_level = running.is_some()
             && (self.server.serving.is_some() || self.common.options.dedicated.is_some());
-        let dimensions = self.level_creation_order(lp).to_vec();
+        let mut dimensions = std::mem::take(&mut self.server.levels.0.tick_dimensions);
+        dimensions.clear();
+        dimensions.extend_from_slice(&self.level_creation_order(lp));
         let mut order = std::mem::take(&mut self.server.levels.0.tick_order);
         self.select_tick_levels(lp, &mut order);
         let n = order.len();
@@ -3493,6 +3497,7 @@ impl crate::game::ServerGame<'_> {
             self.update_parked_light(lp, &order);
         }
         self.server.levels.0.tick_order = order;
+        self.server.levels.0.tick_dimensions = dimensions;
         self.server.level_pass = Pass::default();
         if result.is_err() {
             self.common.native_lifecycle.cancel_server_tick();

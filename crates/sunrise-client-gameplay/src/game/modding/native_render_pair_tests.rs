@@ -167,7 +167,7 @@ fn with_player_pair(
 }
 
 /// Spawns the replica `wire` of `kind` at `position` through the client's `AddEntity` packet path.
-#[cfg(any(test, feature = "test-support"))]
+#[cfg(test)]
 pub(in crate::game) fn spawn_entity(
     game: &mut crate::game::ClientGame<'_>,
     lp: &mut crate::game::ClientTurn,
@@ -675,6 +675,9 @@ fn a_canceled_entity_draws_no_name_tag() {
 /// A stone floor under the origin, so a standing entity has something to cast a shadow on.
 #[cfg(test)]
 fn place_stone_floor(game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn) {
+    if game.client.remote.is_none() {
+        game.init_remote_for_replay(lp).unwrap();
+    }
     lp.common
         .lv
         .world
@@ -798,7 +801,9 @@ fn admit_own_player(
     let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
     let mut player = sunrise_sim::motion::PlayerMotion::new(game.common.motion, at);
     player.entity_id = 4321;
-    lp.common.pl.player.set_live(player);
+    if lp.common.pl.player.is_none() {
+        lp.common.pl.player.set_live(player);
+    }
     game.common.previous_position = at;
     if let Some(remote) = game.client.remote.as_mut() {
         remote.entity_id = 4321;

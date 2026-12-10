@@ -6,7 +6,6 @@ use crate::game::{ServerGame, server_side::ServerTurn};
 use mod_api::{
     DeathLootError, EntityId, EntityRef, Identifier, Incarnation, LivingRef, LootDamageSource,
 };
-use std::sync::Arc;
 use sunrise_core::{
     geometry::Vec3,
     random::{LegacyRandom, LevelRandom, RandomSource as _},
@@ -26,7 +25,6 @@ use sunrise_sim::{
         key::EntityKey,
     },
 };
-use sunrise_world::loot::{LootData, PackOverlay};
 
 fn admit(
     game: &mut ServerGame<'_>,
@@ -63,7 +61,7 @@ fn rolls_live_death_context_without_dropping() {
     }
     with_resident_game(|game| {
         game.with_turn(|game, lp| {
-            let files = [
+            let files: [(String, Vec<Vec<u8>>); 3] = [
                 ("loot_table/test:death_preview".into(), vec![br#"{
                 "type":"minecraft:entity","pools":[
                   {"rolls":1,"condition":{"type":"minecraft:entity_properties","entity":"this",
@@ -92,21 +90,7 @@ fn rolls_live_death_context_without_dropping() {
                    "entries":[{"type":"minecraft:item","name":"minecraft:saddle"}]}
                 ]}"#.to_vec()]),
             ];
-            let tags = crate::game::server_side::world_entry_server::bind_tag_generation(
-                game.res.items(),
-                &game.health_resources.damage,
-                &game.res.behaviours().table,
-            )
-            .unwrap();
-            let loot = LootData::load(
-                &game.options.resources,
-                &PackOverlay::new(&files),
-                game.res.item_defaults(),
-                |_| {},
-                &crate::game::loot_facts::generation_sources(&tags, game.res.items()),
-            )
-            .unwrap();
-            game.server.server_loot.0.set(Some(Arc::new(loot)));
+            game.install_test_loot_overlay(&files).unwrap();
             let console_body = Box::new(PlayerMotion::new(game.motion, Vec3::ZERO));
             game.with_console_body(lp, console_body, |game, lp| {
                 bind_local_player(game, lp, 11, 123);
