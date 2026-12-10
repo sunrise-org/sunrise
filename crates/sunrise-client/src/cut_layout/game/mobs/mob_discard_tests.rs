@@ -22,10 +22,21 @@ fn admit_mob(
     pos: Vec3,
     mob: Mob,
 ) -> EntityKey {
+    admit_mob_with_uuid(game, lp, id, [0, 0, 0, id as i32], pos, mob)
+}
+
+fn admit_mob_with_uuid(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    uuid: [i32; 4],
+    pos: Vec3,
+    mob: Mob,
+) -> EntityKey {
     let base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
         mob.kind.type_key,
-        [0, 0, 0, id as i32],
+        uuid,
         pos,
         DEFAULT_MAX_AIR,
     );
@@ -210,11 +221,9 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
         entity_ref(game.native_lifecycle.epoch().unwrap(), 43)
     ));
     assert_eq!(game.target_with_uuid(lp, dying_uuid), None);
-    // The old UUID entry can remain in EntityMemory until its normal sweep.
-    // It must not shadow a newly joined entity with the same UUID.
+    // A discarded entity's UUID must not shadow a newly joined entity with the same UUID.
     let kind = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-    admit_mob(game, lp, 44, Vec3::new(0.5, 64.0, 2.5), Mob::new(kind, 0.0));
-    lp.common.lv.persist.uuids.insert(44, removed_uuid);
+    admit_mob_with_uuid(game, lp, 44, removed_uuid, Vec3::new(0.5, 64.0, 2.5), Mob::new(kind, 0.0));
     assert_eq!(
         game.target_with_uuid(lp, removed_uuid),
         Some(commands::Target::Mob(44))

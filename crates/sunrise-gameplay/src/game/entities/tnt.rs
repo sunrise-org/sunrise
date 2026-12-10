@@ -30,13 +30,6 @@ fn tnt_key(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<EntityK
     lp.common.lv.bodies.tnts.contains(key).then_some(key)
 }
 
-fn live_mob(lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
-    mod_api::EntityId::new(id)
-        .and_then(|id| lp.common.lv.store.by_id(id))
-        .and_then(|occupant| occupant.entity_key())
-        .is_some_and(|key| lp.common.lv.bodies.mobs.contains(key))
-}
-
 impl ServerGame<'_> {
     /// Asks the mods whether the TNT at `pos` may be primed
     /// (`native_tnt_primed`); the acting guest, if any, is its player.
@@ -527,8 +520,7 @@ impl ServerGame<'_> {
                     .map(|g| uuid_ints(g.uuid)),
                 None => self.common.level.player_uuid,
             },
-            Who::Mob(id) if live_mob(lp, id) => Some(self.uuid_for(lp, id)),
-            Who::Mob(id) => lp.common.lv.persist.uuids.get(&id).copied(),
+            Who::Mob(id) => self.entity_uuid_in_level(lp, id),
         }
     }
     /// `PrimedTnt.getOwner` for the TNT `id` whose own owner is `owner`: else

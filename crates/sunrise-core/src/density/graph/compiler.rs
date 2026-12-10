@@ -6,8 +6,8 @@ use super::*;
 #[derive(Debug)]
 pub struct DensityCompiler {
     graph: DensityGraph,
-    samplers: FxHashMap<FunctionId, Arc<dyn DensitySampler>>,
-    prepared: FxHashMap<FunctionId, FunctionId>,
+    samplers: FxHashMap<FunctionId, Arc<dyn DensitySampler>>, // LOOKUP
+    prepared: FxHashMap<FunctionId, FunctionId>,              // LOOKUP
     next_cache: usize,
     context: Option<seeded::SeededContext>,
     /// Distinguishes this compiler's function ids from other compilers'.
@@ -223,7 +223,7 @@ impl DensityCompiler {
                 .ok_or(CompileError::MissingSeededContext)?
                 .blended(definition)?,
             GraphNode::Spline(ref spline) => {
-                let mut ids = FxHashMap::default();
+                let mut ids = FxHashMap::default(); // LOOKUP
                 let mut coordinates = Vec::new();
                 let compiled = spline.try_map_coordinates(&mut |id| {
                     if let Some(index) = ids.get(&id) {

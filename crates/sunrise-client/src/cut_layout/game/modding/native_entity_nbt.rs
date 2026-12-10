@@ -270,7 +270,6 @@ fn replica_nbt_matches_synced_fields_and_keeps_client_defaults() {
                     _ => vec![],
                 });
                 client.handle_packet(lp, metadata(id, values)).unwrap();
-                let before = lp.common.lv.persist.uuids.len();
                 let tag = Tag::Compound(
                     entity
                         .client_nbt(&sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -279,7 +278,6 @@ fn replica_nbt_matches_synced_fields_and_keeps_client_defaults() {
                         })
                         .unwrap_or_else(|| panic!("read {kind}")),
                 );
-                assert_eq!(lp.common.lv.persist.uuids.len(), before);
                 for key in [
                     "UUID",
                     "Air",

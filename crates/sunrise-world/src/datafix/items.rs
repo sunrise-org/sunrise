@@ -682,6 +682,7 @@ fn fix_block_state_tag(v: Tag) -> Tag {
         return v;
     };
     let mut out = sunrise_core::nbt::Compound::new();
+    // ORDER-FREE: inserts each key into another compound by name
     for (k, value) in map {
         let name = k.to_string_lossy();
         if BOOLEAN_BLOCK_STATE_PROPERTIES.contains(&name.as_str())
@@ -1117,6 +1118,7 @@ fn fix_profile_properties(v: Option<&Tag>) -> Option<Tag> {
     }
     // asMap collects into a HashMap: keep the original UTF-16 property names
     // for both Java key identity and the resulting profile's property list.
+    // ORDER-FREE: java_hash_order re-derives the Java iteration order from the keys
     let entries = java_hash_order(map.iter().collect(), |(name, _)| (*name).clone());
     let out = entries
         .into_iter()
@@ -1140,6 +1142,7 @@ fn fix_profile_properties(v: Option<&Tag>) -> Option<Tag> {
 /// Iteration order of a `java.util.HashMap`/`HashSet` built by inserting the
 /// items in order with the default capacity. Later values replace earlier ones.
 pub(super) fn java_hash_order<T, K: JavaKey>(items: Vec<T>, key: impl Fn(&T) -> K) -> Vec<T> {
+    // ORDER: java.util.HashMap
     let mut map = JavaHashMap::default();
     let mut items: Vec<_> = items.into_iter().map(Some).collect();
     for (i, item) in items.iter().enumerate() {

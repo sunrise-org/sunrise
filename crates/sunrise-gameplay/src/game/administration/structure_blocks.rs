@@ -650,6 +650,7 @@ mod tests {
     use super::*;
     use crate::game::native_entity_refs::tests::{prepare_entity_ticking_neighborhood, with_game};
     use sunrise_core::position::ChunkPos;
+    use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
     use sunrise_level::random_source;
     use sunrise_sim::save::insecure_uuid;
     use sunrise_world::worldgen::structure::{Mirror, Rotation};
@@ -739,7 +740,11 @@ mod tests {
                         lp.common.lv.persist.raw[&id].get("Tags"),
                         Some(&labels(label))
                     );
-                    assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid), "{label}");
+                    assert_eq!(
+                        entity_uuid_of(&lp.common.lv.store, id),
+                        Some(uuid),
+                        "{label}"
+                    );
                 }
             });
         });

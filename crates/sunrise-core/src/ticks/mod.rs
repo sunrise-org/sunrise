@@ -97,7 +97,7 @@ pub struct ChunkTicks {
     positions: FxHashSet<(TickTypeId, BlockPos)>, // LOOKUP
     // Held occurrences are still scheduled, but don't occupy the runnable heap.
     // Several occurrences at one key may have come from a saved list.
-    held: FxHashMap<(TickTypeId, BlockPos), Vec<ScheduledTick>>,
+    held: FxHashMap<(TickTypeId, BlockPos), Vec<ScheduledTick>>, // LOOKUP
 }
 impl ChunkTicks {
     pub fn from_saved(ticks: Vec<SavedTick>) -> Self {
@@ -192,6 +192,7 @@ impl ChunkTicks {
             },
             ScheduledTick::drain_cmp,
         );
+        // ORDER-FREE: entries are kept or dropped by key; the predicate is pure at its callers
         self.held.retain(|_, occurrences| {
             occurrences.retain(|&tick| !predicate(tick));
             !occurrences.is_empty()
@@ -551,7 +552,7 @@ impl std::error::Error for TickError {}
 pub struct LevelTicks {
     chunks: FxHashMap<i64, ChunkTicks>, // LOOKUP
     deadlines: DeadlineIndex,
-    held_chunks: FxHashSet<i64>,
+    held_chunks: FxHashSet<i64>, // LOOKUP
     containers_to_tick: Heap<i64>,
     to_run: VecDeque<ScheduledTick>,
     already_run: Vec<ScheduledTick>,
@@ -659,6 +660,7 @@ impl LevelTicks {
         let chunks = &mut self.chunks;
         // Only chunks with parked ticks need rechecking. A still-held occurrence stays
         // where it is rather than cycling through the heap and deadline index each phase.
+        // ORDER-FREE: each chunk is released on its own; the gate closures only read the level
         self.held_chunks.retain(|key| {
             if !can_tick(ChunkPos::unpack(*key)) {
                 return true;

@@ -56,7 +56,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             .mobs
             .iter()
             .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
-            .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([197, 0, 0, 1]))
+            .find(|&id| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id) == Some([197, 0, 0, 1]))
             .unwrap();
         assert_eq!(
             lp.common
@@ -111,7 +111,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 .map(|(key, _)| key)
                 .find(|&key| {
                     let id = lp.common.lv.store.base(key).unwrap().id.get();
-                    lp.common.lv.persist.uuid_of(id) == Some([197, 0, n, 2])
+                    sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id) == Some([197, 0, n, 2])
                 })
                 .unwrap();
             let p_id = lp.common.lv.store.base(p_key).unwrap().id.get();
@@ -153,7 +153,7 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
                 }
             }
             if n == 1 {
-                assert_eq!(lp.common.lv.persist.uuid_of(p_id), Some([197, 0, n, 2]));
+                assert_eq!(sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, p_id), Some([197, 0, n, 2]));
                 // The expected value is the actual admitted input, never an injected model field.
                 assert_eq!(expected, parse("{blocks:\"minecraft:chorus_flower\"}"));
             }

@@ -132,6 +132,21 @@ pub(in crate::game) fn entity_counts(lv: &CommonLevel) -> EntityCountView<'_> {
     EntityCountView { store: &lv.store }
 }
 
+/// The ids of the level's live entities, their dragon parts and the entities it holds a raw record for.
+fn level_entity_ids(lv: &CommonLevel) -> Vec<u32> {
+    let mut ids: Vec<u32> = lv.persist.raw.keys().copied().collect();
+    for (key, base) in lv.store.iter_live_bases() {
+        ids.push(base.id.get());
+        ids.extend(
+            lv.store
+                .part_aliases(key)
+                .iter()
+                .map(|(part, _)| part.get()),
+        );
+    }
+    ids
+}
+
 fn should_run_idle_maintenance(paused: bool) -> bool {
     !paused
 }
@@ -3831,7 +3846,7 @@ impl crate::game::ServerGame<'_> {
             let dim = self.server.levels.0.order[index];
             if dim == Dim::Overworld
                 || !self.server.levels.0.home(dim).is_some_and(|p| {
-                    (!p.common.world.chunks.is_empty() || !p.common.persist.uuids.is_empty())
+                    (!p.common.world.chunks.is_empty() || !p.common.store.is_empty())
                         && !p.server.streaming.has_unknown_tickets()
                 })
                 || self.should_tick_level(lp, dim)
@@ -4086,9 +4101,9 @@ impl crate::game::ServerGame<'_> {
         self.settle_frames(lp, depth)
             .map_err(|why| format!("frames did not settle: {why:?}"))?;
         // Its entities' attachments are saved with them; they leave memory too.
-        for id in lp.common.lv.persist.uuids.keys() {
-            self.common.entity_attachments.remove(id);
-            self.common.entity_attachments.remove_collider(*id);
+        for id in level_entity_ids(&lp.common.lv) {
+            self.common.entity_attachments.remove(&id);
+            self.common.entity_attachments.remove_collider(id);
         }
         life.add_progress(CloseProgress::ATTACHMENTS_RETIRED);
         Ok(())
@@ -4248,9 +4263,9 @@ impl crate::game::ServerGame<'_> {
             life.add_progress(CloseProgress::CAPABILITIES_INVALIDATED);
         }
         if !done.contains(CloseProgress::ATTACHMENTS_RETIRED) {
-            for id in lp.common.lv.persist.uuids.keys() {
-                self.common.entity_attachments.remove(id);
-                self.common.entity_attachments.remove_collider(*id);
+            for id in level_entity_ids(&lp.common.lv) {
+                self.common.entity_attachments.remove(&id);
+                self.common.entity_attachments.remove_collider(id);
             }
             life.add_progress(CloseProgress::ATTACHMENTS_RETIRED);
         }
@@ -4263,7 +4278,7 @@ impl crate::game::ServerGame<'_> {
             self.remove_level_fake_players(key.dim.id());
             life.add_progress(CloseProgress::FAKE_PLAYERS_REMOVED);
         }
-        let mut uuids = Vec::new();
+        let mut ids = Vec::new();
         if let Some(parts) = self.server.levels.0.faulted_parts_mut(key, ticket) {
             if !done.contains(CloseProgress::CAPABILITIES_INVALIDATED) {
                 let world = &mut parts.common.world;
@@ -4273,11 +4288,11 @@ impl crate::game::ServerGame<'_> {
                 life.add_progress(CloseProgress::CAPABILITIES_INVALIDATED);
             }
             if !done.contains(CloseProgress::ATTACHMENTS_RETIRED) {
-                uuids.extend(parts.common.persist.uuids.keys().copied());
+                ids.extend(level_entity_ids(parts.common));
             }
         }
         if !done.contains(CloseProgress::ATTACHMENTS_RETIRED) {
-            for id in &uuids {
+            for id in &ids {
                 self.common.entity_attachments.remove(id);
                 self.common.entity_attachments.remove_collider(*id);
             }

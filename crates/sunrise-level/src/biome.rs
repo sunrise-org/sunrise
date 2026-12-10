@@ -72,7 +72,8 @@ pub struct SpawnCost {
     pub charge: f64,
 }
 /// The `spawn_costs` of a `natural_mob_spawns` value.
-pub fn parse_costs(costs: &Value) -> HashMap<String, SpawnCost> {
+// LOOKUP
+pub fn parse_costs(costs: &Value) -> FxHashMap<String, SpawnCost> {
     costs
         .as_object()
         .into_iter()
@@ -92,9 +93,11 @@ pub fn parse_costs(costs: &Value) -> HashMap<String, SpawnCost> {
 #[derive(Clone, Debug)]
 pub struct BiomeInfo {
     /// `natural_mob_spawns` by category (creature, monster, ...).
-    pub spawns: HashMap<String, Vec<SpawnEntry>>,
+    // LOOKUP
+    pub spawns: FxHashMap<String, Vec<SpawnEntry>>,
     /// `natural_mob_spawns` spawn costs by entity type.
-    pub spawn_costs: HashMap<String, SpawnCost>,
+    // LOOKUP
+    pub spawn_costs: FxHashMap<String, SpawnCost>,
     /// The `gameplay/creature_world_gen_spawn_probability` attribute.
     pub creature_probability: f32,
     /// The `gameplay/increased_fire_burnout` attribute (jungles, swamps, peaks,
@@ -270,7 +273,7 @@ impl BiomeInfo {
             Some("swamp") => GrassModifier::Swamp,
             _ => GrassModifier::None,
         };
-        let mut spawns: HashMap<String, Vec<SpawnEntry>> = HashMap::new();
+        let mut spawns: FxHashMap<String, Vec<SpawnEntry>> = FxHashMap::default(); // LOOKUP
         let natural = &attributes["minecraft:gameplay/natural_mob_spawns"];
         // A modifier object ({argument, modifier: overlay}) or the plain value;
         // the overlay over the dimension's empty default is the biome's value.
@@ -621,8 +624,8 @@ impl Biomes {
         if self.list.is_empty() {
             static DEFAULT: OnceLock<BiomeInfo> = OnceLock::new();
             return DEFAULT.get_or_init(|| BiomeInfo {
-                spawns: HashMap::new(),
-                spawn_costs: HashMap::new(),
+                spawns: FxHashMap::default(),
+                spawn_costs: FxHashMap::default(),
                 creature_probability: 0.0,
                 increased_fire_burnout: false,
                 name: "minecraft:plains".to_owned(),

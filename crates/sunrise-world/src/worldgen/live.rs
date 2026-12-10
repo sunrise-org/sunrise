@@ -31,11 +31,11 @@ pub struct LiveFeatures {
     blocks: FeatureBlocks,
     configured: Cache<FeatureDefinition>,
     placed: Cache<PlacedFeatureDefinition>,
-    configured_ids: OnceLock<BTreeSet<String>>,
-    placed_ids: OnceLock<BTreeSet<String>>,
-    provider_ids: OnceLock<BTreeSet<String>>,
+    configured_ids: OnceLock<BTreeSet<String>>, // LOOKUP
+    placed_ids: OnceLock<BTreeSet<String>>,     // LOOKUP
+    provider_ids: OnceLock<BTreeSet<String>>,   // LOOKUP
     configured_tags: OnceLock<BTreeMap<String, Vec<String>>>, // LOOKUP
-    placed_tags: OnceLock<BTreeMap<String, Vec<String>>>,     // LOOKUP
+    placed_tags: OnceLock<BTreeMap<String, Vec<String>>>, // LOOKUP
     /// `BiomeGenerationSettings.getBoneMealFeatures` per biome, in vanilla order.
     bone_meal: Vec<Vec<String>>,
     /// Temperature settings per biome (`Biome.getTemperature`).

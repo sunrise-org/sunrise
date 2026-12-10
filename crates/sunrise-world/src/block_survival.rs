@@ -236,8 +236,8 @@ impl<'r> BlockSurvivalRegistry<'r> {
             .rules
             .keys()
             .chain(definitions.ignition_odds.keys()) // ORDER-FREE: sorted keys
+            // ORDER-FREE: any unknown name gives the same error
             .chain(definitions.fence_gates.iter())
-        // ORDER-FREE: sorted keys
         {
             if registry.default_state(name).is_none() {
                 return Err(invalid("unknown block survival definition"));

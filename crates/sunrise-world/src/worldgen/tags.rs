@@ -111,8 +111,8 @@ pub struct TagDefinitions {
 }
 #[derive(Clone, Debug)]
 pub struct BuiltTags<T> {
-    pub tags: BTreeMap<String, Vec<T>>,
-    pub missing: BTreeMap<String, Vec<TagEntryWithSource>>,
+    pub tags: BTreeMap<String, Vec<T>>,                     // LOOKUP
+    pub missing: BTreeMap<String, Vec<TagEntryWithSource>>, // LOOKUP
 }
 impl TagDefinitions {
     /// Start a registry's definitions with its built-in convention tags, before

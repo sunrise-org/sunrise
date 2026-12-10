@@ -2371,7 +2371,7 @@ pub(in crate::game) mod mod_container_tests {
 #[cfg(test)]
 pub(in crate::game) mod capacity_tests {
     use super::{Containers, Kind, LevelEntities, View};
-    use std::collections::HashSet;
+    use sunrise_core::fast_hash::FxHashSet;
     use sunrise_items::items::ItemStack;
     use sunrise_level::{brewing::Brewing, containers::BlockEntity};
 
@@ -2396,8 +2396,8 @@ pub(in crate::game) mod capacity_tests {
         let behaviours = sunrise_world::level::Behaviours::load(registry, &root).unwrap();
         let brewing = Brewing {
             recipes: Vec::new(),
-            reagents: HashSet::new(),
-            inputs: HashSet::from(["minecraft:potion".to_owned()]),
+            reagents: FxHashSet::default(),
+            inputs: FxHashSet::from_iter(["minecraft:potion".to_owned()]),
         };
         let air = registry.default_state("minecraft:air").unwrap();
         let mut world = sunrise_level::world::World::new(air, 0);

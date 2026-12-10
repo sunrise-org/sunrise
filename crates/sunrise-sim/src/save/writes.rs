@@ -1364,7 +1364,7 @@ mod tests {
         let open = || SaveDir::new(dir.path().to_path_buf(), LevelShape::OVERWORLD, None);
         let tables = Arc::new(SaveTables {
             block_names: Vec::new(),
-            block_ids: HashMap::new(),
+            block_ids: FxHashMap::default(),
             default_state: Vec::new(),
             block_entity: Vec::new(),
             heightmaps: crate::assets::Properties::for_tests(&[]),

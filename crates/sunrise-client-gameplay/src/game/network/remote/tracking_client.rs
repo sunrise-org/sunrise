@@ -193,6 +193,27 @@ impl crate::game::ClientGame<'_> {
         position: [f64; 3],
         rotation: [f32; 3],
     ) {
+        let uuid = self
+            .client
+            .remote
+            .as_ref()
+            .and_then(|r| r.level_entity_uuids.get(&id))
+            .copied()
+            .map(sunrise_sim::lan::playerdata::uuid_ints)
+            .unwrap_or_default();
+        self.spawn_entity_with_uuid(lp, id, uuid, kind, position, rotation);
+    }
+
+    /// `spawn_entity` with the UUID given, so the store carries it from the first tick.
+    pub fn spawn_entity_with_uuid(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        uuid: [i32; 4],
+        kind: &str,
+        position: [f64; 3],
+        rotation: [f32; 3],
+    ) {
         self.detach_remote_tracking_entity(lp, id);
         let [yaw, pitch, head] = rotation;
         let at = Vec3::new(position[0], position[1], position[2]);
@@ -232,14 +253,6 @@ impl crate::game::ClientGame<'_> {
         let bounds = mob
             .as_ref()
             .map_or_else(|| self.spawn_bounds(kind, at), |mob| mob.bounds_at(at));
-        let uuid = lp
-            .common
-            .lv
-            .persist
-            .uuids
-            .get(&(id as u32))
-            .copied()
-            .unwrap_or_default();
         let key = self.admit_replica(
             id,
             kind,

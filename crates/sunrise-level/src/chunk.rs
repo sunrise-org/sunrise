@@ -835,7 +835,7 @@ pub struct Chunk {
     /// Saved data Sunrise keeps but does not simulate (save.rs).
     pub saved: Option<Arc<ChunkExtras>>,
     /// Validated container limits, rebuilt on chunk admission and extras writes.
-    pub container_stack_limits: std::collections::HashMap<(i32, i32, i32), u32>,
+    pub container_stack_limits: crate::fast_hash::FxHashMap<(i32, i32, i32), u32>, // LOOKUP
     /// Generated or legacy terrain-embedded entities, spawned on arrival.
     pub entities: Vec<Tag>,
     /// Independent entity-region snapshot read by the worker. The level may

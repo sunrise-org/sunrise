@@ -307,7 +307,7 @@ impl crate::game::ClientGame<'_> {
             let holder = if player {
                 Some(name.clone())
             } else {
-                lp.common.lv.persist.uuids.get(&wire).map(|u| uuid_text(*u))
+                self.client_entity_uuid(wire).map(uuid_text)
             };
             // LivingEntityRenderer.shouldShowName with team rules, then MobRenderer's name or crosshair check.
             let team = if player {
@@ -519,7 +519,7 @@ impl crate::game::ClientGame<'_> {
                 .unwrap_or(shown);
             let mut lines = Vec::new();
             let mut lift = 0.0;
-            let holder = lp.common.lv.persist.uuids.get(&wire).map(|u| uuid_text(*u));
+            let holder = self.client_entity_uuid(wire).map(uuid_text);
             if distance_sqr < a.below_name_distance().powi(2)
                 && let Some(score) = holder.and_then(|h| self.below_name_text(&h))
             {

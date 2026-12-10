@@ -12,6 +12,7 @@ use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_gameplay::game::server_side::persist::ChunkKey;
 use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
 use sunrise_gameplay_common::game::Dim;
+use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
 use sunrise_gameplay_common::game::general::{
     GeneralEntityRecord, GeneralRow, GeneralTypeEnvelope, Tag, Target, Vec3, format, general_key,
     limits, nbt_size, record_from_compound,
@@ -609,12 +610,12 @@ fn general_tree_loads_joins_and_saves_one_record() {
             assert_eq!(row_of(lp, root_id).payload_bytes, b"payload");
             assert_eq!(row_of(lp, root_id).payload_version, 3);
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&root_id),
-                Some(&[1, 2, 3, 4])
+                entity_uuid_of(&lp.common.lv.store, root_id),
+                Some([1, 2, 3, 4])
             );
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&rider_id),
-                Some(&[9, 9, 9, 9])
+                entity_uuid_of(&lp.common.lv.store, rider_id),
+                Some([9, 9, 9, 9])
             );
             // One record per root, the rider inside it, the payload as loaded.
             let saved = saved_chunk(game, lp, (0, 0));
@@ -1649,7 +1650,7 @@ fn killing_or_removing_a_general_row_keeps_its_passengers_in_the_level() {
                     game.native_removals_flush(lp);
                 }
                 assert!(!has_row(lp, root.id().get()));
-                assert!(!lp.common.lv.persist.uuids.contains_key(&root.id().get()));
+                assert_eq!(entity_uuid_of(&lp.common.lv.store, root.id().get()), None);
                 assert_eq!(
                     root.position(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -2211,12 +2212,12 @@ fn no_save_rider_is_omitted_from_saved_tree() {
             assert_eq!(row_of(lp, root_id).payload_bytes, b"payload");
             assert_eq!(row_of(lp, root_id).payload_version, 3);
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&root_id),
-                Some(&[1, 2, 3, 4])
+                entity_uuid_of(&lp.common.lv.store, root_id),
+                Some([1, 2, 3, 4])
             );
             assert_eq!(
-                lp.common.lv.persist.uuids.get(&rider_id),
-                Some(&[9, 9, 9, 9])
+                entity_uuid_of(&lp.common.lv.store, rider_id),
+                Some([9, 9, 9, 9])
             );
             // One record per root, the rider inside it, the payload as loaded.
             let saved = saved_chunk(game, lp, (0, 0));

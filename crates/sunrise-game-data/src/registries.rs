@@ -253,6 +253,7 @@ impl Registries {
             "minecraft:predicate",
             "minecraft:item_modifier",
         ];
+        // ORDER-FREE: keyed inserts into a BTreeMap
         for (name, entry) in r["by_registry"].as_object().into_iter().flatten() {
             // ORDER-FREE: keyed inserts into a BTreeMap
             if RELOADED.contains(&name.as_str()) || self.by_registry.contains_key(name) {
@@ -281,12 +282,14 @@ impl Registries {
             self.block_entities = strings(&r["block_entities"]).into_iter().collect();
         }
         if self.block_tag_members.is_empty() {
+            // ORDER-FREE: keyed inserts into a BTreeMap
             for (tag, members) in r["block_tag_members"].as_object().into_iter().flatten() {
                 // ORDER-FREE: keyed inserts into a BTreeMap
                 self.block_tag_members.insert(tag.clone(), strings(members));
             }
         }
         if self.clock_time_markers.is_empty() {
+            // ORDER-FREE: keyed inserts into a BTreeMap
             for (clock, markers) in r["clock_time_markers"].as_object().into_iter().flatten() {
                 // ORDER-FREE: keyed inserts into a BTreeMap
                 self.clock_time_markers
@@ -294,6 +297,7 @@ impl Registries {
             }
         }
         if self.advancement_criteria.is_empty() {
+            // ORDER-FREE: keyed inserts into a BTreeMap
             for (id, criteria) in r["advancement_criteria"].as_object().into_iter().flatten() {
                 // ORDER-FREE: keyed inserts into a BTreeMap
                 self.advancement_criteria
@@ -335,6 +339,7 @@ impl Registries {
             self.entity_types.sort();
             self.entity_types.dedup();
         }
+        // ORDER-FREE: keyed inserts into a BTreeMap
         for (name, ids) in &e.by_registry {
             // ORDER-FREE: keyed inserts into a BTreeMap
             if !self.by_registry.contains_key(name) {

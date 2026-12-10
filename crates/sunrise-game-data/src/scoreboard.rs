@@ -966,8 +966,8 @@ impl Scoreboard {
         if let Some(list) = self.by_criteria.get_mut(&criteria) {
             list.retain(|n| n != name);
         }
+        // ORDER-FREE: each holder mutated independently
         for s in self.scores.values_mut() {
-            // ORDER-FREE: each holder mutated independently
             s.remove(name);
         }
     }

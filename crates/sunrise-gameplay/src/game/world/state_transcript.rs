@@ -564,14 +564,12 @@ fn passive_uuid(
     id: u32,
     live: Option<[i32; 4]>,
 ) -> Option<u128> {
-    let words = live
-        .or_else(|| lp.common.lv.persist.uuid_of(id))
-        .or_else(|| {
-            let Tag::IntArray(words) = lp.common.lv.persist.raw.get(&id)?.get("UUID")? else {
-                return None;
-            };
-            words.as_slice().try_into().ok()
-        })?;
+    let words = live.or_else(|| {
+        let Tag::IntArray(words) = lp.common.lv.persist.raw.get(&id)?.get("UUID")? else {
+            return None;
+        };
+        words.as_slice().try_into().ok()
+    })?;
     Some(ints_uuid(words))
 }
 

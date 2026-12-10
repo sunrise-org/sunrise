@@ -10,7 +10,6 @@ use sunrise_core::{
     geometry::Vec3,
     random::{LevelRandom, RandomSource},
 };
-use sunrise_gameplay_common::entity_uuids::EntityUuids;
 use sunrise_sim::mobs::MobRows as _;
 use sunrise_sim::store::base::EntityBase;
 use sunrise_world::registry::BlockStateId;
@@ -28,7 +27,6 @@ pub(in crate::game) type Pos = (i32, i32, i32);
 pub struct Host<'a> {
     pub(in crate::game) rows: &'a mut LentMobs<'static>,
     pub(in crate::game) added: Vec<NewMob>,
-    pub(in crate::game) uuids: &'a mut EntityUuids,
     pub(in crate::game) creaking: Option<Arc<MobType>>,
     pub(in crate::game) next_entity: &'a mut u32,
     pub(in crate::game) spawning: bool,
@@ -61,29 +59,29 @@ impl HeartHost for Host<'_> {
         }
     }
     fn mob_for_uuid(&self, uuid: [i32; 4]) -> Option<u32> {
-        self.uuids
-            .iter()
-            .find(|(id, u)| **u == uuid && self.mob(**id).is_some())
-            .map(|(id, _)| *id)
-    }
-    fn uuid_for(&mut self, id: u32) -> [i32; 4] {
-        self.uuids
-            .get_or_insert_with(id, sunrise_sim::save::random_uuid)
+        let mut found = None;
+        self.rows.for_each(&mut |m, base| {
+            if found.is_none() && !m.removed && base.uuid == uuid {
+                found = Some(base.id.get());
+            }
+        });
+        found.or_else(|| {
+            self.added
+                .iter()
+                .find(|n| n.base.uuid == uuid && !n.mob.removed)
+                .map(|n| n.base.id.get())
+        })
     }
     fn creaking_type(&self) -> Option<Arc<MobType>> {
         self.creaking.clone()
     }
-    fn create_mob(&mut self, kind: Arc<MobType>, _: Vec3) -> (u32, Mob) {
+    fn create_mob(&mut self, kind: Arc<MobType>, _: Vec3) -> (u32, [i32; 4], Mob) {
         let id = commit_next_entity_id(self.next_entity);
         // `LivingEntity.<init>`: the mob's own random draws its UUID first.
         let (own, uuid) = sunrise_sim::mobs::living_random();
-        self.uuids.insert(id, uuid);
-        (id, Mob::with_random(kind, 0.0, own))
+        (id, uuid, Mob::with_random(kind, 0.0, own))
     }
-    fn add_mob(&mut self, id: u32, at: Vec3, m: Mob) {
-        let uuid = self
-            .uuids
-            .get_or_insert_with(id, sunrise_sim::save::random_uuid);
+    fn add_mob(&mut self, id: u32, uuid: [i32; 4], at: Vec3, m: Mob) {
         if let Some(new_mob) = crate::game::ServerGame::unadmitted_mob(id, uuid, at, m) {
             self.added.push(new_mob);
         }
@@ -122,7 +120,6 @@ impl crate::game::ServerGame<'_> {
             &mut Vec<HeartEvent>,
         ),
     ) -> Result<()> {
-        let mut uuids = std::mem::take(&mut lp.common.lv.persist.uuids);
         let mut next_entity = self.server.next_entity;
         let mut random = lp.common.lv.world.random.get().clone();
         let spawning = self.spawning_monsters();
@@ -150,7 +147,6 @@ impl crate::game::ServerGame<'_> {
             let mut host = Host {
                 rows,
                 added: Vec::new(),
-                uuids: &mut uuids,
                 creaking,
                 next_entity: &mut next_entity,
                 spawning,
@@ -158,7 +154,6 @@ impl crate::game::ServerGame<'_> {
             f(heart, w.as_ref(), &mut random, &mut host, &mut events);
             host.added
         });
-        lp.common.lv.persist.uuids = uuids;
         self.server.next_entity = next_entity;
         *lp.common.lv.world.random.get_mut() = random;
         for new_mob in added {

@@ -1148,7 +1148,8 @@ mod mod_spawn_rule_tests {
                     "minecraft:zombie".to_owned(),
                     "minecraft:shulker".to_owned(),
                 ]
-                .into(),
+                .into_iter()
+                .collect(),
             );
             data.placements
                 .insert("minecraft:zombie".to_owned(), Placement::OnGround);

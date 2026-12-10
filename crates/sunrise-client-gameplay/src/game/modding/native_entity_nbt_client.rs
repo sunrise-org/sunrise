@@ -118,7 +118,7 @@ impl ClientGame<'_> {
         };
         let items = self.items();
         let registry = c.pack.assets.registry;
-        let stored_uuid = |id: u32| lp.common.lv.persist.uuids.get(&id).copied();
+        let stored_uuid = |id: u32| self.client_entity_uuid(id);
         let holder_tag = |holder| {
             leash::to_nbt(
                 holder,

@@ -143,7 +143,11 @@ fn frame_adoption(glow_first: bool) {
                     .clone();
                 let mut tag = sunrise_sim::entity_nbt::item_frame_to_nbt(
                     &frame,
-                    *lp.common.lv.persist.uuids.get(&id).unwrap(),
+                    sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                        &lp.common.lv.store,
+                        id,
+                    )
+                    .unwrap(),
                     None,
                     &Default::default(),
                 );

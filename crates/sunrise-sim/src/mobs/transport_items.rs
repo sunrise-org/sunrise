@@ -527,6 +527,7 @@ impl Transport {
                     continue;
                 };
                 list.sort();
+                // ORDER: LevelChunk.blockEntities
                 let mut map: JavaHashMap<PosKey, ()> = JavaHashMap::default();
                 for p in list.iter() {
                     map.put(PosKey(*p), ());

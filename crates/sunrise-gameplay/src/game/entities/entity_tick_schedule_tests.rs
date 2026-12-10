@@ -20,7 +20,7 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::{
     Dim, SideGame as _,
     chat_common::ChatCommonGameExt1 as _,
-    commands_common::{Target, target_id},
+    commands_common::{Target, entity_uuid_of, target_id},
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
     test_fixtures::run_with_game_stack,
 };
@@ -2417,20 +2417,6 @@ fn parked_guest_views_match_full_turns_across_level_tick() {
                     direct_bench_bodies(game, lp, 4, 3, 3);
                     let receivers = install_bench_guests(game, lp, 3);
                     equip_parked_guests(game, lp);
-                    let ids: Vec<u32> = lp
-                        .common
-                        .lv
-                        .bodies
-                        .mobs
-                        .iter()
-                        .map(|(key, _)| key)
-                        .chain(lp.common.lv.bodies.armor_stands.iter().map(|(key, _)| key))
-                        .chain(lp.common.lv.bodies.boats.iter().map(|(key, _)| key))
-                        .map(|key| row_id(lp, key))
-                        .collect();
-                    for id in ids {
-                        lp.common.lv.persist.uuids.insert(id, [0, 0, 0, id as i32]);
-                    }
                     let guest_keys: Vec<(u32, _)> = game
                         .server
                         .lan
@@ -3315,8 +3301,7 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
         let old_at = [2.5, 100.0, 2.5];
         game.add_primed_tnt(lp, BlockPos::new(2, 100, 2), 0.0, 80, None, None);
         let old = row_id(lp, ordered(&lp.common.lv.bodies.tnts)[0].0);
-        let old_uuid = [31, 32, 33, 34];
-        lp.common.lv.persist.uuids.insert(old, old_uuid);
+        let old_uuid = entity_uuid_of(&lp.common.lv.store, old).unwrap();
         let sand = game
             .pack
             .assets
@@ -3334,11 +3319,15 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
                 Default::default(),
             )
             .unwrap();
+        let falling_uuid = entity_uuid_of(&lp.common.lv.store, falling).unwrap();
 
         game.tick_world(lp, false).unwrap();
         assert_eq!(ordered(&lp.common.lv.bodies.tnts)[0].1.fuse, 80);
         assert_eq!(ordered(&lp.common.lv.bodies.falling)[0].1.age, 0);
-        assert!(lp.common.lv.persist.uuids.get(&falling).is_none());
+        assert_eq!(
+            entity_uuid_of(&lp.common.lv.store, falling),
+            Some(falling_uuid)
+        );
 
         let rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);
         let mut guest_key = None;
@@ -3365,14 +3354,7 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
             "{fuse:80s,UUID:[I;51,52,53,54]}",
         ));
 
-        const FALLING_UUID: [i32; 4] = [-67292236, -1226554377, -1557423164, 1502284904];
-        sunrise_sim::save::with_test_uuid_counter(0x5EED_5EED_5EED_5EED, || {
-            game.tick_world(lp, true).unwrap();
-            assert_eq!(
-                sunrise_sim::save::random_uuid(),
-                [657098037, 723603407, -1403446301, -1901273111]
-            );
-        });
+        game.tick_world(lp, true).unwrap();
         let mut pairs = Vec::new();
         let mut packet_ids = Vec::new();
         for out in rx.try_iter() {
@@ -3414,10 +3396,10 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
             a
         };
         assert_eq!(find(old).uuid, ints_uuid(old_uuid));
-        assert_eq!(find(falling).uuid, ints_uuid(FALLING_UUID));
+        assert_eq!(find(falling).uuid, ints_uuid(falling_uuid));
         assert_eq!(
-            lp.common.lv.persist.uuids.get(&falling),
-            Some(&FALLING_UUID)
+            entity_uuid_of(&lp.common.lv.store, falling),
+            Some(falling_uuid)
         );
         assert_eq!(find(late).uuid, ints_uuid([51, 52, 53, 54]));
         assert_eq!(find(falling).data, sand.0 as i32);

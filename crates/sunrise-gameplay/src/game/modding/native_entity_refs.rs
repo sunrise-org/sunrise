@@ -914,7 +914,7 @@ impl crate::game::ServerGame<'_> {
                 return Some(self.server.players.header(key)?.identity.uuid);
             }
             Target::Guest(conn) => return self.command_guest(conn).map(|g| g.uuid),
-            _ => self.uuid_for(lp, entity.id().get()),
+            _ => self.entity_uuid_in_level(lp, entity.id().get())?,
         };
         Some(uuid_from_words(words))
     }

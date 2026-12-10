@@ -38,6 +38,7 @@ pub use lifecycle::{RetireFailed, SaveClosed};
 mod writes;
 use writes::{EvictionWrites, Outstanding, Writer};
 
+use crate::fast_hash::FxHashMap;
 use crate::{
     Result,
     beehive::BeehiveExt,
@@ -280,7 +281,7 @@ pub fn json_tag(value: &serde_json::Value) -> Tag {
 pub struct SaveTables {
     /// Block registry IDs (`BlockId`, scheduled tick types) in registry order.
     block_names: Vec<String>,
-    block_ids: HashMap<String, u16>,
+    block_ids: FxHashMap<String, u16>, // LOOKUP
     /// Default state of each state's block, to write vanilla's short palette form.
     default_state: Vec<bool>,
     block_entity: Vec<bool>,
@@ -330,7 +331,7 @@ impl SaveTables {
     pub(crate) fn for_heightmaps(heightmaps: crate::assets::Properties) -> Self {
         Self {
             block_names: Vec::new(),
-            block_ids: HashMap::new(),
+            block_ids: FxHashMap::default(),
             default_state: Vec::new(),
             block_entity: Vec::new(),
             heightmaps,
@@ -615,7 +616,7 @@ fn upgrade_record<'a>(
 }
 /// Chunk and entity records waiting for the writer thread, by (entities?,
 /// x, z): reads see them before the region files do.
-type PendingWrites = Mutex<HashMap<(Folder, i32, i32), (u64, Record)>>;
+type PendingWrites = Mutex<FxHashMap<(Folder, i32, i32), (u64, Record)>>; // LOOKUP
 /// The region folders of a dimension.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Folder {

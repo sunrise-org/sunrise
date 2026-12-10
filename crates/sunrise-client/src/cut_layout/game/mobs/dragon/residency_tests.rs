@@ -80,7 +80,13 @@ fn singleton_dragon_load_keeps_state_and_reserves_nine_ids() {
             assert_eq!(dragon.health, 73.0);
             assert_eq!(lp.common.lv.bodies.dragons.iter().len(), 1);
             assert_eq!(game.server.next_entity, before + 9);
-            assert_eq!(lp.common.lv.persist.uuids.get(&dragon.id), Some(&uuid));
+            assert_eq!(
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    dragon.id
+                ),
+                Some(uuid)
+            );
             game.load_dragon(lp, tag, Some(uuid));
             assert_eq!(game.server.next_entity, before + 9);
             assert_eq!(dragon_body(lp).unwrap().id, before + 1);
@@ -119,7 +125,10 @@ fn singleton_fight_dragon_install_reserves_nine_ids() {
             assert_eq!(lp.common.lv.bodies.dragons.iter().len(), 1);
             assert_eq!(
                 lp.lv.fight.dragon_uuid,
-                lp.common.lv.persist.uuids.get(&dragon.id).copied()
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    dragon.id
+                )
             );
         });
     });
@@ -445,7 +454,11 @@ fn the_dragons_killing_blow_fires_the_living_death_hooks() {
                     probe.sit_on_death.store(false, Ordering::SeqCst);
                     clear(&probe);
                     let id = spawn_one_hp(game, lp);
-                    lp.lv.fight.dragon_uuid = lp.common.lv.persist.uuids.get(&id).copied();
+                    lp.lv.fight.dragon_uuid =
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                            &lp.common.lv.store,
+                            id,
+                        );
                     lp.lv.fight.killed = false;
                     lp.lv.fight.previously_killed = false;
                     discard_orbs(game, lp);

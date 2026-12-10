@@ -112,8 +112,8 @@ impl<'a> Plan<'a> {
                 .collect::<std::result::Result<_, _>>()?,
             _ => return Err("facts.json: no states".into()),
         };
+        // LOOKUP
         let defaults: BTreeMap<String, u32> = match facts.at("defaults") {
-            // LOOKUP
             Some(J::Obj(o)) => o
                 .iter()
                 .filter_map(|(k, v)| Some((k.clone(), v.as_u32()?)))
@@ -349,17 +349,17 @@ impl<'a> Plan<'a> {
                 }
                 let combos = combinations(&decl.state_properties, &decl.default_state)
                     .map_err(|e| format!("{}: {e}", decl.id))?;
-                let mut known: BTreeMap<String, BTreeSet<String>> =
-                    decl // LOOKUP
-                        .state_properties
-                        .iter()
-                        .map(|(name, property)| {
-                            (
-                                name.clone(),
-                                property.values().into_iter().map(str::to_owned).collect(),
-                            )
-                        })
-                        .collect();
+                // LOOKUP
+                let mut known: BTreeMap<String, BTreeSet<String>> = decl
+                    .state_properties
+                    .iter()
+                    .map(|(name, property)| {
+                        (
+                            name.clone(),
+                            property.values().into_iter().map(str::to_owned).collect(),
+                        )
+                    })
+                    .collect();
                 for id in states.clone() {
                     if let Some(J::Obj(own)) = properties(id) {
                         for (name, value) in own {
@@ -1607,8 +1607,8 @@ impl<'a> Plan<'a> {
                     "state".into(),
                     Tag::Int((block.rename.first as usize + offset) as i32),
                 );
+                // ORDER-FREE: sorted keys
                 for (channel, variants) in &block.context_shapes {
-                    // ORDER-FREE: sorted keys
                     let shape = &variants[offset];
                     let key: Vec<_> = shape
                         .boxes()

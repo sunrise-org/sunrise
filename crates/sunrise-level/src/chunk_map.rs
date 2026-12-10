@@ -115,7 +115,7 @@ pub enum ChunkMembershipDelta {
 pub struct ChunkMap {
     columns: Columns,
     // The x-then-z projection of visible membership; gameplay still iterates the hash map.
-    ordered: BTreeSet<Key>,
+    ordered: BTreeSet<Key>, // ORDER: Sunrise x-then-z resident order, no vanilla field
     /// In-range coordinates already uniquely index their ring slots. Only hidden occupants
     /// need a modulo index. They retain their blocks, attachments and light, but none of
     /// the normal map reads (including mesh/tick membership) can see them.
@@ -323,6 +323,7 @@ impl ChunkMap {
             .copied()
             .filter(|&key| !range.contains(key) && !self.far.contains(&key))
             .collect();
+        // ORDER-FREE: each column moves to its own client cache slot
         for &key in &hidden {
             let chunk = self
                 .columns

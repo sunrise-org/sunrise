@@ -166,16 +166,12 @@ impl crate::game::ClientGame<'_> {
             ),
         };
         let row = RemoteGeneral::new(type_slot, uuid, position, rotation, render_attachments);
-        lp.common
-            .lv
-            .persist
-            .uuids
-            .insert(id as u32, sunrise_sim::lan::playerdata::uuid_ints(uuid));
         // Tracked: the id-keyed move, position sync, teleport and removal handlers apply.
         // Snapshot any old emitter body before publishing this new row.
-        self.spawn_entity(
+        self.spawn_entity_with_uuid(
             lp,
             id,
+            sunrise_sim::lan::playerdata::uuid_ints(uuid),
             &type_key,
             position,
             [rotation[0], rotation[1], rotation[0]],

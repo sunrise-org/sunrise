@@ -127,7 +127,7 @@ pub(super) fn write_region_records(
 
 #[derive(Default)]
 pub(super) struct RegionWriteOutcome {
-    pub(super) failed_records: BTreeMap<(i32, i32), std::io::Error>,
+    pub(super) failed_records: BTreeMap<(i32, i32), std::io::Error>, // LOOKUP
     pub(super) sync_error: Option<std::io::Error>,
 }
 

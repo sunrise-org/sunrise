@@ -191,7 +191,7 @@ impl crate::game::ServerGame<'_> {
         if p.owner_ref.is_none() {
             let owner = match p.owner {
                 Some(Who::Player) => Some(self.acting_player_uuid(lp)),
-                Some(Who::Mob(owner)) => Some(self.uuid_for(lp, owner)),
+                Some(Who::Mob(owner)) => self.entity_uuid_in_level(lp, owner),
                 None => None,
             };
             p.owner_ref = owner.map(|uuid| {
@@ -1257,7 +1257,7 @@ impl crate::game::ServerGame<'_> {
             &mut new.base,
             params,
         );
-        self.transfer_conversion_identity(lp, from_id, id);
+        self.transfer_conversion_identity(lp, from_id, id, new.base.uuid);
         if matches!(from.species(), Species::Zombie | Species::Husk) {
             let at = from_base.position().components();
             let special = self.common.local_difficulty(&lp.common, at).special();
@@ -1380,7 +1380,6 @@ impl crate::game::ServerGame<'_> {
             Mob::with_random(t, yaw, own),
         )?;
         // `EntityType.create` constructs the mob before `finalizeSpawn`.
-        lp.common.lv.persist.uuids.insert(id, uuid);
         self.initialize_unpublished_mob(lp, id, &kind);
         self.flush_unjoined_mob_parts(lp, id, &mut new.mob);
         new.mob.persistent = persistent;

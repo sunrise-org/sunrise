@@ -186,7 +186,6 @@ pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
             for (id, uuid) in [(91, [0, 0, 0, 91]), (92, [0, 0, 0, 4])] {
                 admit_mob(game, lp, id, uuid, at, Mob::new(kind.clone(), 0.0));
             }
-            lp.common.lv.persist.uuids.insert(92, [0, 0, 0, 4]);
             lp.common
                 .pl
                 .player

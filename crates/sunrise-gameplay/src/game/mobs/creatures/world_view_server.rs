@@ -91,12 +91,11 @@ impl sunrise_sim::mobs::WhoLookup for crate::game::server_side::ServerAtRef<'_, 
 
     fn mob_uuid(&self, id: u32) -> Option<[i32; 4]> {
         let lv = &self.lp.common.lv;
-        let stored = mod_api::EntityId::new(id)
+        mod_api::EntityId::new(id)
             .and_then(|eid| lv.store.by_id(eid))
             .and_then(|occupant| occupant.entity_key())
             .and_then(|key| lv.store.base(key))
-            .map(|base| base.uuid);
-        stored.or_else(|| lv.persist.uuids.get(&id).copied())
+            .map(|base| base.uuid)
     }
 }
 

@@ -24,11 +24,6 @@ impl ServerGame<'_> {
         let random = random.unwrap_or_else(|| spill::prepare_item_random(velocity));
         advance_entity_id_counter(&mut self.server.next_entity);
         let p = Vec3::new(position[0], position[1], position[2]);
-        lp.common
-            .lv
-            .persist
-            .uuids
-            .insert(self.server.next_entity, random.uuid);
         let velocity = velocity.unwrap_or(random.velocity);
         let mut base = EntityBase::new(
             mod_api::EntityId::new(self.server.next_entity)

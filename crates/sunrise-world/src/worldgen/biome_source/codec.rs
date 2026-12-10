@@ -41,7 +41,7 @@ pub enum BiomeSourceDefinition {
 }
 #[derive(Clone, Debug)]
 pub struct BiomeSourceCatalog {
-    biomes: BTreeSet<String>,
+    biomes: BTreeSet<String>,            // LOOKUP
     tags: BTreeMap<String, Vec<String>>, // LOOKUP
     presets: BTreeSet<String>,           // LOOKUP
 }

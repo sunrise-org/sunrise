@@ -510,7 +510,7 @@ impl Special {
                         .map(|item| ItemStack::new(item, 1))
                         .collect(),
                 };
-                let dyes: Vec<(ItemStack, u32)> = dye_stacks
+                let dye_entries: Vec<(ItemStack, u32)> = dye_stacks
                     .into_iter()
                     .filter_map(|stack| {
                         // The displayed stack's effective component decides both
@@ -522,17 +522,17 @@ impl Special {
                     })
                     .collect();
                 let targets = &target.order;
-                let all: Vec<ItemStack> = (0..targets.len() * dyes.len())
+                let all: Vec<ItemStack> = (0..targets.len() * dye_entries.len())
                     .map(|i| {
                         let mut made = result.create();
                         made.item = Arc::from(targets[i % targets.len()].as_str());
-                        made.data_mut().dyed_color = Some(dyes[i / targets.len()].1 as i32);
+                        made.data_mut().dyed_color = Some(dye_entries[i / targets.len()].1 as i32);
                         made
                     })
                     .take(16)
                     .collect();
                 let mut shown_dye = dye.clone();
-                shown_dye.shown = Some(dyes.into_iter().map(|(stack, _)| stack).collect());
+                shown_dye.shown = Some(dye_entries.into_iter().map(|(stack, _)| stack).collect());
                 // With every dye entry filtered out vanilla resolves no result:
                 // an empty stack, not the recipe's template.
                 let first = if all.is_empty() {
@@ -1215,7 +1215,7 @@ impl Special {
     }
 }
 /// `DyedItemColor.applyDyes` over dye indexes.
-pub fn apply_dyes(current: Option<i32>, dyes: &[usize]) -> i32 {
+pub fn apply_dyes(current: Option<i32>, dye_indexes: &[usize]) -> i32 {
     let (mut r, mut g, mut b, mut intensity, mut n) = (0i32, 0i32, 0i32, 0i32, 0i32);
     let mut add = |rgb: u32| {
         let (red, green, blue) = (
@@ -1232,7 +1232,7 @@ pub fn apply_dyes(current: Option<i32>, dyes: &[usize]) -> i32 {
     if let Some(c) = current {
         add(c as u32);
     }
-    for d in dyes {
+    for d in dye_indexes {
         add(sunrise_level::dyes::DYES[*d].1);
     }
     let (red, green, blue) = (r / n, g / n, b / n);
@@ -1323,7 +1323,8 @@ pub struct Recipes {
     /// What mods added to the recipe property sets this load (`property_set`).
     pub(crate) property_additions: PropertyAdditions,
 }
-type CookIndex = HashMap<String, crate::fast_hash::FxHashMap<String, Vec<usize>>>;
+type CookIndex =
+    crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashMap<String, Vec<usize>>>; // LOOKUP
 /// `MinMaxBounds.Ints` as (min, max) with the given defaults.
 /// `TransmuteRecipe`'s `material_count` as the recipe parser reads it: a
 /// number is exact, an object's missing ends are 1 and 8, both kept in 1..8.
@@ -1475,7 +1476,7 @@ pub(crate) enum DecodedRecipe {
 
 pub(crate) struct ShapedPattern {
     rows: Vec<String>,
-    keys: std::collections::BTreeMap<char, Ingredient>,
+    keys: std::collections::BTreeMap<char, Ingredient>, // LOOKUP
 }
 
 /// One recipe file after its load's single decode pass.
@@ -2184,11 +2185,11 @@ fn decode_vanilla_recipe(
             let recipe = crate::brewing::BrewingRecipe {
                 id: qualified(name),
                 input: crate::brewing::PotionIngredient {
-                    items: input.items.clone(),
+                    items: input.items.iter().cloned().collect(),
                     potions: crate::brewing::PotionIngredient::parse_potions(&v["input"]),
                 },
                 reagent: crate::brewing::PotionIngredient {
-                    items: reagent.items.clone(),
+                    items: reagent.items.iter().cloned().collect(),
                     potions: crate::brewing::PotionIngredient::parse_potions(&v["reagent"]),
                 },
                 output: output.create(),
@@ -2235,7 +2236,7 @@ fn decode_vanilla_recipe(
                     // Decode each key symbol once (`ShapedRecipePattern.Data`),
                     // so repeated pattern symbols share one ingredient parse.
                     let key_map = v["key"].as_object()?;
-                    let mut keys = std::collections::BTreeMap::new();
+                    let mut keys = std::collections::BTreeMap::new(); // LOOKUP
                     for (symbol, value) in key_map {
                         let mut chars = symbol.chars();
                         let (Some(ch), None) = (chars.next(), chars.next()) else {

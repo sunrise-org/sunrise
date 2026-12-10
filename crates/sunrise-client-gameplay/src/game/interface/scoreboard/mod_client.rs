@@ -45,7 +45,15 @@ impl ActorTeams for ClientActors<'_> {
             .key_by_wire_i32(id as i32)
             .and_then(|key| self.client.replica_store.base(key))
             .map(|base| base.uuid)
-            .or_else(|| self.lv.persist.uuids.get(&id).copied())
+            .filter(|uuid| *uuid != [0; 4])
+            .or_else(|| {
+                self.client
+                    .remote
+                    .as_ref()
+                    .and_then(|r| r.level_entity_uuids.get(&(id as i32)))
+                    .copied()
+                    .map(sunrise_sim::lan::playerdata::uuid_ints)
+            })
     }
     fn tame_owner(&self, id: u32) -> Option<[i32; 4]> {
         let key = self.client.replicas.key_by_wire_i32(id as i32)?;
@@ -276,7 +284,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(name) = self.remote_player_name(id) {
             return self.common.score.board.players_team(name);
         }
-        let uuid = *lp.common.lv.persist.uuids.get(&id)?;
+        let uuid = self.client_entity_uuid(id)?;
         let own = uuid_text(uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
@@ -295,15 +303,7 @@ impl crate::game::ClientGame<'_> {
                 .remote
                 .as_ref()
                 .and_then(|r| r.level_uuids.get(&ints_uuid(uuid)).copied())
-                .and_then(|id| u32::try_from(id).ok())
-                .or_else(|| {
-                    lp.common
-                        .lv
-                        .persist
-                        .uuids
-                        .iter()
-                        .find_map(|(&id, &u)| (u == uuid).then_some(id))
-                })?;
+                .and_then(|id| u32::try_from(id).ok())?;
             let m = self
                 .client
                 .replicas
@@ -327,13 +327,7 @@ impl crate::game::ClientGame<'_> {
                 return Some(uuid_text(root));
             }
         }
-        lp.common
-            .lv
-            .persist
-            .uuids
-            .values()
-            .any(|&u| u == root)
-            .then(|| uuid_text(root))
+        None
     }
 }
 

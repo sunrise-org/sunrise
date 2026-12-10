@@ -59,7 +59,12 @@ fn lookup_order(
     let members = collect_game_all_entities(game, lp, level).unwrap();
     members
         .into_iter()
-        .filter_map(|e| lp.common.lv.persist.uuids.get(&e.id().get()).copied())
+        .filter_map(|e| {
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                &lp.common.lv.store,
+                e.id().get(),
+            )
+        })
         .filter(|uuid| uuid[0] == 2703)
         .map(|uuid| uuid[3])
         .collect()
@@ -197,15 +202,9 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
                 },
             )
             .unwrap();
-            lp.common
-                .lv
-                .persist
-                .uuids
-                .insert(arrow_id, [2703, 0, 0, 14]);
             game.load_mob(lp, tag, None).unwrap();
             lookup.push(snapshot(game, lp));
             // The TNT falls from section 4 into section -2, behind the armor stand.
-            let uuids = &lp.common.lv.persist.uuids;
             let tnt = lp
                 .common
                 .lv
@@ -213,7 +212,7 @@ pub(crate) fn run_chunk_loaded_families_keep_vanilla_lookup_and_save_order() {
                 .tnts
                 .iter()
                 .map(|(key, _)| lp.common.lv.store.base(key).unwrap())
-                .find(|base| uuids.get(&base.id.get()) == Some(&[2703, 0, 0, 1]))
+                .find(|base| base.uuid == [2703, 0, 0, 1])
                 .unwrap();
             let (tnt, from) = (tnt.id.get(), tnt.position());
             let tnt = game.entity(lp, tnt).unwrap();

@@ -387,7 +387,7 @@ pub fn closest_portal(
     // each section from the bottom, each section's records in hash set order.
     let chunk_radius = radius.div_euclid(16) + 1;
     let (cx, cz) = (approximate.x >> 4, approximate.z >> 4);
-    let mut sections: FxHashMap<(i32, i32, i32), JavaHashMap<Record, ()>> = FxHashMap::default(); // LOOKUP
+    let mut sections: FxHashMap<(i32, i32, i32), JavaHashMap<Record, ()>> = FxHashMap::default(); // ORDER: PoiSection records
     for &p in portals {
         sections
             .entry((p.x >> 4, p.y >> 4, p.z >> 4))

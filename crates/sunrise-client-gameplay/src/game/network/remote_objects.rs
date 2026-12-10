@@ -124,6 +124,26 @@ fn is_object_family(family: Family) -> bool {
     )
 }
 
+impl ClientGame<'_> {
+    /// The UUID the replica store holds for wire `id`, else the one the server announced for it.
+    pub fn client_entity_uuid(&self, id: u32) -> Option<[i32; 4]> {
+        self.client
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .and_then(|key| self.client.replica_store.base(key))
+            .map(|base| base.uuid)
+            .filter(|uuid| *uuid != [0; 4])
+            .or_else(|| {
+                self.client
+                    .remote
+                    .as_ref()
+                    .and_then(|r| r.level_entity_uuids.get(&(id as i32)))
+                    .copied()
+                    .map(sunrise_sim::lan::playerdata::uuid_ints)
+            })
+    }
+}
+
 #[cfg(feature = "client")]
 impl ClientGame<'_> {
     fn object_key(&self, id: u32) -> Option<EntityKey> {
@@ -176,6 +196,17 @@ impl ClientGame<'_> {
         self.controls_boat(vehicle).then_some(vehicle)
     }
 
+    /// The UUID the server announced for wire `id`, or zero before it did.
+    fn announced_entity_uuid(&self, id: i32) -> [i32; 4] {
+        self.client
+            .remote
+            .as_ref()
+            .and_then(|r| r.level_entity_uuids.get(&id))
+            .copied()
+            .map(sunrise_sim::lan::playerdata::uuid_ints)
+            .unwrap_or_default()
+    }
+
     /// Admits the replica of an object under wire `id` with its live pose; the caller stores the family body under the key.
     pub fn admit_object_replica(
         &mut self,
@@ -186,16 +217,24 @@ impl ClientGame<'_> {
         [yaw, pitch]: [f32; 2],
         bounds: Aabb,
     ) -> EntityKey {
+        let uuid = self.announced_entity_uuid(id as i32);
+        self.admit_object_replica_with_uuid(lp, id, uuid, kind, at, [yaw, pitch], bounds)
+    }
+
+    /// `admit_object_replica` with the UUID given, so the store carries it from the first tick.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admit_object_replica_with_uuid(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: u32,
+        uuid: [i32; 4],
+        kind: EntityTypeKey,
+        at: Vec3,
+        [yaw, pitch]: [f32; 2],
+        bounds: Aabb,
+    ) -> EntityKey {
         self.retire_replica(lp, id as i32);
         let wire = EntityId::from_wire(id as i32).expect("object wire id");
-        let uuid = lp
-            .common
-            .lv
-            .persist
-            .uuids
-            .get(&id)
-            .copied()
-            .unwrap_or_default();
         let mut base = EntityBase::new(wire, kind, uuid, at, DEFAULT_MAX_AIR);
         base.yaw = yaw;
         base.pitch = pitch;
@@ -227,6 +266,22 @@ impl ClientGame<'_> {
         id: i32,
         kind: &str,
         position: [f64; 3],
+        rotation: [f32; 3],
+        data: i32,
+    ) -> bool {
+        let uuid = self.announced_entity_uuid(id);
+        self.spawn_remote_object_with_uuid(lp, id, uuid, kind, position, rotation, data)
+    }
+
+    /// `spawn_remote_object` with the UUID given, so the store carries it from the first tick.
+    #[allow(clippy::too_many_arguments)]
+    pub fn spawn_remote_object_with_uuid(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        uuid: [i32; 4],
+        kind: &str,
+        position: [f64; 3],
         [yaw, pitch, head_yaw]: [f32; 3],
         data: i32,
     ) -> bool {
@@ -250,9 +305,10 @@ impl ClientGame<'_> {
                     knot.position.z + half,
                 ),
             );
-            let key = self.admit_object_replica(
+            let key = self.admit_object_replica_with_uuid(
                 lp,
                 id,
+                uuid,
                 vt::LEASH_KNOT,
                 knot.position,
                 [0.0, 0.0],
@@ -302,9 +358,10 @@ impl ClientGame<'_> {
             );
         } else if let Some(cart) = super::minecarts::CartKind::from_id(kind) {
             let c = super::minecarts::Minecart::new(cart, at);
-            let key = self.admit_object_replica(
+            let key = self.admit_object_replica_with_uuid(
                 lp,
                 id,
+                uuid,
                 super::minecarts::cart_key(cart),
                 at,
                 [yaw, pitch],
@@ -321,8 +378,15 @@ impl ClientGame<'_> {
             }
             let boat_kind = sunrise_gameplay_common::game::boats_common::boat_keys(wood)
                 .expect("boat wood from any_boat_wood")[usize::from(chest)];
-            let key =
-                self.admit_object_replica(lp, id, boat_kind, at, [yaw, pitch], b.bounds_at(at));
+            let key = self.admit_object_replica_with_uuid(
+                lp,
+                id,
+                uuid,
+                boat_kind,
+                at,
+                [yaw, pitch],
+                b.bounds_at(at),
+            );
             lp.common.lv.bodies.boats.insert(key, b);
         } else if kind == "minecraft:armor_stand" {
             // LivingEntity.recreateFromPacket seeds the body and head from the packet's head yaw.
@@ -333,9 +397,10 @@ impl ClientGame<'_> {
             stand.previous_head_yaw = head_yaw;
             // fallback: Entity.setXRot clamps the rotation to the vertical range
             let clamped = (pitch % 360.0).clamp(-90.0, 90.0);
-            let key = self.admit_object_replica(
+            let key = self.admit_object_replica_with_uuid(
                 lp,
                 id,
+                uuid,
                 vt::ARMOR_STAND,
                 at,
                 [yaw, clamped],
@@ -366,9 +431,10 @@ impl ClientGame<'_> {
             } else {
                 vt::ITEM_FRAME
             };
-            let key = self.admit_object_replica(
+            let key = self.admit_object_replica_with_uuid(
                 lp,
                 id,
+                uuid,
                 kind_key,
                 at,
                 [yaw, pitch],
@@ -386,9 +452,10 @@ impl ClientGame<'_> {
                 check_interval: 0,
                 custom_name: None,
             };
-            let key = self.admit_object_replica(
+            let key = self.admit_object_replica_with_uuid(
                 lp,
                 id,
+                uuid,
                 vt::CUSHION,
                 at,
                 [yaw, pitch],
@@ -422,9 +489,10 @@ impl ClientGame<'_> {
                 check_interval: 0,
                 ticks: 0,
             };
-            let key = self.admit_object_replica(
+            let key = self.admit_object_replica_with_uuid(
                 lp,
                 id,
+                uuid,
                 vt::PAINTING,
                 at,
                 [yaw, pitch],

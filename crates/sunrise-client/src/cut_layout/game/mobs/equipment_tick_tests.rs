@@ -106,7 +106,7 @@ fn a_mobs_compass_loses_a_broken_lodestone_and_keeps_the_others() {
             .iter()
             .filter_map(|(key, _)| lp.common.lv.store.base(key))
             .map(|base| base.id.get())
-            .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([UUID_HIGH, 0, 0, n]))
+            .find(|&id| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id) == Some([UUID_HIGH, 0, 0, n]))
             .expect("the summoned zombie");
         ids.push((n, id));
     }

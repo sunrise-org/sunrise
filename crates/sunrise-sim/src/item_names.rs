@@ -98,6 +98,7 @@ impl Names {
     /// guessed from the language.
     pub fn with_item_names(
         mut self,
+        // LOOKUP
         prototypes: &std::collections::BTreeMap<
             String,
             std::collections::BTreeMap<String, serde_json::Value>, // LOOKUP

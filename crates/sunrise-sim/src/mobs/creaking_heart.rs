@@ -62,13 +62,12 @@ pub trait HeartHost {
     fn mob_mut(&mut self, id: u32) -> Option<(&mut Mob, &mut EntityBase)>;
     /// The loaded mob with this UUID.
     fn mob_for_uuid(&self, uuid: [i32; 4]) -> Option<u32>;
-    fn uuid_for(&mut self, id: u32) -> [i32; 4];
     /// The creaking's entity type.
     fn creaking_type(&self) -> Option<Arc<MobType>>;
-    /// A new mob of the type (the next entity id, its random seeded).
-    fn create_mob(&mut self, kind: Arc<MobType>, at: Vec3) -> (u32, Mob);
+    /// A new mob of the type (the next entity id, its construction-time UUID, its random seeded).
+    fn create_mob(&mut self, kind: Arc<MobType>, at: Vec3) -> (u32, [i32; 4], Mob);
     /// `Level.addFreshEntity`.
-    fn add_mob(&mut self, id: u32, at: Vec3, m: Mob);
+    fn add_mob(&mut self, id: u32, uuid: [i32; 4], at: Vec3, m: Mob);
     /// `ServerLevel.isSpawningMonsters` (rules and difficulty).
     fn spawning_monsters(&self) -> bool;
 }
@@ -386,7 +385,7 @@ fn spawn_protector(
     lr: &mut impl RandomSource,
     host: &mut impl HeartHost,
     out: &mut Vec<HeartEvent>,
-) -> Option<u32> {
+) -> Option<(u32, [i32; 4])> {
     let kind = host.creaking_type()?;
     let b = Blocks {
         w,
@@ -437,8 +436,7 @@ fn spawn_protector(
         }
         // EntityType.create: a random yaw, then Mob.finalizeSpawn.
         let at = Vec3::new(x, y, z);
-        let (id, mut m) = host.create_mob(kind.clone(), at);
-        let uuid = host.uuid_for(id);
+        let (id, uuid, mut m) = host.create_mob(kind.clone(), at);
         let entity = mod_api::EntityId::new(id).expect("a created mob's id is not zero");
         let max_air = crate::store::base::DEFAULT_MAX_AIR;
         let mut base = EntityBase::new(entity, kind.type_key, uuid, at, max_air);
@@ -476,7 +474,7 @@ fn spawn_protector(
         creaking::set_transient(&mut m, pos);
         // spawnProtector's caller: the creaking's spawn sound.
         m.voice(&base, "entity.creaking.spawn", &mut events);
-        host.add_mob(id, at, m);
+        host.add_mob(id, uuid, at, m);
         out.extend(events.into_iter().map(HeartEvent::Mob));
         out.push(HeartEvent::Sound(
             "block.creaking_heart.spawn",
@@ -484,7 +482,7 @@ fn spawn_protector(
             1.0,
             1.0,
         ));
-        return Some(id);
+        return Some((id, uuid));
     }
     None
 }
@@ -633,8 +631,7 @@ pub fn server_tick_update(
                         + (p.position.z - z).powi(2)
                         < 32.0 * 32.0
             });
-            if near && let Some(id) = spawn_protector(pos, w, lr, host, out) {
-                let uuid = host.uuid_for(id);
+            if near && let Some((id, uuid)) = spawn_protector(pos, w, lr, host, out) {
                 heart.creaking = Some((Some(id), uuid));
             }
         }

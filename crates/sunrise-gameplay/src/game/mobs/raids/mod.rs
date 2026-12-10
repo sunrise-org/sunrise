@@ -1895,21 +1895,19 @@ impl crate::game::ServerGame<'_> {
         let observe =
             |m: &Mob, base: &EntityBase| -> sunrise_game_data::Result<serde_json::Value> {
                 let mob_id = base.id.get();
-                let uuid = lp
-                    .common
-                    .lv
-                    .persist
-                    .uuids
-                    .get(&mob_id)
-                    .copied()
-                    .ok_or("raid observation: actor UUID is not registered")?;
+                let uuid = base.uuid;
                 let at = base.position();
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                     m,
                     base,
                     lp.common.lv.persist.raw.get(&mob_id),
                     Some(self.common.pack.assets.registry),
-                    |other| lp.common.lv.persist.uuid_of(other),
+                    |other| {
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                            &lp.common.lv.store,
+                            other,
+                        )
+                    },
                     self.common.res.items(),
                 );
                 Ok(json!({"uuid":uuid,"type":m.kind.id,"health":m.health,

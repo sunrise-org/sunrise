@@ -1400,7 +1400,6 @@ impl crate::game::ServerGame<'_> {
             let time = Crystal::start_time(at, drawn, self.common.clock.still());
             // EndCrystal's constructor takes an id from the entity counter.
             let id = self.take_entity_id();
-            lp.common.lv.persist.uuids.insert(id, uuid);
             self.admit_crystal(lp, Crystal::new(id, at, true, time), uuid);
             lp.common
                 .lv
@@ -4943,8 +4942,6 @@ impl crate::game::ServerGame<'_> {
         // Finalization listeners can install another dragon after the initial
         // refusal check. Keep the constructor's existing replacement order.
         self.replace_resident_dragon(lp, dragon)?;
-        // Entity's constructor assigns the identity before any join callbacks or hits.
-        self.uuid_for(lp, id);
         self.common.place_dragon_parts(&mut lp.common);
         self.sync_dragon_pose(lp);
         self.native_joins_flush(lp, false, id).then_some(id)

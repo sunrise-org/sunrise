@@ -451,7 +451,7 @@ macro_rules! tags {
         #[derive(Clone, Debug, Default)]
         pub struct Tags { $(pub $field: Arc<BlockSet>,)* }
         impl Tags {
-            pub(super) fn resolve(all: &HashMap<String, Arc<BlockSet>>) -> Self {
+            pub(super) fn resolve(all: &FxHashMap<String, Arc<BlockSet>>) -> Self {
                 Self { $($field: all.get(concat!("minecraft:", $name)).cloned().unwrap_or_default(),)* }
             }
         }
@@ -807,7 +807,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
             .map_err(|e| invalid(e.to_string()))?;
     }
     let built = definitions.bind(|name, _| table.block_by_name(name).map(|_| name.to_owned()));
-    let mut all_tags = HashMap::new();
+    let mut all_tags = FxHashMap::default(); // LOOKUP
     for (name, members) in &built.tags {
         let mut set = BlockSet::with_capacity(table.block_count());
         for member in members {
@@ -1093,7 +1093,8 @@ fn build_with_gameplay<G: GameplayStateSource>(
     }
 
     // Item bindings.
-    let mut items = HashMap::new();
+    let mut items = FxHashMap::default(); // LOOKUP
+    // ORDER-FREE: keyed inserts from unique JSON object keys
     for (item, binding) in behaviour["items"]
         .as_object()
         .ok_or_else(|| fail("missing item bindings"))?
@@ -1151,7 +1152,7 @@ fn build_with_gameplay<G: GameplayStateSource>(
 
     let potted_by_content = potted_by_content(&blocks, &table);
     let liquid_blocks = FluidBlockBindings::new(registry)?;
-    let mut dynamic = HashMap::new();
+    let mut dynamic = FxHashMap::default(); // LOOKUP
     for (id, fact) in facts.iter().enumerate() {
         if fact.shape < 0 {
             let state = BlockStateId(id as u32);
@@ -1191,9 +1192,9 @@ fn build_with_gameplay<G: GameplayStateSource>(
 pub(super) fn potted_by_content(
     blocks: &[BlockData],
     table: &StateTable,
-) -> HashMap<BlockId, BlockId> {
+) -> FxHashMap<BlockId, BlockId> {
     let air = table.block_by_name("minecraft:air");
-    let mut map = HashMap::new();
+    let mut map = FxHashMap::default(); // LOOKUP
     for (index, block) in blocks.iter().enumerate() {
         if block.is(Class::FlowerPot)
             && let Some(potted) = block.link
@@ -1387,17 +1388,17 @@ pub(super) fn inert_support_fixture() -> Behaviours {
         named,
         tags: Tags::default(),
         item_axes: Arc::default(),
-        all_tags: HashMap::new(),
+        all_tags: FxHashMap::default(),
         facts,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),
         fluid_definitions: HashMap::new(),
         blocks,
-        items: HashMap::new(),
-        potted_by_content: HashMap::new(),
+        items: FxHashMap::default(),
+        potted_by_content: FxHashMap::default(),
         liquid_blocks: FluidBlockBindings::new(&registry).unwrap(),
-        dynamic: HashMap::new(),
+        dynamic: FxHashMap::default(),
         occlusion_cache: Default::default(),
         growth: Default::default(),
         block_maps: Default::default(),
@@ -1551,17 +1552,17 @@ pub(super) fn can_place_fixture() -> (BlockRegistry, Behaviours) {
         named,
         tags: Tags::default(),
         item_axes: Arc::default(),
-        all_tags: HashMap::new(),
+        all_tags: FxHashMap::default(),
         facts,
         shapes: Vec::new(),
         shape_info: Vec::new(),
         fluid_tags: FluidTags::default(),
         fluid_definitions: HashMap::new(),
         blocks,
-        items: HashMap::new(),
-        potted_by_content: HashMap::new(),
+        items: FxHashMap::default(),
+        potted_by_content: FxHashMap::default(),
         liquid_blocks,
-        dynamic: HashMap::new(),
+        dynamic: FxHashMap::default(),
         occlusion_cache: Default::default(),
         growth: Default::default(),
         block_maps: Default::default(),

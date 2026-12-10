@@ -2771,7 +2771,13 @@ pub mod tests {
                         let uuid = sunrise_sim::save::insecure_uuid(
                             &mut sunrise_core::random::LegacyRandom::new(seeds[2 * i]),
                         );
-                        assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+                        assert_eq!(
+                            sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                                &lp.common.lv.store,
+                                id
+                            ),
+                            Some(uuid)
+                        );
                     }
                     assert_eq!(lp.common.lv.world.random.get_mut().next_int(), 357_425_922);
                 })

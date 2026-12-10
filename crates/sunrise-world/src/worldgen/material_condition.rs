@@ -231,7 +231,7 @@ struct Context<S> {
     minimum: i32,
     noises: Vec<CachedNoise>,
     noise_indices: BTreeMap<(String, bool), usize>, // LOOKUP
-    possible_biomes: Option<BTreeSet<String>>,
+    possible_biomes: Option<BTreeSet<String>>,      // LOOKUP
     biome: Option<Arc<str>>,
     biome_id: Option<u32>,
 }
@@ -738,7 +738,7 @@ impl<R: RandomSource, S: MaterialSurfaceQueries> MaterialConditions<R, S> {
         generation: WorldGenerationContext,
         root: R::Positional,
         surface: S,
-        possible_biomes: Option<BTreeSet<String>>,
+        possible_biomes: Option<BTreeSet<String>>, // LOOKUP
     ) -> Self {
         Self {
             root,

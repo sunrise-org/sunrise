@@ -730,26 +730,24 @@ impl HeartHost for Host<'_> {
             .filter(|(m, _)| !m.removed)
             .map(|(_, base)| base.id.get())
     }
-    fn uuid_for(&mut self, id: u32) -> [i32; 4] {
-        mob_uuid(id)
-    }
     fn creaking_type(&self) -> Option<Arc<MobType>> {
         self.types
             .types
             .get("minecraft:creaking")
             .map(|t| Arc::new(t.clone()))
     }
-    fn create_mob(&mut self, kind: Arc<MobType>, at: Vec3) -> (u32, Mob) {
+    fn create_mob(&mut self, kind: Arc<MobType>, at: Vec3) -> (u32, [i32; 4], Mob) {
         let seed = 1000 + *self.created;
         *self.created += 1;
         let id = 200_000 + seed as u32;
         let mut m = Mob::with_random(kind, 0.0, sunrise_client::mobs::entity_random(id, at));
         m.random.set_seed(seed);
         sunrise_client::mobs::monster_brain::init(&mut m, seed);
-        (id, m)
+        (id, mob_uuid(id), m)
     }
-    fn add_mob(&mut self, id: u32, at: Vec3, mut m: Mob) {
-        let base = base_of(&mut m, id, at);
+    fn add_mob(&mut self, id: u32, uuid: [i32; 4], at: Vec3, mut m: Mob) {
+        let mut base = base_of(&mut m, id, at);
+        base.uuid = uuid;
         self.added.push((m, base));
     }
     fn spawning_monsters(&self) -> bool {

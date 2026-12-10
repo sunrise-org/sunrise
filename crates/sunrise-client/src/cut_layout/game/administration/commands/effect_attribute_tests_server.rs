@@ -21,7 +21,7 @@ fn a_given_invisibility_hides_a_mobs_waypoint_and_a_loaded_one_does_not() {
                 .mobs
                 .iter()
                 .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
-                .find(|id| lp.common.lv.persist.uuid_of(*id) == Some([1988, 0, 0, n]))
+                .find(|id| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, *id) == Some([1988, 0, 0, n]))
                 .expect("the summoned zombie");
             Target::Mob(id)
         };

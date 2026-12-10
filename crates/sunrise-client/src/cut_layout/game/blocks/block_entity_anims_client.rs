@@ -122,7 +122,11 @@ pub(crate) mod conduit_target_tests {
             let drowned = summon(server, lp, "drowned");
             lp.common.lv.world.block_log = Some(Vec::new());
             attack_conduit_for_test(server, lp, CONDUIT, true);
-            let uuid = lp.common.lv.persist.uuids[&drowned];
+            let uuid = sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                &lp.common.lv.store,
+                drowned,
+            )
+            .unwrap();
             let key = (CONDUIT[0], CONDUIT[1], CONDUIT[2]);
             // What `sendBlockUpdated` puts on the wire.
             let tag = sunrise_sim::lan::chunks::entity_tag(
@@ -148,14 +152,14 @@ pub(crate) mod conduit_target_tests {
             let mut client = client(&mut client_resources);
             let watched = 77_u32;
             client.with_here(|client, lp2| {
-                client.spawn_entity(
+                client.spawn_entity_with_uuid(
                     lp2,
                     watched as i32,
+                    uuid,
                     "minecraft:drowned",
                     [4.5, 100.0, 8.5],
                     [0.0; 3],
                 );
-                lp2.common.lv.persist.uuids.insert(watched, uuid);
                 let kind = client
                     .client
                     .remote

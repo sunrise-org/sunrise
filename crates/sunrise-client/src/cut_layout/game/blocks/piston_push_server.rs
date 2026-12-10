@@ -624,10 +624,9 @@ pub(crate) mod h255_mob_piston_ground_tests {
         let id = lp
             .common
             .lv
-            .persist
-            .uuids
-            .iter()
-            .find_map(|(id, u)| (*u == [255, 1, 0, n]).then_some(*id))
+            .store
+            .iter_live_bases()
+            .find_map(|(_, b)| (b.uuid == [255, 1, 0, n]).then(|| b.id.get()))
             .unwrap();
         lp.common
             .lv

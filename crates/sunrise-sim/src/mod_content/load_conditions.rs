@@ -310,8 +310,8 @@ pub fn build_with_conditions(
     // Bind static-layer registries and enabled mods' collected tag layers once before
     // evaluating content-mod damage_type, modifier, and worldgen winners (`ConditionalOps`).
     let mut mod_tag_files: Vec<(String, Vec<Vec<u8>>)> = Vec::new();
+    // ORDER-FREE: sorted keys
     for (file, merge) in &tags {
-        // ORDER-FREE: sorted keys
         let Some((ns, rel)) = tag_file(file) else {
             continue;
         };
@@ -350,8 +350,8 @@ pub fn build_with_conditions(
     // out of the root with a warning instead of failing the build: it stays in the mod's
     // own pack, so RegistryDataLoader still reports it when a world opens, where vanilla
     // and NeoForge report a broken registry entry, and startup isn't blocked by it.
+    // ORDER-FREE: sorted keys
     for (file, (owner, layer)) in &damage_type_files {
-        // ORDER-FREE: sorted keys
         let left_out = "left out of the content root; the world's registry load reports it";
         let Some(bytes) = layer.data.read(file) else {
             warnings.push(format!("mod {owner}: {file}: unreadable; {left_out}"));
@@ -461,8 +461,8 @@ pub fn build_with_conditions(
         .flatten()
         .map(|(id, _)| id.clone());
     let known = Known::new(base, &plan, &tags, mod_biomes)?;
+    // ORDER-FREE: sorted keys
     for (file, merge) in &mut tags {
-        // ORDER-FREE: sorted keys
         for (values, _) in &mut merge.layers {
             values.retain(|v| known.keeps(file, v, &mut warnings));
         }
@@ -473,8 +473,8 @@ pub fn build_with_conditions(
             bundles.push((name, read_json(&base.join(name))?));
         }
     }
+    // ORDER-FREE: sorted keys
     for (file, merge) in &tags {
-        // ORDER-FREE: sorted keys
         let vanilla = fs::read_to_string(base.join(file))
             .ok()
             .filter(|_| !merge.replaced);
@@ -552,8 +552,8 @@ pub fn build_with_conditions(
     if let Some(entries) = worldgen.get_mut(BIOMES) {
         entries.sort_by(|a, b| a.0.split_once(':').cmp(&b.0.split_once(':')));
     }
+    // ORDER-FREE: sorted keys
     for (bundle, entries) in &worldgen {
-        // ORDER-FREE: sorted keys
         if !base.join(bundle).exists() {
             continue;
         }

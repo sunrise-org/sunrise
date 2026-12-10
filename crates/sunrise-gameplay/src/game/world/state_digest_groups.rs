@@ -315,15 +315,12 @@ fn entity_shared(
     target: Option<Target>,
     live: Shared<'_>,
 ) {
-    let uuid = live
-        .uuid
-        .or_else(|| lp.common.lv.persist.uuid_of(id))
-        .or_else(|| {
-            let Tag::IntArray(words) = game.saved_entity_compound(lp, target?)?.get("UUID")? else {
-                return None;
-            };
-            words.as_slice().try_into().ok()
-        });
+    let uuid = live.uuid.or_else(|| {
+        let Tag::IntArray(words) = game.saved_entity_compound(lp, target?)?.get("UUID")? else {
+            return None;
+        };
+        words.as_slice().try_into().ok()
+    });
     groups.visited.insert(id);
     (id, uuid).hash(&mut groups.identity);
     entity_values(game, lp, &mut groups.shared, id, target, live);

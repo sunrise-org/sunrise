@@ -54,7 +54,8 @@ impl ServerGame<'_> {
             base, cold, mob, ..
         } = new;
         let id = base.id.get();
-        let (uuid, attachments, initialized) = self.take_pending_state(lp, id);
+        let uuid = Some(base.uuid);
+        let (attachments, initialized) = self.take_pending_state(lp, id);
         PendingMob {
             mob,
             base,
@@ -73,12 +74,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-    ) -> (
-        Option<[i32; 4]>,
-        sunrise_mod_runtime::attachments::Attachments,
-        bool,
-    ) {
-        let uuid = lp.common.lv.persist.uuids.remove(&id);
+    ) -> (sunrise_mod_runtime::attachments::Attachments, bool) {
         let mut attachments = self
             .common
             .entity_attachments
@@ -91,7 +87,7 @@ impl ServerGame<'_> {
             .initialized
             .remove(&mod_api::Holder::Entity(id));
         self.forget_entity(lp, id);
-        (uuid, attachments, initialized)
+        (attachments, initialized)
     }
 
     /// Reborrow the active server Host through the scoped editor to run the constructor now,
@@ -115,12 +111,9 @@ impl ServerGame<'_> {
             .checked_add(1)
             .ok_or(UnspawnedMobError::Unsupported)?;
         self.server.next_entity = id;
-        if let Some(uuid) = child.uuid {
-            lp.common.lv.persist.uuids.insert(id, uuid);
-        }
         let kind = sunrise_gameplay_common::game::native_hooks::mob_kind(&child.mob);
         self.initialize_unpublished_mob(lp, id, &kind);
-        (child.uuid, child.attachments, child.initialized) = self.take_pending_state(lp, id);
+        (child.attachments, child.initialized) = self.take_pending_state(lp, id);
         child.origin_reservation = Some((action, id));
         Ok(UnspawnedMob::new(child))
     }
@@ -136,7 +129,6 @@ impl ServerGame<'_> {
             mob,
             mut base,
             cold,
-            uuid,
             attachments,
             initialized,
             origin_reservation,
@@ -146,7 +138,8 @@ impl ServerGame<'_> {
         let reused = origin_reservation
             .filter(|&(origin, id)| {
                 origin == action
-                    && !lp.common.lv.persist.uuids.contains_key(&id)
+                    && mod_api::EntityId::new(id)
+                        .is_none_or(|eid| lp.common.lv.store.by_id(eid).is_none())
                     && !self.common.entity_attachments.contains_key(&id)
                     && self.mob_key_by_id(lp, id).is_none()
             })
@@ -156,9 +149,6 @@ impl ServerGame<'_> {
             None => commit_next_entity_id(&mut self.server.next_entity),
         };
         base.id = mod_api::EntityId::new(id).expect("an issued entity id is nonzero");
-        if let Some(uuid) = uuid {
-            lp.common.lv.persist.uuids.insert(id, uuid);
-        }
         if !attachments.is_empty() {
             self.common
                 .entity_attachments
@@ -199,7 +189,6 @@ impl ServerGame<'_> {
             dying_base.position(),
             Mob::with_random(dying.kind.clone(), 0.0, random),
         )?;
-        lp.common.lv.persist.uuids.insert(id, uuid);
         self.initialize_unpublished_mob(lp, id, kind);
         sunrise_sim::mobs::cube::split_child(
             dying,

@@ -48,7 +48,7 @@ pub use sunrise_sim::entity_nbt::add_passengers;
 use sunrise_sim::{
     entity_nbt,
     mobs::{Mob, Who},
-    save::{ChunkExtras, random_uuid, text, uuid_from_text, uuid_text},
+    save::{ChunkExtras, text, uuid_from_text, uuid_text},
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         classes_generated::kind_spec,
@@ -371,7 +371,7 @@ pub(in crate::game) fn forget_entity_in_level(
 ) {
     let persist = &mut level.persist;
     persist.transient.remove(&id);
-    persist.uuids.remove(&id);
+    persist.untrack_scored(id);
     persist.score_destroyed.remove(&id);
     persist.raw.remove(&id);
     persist.no_physics.remove(&id);
@@ -1960,7 +1960,7 @@ impl crate::game::ServerGame<'_> {
     /// Detach a travelling entity without discarding its in-memory attachments.
     pub fn detach_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         lp.common.lv.persist.score_destroyed.remove(&id);
-        lp.common.lv.persist.uuids.remove(&id);
+        lp.common.lv.persist.untrack_scored(id);
         lp.common.lv.persist.raw.remove(&id);
         lp.common.lv.persist.piston_movement.remove(&id);
     }
@@ -1993,7 +1993,11 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         crystal: &sunrise_gameplay_common::game::dragon_common::Crystal,
     ) -> Tag {
-        let uuid = saved_uuid(&lp.common.lv.persist, crystal.id);
+        let uuid = sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+            &lp.common.lv.store,
+            crystal.id,
+        )
+        .unwrap_or_default();
         let raw = lp
             .common
             .lv
@@ -2088,9 +2092,6 @@ impl crate::game::ServerGame<'_> {
         uuid: Option<[i32; 4]>,
         tag: &Tag,
     ) {
-        if let Some(u) = uuid {
-            lp.common.lv.persist.uuids.insert(id, u);
-        }
         // `EntityType.create` then `Entity.load`: the constructing listeners set their
         // values first and the saved attachments are read over them. An entity whose map
         // is already live (told before) keeps it, as before.
@@ -2100,7 +2101,7 @@ impl crate::game::ServerGame<'_> {
         }
         read_attachments(tag, id, &mut self.common.entity_attachments, live);
         self.load_saved_collider(lp, id, tag);
-        self.join_saved_team(lp, id, tag);
+        self.join_saved_team_with_uuid(lp, id, uuid, tag);
     }
     pub(in crate::game::server_side) fn join_saved_team(
         &mut self,
@@ -2108,9 +2109,23 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         tag: &Tag,
     ) {
-        if tag.get("Team").is_some() {
-            let name = uuid_text(self.uuid_for(lp, id));
-            join_saved_team(&mut self.common.score.board, &name, tag);
+        self.join_saved_team_with_uuid(lp, id, None, tag);
+    }
+    fn join_saved_team_with_uuid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        uuid: Option<[i32; 4]>,
+        tag: &Tag,
+    ) {
+        if tag.get("Team").is_none() {
+            return;
+        }
+        let Some(uuid) = uuid.or_else(|| self.entity_uuid_in_level(lp, id)) else {
+            return;
+        };
+        if join_saved_team(&mut self.common.score.board, &uuid_text(uuid), tag) {
+            lp.common.lv.persist.track_scored(id, uuid);
         }
     }
     /// The player or the level's mob a saved UUID names; `None` for nothing loaded here, never a stand-in.
@@ -2141,21 +2156,36 @@ impl crate::game::ServerGame<'_> {
             _ => None,
         }
     }
-    /// A mob's UUID, made up for new ones.
-    pub fn mob_uuid(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> [i32; 4] {
-        self.uuid_for(lp, id)
-    }
-    pub fn uuid_for(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) -> [i32; 4] {
-        if let Some(base) =
-            object_memory::key_of_id(lp, id).and_then(|key| lp.common.lv.store.base(key))
-        {
-            return base.uuid;
+    /// The UUID of the live entity, player or dragon part `id` names in the level, read without minting one.
+    pub fn entity_uuid_in_level(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<[i32; 4]> {
+        match mod_api::EntityId::new(id).and_then(|eid| lp.common.lv.store.by_id(eid)) {
+            Some(ServerOccupant::Entity(key)) => lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .filter(|base| !base.is_removed())
+                .map(|base| base.uuid),
+            Some(ServerOccupant::Player(body)) => self
+                .server
+                .players
+                .identity(body.key)
+                .map(|identity| sunrise_sim::lan::playerdata::uuid_ints(identity.uuid)),
+            None => self
+                .resident_dragon_part_source(lp, id)
+                .map(|(dragon, part)| dragon.parts[part].3),
         }
-        lp.common
-            .lv
-            .persist
-            .uuids
-            .get_or_insert_with(id, random_uuid)
+    }
+    /// A live mob's UUID; the zero UUID when `id` names nothing in the level.
+    pub fn mob_uuid(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> [i32; 4] {
+        self.entity_uuid_in_level(lp, id).unwrap_or_default()
+    }
+    pub fn uuid_for(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> [i32; 4] {
+        self.entity_uuid_in_level(lp, id).unwrap_or_default()
     }
 
     pub(in crate::game) fn entity_set_persistent(
@@ -2171,21 +2201,14 @@ impl crate::game::ServerGame<'_> {
                 return Ok(false);
             }
             Some(Target::Spawner(_)) => {
-                // A freshly spawned ominous spawner already carries its save UUID.
-                let Some(spawner) = object_memory::key_of_id(lp, id)
+                if object_memory::key_of_id(lp, id)
                     .and_then(|key| lp.common.lv.bodies.ominous_spawners.get(key))
-                else {
+                    .is_none()
+                {
                     return Ok(false);
-                };
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .get_or_insert_with(id, || spawner.uuid);
+                }
             }
-            Some(_) => {
-                self.uuid_for(lp, id);
-            }
+            Some(_) => {}
         }
         if persistent {
             lp.common.lv.persist.transient.remove(&id);
@@ -2626,10 +2649,31 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) {
-        if lp.common.lv.persist.score_destroyed.insert(id)
-            && let Some(uuid) = lp.common.lv.persist.uuids.get(&id)
-        {
-            self.common.score.board.entity_removed(&uuid_text(*uuid));
+        self.score_destroyed_vehicle_with_uuid(lp, id, None);
+    }
+    pub(in crate::game::server_side) fn score_destroyed_vehicle_with_uuid(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        uuid: Option<[i32; 4]>,
+    ) {
+        if !lp.common.lv.persist.score_destroyed.insert(id) {
+            return;
+        }
+        let uuid = uuid
+            .or_else(|| self.entity_uuid_in_level(lp, id))
+            .or_else(|| {
+                lp.common
+                    .lv
+                    .persist
+                    .scored_entities
+                    .iter()
+                    .find(|&&(e, _)| e == id)
+                    .map(|&(_, uuid)| uuid)
+            });
+        lp.common.lv.persist.untrack_scored(id);
+        if let Some(uuid) = uuid {
+            self.common.score.board.entity_removed(&uuid_text(uuid));
         }
     }
     /// `ServerLevel.EntityCallbacks.onDestroyed` → `Scoreboard.entityRemoved`
@@ -2642,6 +2686,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         uuid: [i32; 4],
     ) {
+        lp.common.lv.persist.untrack_scored(id);
         if lp.common.lv.persist.score_destroyed.insert(id) {
             self.common.score.board.entity_removed(&uuid_text(uuid));
         }
@@ -2651,7 +2696,7 @@ impl crate::game::ServerGame<'_> {
     /// for every kind of entity: a mob's body once it is removed, an item
     /// picked up or killed, an expired cloud, a discarded projectile leaves
     /// the board and its team. Unloaded and
-    /// travelling entities leave `persist.uuids` first (`forget_entity`,
+    /// travelling entities leave `persist.scored_entities` first (`forget_entity`,
     /// `detach_entity`), so they keep their scores, as vanilla's do. Once a
     /// tick, so a command in the same tick still sees them; nothing to do
     /// while no entity holds a score or a team.
@@ -2667,37 +2712,36 @@ impl crate::game::ServerGame<'_> {
             .filter_map(uuid_from_text)
             .collect();
         if held.is_empty() {
-            return;
-        }
-        let candidates: Vec<(u32, [i32; 4])> = lp
-            .common
-            .lv
-            .persist
-            .uuids
-            .iter()
-            .filter(|(id, uuid)| {
-                !lp.common.lv.persist.score_destroyed.contains(*id) && held.contains(*uuid)
-            })
-            .map(|(&id, &uuid)| (id, uuid))
-            .collect();
-        if candidates.is_empty() {
+            lp.common.lv.persist.scored_entities.clear();
             return;
         }
         let alive = self.live_entity_ids(lp);
-        for (id, uuid) in candidates {
-            if !alive.contains(&id) {
-                self.common.score.board.entity_removed(&uuid_text(uuid));
+        let mut gone = Vec::new();
+        let score_destroyed = &lp.common.lv.persist.score_destroyed;
+        lp.common.lv.persist.scored_entities.retain(|&(id, uuid)| {
+            if alive.contains(&id) {
+                return true;
+            }
+            if !score_destroyed.contains(&id) && held.contains(&uuid) {
+                gone.push(uuid);
+            }
+            false
+        });
+        for uuid in gone {
+            self.common.score.board.entity_removed(&uuid_text(uuid));
+        }
+        let lv = &mut lp.common.lv;
+        for (_, base) in lv.store.iter_live_bases() {
+            let id = base.id.get();
+            if held.contains(&base.uuid) && !lv.persist.score_destroyed.contains(&id) {
+                lv.persist.track_scored(id, base.uuid);
             }
         }
     }
     pub fn prune_entity_memory(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         // Forget entities that no longer exist.
         let alive = self.live_entity_ids(lp);
-        for id in lp.common.lv.persist.uuids.keys() {
-            if !alive.contains(id) {
-                self.common.entity_attachments.remove(id);
-            }
-        }
+        self.prune_entity_attachments(lp);
         self.prune_entity_initializations(lp, &alive);
         lp.common
             .lv
@@ -2707,8 +2751,8 @@ impl crate::game::ServerGame<'_> {
         lp.common
             .lv
             .persist
-            .uuids
-            .retain(|id, _| alive.contains(id));
+            .scored_entities
+            .retain(|&(id, _)| alive.contains(&id));
         lp.common.lv.persist.raw.retain(|id, _| alive.contains(id));
         lp.common
             .lv
@@ -2919,16 +2963,15 @@ impl crate::game::ServerGame<'_> {
         self.save_projectile_portal_cooldown(lp, id, p, &mut tag);
         Some(tag)
     }
-    /// The UUID a save writes for a reference to `who`, as `mob_to_nbt`'s
-    /// `angry_at` does: the bridge's `who_uuid` over `EntityMemory::uuid_of`,
-    /// which answers the UUID the entity was loaded or saved with. A mob the
-    /// level has none for writes nothing.
+    /// The UUID a save writes for `who` via `who_uuid` over the store; absent mobs write nothing.
     pub(in crate::game) fn save_who_uuid(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         who: Who,
     ) -> Option<[i32; 4]> {
-        entity_nbt::who_uuid(who, &mut |id| lp.common.lv.persist.uuid_of(id))
+        entity_nbt::who_uuid(who, &mut |id| {
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id)
+        })
     }
     pub fn save_falling(
         &mut self,
@@ -3003,11 +3046,6 @@ fn anon_raw(persist: &EntityMemory, kind: &str, at: Vec3) -> Option<Tag> {
         .get(&anon_key(kind, at))
         .map(|(_, raw)| raw.clone())
 }
-/// The UUID entity `id` was loaded with or given, else a new one for this save.
-fn saved_uuid(persist: &EntityMemory, id: u32) -> [i32; 4] {
-    persist.uuids.get(&id).copied().unwrap_or_else(random_uuid)
-}
-
 /// Only a mob is finalized; another entity drops the request.
 fn strip_finalize(tag: &mut Tag) {
     if let Tag::Compound(c) = tag {
@@ -3149,7 +3187,6 @@ mod departure_order_tests {
                     Tag::compound([("Tags", Tag::List(vec![Tag::String("travelling".into())]))]),
                 );
                 lp.common.lv.persist.transient.insert(id);
-                lp.common.lv.persist.uuids.insert(id, [0, 0, 0, 1]);
 
                 game.extract_vehicle_rows_for_reconstruction(lp, vec![id]);
 
@@ -3160,7 +3197,6 @@ mod departure_order_tests {
                 assert_eq!(candidate.mob().extra.spawn_tags, ["travelling"]);
                 assert!(lp.common.lv.bodies.mobs.iter().next().is_none());
                 assert!(!lp.common.lv.persist.raw.contains_key(&id));
-                assert!(!lp.common.lv.persist.uuids.contains_key(&id));
                 assert!(lp.common.lv.persist.transient.contains(&id));
 
                 game.server.natural_admission = None;

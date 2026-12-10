@@ -8,6 +8,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         from: u32,
         to: u32,
+        to_uuid: [i32; 4],
     ) {
         use crate::game::commands::Target;
         use sunrise_sim::save::uuid_text;
@@ -25,7 +26,7 @@ impl crate::game::ServerGame<'_> {
             .players_team(&old_name)
             .map(|t| t.name.clone());
         if let Some(team) = team {
-            let new_name = uuid_text(self.uuid_for(lp, to));
+            let new_name = uuid_text(to_uuid);
             self.common.score.board.add_to_team(&new_name, &team);
             self.common.score.board.remove_from_team(&old_name);
         }

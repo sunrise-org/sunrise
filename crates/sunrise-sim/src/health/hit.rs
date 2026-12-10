@@ -605,8 +605,6 @@ pub struct DamageLevel<'a> {
     hooks: &'a DamageHooks,
     /// Who attacks in this hit and what they hold: the facts of the site that built the level.
     attack: &'a Attack,
-    /// Canonical UUIDs for attacks first constructed during a borrowed mob tick.
-    mob_uuids: Option<&'a std::collections::HashMap<u32, [i32; 4]>>,
     /// Whether this is a client's level, for a hook asked on both sides ([`Self::on_client`]).
     client_side: bool,
     /// Who a push credits: the site's per-victim loan, or [`KnockbackCredit`]'s memory
@@ -666,7 +664,6 @@ impl<'a> DamageLevel<'a> {
             attachment_syncs: held.attachment_syncs,
             hooks,
             attack: &NO_ATTACK,
-            mob_uuids: None,
             client_side: false,
             credit: Credit::Memory,
             players: None,
@@ -757,14 +754,6 @@ impl<'a> DamageLevel<'a> {
         }
         self
     }
-    /// Lend the UUID owner when mobs can start attacks inside this borrow.
-    pub fn with_mob_uuids(mut self, uuids: &'a std::collections::HashMap<u32, [i32; 4]>) -> Self {
-        self.mob_uuids = Some(uuids);
-        self
-    }
-    pub(crate) fn mob_uuid(&self, id: u32) -> Option<[i32; 4]> {
-        self.mob_uuids?.get(&id).copied()
-    }
     /// Attach the world's frozen mob variant tables for variant-backed hurt and death sounds.
     pub fn with_variants(mut self, variants: &'a crate::mobs::variants::VariantTables) -> Self {
         self.variants = Some(variants);
@@ -790,7 +779,6 @@ impl<'a> DamageLevel<'a> {
             attachment_syncs: self.attachment_syncs,
             hooks: self.hooks,
             attack: self.attack,
-            mob_uuids: self.mob_uuids,
             client_side: self.client_side,
             credit: self.credit.reborrow(),
             players: self

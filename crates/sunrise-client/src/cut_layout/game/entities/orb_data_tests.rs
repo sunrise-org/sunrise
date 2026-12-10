@@ -69,7 +69,13 @@ fn a_merged_age_reaches_the_same_live_orb() {
                 "the same live orb"
             );
             assert_eq!((o.age, o.value, o.count, o.health), (42, 3, 1, 5));
-            assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
+            assert_eq!(
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    id
+                ),
+                Some([9, 0, 0, 1])
+            );
             assert!(
                 run(
                     game,
@@ -98,7 +104,13 @@ fn a_merged_age_reaches_the_same_live_orb() {
                 ),
                 (true, modified)
             );
-            assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&[9, 0, 0, 1]));
+            assert_eq!(
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    id
+                ),
+                Some([9, 0, 0, 1])
+            );
             let tag = game
                 .command_target_nbt(
                     lp,

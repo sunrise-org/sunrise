@@ -297,7 +297,6 @@ impl ServerGame<'_> {
             sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
             mob,
         )?;
-        lp.common.lv.persist.uuids.insert(id, uuid);
         self.admit_new_mob(lp, new_mob.base, new_mob.cold, new_mob.mob);
         Some(id)
     }

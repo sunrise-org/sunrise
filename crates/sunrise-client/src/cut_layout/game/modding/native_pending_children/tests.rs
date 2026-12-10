@@ -100,7 +100,7 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
             let dim = lp.common.lv.dim().id();
             let before = (
                 lp.common.lv.bodies.mobs.iter().len(),
-                lp.common.lv.persist.uuids.len(),
+                lp.common.lv.store.live_count(),
                 game.entity_attachments.len(),
             );
             let kept_drops = Arc::new(AtomicUsize::new(0));
@@ -163,7 +163,7 @@ fn direct_edits_and_raii_drop_preserve_actual_mob_without_publishing() {
                 assert_eq!(
                     (
                         lp.common.lv.bodies.mobs.iter().len(),
-                        lp.common.lv.persist.uuids.len(),
+                        lp.common.lv.store.live_count(),
                         game.entity_attachments.len()
                     ),
                     before

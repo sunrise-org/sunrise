@@ -14,7 +14,7 @@ impl crate::game::ServerGame<'_> {
             // A vetoed death expires quietly after 20 ticks if the dragon stays unhealed.
             if d.death_time >= 20 {
                 let id = d.id;
-                if let Some(&uuid) = lp.common.lv.persist.uuids.get(&id)
+                if let Some(uuid) = self.entity_uuid_in_level(lp, id)
                     && let Some(set) = lp.common.lv.persist.dragon_death_canceled.as_mut()
                 {
                     set.remove(&uuid);

@@ -283,7 +283,7 @@ pub struct Raid {
     pub celebration_ticks: i32,
     pub wave_spawn_pos: Option<[i32; 3]>,
     /// `groupToLeaderMap`: wave to the leading raider's id.
-    pub leaders: BTreeMap<i32, u32>,
+    pub leaders: BTreeMap<i32, u32>, // LOOKUP
     random: LegacyRandom,
 }
 impl Raid {
@@ -796,7 +796,7 @@ impl Raid {
 /// `Int2ObjectOpenHashMap` (its iteration order is the tick and save order).
 #[derive(Clone, Debug)]
 pub struct Raids {
-    pub map: BTreeMap<i32, Raid>,
+    pub map: BTreeMap<i32, Raid>, // LOOKUP
     order: IntOpenHashOrder,
     pub next_id: i32,
     pub tick: i32,

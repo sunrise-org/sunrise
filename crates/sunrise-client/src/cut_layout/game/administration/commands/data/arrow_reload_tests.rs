@@ -31,11 +31,10 @@ fn loaded_entity(
     let id = lp
         .common
         .lv
-        .persist
-        .uuids
-        .iter()
-        .find(|(_, u)| **u == uuid)
-        .map(|(id, _)| *id)
+        .store
+        .iter_live_bases()
+        .find(|(_, b)| b.uuid == uuid)
+        .map(|(_, b)| b.id.get())
         .unwrap();
     let key = lp
         .common
@@ -140,7 +139,10 @@ fn a_merge_reloads_an_arrows_own_save_data() {
         assert!(a.in_ground && p.stuck);
         assert_eq!(a.shake, 7);
         assert!(!matches!(p.kind, ProjectileKind::SpectralArrow { .. }));
-        assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+        assert_eq!(
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id),
+            Some(uuid)
+        );
 
         // A spectral arrow stays one: `/data`'s compound has no `id` to read it from.
         let uuid = [5007, 4, 5, 6];

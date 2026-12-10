@@ -55,8 +55,7 @@ pub(crate) mod tests {
                 );
                 let raw = Tag::Compound(raw);
                 lp.common.lv.persist.raw.insert(12, raw);
-                lp.common.lv.persist.uuids.insert(12, [1, 2, 3, 4]);
-                admit_other_display(game, lp, 12, AT);
+                admit_other_display(game, lp, 12, [1, 2, 3, 4], AT);
                 let mut merge = Compound::new();
                 merge.insert(
                     "Pos".into(),
@@ -124,6 +123,7 @@ pub(crate) mod tests {
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
         id: u32,
+        uuid: [i32; 4],
         at: [f64; 3],
     ) {
         let type_key =
@@ -132,7 +132,7 @@ pub(crate) mod tests {
         let base = EntityBase::new(
             mod_api::EntityId::new(id).unwrap(),
             type_key,
-            [1, 2, 3, 4],
+            uuid,
             at,
             DEFAULT_MAX_AIR,
         );
@@ -173,8 +173,7 @@ pub(crate) mod tests {
             .persist
             .raw
             .insert(id, Tag::compound([("Pos", at_tag())]));
-        lp.common.lv.persist.uuids.insert(id, [1, 2, 3, 4]);
-        admit_other_display(game, lp, id, AT);
+        admit_other_display(game, lp, id, [1, 2, 3, 4], AT);
     }
 
     /// What a fixture pig rides: a non-player entity, or the local player by id.
@@ -792,7 +791,7 @@ pub(crate) mod falling_live_adoption_tests {
     use crate::game::server_side::commands::data::falling_live_adoption_tests::with_game;
     use sunrise_core::nbt::Tag;
     use sunrise_core::{geometry::Vec3, position::BlockPos};
-    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::commands_common::{Target, entity_uuid_of};
 
     #[test]
     #[ignore = "daily"]
@@ -876,7 +875,10 @@ pub(crate) mod falling_live_adoption_tests {
             assert_eq!((a.entry, a.time, a.inside), (b.entry, b.time, b.inside));
             assert_eq!(f.saved.as_ref().unwrap().0, [980, 0, 0, 1]);
             let id = lp.common.lv.store.base(key).unwrap().id.get();
-            assert_eq!(lp.common.lv.persist.uuid_of(id), Some([980, 0, 0, 1]));
+            assert_eq!(
+                entity_uuid_of(&lp.common.lv.store, id),
+                Some([980, 0, 0, 1])
+            );
             let saved = game.command_target_nbt(lp, Target::Falling(id)).unwrap();
             assert_eq!(saved.get("Time"), Some(&Tag::Int(12)));
             assert_eq!(saved.get("DropItem"), Some(&Tag::Byte(0)));

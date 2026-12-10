@@ -729,7 +729,6 @@ pub(crate) mod nested_vehicle_discard_tests {
                         sunrise_gameplay::game::native_player_death::tests::add_guest(game, lp);
                         game.build_registries();
                         game.set_allow_commands(true);
-                        lp.common.lv.persist.uuids.insert(72, [160, 0, 0, 72]);
                         if cart {
                             game.hurt_cart(lp, vehicle_key, 5.0, false, false, CartHit::default());
                         } else {
@@ -1201,7 +1200,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         let vehicle = game.entity(lp, 71).unwrap();
                         let uuid = [160, 0, 0, 71];
                         let holder = sunrise_sim::save::uuid_text(uuid);
-                        lp.common.lv.persist.uuids.insert(71, uuid);
+                        assert_eq!(game.uuid_for(lp, 71), uuid);
                         game.score.board.set(&holder, "boundary", 7);
                         assert!(game.native_joins_flush(lp, false, 0));
                         match mode {
@@ -1314,7 +1313,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         game.dismount_mob(lp, 72);
                         assert_eq!(mounts.load(Ordering::Relaxed), 2);
                         assert_eq!(game.side_entity_vehicle(lp, 72), None);
-                        assert!(!lp.common.lv.persist.uuids.contains_key(&71));
+                        assert_eq!(game.entity_uuid_in_level(lp, 71), None);
                         assert!(!game.entity_attachments.contains_key(&71));
                         game.native_removals_flush(lp);
                         game.dismount_mob(lp, 72);
@@ -1464,7 +1463,7 @@ pub(crate) mod nested_vehicle_discard_tests {
                         let vehicle_key = entity_key(lp, 71).unwrap();
                         let uuid = [160, 0, 0, 71];
                         let holder = sunrise_sim::save::uuid_text(uuid);
-                        lp.common.lv.persist.uuids.insert(71, uuid);
+                        assert_eq!(game.uuid_for(lp, 71), uuid);
                         game.score.board.set(&holder, "retained", 7);
                         if mode == 0 {
                             assert!(game.hurt_boat(lp, vehicle_key, 5.0, false));

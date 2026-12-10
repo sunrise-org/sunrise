@@ -31,8 +31,8 @@ impl Hub {
         entities: &[EntityState],
         players: &impl PlayerBodies,
     ) {
+        // LOOKUP
         let present: FxHashSet<i32> = if sounds.iter().any(|sound| sound.entity.is_some()) {
-            // LOOKUP
             entities
                 .iter()
                 .map(|e| e.id)

@@ -331,8 +331,7 @@ fn block_waypoints_use_live_non_player_eyes_within_manhattan_three() {
                     .unwrap();
                     assert_eq!(dot_x(game, lp), 229, "entity absent: block centre");
 
-                    // Dimension change clears the current-level UUID index even when persist.uuids
-                    // retains an old runtime id; reintroducing the UUID under a new id resolves live eyes.
+                    // Dimension change clears the current-level UUID index; reintroducing the UUID under a new id resolves live eyes.
                     add_armor_stand(game, lp, 30, 3, [120.2, 64.0, 5.8]);
                     game.enter_remote_dimension(
                         lp,
@@ -351,9 +350,10 @@ fn block_waypoints_use_live_non_player_eyes_within_manhattan_three() {
                         RemoteDimensionEntry::Respawn,
                         Reason::Other,
                     );
-                    assert!(
-                        lp.common.lv.persist.uuids.contains_key(&30),
-                        "stale persist.uuids entry remains after level replacement"
+                    assert_eq!(
+                        game.client_entity_uuid(30),
+                        None,
+                        "level replacement clears the old level's UUID lookup"
                     );
                     assert!(
                         game.waypoint_entity(lp, 3).is_none(),

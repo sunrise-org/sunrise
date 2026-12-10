@@ -81,7 +81,10 @@ fn a_summoned_mobs_name_shows_the_entity_on_hover() {
             .map(|base| base.id.get())
             .max()
             .unwrap();
-        let uuid = sunrise_sim::save::uuid_text(lp.common.lv.persist.uuid_of(id).expect("a UUID"));
+        let uuid = sunrise_sim::save::uuid_text(
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id)
+                .expect("a UUID"),
+        );
         let name = game.target_name(lp, Target::Mob(id)).component();
         assert_eq!(name["translate"], "entity.minecraft.pig");
         assert_eq!(name["insertion"], uuid.as_str());

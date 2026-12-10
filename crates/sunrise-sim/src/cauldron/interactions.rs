@@ -1,9 +1,10 @@
 //! Resolved cauldron dispatch, shared by vanilla and mod entries.
 use super::{Action, COLORS};
 /// Prebind vanilla entries directly into a preparation candidate.
-fn vanilla<H>() -> [std::collections::HashMap<String, Entry<H>>; 4] {
+fn vanilla<H>() -> [FxHashMap<String, Entry<H>>; 4] {
     use Action::*;
-    let mut maps = std::array::from_fn::<_, 4, _>(|_| std::collections::HashMap::new());
+    let mut maps = std::array::from_fn::<_, 4, _>(|_| FxHashMap::default()); // LOOKUP
+    // ORDER-FREE: the same entries are inserted into each map
     for map in &mut maps {
         for (item, action) in [
             ("lava_bucket", EmptyLava),
@@ -37,7 +38,7 @@ fn vanilla<H>() -> [std::collections::HashMap<String, Entry<H>>; 4] {
 }
 
 use crate::fast_hash::FxHashMap;
-use std::{collections::HashMap, sync::OnceLock};
+use std::sync::OnceLock;
 /// One entry in a prepared cauldron dispatcher.
 #[derive(Clone)]
 pub enum Entry<H> {
@@ -51,8 +52,8 @@ pub enum Entry<H> {
 /// A single immutable lookup table after preparation.
 #[derive(Clone)]
 pub struct Dispatcher<H> {
-    maps: [HashMap<String, Entry<H>>; 4],
-    custom: HashMap<String, HashMap<String, Entry<H>>>,
+    maps: [FxHashMap<String, Entry<H>>; 4], // LOOKUP
+    custom: FxHashMap<String, FxHashMap<String, Entry<H>>>, // LOOKUP
     /// Item-tag entries by block, in registration order; asked before exact item entries.
     tagged: FxHashMap<String, Vec<(String, H)>>, // LOOKUP
 }
@@ -60,7 +61,7 @@ impl<H> Default for Dispatcher<H> {
     fn default() -> Self {
         Self {
             maps: vanilla(),
-            custom: HashMap::new(),
+            custom: FxHashMap::default(),
             tagged: FxHashMap::default(),
         }
     }
@@ -190,6 +191,7 @@ impl<H> Dispatcher<H> {
         ]
         .map(str::to_owned)
         .to_vec();
+        // ORDER-FREE: blocks() sorts the result below
         blocks.extend(self.custom.keys().cloned());
         blocks.sort();
         blocks

@@ -1360,6 +1360,18 @@ fn saved_attachments_read_over_a_constructed_map_but_not_a_live_one() {
     assert_eq!(unsaved.get(map, Holder::Level), Ok(0));
 }
 
+fn live_id_with_uuid(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    uuid: [i32; 4],
+) -> Option<u32> {
+    lp.common
+        .lv
+        .store
+        .iter_live_bases()
+        .find(|(_, base)| base.uuid == uuid)
+        .map(|(_, base)| base.id.get())
+}
+
 /// Entities as a save before every entity held attachments wrote them (a vanilla compound
 /// with its `UUID`, and `sunrise:attachments` where the mod set one), loaded and saved again:
 /// each comes back on the entity with its UUID, and its attachments with it.
@@ -1462,15 +1474,8 @@ fn an_older_save_loads_its_entities_attachments_back_onto_them() {
         let saved = game.entity_chunks(lp, &HashSet::from([(0, 0)]), false);
         let saved: Vec<&Tag> = saved.iter().flat_map(|(_, tags)| tags).collect();
         for &(kind, uuid, n) in &uuids {
-            let id = lp
-                .common
-                .lv
-                .persist
-                .uuids
-                .iter()
-                .find(|(_, u)| **u == uuid)
-                .map(|(id, _)| *id);
-            let id = id.unwrap_or_else(|| panic!("{kind}: loaded without its UUID"));
+            let id = live_id_with_uuid(lp, uuid)
+                .unwrap_or_else(|| panic!("{kind}: loaded without its UUID"));
             let map = game.attachment_map_quiet(
                 lp,
                 mod_api::Holder::Entity(id),
@@ -1494,26 +1499,16 @@ fn an_older_save_loads_its_entities_attachments_back_onto_them() {
         // Pruning drops the attachments of an entity that left the level and keeps every
         // live one's, whatever list it lives in.
         let (_, zombie, _) = uuids[0];
-        let zombie_id = lp
-            .common
-            .lv
-            .persist
-            .uuids
+        let ids: Vec<(&str, [i32; 4], u32)> = uuids
             .iter()
-            .find(|(_, u)| **u == zombie)
-            .map(|(id, _)| *id);
-        let zombie_ref = game.entity(lp, zombie_id.unwrap()).unwrap();
+            .map(|&(kind, uuid, _)| (kind, uuid, live_id_with_uuid(lp, uuid).unwrap()))
+            .collect();
+        let zombie_ref = game.entity(lp, ids[0].2).unwrap();
         assert!(game.entity_remove(lp, zombie_ref, mod_api::RemovalReason::Discarded));
         game.native_removals_flush(lp);
         game.prune_entity_attachments(lp);
-        for (kind, uuid, _) in uuids {
-            let kept = lp
-                .common
-                .lv
-                .persist
-                .uuids
-                .iter()
-                .any(|(id, u)| *u == uuid && game.entity_attachments.contains_key(id));
+        for (kind, uuid, id) in ids {
+            let kept = game.entity_attachments.contains_key(&id);
             assert_eq!(kept, uuid != zombie, "{kind}: pruned wrongly");
         }
     })
@@ -1735,14 +1730,14 @@ fn anger_at_a_mob_not_saved_yet_names_it() {
         let golem_body = lp.common.lv.bodies.mobs.get_mut(golem_key).unwrap();
         golem_body.extra.anger = 400;
         golem_body.extra.angry_at = Some(sunrise_sim::mobs::Who::Mob(2));
-        assert_eq!(lp.common.lv.persist.uuid_of(2), None);
         let tag = game.mob_tree_nbt(lp, golem_key);
         let Some(Tag::IntArray(named)) = tag.get("angry_at") else {
             panic!("no angry_at in {tag:?}");
         };
+        assert_eq!(named.as_slice(), [0, 0, 0, 2]);
         assert_eq!(
-            Some(named.as_slice()),
-            lp.common.lv.persist.uuid_of(2).as_ref().map(|u| &u[..])
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, 2),
+            Some([0, 0, 0, 2])
         );
     });
 }

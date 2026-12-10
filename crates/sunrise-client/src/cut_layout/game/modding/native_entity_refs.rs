@@ -361,13 +361,7 @@ pub(crate) mod tests {
                 (0, 0),
                 std::sync::Arc::new(sunrise_client::chunk::Chunk::empty(0, 0)),
             );
-            let id = *lp.common.lv
-                .persist
-                .uuids
-                .iter()
-                .find(|(_, value)| **value == words)
-                .unwrap()
-                .0;
+            let id = lp.common.lv.store.iter_live_bases().find(|(_, b)| b.uuid == words).map(|(_, b)| b.id.get()).unwrap();
             let entity = game.entity(lp, id).unwrap();
             assert_eq!(game.entity_uuid(lp, entity), Some(uuid));
             let nbt = game.entity_nbt(lp, entity).unwrap();

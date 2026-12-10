@@ -285,8 +285,8 @@ impl RandomTickSections {
         behaviours: &Behaviours,
     ) {
         let mut todo: Vec<((i32, i32), usize, Arc<Chunk>)> = Vec::new();
+        // ORDER-FREE: caller's slice, each key's mask built from its own chunk
         for &key in keys {
-            // ORDER-FREE: caller's slice, each key's mask built from its own chunk
             let Some(chunk) = chunk_of(key) else {
                 continue;
             };

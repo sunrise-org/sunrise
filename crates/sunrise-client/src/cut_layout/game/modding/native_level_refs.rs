@@ -3308,7 +3308,6 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn validation_panic_disables_only_its_controller_for_the_session() {
-        use std::collections::HashSet;
         use std::sync::atomic::{AtomicUsize, Ordering};
         use sunrise_level::mod_chunk_tickets::ModTickets;
         use sunrise_sim::save::{SaveDir, dimension_dir};
@@ -3373,7 +3372,7 @@ mod tests {
                     assert_eq!(calls.healthy.load(Ordering::Relaxed), 1);
                     assert_eq!(
                         lp.lv.streaming.forced,
-                        HashSet::from([(7, 7), (8, 8), (10, 10)])
+                        sunrise_core::fast_hash::FxHashSet::from_iter([(7, 7), (8, 8), (10, 10)])
                     );
 
                     let second = if first == Dim::Nether {
@@ -3401,7 +3400,7 @@ mod tests {
                     assert_eq!(calls.healthy.load(Ordering::Relaxed), 2);
                     assert_eq!(
                         lp.lv.streaming.forced,
-                        HashSet::from([(7, 7), (8, 8), (10, 10)])
+                        sunrise_core::fast_hash::FxHashSet::from_iter([(7, 7), (8, 8), (10, 10)])
                     );
                 });
             });

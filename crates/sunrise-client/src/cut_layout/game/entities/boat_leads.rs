@@ -34,7 +34,6 @@ pub(crate) mod tests {
                     ColdBase::new(),
                     Boat::new("oak".into(), Vec3::new(6.5, 100.0, 4.5), 0.0),
                 );
-                lp.common.lv.persist.uuids.insert(id, uuid);
                 game.level.player_uuid = Some([326, 3, 0, 1]);
                 let read =
                     |game: &mut sunrise_gameplay::game::ServerGame<'_>,

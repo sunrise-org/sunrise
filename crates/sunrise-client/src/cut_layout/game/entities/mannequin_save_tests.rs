@@ -100,7 +100,10 @@ fn mob_id_with_uuid(lp: &ServerTurn, n: i32) -> u32 {
         .mobs
         .iter()
         .filter_map(|(key, _)| lp.common.lv.store.base(key).map(|base| base.id.get()))
-        .find(|id| lp.common.lv.persist.uuids.get(id) == Some(&[321, 0, 0, n]))
+        .find(|id| {
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, *id)
+                == Some([321, 0, 0, n])
+        })
         .unwrap()
 }
 

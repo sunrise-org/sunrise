@@ -370,10 +370,10 @@ fn block_order<'a>(
 /// template state's offset and the index of a declared combination (`combinations`), whose own
 /// order is by declared name, the first slowest. With every declared name after the template's
 /// this is the template's states times the combinations, as before.
-fn state_order(template: &[(String, u32)], declared: &[(String, u32)]) -> Vec<(u32, u32)> {
+fn state_order(template: &[(String, u32)], declared_props: &[(String, u32)]) -> Vec<(u32, u32)> {
     // (name, values, its own side's stride, from the template)
     let mut all: Vec<(&str, u32, u32, bool)> = Vec::new();
-    for (side, from_template) in [(template, true), (declared, false)] {
+    for (side, from_template) in [(template, true), (declared_props, false)] {
         let mut stride = 1;
         let mut strides = Vec::new();
         for (_, len) in side.iter().rev() {
@@ -974,14 +974,16 @@ fn validate_components(
     content: &sunrise_mod_package::Content,
     known: &BTreeSet<String>, // LOOKUP
 ) -> Result<()> {
-    for (id, components) in content.items.iter().map(|i| (&i.id, &i.components)).chain(
+    let entries = content.items.iter().map(|i| (&i.id, &i.components)).chain(
         content
             .blocks
             .iter()
             .filter(|b| b.item)
             .map(|b| (&b.id, &b.components)),
-    ) {
-        validate_components_for(components, known).map_err(|error| format!("{id}: {error}"))?;
+    );
+    for (id, item_components) in entries {
+        validate_components_for(item_components, known)
+            .map_err(|error| format!("{id}: {error}"))?;
     }
     Ok(())
 }

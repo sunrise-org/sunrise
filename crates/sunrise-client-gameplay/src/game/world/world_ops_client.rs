@@ -505,7 +505,6 @@ impl crate::game::ClientGame<'_> {
         id: u32,
     ) {
         lp.common.lv.persist.transient.remove(&id);
-        lp.common.lv.persist.uuids.remove(&id);
         lp.common.lv.persist.score_destroyed.remove(&id);
         self.forget_entity_initialization(lp, mod_api::Holder::Entity(id));
         self.common.entity_attachments.remove(&id);

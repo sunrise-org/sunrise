@@ -3101,7 +3101,7 @@ pub fn apply_brain_events_until_hurt(
                 };
                 let attack = crate::health::Attack {
                     attacker: mob as i32,
-                    attacker_uuid: level.mob_uuid(mob),
+                    attacker_uuid: Some(fish_base.uuid),
                     held: [held, None],
                     ..Default::default()
                 };
@@ -3234,7 +3234,7 @@ pub struct PlayerView {
     /// The player's UUID (villagers' gossip is keyed by it).
     pub uuid: [i32; 4],
     /// The mobs on the player's team (`isAlliedTo`): combat targeting leaves the player alone.
-    pub allies: std::sync::Arc<std::collections::HashSet<u32>>,
+    pub allies: std::sync::Arc<crate::fast_hash::FxHashSet<u32>>, // LOOKUP
     /// A LAN guest: its own client moves it, and touching mobs push it there
     /// (`EntitySelector.pushableBy` on the client).
     pub remote: bool,

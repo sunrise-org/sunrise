@@ -15,7 +15,11 @@ fn items_with_uuid(lp: &sunrise_gameplay::game::server_side::ServerTurn, last: i
         .iter()
         .filter_map(|(key, _)| {
             let id = lp.common.lv.store.base(key)?.id.get();
-            (lp.common.lv.persist.uuids.get(&id) == Some(&[7, 0, 0, last])).then_some(id)
+            (sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                &lp.common.lv.store,
+                id,
+            ) == Some([7, 0, 0, last]))
+            .then_some(id)
         })
         .collect()
 }

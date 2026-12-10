@@ -5,6 +5,7 @@
 //! saddle refused by a baby pig or an untamed donkey is a main-hand item
 //! there and the command changes nothing. A player can use every slot.
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
 use sunrise_items::equipment::{BODY, SADDLE};
 
 use super::Slot;
@@ -95,7 +96,7 @@ fn a_saddle_or_body_item_needs_a_mob_that_can_use_the_slot() {
                         .mobs
                         .iter()
                         .filter_map(|(key, _)| lp.common.lv.store.base(key).map(|base| base.id.get()))
-                        .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([349, 0, 0, n]))
+                        .find(|&id| entity_uuid_of(&lp.common.lv.store, id) == Some([349, 0, 0, n]))
                         .unwrap();
                     let name = if slot == "body" {
                         "armor.body"

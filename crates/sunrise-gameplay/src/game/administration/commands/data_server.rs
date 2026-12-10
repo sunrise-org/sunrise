@@ -1153,7 +1153,7 @@ impl crate::game::ServerGame<'_> {
             Target::Dragon(id) => {
                 let d = lp.common.lv.bodies.dragons.get(entity_key(lp, id)?)?;
                 let raw = self.persist_anon(lp, "minecraft:ender_dragon", d.position);
-                let uuid = lp.common.lv.persist.uuids.get(&id).copied();
+                let uuid = self.entity_uuid_in_level(lp, id);
                 let tag = d.to_nbt(
                     uuid.unwrap_or_else(random_uuid),
                     raw,
@@ -1257,7 +1257,7 @@ impl crate::game::ServerGame<'_> {
             Target::Knot(id) => {
                 let fence = self.natural_knot(lp, id)?;
                 let base = self.read_entity_base(lp, Target::Knot(id))?.base;
-                let uuid = *lp.common.lv.persist.uuids.get(&id)?;
+                let uuid = self.entity_uuid_in_level(lp, id)?;
                 let knot = super::OtherEntity {
                     size_answer: None,
                     attachment_lifetime: Default::default(),

@@ -20,7 +20,10 @@ fn a_server_that_starts_tracking_later_shows_the_same_knot() {
             panic!("{:?}", knots(game, lp));
         };
         let uuid = knot_uuid(game, lp);
-        assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+        assert_eq!(
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id),
+            Some(uuid)
+        );
         // A later save prunes the memory of dead entities, not of this knot.
         game.prune_entity_memory(lp);
         assert_eq!(knot_uuid(game, lp), uuid);

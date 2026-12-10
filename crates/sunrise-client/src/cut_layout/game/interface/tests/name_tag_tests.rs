@@ -331,10 +331,10 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
     let mut game = client_game(&mut resources);
     game.with_here(|game, lp| {
         let stand_uuid = [0, 0, 0, 42];
-        lp.common.lv.persist.uuids.insert(42, stand_uuid);
-        assert!(game.spawn_remote_object(
+        assert!(game.spawn_remote_object_with_uuid(
             lp,
             42,
+            stand_uuid,
             "minecraft:armor_stand",
             [0.0, 64.0, 4.0],
             [0.0; 3],
@@ -362,8 +362,7 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
         );
         // A mob's name still follows `LivingEntityRenderer`: the same team hides it.
         let cow_uuid = [0, 0, 0, 9];
-        lp.common.lv.persist.uuids.insert(9, cow_uuid);
-        game.spawn_entity(lp, 9, "minecraft:cow", [1.0, 64.0, 4.0], [0.0; 3]);
+        game.spawn_entity_with_uuid(lp, 9, cow_uuid, "minecraft:cow", [1.0, 64.0, 4.0], [0.0; 3]);
         let cow = game.client.replicas.key_by_wire_i32(9).unwrap();
         let cow_body = lp.common.lv.bodies.mobs.get_mut(cow).unwrap();
         cow_body.custom_name = Some("Moo".into());

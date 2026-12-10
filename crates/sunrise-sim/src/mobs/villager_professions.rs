@@ -10,7 +10,7 @@ pub struct Profession {
     pub id: String,
     pub trade_set: Option<String>,
     pub render_index: u8,
-    pub secondary_blocks: std::collections::HashSet<String>,
+    pub secondary_blocks: crate::fast_hash::FxHashSet<String>, // LOOKUP
     pub requested: Vec<String>,
     pub sound: Option<std::sync::Arc<str>>,
     held_names: crate::fast_hash::FxHashSet<String>, // LOOKUP
@@ -239,6 +239,7 @@ impl ResolvedProfessions {
                     errors.push(E::UnknownItem { key: key.clone() });
                 }
             }
+            // ORDER-FREE: iterates the definition's Vec, not this set
             for key in &definition.secondary_blocks {
                 if !exists("block", key) {
                     errors.push(E::UnknownBlock { key: key.clone() });
@@ -510,6 +511,7 @@ impl Profession {
         };
         self.held_names = d.held_poi.iter().map(|p| p.0.to_string()).collect();
         self.acquire_names = d.acquirable_poi.iter().map(|p| p.0.to_string()).collect();
+        // ORDER-FREE: collected into a set
         self.secondary_blocks = d.secondary_blocks.iter().map(ToString::to_string).collect();
         self.requested = d.requested_items.iter().map(ToString::to_string).collect();
         self.sound = d.work_sound.as_ref().map(|id| {

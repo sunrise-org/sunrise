@@ -151,7 +151,7 @@ fn run(args: &[String]) -> Result<(), Box<dyn Error>> {
         }
         "edit-block-data" if args.len() >= 7 => {
             let block = BlockPos::new(args[3].parse()?, args[4].parse()?, args[5].parse()?);
-            let mut properties = BTreeMap::new();
+            let mut properties = BTreeMap::new(); // LOOKUP
             for arg in &args[7..] {
                 let (key, value) = arg.split_once('=').ok_or("expected property=value")?;
                 if key.is_empty()

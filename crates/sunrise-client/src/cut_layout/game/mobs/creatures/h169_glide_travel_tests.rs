@@ -32,10 +32,7 @@ fn h169_registered_eligible_husk_actually_travels_as_a_glider() {
         let indexes: Vec<EntityKey> = (1..=3)
             .map(|n| {
                 let id = lp.common.lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find_map(|(id, u)| (*u == [169, 0, 0, n]).then_some(*id))
+                    .store.iter_live_bases().find_map(|(_, b)| (b.uuid == [169, 0, 0, n]).then(|| b.id.get()))
                     .unwrap();
                 entity_key(lp, id).unwrap()
             })
@@ -96,10 +93,7 @@ fn h169_added_actual_wall_collision_uses_mob_damage_source() {
         assert!(game.run_command(lp, "fill 6 298 7 6 303 10 stone"));
         assert!(game.run_command(lp, r#"summon husk 4.5 300 8.5 {UUID:[I;169,0,0,4],PersistenceRequired:1b,FallFlying:1b,Rotation:[-90f,0f],Motion:[2d,0d,0d],equipment:{chest:{id:"minecraft:elytra",count:1}}}"#));
         let id = lp.common.lv
-            .persist
-            .uuids
-            .iter()
-            .find_map(|(id, u)| (*u == [169, 0, 0, 4]).then_some(*id))
+            .store.iter_live_bases().find_map(|(_, b)| (b.uuid == [169, 0, 0, 4]).then(|| b.id.get()))
             .unwrap();
         let index = entity_key(lp, id).unwrap();
         assert!(

@@ -82,14 +82,9 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|player| self.player_body(lp, player))
                 .map(|body| body.entity())
                 .or_else(|| {
-                    let target = lp
-                        .common
-                        .lv
-                        .persist
-                        .uuids
-                        .iter()
-                        .find_map(|(&id, found)| (*found == words).then_some(id))?;
-                    self.entity(lp, target)
+                    let store = &lp.common.lv.store;
+                    let key = store.by_uuid(uuid)?.entity_key()?;
+                    self.entity(lp, store.base(key)?.id.get())
                 })?;
             self.living(lp, entity)
         });

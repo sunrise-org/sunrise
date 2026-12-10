@@ -481,7 +481,6 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         );
         game.add_primed_tnt(lp, BlockPos::new(4, 64, 4), 0.0, 80, None, None);
         let unowned_tnt_id = newest_tnt_id(lp);
-        lp.common.lv.persist.uuids.insert(unowned_tnt_id, [85, 0, 0, 4]);
 
         assert!(
             game.run_command(lp, "summon wolf 6.5 64 5.5 {UUID:[I;85,0,0,5],NoAI:1b,NoGravity:1b}")

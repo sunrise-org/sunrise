@@ -720,8 +720,8 @@ impl sunrise_world::holder_set::HolderLookup for Registry<'_> {
 
 /// Appends the ids `out` lacks.
 fn extend(out: &mut Vec<String>, ids: impl IntoIterator<Item = String>) {
+    // ORDER-FREE: callers pass a Vec in modifier order, no hash collection
     for id in ids {
-        // ORDER-FREE: callers pass a Vec in modifier order, no hash collection
         if !out.contains(&id) {
             out.push(id);
         }
@@ -965,8 +965,8 @@ pub(super) fn apply(
         }
     }
     let mut out = Vec::with_capacity(changed.len());
+    // ORDER-FREE: sorted keys
     for (id, doc) in changed {
-        // ORDER-FREE: sorted keys
         let text = serde_json::to_string(&doc)?;
         biomes.set(&id, J::Str(text.clone()));
         out.push((id, text));
@@ -1078,8 +1078,8 @@ fn edit_carvers(biome: &mut J, add: bool, carvers: &[String]) -> std::result::Re
         _ => None,
     };
     if add {
+        // ORDER-FREE: caller's slice in modifier order, no hash collection
         for carver in carvers {
-            // ORDER-FREE: caller's slice in modifier order, no hash collection
             if !list.iter().any(|v| held(v).as_deref() == Some(carver)) {
                 list.push(J::Str(carver.clone()));
             }
@@ -1258,8 +1258,8 @@ fn add_spawn_costs(
     let Some(costs @ J::Obj(_)) = nat.get_mut("spawn_costs") else {
         return Err("spawn_costs: not an object".into());
     };
+    // ORDER-FREE: caller's slice in modifier order, no hash collection
     for entity in entities {
-        // ORDER-FREE: caller's slice in modifier order, no hash collection
         if let J::Obj(entries) = costs {
             entries.retain(|(k, _)| k == entity || full(k) != *entity);
         }

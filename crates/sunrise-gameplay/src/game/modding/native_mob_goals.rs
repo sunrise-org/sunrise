@@ -239,7 +239,6 @@ impl crate::game::ServerGame<'_> {
                     w.rides,
                 )
                 .with_variants(world_variants!(game))
-                .with_mob_uuids(&lp.common.lv.persist.uuids)
                 .with_reads(crate::game::server_side::entity_server::hit_reads_of!(lp; game));
                 let removed = mobs.row_mut(key).map(|(m, base)| {
                     let mut selector = if targets {

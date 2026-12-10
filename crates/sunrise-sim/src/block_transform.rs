@@ -267,7 +267,7 @@ impl GuideHint {
 #[derive(Clone, Default)]
 pub struct Transformers {
     transformers: FxHashMap<String, Vec<Transform>>, // LOOKUP
-    extra: HashMap<String, Vec<Transform>>,
+    extra: FxHashMap<String, Vec<Transform>>,        // LOOKUP
     wax_pairs: Vec<(Vec<String>, String)>,
     guide_hints: FxHashMap<String, GuideHint>, // LOOKUP
 }
@@ -1100,7 +1100,7 @@ fn extract_wax_pairs(
 
 fn build_guide_hints(
     transformers: &FxHashMap<String, Vec<Transform>>, // LOOKUP
-    extra: &HashMap<String, Vec<Transform>>,
+    extra: &FxHashMap<String, Vec<Transform>>,        // LOOKUP
     block_tags: Option<&HashMap<String, HashSet<String>>>,
 ) -> FxHashMap<String, GuideHint> {
     let mut builders: FxHashMap<String, GuideHintBuilder> = FxHashMap::default(); // LOOKUP
@@ -1157,10 +1157,10 @@ impl Transformers {
             transformers.insert(id.to_owned(), list);
         }
         let wax_pairs = extract_wax_pairs(&transformers);
-        let guide_hints = build_guide_hints(&transformers, &HashMap::new(), None);
+        let guide_hints = build_guide_hints(&transformers, &FxHashMap::default(), None); // LOOKUP
         Ok(Self {
             transformers,
-            extra: HashMap::new(),
+            extra: FxHashMap::default(),
             wax_pairs,
             guide_hints,
         })
@@ -1174,7 +1174,7 @@ impl Transformers {
         extra: HashMap<String, Vec<Transform>>,
         block_tags: Option<&HashMap<String, HashSet<String>>>,
     ) -> Self {
-        self.extra = extra;
+        self.extra = extra.into_iter().collect(); // ORDER-FREE: re-keys into a lookup map
         self.guide_hints = build_guide_hints(&self.transformers, &self.extra, block_tags);
         self
     }

@@ -49,13 +49,12 @@ fn baby_slot_replacement_does_not_publish_on_engine_unwind() {
             Flow::Continue
         },
         |game| {
-            let (uuids, attachments) = (game.persist.uuids.len(), game.entity_attachments.len());
+            let attachments = game.entity_attachments.len();
             let parent = game.server.next_entity + 1;
             escaping_fault::expect(At::BabyDispatched, parent, || {
                 breed_pair(game, "minecraft:cow");
             });
             assert!(observed.load(Ordering::Relaxed));
-            assert_eq!(game.persist.uuids.len(), uuids, "the baby's UUID is gone");
             assert_eq!(game.entity_attachments.len(), attachments);
             assert_eq!(game.entities.mobs.len(), 2, "only the parents joined");
         },

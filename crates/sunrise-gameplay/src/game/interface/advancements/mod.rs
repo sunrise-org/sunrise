@@ -13,6 +13,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_core::random::RandomSource;
 use sunrise_game_data::text::{self, Style, Text};
 use sunrise_gameplay_common::game::advancements_common::{TagSources, text_of};
+use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
 use sunrise_items::items::ItemStack;
 use sunrise_level::effects::PlayerEffects;
 use sunrise_protocol::packets::play::Clientbound as C;
@@ -941,7 +942,7 @@ impl crate::game::ServerGame<'_> {
                 base,
                 raw,
                 registry,
-                |other| lp.common.lv.persist.uuid_of(other),
+                |other| entity_uuid_of(&lp.common.lv.store, other),
                 self.common.res.items(),
             );
             self.put_last_hurt_by_mob(lp, m, &mut tag);

@@ -67,10 +67,8 @@ impl crate::game::ServerGame<'_> {
         }
         let id = dragon.id;
         let kind = sunrise_sim::lan::track::settings::kind_by_name("minecraft:ender_dragon")?;
-        let uuid = uuid
-            .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
-            .unwrap_or_else(|| sunrise_sim::save::insecure_uuid(&mut random_source::entity()));
-        lp.common.lv.persist.uuids.insert(id, uuid);
+        let uuid =
+            uuid.unwrap_or_else(|| sunrise_sim::save::insecure_uuid(&mut random_source::entity()));
         let base = EntityBase::new(
             EntityId::new(id)?,
             kind,
@@ -232,7 +230,6 @@ mod departure_order_tests {
                 let ids = (0..8).map(|part| dragon_part_id(100, part)).chain([100]);
                 for id in ids.clone() {
                     lp.common.lv.persist.no_physics.insert(id, true);
-                    lp.common.lv.persist.uuids.insert(id, [0, 0, 0, id as i32]);
                 }
 
                 let key = dragon_key(lp).expect("the dragon is resident");
@@ -241,7 +238,7 @@ mod departure_order_tests {
                 assert!(dragon_key(lp).is_none());
                 for id in ids {
                     assert!(!lp.common.lv.persist.no_physics.contains_key(&id));
-                    assert!(!lp.common.lv.persist.uuids.contains_key(&id));
+                    assert!(game.entity_uuid_in_level(lp, id).is_none());
                 }
             });
         });

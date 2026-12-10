@@ -371,7 +371,12 @@ impl NaturalLevel for World<'_> {
     fn mob_type(&self, entity: &str) -> Option<&MobType> {
         self.s.types.types.get(entity)
     }
-    fn biome_spawns(&self, x: i32, y: i32, z: i32) -> Option<&HashMap<String, Vec<SpawnEntry>>> {
+    fn biome_spawns(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<&sunrise_core::fast_hash::FxHashMap<String, Vec<SpawnEntry>>> {
         self.biome_info(x, y, z).map(|b| &b.spawns)
     }
     fn spawn_cost(&self, entity: &str, x: i32, y: i32, z: i32) -> Option<SpawnCost> {
@@ -1606,7 +1611,7 @@ fn vault_events(
 fn install_trial_spawner_configs(root: &std::path::Path) {
     use sunrise_client::mobs::trial_spawner::TrialConfigExt;
     let base = root.join("data/minecraft/trial_spawner");
-    let mut configs = std::collections::HashMap::new();
+    let mut configs = sunrise_core::fast_hash::FxHashMap::default();
     let mut stack = vec![base.clone()];
     while let Some(dir) = stack.pop() {
         for entry in std::fs::read_dir(&dir).into_iter().flatten().flatten() {

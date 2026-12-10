@@ -264,7 +264,7 @@ fn a_spawn_then_abort_leaves_no_entity_map_or_hook() {
         assert_eq!(game.entity(lp, pig), None);
         assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
         assert!(!game.entity_attachments.contains_key(&pig));
-        assert!(!lp.common.lv.persist.uuids.contains_key(&pig));
+        assert_eq!(game.entity_uuid_in_level(lp, pig), None);
         game.native_joins_flush(lp, false, 0);
         game.native_leaves_flush(lp);
         assert_eq!(heard(), Heard::default(), "no join and no leave");

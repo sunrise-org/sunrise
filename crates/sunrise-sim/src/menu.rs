@@ -28,7 +28,7 @@ pub use models::{
 mod slot_context;
 use equippable::limit_slot_max_for;
 pub use slot_context::{LiveSlotRules, apply_menu_slot_rules, lan_container};
-use std::{collections::HashMap, sync::Arc};
+use std::sync::Arc;
 
 mod bundle;
 pub use bundle::{vanilla_carried_override, vanilla_clicked_override};
@@ -577,7 +577,7 @@ pub struct Anvil {
 
 /// Server recipe IDs in packet button order by item, independent of full-stack predicate checks.
 #[derive(Debug, Default, PartialEq)]
-pub struct StonecutterButtons(pub(crate) HashMap<Arc<str>, Vec<Arc<str>>>);
+pub struct StonecutterButtons(pub(crate) crate::fast_hash::FxHashMap<Arc<str>, Vec<Arc<str>>>); // LOOKUP
 
 impl StonecutterButtons {
     pub fn recipe(&self, input: &str, index: usize) -> Option<&str> {

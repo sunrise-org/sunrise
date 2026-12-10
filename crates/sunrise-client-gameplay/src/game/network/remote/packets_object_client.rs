@@ -78,24 +78,20 @@ impl crate::game::ClientGame<'_> {
                 r.level_player_names.remove(&p.id);
             }
         }
-        // Entity.getTeam: a mob is on a team by its UUID, a player by its profile name.
-        lp.common
-            .lv
-            .persist
-            .uuids
-            .insert(p.id as u32, sunrise_sim::lan::playerdata::uuid_ints(p.uuid));
+        let uuid = sunrise_sim::lan::playerdata::uuid_ints(p.uuid);
         let holder = if kind == "minecraft:player" {
             Holder::Player(p.uuid)
         } else {
             Holder::Entity(p.id as u32)
         };
         let replace = self.tracks_remote_entity(p.id);
-        self.spawn_entity(lp, p.id, &kind, p.position, rotation);
+        self.spawn_entity_with_uuid(lp, p.id, uuid, &kind, p.position, rotation);
         if let Some(key) = self.client.replicas.key_by_wire_i32(p.id) {
             self.client.replicas.remove_cart_lerp(key);
             self.client.replicas.remove_lerp(key);
         }
-        if !self.spawn_remote_object(lp, p.id, &kind, p.position, rotation, p.data) {
+        if !self.spawn_remote_object_with_uuid(lp, p.id, uuid, &kind, p.position, rotation, p.data)
+        {
             self.spawn_added_projectile(lp, &p, &kind, (rotation[0], rotation[1]), replace);
         }
         // The constructor's `EntityEvent.Size` comes after replica attach and before `EntityConstructing`.

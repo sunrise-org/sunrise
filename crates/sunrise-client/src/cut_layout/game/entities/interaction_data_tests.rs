@@ -130,7 +130,7 @@ fn the_live_settings_are_what_the_interaction_saves() {
                 .others
                 .iter()
                 .map(|(_, o)| o)
-                .find(|o| lp.common.lv.persist.uuids.get(&o.id) == Some(&uuid))
+                .find(|o| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, o.id) == Some(uuid))
                 .unwrap()
                 .clone()
         };

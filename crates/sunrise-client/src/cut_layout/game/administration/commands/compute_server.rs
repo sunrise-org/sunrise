@@ -3,7 +3,7 @@
 pub(crate) mod tests {
 
     use sunrise_gameplay::game::commands::compute::ComputeContext;
-    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::commands_common::{Target, entity_uuid_of};
 
     #[test]
     #[ignore = "daily"]
@@ -178,19 +178,29 @@ pub(crate) mod tests {
             target: Some(Target::Mob(id)),
             ..ComputeContext::default()
         };
-        assert_eq!(lp.common.lv.persist.uuids.get(&unidentified), None);
+        assert_eq!(
+            entity_uuid_of(&lp.common.lv.store, unidentified),
+            Some([0, 0, 0, unidentified as i32])
+        );
         assert_eq!(
             game.provider_int(lp, &five_points, &mob_context(unidentified)),
             Ok(0)
         );
-        assert_eq!(lp.common.lv.persist.uuids.get(&unidentified), None);
+        assert_eq!(
+            entity_uuid_of(&lp.common.lv.store, unidentified),
+            Some([0, 0, 0, unidentified as i32])
+        );
         assert_eq!(
             game.provider_int(lp, &empty_scores, &mob_context(unidentified)),
             Ok(1)
         );
-        assert_eq!(lp.common.lv.persist.uuids.get(&unidentified), None);
+        assert_eq!(
+            entity_uuid_of(&lp.common.lv.store, unidentified),
+            Some([0, 0, 0, unidentified as i32])
+        );
 
         let uuid = game.uuid_for(lp, identified);
+        assert_eq!(entity_uuid_of(&lp.common.lv.store, identified), Some(uuid));
         let holder = sunrise_sim::save::uuid_text(uuid);
         game.score.board.set(&holder, "points", 5);
         assert_eq!(

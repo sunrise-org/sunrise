@@ -10,6 +10,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_game_data::who::EventSource;
+use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
 use sunrise_gameplay_common::game::journal_level_effects::DeferredGameEventPlayer;
 use sunrise_gameplay_common::game::remote::dry_level::DryLevelGameExt1 as _;
 use sunrise_sim::store::{
@@ -508,7 +509,7 @@ impl crate::game::ServerGame<'_> {
             });
         Context {
             source: Some(EventSource::Entity(id)),
-            source_uuid: lp.common.lv.persist.uuid_of(id),
+            source_uuid: entity_uuid_of(&lp.common.lv.store, id),
             affected_state: state,
             dampening_state: self.state_dampens(state),
             dampens,
@@ -1678,7 +1679,7 @@ impl crate::game::ServerGame<'_> {
             .flatten();
         if ctx.source_uuid.is_none() {
             ctx.source_uuid = match ctx.source {
-                Some(EventSource::Entity(id)) => lp.common.lv.persist.uuid_of(id),
+                Some(EventSource::Entity(id)) => entity_uuid_of(&lp.common.lv.store, id),
                 source => {
                     self.vibration_uuid(lp, source.and_then(EventSource::actor), player.as_ref())
                 }

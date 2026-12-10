@@ -495,6 +495,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 Target::Boat(id) | Target::Cart(id) => {
                     let marked = !already_marked.contains(&t);
+                    let uuid = self.entity_uuid_in_level(lp, id);
                     if lp.common.lv.persist.notified_vehicle_removals.remove(&id) {
                         self.take_destroyed_vehicle_row(lp, t, id);
                     } else if marked {
@@ -502,7 +503,7 @@ impl crate::game::ServerGame<'_> {
                         lp.common.lv.persist.destroying_vehicles.remove(&t);
                         self.kill_vehicle_object(lp, t);
                     }
-                    self.score_destroyed_vehicle_once(lp, id);
+                    self.score_destroyed_vehicle_with_uuid(lp, id, uuid);
                     if marked {
                         lp.common.lv.persist.destroying_vehicles.remove(&t);
                     }

@@ -100,7 +100,7 @@ mod interaction_saved_defaults_tests {
             .others
             .iter()
             .map(|(_, o)| o)
-            .find(|o| lp.common.lv.persist.uuids.get(&o.id) == Some(&[109, 0, 0, 4]))
+            .find(|o| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, o.id) == Some([109, 0, 0, 4]))
             .unwrap()
             .id;
         let marker_before = game.command_target_nbt(lp, Target::Other(marker_id)).unwrap();
@@ -119,7 +119,7 @@ mod interaction_saved_defaults_tests {
                 .others
                 .iter()
                 .map(|(_, o)| o)
-                .find(|o| lp.common.lv.persist.uuids.get(&o.id) == Some(&[109, 0, 0, n]))
+                .find(|o| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, o.id) == Some([109, 0, 0, n]))
                 .unwrap();
             assert_eq!(o.kind, "minecraft:interaction");
             ids.push(o.id);
@@ -136,7 +136,7 @@ mod interaction_saved_defaults_tests {
             .mobs
             .iter().map(|(k, _)| k)
             .map(|key| lp.common.lv.store.base(key).unwrap().id.get())
-            .find(|id| lp.common.lv.persist.uuids.get(id) == Some(&[109, 0, 0, 5]))
+            .find(|id| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, *id) == Some([109, 0, 0, 5]))
             .unwrap();
         let pig = game.command_target_nbt(lp, Target::Mob(pig_id)).unwrap();
         assert_eq!(pig.get("NoAI"), Some(&Tag::Byte(1)));
@@ -589,7 +589,12 @@ mod item_display_saved_transform_tests {
             .others
             .iter()
             .map(|(_, o)| o)
-            .find(|o| lp.common.lv.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
+            .find(|o| {
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    o.id,
+                ) == Some([132, 0, 0, n])
+            })
             .unwrap();
         assert_eq!(o.kind, "minecraft:item_display");
         assert_eq!(o.position, Vec3::new(6.5, 200.0, 6.5));
@@ -678,7 +683,10 @@ mod item_display_saved_transform_tests {
                 // Same actual server-context setup as existing native machine/contact fixtures.
                 game.options.dedicated = Some(Vec::new());
                 let id = summon(game, lp, 4, None);
-                let uuid = lp.common.lv.persist.uuid_of(id);
+                let uuid = sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    id,
+                );
                 let clock = game.level_data.game_time;
                 let update = Transformation {
                     translation: [9.0, 8.0, 7.0],
@@ -762,7 +770,13 @@ mod item_display_saved_transform_tests {
                 assert_eq!(fresh.get("interpolation_duration"), Some(&Tag::Int(13)));
                 assert_eq!(fresh.get("teleport_duration"), Some(&Tag::Int(5)));
                 assert!(fresh.get("start_interpolation").is_none());
-                assert_eq!(lp.common.lv.persist.uuid_of(id), uuid);
+                assert_eq!(
+                    sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                        &lp.common.lv.store,
+                        id
+                    ),
+                    uuid
+                );
                 assert_eq!(game.level_data.game_time, clock);
             });
         });
@@ -783,7 +797,7 @@ mod item_display_saved_transform_tests {
                     .others
                     .iter()
                     .map(|(_, o)| o)
-                    .find(|o| lp.common.lv.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
+                    .find(|o| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, o.id) == Some([132, 0, 0, n]))
                     .unwrap()
                     .id;
                 let identity = expected([0.0; 3], [0.0, 0.0, 0.0, 1.0], [1.0; 3]);
@@ -803,7 +817,7 @@ mod item_display_saved_transform_tests {
                     .others
                     .iter()
                     .map(|(_, o)| o)
-                    .find(|o| lp.common.lv.persist.uuid_of(o.id) == Some([132, 0, 0, n]))
+                    .find(|o| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, o.id) == Some([132, 0, 0, n]))
                     .unwrap()
                     .id;
                 assert!(
@@ -814,7 +828,7 @@ mod item_display_saved_transform_tests {
                 );
             }
             let key = lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).find(|&k| {
-                lp.common.lv.persist.uuid_of(lp.common.lv.store.base(k).unwrap().id.get())
+                lp.common.lv.store.base(k).map(|b| b.uuid)
                     == Some([132, 0, 0, 99])
             });
             assert_eq!(lp.common.lv.bodies.mobs.get(key.unwrap()).unwrap().health, 10.0);
@@ -872,13 +886,7 @@ mod baby_modifier_mutation_tests {
             .mobs
             .iter()
             .map(|(k, _)| k)
-            .filter(|&k| {
-                lp.common
-                    .lv
-                    .persist
-                    .uuid_of(lp.common.lv.store.base(k).unwrap().id.get())
-                    == Some([235, 0, 0, n])
-            })
+            .filter(|&k| lp.common.lv.store.base(k).map(|b| b.uuid) == Some([235, 0, 0, n]))
             .collect();
         assert_eq!(keys.len(), 1, "one live zombie with UUID {n}");
         keys[0]
@@ -1192,13 +1200,7 @@ mod attribute_instance_save_tests {
             .mobs
             .iter()
             .map(|(k, _)| k)
-            .filter(|&i| {
-                lp.common
-                    .lv
-                    .persist
-                    .uuid_of(lp.common.lv.store.base(i).unwrap().id.get())
-                    == Some([105, 0, 0, n])
-            })
+            .filter(|&i| lp.common.lv.store.base(i).map(|b| b.uuid) == Some([105, 0, 0, n]))
             .collect();
         assert_eq!(keys.len(), 1, "one live mob with UUID {n}");
         keys[0]
@@ -1425,13 +1427,7 @@ mod mob_inventory_merge_tests {
             .mobs
             .iter()
             .map(|(k, _)| k)
-            .filter(|&i| {
-                lp.common
-                    .lv
-                    .persist
-                    .uuid_of(lp.common.lv.store.base(i).unwrap().id.get())
-                    == Some([138, 0, 0, n])
-            })
+            .filter(|&i| lp.common.lv.store.base(i).map(|b| b.uuid) == Some([138, 0, 0, n]))
             .collect();
         assert_eq!(keys.len(), 1, "one live mob with UUID {n}");
         keys[0]
@@ -1639,7 +1635,12 @@ mod invalid_passenger_tests {
             .iter()
             .map(|(k, _)| k)
             .map(|k| lp.common.lv.store.base(k).unwrap().id.get())
-            .filter(|&id| lp.common.lv.persist.uuid_of(id) == Some([161, 0, 0, n]))
+            .filter(|&id| {
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    id,
+                ) == Some([161, 0, 0, n])
+            })
             .collect();
         assert_eq!(ids.len(), 1, "one live mob with UUID {n}");
         ids[0]
@@ -1960,10 +1961,9 @@ mod h262_enderman_absolute_anger_tests {
         let id = lp
             .common
             .lv
-            .persist
-            .uuids
-            .iter()
-            .find_map(|(id, u)| (*u == [262, 1, 0, n]).then_some(*id))
+            .store
+            .iter_live_bases()
+            .find_map(|(_, b)| (b.uuid == [262, 1, 0, n]).then(|| b.id.get()))
             .unwrap();
         let i = entity_key(lp, id);
         assert_eq!(
@@ -2000,7 +2000,7 @@ mod h262_enderman_absolute_anger_tests {
         assert_eq!(
             saved.get("UUID"),
             Some(&Tag::IntArray(
-                lp.common.lv.persist.uuids[&lp.common.lv.store.base(i).unwrap().id.get()].to_vec()
+                lp.common.lv.store.base(i).unwrap().uuid.to_vec()
             ))
         );
         // Tags follow the existing raw-field policy; a deliberately no-raw
@@ -2318,7 +2318,7 @@ mod sulfur_body_attribute_tests {
                     .bodies
                     .mobs
                     .iter()
-                    .find(|(k, _)| lp.common.lv.persist.uuid_of(lp.common.lv.store.base(*k).unwrap().id.get()) == Some([192, 0, 0, 9]))
+                    .find(|(k, _)| lp.common.lv.store.base(*k).map(|b| b.uuid) == Some([192, 0, 0, 9]))
                     .unwrap()
                     .1;
                 (m.attrs.knockback_resistance, m.knockback_resistance())
@@ -2437,7 +2437,7 @@ mod sulfur_body_attribute_tests {
                     .bodies
                     .mobs
                     .iter()
-                    .find(|(k, _)| lp.common.lv.persist.uuid_of(lp.common.lv.store.base(*k).unwrap().id.get()) == Some([192, 0, 0, n]))
+                    .find(|(k, _)| lp.common.lv.store.base(*k).map(|b| b.uuid) == Some([192, 0, 0, n]))
                     .unwrap()
                     .1
                     .attrs
@@ -2581,7 +2581,12 @@ mod summoned_knot_tests {
             .others
             .iter()
             .map(|(_, o)| o)
-            .find(|o| lp.common.lv.persist.uuid_of(o.id) == Some([129, 0, 0, n]))
+            .find(|o| {
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    o.id,
+                ) == Some([129, 0, 0, n])
+            })
             .unwrap()
             .id
     }
@@ -2616,7 +2621,10 @@ mod summoned_knot_tests {
                         .unwrap();
                     assert_eq!(o.kind, "minecraft:leash_knot");
                     assert_eq!(
-                        lp.common.lv.persist.uuid_of(id),
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                            &lp.common.lv.store,
+                            id
+                        ),
                         Some([129, 0, 0, i as i32 + 1])
                     );
                     let expected = Vec3::new(6.5 + 4.0 * i as f64, 200.375, 6.5);
@@ -2740,11 +2748,7 @@ mod summoned_knot_tests {
                         .bodies
                         .mobs
                         .iter()
-                        .find(|(k, _)| lp
-                            .common
-                            .lv
-                            .persist
-                            .uuid_of(lp.common.lv.store.base(*k).unwrap().id.get())
+                        .find(|(k, _)| lp.common.lv.store.base(*k).map(|b| b.uuid)
                             == Some([129, 0, 0, 99]))
                         .unwrap()
                         .1
@@ -2973,7 +2977,7 @@ mod camel_pose_saved_tests {
                 .bodies
                 .mobs
                 .iter().map(|(k, _)| k)
-                .find(|&k| lp.common.lv.persist.uuids.get(&lp.common.lv.store.base(k).unwrap().id.get()) == Some(&[94, 0, 0, number]))
+                .find(|&k| lp.common.lv.store.base(k).map(|b| b.uuid) == Some([94, 0, 0, number]))
                 .unwrap();
             let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             // Prove the real decoder adopted the value before reading saved NBT.
@@ -3037,7 +3041,7 @@ mod camel_pose_saved_tests {
                     .mobs
                     .iter().map(|(k, _)| k)
                     .find(|&k| {
-                        lp.common.lv.persist.uuids.get(&lp.common.lv.store.base(k).unwrap().id.get()) == Some(&[94, 0, 0, number])
+                        lp.common.lv.store.base(k).map(|b| b.uuid) == Some([94, 0, 0, number])
                     })
                     .unwrap();
                 let value = actors[number as usize - 1].1;
@@ -3101,13 +3105,7 @@ mod mob_hurt_cooldown_tests {
             .bodies
             .mobs
             .iter()
-            .find(|(k, _)| {
-                lp.common
-                    .lv
-                    .persist
-                    .uuid_of(lp.common.lv.store.base(*k).unwrap().id.get())
-                    == Some([0, 248, 0, n])
-            })
+            .find(|(k, _)| lp.common.lv.store.base(*k).map(|b| b.uuid) == Some([0, 248, 0, n]))
             .unwrap()
             .1;
         (m.health, m.invulnerable, m.last_hurt)
@@ -3280,7 +3278,7 @@ mod trader_llama_discard_tests {
             let present = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| -> [bool; 4] {
                 [1, 2, 3, 4].map(|n| {
                     lp.common.lv.bodies.mobs.iter().any(|(k, m)| {
-                        lp.common.lv.persist.uuid_of(lp.common.lv.store.base(k).unwrap().id.get()) == Some([0, 182, 0, n])
+                        lp.common.lv.store.base(k).map(|b| b.uuid) == Some([0, 182, 0, n])
                             && &*m.kind.id == "minecraft:trader_llama"
                     })
                 })

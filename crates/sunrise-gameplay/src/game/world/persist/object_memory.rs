@@ -340,7 +340,7 @@ impl crate::game::ServerGame<'_> {
         if p.owner_ref.is_none() {
             let owner = match p.owner {
                 Some(Who::Player) => Some(self.acting_player_uuid(lp)),
-                Some(Who::Mob(id)) => Some(self.uuid_for(lp, id)),
+                Some(Who::Mob(id)) => self.entity_uuid_in_level(lp, id),
                 None => None,
             };
             p.owner_ref = owner.map(|uuid| {
@@ -444,8 +444,8 @@ impl crate::game::ServerGame<'_> {
             let (no_gravity, drop_item) = entity_nbt::falling_block_flags(&tag);
             advance_entity_id_counter(&mut self.server.next_entity);
             let id = self.server.next_entity;
-            self.remember_uuid(lp, id, uuid, &tag);
-            let uuid = self.uuid_for(lp, id);
+            let uuid = with_constructor_uuid(uuid).unwrap_or_default();
+            self.remember_uuid(lp, id, Some(uuid), &tag);
             let Some(parts) = Self::loaded_parts(
                 &tag,
                 id,
@@ -972,14 +972,6 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
 
-    pub(super) fn mob_object_slot(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-        id: u32,
-    ) -> Option<EntityKey> {
-        key_of_id(lp, id).filter(|&key| lp.common.lv.bodies.mobs.contains(key))
-    }
-
     pub(super) fn mob_object_tree_nbt(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1006,29 +998,6 @@ impl crate::game::ServerGame<'_> {
         include_id: bool,
     ) -> Tag {
         let id = id_of_key(lp, object);
-        // A warden's anger names each suspect by UUID. A mob that has never been
-        // loaded or saved has no UUID yet, so give it one, or the save would
-        // drop the anger at it (`who_uuid` writes nothing for a mob the map does
-        // not know).
-        let suspects: Vec<u32> = self
-            .mob_at(lp, object)
-            .extra
-            .warden
-            .as_ref()
-            .map(|st| {
-                st.anger
-                    .suspects()
-                    .iter()
-                    .filter_map(|who| match who {
-                        Who::Mob(id) => Some(*id),
-                        Who::Player => None,
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        for suspect in suspects {
-            self.uuid_for(lp, suspect);
-        }
         // `NeutralMob.addPersistentAngerSaveData`: the anger ends at an
         // absolute game time, so it goes on while the chunk is unloaded, and
         // the target is the entity the mob is angry at (`settle_anger_end`).
@@ -1057,22 +1026,6 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
-        // A mob gets its UUID when it is first saved (`uuid_for`): the anger
-        // target still in the world gets it now, so `uuid_of` can name it.
-        if let Some(sunrise_sim::mobs::Who::Mob(target)) = self.mob_at(lp, object).extra.angry_at
-            && target != 0
-            && self.mob_object_slot(lp, target).is_some()
-        {
-            self.uuid_for(lp, target);
-        }
-        // The mob that last hurt it, still resident, gets its UUID now, as the
-        // anger target does, so `put_last_hurt_by_mob` can name it.
-        if let Some(sunrise_sim::mobs::Who::Mob(attacker)) = self.mob_at(lp, object).ai.last_hurt_by
-            && self.mob_object_slot(lp, attacker).is_some()
-        {
-            self.uuid_for(lp, attacker);
-        }
-        use sunrise_sim::mobs::leash::Holder;
         let mut retained = lp
             .common
             .lv
@@ -1083,14 +1036,6 @@ impl crate::game::ServerGame<'_> {
             .unwrap_or_else(|| Tag::Compound(Default::default()));
         self.put_last_hurt_by_mob(lp, self.mob_at(lp, object), &mut retained);
         self.save_portal_cooldown(lp, id, &mut retained);
-        // `write_leash` may assign the holder a UUID. Other references retain
-        // the lookup they had before that assignment.
-        let holder = match self.mob_at(lp, object).extra.leash {
-            Some(Holder::Mob(id) | Holder::Boat(id)) => {
-                Some((id, lp.common.lv.persist.uuid_of(id)))
-            }
-            _ => None,
-        };
         self.write_leash(lp, &mut retained, id);
         // Keep the mod's AI pause after attachment projection but before the
         // final passenger list, as in the persistent mob tree.
@@ -1104,9 +1049,11 @@ impl crate::game::ServerGame<'_> {
             lp.common.lv.store.base(object).expect("mob base"),
             &mut out,
             Some(self.common.pack.assets.registry),
-            |other| match holder {
-                Some((id, uuid)) if other == id => uuid,
-                _ => lp.common.lv.persist.uuid_of(other),
+            |other| {
+                sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                    &lp.common.lv.store,
+                    other,
+                )
             },
             self.common.res.items(),
             entity_nbt::MobSave {

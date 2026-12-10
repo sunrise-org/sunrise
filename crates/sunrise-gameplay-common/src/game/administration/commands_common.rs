@@ -754,7 +754,12 @@ impl crate::game::CommonGame<'_> {
         team: Option<&sunrise_game_data::scoreboard::Team>,
         name: Text,
     ) -> Text {
-        Self::decorate_entity_display_name_with_uuid(kind, lp.lv.persist.uuid_of(id), team, name)
+        Self::decorate_entity_display_name_with_uuid(
+            kind,
+            entity_uuid_of(&lp.lv.store, id),
+            team,
+            name,
+        )
     }
 }
 

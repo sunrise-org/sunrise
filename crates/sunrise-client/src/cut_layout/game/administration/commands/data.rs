@@ -3,7 +3,7 @@ use sunrise_core::nbt::Tag;
 #[cfg(test)]
 use sunrise_core::nbt::parse_snbt;
 #[cfg(test)]
-use sunrise_gameplay_common::game::commands_common::Target;
+use sunrise_gameplay_common::game::commands_common::{Target, entity_id_of, entity_uuid_of};
 #[cfg(test)]
 #[path = "data/orb_uuid_tests.rs"]
 pub(crate) mod orb_uuid_tests;
@@ -16,7 +16,7 @@ pub(crate) mod eye_item_tests;
 pub(crate) mod wolf_live_anger_tests {
     use sunrise_core::nbt::Tag;
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
-    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::commands_common::{Target, entity_uuid_of};
     use {
         crate::game::load_resources, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -117,8 +117,8 @@ pub(crate) mod wolf_live_anger_tests {
                     );
                     assert_eq!(game.level_data.game_time, 12_345);
                     assert_eq!(
-                        lp.common.lv.persist.uuids.get(&id),
-                        Some(&[316, 1, 0, number])
+                        entity_uuid_of(&lp.common.lv.store, id),
+                        Some([316, 1, 0, number])
                     );
                     assert_eq!(lp.common.lv.bodies.mobs.get(key).unwrap().health, health);
                     assert!(lp.common.lv.bodies.mobs.get(key).unwrap().no_ai);
@@ -220,15 +220,15 @@ pub(crate) mod boat_passenger_tree_tests {
             let raw = lp.common.lv.persist.raw.get(&bid).cloned();
             assert!(raw.as_ref().unwrap().get("Passengers").is_none());
             let before = (
-                lp.common.lv.persist.uuids.len(),
-                lp.common.lv.persist.uuid_of(child),
+                lp.common.lv.store.live_count(),
+                entity_uuid_of(&lp.common.lv.store, child),
                 lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end,
                 lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.angry_at,
             );
             let first = game.command_target_nbt(lp, Target::Boat(bid)).unwrap();
             let after = (
-                lp.common.lv.persist.uuids.len(),
-                lp.common.lv.persist.uuid_of(child),
+                lp.common.lv.store.live_count(),
+                entity_uuid_of(&lp.common.lv.store, child),
                 lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end,
                 lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.angry_at,
             );
@@ -237,8 +237,8 @@ pub(crate) mod boat_passenger_tree_tests {
             if after.2 != -1 {
                 failures.push("first parent must use existing 0->-1 normalization".to_owned());
             }
-            if after.1.is_none() || after.0 != before.0 + usize::from(before.1.is_none()) {
-                failures.push("first parent must use existing UUID registration once".into());
+            if after.1.is_none() || after.1 != before.1 || after.0 != before.0 {
+                failures.push("first parent must keep the child's construction-time UUID".into());
             }
             let control = game
                 .spawn_mob(
@@ -254,25 +254,23 @@ pub(crate) mod boat_passenger_tree_tests {
             assert!(!lp.common.lv.persist.raw.contains_key(&control));
             assert_eq!(lp.common.lv.bodies.mobs.get(dkey).unwrap().extra.anger_end, 0);
             let direct_before = (
-                lp.common.lv.persist.uuids.len(),
-                lp.common.lv.persist.uuid_of(control),
+                lp.common.lv.store.live_count(),
+                entity_uuid_of(&lp.common.lv.store, control),
                 lp.common.lv.bodies.mobs.get(dkey).unwrap().extra.anger_end,
             );
             let direct_control = game.command_target_nbt(lp, Target::Mob(control)).unwrap();
             let direct_after = (
-                lp.common.lv.persist.uuids.len(),
-                lp.common.lv.persist.uuid_of(control),
+                lp.common.lv.store.live_count(),
+                entity_uuid_of(&lp.common.lv.store, control),
                 lp.common.lv.bodies.mobs.get(dkey).unwrap().extra.anger_end,
             );
             println!(
                 "existing child-getter bookkeeping before={direct_before:?} after={direct_after:?}"
             );
             assert_eq!(direct_after.2, -1);
-            assert_eq!(
-                direct_after.0,
-                direct_before.0 + usize::from(direct_before.1.is_none())
-            );
+            assert_eq!(direct_after.0, direct_before.0);
             assert!(direct_after.1.is_some());
+            assert_eq!(direct_after.1, direct_before.1);
             assert_eq!(
                 direct_control.get("UUID"),
                 Some(&Tag::IntArray(direct_after.1.unwrap().to_vec()))
@@ -285,13 +283,13 @@ pub(crate) mod boat_passenger_tree_tests {
             if saved_child(&first).as_ref() != Some(&direct_child) {
                 failures.push("first parent typed child must equal actual child getter".into());
             }
-            let stable = lp.common.lv.persist.uuids.len();
+            let stable = lp.common.lv.store.live_count();
             for _ in 0..2 {
                 let again = game.command_target_nbt(lp, Target::Boat(bid)).unwrap();
                 if saved_child(&again).as_ref() != Some(&direct_child) {
                     failures.push("repeated parent must keep exactly one actual child".into());
                 }
-                assert_eq!(lp.common.lv.persist.uuids.len(), stable);
+                assert_eq!(lp.common.lv.store.live_count(), stable);
                 assert_eq!(lp.common.lv.bodies.mobs.get(ckey).unwrap().extra.anger_end, -1);
                 assert_eq!(mount_id(lp, child), Some(bid));
             }
@@ -530,23 +528,12 @@ pub(crate) mod arrow_owner_tests {
     use sunrise_core::nbt::Tag;
     use sunrise_core::prepared_test_support::SERVER_INPUTS;
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
-    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::commands_common::{Target, entity_id_of, entity_uuid_of};
     use sunrise_gameplay_common::game::test_fixtures::run_fresh_cases;
     use {
         crate::game::load_resources, crate::prepared_test_root, crate::settings::Settings,
         sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
     };
-
-    fn entity_key(
-        lp: &sunrise_gameplay::game::server_side::ServerTurn,
-        id: u32,
-    ) -> Option<sunrise_sim::store::key::EntityKey> {
-        lp.common
-            .lv
-            .store
-            .by_id(mod_api::EntityId::new(id)?)?
-            .entity_key()
-    }
 
     fn owner_uuid(owner: Option<sunrise_sim::store::owner::EntityOwner>) -> Option<[i32; 4]> {
         owner.map(|owner| sunrise_sim::store::base::u128_to_uuid(owner.uuid()))
@@ -619,20 +606,18 @@ pub(crate) mod arrow_owner_tests {
                     fields.insert("Owner".into(), Tag::IntArray(owner.to_vec()));
                 }
                 game.load_arrow(lp, "minecraft:arrow", tag, Some(uuid), None);
-                let id = lp
+                let key = lp
                     .common
                     .lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find(|(_, u)| **u == uuid)
-                    .map(|(id, _)| *id)
+                    .store
+                    .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid))
+                    .and_then(|occupant| occupant.entity_key())
                     .unwrap();
-                let key = entity_key(lp, id).unwrap();
+                let id = entity_id_of(&lp.common.lv.store, key).unwrap();
                 let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
                 // Prove actual loader adoption before reading any saved NBT.
                 assert_eq!(owner_uuid(p.owner_ref), owner);
-                assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+                assert_eq!(entity_uuid_of(&lp.common.lv.store, id), Some(uuid));
                 let expected = owner.map(|u| Tag::IntArray(u.to_vec()));
                 let loaded_raw = lp.common.lv.persist.raw.get(&id).cloned();
                 let mut stale = loaded_raw.clone().unwrap();
@@ -736,20 +721,18 @@ pub(crate) mod arrow_owner_tests {
                 ("ExplosionPower", Tag::Byte(3)),
             ]);
             game.load_fireball(lp, "minecraft:fireball", tag, Some(uuid), None);
-            let id = lp
+            let key = lp
                 .common
                 .lv
-                .persist
-                .uuids
-                .iter()
-                .find(|(_, u)| **u == uuid)
-                .map(|(id, _)| *id)
+                .store
+                .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid))
+                .and_then(|occupant| occupant.entity_key())
                 .unwrap();
-            let key = entity_key(lp, id).unwrap();
+            let id = entity_id_of(&lp.common.lv.store, key).unwrap();
             let p = lp.common.lv.bodies.projectiles.get(key).unwrap();
             // Prove the loader retained the non-player reference.
             assert_eq!(owner_uuid(p.owner_ref), Some(owner));
-            assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+            assert_eq!(entity_uuid_of(&lp.common.lv.store, id), Some(uuid));
             // Without the raw compound, only the retained reference can supply Owner.
             lp.common.lv.persist.raw.remove(&id);
 
@@ -987,31 +970,18 @@ pub(crate) mod falling_live_adoption_tests {
 pub(crate) mod vehicle_container_tests {
     use super::*;
 
-    fn entity_key(
-        lp: &sunrise_gameplay::game::server_side::ServerTurn,
-        id: u32,
-    ) -> Option<sunrise_sim::store::key::EntityKey> {
-        lp.common
-            .lv
-            .store
-            .by_id(mod_api::EntityId::new(id)?)?
-            .entity_key()
-    }
-
     fn loaded_key(
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         uuid: [i32; 4],
     ) -> (u32, sunrise_sim::store::key::EntityKey) {
-        let id = lp
+        let key = lp
             .common
             .lv
-            .persist
-            .uuids
-            .iter()
-            .find(|(_, u)| **u == uuid)
-            .map(|(id, _)| *id)
+            .store
+            .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid))
+            .and_then(|occupant| occupant.entity_key())
             .unwrap();
-        (id, entity_key(lp, id).unwrap())
+        (entity_id_of(&lp.common.lv.store, key).unwrap(), key)
     }
 
     #[test]

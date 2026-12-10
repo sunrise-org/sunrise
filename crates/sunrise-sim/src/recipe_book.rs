@@ -222,7 +222,7 @@ impl Entry {
     pub fn requirements(&self) -> Vec<&Ingredient> {
         match &self.display {
             Display::Shaped { cells, .. } => cells.iter().flatten().collect(),
-            Display::Shapeless(list) => list.iter().collect(),
+            Display::Shapeless(ingredients) => ingredients.iter().collect(),
             Display::Furnace(i) => vec![i],
         }
     }
@@ -353,11 +353,11 @@ pub(crate) fn crafting_category(name: &str) -> Category {
     }
 }
 impl Book {
-    pub fn build(recipes: &Recipes, items: &Items) -> Self {
+    pub fn build(source: &Recipes, items: &Items) -> Self {
         let mut entries = Vec::new();
         let group = |s: &str| (!s.is_empty()).then(|| s.to_owned());
-        for (name, recipe) in &recipes.crafting {
-            let (category, grp) = recipes.meta.get(name).cloned().unwrap_or_default();
+        for (name, recipe) in &source.crafting {
+            let (category, grp) = source.meta.get(name).cloned().unwrap_or_default();
             let (display, result) = match recipe {
                 Recipe::Mod(_) => continue,
                 Recipe::Shaped {
@@ -381,7 +381,7 @@ impl Book {
                 // Custom recipes are never learnable; the others show one
                 // display per material count (TransmuteRecipe.display).
                 Recipe::Special(special) => {
-                    for shown in special.book_displays(|stack| recipes.stack_dye(stack)) {
+                    for shown in special.book_displays(|stack| source.stack_dye(stack)) {
                         entries.push(Entry {
                             id: crate::crafting::qualified(name),
                             display_id: -1,
@@ -407,7 +407,7 @@ impl Book {
                 stacks: Vec::new(),
             });
         }
-        for c in &recipes.cooking {
+        for c in &source.cooking {
             let category = match (c.kind.as_str(), c.category.as_str()) {
                 ("minecraft:smelting", "food") => Category::FurnaceFood,
                 ("minecraft:smelting", "blocks") => Category::FurnaceBlocks,
@@ -437,7 +437,7 @@ impl Book {
         let placements: FxHashMap<_, _> = entries // LOOKUP
             .iter()
             .filter_map(|entry| {
-                let placement = recipes.placement(&entry.id)?;
+                let placement = source.placement(&entry.id)?;
                 (!placement.impossible()).then(|| (entry.id.clone(), placement))
             })
             .collect();
@@ -582,8 +582,8 @@ impl sunrise_core::java_hash_map::JavaKey for DisplayKey {
 /// order of the book's buttons.
 #[derive(Default)]
 pub struct ClientBook {
-    known: sunrise_core::java_hash_map::JavaHashMap<DisplayKey, ()>,
-    pub highlight: FxHashSet<i32>, // LOOKUP
+    known: sunrise_core::java_hash_map::JavaHashMap<DisplayKey, ()>, // ORDER: ClientRecipeBook.known
+    pub highlight: FxHashSet<i32>,                                   // LOOKUP
 }
 impl ClientBook {
     pub fn add(&mut self, display: i32) {
@@ -654,7 +654,9 @@ impl PacketNames<'_> {
     fn holder_set(&self, set: &HolderSet) -> Vec<String> {
         match set {
             HolderSet::Tag(tag) => (self.tag)(tag.strip_prefix('#').unwrap_or(tag)),
-            HolderSet::Items(ids) => ids.iter().filter_map(|&id| (self.item)(id)).collect(),
+            HolderSet::Items(item_ids) => {
+                item_ids.iter().filter_map(|&id| (self.item)(id)).collect()
+            }
         }
     }
     /// The stacks a slot display shows, in order. Packet ghosts have item definitions
@@ -866,18 +868,18 @@ fn ghost_of_entry(
 /// `SlotDisplay.AnyFuel`: the component lookup groups items of the same cooking fuel value
 /// together, in the order of the first item for each value.
 fn fuel_ghost_stacks(items: &Items) -> Vec<ItemStack> {
-    let mut groups: Vec<(String, Vec<ItemStack>)> = Vec::new();
+    let mut buckets: Vec<(String, Vec<ItemStack>)> = Vec::new();
     for item in items.registry_order.iter() {
         let Some(fuel) = items.get(item).and_then(|i| i.fuel.as_ref()) else {
             continue;
         };
         let key = format!("{fuel:?}");
-        match groups.iter_mut().find(|g| g.0 == key) {
+        match buckets.iter_mut().find(|g| g.0 == key) {
             Some(group) => group.1.push(ItemStack::new(item, 1)),
-            None => groups.push((key, vec![ItemStack::new(item, 1)])),
+            None => buckets.push((key, vec![ItemStack::new(item, 1)])),
         }
     }
-    groups.into_iter().flat_map(|g| g.1).collect()
+    buckets.into_iter().flat_map(|g| g.1).collect()
 }
 
 /// `CraftingRecipeBookComponent` / `FurnaceRecipeBookComponent.fillGhostRecipe`:
@@ -1436,10 +1438,10 @@ impl RecipeIndex {
 /// The recipe ids a knowledge book names: its `minecraft:recipes` component
 /// (`Recipe.KEY_CODEC.listOf()`, the namespace defaulting to minecraft).
 fn knowledge_recipes(stack: &ItemStack) -> Vec<String> {
-    let Some(Tag::List(ids)) = stack.data().and_then(|d| d.other("minecraft:recipes")) else {
+    let Some(Tag::List(tags)) = stack.data().and_then(|d| d.other("minecraft:recipes")) else {
         return Vec::new();
     };
-    ids.iter()
+    tags.iter()
         .filter_map(|t| match t {
             Tag::String(id) => Some(id.to_string_lossy()),
             _ => None,
@@ -1472,10 +1474,14 @@ pub struct Settings {
 impl Settings {
     /// `ServerRecipeBook.addRecipes`: the displays added (the count
     /// `/recipe give` reports) and the recipes now known, in order.
-    pub fn add_recipes(&mut self, index: &RecipeIndex, ids: &[String]) -> (usize, Vec<String>) {
+    pub fn add_recipes(
+        &mut self,
+        index: &RecipeIndex,
+        requested: &[String],
+    ) -> (usize, Vec<String>) {
         let mut displays = 0;
         let mut added = Vec::new();
-        for id in ids {
+        for id in requested {
             // The whole id: the crafting copy names a `minecraft:` recipe
             // bare, and every reader of the book (the network copy, the
             // advancements' JSON, the saved file) knows it qualified.
@@ -1500,29 +1506,29 @@ impl Settings {
         hand: &mut Option<ItemStack>,
         infinite: bool,
     ) -> Result<Vec<String>, Option<String>> {
-        let recipes = hand.as_ref().map_or_else(Vec::new, knowledge_recipes);
+        let recipe_ids = hand.as_ref().map_or_else(Vec::new, knowledge_recipes);
         if !infinite && let Some(stack) = hand.as_mut() {
             stack.count -= 1;
             if stack.count == 0 {
                 *hand = None;
             }
         }
-        if recipes.is_empty() {
+        if recipe_ids.is_empty() {
             return Err(None);
         }
         // `RecipeManager.byKey`: one id this server has no recipe for stops
         // the use, the recipes beside it unlearned.
-        if let Some(i) = recipes.iter().position(|id| !index.contains(id)) {
-            return Err(Some(recipes[i].clone()));
+        if let Some(i) = recipe_ids.iter().position(|id| !index.contains(id)) {
+            return Err(Some(recipe_ids[i].clone()));
         }
-        Ok(recipes)
+        Ok(recipe_ids)
     }
     /// `ServerRecipeBook.removeRecipes`: the display ids removed, which its
     /// `ClientboundRecipeBookRemovePacket` lists (a transmute recipe has one
     /// per material count).
-    pub fn remove_recipes(&mut self, index: &RecipeIndex, ids: &[String]) -> Vec<i32> {
+    pub fn remove_recipes(&mut self, index: &RecipeIndex, requested: &[String]) -> Vec<i32> {
         let mut displays = Vec::new();
-        for id in ids {
+        for id in requested {
             let id = crate::crafting::qualified(id);
             if self.recipes.remove(&id) {
                 self.to_be_displayed.remove(&id);
@@ -1565,8 +1571,8 @@ impl Settings {
         s.custom.read_fields(tag, fields);
         let Some(tag) = tag else { return s };
         let ids = |key: &str| match tag.get(key) {
-            Some(Tag::List(list)) => Some(
-                list.iter()
+            Some(Tag::List(tags)) => Some(
+                tags.iter()
                     .filter_map(|t| match t {
                         Tag::String(id) => Some(id.to_string_lossy()),
                         _ => None,

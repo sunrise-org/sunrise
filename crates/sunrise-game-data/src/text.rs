@@ -890,8 +890,8 @@ impl Text {
             return;
         };
         let mut local = FxHashSet::default(); // LOOKUP
+        // ORDER-FREE: fills a lookup set
         for (path, origin) in self.origins.iter() {
-            // ORDER-FREE: fills a lookup set
             if *origin == Origin::Local
                 && let Some(node) = source.pointer(path)
             {

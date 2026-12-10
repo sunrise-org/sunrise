@@ -24,7 +24,6 @@ pub mod closest_space;
 pub mod command_blocks;
 pub mod container_openers;
 pub mod crash_save;
-pub mod entity_uuids;
 pub mod execution_role;
 pub mod game_master_blocks;
 pub mod game_modes;

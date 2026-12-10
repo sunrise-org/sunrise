@@ -1,6 +1,6 @@
 use super::view_vector;
 use mod_api::{BlockEntityRef, Compound};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 use sunrise_client::actions::Action;
 use sunrise_core::geometry::{Aabb, Vec3};
@@ -168,7 +168,7 @@ impl crate::game::ClientGame<'_> {
                 .map(|e| e.id)
                 .collect(),
             uuid: self.common.level.player_uuid.unwrap_or([0; 4]),
-            allies: Arc::new(HashSet::new()),
+            allies: Arc::new(sunrise_core::fast_hash::FxHashSet::default()),
             remote: true,
             sleeping: lp.common.pl.sleeping.is_some(),
             sleep_timer: lp.common.pl.sleep_timer,

@@ -171,8 +171,8 @@ pub(super) fn apply(
             .map_err(|e| format!("{}: {id}: {e}", m.name))?;
         }
     }
+    // ORDER-FREE: sorted keys
     for (id, structure) in changed {
-        // ORDER-FREE: sorted keys
         let text = serde_json::to_string(&structure)?;
         let (ns, path) = id.split_once(':').ok_or("structure id has no namespace")?;
         overlay.write(

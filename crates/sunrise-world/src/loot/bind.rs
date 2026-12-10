@@ -240,7 +240,7 @@ impl NamedFamily {
 /// The raw named values of one data generation, sorted by id so arena order is deterministic.
 #[derive(Default)]
 pub struct NamedValues {
-    maps: [BTreeMap<String, Value>; 7],
+    maps: [BTreeMap<String, Value>; 7],           // LOOKUP
     enchantment_effects: BTreeMap<String, Value>, // LOOKUP
 }
 

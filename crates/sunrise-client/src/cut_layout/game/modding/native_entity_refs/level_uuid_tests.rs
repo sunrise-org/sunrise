@@ -118,12 +118,7 @@ fn a_parked_levels_uuid_lookup_finds_its_entity_until_removed_or_unloaded() {
             // The zombies' ids, read from the Nether's own memory while it is in place.
             game.set_root_dim(lp, Dim::Nether).unwrap();
             let id = |_game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn, last: i32| {
-                let (&id, _) = lp.common.lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find(|(_, words)| **words == [7, 0, 0, last])
-                    .unwrap();
+                let id = lp.common.lv.store.iter_live_bases().find(|(_, b)| b.uuid == [7, 0, 0, last]).map(|(_, b)| b.id.get()).unwrap();
                 EntityRef::new(nether.epoch(), EntityId::new(id).unwrap(), Incarnation::ENTITY)
             };
             let (first, second) = (id(game, lp, 1), id(game, lp, 2));

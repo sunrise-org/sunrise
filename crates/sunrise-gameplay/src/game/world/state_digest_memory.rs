@@ -64,12 +64,6 @@ fn saved(
     sorted(p.hidden_entity_sections.iter()).hash(h);
     (p.unreadable_entity_sections, p.entity_metadata_on_disk).hash(h);
 
-    let uuids = ordered(
-        p.uuids
-            .iter()
-            .filter(|(id, _)| !shared.visited.contains(*id)),
-    );
-    uuids.hash(h);
     let raw = ordered(p.raw.iter().filter(|(id, _)| !shared.visited.contains(*id)));
     raw.len().hash(h);
     for (id, value) in raw {

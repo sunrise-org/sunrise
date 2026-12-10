@@ -683,6 +683,7 @@ pub fn read_lang_file<S: std::hash::BuildHasher>(
         return;
     }
     if let Some(entries) = lang_entries(bytes) {
+        // ORDER-FREE: file order; a repeated key keeps its last value
         for (key, value) in entries {
             let Some(value) = lang_primitive(value) else {
                 break;
@@ -717,14 +718,14 @@ impl LangLayers {
         &self.skipped
     }
     /// Every layer's entries into `map`, a later layer's text over an earlier one's.
-    pub fn merged_into<S: std::hash::BuildHasher>(&self, map: &mut HashMap<String, String, S>) {
+    pub fn merged_into(&self, map: &mut FxHashMap<String, String>) {
         for (_, entries) in &self.layers {
             map.extend(entries.iter().map(|(k, v)| (k.clone(), v.clone()))); // ORDER-FREE: distinct keys
         }
     }
     /// The merged entries as one JSON object, for readers that take a single file.
     pub fn merged_json(&self) -> Option<Vec<u8>> {
-        let mut strings = HashMap::new();
+        let mut strings = FxHashMap::default(); // LOOKUP
         self.merged_into(&mut strings);
         serde_json::to_vec(&serde_json::Map::from_iter(
             strings
@@ -797,6 +798,7 @@ fn read_layer(
         });
     };
     let mut map = HashMap::new();
+    // ORDER-FREE: file order; a repeated key keeps its last value
     for (key, value) in entries {
         let key = String::from_utf16_lossy(&key);
         let Some(value) = lang_primitive(value) else {
@@ -865,7 +867,7 @@ impl Language {
     pub fn of(code: &str, entries: impl IntoIterator<Item = (String, String)>) -> Self {
         Self {
             code: code.into(),
-            map: entries.into_iter().collect(),
+            map: entries.into_iter().collect(), // ORDER-FREE: collects into a keyed map
             ..Self::default()
         }
     }
@@ -930,6 +932,7 @@ impl Language {
         let Some(entries) = lang_entries(bytes) else {
             return false;
         };
+        // ORDER-FREE: file order; a later key replaces an earlier one
         for (key, value) in entries {
             let key = String::from_utf16_lossy(&key);
             if matches!(value, Json::Obj(_) | Json::Arr(_)) {
@@ -2506,7 +2509,7 @@ mod shared_source_tests {
             .into_iter(),
         )
         .unwrap();
-        let mut map = HashMap::new();
+        let mut map = FxHashMap::default();
         layers.merged_into(&mut map);
         assert_eq!(map["k"], "high");
         assert_eq!(map["only"], "low");

@@ -13,7 +13,7 @@ use crate::{
     recipe_book::{Category, RecipeIndex, Settings, crafting_category, crafting_station},
 };
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     path::Path,
 };
 use sunrise_core::vanilla_bytes::Writer;
@@ -26,10 +26,10 @@ pub struct ServerAdvancements {
     kids: Vec<Vec<usize>>,
     layout: Vec<Option<(i32, f32)>>,
     /// Typed recipe-book projections built once from the decoded load cohort.
-    pub(super) recipes: BTreeMap<String, BookRecipe>, // LOOKUP
+    pub(super) book_recipes: BTreeMap<String, BookRecipe>, // LOOKUP
     displays: RecipeIndex,
     /// RecipeManager.unpackRecipeInfo's group numbers.
-    groups: HashMap<String, i32>,
+    groups: FxHashMap<String, i32>, // LOOKUP
 }
 
 /// What the first tick sends: ClientboundRecipeBookAddPacket's payload (when
@@ -70,7 +70,7 @@ impl ServerAdvancements {
             tree,
             kids,
             layout,
-            recipes: projections.recipes,
+            book_recipes: projections.recipes,
             displays: projections.displays,
             groups: projections.groups,
         }
@@ -527,7 +527,7 @@ impl ServerAdvancements {
     /// highlighted, and with a notification unless the recipe turns it off.
     fn book_entries(&self, id: &str, sync: &SyncData, flags: i8) -> Vec<Vec<u8>> {
         let ids = self.displays.display_ids(id);
-        let Some(recipe) = self.recipes.get(id) else {
+        let Some(recipe) = self.book_recipes.get(id) else {
             return Vec::new();
         };
         if matches!(recipe.kind, BookRecipeKind::Transmute { .. }) {
@@ -942,7 +942,7 @@ impl ServerAdvancements {
         advancements.layout = tree.layout();
         advancements.tree = std::sync::Arc::new(tree);
         advancements.displays = projections.displays;
-        advancements.recipes = projections.recipes;
+        advancements.book_recipes = projections.recipes;
         advancements
     }
 }
@@ -1885,7 +1885,10 @@ mod tests {
         .unwrap();
         assert_ne!(full.recipes, vanilla.recipes, "the pack's recipe is sent");
         assert_eq!(over.recipes, full.recipes);
-        assert_eq!(over.advancements.recipes, full.advancements.recipes);
+        assert_eq!(
+            over.advancements.book_recipes,
+            full.advancements.book_recipes
+        );
         let _ = std::fs::remove_dir_all(&root);
     }
 
@@ -2140,7 +2143,7 @@ mod tests {
             .map(|e| (e.id.clone(), e.display_id, e.group.clone()))
             .collect();
         let mut sent = Vec::new();
-        for id in sync.advancements.recipes.keys() {
+        for id in sync.advancements.book_recipes.keys() {
             for bytes in sync.advancements.book_entries(id, &sync, 0) {
                 sent.push(RecipeBookEntry::read(&mut Reader::new(&bytes)).unwrap());
             }

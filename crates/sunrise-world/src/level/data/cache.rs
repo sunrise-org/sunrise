@@ -594,7 +594,8 @@ impl Snapshot {
         {
             return Err(invalid("cached behaviour table size mismatch"));
         }
-        let all_tags: HashMap<String, Arc<BlockSet>> = self
+        // LOOKUP
+        let all_tags: FxHashMap<String, Arc<BlockSet>> = self
             .tags
             .into_iter()
             .map(|(key, value)| (key, Arc::new(BlockSet(value))))
@@ -779,9 +780,10 @@ impl Snapshot {
                     },
                 ))
             })
-            .collect::<io::Result<HashMap<_, _>>>()?;
+            .collect::<io::Result<FxHashMap<_, _>>>()?;
         let liquid_blocks = FluidBlockBindings::new(registry)?;
-        let mut dynamic = HashMap::new();
+        // LOOKUP
+        let mut dynamic = FxHashMap::default();
         for (id, fact) in facts.iter().enumerate() {
             if fact.shape < 0 {
                 let state = BlockStateId(id as u32);

@@ -11,6 +11,7 @@ use crate::game::ServerGame;
 use mod_api::Holder;
 use std::collections::HashSet;
 use sunrise_gameplay_common::game::entity_initialization_common::Construction;
+use sunrise_sim::store::owner::ServerTarget;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn server_bind_constructed_entity_attachments(
@@ -36,12 +37,20 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         retained: &HashSet<u32>,
     ) {
+        let dir = self.server.levels.0.directory();
+        let here = lp.common.lv.instance_id();
         self.common
             .entity_initialization
             .initialized
             .retain(|holder| match holder {
                 Holder::Entity(id) => {
-                    !lp.common.lv.persist.uuids.contains_key(id) || retained.contains(id)
+                    retained.contains(id)
+                        || mod_api::EntityId::new(*id)
+                            .and_then(|eid| dir.resolve(eid))
+                            .is_some_and(|target| match target {
+                                ServerTarget::Entity(entry) => entry.level.get() != here,
+                                ServerTarget::Part(alias) => alias.level.get() != here,
+                            })
                 }
                 _ => true,
             });

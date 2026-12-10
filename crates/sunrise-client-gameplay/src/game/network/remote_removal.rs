@@ -157,7 +157,6 @@ impl ClientGame<'_> {
             self.remove_remote_dragon(lp, id);
             self.remove_remote_object(lp, id as u32);
             self.remove_remote_small_projectiles(lp, id as u32);
-            lp.common.lv.persist.uuids.remove(&(id as u32));
             if let Some(r) = self.client.remote.as_mut() {
                 Self::forget_remote_general(r, id);
                 if let Some(old_uuid) = r.level_entity_uuids.remove(&id)

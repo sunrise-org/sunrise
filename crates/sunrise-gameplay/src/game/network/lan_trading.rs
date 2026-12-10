@@ -8,6 +8,7 @@ use super::lan_crafting::{
 use super::stacked_on_other::Pickup;
 use super::trading::{mob_key, mob_ref};
 use sunrise_gameplay_common::game::{
+    commands_common::entity_uuid_of,
     lan_actions::guest_within_entity_range,
     lan_menu_data::GuestMerchant,
     stations_common::{Kind as StationKind, Station},
@@ -87,7 +88,7 @@ impl crate::game::ServerGame<'_> {
         Some((
             gm.window,
             gm.state,
-            json!({"window":gm.window,"merchant":lp.common.lv.persist.uuids.get(&id)?,
+            json!({"window":gm.window,"merchant":entity_uuid_of(&lp.common.lv.store, id)?,
             "player":uuid_words(guest.uuid),"slots":gm.slots.iter().map(stack).collect::<Vec<_>>(),
             "carried":stack(record_view(&self.server.players, lp, guest.player).items.carried),"xp":session.xp,
             "sent_offers":gm.sent.iter().map(|o|json!({"uses":o.uses,

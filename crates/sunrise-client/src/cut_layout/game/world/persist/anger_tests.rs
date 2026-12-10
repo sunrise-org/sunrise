@@ -35,10 +35,7 @@ fn h13076_loaded_anger_end_time_is_kept() {
                 assert!(game.run_command(lp, &cmd), "{cmd}");
                 lp.common
                     .lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find_map(|(id, u)| (*u == [262, 2, 0, n]).then_some(*id))
+                    .store.iter_live_bases().find_map(|(_, b)| (b.uuid == [262, 2, 0, n]).then(|| b.id.get()))
                     .unwrap()
             };
             let past = summon(1, "wolf", 1, true);

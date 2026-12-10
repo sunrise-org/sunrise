@@ -5,12 +5,13 @@
 use super::data::SyncData;
 use crate::{
     crafting::{DecodedRecipe, Ingredient as ParsedIngredient, Recipe, ResolvedRecipe, Special},
+    fast_hash::FxHashMap,
     recipe_book::{KnownEntry, RecipeIndex},
     stations::{ParsedStationRecipe, Smithing},
 };
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
 use sunrise_core::vanilla_bytes::Writer;
@@ -152,7 +153,7 @@ impl BookRecipe {
 pub struct BookProjections {
     pub recipes: BTreeMap<String, BookRecipe>, // LOOKUP
     pub displays: RecipeIndex,
-    pub groups: HashMap<String, i32>,
+    pub groups: FxHashMap<String, i32>, // LOOKUP
 }
 
 impl BookProjections {
@@ -178,7 +179,7 @@ impl BookProjections {
         Self {
             recipes,
             displays: RecipeIndex::from_known_entries(entries),
-            groups: HashMap::new(),
+            groups: FxHashMap::default(),
         }
     }
 
@@ -212,7 +213,7 @@ pub(super) fn book_projections(
     // RecipeManager.unpackRecipeInfo numbers groups in registration order
     // (path, then namespace), not in the order of the ids' text.
     ordered_groups.sort_by(|a, b| a.0.cmp(&b.0));
-    let mut groups = HashMap::new();
+    let mut groups = FxHashMap::default(); // LOOKUP
     for (_, g) in ordered_groups {
         let next = groups.len() as i32;
         groups.entry(g.to_owned()).or_insert(next);

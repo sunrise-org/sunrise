@@ -1,7 +1,6 @@
 use crate::game::commands_common::Target;
 use std::collections::{HashMap, HashSet};
 use sunrise_core::{geometry::Vec3, nbt::Tag};
-use sunrise_gameplay_common::entity_uuids::EntityUuids;
 
 /// What Sunrise remembers about loaded entities to save them faithfully.
 #[derive(Default)]
@@ -10,8 +9,8 @@ pub struct EntityMemory {
     pub departures: crate::game::departures::PendingDepartures,
     /// Runtime-only opt-outs from saving the entity as a root.
     pub transient: HashSet<u32>,
-    /// UUIDs by Sunrise entity ID: loaded with, or made up once a save or a native attachment needed one.
-    pub uuids: EntityUuids,
+    /// Live entity (id, uuid) pairs tracked for scoreboard cleanup on destruction.
+    pub scored_entities: Vec<(u32, [i32; 4])>,
     /// The compound each mob or item entity was loaded with.
     pub raw: HashMap<u32, Tag>,
     /// Destruction callbacks already consumed for geometry retained after removal.
@@ -59,8 +58,9 @@ pub struct EntityMemory {
 impl EntityMemory {
     /// Moves object-owned save state with entity `id` to `destination`.
     pub fn move_object_to(&mut self, id: u32, destination: &mut Self) {
-        if let Some(uuid) = self.uuids.remove(&id) {
-            destination.uuids.insert(id, uuid);
+        if let Some(&(_, uuid)) = self.scored_entities.iter().find(|&&(e, _)| e == id) {
+            self.untrack_scored(id);
+            destination.track_scored(id, uuid);
         }
         if let Some(raw) = self.raw.remove(&id) {
             destination.raw.insert(id, raw);
@@ -73,9 +73,17 @@ impl EntityMemory {
         }
     }
 
-    /// The UUID entity `id` was loaded or saved with, or `None` so a save writes no reference rather than a made-up one.
-    pub fn uuid_of(&self, id: u32) -> Option<[i32; 4]> {
-        self.uuids.get(&id).copied()
+    /// Starts or refreshes scoreboard-cleanup tracking of entity `id` under `uuid`.
+    pub fn track_scored(&mut self, id: u32, uuid: [i32; 4]) {
+        match self.scored_entities.iter_mut().find(|(e, _)| *e == id) {
+            Some(entry) => entry.1 = uuid,
+            None => self.scored_entities.push((id, uuid)),
+        }
+    }
+
+    /// Stops scoreboard-cleanup tracking of entity `id`.
+    pub fn untrack_scored(&mut self, id: u32) {
+        self.scored_entities.retain(|&(e, _)| e != id);
     }
 
     /// Restores the raw record a spawn overwrote, or removes the one it added (`journal_anon`).

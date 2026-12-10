@@ -15,7 +15,7 @@ pub(crate) mod tests {
     use std::sync::Arc;
     use sunrise_gameplay::game::server_side::ServerTurn;
     use sunrise_gameplay::game::server_side::server_travel::TravelCause;
-    use sunrise_gameplay_common::game::commands_common::Target;
+    use sunrise_gameplay_common::game::commands_common::{Target, entity_uuid_of};
     use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
     use sunrise_sim::nether_portal::PLAYER_DELAY;
     use sunrise_sim::store::key::EntityKey;
@@ -520,7 +520,7 @@ pub(crate) mod tests {
                     game.set_root_dim(lp, source).unwrap();
                     for id in ids {
                         assert!(game.mob_object(lp, id).is_none());
-                        assert!(!lp.common.lv.persist.uuids.contains_key(&id));
+                        assert!(entity_uuid_of(&lp.common.lv.store, id).is_none());
                         assert!(!lp.common.lv.persist.raw.contains_key(&id));
                     }
                     game.set_root_dim(lp, Dim::Nether).unwrap();
@@ -618,6 +618,7 @@ pub(crate) mod tests {
 pub(crate) mod transfer_lifetime_tests {
 
     use sunrise_gameplay::game::server_side::server_travel::TravelCause;
+    use sunrise_gameplay_common::game::commands_common::entity_uuid_of;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1;
     use sunrise_gameplay_common::game::server_side::server_travel::transfer_lifetime_tests::VALUE;
 
@@ -761,7 +762,7 @@ pub(crate) mod transfer_lifetime_tests {
                             Ok(())
                         );
                     }
-                    assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+                    assert_eq!(entity_uuid_of(&lp.common.lv.store, id), Some(uuid));
                 });
                 });
             }

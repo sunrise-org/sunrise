@@ -92,14 +92,14 @@ impl ServerGame<'_> {
         };
         let id = commit_next_entity_id(&mut self.server.next_entity);
         let saved = sunrise_sim::entity_nbt::uuid(&tag);
+        let uuid = saved.unwrap_or_else(sunrise_sim::save::random_uuid);
         // Its saved UUID and the attachments saved under it (#7398).
-        self.remember_uuid(lp, id, saved, &tag);
+        self.remember_uuid(lp, id, Some(uuid), &tag);
         // Entity.load's `setYRot`, `setXRot`, and `setRot`; the save writes the rotation back from this tag.
         let rotation = sunrise_sim::entity_nbt::loaded_rotation(&tag);
         if let sunrise_core::nbt::Tag::Compound(map) = &mut tag {
             map.insert("Rotation".into(), sunrise_sim::save::floats(&rotation));
         }
-        let uuid = self.uuid_for(lp, id);
         let fire_ticks = sunrise_sim::entity_nbt::fire_ticks_from_nbt(&tag);
         let has_visual_fire = sunrise_sim::entity_nbt::flag(&tag, "HasVisualFire");
         let mut cold = ColdBase::new();

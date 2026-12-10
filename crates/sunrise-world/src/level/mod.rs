@@ -1557,20 +1557,20 @@ pub struct Behaviours {
     pub props: Props,
     pub named: Named,
     pub tags: Tags,
-    pub item_axes: Arc<FxHashSet<String>>, // LOOKUP
-    all_tags: HashMap<String, Arc<data::BlockSet>>,
+    pub item_axes: Arc<FxHashSet<String>>,            // LOOKUP
+    all_tags: FxHashMap<String, Arc<data::BlockSet>>, // LOOKUP
     facts: Vec<StateFacts>,
     shapes: Vec<VoxelShape>,
     shape_info: Vec<data::ShapeInfo>,
     pub fluid_tags: data::FluidTags,
     fluid_definitions: HashMap<String, crate::fluid_definitions::FluidDefinition>,
     blocks: Vec<BlockData>,
-    items: HashMap<String, ItemBinding>,
-    potted_by_content: HashMap<BlockId, BlockId>,
+    items: FxHashMap<String, ItemBinding>,          // LOOKUP
+    potted_by_content: FxHashMap<BlockId, BlockId>, // LOOKUP
     liquid_blocks: FluidBlockBindings,
     /// Uncached (position- or block-entity-dependent) collision shapes.
-    dynamic: HashMap<BlockStateId, crate::dynamic_support::DynamicSupport>,
-    occlusion_cache: RwLock<HashMap<(i32, i32, u8), bool>>,
+    dynamic: FxHashMap<BlockStateId, crate::dynamic_support::DynamicSupport>, // LOOKUP
+    occlusion_cache: RwLock<FxHashMap<(i32, i32, u8), bool>>, // LOOKUP
     growth: growth::Growth,
     /// The open world's NeoForge block data maps.
     block_maps: block_maps::Slot,

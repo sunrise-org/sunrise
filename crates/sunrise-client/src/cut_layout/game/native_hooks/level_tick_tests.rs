@@ -66,34 +66,36 @@ mod tests {
             with_resident_game(|game| {
                 game.with_turn(|game, lp| {
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                    for (id, pos) in [(91, Vec3::new(3.5, 70.0, 5.5)), (92, Vec3::ZERO)] {
+                    for (id, uuid, pos) in [
+                        (
+                            91,
+                            [0x0123_4567, 0x89ab_cdefu32 as i32, 0x1020_3040, -1],
+                            Vec3::new(3.5, 70.0, 5.5),
+                        ),
+                        (92, [0, 0, 0, 92], Vec3::ZERO),
+                    ] {
                         let mob = Mob::new(kind.clone(), 0.0);
                         let base = EntityBase::new(
                             EntityId::new(id).unwrap(),
                             mob.kind.type_key,
-                            [0, 0, 0, id as i32],
+                            uuid,
                             pos,
                             DEFAULT_MAX_AIR,
                         );
                         game.admit_new_mob(lp, base, ColdBase::new(), mob);
                     }
-                    lp.common
-                        .lv
-                        .persist
-                        .uuids
-                        .insert(91, [0x0123_4567, 0x89ab_cdefu32 as i32, 0x1020_3040, -1]);
                     let home = game.level(lp, "minecraft:overworld").unwrap();
 
-                    let uuids_before = lp.common.lv.persist.uuids.clone();
+                    let live_before = lp.common.lv.store.live_count();
                     game.native_level_tick_pre(lp, home);
-                    assert_eq!(*lp.common.lv.persist.uuids, uuids_before);
+                    assert_eq!(lp.common.lv.store.live_count(), live_before);
 
                     game.set_root_dim(lp, Dim::Nether).unwrap();
                     let nether = game.level(lp, "minecraft:the_nether").unwrap();
-                    let uuids_before = lp.common.lv.persist.uuids.clone();
+                    let live_before = lp.common.lv.store.live_count();
                     game.native_level_tick_pre(lp, nether);
                     assert_eq!(lp.common.lv.dim(), Dim::Nether);
-                    assert_eq!(*lp.common.lv.persist.uuids, uuids_before);
+                    assert_eq!(lp.common.lv.store.live_count(), live_before);
 
                     game.set_root_dim(lp, Dim::Overworld).unwrap();
                     let key = lp
@@ -109,9 +111,9 @@ mod tests {
                     lp.common.lv.bodies.mobs.insert(key, taken);
                     game.native_level_tick_pre(lp, home);
                     lp.common.lv.bodies.mobs.remove(key);
-                    let uuids_before = lp.common.lv.persist.uuids.clone();
+                    let live_before = lp.common.lv.store.live_count();
                     game.native_level_tick_pre(lp, home);
-                    assert_eq!(*lp.common.lv.persist.uuids, uuids_before);
+                    assert_eq!(lp.common.lv.store.live_count(), live_before);
 
                     assert_eq!(
                         *heard.lock().unwrap(),

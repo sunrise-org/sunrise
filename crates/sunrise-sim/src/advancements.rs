@@ -457,7 +457,7 @@ impl Tree {
         };
         // One JSON per id, the packs' over the game's own. Through `json_folder`: from
         // the prepared data file, and read once while a load holds the folder.
-        let mut json: BTreeMap<String, Value> = BTreeMap::new();
+        let mut json: BTreeMap<String, Value> = BTreeMap::new(); // ORDER: SimpleJsonResourceReloadListener.prepare (HashMap)
         for ns in namespaces.flatten() {
             let Ok(folder) = sunrise_world::json_folder::read(&ns.path().join("advancement"))
             else {
@@ -801,7 +801,7 @@ pub fn date_millis(text: &str) -> Option<i64> {
 /// The player's progress: advancement -> criterion -> obtained date.
 #[derive(Default, Clone)]
 pub struct Progress {
-    pub criteria: BTreeMap<String, BTreeMap<String, String>>,
+    pub criteria: BTreeMap<String, BTreeMap<String, String>>, // ORDER: PlayerAdvancements.progress (LinkedHashMap)
     /// For packet progress, the requirements in force when the progress arrived.
     remote_requirements: BTreeMap<String, Vec<Vec<String>>>, // LOOKUP
 }
@@ -1663,10 +1663,8 @@ fn player_facts(p: &Value, f: &PlayerFacts) -> bool {
                     match want {
                         // `AdvancementDonePredicate`.
                         Value::Bool(want) => progress.done(a) == *want,
-                        // `AdvancementCriterionsPredicate`: a criterion the
-                        // advancement doesn't have matches nothing.
+                        // ORDER-FREE: all() of pure checks; a criterion the advancement lacks matches nothing
                         Value::Object(criteria) => criteria.iter().all(|(name, want)| {
-                            // ORDER-FREE: all() of pure checks
                             want.as_bool().is_some_and(|want| {
                                 a.criteria.iter().any(|c| c.name == *name) // ORDER-FREE: any(), Vec
                                     && progress.has(&a.id, name) == want

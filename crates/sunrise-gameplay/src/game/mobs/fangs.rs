@@ -9,7 +9,6 @@ use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
     cold::ColdBase,
     key::EntityKey,
-    occupant::ServerOccupant,
 };
 
 /// `EvokerFangs`' 0.5 x 0.8 box at `at`.
@@ -73,15 +72,8 @@ impl ServerGame<'_> {
             lp.common.lv.bodies.fangs.get(key)?,
         );
         let id = base.id.get();
-        let owner = lp
-            .common
-            .lv
-            .store
-            .by_id(mod_api::EntityId::new(f.owner)?)
-            .and_then(ServerOccupant::entity_key)
-            .and_then(|k| lp.common.lv.store.base(k))
-            .map(|b| b.uuid)
-            .or_else(|| lp.common.lv.persist.uuids.get(&f.owner).copied());
+        let owner_id = mod_api::EntityId::new(f.owner)?;
+        let owner = self.entity_uuid_in_level(lp, owner_id.get());
         Some(sunrise_sim::entity_nbt::evoker_fangs_to_nbt(
             base.position(),
             base.velocity,

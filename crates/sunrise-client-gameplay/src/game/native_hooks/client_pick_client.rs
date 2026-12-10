@@ -598,13 +598,12 @@ impl crate::game::ClientGame<'_> {
                 .or_else(|| r.general.rows.get(&id).map(|row| row.uuid))
                 .or_else(|| r.level_player(id).map(|(uuid, _)| uuid))
                 .or_else(|| {
-                    lp.common
-                        .lv
-                        .persist
-                        .uuids
-                        .get(&subject.id().get())
-                        .copied()
-                        .map(sunrise_sim::lan::playerdata::ints_uuid)
+                    self.client
+                        .replicas
+                        .key_by_wire_i32(id)
+                        .and_then(|key| self.client.replica_store.base(key))
+                        .map(|base| base.uuid_u128())
+                        .filter(|uuid| *uuid != 0)
                 })
         });
         Some(ResidentClientPickEntity {

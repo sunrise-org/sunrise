@@ -1109,7 +1109,13 @@ mod entity_score_tests {
                     ("NoGravity", Tag::Byte(1)),
                 ]);
                 let id = game.load_mob(lp, tag, None).unwrap();
-                assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+                assert_eq!(
+                    sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                        &lp.common.lv.store,
+                        id
+                    ),
+                    Some(uuid)
+                );
                 let holder = game.holder_name(lp, Target::Mob(id)).unwrap();
                 assert_eq!(holder, sunrise_sim::save::uuid_text(uuid));
                 if let Some(score) = score {
@@ -1628,7 +1634,7 @@ mod required_tag_tests {
                     ("NoGravity", Tag::Byte(1)),
                 ]);
                 let id = game.load_mob(lp, tag, None).unwrap();
-                assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&uuid));
+                assert_eq!(sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id), Some(uuid));
                 assert_eq!(
                     game.entity_view_of(lp, Target::Mob(id)).kind,
                     format!("minecraft:{kind}")

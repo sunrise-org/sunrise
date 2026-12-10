@@ -44,7 +44,13 @@ fn constructed_and_saved_mob_uuids_survive_repeated_reconstruction() {
                 sunrise_level::random_source::set_thread_uniquifier(12345).unwrap();
                 let mut id = game.load_mob(lp, tag, None).unwrap();
                 let uuid = saved_uuid.unwrap_or(CONSTRUCTOR_UUID);
-                assert_eq!(lp.common.lv.persist.uuid_of(id), Some(uuid));
+                assert_eq!(
+                    sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                        &lp.common.lv.store,
+                        id
+                    ),
+                    Some(uuid)
+                );
                 assert_eq!(mob_body(lp, id).random.clone().next_int(), NEXT_DRAW);
                 for _ in 0..3 {
                     let tag = game.command_target_nbt(lp, Target::Mob(id)).unwrap();
@@ -54,7 +60,13 @@ fn constructed_and_saved_mob_uuids_survive_repeated_reconstruction() {
                     game.forget_entity(lp, id);
                     sunrise_level::random_source::set_thread_uniquifier(12345).unwrap();
                     id = game.load_mob(lp, tag, None).unwrap();
-                    assert_eq!(lp.common.lv.persist.uuid_of(id), Some(uuid));
+                    assert_eq!(
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                            &lp.common.lv.store,
+                            id
+                        ),
+                        Some(uuid)
+                    );
                     assert_eq!(mob_body(lp, id).random.clone().next_int(), NEXT_DRAW);
                 }
             }
@@ -117,7 +129,10 @@ fn cloud_fangs_and_kept_entities_keep_their_constructor_uuid() {
                     };
                     let expected = saved.unwrap_or(CONSTRUCTOR_UUID);
                     assert_eq!(
-                        lp.common.lv.persist.uuid_of(id),
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                            &lp.common.lv.store,
+                            id
+                        ),
                         Some(expected),
                         "{kind} {saved:?}"
                     );
@@ -165,12 +180,11 @@ fn live(
     let mut ids: Vec<u32> = lp
         .common
         .lv
-        .persist
-        .uuids
-        .iter()
-        .filter(|(_, u)| **u == [160, 0, 0, n])
-        .filter(|(id, _)| game.level_entity(lp, **id as i32).is_some())
-        .map(|(id, _)| *id)
+        .store
+        .iter_live_bases()
+        .filter(|(_, b)| b.uuid == [160, 0, 0, n])
+        .map(|(_, b)| b.id.get())
+        .filter(|&id| game.level_entity(lp, id as i32).is_some())
         .collect();
     ids.sort_unstable();
     ids

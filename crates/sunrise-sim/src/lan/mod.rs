@@ -66,6 +66,7 @@ pub mod viewed_levels;
 pub mod waypoints;
 mod weather;
 
+use crate::fast_hash::FxHashMap;
 pub use body::Body;
 pub use conn::{Holding, PlayerSender, flush_all};
 pub use player_body::{
@@ -85,7 +86,6 @@ pub use player_store::{ActorIdentity, GuestLink, PlayerSlab, PlayerStore, SlabFu
 #[cfg(any(test, feature = "test-support"))]
 pub use player_store::{TestRecord, TestSlab};
 use std::{
-    collections::HashMap,
     io,
     net::{IpAddr, SocketAddr, TcpListener, TcpStream},
     sync::{
@@ -694,7 +694,7 @@ pub struct Shared {
     /// Connections accepted from the network whose thread still runs.
     connections: AtomicUsize,
     /// Those connections by address.
-    by_address: Mutex<HashMap<IpAddr, usize>>,
+    by_address: Mutex<FxHashMap<IpAddr, usize>>, // LOOKUP
     /// Those not playing yet (handshake, status, login, configuration), oldest first.
     waiting: Mutex<Vec<Waiting>>,
     next_connection: AtomicU64,
@@ -1070,7 +1070,7 @@ impl Lan {
             next: AtomicU32::new(1),
             stop: AtomicBool::new(false),
             connections: AtomicUsize::new(0),
-            by_address: Mutex::new(HashMap::new()),
+            by_address: Mutex::new(FxHashMap::default()),
             waiting: Mutex::new(Vec::new()),
             next_connection: AtomicU64::new(0),
             closing: AtomicUsize::new(0),
@@ -1346,7 +1346,8 @@ impl Shared {
     /// most and no connection that waits could be closed to make room ([`Shared::make_room`]).
     fn count(self: &Arc<Self>, ip: IpAddr) -> Option<Counted> {
         let most = self.max_players().saturating_add(SPARE_CONNECTIONS);
-        let here = |by: &HashMap<IpAddr, usize>| by.get(&ip).copied().unwrap_or(0);
+        // LOOKUP
+        let here = |by: &FxHashMap<IpAddr, usize>| by.get(&ip).copied().unwrap_or(0);
         let by = self.by_address.lock().unwrap_or_else(|e| e.into_inner());
         if here(&by) >= PER_ADDRESS && !shared_address(ip) {
             return None;

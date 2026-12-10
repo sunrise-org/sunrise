@@ -215,7 +215,7 @@ pub struct WorldOptions {
     /// Committed editor output, saved as the world's dimension stems.
     pub preset_dimensions: Option<sunrise_core::nbt::Tag>,
     /// Available enabled data-pack presets, refreshed when the pack selection changes.
-    pub presets: std::collections::BTreeMap<String, sunrise_core::nbt::Tag>,
+    pub presets: std::collections::BTreeMap<String, sunrise_core::nbt::Tag>, // LOOKUP
     /// The enabled `minecraft:normal` world-preset tag's selection order.
     pub preset_order: Vec<String>,
     /// The open tab: Game, World or More.

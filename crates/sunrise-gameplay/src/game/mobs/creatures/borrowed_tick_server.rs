@@ -1812,7 +1812,6 @@ impl crate::game::ServerGame<'_> {
             )
             .with_variants(world_variants!(self))
             .with_mob_hurt_handoff(&mut paused_hurt)
-            .with_mob_uuids(&lp.common.lv.persist.uuids)
             .with_player_resolver(
                 crate::game::server_side::entity_server::player_resolver!(lp; self),
                 &mut credit,

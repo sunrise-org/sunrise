@@ -261,7 +261,7 @@ fn the_same_fence_position_in_another_level_is_another_knot() {
     };
     let (here, there) = (*here, *there);
     assert_ne!(here, there, "two entities");
-    assert_ne!(lp.common.lv.persist.uuids.get(&here), None);
+    assert_ne!(sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, here), None);
     // Each level's selector finds its own knot, by its own UUID (a selector
     // with a position looks in the source's level only).
     let uuid_here = knot_uuid(game, lp);

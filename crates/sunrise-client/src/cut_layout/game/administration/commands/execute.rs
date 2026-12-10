@@ -81,7 +81,7 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
                     .iter()
                     .any(|(key, m)| {
                         let id = lp.common.lv.store.base(key).unwrap().id.get();
-                        lp.common.lv.persist.uuids.get(&id) == Some(&[147, 0, 0, n])
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id) == Some([147, 0, 0, n])
                             && m.kind.id == "minecraft:pig"
                             && m.health == 10.0
                     })

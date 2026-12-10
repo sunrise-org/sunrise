@@ -1000,7 +1000,6 @@ impl crate::game::ServerGame<'_> {
                     let uuid = sunrise_sim::save::insecure_uuid(
                         &mut sunrise_level::random_source::entity(),
                     );
-                    lp.common.lv.persist.uuids.insert(id, uuid);
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
                     let orb = sunrise_sim::entities::ExperienceOrb::new(at, 0);
                     let base = sunrise_sim::store::base::EntityBase::new(
@@ -1033,7 +1032,6 @@ impl crate::game::ServerGame<'_> {
                     let at = Vec3::new(pos[0], pos[1], pos[2]);
                     let (drawn, uuid) =
                         sunrise_gameplay_common::game::dragon_common::Crystal::own_draws();
-                    lp.common.lv.persist.uuids.insert(id, uuid);
                     let time = sunrise_gameplay_common::game::dragon_common::Crystal::start_time(
                         at,
                         drawn,
@@ -1076,7 +1074,6 @@ impl crate::game::ServerGame<'_> {
                     let uuid = sunrise_sim::save::insecure_uuid(
                         &mut sunrise_level::random_source::entity(),
                     );
-                    lp.common.lv.persist.uuids.insert(id, uuid);
                     let base = sunrise_sim::store::base::EntityBase::new(
                         mod_api::EntityId::new(id)
                             .ok_or_else(|| err("commands.summon.failed.uuid", &[]))?,
@@ -1569,7 +1566,7 @@ impl crate::game::ServerGame<'_> {
         ))
         .then(|| {
             sunrise_gameplay_common::game::commands_common::target_id(t)
-                .and_then(|id| lp.common.lv.persist.uuid_of(id).map(|uuid| (id, uuid)))
+                .and_then(|id| self.entity_uuid_in_level(lp, id).map(|uuid| (id, uuid)))
         })
         .flatten();
         match t {

@@ -276,7 +276,7 @@ impl ClientGame<'_> {
     ) -> Option<String> {
         self.crosshair_entity_hit(lp)
             .filter(|hit| hit.suggest_uuid)
-            .and_then(|hit| lp.common.lv.persist.uuids.get(&(hit.id as u32)).copied())
+            .and_then(|hit| self.client_entity_uuid(hit.id as u32))
             .map(uuid_text)
     }
 }

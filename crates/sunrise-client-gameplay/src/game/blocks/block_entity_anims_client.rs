@@ -186,16 +186,7 @@ impl ClientGame<'_> {
             .remote
             .as_ref()
             .and_then(|r| r.level_uuids.get(&u).copied())
-            .map(|id| id as u32)
-            .or_else(|| {
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find(|&(_, v)| v == uuid)
-                    .map(|(&id, _)| id)
-            })?;
+            .map(|id| id as u32)?;
         let key = self.client.replicas.key_by_wire_i32(id as i32)?;
         let m = lp.common.lv.bodies.mobs.get(key)?;
         let base = self

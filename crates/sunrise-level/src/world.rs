@@ -338,7 +338,7 @@ pub struct World {
     pub carrier_fences: crate::carrier_fences::Fences,
     /// Each chest's `ContainerOpenersCounter`: opener count and largest
     /// interaction range.
-    pub chest_openers: FxHashMap<(i32, i32, i32), (i32, f64)>,
+    pub chest_openers: FxHashMap<(i32, i32, i32), (i32, f64)>, // LOOKUP
     /// `BaseContainerBlockEntity.name`: custom names of container block entities.
     pub block_names: FxHashMap<(i32, i32, i32), sunrise_core::nbt::Tag>, // LOOKUP
     /// Writes of watched states (`set_watching`): position, previous and new state.
@@ -367,9 +367,9 @@ pub struct World {
     pub path_writes: Option<Vec<((i32, i32, i32), u32, u32)>>,
     /// The chunks changed in bulk (`edit_runs`) since the log was last
     /// drained, kept while `block_log` is: sent to the players whole.
-    pub bulk_log: FxHashSet<(i32, i32)>,
+    pub bulk_log: FxHashSet<(i32, i32)>, // LOOKUP
     /// Explicit resends with their light-completion markers (`ChunkResend`). Unlike bulk edits,
-    pub chunk_resends: FxHashMap<(i32, i32), ChunkResend>,
+    pub chunk_resends: FxHashMap<(i32, i32), ChunkResend>, // LOOKUP
     /// The sections whose light changed since the log was last drained, as
     /// a bit per section of each column, kept while `block_log` is
     /// (`ChunkHolder.sectionLightChanged`).

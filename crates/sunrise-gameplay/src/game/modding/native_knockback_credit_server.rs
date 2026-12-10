@@ -20,7 +20,6 @@ impl crate::game::ServerGame<'_> {
             .and_then(|at| at.entity_key())
             .and_then(|key| store.base(key))
             .map(|base| base.uuid)
-            .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
     }
     /// The credited entity and its main hand: in the level in place, or a mob
     /// a kill credit found in another loaded level.

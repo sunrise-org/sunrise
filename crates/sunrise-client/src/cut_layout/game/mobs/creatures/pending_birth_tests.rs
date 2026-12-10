@@ -13,7 +13,10 @@ use mod_api::{
 };
 use std::sync::{Arc, Mutex};
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
-use sunrise_gameplay_common::game::{commands_common::Target, creatures::Mob};
+use sunrise_gameplay_common::game::{
+    commands_common::{Target, entity_uuid_of},
+    creatures::Mob,
+};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -535,7 +538,6 @@ fn split_edits_do_not_publish_on_engine_unwind() {
                 "all proposals and the replacement were constructed"
             );
             for id in next_id + 1..=next_id + 4 {
-                assert!(!game.persist.uuids.contains_key(&id));
                 assert!(!game.entity_attachments.contains_key(&id));
                 assert!(
                     !game
@@ -928,7 +930,7 @@ fn a_waiting_baby_publishes_its_uuid_only_when_it_joins() {
                 let baby = child.unwrap();
                 assert_eq!(baby, parent + 2);
                 assert!(
-                    lp.common.lv.persist.uuids.contains_key(&baby),
+                    entity_uuid_of(&lp.common.lv.store, baby).is_some(),
                     "published at join"
                 );
             });
@@ -945,7 +947,7 @@ fn a_waiting_baby_publishes_its_uuid_only_when_it_joins() {
                 let (parent, _, child) = breed_pair(game, lp, "minecraft:cow");
                 assert_eq!(child, None);
                 assert!(
-                    !lp.common.lv.persist.uuids.contains_key(&(parent + 2)),
+                    entity_uuid_of(&lp.common.lv.store, parent + 2).is_none(),
                     "a removed baby never published one"
                 );
             });
@@ -1047,7 +1049,6 @@ fn a_breeding_constructor_engine_fault_retires_only_the_unpublished_child() {
             assert_eq!(orb_joined.load(Ordering::Relaxed), during_orb);
             assert!(game.entities.orbs.is_empty());
             assert_eq!(game.entities.mobs.len(), 2);
-            assert!(!game.persist.uuids.contains_key(&proposed_id));
             assert!(!game.entity_attachments.contains_key(&proposed_id));
             assert!(
                 !game
@@ -1206,7 +1207,6 @@ fn mob_split_constructs_all_children_before_any_join_and_cleans_up_on_unwind() {
             assert!(game.entities.mobs.is_empty());
             assert!(game.entity_initialization.active.is_none());
             for id in [first, first + 1] {
-                assert!(!game.persist.uuids.contains_key(&id));
                 assert!(!game.entity_attachments.contains_key(&id));
                 assert!(
                     !game
@@ -1241,7 +1241,6 @@ fn mob_split_constructs_all_children_before_any_join_and_cleans_up_on_unwind() {
             for id in [first + 1, first + 2] {
                 assert!(!game.entities.mobs.iter().any(|m| m.core.id == id));
                 assert!(!game.entity_attachments.contains_key(&id));
-                assert!(!game.persist.uuids.contains_key(&id));
                 assert!(
                     !game
                         .entity_initialization
@@ -1883,7 +1882,7 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
                     assert_eq!(child, None);
                     reserved = parent + 2;
                     assert!(
-                        !lp.common.lv.persist.uuids.contains_key(&reserved),
+                        entity_uuid_of(&lp.common.lv.store, reserved).is_none(),
                         "detached baby must not leak UUID in World 1"
                     );
                     assert!(
@@ -1921,13 +1920,9 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
                 let sheep_kind = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
                 game.server.next_entity = old_reserved_id;
                 let sheep = Mob::new(sheep_kind, 0.0);
-                let sheep_base = mob_base(old_reserved_id, &sheep, Vec3::new(1.0, 64.0, 1.0));
+                let mut sheep_base = mob_base(old_reserved_id, &sheep, Vec3::new(1.0, 64.0, 1.0));
+                sheep_base.uuid = [9, 9, 9, 9];
                 game.admit_new_mob(lp, sheep_base, ColdBase::new(), sheep);
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .insert(old_reserved_id, [9, 9, 9, 9]);
                 game.native_joins_skip(lp);
 
                 let mut dying = cube(game, "minecraft:slime", 4, SEED);
@@ -1938,8 +1933,8 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
                 let sheep = find(game, lp, old_reserved_id);
                 assert_eq!(sheep.kind.id, "minecraft:sheep");
                 assert_eq!(
-                    lp.common.lv.persist.uuids.get(&old_reserved_id),
-                    Some(&[9, 9, 9, 9])
+                    entity_uuid_of(&lp.common.lv.store, old_reserved_id),
+                    Some([9, 9, 9, 9])
                 );
 
                 // Reattached cow received a fresh ID, kept its constructor attachment (41),
@@ -1949,7 +1944,7 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
                     .find(|m| m.kind.id == "minecraft:cow")
                     .expect("reattached cow joined World 2");
                 assert_ne!(cow.id, old_reserved_id);
-                assert!(lp.common.lv.persist.uuids.contains_key(&cow.id));
+                assert!(entity_uuid_of(&lp.common.lv.store, cow.id).is_some());
                 assert_eq!(
                     marker.lock().unwrap().clone().unwrap().get(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -2087,7 +2082,7 @@ fn split_and_detached_construction_precede_admission() {
                         ),
                         Ok(41)
                     );
-                    assert!(!lp.common.lv.persist.uuids.contains_key(&discarded));
+                    assert!(entity_uuid_of(&lp.common.lv.store, discarded).is_none());
                     assert!(!game.common.entity_attachments.contains_key(&discarded));
                     assert!(
                         !game

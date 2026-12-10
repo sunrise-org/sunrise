@@ -316,7 +316,7 @@ struct Warm {
     /// height).
     heightmaps: Option<(Arc<crate::save::SaveTables>, i32, i32, i32)>,
     columns: Vec<((i32, i32), Vec<Arc<Section>>)>,
-    heights: Vec<OnceLock<ColumnHeightmaps>>,
+    column_heights: Vec<OnceLock<ColumnHeightmaps>>,
     sections: Vec<Arc<Section>>,
     next: AtomicUsize,
     done: Vec<OnceLock<Warmed>>,
@@ -336,7 +336,7 @@ impl Warm {
                         *min_y,
                         *height,
                     );
-                    let _ = self.heights[i].set(Arc::new(maps));
+                    let _ = self.column_heights[i].set(Arc::new(maps));
                 }
                 continue;
             }
@@ -1012,7 +1012,7 @@ impl ChunkEncoder {
                 .tables
                 .clone()
                 .map(|t| (t, layout.column.min_y(), min_y, height)),
-            heights: stale.iter().map(|_| OnceLock::new()).collect(),
+            column_heights: stale.iter().map(|_| OnceLock::new()).collect(),
             columns: stale,
             done: sections.iter().map(|_| OnceLock::new()).collect(),
             sections,
@@ -1024,7 +1024,7 @@ impl ChunkEncoder {
     fn keep(&self, job: &Warm) {
         {
             let mut heights = self.heights.lock().unwrap();
-            for ((key, sections), done) in job.columns.iter().zip(&job.heights) {
+            for ((key, sections), done) in job.columns.iter().zip(&job.column_heights) {
                 if let Some(maps) = done.get() {
                     keep_heights(&mut heights, *key, job.shape, sections, maps);
                 }

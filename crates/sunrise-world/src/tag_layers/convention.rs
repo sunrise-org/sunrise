@@ -45,7 +45,7 @@ pub struct ConventionTag {
 }
 
 struct Parsed {
-    by_registry: BTreeMap<String, Vec<ConventionTag>>,
+    by_registry: BTreeMap<String, Vec<ConventionTag>>, // LOOKUP
     names_by_registry: FxHashMap<String, FxHashSet<String>>, // LOOKUP
     layers_by_registry: FxHashMap<String, HashMap<String, TagLayers>>, // LOOKUP
     json_by_registry: FxHashMap<String, Vec<(String, String)>>, // LOOKUP
@@ -57,7 +57,7 @@ fn parsed() -> &'static Parsed {
     PARSED.get_or_init(|| {
         let spec: SpecFile =
             serde_json::from_str(DATA).expect("built-in convention_tags.json must parse");
-        let mut by_registry = BTreeMap::new();
+        let mut by_registry = BTreeMap::new(); // LOOKUP
         let mut names_by_registry = FxHashMap::default(); // LOOKUP
         let mut layers_by_registry = FxHashMap::default(); // LOOKUP
         let mut json_by_registry = FxHashMap::default(); // LOOKUP

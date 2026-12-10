@@ -182,12 +182,9 @@ fn collect_projectile_uuids(
     let mut by_uuid = HashMap::new();
     for (key, _) in lp.common.lv.bodies.projectiles.iter() {
         let id = lp.common.lv.store.base(key).unwrap().id.get();
-        let ints = lp
-            .common
-            .lv
-            .persist
-            .uuid_of(id)
-            .unwrap_or_else(|| panic!("projectile {id} missing persisted UUID"));
+        let ints =
+            sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id)
+                .unwrap_or_else(|| panic!("projectile {id} missing persisted UUID"));
         let uuid = uuid_text(ints);
         assert!(
             by_uuid.insert(uuid.clone(), (key, id)).is_none(),

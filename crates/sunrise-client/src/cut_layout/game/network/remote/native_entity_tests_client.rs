@@ -168,16 +168,7 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
                 .iter()
                 .fold(0, |uuid, w| (uuid << 32) | u128::from(*w as u32))
         };
-        assert_eq!(
-            lp.common
-                .lv
-                .persist
-                .uuids
-                .get(&20)
-                .copied()
-                .map(uuid_from_words),
-            Some(uuid)
-        );
+        assert_eq!(game.client_entity_uuid(20).map(uuid_from_words), Some(uuid));
         assert_eq!(
             stand
                 .name(&sunrise_client_gameplay::game::client_side::ClientAtRef {
@@ -216,16 +207,7 @@ fn a_client_reads_the_entities_and_menu_the_server_shows_it() {
             Some("minecraft:text_display")
         );
         assert_eq!(game.entity_position(lp, display), Some([4.0, 70.0, -3.0]));
-        assert_eq!(
-            lp.common
-                .lv
-                .persist
-                .uuids
-                .get(&21)
-                .copied()
-                .map(uuid_from_words),
-            Some(5)
-        );
+        assert_eq!(game.client_entity_uuid(21).map(uuid_from_words), Some(5));
         assert_eq!(game.entity(lp, 99), None);
 
         // Before the chest opens, the player's inventory menu is current.

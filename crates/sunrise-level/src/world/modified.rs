@@ -20,10 +20,10 @@ pub struct ChunkMark {
 
 #[derive(Default)]
 pub struct ModifiedChunks {
-    dirty: FxHashSet<Key>,
+    dirty: FxHashSet<Key>, // LOOKUP
     // Ordered independently of the dirty set: an autosave leaves queue entries
     // in place until the eager loop visits them, including cooled-down ones.
-    order: BTreeMap<u64, Key>,
+    order: BTreeMap<u64, Key>, // ORDER: Sunrise autosave queue sequence, no vanilla field
     queued: FxHashMap<Key, u64>, // LOOKUP
     sequence: u64,
     next_save: FxHashMap<Key, Instant>, // LOOKUP

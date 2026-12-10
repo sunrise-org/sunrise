@@ -331,7 +331,7 @@ impl GeneratorData {
 impl StructureState {
     pub(super) fn new(
         data: &Arc<GeneratorData>,
-        possible_biomes: &BTreeSet<BiomeId>,
+        possible_biomes: &BTreeSet<BiomeId>, // LOOKUP
         rings: Arc<OnceLock<Rings>>,
     ) -> Result<Option<Self>, GeneratorError> {
         let (Some(resources), Some(raw)) = (&data.structures, &data.structure_resources) else {
@@ -932,6 +932,7 @@ impl StructureState {
                     i64::from(c.x as u32) | (i64::from(c.z as u32) << 32)
                 })
                 .collect();
+            // ORDER-FREE: writes disjoint slots of the output
             for (&slot, &from) in slots.iter().zip(&super::long_set::iteration_order(&keys)) {
                 out[slot] = original[slots[from]].clone();
             }

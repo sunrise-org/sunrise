@@ -42,7 +42,7 @@ impl ServerGame<'_> {
             other => KillDisplay::Entity {
                 kind: self.target_type(lp, other),
                 uuid: sunrise_gameplay_common::game::commands_common::target_id(other)
-                    .and_then(|id| lp.common.lv.persist.uuid_of(id)),
+                    .and_then(|id| self.entity_uuid_in_level(lp, id)),
                 name: self.target_base_name(lp, other),
             },
         }

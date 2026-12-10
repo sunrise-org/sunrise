@@ -696,8 +696,9 @@ fn writer_loop(
     if let Some(gate) = start_gate {
         let _ = gate.recv_timeout(Duration::from_secs(5));
     }
+    // LOOKUP
     let mut files: crate::fast_hash::FxHashMap<usize, OpenFile> =
-        crate::fast_hash::FxHashMap::default(); // LOOKUP
+        crate::fast_hash::FxHashMap::default();
     let mut inflater = sunrise_protocol::frame::Inflater::default();
     let mut logged_write_err = false;
     let mut logged_overflow = false;

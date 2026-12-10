@@ -8,7 +8,6 @@ use super::levels::LevelId;
 use super::ride_transitions::RideCause;
 use crate::game::server_side::lan_entities::{advance_entity_id_counter, commit_next_entity_id};
 use mod_api::{EntityId, SpawnCheck, SpawnFlags, SpawnLimits};
-use std::collections::HashMap;
 use std::sync::Arc;
 use sunrise_core::{
     fast_hash::{FxHashMap, FxHashSet},
@@ -1323,7 +1322,12 @@ impl NaturalLevel for GameLevel<'_, '_> {
     // The `natural_mob_spawns` attribute reads the zoomed biome
     // (fullResolutionBiomes), the spawn probability the noise cell.
     #[inline]
-    fn biome_spawns(&self, x: i32, y: i32, z: i32) -> Option<&HashMap<String, Vec<SpawnEntry>>> {
+    fn biome_spawns(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<&sunrise_core::fast_hash::FxHashMap<String, Vec<SpawnEntry>>> {
         self.zoomed_biome(self.lp, x, y, z).map(|b| &b.spawns)
     }
     #[inline]

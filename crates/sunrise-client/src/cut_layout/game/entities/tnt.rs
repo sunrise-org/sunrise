@@ -461,7 +461,7 @@ pub(crate) mod tests {
             .mobs
             .iter()
             .map(|(key, _)| lp.common.lv.store.base(key).unwrap().id.get())
-            .find(|&id| lp.common.lv.persist.uuid_of(id) == Some([89, 0, 0, 3]))
+            .find(|&id| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id) == Some([89, 0, 0, 3]))
             .unwrap();
         let pig_key = entity_key(lp, pig).unwrap();
         assert_eq!(
@@ -471,7 +471,7 @@ pub(crate) mod tests {
         assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
         let key = sole_tnt(lp);
         let id = tnt_id(lp, key);
-        assert_eq!(lp.common.lv.persist.uuid_of(id), Some([89, 0, 0, 1]));
+        assert_eq!(sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id), Some([89, 0, 0, 1]));
         assert_eq!(lp.common.lv.bodies.tnts.get(key).unwrap().fuse, 40);
         assert_eq!(lp.common.lv.store.base(key).unwrap().velocity, Vec3::ZERO);
         assert!(lp.common.lv.bodies.tnts.get(key).unwrap().no_gravity);
@@ -510,7 +510,7 @@ pub(crate) mod tests {
         assert_eq!(live.power, before.power);
         assert_eq!(live.no_gravity, before.no_gravity);
         assert_eq!(game.level_data.game_time, clock);
-        assert_eq!(lp.common.lv.persist.uuid_of(id), Some([89, 0, 0, 1]));
+        assert_eq!(sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id), Some([89, 0, 0, 1]));
         let saved = game.command_target_nbt(lp, reference).unwrap();
         assert_eq!(saved.get("fuse"), Some(&Tag::Short(60)));
         assert_eq!(

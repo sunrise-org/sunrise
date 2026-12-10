@@ -416,7 +416,6 @@ impl crate::game::ServerGame<'_> {
         // ArmorStandItem.useOn turns the stand to face the player.
         lp.common.lv.world.random.get_mut().next_float();
         advance_entity_id_counter(&mut self.server.next_entity);
-        lp.common.lv.persist.uuids.insert(id, uuid);
         self.server_play_sound(
             "minecraft:entity.armor_stand.place",
             [foot.x, foot.y, foot.z],

@@ -1141,10 +1141,22 @@ pub(crate) mod tests {
                     send_to_the_nether(game, lp, attacker);
                     let bystander =
                         summon_mob(game, lp, "minecraft:pig", "{NoAI:1b,UUID:[I;21,22,23,24]}");
-                    let victim_uuid =
-                        Tag::IntArray(lp.common.lv.persist.uuid_of(victim).unwrap().to_vec());
-                    let bystander_uuid =
-                        Tag::IntArray(lp.common.lv.persist.uuid_of(bystander).unwrap().to_vec());
+                    let victim_uuid = Tag::IntArray(
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                            &lp.common.lv.store,
+                            victim,
+                        )
+                        .unwrap()
+                        .to_vec(),
+                    );
+                    let bystander_uuid = Tag::IntArray(
+                        sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                            &lp.common.lv.store,
+                            bystander,
+                        )
+                        .unwrap()
+                        .to_vec(),
+                    );
                     let victim_key = entity_key(lp, victim).unwrap();
                     let ticks_since_hurt = 17;
                     assert!(

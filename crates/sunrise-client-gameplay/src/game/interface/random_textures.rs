@@ -38,7 +38,7 @@ impl ClientGame<'_> {
                 continue;
             };
             let at = base.position();
-            let seed = seed(base, lp.common.lv.persist.uuids.get(&id).copied());
+            let seed = seed(base, self.client_entity_uuid(id));
             let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(lp, at));
             let names = sunrise_client::mobs::render::drawn_textures(
                 m,

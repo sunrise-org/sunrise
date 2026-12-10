@@ -491,12 +491,7 @@ impl ServerGame<'_> {
                         else {
                             return Err("projectile type: missing loaded projectile".into());
                         };
-                        let actual = *lp
-                            .common
-                            .lv
-                            .persist
-                            .uuids
-                            .get(&id)
+                        let actual = entity_uuid_of(&lp.common.lv.store, id)
                             .ok_or("projectile type: missing actual UUID")?;
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("projectile type: UUID mismatch".into());
@@ -560,13 +555,7 @@ impl ServerGame<'_> {
                         else {
                             return Err("anger state: UUID is not a loaded mob".into());
                         };
-                        let actual = lp
-                            .common
-                            .lv
-                            .persist
-                            .uuids
-                            .get(&id)
-                            .copied()
+                        let actual = entity_uuid_of(&lp.common.lv.store, id)
                             .ok_or("anger state: no saved UUID")?;
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
                             return Err("anger state: UUID mismatch".into());
@@ -1116,7 +1105,7 @@ impl ServerGame<'_> {
                         let Some(super::commands::Target::Frame(id)) = g.target_by_uuid(lp, uuid) else {
                             return Err("frame map: UUID is not a live frame".into());
                         };
-                        let actual = *lp.common.lv.persist.uuids.get(&id).ok_or("frame map: no UUID")?;
+                        let actual = entity_uuid_of(&lp.common.lv.store, id).ok_or("frame map: no UUID")?;
                         let frame = body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.item_frames, id)
                             .ok_or("frame map: missing frame")?.clone();
                         if sunrise_sim::lan::playerdata::ints_uuid(actual) != uuid {
@@ -1654,6 +1643,6 @@ use sunrise_gameplay_common::game::GameGameExt1 as _;
 use sunrise_gameplay_common::game::creatures::CreaturesControlGameExt1 as _;
 
 use sunrise_gameplay_common::game::commands_common::CommandsCommonGameExt2 as _;
-use sunrise_gameplay_common::game::commands_common::{body_by_id, entity_key_of};
+use sunrise_gameplay_common::game::commands_common::{body_by_id, entity_key_of, entity_uuid_of};
 
 use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;

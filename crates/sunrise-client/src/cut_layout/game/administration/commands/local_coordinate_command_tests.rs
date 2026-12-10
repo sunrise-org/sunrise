@@ -151,13 +151,7 @@ fn h149_actual_registered_local_commands_preserve_exact_saved_positions() {
             let actor = format!("00000095-0000-0001-0000-{number:012x}");
             let uuid = [149, 1, 0, number];
             assert!(game.run_command(lp, &format!(r#"summon pig 4.5 200 4.5 {{UUID:[I;149,1,0,{number}],Tags:["h149"],Health:10f,NoAI:1b,NoGravity:1b,Silent:1b,PersistenceRequired:1b,Motion:[0d,0d,0d],Rotation:[11f,7f]}}"#)));
-            let id = *lp.common.lv
-                .persist
-                .uuids
-                .iter()
-                .find(|(_, u)| **u == uuid)
-                .unwrap()
-                .0;
+            let id = lp.common.lv.store.iter_live_bases().find(|(_, b)| b.uuid == uuid).map(|(_, b)| b.id.get()).unwrap();
             assert!(entity_key(lp, id).is_some_and(|key| lp.common.lv.bodies.mobs.contains(key)));
             assert!(game.run_command(lp, &format!("execute if entity @e[type=pig,nbt={{UUID:[I;149,1,0,{number}],Health:10f,NoAI:1b,NoGravity:1b,Pos:[4.5d,200d,4.5d],Motion:[0d,0d,0d],Rotation:[11f,7f]}}]")));
             assert!(lp.common.lv.world.loaded(4, 4));

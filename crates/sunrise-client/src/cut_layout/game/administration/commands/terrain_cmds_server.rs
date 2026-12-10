@@ -86,7 +86,7 @@ pub(crate) mod loot_mine_component_tests {
             .iter()
             .filter_map(|(key, _)| lp.common.lv.store.base(key))
             .map(|base| base.id.get())
-            .find(|id| lp.common.lv.persist.uuids.get(id) == Some(&[60, 0, 0, 1]))
+            .find(|id| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, *id) == Some([60, 0, 0, 1]))
             .unwrap();
         let before_stand = game.command_target_nbt(lp, Target::Stand(id)).unwrap();
         assert_eq!(

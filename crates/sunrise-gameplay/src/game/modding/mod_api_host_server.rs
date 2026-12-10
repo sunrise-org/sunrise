@@ -3,7 +3,9 @@ use crate::game::ServerGame;
 use mod_api::AttachmentAccess;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_mod_runtime::attachments::{ATTACHMENTS_KEY, AttachmentLevel, attachment_compound};
-use sunrise_sim::store::{family::Family, key::EntityKey, occupant::ServerOccupant};
+use sunrise_sim::store::{
+    family::Family, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
+};
 
 /// The entity families whose saved maps bind an owning lifetime
 /// (`bind_saved_entity_attachments`), so a first store publishes index rows for them.
@@ -99,11 +101,17 @@ impl ServerGame<'_> {
         if self.common.entity_attachments.is_empty() {
             return;
         }
+        let dir = self.server.levels.0.directory();
+        let here = lp.common.lv.instance_id();
         let mut gone = Vec::new();
         for &id in self.common.entity_attachments.keys() {
-            if lp.common.lv.persist.uuids.contains_key(&id)
-                && !self.attachment_entity_exists(lp, id)
-            {
+            let in_other_level = mod_api::EntityId::new(id)
+                .and_then(|eid| dir.resolve(eid))
+                .is_some_and(|target| match target {
+                    ServerTarget::Entity(entry) => entry.level.get() != here,
+                    ServerTarget::Part(alias) => alias.level.get() != here,
+                });
+            if !in_other_level && !self.attachment_entity_exists(lp, id) {
                 gone.push(id);
             }
         }
@@ -229,12 +237,6 @@ impl ServerGame<'_> {
             });
         if (slot.is_none() && !part) || !self.common.entity_attachments.contains_key(&id.get()) {
             return Ok(());
-        }
-        // Cleanup owns per-level UUID metadata, while attachment maps are global.
-        // Record the actual part identity so its level alone retires its map.
-        if part {
-            let uuid = self.uuid_for(lp, id.get());
-            lp.common.lv.persist.uuids.insert(id.get(), uuid);
         }
         let Some((key, family)) = slot else {
             return Ok(());
@@ -446,11 +448,6 @@ mod tests {
                         SpawnSite::Plain,
                     )
                     .unwrap();
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .get_or_insert_with(parked_dim_mob, || [0, 0, 1, 1]);
                 game.set_root_dim(lp, Dim::Overworld).unwrap();
                 prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
                 let live_mob = game
@@ -463,12 +460,7 @@ mod tests {
                     )
                     .unwrap();
                 let gone = game.take_entity_id();
-                for (idx, id) in [live_mob, gone].into_iter().enumerate() {
-                    lp.common
-                        .lv
-                        .persist
-                        .uuids
-                        .get_or_insert_with(id, || [0, 0, 0, idx as i32 + 1]);
+                for id in [live_mob, gone] {
                     game.common.entity_attachments.entry(id).or_default();
                 }
                 game.common
@@ -476,7 +468,6 @@ mod tests {
                     .entry(parked_dim_mob)
                     .or_default();
 
-                assert!(!lp.common.lv.persist.uuids.contains_key(&parked_dim_mob));
                 assert!(!game.attachment_entity_exists(lp, parked_dim_mob));
                 assert!(game.attachment_entity_exists(lp, live_mob));
                 assert!(!game.attachment_entity_exists(lp, gone));

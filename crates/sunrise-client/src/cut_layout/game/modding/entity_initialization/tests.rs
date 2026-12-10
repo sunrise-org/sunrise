@@ -9,7 +9,7 @@ use sunrise_core::nbt::Tag;
 use {
     crate::game::server_side::native_entity_refs::tests::with_client_game,
     sunrise_gameplay::game::native_entity_refs::tests::{fixture_resident_column, with_game},
-    sunrise_gameplay_common::game::Dim,
+    sunrise_gameplay_common::game::{Dim, commands_common::entity_uuid_of},
 };
 
 type Calls = Arc<Mutex<Vec<(bool, Holder)>>>;
@@ -70,6 +70,19 @@ fn observe_with_key(test: impl FnOnce(Calls, KeySlot)) {
 }
 
 #[cfg(feature = "client")]
+fn entity_id_with_uuid(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    uuid: [i32; 4],
+) -> Option<u32> {
+    lp.common
+        .lv
+        .store
+        .iter_live_bases()
+        .find(|(_, base)| base.uuid == uuid)
+        .map(|(_, base)| base.id.get())
+}
+
+#[cfg(feature = "client")]
 fn tag(kind: &str, uuid: i32) -> Tag {
     Tag::compound([
         ("id", Tag::String(kind.into())),
@@ -115,15 +128,7 @@ fn spawn_summon_and_disk_load_initialize_before_first_attachment_read() {
                     Ok(41)
                 );
                 game.spawn_entity_from_nbt(lp, tag("minecraft:pig", 100));
-                let summoned = lp
-                    .common
-                    .lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find(|(_, uuid)| **uuid == [100, 2, 3, 4])
-                    .map(|(id, _)| *id)
-                    .unwrap();
+                let summoned = entity_id_with_uuid(lp, [100, 2, 3, 4]).unwrap();
                 assert_eq!(
                     value_key.get(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -151,15 +156,7 @@ fn spawn_summon_and_disk_load_initialize_before_first_attachment_read() {
                         .loaded_entities
                         .push(((0, 0), vec![tag(kind, uuid).into()]));
                     game.spawn_loaded_entities(lp);
-                    let id = *lp
-                        .common
-                        .lv
-                        .persist
-                        .uuids
-                        .iter()
-                        .find(|(_, value)| **value == [uuid, 2, 3, 4])
-                        .unwrap()
-                        .0;
+                    let id = entity_id_with_uuid(lp, [uuid, 2, 3, 4]).unwrap();
                     let expected = Ok(41);
                     assert_eq!(
                         value_key.get(
@@ -251,7 +248,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 0));
                 let moved = game.load_mob(lp, saved, None).unwrap();
                 game.adopt_transferred_entity_state(lp, moved, state);
-                assert_eq!(lp.common.lv.persist.uuid_of(moved), Some(uuid));
+                assert_eq!(entity_uuid_of(&lp.common.lv.store, moved), Some(uuid));
                 assert_eq!(
                     value_key.get(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -303,15 +300,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                     }
                     game.load_listed(lp, kind, Some(uuid), None, data.clone())
                         .unwrap();
-                    let source = *lp
-                        .common
-                        .lv
-                        .persist
-                        .uuids
-                        .iter()
-                        .find(|(_, u)| **u == uuid)
-                        .unwrap()
-                        .0;
+                    let source = entity_id_with_uuid(lp, uuid).unwrap();
                     value_key
                         .set(
                             &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -331,15 +320,7 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                     };
                     game.set_root_dim(lp, destination).unwrap();
                     game.load_listed(lp, kind, Some(uuid), None, data).unwrap();
-                    let arrived = *lp
-                        .common
-                        .lv
-                        .persist
-                        .uuids
-                        .iter()
-                        .find(|(_, u)| **u == uuid)
-                        .unwrap()
-                        .0;
+                    let arrived = entity_id_with_uuid(lp, uuid).unwrap();
                     assert_ne!(source, arrived);
                     assert_eq!(
                         value_key.get(
@@ -356,18 +337,22 @@ fn borrowed_spawn_first_read_and_dimension_transfer_keep_one_initialization() {
                         "{kind} transferred, not constructed"
                     );
                 }
-                // Constructor ownership is pruned by object identity before UUID cleanup.
-                // Equal UUIDs must not make an unreachable object's marker erase a survivor;
-                // player holders and objects belonging to parked levels stay untouched.
+                // Constructor ownership is pruned by object identity; players and parked entities stay untouched.
+                game.spawn_entity_from_nbt(lp, tag("minecraft:pig", 901));
+                let parked_id = entity_id_with_uuid(lp, [901, 2, 3, 4]).unwrap();
+                let other = if lp.common.lv.dim() == Dim::Nether {
+                    Dim::Overworld
+                } else {
+                    Dim::Nether
+                };
+                game.set_root_dim(lp, other).unwrap();
                 let removed = Holder::Entity(900_001);
                 let retained = Holder::Entity(900_002);
-                let parked = Holder::Entity(900_003);
+                let parked = Holder::Entity(parked_id);
                 let player = Holder::Player(900_001);
                 game.entity_initialization
                     .initialized
                     .extend([removed, retained, parked, player]);
-                lp.common.lv.persist.uuids.insert(900_001, [901, 2, 3, 4]);
-                lp.common.lv.persist.uuids.insert(900_002, [901, 2, 3, 4]);
                 game.prune_entity_initializations(lp, &HashSet::from([900_002]));
                 assert!(!game.entity_initialization.initialized.contains(&removed));
                 for holder in [retained, parked, player] {
@@ -1056,15 +1041,7 @@ fn a_loaded_entity_reads_its_saved_attachments_over_the_listeners_and_is_named_b
                     .loaded_entities
                     .push(((0, 0), vec![pig.into()]));
                 game.spawn_loaded_entities(lp);
-                let id = *lp
-                    .common
-                    .lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find(|(_, value)| **value == [200, 2, 3, 4])
-                    .unwrap()
-                    .0;
+                let id = entity_id_with_uuid(lp, [200, 2, 3, 4]).unwrap();
                 // `Entity.load` after `EntityConstructing`: the saved value wins, the unsaved one stays.
                 assert_eq!(
                     saved_key.get(
@@ -1365,7 +1342,7 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
                 game.with_turn(|game, lp| {
                     game.options.dedicated = Some(Vec::new());
                     game.native_level_opened(lp, Dim::Overworld);
-                    let before = lp.common.lv.persist.uuids.clone();
+                    let before = lp.common.lv.store.live_count();
                     assert!(
                         game.spawn_mob_spawned(
                             lp,
@@ -1378,7 +1355,7 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
                         .is_none()
                     );
                     assert_eq!(calls.lock().unwrap().len(), 1);
-                    assert_eq!(*lp.common.lv.persist.uuids, before);
+                    assert_eq!(lp.common.lv.store.live_count(), before);
                     assert!(game.entity_attachments.is_empty());
                     assert!(game.entity_initialization.initialized.is_empty());
                 });

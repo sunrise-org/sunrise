@@ -505,6 +505,7 @@ impl ItemRenderState {
         for &pose in poses {
             for layer in &self.layers {
                 let transform = pose * layer.matrix;
+                // ORDER-FREE: min/max over finite points; any non-finite point returns None before folding
                 for &point in layer.extents.iter() {
                     let point = transform.transform_point3(point);
                     if !point.is_finite() {

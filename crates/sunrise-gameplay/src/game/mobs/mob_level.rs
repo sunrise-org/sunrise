@@ -74,7 +74,7 @@ impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
         crate::game::ServerGame::just_spawned_item(self.g, &mut *self.lp)
     }
     fn mob_uuid(&mut self, id: u32) -> [i32; 4] {
-        crate::game::ServerGame::mob_uuid(self.g, &mut *self.lp, id)
+        crate::game::ServerGame::mob_uuid(self.g, &*self.lp, id)
     }
     fn play_sound(&mut self, event: &str, at: [f64; 3], volume: f32, pitch: f32) {
         self.g.server_play_sound(event, at, volume, pitch);

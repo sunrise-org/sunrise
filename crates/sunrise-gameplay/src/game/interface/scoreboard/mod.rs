@@ -6,7 +6,7 @@ use super::chat_common::PLAYER_NAME;
 use mod_api::EntityTags;
 use std::collections::HashSet;
 use sunrise_core::nbt::Tag;
-use sunrise_gameplay_common::game::commands_common::{Target, entity_key_of};
+use sunrise_gameplay_common::game::commands_common::{Target, entity_key_of, entity_uuid_of};
 use sunrise_gameplay_common::game::scoreboard_common::{
     Recorded, pet_team, root_owner, tame_owner,
 };
@@ -195,7 +195,11 @@ impl crate::game::ServerGame<'_> {
         t: Target,
     ) -> Option<String> {
         match gives_uuid(t) {
-            Some(id) => Some(uuid_text(self.uuid_for(lp, id))),
+            Some(id) => {
+                let uuid = self.uuid_for(lp, id);
+                lp.common.lv.persist.track_scored(id, uuid);
+                Some(uuid_text(uuid))
+            }
             None => self.existing_holder_name(lp, t),
         }
     }
@@ -213,16 +217,14 @@ impl crate::game::ServerGame<'_> {
             Target::Spawner(id) => entity_key_of(&lp.common.lv.store, id)
                 .and_then(|key| lp.common.lv.bodies.ominous_spawners.get(key))
                 .map(|s| uuid_text(s.uuid)),
-            Target::Knot(id) => lp.common.lv.persist.uuids.get(&id).map(|&u| uuid_text(u)),
+            Target::Knot(id) => entity_uuid_of(&lp.common.lv.store, id).map(uuid_text),
             // Projectiles have no UUID here.
             Target::Projectile(_) | Target::DragonPart(_) => None,
             other => {
                 let id = gives_uuid(other)?;
                 entity_key_of(&lp.common.lv.store, id)
                     .and_then(|key| lp.common.lv.store.base(key))
-                    .map(|base| base.uuid)
-                    .or_else(|| lp.common.lv.persist.uuids.get(&id).copied())
-                    .map(uuid_text)
+                    .map(|base| uuid_text(base.uuid))
             }
         }
     }
@@ -655,29 +657,29 @@ impl crate::game::ServerGame<'_> {
         if self.common.score.board.teams().is_empty() {
             return None;
         }
-        let own_uuid = *lp.common.lv.persist.uuids.get(&m_base.id.get())?;
-        let own = self.scoreboard_name(m_base.id.get(), own_uuid);
+        let own = self.scoreboard_name(m_base.id.get(), m_base.uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
         }
         let owner = tame_owner(m)?;
         let loaned = |uuid: [i32; 4]| {
-            lp.common
+            let id = lp
+                .common
                 .lv
-                .persist
-                .uuids
-                .iter()
-                .filter(|(_, found)| **found == uuid)
-                .find_map(|(&id, _)| {
-                    if id == actor_base.id.get() {
-                        (!actor.removed).then_some((actor, actor_base))
-                    } else {
-                        world
-                            .live_mobs
-                            .and_then(|mobs| mobs.find(id))
-                            .filter(|(mob, _)| !mob.removed)
-                    }
-                })
+                .store
+                .by_uuid(ints_uuid(uuid))
+                .and_then(|occupant| occupant.entity_key())
+                .and_then(|key| lp.common.lv.store.base(key))?
+                .id
+                .get();
+            if id == actor_base.id.get() {
+                (!actor.removed).then_some((actor, actor_base))
+            } else {
+                world
+                    .live_mobs
+                    .and_then(|mobs| mobs.find(id))
+                    .filter(|(mob, _)| !mob.removed)
+            }
         };
         let root = root_owner(owner, |uuid| {
             if let Some((mob, _)) = loaned(uuid) {
@@ -713,17 +715,19 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn player_allies(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-    ) -> HashSet<u32> {
+    ) -> sunrise_core::fast_hash::FxHashSet<u32> {
         let Some(team) = self.player_team(lp) else {
-            return HashSet::new();
+            return sunrise_core::fast_hash::FxHashSet::default();
         };
         lp.common
             .lv
-            .persist
-            .uuids
-            .iter()
-            .filter(|(id, uuid)| team.players.contains(&self.scoreboard_name(**id, **uuid)))
-            .map(|(id, _)| *id)
+            .store
+            .iter_live_bases()
+            .filter(|(_, base)| {
+                team.players
+                    .contains(&self.scoreboard_name(base.id.get(), base.uuid))
+            })
+            .map(|(_, base)| base.id.get())
             .collect()
     }
     /// `Player.getDisplayName`: the name with the team's prefix, suffix and colour.
@@ -888,7 +892,7 @@ impl sunrise_sim::mobs::teams::ActorTeams for crate::game::server_side::ServerAt
     }
 
     fn entity_uuid(&self, id: u32) -> Option<[i32; 4]> {
-        self.lp.common.lv.persist.uuids.get(&id).copied()
+        entity_uuid_of(&self.lp.common.lv.store, id)
     }
 
     fn tame_owner(&self, id: u32) -> Option<[i32; 4]> {

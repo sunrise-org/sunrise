@@ -586,7 +586,7 @@ pub struct ChunkState {
     failed: FxHashSet<(i32, i32)>, // LOOKUP
     generation_scan: GenerationScan,
     /// Proto chunks: `None` while checked out to a decoration or save job.
-    protos: FxHashMap<(i32, i32), Option<Proto>>,
+    protos: FxHashMap<(i32, i32), Option<Proto>>, // LOOKUP
     /// The light jobs' views of proto chunks past the area (`light_region`),
     /// built once per proto: each is a neighbour of up to three columns and
     /// waits in failed regions until the last one loads. Dropped whenever
@@ -631,11 +631,11 @@ pub struct ChunkState {
     decorates: bool,
     /// `ChunkGenerator::decorates_beside_final`.
     saves_beside_final: bool,
-    lighting: FxHashMap<(i32, i32), LightJob>,
+    lighting: FxHashMap<(i32, i32), LightJob>, // LOOKUP
     /// Chunks whose light is current.
     lit: FxHashSet<(i32, i32)>, // LOOKUP
     /// Proto chunks decoration wrote to since they were generated or saved.
-    written: FxHashSet<(i32, i32)>,
+    written: FxHashSet<(i32, i32)>, // LOOKUP
     saves: Arc<dyn Saves>,
     /// Per-update collection scratch, retained to avoid allocator churn while
     /// the view is moving or many columns are dirty.
@@ -650,7 +650,7 @@ pub struct ChunkState {
     /// Chunks kept loaded whatever the distance: the `/forceload`ed ones and
     /// those a mod holds a ticket for. Changed only through `set_forced_area`,
     /// `clear_forced`, `set_mod_forced` and `load_forced`, through `settle`.
-    pub forced: HashSet<(i32, i32)>,
+    pub forced: FxHashSet<(i32, i32)>, // LOOKUP
     /// The `/forceload`ed chunks, the ones saved in `chunk_tickets.dat`.
     commanded: HashSet<(i32, i32)>,
     /// The same membership in `ForceLoadCommand.listForceLoad`'s signed packed order.
@@ -705,7 +705,7 @@ pub struct ChunkState {
     /// Active non-blocking mod chunk requests at `FULL` (level 33): generated, decorated, lit,
     /// and kept resident until their request completes or is cancelled, sorted strictly after
     /// player views, extra areas, forced chunks, and pregeneration bands.
-    async_requests: HashSet<(i32, i32)>,
+    async_requests: FxHashSet<(i32, i32)>, // LOOKUP
     /// Spatial cover over `async_requests`, rebuilt in `begin_plan_update` when non-empty.
     async_request_cover: Option<ForcedCover>,
     /// Dirty resident visibility halos immediately upon column installation when listening.
@@ -742,9 +742,9 @@ struct DecorationBasis {
     center: (i32, i32),
     radius: i32,
     extra: Vec<((i32, i32), i32)>,
-    forced: HashSet<(i32, i32)>,
+    forced: FxHashSet<(i32, i32)>, // LOOKUP
     band: Option<Band>,
-    async_requests: HashSet<(i32, i32)>,
+    async_requests: FxHashSet<(i32, i32)>, // LOOKUP
 }
 /// Snapshot only after a scan found no missing candidates. Public range fields
 /// and `World::chunks` can change without going through ChunkStreamer, so compare
@@ -763,9 +763,9 @@ struct GenerationScan {
     center: (i32, i32),
     radius: i32,
     extra: Vec<((i32, i32), i32)>,
-    forced: HashSet<(i32, i32)>,
+    forced: FxHashSet<(i32, i32)>, // LOOKUP
     band: Option<Band>,
-    async_requests: HashSet<(i32, i32)>,
+    async_requests: FxHashSet<(i32, i32)>, // LOOKUP
     chunk_revision: u64,
     plan: Vec<(i64, i32, i32)>,
     /// Entries before it are no longer missing.
@@ -834,10 +834,10 @@ impl GenerationScan {
 struct GenerationInputs<'a> {
     ranges: Ranges<'a>,
     world: &'a World,
-    generating: &'a FxHashSet<(i32, i32)>, // LOOKUP
-    failed: &'a FxHashSet<(i32, i32)>,     // LOOKUP
-    protos: &'a FxHashMap<(i32, i32), Option<Proto>>,
-    finishing: &'a FxHashSet<(i32, i32)>, // LOOKUP
+    generating: &'a FxHashSet<(i32, i32)>,            // LOOKUP
+    failed: &'a FxHashSet<(i32, i32)>,                // LOOKUP
+    protos: &'a FxHashMap<(i32, i32), Option<Proto>>, // LOOKUP
+    finishing: &'a FxHashSet<(i32, i32)>,             // LOOKUP
     decorates: bool,
     remote: bool,
 }
@@ -927,6 +927,7 @@ impl GenerationScan {
             } else {
                 FORCED_FEATURES_RING
             };
+            // ORDER-FREE: pushed into `wanted`, which is sorted and deduped below
             for &(fx, fz) in input.ranges.forced {
                 for dz in -forced_reach..=forced_reach {
                     for dx in -forced_reach..=forced_reach {
@@ -947,6 +948,7 @@ impl GenerationScan {
             // sorted strictly after player views, forced chunks, and pregen bands.
             if let Some(req) = input.ranges.async_requests {
                 let req_reach = margin.max(reach + 1);
+                // ORDER-FREE: pushed into `wanted`, which is sorted and deduped below
                 for &(rx, rz) in req.chunks {
                     for dz in -req_reach..=req_reach {
                         for dx in -req_reach..=req_reach {
@@ -1183,8 +1185,10 @@ impl<G: ChunkGenerator, A: AuxiliaryJobs> Jobs<G, A> {
                 Done::Generated(chunk)
             }
             Job::Save(protos) => {
+                // ORDER-FREE: `protos` is the job's Vec, not the map
                 let refs: Vec<&Proto> = protos.iter().map(|p| &p.proto).collect();
                 generator.save_protos(&refs);
+                // ORDER-FREE: `protos` is the job's Vec, not the map
                 Done::Saved(protos.into_iter().map(|p| (p.pos, p.proto)).collect())
             }
             Job::LightView(x, z, proto) => {
@@ -1217,8 +1221,8 @@ impl ChunkState {
     /// Collect existing resident columns in the `FEATURES` `STRUCTURE_STARTS`
     /// dependency ring (Chebyshev distance `2..=8` around `(center_x, center_z)`).
     fn outer_decoration_columns(
-        chunks: &FxHashMap<(i32, i32), Arc<Chunk>>,
-        light_views: &FxHashMap<(i32, i32), Arc<Chunk>>,
+        chunks: &FxHashMap<(i32, i32), Arc<Chunk>>,      // LOOKUP
+        light_views: &FxHashMap<(i32, i32), Arc<Chunk>>, // LOOKUP
         center_x: i32,
         center_z: i32,
     ) -> Vec<Arc<Chunk>> {
@@ -1254,6 +1258,7 @@ impl ChunkState {
     /// Mark all sections of loaded columns present in `lit` dirty.
     pub fn mark_loaded_sections_dirty_for(world: &mut World, lit: &FxHashSet<(i32, i32)>) {
         let mask = SectionMask::below(world.layout().sections());
+        // ORDER-FREE: each loaded lit column is marked independently
         for &(x, z) in world.chunks.keys() {
             if !lit.contains(&(x, z)) {
                 continue;
@@ -1367,6 +1372,7 @@ impl ChunkState {
         self.decoration_changed = true;
         self.generation_scan.exhausted = false;
         self.saving -= 1;
+        // ORDER-FREE: `protos` is the Vec of returned protos; each insert is keyed
         for (key, proto) in protos {
             self.light_views.remove(&key);
             self.protos.insert(key, Some(proto));
@@ -1564,6 +1570,7 @@ impl ChunkState {
                 world.chunk_resends.insert((x, z), ChunkResend::Ready);
             }
         }
+        // ORDER-FREE: min over a total order
         match self.lighting.values().filter_map(|job| job.snapshot).min() {
             Some(oldest) => self.light_log.retain(|(seq, _)| *seq > oldest),
             None => self.light_log.clear(),
@@ -1604,7 +1611,8 @@ impl ChunkState {
     /// The columns whose light is not settled: queued or running whole-column jobs and the
     /// columns an unapplied edit can still reach (light spreads at most one column).
     pub fn columns_with_outstanding_light(&self, world: &World) -> Vec<(i32, i32)> {
-        let mut columns: FxHashSet<(i32, i32)> = self.lighting.keys().copied().collect();
+        // ORDER-FREE: collected into a set
+        let mut columns: FxHashSet<(i32, i32)> = self.lighting.keys().copied().collect(); // LOOKUP
         columns.extend(world.dirty_light.iter().copied());
         for &((x, _, z), _, _) in &world.light_edits {
             let (cx, cz) = (x >> 4, z >> 4);
@@ -1746,6 +1754,7 @@ impl ChunkState {
     /// them with their bytes. For `sunrise-ctl memory`.
     pub fn proto_census(&self) -> ProtoCensus {
         let mut census = ProtoCensus::default();
+        // ORDER-FREE: sums per proto
         for proto in self.protos.values().flatten() {
             let (bytes, bits) = (self.proto_bytes)(proto);
             census.protos += 1;
@@ -2527,7 +2536,7 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
             sequence: 0,
             center: (0, 0),
             radius: 8,
-            forced: HashSet::new(),
+            forced: FxHashSet::default(),
             commanded: HashSet::new(),
             ordered_commanded: BTreeSet::new(),
             mod_tickets: ModTickets::default(),
@@ -2548,7 +2557,7 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
             forced_cover: None,
             band: None,
             band_ranked: None,
-            async_requests: HashSet::new(),
+            async_requests: FxHashSet::default(),
             async_request_cover: None,
             dirty_visibility_on_load: false,
         };
@@ -2702,7 +2711,7 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
             ("generating", self.state.generating.len()),
             (
                 "protos",
-                self.state.protos.values().filter(|p| p.is_some()).count(),
+                self.state.protos.values().filter(|p| p.is_some()).count(), // ORDER-FREE: a count
             ),
             ("decorating", self.state.decorating),
             ("finishing", self.state.finishing.len()),
@@ -3342,8 +3351,10 @@ impl<A: AuxiliaryJobs> ChunkStreamer<A> {
     pub fn finish_save(&mut self, protos: Vec<ProtoSave>, wait: bool) {
         if wait {
             if !protos.is_empty() {
+                // ORDER-FREE: `protos` is the save's Vec, not the map
                 let refs: Vec<&Proto> = protos.iter().map(|p| &p.proto).collect();
                 self.state.saves.save_protos(&refs);
+                // ORDER-FREE: `protos` is the save's Vec; each insert is keyed
                 for proto in protos {
                     self.state.protos.insert(proto.pos, Some(proto.proto));
                 }
@@ -3611,7 +3622,7 @@ const FORCED_FEATURES_RING: i32 = 3;
 const FORCED_TERRAIN_RING: i32 = 4;
 #[derive(Clone, Copy)]
 struct AsyncRequests<'a> {
-    chunks: &'a HashSet<(i32, i32)>,
+    chunks: &'a FxHashSet<(i32, i32)>, // LOOKUP
     cover: Option<&'a ForcedCover>,
 }
 /// The areas kept loaded: circles around the player and `extra`, and forced chunks.
@@ -3619,7 +3630,7 @@ struct Ranges<'a> {
     center: (i32, i32),
     radius: i32,
     extra: &'a [((i32, i32), i32)],
-    forced: &'a HashSet<(i32, i32)>,
+    forced: &'a FxHashSet<(i32, i32)>, // LOOKUP
     /// `extra` indexed by a grid or buckets: coverage queries without a
     /// scan of every area.
     cover: Option<&'a ExtraCover>,
@@ -4246,10 +4257,12 @@ fn whole_relight_columns(
 ) -> (FxHashSet<(i32, i32)>, Vec<(i32, i32, i32)>) {
     let around =
         |(x, z): (i32, i32)| (-1..=1).flat_map(move |dz| (-1..=1).map(move |dx| (x + dx, z + dz)));
+    // LOOKUP
     let touched: FxHashSet<(i32, i32)> = positions
         .iter()
         .map(|&(x, _, z)| (x >> 4, z >> 4))
         .collect();
+    // LOOKUP
     let whole: FxHashSet<(i32, i32)> = touched
         .into_iter()
         .filter(|&column| around(column).all(|(x, z)| ready(x, z)))
@@ -4264,8 +4277,8 @@ fn whole_relight_columns(
 
 /// Take save ownership before dispatch, so no generation job can mutate the view.
 fn checkout_protos(
-    protos: &mut FxHashMap<(i32, i32), Option<Proto>>,
-    light_views: &mut FxHashMap<(i32, i32), Arc<Chunk>>,
+    protos: &mut FxHashMap<(i32, i32), Option<Proto>>, // LOOKUP
+    light_views: &mut FxHashMap<(i32, i32), Arc<Chunk>>, // LOOKUP
     keys: impl IntoIterator<Item = (i32, i32)>,
 ) -> Vec<ProtoSave> {
     keys.into_iter()
@@ -5081,7 +5094,7 @@ mod tests {
 
     #[test]
     fn queued_jobs_follow_the_centre() {
-        let forced = HashSet::new();
+        let forced = FxHashSet::default();
         let ranges = |center| Ranges {
             center,
             radius: 32,
@@ -5308,7 +5321,7 @@ mod tests {
         center: (i32, i32),
         radius: i32,
         extra: Vec<((i32, i32), i32)>,
-        forced: HashSet<(i32, i32)>,
+        forced: FxHashSet<(i32, i32)>, // LOOKUP
         generating: FxHashSet<(i32, i32)>,
         failed: FxHashSet<(i32, i32)>,
         protos: FxHashMap<(i32, i32), Option<Proto>>,
@@ -5323,7 +5336,7 @@ mod tests {
                 center: (0, 0),
                 radius,
                 extra: Vec::new(),
-                forced: HashSet::new(),
+                forced: FxHashSet::default(),
                 generating: Default::default(),
                 failed: Default::default(),
                 protos: Default::default(),
@@ -5716,7 +5729,7 @@ mod tests {
     /// neighbours generated and kept. Render distance 2 once stopped short.
     #[test]
     fn spawn_neighbourhood_completes_at_every_distance() {
-        let forced = HashSet::new();
+        let forced = FxHashSet::default();
         for decorates in [true, false] {
             let (margin, reach) = Ranges::margins(decorates);
             for radius in 2..=32 {
@@ -5775,7 +5788,7 @@ mod tests {
     /// after a teleport at render distance 16 held 8 of the in-flight slots).
     #[test]
     fn requested_columns_stay_loaded() {
-        let forced = HashSet::new();
+        let forced = FxHashSet::default();
         for decorates in [true, false] {
             for radius in 2..=32 {
                 let r = Ranges {
@@ -5814,7 +5827,7 @@ mod tests {
     /// forced chunks.
     #[test]
     fn no_area_around_an_idle_servers_centre() {
-        let forced = HashSet::from([(30, 30)]);
+        let forced: FxHashSet<(i32, i32)> = [(30, 30)].into_iter().collect();
         let extra = [((5, -3), -1)];
         let r = Ranges {
             center: (5, -3),
@@ -5849,7 +5862,7 @@ mod tests {
                 .chunks
                 .insert(key, Arc::new(Chunk::empty(key.0, key.1)));
         }
-        let forced = HashSet::new();
+        let forced = FxHashSet::default();
         let idle = Ranges {
             center: (0, 0),
             radius: -1,
@@ -5875,7 +5888,7 @@ mod tests {
     /// TERRAIN (35) rings.
     #[test]
     fn server_player_areas_finish_vanillas_full_square() {
-        let forced = HashSet::new();
+        let forced = FxHashSet::default();
         for view in 2..=32 {
             let extra = [((40, -9), view + 1)];
             let r = Ranges {
@@ -5933,7 +5946,7 @@ mod tests {
     /// fourth its terrain (35), and the rings past that are left alone.
     #[test]
     fn forced_chunks_reach_vanillas_rings() {
-        let forced: HashSet<(i32, i32)> = [(40, -40)].into();
+        let forced: FxHashSet<(i32, i32)> = [(40, -40)].into_iter().collect();
         let r = Ranges {
             // The player's own area, far away.
             center: (-400, 300),
@@ -6118,8 +6131,8 @@ mod tests {
 
     #[test]
     fn async_request_columns_sort_strictly_after_player_forced_and_band_work() {
-        let forced: HashSet<(i32, i32)> = [(200, 200)].into();
-        let async_reqs: HashSet<(i32, i32)> = [(15, 0), (30, 0)].into();
+        let forced: FxHashSet<(i32, i32)> = [(200, 200)].into_iter().collect();
+        let async_reqs: FxHashSet<(i32, i32)> = [(15, 0), (30, 0)].into_iter().collect();
         let band = Band {
             x0: 40,
             x1: 42,
@@ -6217,7 +6230,7 @@ mod cover_tests {
     fn the_grid_answers_as_the_scan() {
         let stride = if cfg!(debug_assertions) { 4 } else { 1 };
         let mut seed = 0x9E37_79B9_7F4A_7C15u64;
-        let forced: HashSet<(i32, i32)> = [(40, -40)].into();
+        let forced: FxHashSet<(i32, i32)> = [(40, -40)].into_iter().collect();
         for case in 0..60 {
             let extra = areas(&mut seed, 2 + case % 20, [4, 30, 120][case % 3]);
             let cover = ExtraCover::new(&extra).expect("a grid");
@@ -6257,7 +6270,7 @@ mod cover_tests {
     /// grid and the buckets answer as a scan, and the column is covered from margin one.
     #[test]
     fn a_single_column_ticket_keeps_the_index() {
-        let forced: HashSet<(i32, i32)> = HashSet::new();
+        let forced: FxHashSet<(i32, i32)> = FxHashSet::default();
         for (extra, span) in [
             (vec![((0, 0), 10), ((30, 5), -1)], 0..=40),
             (vec![((0, 0), 10), ((5000, 5000), -1)], 4980..=5020),
@@ -6296,7 +6309,7 @@ mod cover_tests {
     #[ignore = "daily"]
     fn the_buckets_answer_as_the_scan() {
         let mut seed = 0x51_7CC1_B727_220Au64;
-        let forced: HashSet<(i32, i32)> = HashSet::new();
+        let forced: FxHashSet<(i32, i32)> = FxHashSet::default();
         for case in 0..12 {
             // Spread over 6000 columns (96 000 blocks), some side by side.
             let mut extra = areas(&mut seed, 2 + case * 9, 3000);
@@ -6369,7 +6382,7 @@ mod cover_tests {
     #[test]
     #[ignore]
     fn cover_cost() {
-        let forced = HashSet::new();
+        let forced = FxHashSet::default();
         for players in [10usize, 25, 50] {
             // The benchmark's bots: most near spawn, a fifth flying outwards.
             let extra: Vec<_> = (0..players)

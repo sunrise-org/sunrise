@@ -978,13 +978,12 @@ impl ClientGame<'_> {
     ) -> Option<ResolvedCameraEntity> {
         let uid = id as u32;
         let uuid = remote.level_entity_uuids.get(&id).copied().or_else(|| {
-            lp.common
-                .lv
-                .persist
-                .uuids
-                .get(&uid)
-                .copied()
-                .map(sunrise_sim::lan::playerdata::ints_uuid)
+            self.client
+                .replicas
+                .key_by_wire_i32(id)
+                .and_then(|key| self.client.replica_store.base(key))
+                .map(|base| base.uuid_u128())
+                .filter(|uuid| *uuid != 0)
         });
         let key = self.client.replicas.key_by_wire_i32(id)?;
         let view = self.client.replica_store.view();

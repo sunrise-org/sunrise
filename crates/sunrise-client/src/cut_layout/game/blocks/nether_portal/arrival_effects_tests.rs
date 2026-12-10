@@ -402,8 +402,11 @@ pub(crate) fn run_portal_arrival_effects_join_removals_cannot_consume_live_stack
                         let survivor_base = lp.common.lv.store.base(survivor_key).unwrap();
                         assert_eq!(survivor.stack.count, if remove_incoming { 5 } else { 3 });
                         assert_eq!(
-                            lp.common.lv.persist.uuids.get(&survivor_base.id.get()),
-                            Some(&if remove_incoming {
+                            sunrise_gameplay_common::game::commands_common::entity_uuid_of(
+                                &lp.common.lv.store,
+                                survivor_base.id.get()
+                            ),
+                            Some(if remove_incoming {
                                 waiting_uuid
                             } else {
                                 incoming_uuid

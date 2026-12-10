@@ -38,7 +38,7 @@ pub struct BlockEntityTypes {
 impl BlockEntityTypes {
     /// Membership has already been checked by the content plan.
     pub fn new(
-        blocks: BTreeMap<String, String>,
+        blocks: BTreeMap<String, String>, // LOOKUP
         wire: Vec<String>,
         native: impl IntoIterator<Item = String>,
     ) -> Self {

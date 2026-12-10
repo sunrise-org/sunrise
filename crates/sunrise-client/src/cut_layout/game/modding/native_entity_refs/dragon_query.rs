@@ -81,30 +81,28 @@ mod tests {
     fn entity_uuid_lookup_includes_the_dragon_and_excludes_its_parts() {
         use mod_api::{EntityUuid, ServerHost};
         use sunrise_gameplay_common::game::creatures::SpawnSite;
-        use sunrise_sim::lan::playerdata::uuid_ints;
+        use sunrise_sim::lan::playerdata::{ints_uuid, uuid_ints};
 
         with_resident_game(|game| {
             game.with_turn(|game, lp| {
                 let id = game
                     .spawn_dragon_spawned(lp, [0.0, 80.0, 0.0], SpawnSite::Plain)
                     .unwrap();
-                lp.common.lv.persist.uuids.insert(id, [19, 23, 29, 31]);
+                let dragon_words = game.uuid_for(lp, id);
                 let dragon = game.entity(lp, id).unwrap();
                 let part = game.entity(lp, id + 1).unwrap();
                 let part_uuid = part
                     .uuid(&mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp })
                     .expect("dragon parts have UUIDs");
-                // A part can also have saved UUID metadata when it holds attachments.
-                lp.common
-                    .lv
-                    .persist
-                    .uuids
-                    .insert(part.id().get(), uuid_ints(part_uuid));
+                assert_eq!(
+                    game.entity_uuid_in_level(lp, id + 1),
+                    Some(uuid_ints(part_uuid))
+                );
 
                 let level = game.native_current_level(lp).unwrap();
                 let host: &dyn ServerHost =
                     &sunrise_gameplay::game::server_side::ServerAt { g: game, lp };
-                let dragon_uuid = EntityUuid(0x0000_0013_0000_0017_0000_001d_0000_001f);
+                let dragon_uuid = EntityUuid(ints_uuid(dragon_words));
                 let part_uuid = EntityUuid(part_uuid);
                 assert_eq!(level.entity_by_uuid(host, dragon_uuid), Some(dragon));
                 assert_eq!(level.entity_by_uuid(host, part_uuid), None);

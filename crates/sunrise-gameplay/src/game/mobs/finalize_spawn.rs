@@ -139,7 +139,6 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
         let (own, uuid) = sunrise_sim::mobs::living_random();
         let created =
             ServerGame::unadmitted_mob(id, uuid, Vec3::ZERO, Mob::with_random(t, 0.0, own))?;
-        self.lp.common.lv.persist.uuids.insert(id, uuid);
         Some((created.base, created.cold, created.mob))
     }
     fn spawn_data(&self) -> finalize::SpawnData<'_> {

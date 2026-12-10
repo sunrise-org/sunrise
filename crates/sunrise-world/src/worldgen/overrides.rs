@@ -239,19 +239,19 @@ impl LevelHeight {
 /// Replacement and added bundle entries, and tag files, from data packs.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WorldgenOverrides {
-    templates: BTreeMap<String, sunrise_assets::resource_source::Resource>,
+    templates: BTreeMap<String, sunrise_assets::resource_source::Resource>, // LOOKUP
     /// Bundle name → id → the highest pack's JSON text for it (except `DIMENSIONS`).
-    entries: BTreeMap<String, BTreeMap<String, String>>,
+    entries: BTreeMap<String, BTreeMap<String, String>>, // LOOKUP
     /// The winning file failed a world registry condition, including replaced base entries.
     omitted_biomes: std::collections::BTreeSet<String>, // LOOKUP
     pub(super) admitted_biome_generation: Option<super::biome::AdmittedBiomeGeneration>,
     /// Winning stems, with `None` for an implicit built-in; vanilla's identity-hash order varies per run, so one fixed order stands in.
-    level_stems: BTreeMap<String, Option<String>>,
+    level_stems: BTreeMap<String, Option<String>>, // LOOKUP
     /// Winning pack id for each `(bundle, entry_id)` added by [`Self::add_file`], so
     /// condition diagnostics can name pack, file and condition ID.
     sources: sunrise_core::fast_hash::FxHashMap<(String, String), String>, // LOOKUP
     /// Tag bundle name → (tag id, pack id, tag file text), lowest pack first.
-    tags: BTreeMap<String, Vec<(String, String, String)>>,
+    tags: BTreeMap<String, Vec<(String, String, String)>>, // LOOKUP
 }
 impl Hash for WorldgenOverrides {
     fn hash<H: Hasher>(&self, state: &mut H) {
@@ -285,7 +285,7 @@ impl WorldgenOverrides {
     /// winning file must also remove any lower file in the prepared bundle.
     pub fn set_biome_winners(
         &mut self,
-        files: BTreeMap<String, String>,
+        files: BTreeMap<String, String>,             // LOOKUP
         omitted: std::collections::BTreeSet<String>, // LOOKUP
     ) {
         self.entries.remove("biomes");
@@ -677,7 +677,7 @@ impl WorldgenOverrides {
     pub fn apply(
         &self,
         bundle: &str,
-        mut base: BTreeMap<String, String>,
+        mut base: BTreeMap<String, String>, // LOOKUP
     ) -> BTreeMap<String, String> {
         // ORDER-FREE: keyed inserts into a sorted map
         for (id, json) in self.entries(bundle) {

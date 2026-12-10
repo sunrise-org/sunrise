@@ -62,13 +62,7 @@ pub(crate) mod passenger_relation_tests {
                 "summon {kind} 8.5 200 8.5 {{UUID:[I;150,2,0,{i}],Tags:[\"h150u\"],NoGravity:1b,Silent:1b,Motion:[0d,0d,0d]{extra}}}"
             )));
                 let words = [150, 2, 0, i as i32];
-                let id = *lp.common.lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find(|(_, u)| **u == words)
-                    .unwrap()
-                    .0;
+                let id = lp.common.lv.store.iter_live_bases().find(|(_, b)| b.uuid == words).map(|(_, b)| b.id.get()).unwrap();
                 let target = if kind == "oak_boat" {
                     Target::Boat(id)
                 } else {

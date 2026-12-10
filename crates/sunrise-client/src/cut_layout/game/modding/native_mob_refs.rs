@@ -1373,7 +1373,6 @@ pub(crate) mod tests {
                     DEFAULT_MAX_AIR,
                 );
                 game.admit_new_mob(lp, recipient_base, ColdBase::new(), recipient_state);
-                lp.common.lv.persist.uuids.insert(14, [0, 0, 0, 14]);
                 let host_name = game.acting_player_name(lp).to_owned();
                 game.score.board.add_team("red");
                 game.score.board.add_to_team(&host_name, "red");

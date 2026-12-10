@@ -599,7 +599,7 @@ pub(crate) mod random_chance_command_tests {
             ("NoGravity", Tag::Byte(1)),
         ]);
         let id = game.load_mob(lp, tag, None).unwrap();
-        assert_eq!(lp.common.lv.persist.uuids.get(&id), Some(&[122, 0, 0, 1]));
+        assert_eq!(sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id), Some([122, 0, 0, 1]));
         assert_eq!(game.entity_view_of(lp, Target::Mob(id)).kind, "minecraft:pig");
         let clock = game.level_data.game_time;
         assert!(game.run_command(lp, "execute as 0000007a-0000-0000-0000-000000000001 if predicate h122:pig run scoreboard players set identity h122 1"));
@@ -689,13 +689,7 @@ pub(crate) mod custom_data_equipment_tests {
                     "minecraft:stone"
                 );
                 assert!(game.run_command(lp, &format!("execute as {actor} if entity @s[type=pig,nbt={{UUID:[I;289,1,0,{i}],NoAI:1b,Health:10f,Pos:[{x}d,200d,4.5d]}}]")));
-                let id = *lp.common.lv
-                    .persist
-                    .uuids
-                    .iter()
-                    .find(|(_, value)| **value == uuid)
-                    .expect("actual admitted UUID")
-                    .0;
+                let id = lp.common.lv.store.iter_live_bases().find(|(_, b)| b.uuid == uuid).map(|(_, b)| b.id.get()).expect("actual admitted UUID");
                 let mob = lp.common.lv.bodies.mobs.get(entity_key(lp, id).unwrap()).unwrap();
                 assert!(mob.no_ai);
                 let stack = finalize::item_stack(mob, finalize::MAINHAND)
@@ -860,13 +854,7 @@ pub(crate) mod movement_predicate_tests {
         assert!(game.run_command(lp, "summon pig 4.5 200 4.5 {UUID:[I;673,0,0,1],NoAI:1b,NoGravity:1b,Health:10f,Motion:[0d,0d,0d]}"));
         assert!(game.run_command(lp, &format!("execute as {actor} if entity @s[type=pig,nbt={{UUID:[I;673,0,0,1],Health:10f,Pos:[4.5d,200d,4.5d],Motion:[0d,0d,0d],NoAI:1b,NoGravity:1b}}]")));
         assert!(game.run_command(lp, &format!("execute as {actor} if predicate motion:identity")));
-        let id = *lp.common.lv
-            .persist
-            .uuids
-            .iter()
-            .find(|(_, u)| **u == [673, 0, 0, 1])
-            .unwrap()
-            .0;
+        let id = lp.common.lv.store.iter_live_bases().find(|(_, b)| b.uuid == [673, 0, 0, 1]).map(|(_, b)| b.id.get()).unwrap();
         let key = entity_key(lp, id).unwrap();
         let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
         assert_eq!(lp.common.lv.store.base(key).unwrap().velocity, Vec3::ZERO);

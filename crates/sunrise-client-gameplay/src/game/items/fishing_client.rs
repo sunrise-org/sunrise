@@ -401,17 +401,29 @@ impl crate::game::ClientGame<'_> {
             if let Some((_, old)) = self.own_hook_entry(lp) {
                 self.retire_replica(lp, old as i32);
             }
-            lp.common.lv.persist.uuids.insert(id, uuid);
-            let key =
-                self.admit_object_replica(lp, id, vt::FISHING_BOBBER, at, [0.0, 0.0], bounds(at));
+            let key = self.admit_object_replica_with_uuid(
+                lp,
+                id,
+                uuid,
+                vt::FISHING_BOBBER,
+                at,
+                [0.0, 0.0],
+                bounds(at),
+            );
             self.set_hook_velocity(key, velocity);
             let mut hook = Hook::remote(at);
             hook.owner_ref = self.client_own_profile_uuid().map(EntityOwner::new);
             lp.common.lv.bodies.hooks.insert(key, hook);
         } else if self.is_loaded_player(owner) {
-            lp.common.lv.persist.uuids.insert(id, uuid);
-            let key =
-                self.admit_object_replica(lp, id, vt::FISHING_BOBBER, at, [0.0, 0.0], bounds(at));
+            let key = self.admit_object_replica_with_uuid(
+                lp,
+                id,
+                uuid,
+                vt::FISHING_BOBBER,
+                at,
+                [0.0, 0.0],
+                bounds(at),
+            );
             self.set_hook_velocity(key, velocity);
             lp.common.lv.bodies.hooks.insert(key, Hook::remote(at));
             self.client

@@ -16,6 +16,7 @@ use std::{
     sync::Arc,
 };
 use sunrise_core::equipment_slot::EquipmentSlot;
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::identifier::Identifier;
 use sunrise_core::nbt::{Compound, Tag};
@@ -202,8 +203,8 @@ impl EntityEffect {
 
 #[derive(Clone, Default)]
 struct BoundEffects {
-    values: HashMap<&'static str, Vec<ValueEffect>>,
-    entities: HashMap<&'static str, Vec<EntityEffect>>,
+    values: FxHashMap<&'static str, Vec<ValueEffect>>, // LOOKUP
+    entities: FxHashMap<&'static str, Vec<EntityEffect>>, // LOOKUP
     /// Per `minecraft:post_attack` entry: the bound duration of an attacker-to-victim ignite.
     ignites: Vec<Option<BoundJsonLevelValue>>,
 }
@@ -317,7 +318,7 @@ pub struct Enchantment {
     /// `supported_items` / `primary_items`: item ids or `#tags`.
     pub supported: Vec<String>,
     pub primary: Option<Vec<String>>,
-    pub exclusive: HashSet<Arc<str>>,
+    pub exclusive: FxHashSet<Arc<str>>, // LOOKUP
     pub slots: Vec<String>,
     pub effects: Value,
 }
@@ -339,21 +340,21 @@ pub struct ItemProps {
 #[derive(Clone, Default)]
 pub struct Enchantments {
     pub list: Vec<Enchantment>,
-    index: BTreeMap<Arc<str>, usize>,
-    bound_effects: Arc<HashMap<Arc<str>, BoundEffects>>,
+    index: BTreeMap<Arc<str>, usize>, // ORDER: enchantment registry ids, lexical
+    bound_effects: Arc<FxHashMap<Arc<str>, BoundEffects>>, // LOOKUP
     /// Enchantment tags in vanilla `HolderSet` order (nested tags expanded in place).
-    pub tags: HashMap<String, Vec<Arc<str>>>,
+    pub tags: FxHashMap<String, Vec<Arc<str>>>, // LOOKUP
     pub entity_tags: Arc<HashMap<String, HashSet<String>>>,
-    pub damage_tags: Arc<HashMap<String, HashSet<String>>>,
-    pub props: Arc<HashMap<Arc<str>, ItemProps>>,
-    lang: Arc<HashMap<String, String>>,
+    pub damage_tags: Arc<FxHashMap<String, FxHashSet<String>>>, // LOOKUP
+    pub props: Arc<FxHashMap<Arc<str>, ItemProps>>,             // LOOKUP
+    lang: Arc<FxHashMap<String, String>>,                       // LOOKUP
     /// The mods' `isPrimaryItemFor` answers resolved for this snapshot
     /// (`ItemPart::is_primary_item_for`).
     primary_answers: sunrise_world::enchantment_answers::AnswerTable,
     /// The item's support answer, resolved at install for this registry snapshot.
     support_answers: sunrise_world::enchantment_answers::AnswerTable,
     /// `minecraft:enchantment_provider` registry entries frozen for this world.
-    providers: Arc<BTreeMap<String, EnchantmentProvider>>,
+    providers: Arc<BTreeMap<String, EnchantmentProvider>>, // LOOKUP
 }
 
 fn string_list(v: &Value) -> Vec<String> {
@@ -496,8 +497,8 @@ impl Enchantment {
 fn parse_entry(
     id: &str,
     v: &Value,
-    tags: &HashMap<String, Vec<Arc<str>>>,
-    lang: &HashMap<String, String>,
+    tags: &FxHashMap<String, Vec<Arc<str>>>, // LOOKUP
+    lang: &FxHashMap<String, String>,        // LOOKUP
 ) -> crate::Result<Enchantment> {
     if let Some(field) = ["supported_items", "primary_items", "exclusive_set"]
         .into_iter()
@@ -546,6 +547,7 @@ fn parse_entry(
         max_cost: Cost::parse(&v["max_cost"]),
         supported: item_holders(&v["supported_items"]),
         primary: v.get("primary_items").map(item_holders),
+        // ORDER-FREE: a Vec of ids collected into a set, which is only tested for membership
         exclusive: exclusive.into_iter().collect(),
         slots: string_list(&v["slots"]),
         effects: v["effects"].clone(),
@@ -594,7 +596,7 @@ impl Enchantments {
         overlay: &sunrise_world::loot::PackOverlay,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
     ) -> crate::Result<Self> {
-        // The registry lists entries sorted by id, like the data-pack loader.
+        // ORDER: RegistryDataLoader enchantment entries, sorted by id
         let mut files: BTreeMap<String, Value> =
             crate::items::data_files(root, "enchantment", overlay)
                 .into_iter()
@@ -624,30 +626,38 @@ impl Enchantments {
         files: impl IntoIterator<Item = (&'a str, &'a Value)>,
     ) -> crate::Result<Self> {
         let files: Vec<_> = files.into_iter().collect();
-        let admitted: HashSet<_> = files.iter().map(|&(id, _)| id).collect();
-        let tags = sunrise_world::tag_layers::load(root, "enchantment", overlay, |id| {
-            admitted.contains(id)
-        })?
-        .into_iter()
-        .map(|(name, ids)| (name, ids.into_iter().map(Arc::from).collect()))
-        .collect();
-        let damage_tags = match sunrise_world::damage_source::Catalog::load(root, overlay) {
-            Ok(catalog) => catalog
-                .tags()
-                .map(|tag| {
-                    (
-                        tag.to_owned(),
-                        catalog.tag_members(tag).map(str::to_owned).collect(),
-                    )
-                })
-                .collect(),
-            // Small tools/fixtures may not carry the prepared catalog.
-            Err(_) => crate::items::load_tags(root, "damage_type", overlay)?,
-        };
-        let lang: HashMap<String, String> =
+        let admitted: FxHashSet<_> = files.iter().map(|&(id, _)| id).collect(); // LOOKUP
+        // LOOKUP
+        let tags: FxHashMap<String, Vec<Arc<str>>> =
+            sunrise_world::tag_layers::load(root, "enchantment", overlay, |id| {
+                admitted.contains(id)
+            })?
+            .into_iter()
+            .map(|(name, ids)| (name, ids.into_iter().map(Arc::from).collect()))
+            .collect();
+        // LOOKUP
+        let damage_tags: FxHashMap<String, FxHashSet<String>> =
+            match sunrise_world::damage_source::Catalog::load(root, overlay) {
+                Ok(catalog) => catalog
+                    .tags()
+                    .map(|tag| {
+                        (
+                            tag.to_owned(),
+                            catalog.tag_members(tag).map(str::to_owned).collect(),
+                        )
+                    })
+                    .collect(),
+                // Small tools/fixtures may not carry the prepared catalog.
+                Err(_) => crate::items::load_tags(root, "damage_type", overlay)?
+                    .into_iter()
+                    .map(|(tag, ids)| (tag, ids.into_iter().collect()))
+                    .collect(),
+            };
+        // LOOKUP
+        let lang: FxHashMap<String, String> =
             sunrise_core::prepared_files::read(&root.join("assets/minecraft/lang/en_us.json"))
                 .ok()
-                .and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok())
+                .and_then(|b| serde_json::from_slice::<FxHashMap<String, String>>(&b).ok())
                 .unwrap_or_default()
                 .into_iter()
                 .filter(|(k, _)| {
@@ -682,7 +692,7 @@ impl Enchantments {
             let path = root.join("assets").join(ns).join("lang/en_us.json");
             let Some(map) = sunrise_core::prepared_files::read(&path)
                 .ok()
-                .and_then(|b| serde_json::from_slice::<HashMap<String, String>>(&b).ok())
+                .and_then(|b| serde_json::from_slice::<FxHashMap<String, String>>(&b).ok())
             else {
                 continue;
             };
@@ -692,7 +702,7 @@ impl Enchantments {
                 }
             }
         }
-        let mut bound_effects = HashMap::new();
+        let mut bound_effects = FxHashMap::default(); // LOOKUP
         let empty = EnchantmentEffectRegistry::default();
         let types = EFFECT_TYPES.get().unwrap_or(&empty);
         let list = files
@@ -718,7 +728,7 @@ impl Enchantments {
             .enumerate()
             .map(|(i, e)| (e.id.clone(), i))
             .collect();
-        let mut props = HashMap::new();
+        let mut props = FxHashMap::default(); // LOOKUP
         for (id, c) in defaults.entries() {
             props.insert(
                 Arc::from(id.as_str()),
@@ -2694,7 +2704,7 @@ pub mod tests {
                 supported: string_list(&v["supported_items"]),
                 primary: v.get("primary_items").map(string_list),
                 exclusive: if v["exclusive_set"].is_null() {
-                    HashSet::new()
+                    FxHashSet::default()
                 } else {
                     [
                         Arc::from("minecraft:sharpness"),
@@ -2722,7 +2732,7 @@ pub mod tests {
         .iter()
         .map(|s| Arc::from(*s))
         .collect();
-        let mut tags = HashMap::new();
+        let mut tags = FxHashMap::default(); // LOOKUP
         tags.insert(
             "minecraft:in_enchanting_table".to_owned(),
             pool[..4].to_vec(),
@@ -2739,12 +2749,12 @@ pub mod tests {
             "minecraft:sensitive_to_smite".to_owned(),
             ["minecraft:zombie".to_owned()].into_iter().collect(),
         );
-        let mut damage_tags = HashMap::new();
+        let mut damage_tags = FxHashMap::default(); // LOOKUP
         damage_tags.insert(
             "minecraft:is_fall".to_owned(),
             ["minecraft:fall".to_owned()].into_iter().collect(),
         );
-        let mut props = HashMap::new();
+        let mut props = FxHashMap::default(); // LOOKUP
         for (item, value) in [
             ("minecraft:diamond_sword", 10),
             ("minecraft:iron_sword", 14),
@@ -3247,18 +3257,20 @@ pub mod tests {
     /// with the English name loaded above as the fallback.
     #[test]
     fn names_follow_the_language() {
-        struct Mem(HashMap<String, Vec<u8>>);
+        struct Mem(FxHashMap<String, Vec<u8>>); // LOOKUP
         impl sunrise_game_data::lang::ResourceSource for Mem {
             fn read(&self, path: &str) -> Option<Vec<u8>> {
                 self.0.get(path).cloned()
             }
         }
-        let ru = Mem(HashMap::from([(
+        let ru = Mem([(
             "assets/minecraft/lang/ru_ru.json".to_owned(),
             r#"{"enchantment.minecraft.sharpness":"Острота","enchantment.level.5":"V"}"#
                 .as_bytes()
                 .to_vec(),
-        )]));
+        )]
+        .into_iter()
+        .collect());
         let ru = sunrise_game_data::lang::Language::load(&[&ru], "ru_ru");
         let e = sample();
         assert_eq!(
@@ -3334,7 +3346,7 @@ mod ignite_tests {
             max_cost: Cost::parse(&json!({"base":60,"per_level_above_first":20})),
             supported: vec![],
             primary: None,
-            exclusive: HashSet::new(),
+            exclusive: FxHashSet::default(),
             slots: vec![],
             effects: json!({"minecraft:post_attack":[{"effect":{"type":"minecraft:ignite","duration":{"type":"minecraft:linear","base":4.0,"per_level_above_first":4.0}},"enchanted":"attacker","affected":"victim"}]}),
         };

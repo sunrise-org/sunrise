@@ -1,9 +1,9 @@
 //! Tags as resource packs' files name them (`#minecraft:logs`): the ids
 //! `data/<namespace>/tags/<registry>/<path>.json` holds, nested tags included, read from a pack
 //! overlay root (which links the vanilla data) and kept once read.
-use crate::fast_hash::FxHashMap;
+use crate::fast_hash::{FxHashMap, FxHashSet};
 use serde_json::Value as Json;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use sunrise_assets::resource_source::ResourceSource;
 use sunrise_world::tag_layers::TagLayers;
@@ -45,7 +45,7 @@ pub fn bind(
     TagLayers::bind(registry, &raw, contains)
 }
 
-type TagsByName = FxHashMap<String, Arc<HashSet<String>>>; // LOOKUP
+type TagsByName = FxHashMap<String, Arc<FxHashSet<String>>>; // LOOKUP
 
 /// The tags under one root, bound on first use of a registry.
 #[derive(Debug)]
@@ -53,7 +53,8 @@ pub struct Tags {
     root: ResourceSource,
     cache: Mutex<FxHashMap<String, TagsByName>>, // LOOKUP
     report: Json,
-    empty: Arc<HashSet<String>>,
+    // LOOKUP
+    empty: Arc<FxHashSet<String>>,
 }
 
 impl Tags {
@@ -72,7 +73,7 @@ impl Tags {
 
     /// The ids in `tag` (`minecraft:logs`, without the `#`) of `registry` (`block`,
     /// `entity_type`, `worldgen/biome`...); empty for an unbound tag.
-    pub fn members(&self, registry: &str, tag: &str) -> Arc<HashSet<String>> {
+    pub fn members(&self, registry: &str, tag: &str) -> Arc<FxHashSet<String>> {
         let name = sunrise_core::identifier::Identifier::parse(tag).map(|id| id.to_string());
         let Ok(name) = name else {
             return self.empty.clone();

@@ -279,7 +279,7 @@ pub fn is_pack_registry_file(key: &str) -> bool {
 fn mod_entries(resources: &Path, dir: &str, entries: &mut Vec<((String, String), Value, bool)>) {
     let namespaces = sunrise_world::json_folder::namespaces(&resources.join("data"));
     for ns in namespaces.into_iter().filter(|ns| ns != "minecraft") {
-        let mut found = BTreeMap::new();
+        let mut found = BTreeMap::new(); // ORDER: FallbackResourceManager.listResources
         walk(
             &resources.join("data").join(&ns).join(dir),
             &ns,
@@ -293,7 +293,7 @@ fn mod_entries(resources: &Path, dir: &str, entries: &mut Vec<((String, String),
 /// A data-driven registry: entry names in network order and their NBT.
 #[derive(Clone)]
 struct Entries {
-    names: Vec<String>,
+    entry_names: Vec<String>,
     data: Vec<Tag>,
     /// Optional per-entry NBT sent to `ConnectionType::Sunrise` peers (preserving custom
     /// holder-set objects for client-side re-binding), while `data` carries vanilla-readable
@@ -320,7 +320,7 @@ impl FrozenDamage {
             (format!("{path}.json"), ns.to_owned())
         });
         Self(Entries {
-            names: definitions.iter().map(|d| d.name.clone()).collect(),
+            entry_names: definitions.iter().map(|d| d.name.clone()).collect(),
             data: definitions.iter().map(|d| d.to_nbt()).collect(),
             sunrise_data: None,
             from_pack: definitions
@@ -475,7 +475,7 @@ fn synchronized_entries(
 ) -> Vec<((String, String), Value, bool)> {
     let path = key.trim_start_matches("minecraft:");
     let enchantments = key == "minecraft:enchantment";
-    let mut found = BTreeMap::new();
+    let mut found = BTreeMap::new(); // ORDER: FallbackResourceManager.listResources
     walk(&root.join(path), "minecraft", &mut found, enchantments);
     let mut entries: Vec<_> = found
         .into_iter()
@@ -644,7 +644,7 @@ impl SyncData {
         resources: &Path,
         defaults: &sunrise_world::item_defaults::ItemDefaults,
         overlay: &sunrise_world::loot::PackOverlay<'_>,
-        read_errors: &BTreeMap<String, String>,
+        read_errors: &BTreeMap<String, String>, // LOOKUP
         text_registries: &crate::command::Registries,
         sound_exists: impl Fn(&str) -> bool,
     ) -> (PackRegistryDefinitions, Result<(), String>) {
@@ -945,7 +945,7 @@ impl SyncData {
                     (*key).into(),
                     damage
                         .0
-                        .names
+                        .entry_names
                         .iter()
                         .map(|name| (name.clone(), None))
                         .collect(),
@@ -973,9 +973,9 @@ impl SyncData {
                         &prepared
                     }
                 };
-                let names = table.registry_order();
+                let order = table.registry_order();
                 let entries = Entries {
-                    data: names
+                    data: order
                         .iter()
                         .map(|name| {
                             let file = table
@@ -989,15 +989,19 @@ impl SyncData {
                         })
                         .collect::<Result<_, _>>()?,
                     sunrise_data: None,
-                    from_pack: names
+                    from_pack: order
                         .iter()
                         .map(|&name| table.pack_file(name).is_some() || modified.contains(name))
                         .collect(),
-                    names: names.into_iter().map(str::to_owned).collect(),
+                    entry_names: order.into_iter().map(str::to_owned).collect(),
                 };
                 dynamic.registries.insert(
                     (*key).into(),
-                    entries.names.iter().map(|id| (id.clone(), None)).collect(),
+                    entries
+                        .entry_names
+                        .iter()
+                        .map(|id| (id.clone(), None))
+                        .collect(),
                 );
                 registries.push(((*key).into(), entries));
                 continue;
@@ -1082,7 +1086,7 @@ impl SyncData {
             }
             file_order(&mut entries);
             let mut e = Entries {
-                names: Vec::new(),
+                entry_names: Vec::new(),
                 data: Vec::new(),
                 sunrise_data: None,
                 from_pack: Vec::new(),
@@ -1099,7 +1103,7 @@ impl SyncData {
                 } else {
                     sunrise_tags.push(v.clone());
                 }
-                e.names.push(format!("{ns}:{p}"));
+                e.entry_names.push(format!("{ns}:{p}"));
                 e.data.push(v);
                 e.from_pack.push(from_pack);
             }
@@ -1108,7 +1112,7 @@ impl SyncData {
             }
             dynamic.registries.insert(
                 (*key).to_owned(),
-                e.names.iter().map(|n| (n.clone(), None)).collect(),
+                e.entry_names.iter().map(|n| (n.clone(), None)).collect(),
             );
             registries.push(((*key).to_owned(), e));
         }
@@ -1133,7 +1137,7 @@ impl SyncData {
             registries.push((
                 consume_effects::REGISTRY.to_owned(),
                 Entries {
-                    names,
+                    entry_names: names,
                     data,
                     sunrise_data: None,
                     from_pack,
@@ -1247,7 +1251,7 @@ impl SyncData {
                 holders.registries.insert(
                     key.clone(),
                     entries
-                        .names
+                        .entry_names
                         .iter()
                         .cloned()
                         .zip(entries.data.iter().cloned().map(Some))
@@ -1373,7 +1377,7 @@ impl SyncData {
                 RegistryData {
                     registry: key.clone(),
                     entries: e
-                        .names
+                        .entry_names
                         .iter()
                         .zip(data_slice)
                         .zip(&e.from_pack)
@@ -2246,7 +2250,7 @@ mod tests {
         sync.registries.push((
             "minecraft:enchantment".into(),
             Entries {
-                names: names.clone(),
+                entry_names: names.clone(),
                 data: found.iter().map(|(_, value, _)| value.clone()).collect(),
                 sunrise_data: None,
                 from_pack: found.iter().map(|(_, _, packed)| *packed).collect(),
@@ -2939,7 +2943,7 @@ mod tests {
         sync.registries.push((
             "minecraft:dialog".to_owned(),
             Entries {
-                names: vec!["minecraft:quick_actions".into(), "test:menu".into()],
+                entry_names: vec!["minecraft:quick_actions".into(), "test:menu".into()],
                 data: vec![json_to_nbt(&serde_json::json!({ "type": "minecraft:dialog_list" })); 2],
                 sunrise_data: None,
                 from_pack: vec![false, true],
@@ -2963,7 +2967,7 @@ mod tests {
         sync.registries.push((
             "minecraft:dialog".into(),
             Entries {
-                names: vec!["minecraft:quick_actions".into()],
+                entry_names: vec!["minecraft:quick_actions".into()],
                 data: vec![data],
                 sunrise_data: None,
                 from_pack: vec![false],
@@ -2997,7 +3001,7 @@ mod tests {
         sync.registries.push((
             "minecraft:enchantment".to_owned(),
             Entries {
-                names: vec!["hs_consumer:custom_edge".into()],
+                entry_names: vec!["hs_consumer:custom_edge".into()],
                 data: vec![resolved.clone()],
                 sunrise_data: Some(vec![custom_object.clone()]),
                 from_pack: vec![true],
