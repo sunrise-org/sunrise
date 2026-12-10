@@ -270,13 +270,11 @@ impl OpenTransactions {
         &mut self,
         token: TransactionFrame,
         parent_attachment_query_scope: u64,
-        lifetimes_mark: u32,
     ) {
         let mut frame = self.free_frames.pop().unwrap_or_default();
         frame.frame = Some(token);
         frame.parent_attachment_query_scope = parent_attachment_query_scope;
         frame.packets = sunrise_sim::lan::conn::transaction_packets::Scope::nested();
-        frame.lifetimes_mark = lifetimes_mark;
         self.frames.push(frame);
     }
 
@@ -1102,12 +1100,11 @@ pub trait TransactionsGameExt<'g>: crate::game::SideGame<'g> {
             self.common_mut()
                 .transactions
                 .hold_retirement(level, entities);
-            let mark = self.side_tx_entity_watermark();
             let common = self.common_mut();
             let parent_attachment_query_scope = common.transactions.attachment_query_scopes.enter();
             common
                 .transactions
-                .open_frame(frame, parent_attachment_query_scope, mark);
+                .open_frame(frame, parent_attachment_query_scope);
             for slot in &common.transactions.retained_original_attachments {
                 slot.lock()
                     .unwrap_or_else(|e| e.into_inner())

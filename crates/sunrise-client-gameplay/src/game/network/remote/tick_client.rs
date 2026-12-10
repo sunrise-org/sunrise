@@ -1573,13 +1573,7 @@ impl crate::game::ClientGame<'_> {
                 };
                 // Entity.commonTick: setOldPosAndRot, then the interpolation step toward the server's position.
                 let old = pos;
-                if let Some(l) = self
-                    .client
-                    .remote
-                    .as_mut()
-                    .and_then(|r| r.lerps.get_mut(&(wire_id as i32)))
-                    .filter(|l| l.steps > 0)
-                {
+                if let Some(l) = self.client.replicas.lerp_mut(key).filter(|l| l.steps > 0) {
                     let alpha = 1.0 / f64::from(l.steps);
                     pos = Vec3::new(
                         pos.x + (l.target[0] - pos.x) * alpha,
@@ -1634,9 +1628,8 @@ impl crate::game::ClientGame<'_> {
                 // AbstractInterpolationHandler.applyPredictedMovement: the orb's own move carries the target along while the box at the moved target is free.
                 if let Some(l) = self
                     .client
-                    .remote
-                    .as_mut()
-                    .and_then(|r| r.lerps.get_mut(&(wire_id as i32)))
+                    .replicas
+                    .lerp_mut(key)
                     .filter(|l| l.steps > 0 && !first_tick)
                 {
                     let moved_target = Vec3::new(
@@ -1690,20 +1683,17 @@ impl crate::game::ClientGame<'_> {
         }
         // ClientLevel.tick: the sky flash fades in a frozen level too.
         self.common.flash = self.common.flash.saturating_sub(1);
-        // A shulker's lid in mob_fx can move an observing boat and shift
-        // its interpolation target. Lend the targets only after that push.
-        let Some(r) = self.client.remote.as_mut() else {
+        // A shulker's lid in mob_fx can move an observing boat and shift its interpolation target, so lend targets only after that push.
+        if self.client.remote.is_none() {
             return;
-        };
-        let mut lerps = std::mem::take(&mut r.lerps);
-        let mut cart_lerps = std::mem::take(&mut r.cart_lerps);
+        }
         if running {
             self.guardian_bubbles(lp);
             // The dragon: LivingEntity's interpolation, inside its aiStep.
             self.tick_remote_dragon(lp);
             // A mod's general rows: the non-living interpolation, and no mod code.
             if let Some(r) = self.client.remote.as_mut() {
-                general::tick_remote_general(&mut r.general.rows, &mut lerps);
+                general::tick_remote_general(&mut r.general.rows, &mut self.client.replicas);
             }
             self.tick_remote_armor_stands(lp, |_| true);
             let cart_keys: Vec<EntityKey> = lp
@@ -1718,13 +1708,10 @@ impl crate::game::ClientGame<'_> {
             let mut stepped_carts: sunrise_level::fast_hash::FxHashSet<EntityKey> =
                 sunrise_level::fast_hash::FxHashSet::default();
             for key in cart_keys {
-                let Some(wire) = self.client.replicas.wire_of_key(key) else {
-                    continue;
-                };
                 let Some(base) = self.replica_base(key) else {
                     continue;
                 };
-                let Some(l) = cart_lerps.get_mut(&(wire.get() as i32)) else {
+                let Some(l) = self.client.replicas.cart_lerp_mut(key) else {
                     continue;
                 };
                 if let Some((pos, vel, yaw, pitch)) =
@@ -1739,17 +1726,34 @@ impl crate::game::ClientGame<'_> {
                     stepped_carts.insert(key);
                 }
             }
-            // The yaw of a boat eases toward the server's over the same steps
-            // as its position, read before `step` counts one off.
+            let active_lerp_keys: Vec<(i32, EntityKey)> = self
+                .client
+                .replicas
+                .iter_lerps()
+                .filter_map(|(key, l)| {
+                    if l.steps == 0 {
+                        return None;
+                    }
+                    let wire = self.client.replicas.wire_of_key(key)?;
+                    Some((wire.get() as i32, key))
+                })
+                .collect();
+            // LOOKUP
+            let mut lerps: sunrise_level::fast_hash::FxHashMap<i32, (EntityKey, Lerp)> =
+                sunrise_level::fast_hash::FxHashMap::default();
+            for (wire_id, key) in active_lerp_keys {
+                if let Some(l) = self.client.replicas.remove_lerp(key) {
+                    lerps.insert(wire_id, (key, l));
+                }
+            }
+            // Boat yaw eases toward the server's over the same steps as its position, read before `step` counts one off.
             let turns: HashMap<i32, (f32, u32)> = lerps
                 .iter()
-                .filter(|(_, l)| l.steps > 0)
-                .filter_map(|(id, l)| l.rotation.map(|r| (*id, (r.0, l.steps))))
+                .filter_map(|(&id, (_, l))| l.rotation.map(|r| (id, (r.0, l.steps))))
                 .collect();
-            // Boats, minecarts, projectiles and the rest ease toward the
-            // server's position over three ticks (`lerps`).
+            // Boats, minecarts, projectiles and the rest ease toward the server's position over three ticks.
             let mut step = |id: u32, at: Vec3| match lerps.get_mut(&(id as i32)) {
-                Some(l) if l.steps > 0 => {
+                Some((_, l)) if l.steps > 0 => {
                     let n = f64::from(l.steps);
                     l.steps -= 1;
                     Vec3::new(
@@ -1771,6 +1775,15 @@ impl crate::game::ClientGame<'_> {
                 |key, _| stepped_carts.contains(&key),
             );
             self.tick_remote_projectiles(lp, &mut step);
+            // ORDER-FREE: inserts into disjoint EntityKey slots in ReplicaRegistry.
+            for (key, l) in lerps.into_values() {
+                if l.steps > 0
+                    && self.client.replicas.wire_of_key(key).is_some()
+                    && self.client.replicas.lerp(key).is_none()
+                {
+                    self.client.replicas.set_lerp(key, l);
+                }
+            }
             // LightningBolt.tick on a client.
             self.client_tick_bolts(lp);
         } else if !frozen_ticking.is_empty() {
@@ -1778,15 +1791,7 @@ impl crate::game::ClientGame<'_> {
                 frozen_ticking.iter().any(|&(ticking, _)| ticking == key)
             });
         }
-        lerps.retain(|_, l| l.steps > 0);
-        if let Some(r) = self.client.remote.as_mut() {
-            for (id, l) in lerps {
-                r.lerps.entry(id).or_insert(l);
-            }
-            for (id, l) in cart_lerps {
-                r.cart_lerps.entry(id).or_insert(l);
-            }
-        }
+        self.client.replicas.prune_finished_lerps();
     }
     /// SteppedInterpolationHandler's step, as the mobs', `LivingEntity.baseTick`'s
     /// tickEffects, and the pick index's move.

@@ -3654,26 +3654,39 @@ impl crate::game::ServerGame<'_> {
             .bodies
             .clouds
             .iter()
+            .filter(|(_, c)| c.potion.is_none())
             .map(|(key, _)| key)
             .collect();
         for key in keys {
             let _ = self.tick_cloud_body(lp, key);
         }
     }
-    /// `AreaEffectCloud.serverTick` for dragon and fireball breath clouds (lingering potions tick separately).
+    /// `AreaEffectCloud.serverTick`: dispatches lingering-potion clouds to `tick_potion_cloud_body`, and ticks dragon and fireball breath clouds here.
     pub fn tick_cloud_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) -> sunrise_game_data::Result<()> {
-        self.end_dragon_flame(lp);
         let Some(id) = lp.common.lv.store.base(key).map(|b| b.id.get()) else {
             return Ok(());
         };
+        let (at, is_potion) = match lp.common.lv.bodies.clouds.get(key) {
+            Some(c) => (c.at, c.potion.is_some()),
+            None => return Ok(()),
+        };
+        if is_potion {
+            let ticking = self.entity_ticking_area(lp);
+            if id > self.server.ticked_entities_through
+                || !ticking(at[0].floor() as i32, at[2].floor() as i32)
+            {
+                return Ok(());
+            }
+            return self.tick_potion_cloud_body(lp, key);
+        }
+        self.end_dragon_flame(lp);
         let ticking = self.entity_ticking_area(lp);
-        let at = match lp.common.lv.bodies.clouds.get(key) {
-            Some(c) if c.potion.is_none() => c.at,
-            _ => return Ok(()),
+        let Some(at) = lp.common.lv.bodies.clouds.get(key).map(|c| c.at) else {
+            return Ok(());
         };
         if id > self.server.ticked_entities_through
             || !ticking(at[0].floor() as i32, at[2].floor() as i32)

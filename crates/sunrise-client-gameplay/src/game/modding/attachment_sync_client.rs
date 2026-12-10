@@ -13,8 +13,7 @@ impl ClientGame<'_> {
             Holder::Entity(id) => {
                 let id_i32 = id as i32;
                 let known = id_i32 == remote.entity_id
-                    || remote.tracked(id_i32).is_some()
-                    || remote.tracked_entity(id_i32).is_some()
+                    || self.client.tracked_entity(id_i32).is_some()
                     || lp.common.lv.bodies.dragons.iter().any(|(_, d)| {
                         sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, id)
                             .is_some()

@@ -71,7 +71,10 @@ use crate::{
     lan::{
         PlayerEntity,
         player_record::PlayerBody,
-        track::{LevelAtRest, TrackOrder, TrackOutput, TrackerUndo, TrackingView},
+        track::{
+            ConnIncarnation, DataEntry, LevelAtRest, TrackKey, TrackOrder, TrackOutput,
+            TrackerUndo, TrackingView,
+        },
     },
 };
 use sunrise_items::items::ItemStack;
@@ -3149,6 +3152,59 @@ impl<'a, O: OccupantKey> StoreQueryView<'a, O> {
     }
 }
 
+/// Read-only view of entity synced columns split out from `EntityStore`'s tracker for at-rest K9 passes.
+pub struct StoreTrackRead<'a> {
+    bases: &'a SplitColumn<EntityBase>,
+    cold: &'a SlotColumn<ColdBase>,
+    bodies: &'a SplitSlotColumn<FamilyBody>,
+    players: &'a PlayerTable,
+    directory: &'a EntityDirectory,
+}
+
+impl StoreTrackRead<'_> {
+    pub fn pack_non_default(
+        &self,
+        id: u32,
+        player_entity: Option<&PlayerEntity>,
+        out: &mut Vec<DataEntry>,
+    ) -> bool {
+        if let Some(entity) = player_entity {
+            crate::lan::track::pack_player_entity_non_default(entity, out);
+            return true;
+        }
+        let Some(eid) = EntityId::new(id) else {
+            return false;
+        };
+        match self.directory.by_id(eid) {
+            Some(ServerOccupant::Entity(key)) => {
+                if let (Some(base), Some(body)) = (self.bases.get(key), self.bodies.get(key)) {
+                    crate::lan::track::pack::pack_entity_non_default_parts(
+                        base.kind,
+                        base.synced(),
+                        self.cold.get(key),
+                        body,
+                        out,
+                    );
+                    return true;
+                }
+            }
+            Some(ServerOccupant::Player(body)) => {
+                if let Some(player) = self.players.get(body) {
+                    crate::lan::track::pack::pack_player_parts_non_default(
+                        player.synced_base(),
+                        player.cold(),
+                        player.synced_slots(),
+                        out,
+                    );
+                    return true;
+                }
+            }
+            None => {}
+        }
+        false
+    }
+}
+
 #[derive(Debug)]
 pub struct EntityStore<O: OccupantKey> {
     lifetime: LevelLifetime,
@@ -3393,6 +3449,44 @@ impl<O: OccupantKey> EntityStore<O> {
             &rest,
             &mut self.tracker_stream,
         ))
+    }
+
+    #[inline]
+    pub fn tracking_with_rest(&mut self, rest: &LevelAtRest) -> TrackingView<'_, PlayerBody> {
+        TrackingView::at_rest(&mut self.tracker, rest, &mut self.tracker_stream)
+    }
+
+    #[inline]
+    pub fn tracker_mut_at_rest(&mut self, _rest: &LevelAtRest) -> &mut TrackOrder<PlayerBody> {
+        &mut self.tracker
+    }
+
+    #[inline]
+    pub fn split_tracker_at_rest(
+        &mut self,
+        _rest: &LevelAtRest,
+    ) -> (&mut TrackOrder<PlayerBody>, &mut Vec<TrackOutput>) {
+        (&mut self.tracker, &mut self.tracker_stream)
+    }
+
+    pub fn remove_viewer_from_tracker_at_rest(
+        &mut self,
+        conn: ConnIncarnation,
+        rest: &LevelAtRest,
+    ) {
+        let ids: Vec<u32> = self
+            .tracker
+            .iter()
+            .filter_map(|(id, row)| row.seen_by().contains(conn).then_some(id))
+            .collect();
+        if ids.is_empty() {
+            return;
+        }
+        let mut discard = Vec::new();
+        let mut view = TrackingView::at_rest(&mut self.tracker, rest, &mut discard);
+        for id in ids {
+            view.remove_viewer(id, conn);
+        }
     }
 
     #[inline]
@@ -3814,6 +3908,9 @@ impl<O: OccupantKey> EntityStore<O> {
         }
         let seat = self.sections.remove(o, &self.barrier);
         let tick = self.tick_list.remove(o);
+        if self.tracker.contains(id.get()) {
+            self.tracking_inner().retire(id.get());
+        }
         let record = LiveRecord {
             id,
             kind,
@@ -3866,7 +3963,45 @@ impl<O: OccupantKey> EntityStore<O> {
     }
 }
 
+/// Entities whose store-side spawn or removal was unwound by `abort_host_scope`.
+#[derive(Debug, Default)]
+pub struct AbortedHostScope {
+    pub unwound_spawns: Vec<(EntityKey, EntityTypeKey, u32)>,
+    pub restored_removals: Vec<EntityKey>,
+}
+
 impl EntityStore<ServerOccupant> {
+    pub fn split_for_k9_pass(
+        &mut self,
+        _rest: &LevelAtRest,
+    ) -> (
+        &mut TrackOrder<PlayerBody>,
+        &mut Vec<TrackOutput>,
+        StoreTrackRead<'_>,
+    ) {
+        let Self {
+            bases,
+            cold,
+            bodies,
+            players,
+            directory,
+            tracker,
+            tracker_stream,
+            ..
+        } = self;
+        (
+            tracker,
+            tracker_stream,
+            StoreTrackRead {
+                bases,
+                cold,
+                bodies,
+                players,
+                directory,
+            },
+        )
+    }
+
     /// Opens a pinned transactional server root scope bound to the shared `ServerDirectory`.
     pub fn edit_server<'a>(
         &'a mut self,
@@ -3918,6 +4053,65 @@ impl EntityStore<ServerOccupant> {
         to_pin: LevelPin,
     ) -> ServerTransferEdit<'a> {
         ServerTransferEdit::open(source, dest, directory, from_pin, to_pin)
+    }
+
+    /// Opens a host-transaction journal scope pinned to this level's lifetime, nesting if already open.
+    pub fn begin_host_scope_pinned(&mut self, pin: LevelPin) -> usize {
+        if self.journal.is_open() {
+            assert_eq!(
+                pin.lifetime(),
+                self.lifetime,
+                "host scope pin must match exact level lifetime"
+            );
+            drop(pin);
+            self.begin_nested_scope()
+        } else {
+            self.begin_scope_pinned(pin)
+        }
+    }
+
+    /// Commits one host-transaction journal scope, retiring pending removals and pin at the root.
+    pub fn commit_host_scope(&mut self, directory: &mut ServerDirectory) -> Option<CommitOutcome> {
+        let mut authority = ServerMembership {
+            directory,
+            level: self.lifetime.instance,
+        };
+        let (outcome, released_pin) = self.commit_scope_with(&mut authority)?;
+        drop(released_pin);
+        Some(outcome)
+    }
+
+    /// Aborts one host-transaction journal scope and returns unwound spawns and restored removals for body sync.
+    pub fn abort_host_scope(
+        &mut self,
+        directory: &mut ServerDirectory,
+    ) -> Option<AbortedHostScope> {
+        self.journal.flush_pending_tag_undo();
+        let start = self.journal.current_frame()?.inverse_start;
+        let mut report = AbortedHostScope::default();
+        for inv in self.journal.inverse()[start..].iter().rev() {
+            match inv {
+                Inverse::Spawned { key, directory, .. } => {
+                    if let Some(base) = self.bases.get(*key) {
+                        let id = directory.map_or(base.id.get(), |row| row.id.get());
+                        report.unwound_spawns.push((*key, base.kind, id));
+                    }
+                }
+                Inverse::Removed {
+                    key, was_reason, ..
+                } if was_reason.is_none() => {
+                    report.restored_removals.push(*key);
+                }
+                _ => {}
+            }
+        }
+        let mut authority = ServerMembership {
+            directory,
+            level: self.lifetime.instance,
+        };
+        let (ok, released_pin) = self.abort_scope_with(&mut authority);
+        drop(released_pin);
+        ok.then_some(report)
     }
 
     fn player_turn_view_inner(
@@ -5870,6 +6064,18 @@ impl<'a> ServerEdit<'a> {
             .players
             .remove(body)
             .ok_or(PlayerBodyError::NotRegistered(body))?;
+        let tracked_id = self
+            .core
+            .store
+            .tracker
+            .iter()
+            .find_map(|(id, row)| match row.key {
+                TrackKey::Player(player) if player.body == body => Some(id),
+                _ => None,
+            });
+        if let Some(id) = tracked_id {
+            self.core.store.tracking_inner().retire(id);
+        }
         if self.core.store.journal.is_open() {
             self.core
                 .store

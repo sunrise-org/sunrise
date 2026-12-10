@@ -102,6 +102,7 @@ impl ServerGame<'_> {
         key: EntityKey,
         ticks: i32,
     ) -> bool {
+        self.ensure_host_store_scope(lp);
         let Ok(pin) = self
             .server
             .levels
@@ -127,6 +128,7 @@ impl ServerGame<'_> {
         key: EntityKey,
         new: &EntityBase,
     ) -> bool {
+        self.ensure_host_store_scope(lp);
         let Ok(pin) = self
             .server
             .levels
@@ -191,6 +193,7 @@ impl ServerGame<'_> {
         let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
             return;
         };
+        self.ensure_host_store_scope(lp);
         let Ok(pin) = self
             .server
             .levels

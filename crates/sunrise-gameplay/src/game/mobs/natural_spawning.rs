@@ -2330,6 +2330,7 @@ impl<'a> crate::game::ServerGame<'a> {
             return false;
         };
         let spawn_tags = self.tags_of(lp, Target::Mob(id.get()));
+        self.ensure_host_store_scope(lp);
         let pin = self
             .server
             .levels
@@ -2504,6 +2505,7 @@ impl<'a> crate::game::ServerGame<'a> {
         mob: Mob,
     ) -> Option<EntityKey> {
         let bounds = mob.bounds_at(base.position());
+        self.ensure_host_store_scope(lp);
         let pin = self
             .server
             .levels
@@ -2778,6 +2780,7 @@ mod tests {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
+        game.ensure_host_store_scope(lp);
         let pin = game
             .server
             .levels
@@ -5425,6 +5428,7 @@ mod tests {
                 }
 
                 // Pass 2 after a move, a removal and an arrival reuses pooled storage and matches the live oracle.
+                game.ensure_host_store_scope(lp);
                 let pin = game
                     .server
                     .levels
@@ -5463,5 +5467,114 @@ mod tests {
                     .assert_same_projection(&fresh_grid(lv, &live));
             });
         });
+    }
+
+    #[test]
+    fn natural_spawn_pre_shuffle_transcript_matches_vanilla_distance_manager() {
+        use std::collections::VecDeque;
+        use sunrise_core::long_byte_open_map::Long2ByteOpenHashMap;
+        use sunrise_core::position::{ChunkPos, SectionPos};
+        use sunrise_sim::ticket_levels::{ChunkTickets, NaturalSpawnChunks, Sources};
+
+        let mut spawn = NaturalSpawnChunks::new();
+        spawn.add_player(SectionPos::new(0, 4, 0));
+        let single: Vec<ChunkPos> = spawn.candidates().collect();
+        assert_eq!(single.len(), 17 * 17);
+
+        let mut reference = Long2ByteOpenHashMap::default();
+        reference.set_default_return_value(10);
+        let mut queue = VecDeque::new();
+        reference.put(ChunkPos::new(0, 0).pack(), 0);
+        queue.push_back((0i32, 0i32, 0i8));
+        while let Some((cx, cz, level)) = queue.pop_front() {
+            if level >= 8 {
+                continue;
+            }
+            for ox in -1..=1 {
+                for oz in -1..=1 {
+                    if ox == 0 && oz == 0 {
+                        continue;
+                    }
+                    let (nx, nz) = (cx + ox, cz + oz);
+                    let key = ChunkPos::new(nx, nz).pack();
+                    if reference.get(key) > level + 1 {
+                        reference.put(key, level + 1);
+                        queue.push_back((nx, nz, level + 1));
+                    }
+                }
+            }
+        }
+        let expected_single: Vec<ChunkPos> = reference.keys().map(ChunkPos::unpack).collect();
+        assert_eq!(single, expected_single);
+
+        let mut single_sorted: Vec<(i32, i32)> = single.iter().map(|c| (c.x, c.z)).collect();
+        single_sorted.sort_unstable();
+        assert_ne!(
+            single.iter().map(|c| (c.x, c.z)).collect::<Vec<_>>(),
+            single_sorted
+        );
+
+        let mut tickets = ChunkTickets::default();
+        let make_sources = |players: Vec<(i32, i32)>| {
+            Some(Sources {
+                players,
+                view_distance: 8,
+                simulation_distance: 6,
+                ..Sources::default()
+            })
+        };
+        tickets.update(make_sources(vec![(0, 0)]));
+        assert_eq!(tickets.natural_spawn_chunk_count(), 17 * 17);
+        tickets.update(make_sources(vec![(0, 0), (12, 0)]));
+        assert_eq!(tickets.natural_spawn_chunk_count(), 493);
+        spawn.add_player(SectionPos::new(12, 4, 0));
+        assert_eq!(spawn.count(), 493);
+
+        tickets.update(make_sources(vec![(1, 0)]));
+        spawn.remove_player(SectionPos::new(0, 4, 0));
+        spawn.add_player(SectionPos::new(1, 4, 0));
+        spawn.remove_player(SectionPos::new(12, 4, 0));
+        let moved: Vec<ChunkPos> = spawn.candidates().collect();
+        let ticket_moved: Vec<ChunkPos> = tickets.spawn_candidates().collect();
+        assert_eq!(moved.len(), 17 * 17);
+        assert_eq!(moved, ticket_moved);
+
+        let mut fresh = NaturalSpawnChunks::new();
+        fresh.add_player(SectionPos::new(1, 4, 0));
+        let fresh_order: Vec<ChunkPos> = fresh.candidates().collect();
+        assert_eq!(fresh_order.len(), moved.len());
+        assert_ne!(moved, fresh_order);
+
+        let mut moved_sorted: Vec<(i32, i32)> = moved.iter().map(|c| (c.x, c.z)).collect();
+        moved_sorted.sort_unstable();
+        assert_ne!(
+            moved.iter().map(|c| (c.x, c.z)).collect::<Vec<_>>(),
+            moved_sorted
+        );
+
+        let pos = super::Vec3::new(24.0, 64.0, 8.0);
+        let players = [super::LevelPlayer {
+            uuid: 1,
+            position: pos,
+            bounds: super::Aabb::new(pos, pos),
+            alive: true,
+            creative: false,
+            spectator: false,
+        }];
+        let mut scratch = super::SpawnScratch::default();
+        scratch.collect(
+            moved.iter().map(|c| (c.x, c.z)),
+            &players,
+            |_| false,
+            |_| true,
+        );
+        let expected_filtered: Vec<(i32, i32)> = moved
+            .iter()
+            .map(|c| (c.x, c.z))
+            .filter(|&c| super::close_enough_for_spawning(&players[0], c))
+            .collect();
+        assert!(!scratch.candidates.is_empty());
+        assert!(scratch.candidates.len() < moved.len());
+        assert_eq!(scratch.candidates, expected_filtered);
     }
 }

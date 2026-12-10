@@ -10,7 +10,7 @@ impl ClientGame<'_> {
     /// Returns a tracked remote entity's synced attribute or its vanilla type default.
     pub(in crate::game) fn remote_attribute(&self, id: i32, attribute: AttributeId) -> Option<f64> {
         let remote = self.client.remote.as_ref()?;
-        let tracked = remote.entities.get(&id)?;
+        let (kind, _) = self.client.tracked(id)?;
         if let Some(&value) = remote
             .synced_attributes
             .get(&id)
@@ -21,7 +21,7 @@ impl ClientGame<'_> {
         self.common
             .motion
             .attributes()
-            .default_base(&tracked.kind, attribute)
+            .default_base(kind, attribute)
     }
 
     /// `LivingEntity.refreshDirtyAttributes`: clamp health to max health on living tick.
@@ -79,8 +79,8 @@ impl ClientGame<'_> {
             .client
             .remote
             .as_ref()
-            .and_then(|r| r.entities.get(&id))
-            .map(|t| t.kind.clone())
+            .and_then(|_| self.client.tracked(id))
+            .map(|(kind, _)| kind)
         {
             let mut updates = Vec::new();
             for snapshot in values {
@@ -94,7 +94,7 @@ impl ClientGame<'_> {
                         .common
                         .motion
                         .attributes()
-                        .default_base(&kind, attr)
+                        .default_base(kind, attr)
                         .is_some()
                 {
                     updates.push((attr, reg.definition.sanitize(snapshot_value(snapshot))));

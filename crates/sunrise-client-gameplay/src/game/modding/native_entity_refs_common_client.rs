@@ -34,8 +34,8 @@ impl crate::game::ClientGame<'_> {
         &self,
         entity: EntityRef,
     ) -> Option<(&str, [f64; 3])> {
-        let (remote, id) = self.native_client_entity_context(entity).ok()?;
-        let (kind, position) = remote.tracked_entity(id)?;
+        let (_, id) = self.native_client_entity_context(entity).ok()?;
+        let (kind, position) = self.client.tracked_entity(id)?;
         if Shows::from_kind(kind).is_some() {
             return Some((kind, self.side_client_display_position(entity)?));
         }
@@ -100,11 +100,14 @@ impl crate::game::ClientGame<'_> {
         }) {
             return Ok(Target::DragonPart(entity.id().get()));
         }
-        // General rows are not inserted into `remote.entities`, so check them before `remote.tracked`.
+        // General rows live outside the replica store, so check them before `tracked_entity`.
         if remote.general.rows.contains_key(&id) {
             return Ok(Target::General(entity.id().get()));
         }
-        let (kind, _) = remote.tracked_entity(id).ok_or(EntityReadError::Stale)?;
+        let (kind, _) = self
+            .client
+            .tracked_entity(id)
+            .ok_or(EntityReadError::Stale)?;
         if Shows::from_kind(kind).is_some() {
             // Displays have their own client bodies; never resolve one through another store.
             return Err(EntityReadError::Unavailable);

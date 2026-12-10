@@ -59,6 +59,7 @@ fn a_blaze_and_a_vex_keep_their_extra_no_action_time_in_the_dark() {
             env: crate::mobs::world::MobEnv {
                 sky_darken: 11,
                 bees_stay_in_hive: false,
+                inputs: None,
             },
             nearest_player: Some(Vec3::new(40.5, 64.0, 0.5)),
             ..w.clone()
@@ -70,6 +71,7 @@ fn a_blaze_and_a_vex_keep_their_extra_no_action_time_in_the_dark() {
             env: crate::mobs::world::MobEnv {
                 sky_darken: 0,
                 bees_stay_in_hive: false,
+                inputs: None,
             },
             ..dark.clone()
         };

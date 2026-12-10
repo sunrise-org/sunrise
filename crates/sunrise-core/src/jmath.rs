@@ -1170,4 +1170,54 @@ mod tests {
         assert_eq!(super::round_f64(0.499_999_999_999_999_94), 0);
         assert_eq!(super::round_f64(f64::NAN), 0);
     }
+
+    #[test]
+    fn dragon_node_and_gateway_angles_and_min_max_match_f32_bits() {
+        for i in 0..24usize {
+            let (step, base) = if i < 12 {
+                ((std::f64::consts::PI / 12.0) as f32, i)
+            } else if i < 20 {
+                ((std::f64::consts::PI / 8.0) as f32, i - 12)
+            } else {
+                ((std::f64::consts::PI / 4.0) as f32, i - 20)
+            };
+            let angle = f64::from(2.0_f32 * (-std::f32::consts::PI + step * base as f32));
+            crate::assert_f32_bits!(
+                super::sin(angle) as f32,
+                exact::sin(angle) as f32,
+                "dragon node {i} sin"
+            );
+            crate::assert_f32_bits!(
+                super::cos(angle) as f32,
+                exact::cos(angle) as f32,
+                "dragon node {i} cos"
+            );
+        }
+
+        for i in 0..20u32 {
+            let angle = 2.0 * (-std::f64::consts::PI + std::f64::consts::PI / 20.0 * f64::from(i));
+            crate::assert_f32_bits!(
+                super::sin(angle) as f32,
+                exact::sin(angle) as f32,
+                "gateway ring {i} sin"
+            );
+            crate::assert_f32_bits!(
+                super::cos(angle) as f32,
+                exact::cos(angle) as f32,
+                "gateway ring {i} cos"
+            );
+        }
+
+        crate::assert_f32_bits!(super::max_f32(f32::NAN, 1.0), f32::NAN);
+        crate::assert_f32_bits!(super::max_f32(1.0, f32::NAN), f32::NAN);
+        crate::assert_f32_bits!(super::max_f32(0.0, -0.0), 0.0);
+        crate::assert_f32_bits!(super::max_f32(-0.0, 0.0), 0.0);
+        crate::assert_f32_bits!(super::max_f32(-0.0, -0.0), -0.0);
+
+        crate::assert_f32_bits!(super::min_f32(f32::NAN, 1.0), f32::NAN);
+        crate::assert_f32_bits!(super::min_f32(1.0, f32::NAN), f32::NAN);
+        crate::assert_f32_bits!(super::min_f32(0.0, -0.0), -0.0);
+        crate::assert_f32_bits!(super::min_f32(-0.0, 0.0), -0.0);
+        crate::assert_f32_bits!(super::min_f32(0.0, 0.0), 0.0);
+    }
 }

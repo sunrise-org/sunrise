@@ -116,10 +116,7 @@ fn plugin_player_stack_follows_network_moves_and_local_carriers() {
         }
         close(replica_position(game, 41), 12.0, 68.7, -4.0);
         // The intermediary's packet position must remain unchanged for relative decoding.
-        assert_eq!(
-            game.client.remote.as_ref().unwrap().tracked(42).unwrap().1,
-            [0.0; 3]
-        );
+        assert_eq!(game.client.tracked(42).unwrap().1, [0.0; 3]);
         // A remote player riding the local player must follow our own movement too.
         set(game, lp, 42, vec![41]);
         set(game, lp, 7, vec![42]);

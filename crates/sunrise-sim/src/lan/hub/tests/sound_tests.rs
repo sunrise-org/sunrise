@@ -30,7 +30,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
     let border = crate::worldborder::WorldBorder::default();
     let mut next_entity = 38;
     let level = hub.register_level(sunrise_core::level_key::LevelKey::OVERWORLD);
-    let mut ctx = TickCtx {
+    let ctx = TickCtx {
         level,
         game_time: 0,
         sea_level: 63,
@@ -51,7 +51,7 @@ fn a_trident_joining_after_tracking_is_paired_before_its_throw_sound() {
         streaming: None,
         ticking: None,
     };
-    hub.track_entities(&mut ctx, None, &slab);
+    hub.track_level_entities(ctx.level, ctx.entities, None, &slab);
     while rx.try_recv().is_ok() {}
     let trident = EntityState {
         id: 37,
@@ -159,7 +159,7 @@ fn a_captured_sound_reaches_the_client_before_its_emitter_is_removed() {
         streaming: None,
         ticking: None,
     };
-    hub.track_entities(&mut ctx, None, &slab);
+    hub.track_level_entities(ctx.level, ctx.entities, None, &slab);
     assert!(hub.guests[0].tracker.is_tracking(37));
     while rx.try_recv().is_ok() {}
     // This is the current game's end-of-tick order: tracking sees the
@@ -177,7 +177,7 @@ fn a_captured_sound_reaches_the_client_before_its_emitter_is_removed() {
     };
     let mut sounds = vec![sound];
     hub.prepare_captured_sounds(level, &mut sounds, ctx.entities, &slab);
-    hub.track_entities(&mut ctx, None, &slab);
+    hub.track_level_entities(ctx.level, ctx.entities, None, &slab);
     for sound in sounds {
         hub.captured_sound(level, &sound, None, &slab);
     }
@@ -263,7 +263,7 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
                 streaming: None,
                 ticking: None,
             };
-            hub.track_entities(&mut ctx, None, &slab);
+            hub.track_level_entities(ctx.level, ctx.entities, None, &slab);
             assert!(hub.guests[0].tracker.is_tracking(37));
             assert!(hub.guests[0].tracker.is_tracking(39));
             while rx.try_recv().is_ok() {}
@@ -294,7 +294,7 @@ fn a_new_pair_does_not_reorder_sounds_or_remove_an_old_emitter_early() {
             ctx.entities = &current;
             hub.prepare_captured_sounds(level, &mut sounds, ctx.entities, &slab);
             assert_eq!(sounds.len(), if new_first { 2 } else { 1 });
-            hub.track_entities(&mut ctx, None, &slab);
+            hub.track_level_entities(ctx.level, ctx.entities, None, &slab);
             for sound in sounds {
                 hub.captured_sound(level, &sound, None, &slab);
             }

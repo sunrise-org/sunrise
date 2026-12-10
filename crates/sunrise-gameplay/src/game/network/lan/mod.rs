@@ -690,6 +690,13 @@ impl crate::game::ServerGame<'_> {
                                 g.guest_disconnected(lp, conn);
                             })
                             .ok()?;
+                        if let Some(rest) = lp.common.lv.store.level_at_rest() {
+                            lp.common.lv.store.tracking_with_rest(&rest).retire(carrier);
+                            lp.common
+                                .lv
+                                .store
+                                .remove_viewer_from_tracker_at_rest(relisted.incarnation(), &rest);
+                        }
                         crate::game::record_departure!(
                             _theirs,
                             carrier,
@@ -2657,9 +2664,16 @@ impl crate::game::ServerGame<'_> {
         lp.common.lv.world.block_log.as_ref().map(Vec::len)
     }
 
-    /// `ChunkMap.tick`: the views follow the players, the event-time tracker outputs go out and the level's entities are tracked, frozen or not.
+    /// `ChunkMap.tick`: update views, prune retired K9 aux state, and run the level's K9 entity tracking pass.
     pub(crate) fn tick_chunk_map(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(host) = self.server.lan.as_mut() else {
+            lp.common.lv.store.drain_tracker_stream().for_each(drop);
+            lp.common
+                .lv
+                .store
+                .notices_mut()
+                .drain_released()
+                .for_each(drop);
             return;
         };
         let level = lp.lv.hub_level();
@@ -2671,19 +2685,25 @@ impl crate::game::ServerGame<'_> {
             Some(&ticking),
             &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
         );
-        let Some(_rest) = lp.common.lv.store.level_at_rest() else {
+        if lp.common.lv.store.level_at_rest().is_none() {
             return;
-        };
-        let outputs: Vec<_> = lp.common.lv.store.drain_tracker_stream().collect();
-        host.hub.deliver_track_outputs(level, outputs);
+        }
+        host.hub
+            .prune_retired_aux(level, lp.common.lv.store.tracker());
+        lp.common
+            .lv
+            .store
+            .notices_mut()
+            .drain_released()
+            .for_each(drop);
         let has_guests = !host.hub.guests.is_empty();
         self.with_lan_states(lp, |this, lp, states| {
             if has_guests {
                 this.lan_track_entities(lp, states);
             } else if let Some(host) = this.server.lan.as_mut() {
+                lp.common.lv.store.drain_tracker_stream().for_each(drop);
                 host.states_next_entity = None;
                 states.clear();
-                // Nobody can receive past movement: a returning viewer pairs from the cart's current pose.
                 for (_, cart) in lp.common.lv.bodies.carts.iter_mut() {
                     cart.lerp_steps.clear();
                 }
@@ -2747,8 +2767,13 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         host.states_next_entity = Some(self.server.next_entity);
-        host.hub.track_level_entities(
+        let Some(rest) = lp.common.lv.store.level_at_rest() else {
+            return;
+        };
+        host.hub.track_store_level(
             level,
+            &mut lp.common.lv.store,
+            &rest,
             states.as_slice(),
             Some(&*self.common.entity_attachments),
             &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
@@ -2849,16 +2874,31 @@ impl crate::game::ServerGame<'_> {
             self.lan_entities(lp, &mut states, false, next);
             self.lan_entity_uuids(lp, &mut states);
             if let Some(host) = self.server.lan.as_mut() {
-                host.hub.note_joined(
-                    level,
-                    states.as_slice(),
-                    Some(&*self.common.entity_attachments),
-                    &mut ServerPlayers::new(
-                        &mut self.server.players,
-                        &mut lp.common.pl,
-                        &mut lp.pl,
-                    ),
-                );
+                if let Some(rest) = lp.common.lv.store.level_at_rest() {
+                    host.hub.note_joined_in_store(
+                        level,
+                        &mut lp.common.lv.store,
+                        &rest,
+                        states.as_slice(),
+                        Some(&*self.common.entity_attachments),
+                        &mut ServerPlayers::new(
+                            &mut self.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        ),
+                    );
+                } else {
+                    host.hub.note_joined(
+                        level,
+                        states.as_slice(),
+                        Some(&*self.common.entity_attachments),
+                        &mut ServerPlayers::new(
+                            &mut self.server.players,
+                            &mut lp.common.pl,
+                            &mut lp.pl,
+                        ),
+                    );
+                }
             }
         }
         if let Some(host) = self.server.lan.as_mut() {

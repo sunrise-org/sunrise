@@ -240,13 +240,11 @@ pub fn stare_sound(m: &mut Mob, base: &EntityBase) -> Option<[f64; 3]> {
     m.extra.last_stare_sound = Some(m.age);
     (!m.silent).then(|| [base.position().x, m.eye_y(base), base.position().z])
 }
-/// Enderman.customServerAiStep: in daylight, flee by teleporting. The End has a
-/// fixed time, so `Level.isBrightOutside` is never true there.
+/// Enderman.customServerAiStep: in daylight, flee by teleporting via `MobWorld::is_bright_outside`.
 pub fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
     // The goals just ran: what `setTarget` did there.
     set_target_effects(m, cx.base, cx.events);
-    if cx.w.daylight && !cx.w.dimension_type.has_fixed_time && m.age as i32 >= m.extra.counter + 600
-    {
+    if cx.w.is_bright_outside() && m.age as i32 >= m.extra.counter + 600 {
         let br = super::hostile::mob_brightness(m, cx.base, cx.w);
         let (x, y, z) = (
             cx.base.position().x.floor() as i32,

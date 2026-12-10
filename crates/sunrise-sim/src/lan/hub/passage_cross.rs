@@ -213,6 +213,8 @@ impl Hub {
         if let Some((dim, uuid)) = leave_ticket {
             self.record_section_leave(dim, uuid);
         }
+        let conn = self.guests[i].incarnation();
+        self.remove_viewer_from_all_k9(conn, Some(id as u32));
         self.respawned(id);
     }
 
@@ -291,6 +293,8 @@ impl Hub {
             g.tracker.clear();
             g.viewed.own.reset();
         });
+        let conn = self.guests[i].incarnation();
+        self.remove_viewer_from_all_k9(conn, None);
         self.respawn_teleport(i, players);
         let spawn = self.default_spawn(ctx.spawn, ctx.spawn_angle, ctx.spawn_dimension);
         let progress = self.progress_of(i, &*players);

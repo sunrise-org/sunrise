@@ -600,7 +600,7 @@ impl crate::game::ClientGame<'_> {
                     h.move_to(at, position, on_ground);
                     return;
                 }
-                if self.side_move_remote_hook(id as u32, position, on_ground) {
+                if self.client_move_remote_hook(lp, id as u32, position, on_ground) {
                     return;
                 }
             }
@@ -697,9 +697,9 @@ impl crate::game::ClientGame<'_> {
                         ..Motion::default()
                     },
                 );
-                if let Some(r) = self.client.remote.as_mut() {
-                    r.lerps.insert(
-                        id,
+                if self.client.remote.is_some() {
+                    self.client.replicas.set_lerp(
+                        key,
                         Lerp {
                             target: position,
                             rotation: None,
@@ -709,11 +709,7 @@ impl crate::game::ClientGame<'_> {
                 }
                 return;
             }
-            let has_cart_lerp = self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.cart_lerps.contains_key(&id));
+            let has_cart_lerp = key.is_some_and(|k| self.client.replicas.has_cart_lerp(k));
             if has_cart_lerp {
                 // A minecart on NewMinecartBehavior keeps Entity's NO_OP InterpolationHandler: a teleport puts it there at once.
                 if let Some(key) = key
@@ -733,12 +729,14 @@ impl crate::game::ClientGame<'_> {
                     );
                 }
             } else if !self.side_has_remote_text_display(id)
-                && let Some(r) = self.client.remote.as_mut()
+                && let Some(key) = key
+                && self.client.remote.is_some()
             {
                 // AbstractInterpolationHandler.interpolateTo keeps the heading rotation when absent.
-                let rotation = rotation.or_else(|| r.lerps.get(&id).and_then(|l| l.rotation));
-                r.lerps.insert(
-                    id,
+                let rotation =
+                    rotation.or_else(|| self.client.replicas.lerp(key).and_then(|l| l.rotation));
+                self.client.replicas.set_lerp(
+                    key,
                     Lerp {
                         target: position,
                         rotation,
@@ -784,15 +782,12 @@ impl crate::game::ClientGame<'_> {
                 || bodies.projectiles.contains(k)
                 || bodies.tridents.contains(k)
                 || bodies.rockets.contains(k)
+                || bodies.hooks.contains(k)
                 || bodies
                     .dragons
                     .get(k)
                     .is_some_and(|d| d.death_time > 0 || !d.alive())
-        }) || self
-            .client_own_profile_uuid()
-            .and_then(|owner| self.common.own_hook(&lp.common, owner))
-            .is_some_and(|(own, _)| Some(own) == key)
-            || self.client.remote_hooks.iter().any(|h| h.id() == entity_id)
+        })
     }
 
     /// `Entity.moveOrInterpolateTo` for a client mod (`EntityRef::interpolate_to`): routes to the family's own interpolation handler, falling back to a direct set for families without one; refuses bodies the client simulates (`Entity.canSimulateMovement`), non-finite inputs, stale handles and server-side calls.
@@ -811,13 +806,13 @@ impl crate::game::ClientGame<'_> {
         if self.common.is_logical_server() {
             return false;
         }
-        let Ok((remote, id)) = self.native_client_entity_context(entity) else {
+        let Ok((_, id)) = self.native_client_entity_context(entity) else {
             return false;
         };
         let entity_id = entity.id().get();
         if self.resident_dragon_part(lp, entity_id).is_some()
             || self.client_can_simulate_movement(lp, entity_id)
-            || remote.tracked_entity(id).is_none()
+            || self.client.tracked_entity(id).is_none()
         {
             return false;
         }

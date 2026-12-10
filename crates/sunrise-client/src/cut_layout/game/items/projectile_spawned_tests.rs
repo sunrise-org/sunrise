@@ -116,7 +116,7 @@ fn owner_launch_applies_the_supplied_stacks_effects() {
         ("hot", json!([{"effect": ignite(4.0)}])),
         (
             "flags",
-            json!([{"requirements": {"condition":"minecraft:entity_properties", "entity":"this", "predicate":{"minecraft:flags":{"is_on_fire":true}}}, "effect": ignite(4.0)}]),
+            json!([{"requirements": {"type":"minecraft:entity_properties", "entity":"this", "predicate":{"minecraft:flags":{"is_on_fire":true}}}, "effect": ignite(4.0)}]),
         ),
         (
             "bad_clamp",

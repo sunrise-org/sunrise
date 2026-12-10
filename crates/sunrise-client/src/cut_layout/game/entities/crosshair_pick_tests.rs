@@ -226,15 +226,6 @@ fn pin_entity_pose(
         return;
     }
     let uid = id as u32;
-    if let Some(t) = game
-        .client
-        .remote
-        .as_mut()
-        .and_then(|r| r.entities.get_mut(&id))
-    {
-        (t.position, t.previous) = (pos_arr, pos_arr);
-        (t.yaw, t.previous_yaw, t.pitch, t.previous_pitch) = (yaw, yaw, pitch, pitch);
-    }
     if let Some(key) = game.client.replicas.key_by_wire_i32(id) {
         let mut edit = game.client.replica_store.edit();
         let _ = edit.set_position(ClientOccupant(key), pos);

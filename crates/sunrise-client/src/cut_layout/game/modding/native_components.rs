@@ -792,7 +792,7 @@ pub(crate) mod combat_query_tests {
         let definition = serde_json::json!({
             "max_level": 1,
             "effects": {"minecraft:damage": [{
-                "requirements": {"condition": "minecraft:random_chance", "chance": 0.5},
+                "requirements": {"type": "minecraft:random_chance", "chance": 0.5},
                 "effect": {"type": "minecraft:add", "value": 5.0}
             }]}
         });
@@ -883,7 +883,7 @@ pub(crate) mod combat_query_tests {
                         })
                     };
                     let source = |attacker: &str, direct: &str, is_direct: bool| {
-                        json!({"condition": "minecraft:damage_source_properties",
+                        json!({"type": "minecraft:damage_source_properties",
                         "predicate": {
                             "tags": [{"id": "#minecraft:is_projectile", "expected": false}],
                             "source_entity": {"type": attacker},
@@ -892,7 +892,7 @@ pub(crate) mod combat_query_tests {
                         }})
                     };
                     let fall = |role: &str| {
-                        json!({"condition": "minecraft:entity_properties", "entity": role,
+                        json!({"type": "minecraft:entity_properties", "entity": role,
                         "predicate": {"minecraft:movement": {"fall_distance": {"min": 5.0}}}})
                     };
                     let add = json!({"type": "minecraft:add", "value": 10.0});
@@ -905,14 +905,14 @@ pub(crate) mod combat_query_tests {
                         "effect": add
                     }]));
                     let falling = definition(json!([{
-                        "requirements": {"condition": "minecraft:all_of", "terms": [
+                        "requirements": {"type": "minecraft:all_of", "terms": [
                             fall("this"), fall("attacker"), fall("direct_attacker")
                         ]},
                         "effect": add
                     }]));
                     // The requirement draws from the level's random, the value from the victim's.
                     let random = definition(json!([{
-                        "requirements": {"condition": "minecraft:random_chance", "chance": 1.0},
+                        "requirements": {"type": "minecraft:random_chance", "chance": 1.0},
                         "effect": {"type": "minecraft:remove_binomial", "chance": 0.5}
                     }]));
                     stage_knockback_table(

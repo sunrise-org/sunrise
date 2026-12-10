@@ -1251,7 +1251,13 @@ impl<'g> crate::game::ClientGame<'g> {
             .client
             .replicas
             .wire_of_key(key)
-            .and_then(|wire| self.client.remote.as_ref()?.entity_on_fire(wire.wire()))
+            .and_then(|wire| {
+                self.client
+                    .remote
+                    .is_some()
+                    .then(|| self.client.entity_on_fire(wire.wire()))
+                    .flatten()
+            })
             .unwrap_or(false);
         (burning || synced)
             && sunrise_gameplay_common::game::entity_common::item_can_burn(self, item)

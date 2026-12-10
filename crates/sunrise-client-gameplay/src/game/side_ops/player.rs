@@ -261,12 +261,12 @@ impl SideOps for crate::game::client_side::ClientState {
         game.client_move_remote_interaction(id, position, has_path, rotation, packet, snap_old)
     }
     fn side_move_remote_hook(
-        game: &mut Self::Game<'_>,
-        id: u32,
-        position: [f64; 3],
-        on_ground: bool,
+        _game: &mut Self::Game<'_>,
+        _id: u32,
+        _position: [f64; 3],
+        _on_ground: bool,
     ) -> bool {
-        game.client_move_remote_hook(id, position, on_ground)
+        false
     }
     fn side_has_remote_text_display(game: &Self::Game<'_>, id: i32) -> bool {
         game.client_has_remote_text_display(id)

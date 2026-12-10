@@ -3,7 +3,7 @@ use super::{BlockEntity, lan_menu_data::MountClickWindow};
 use crate::game::server_side::levels::{NotEntered, PhysicalLevel};
 use crate::game::server_side::players::{Home, Players, ServerPlayers, turn_view};
 use mod_api::TransactionLifecycle;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::{Arc, atomic::Ordering};
 use sunrise_core::fast_hash::{FxBuild, FxHashMap};
@@ -148,7 +148,6 @@ struct Restored {
     key: LevelKey,
     reshaped: Vec<Pos>,
     gone: Vec<u32>,
-    arrivals: HashSet<u32>,
     slot_resets: Vec<u32>,
 }
 
@@ -171,41 +170,6 @@ fn resident_lifetime(
     let key = entity_key_of(&level.store, id)?;
     let family = store_family(level.store.base(key)?.kind)?;
     level.bodies.attachment_lifetime_mut(family, key)
-}
-
-/// Discards every live entity of `level` whose base `doomed` picks through one pinned store edit, with its body; returns their wire ids.
-fn discard_entities(
-    level: &mut sunrise_gameplay_common::game::CommonLevel,
-    directory: &mut sunrise_sim::store::owner::ServerDirectory,
-    lives: &sunrise_sim::store::level_lifetime::LevelLives,
-    doomed: impl Fn(&sunrise_sim::store::base::EntityBase) -> bool,
-) -> Vec<u32> {
-    let picked: Vec<_> = (level.store.iter_live_bases())
-        .filter(|(_, base)| doomed(base))
-        .filter_map(|(key, base)| Some((key, store_family(base.kind)?, base.id.get())))
-        .collect();
-    if picked.is_empty() {
-        return Vec::new();
-    }
-    let pin = match lives.pin(level.store.lifetime()) {
-        Ok(pin) => pin,
-        Err(why) => {
-            log::error!("Sunrise: an aborted transaction could not pin its level: {why}");
-            return Vec::new();
-        }
-    };
-    let mut edit = level.store.edit_server_direct(directory, pin);
-    for &(key, _, _) in &picked {
-        edit.remove(key, RemovalReason::Discarded);
-    }
-    edit.commit();
-    picked
-        .into_iter()
-        .map(|(key, family, id)| {
-            level.bodies.remove(family, key);
-            id
-        })
-        .collect()
 }
 
 /// The mob body wire id `id` names in `level`; `live` skips one flagged removed.
@@ -423,27 +387,25 @@ impl crate::game::ServerGame<'_> {
                 self.common.transactions.recycle_frame(frame);
                 return;
             }
-            if self.server.next_entity == frame.lifetimes_mark {
-                self.common
-                    .transactions
-                    .close_retained_originals(frame.frame, false);
-                for journal in frame.levels.iter_mut() {
-                    let key = journal.key;
-                    if let Some(PhysicalLevel { level, .. }) =
-                        self.server.levels.0.physical_level(lp, key)
-                    {
-                        restore_energy_only(&mut level.world, &mut journal.energy_only);
-                    }
+            self.common
+                .transactions
+                .close_retained_originals(frame.frame, false);
+            for journal in frame.levels.iter_mut() {
+                let key = journal.key;
+                if let Some(PhysicalLevel { level, .. }) =
+                    self.server.levels.0.physical_level(lp, key)
+                {
+                    restore_energy_only(&mut level.world, &mut journal.energy_only);
                 }
-                self.expire_armed_caches(&mut frame.armed_caches);
-                if root {
-                    let keys: Vec<LevelKey> = frame.levels.iter().map(|j| j.key).collect();
-                    self.retire_levels(lp, &keys);
-                }
-                frame.levels.recycle_all();
-                self.common.transactions.recycle_frame(frame);
-                return;
             }
+            self.expire_armed_caches(&mut frame.armed_caches);
+            if root {
+                let keys: Vec<LevelKey> = frame.levels.iter().map(|j| j.key).collect();
+                self.retire_levels(lp, &keys);
+            }
+            frame.levels.recycle_all();
+            self.common.transactions.recycle_frame(frame);
+            return;
         }
         let mut frame = frame;
         self.common
@@ -458,7 +420,7 @@ impl crate::game::ServerGame<'_> {
         let snapshot_journals = std::mem::take(&mut frame.snapshot_journals);
         let snapshot_panic = match (commit, root) {
             (true, false) => {
-                self.merge_into_outer(*frame);
+                self.merge_into_outer(lp, *frame);
                 if let Some(outer) = self.common.transactions.last_mut() {
                     outer.snapshot_journals.merge_child(snapshot_journals);
                 }
@@ -487,7 +449,44 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// A nested commit: every first image of the child stays older than the parent's later ones, so the parent keeps its own.
-    fn merge_into_outer(&mut self, mut child: Frame) {
+    fn merge_into_outer(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut child: Frame,
+    ) {
+        let mut nested_commits = Vec::new();
+        if let Some(outer) = self.common.transactions.frames.last() {
+            for journal in child.levels.iter_mut() {
+                if journal.store_scope_open
+                    && outer
+                        .levels
+                        .get(journal.key)
+                        .is_some_and(|parent| parent.store_scope_open)
+                {
+                    journal.store_scope_open = false;
+                    nested_commits.push(journal.key);
+                }
+            }
+        }
+        for key in nested_commits {
+            if let Some((PhysicalLevel { level, .. }, directory, _)) =
+                self.server.levels.0.physical_level_edit(lp, key)
+            {
+                let outcome = level.store.commit_host_scope(directory);
+                debug_assert!(
+                    matches!(
+                        outcome,
+                        Some(sunrise_sim::store::journal::CommitOutcome::Nested)
+                    ),
+                    "nested host commit must settle a nested store scope"
+                );
+            } else {
+                debug_assert!(false, "a transaction kept a level that no longer resolves");
+                log::error!(
+                    "Sunrise: a level left a nested transaction before its store scope committed"
+                );
+            }
+        }
         let transactions = &mut self.common.transactions;
         let Some(outer) = transactions.frames.last_mut() else {
             return;
@@ -1342,7 +1341,7 @@ impl crate::game::ServerGame<'_> {
                 .commit_phases(lp, &mut frame, &mut journals, &mine)
         }));
         if let Err(payload) = outcome {
-            telling.game.settle_unwound_commit(lp, &journals, &mine);
+            telling.game.settle_unwound_commit(lp, &mut journals, &mine);
             drop(telling);
             resume_unwind(payload);
         }
@@ -1520,11 +1519,19 @@ impl crate::game::ServerGame<'_> {
         let b = self.common.res.behaviours();
         let facts = self.common.res.facts();
         let is_hopper = |state| &*facts.get(state).name == "minecraft:hopper";
-        let Some(PhysicalLevel { level, server }) = self.server.levels.0.physical_level(lp, key)
+        let Some((PhysicalLevel { level, server }, directory, _)) =
+            self.server.levels.0.physical_level_edit(lp, key)
         else {
             log::error!("Sunrise: a level left a transaction before it committed");
             return run;
         };
+        if std::mem::take(&mut journal.store_scope_open) {
+            let outcome = level.store.commit_host_scope(directory);
+            debug_assert!(
+                outcome.is_some(),
+                "root host commit expected an open store scope"
+            );
+        }
         let world = &mut level.world;
         for (pos, _) in journal.energy_only.drain() {
             world.modified.insert((pos.0 >> 4, pos.2 >> 4));
@@ -1787,9 +1794,17 @@ impl crate::game::ServerGame<'_> {
     fn settle_unwound_commit(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        journals: &[Box<LevelJournal>],
+        journals: &mut [Box<LevelJournal>],
         mine: &[usize],
     ) {
+        for journal in journals.iter_mut() {
+            if std::mem::take(&mut journal.store_scope_open)
+                && let Some((PhysicalLevel { level, .. }, directory, _)) =
+                    self.server.levels.0.physical_level_edit(lp, journal.key)
+            {
+                let _ = level.store.commit_host_scope(directory);
+            }
+        }
         let mut owed: Vec<(usize, LevelKey, Vec<entities::Removal>, Vec<u32>)> = Vec::new();
         for &index in mine {
             let Some(commit) = self.common.transactions.committing.get_mut(index) else {
@@ -1844,16 +1859,31 @@ impl crate::game::ServerGame<'_> {
             if let Some((PhysicalLevel { level, .. }, directory, lives)) =
                 self.server.levels.0.physical_level_edit(lp, key)
             {
-                // LOOKUP
-                let doomed: FxHashSet<u32> = (targets.iter())
-                    .filter_map(|target| match target {
-                        Target::Mob(id) => Some(*id),
+                let mob_keys: Vec<_> = (targets.iter())
+                    .filter_map(|target| match *target {
+                        Target::Mob(id) => entity_key_of(&level.store, id),
                         _ => None,
                     })
                     .collect();
-                discard_entities(level, directory, lives, |base| {
-                    doomed.contains(&base.id.get())
-                });
+                if !mob_keys.is_empty() {
+                    match lives.pin(level.store.lifetime()) {
+                        Ok(pin) => {
+                            let mut edit = level.store.edit_server_direct(directory, pin);
+                            for &mob_key in &mob_keys {
+                                edit.remove(mob_key, RemovalReason::Discarded);
+                            }
+                            drop(edit);
+                            for mob_key in mob_keys {
+                                level.bodies.mobs.remove(mob_key);
+                            }
+                        }
+                        Err(why) => {
+                            log::error!(
+                                "Sunrise: an unwound commit could not pin its level: {why}"
+                            );
+                        }
+                    }
+                }
                 for target in targets {
                     match target {
                         Target::Mob(id) => {
@@ -1888,17 +1918,10 @@ impl crate::game::ServerGame<'_> {
             .scratch_roll_back(std::mem::take(&mut frame.scratch_kept));
         frame.after.clear();
         let mut journals: Vec<Box<LevelJournal>> = frame.levels.drain().collect();
-        let mark = frame.lifetimes_mark;
         let mut carried = Vec::new();
         let mut restored = Vec::with_capacity(journals.len());
         for journal in &mut journals {
-            restored.push(self.restore_level(
-                lp,
-                journal,
-                mark,
-                &frame.travelled_ids,
-                &mut carried,
-            ));
+            restored.push(self.restore_level(lp, journal, &frame.travelled_ids, &mut carried));
         }
         let gone: Vec<u32> = restored
             .iter()
@@ -1948,14 +1971,6 @@ impl crate::game::ServerGame<'_> {
         if root {
             let keys: Vec<LevelKey> = restored.iter().map(|out| out.key).collect();
             self.retire_levels(lp, &keys);
-        } else if let Some(outer) = self.common.transactions.last_mut() {
-            for out in restored {
-                outer
-                    .levels
-                    .entry(out.key)
-                    .lifetimes
-                    .keep_arrivals(out.arrivals);
-            }
         }
         match shapes {
             Ok(()) => snapshot_panic,
@@ -1968,7 +1983,6 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         journal: &mut LevelJournal,
-        mark: u32,
         travelled_ids: &HashMap<u32, (LevelKey, u32)>,
         carried: &mut Vec<(LevelKey, u32, BodyRows)>,
     ) -> Restored {
@@ -1977,11 +1991,9 @@ impl crate::game::ServerGame<'_> {
             key,
             reshaped: Vec::new(),
             gone: Vec::new(),
-            arrivals: HashSet::new(),
             slot_resets: Vec::new(),
         };
         let catalog = self.common.motion.attributes().clone();
-        let spawned_since = self.server.next_entity > mark;
         let Some((PhysicalLevel { level, server, .. }, directory, lives)) =
             self.server.levels.0.physical_level_edit(lp, key)
         else {
@@ -2120,19 +2132,27 @@ impl crate::game::ServerGame<'_> {
                 .or_default()
                 .extend(randoms);
         }
-        for (id, was) in journal.lifetimes.mob_removed.drain() {
-            if let Some(mob) = mob_mut(level, id, false) {
-                mob.removed = was;
+        if std::mem::take(&mut journal.store_scope_open)
+            && let Some(aborted) = level.store.abort_host_scope(directory)
+        {
+            for (entity_key, kind, id) in aborted.unwound_spawns {
+                if let Some(family) = store_family(kind) {
+                    level.bodies.remove(family, entity_key);
+                }
+                super::persist::forget_entity_in_level(level, id);
+                out.gone.push(id);
+            }
+            for entity_key in aborted.restored_removals {
+                if let Some(mob) = level.bodies.mobs.get_mut(entity_key) {
+                    mob.removed = false;
+                }
             }
         }
-        out.arrivals = std::mem::take(&mut journal.lifetimes.arrivals);
-        if spawned_since {
-            let arrivals = &out.arrivals;
-            out.gone = discard_entities(level, directory, lives, |base| {
-                base.id.get() > mark && !arrivals.contains(&base.id.get())
-            });
-            for &id in &out.gone {
-                super::persist::forget_entity_in_level(level, id);
+        for removal in journal.lifetimes.removals.drain(..) {
+            if let entities::Removal::Mob { id, .. } = removal
+                && let Some(mob) = mob_mut(level, id, false)
+            {
+                mob.removed = false;
             }
         }
         for kept in journal.lifetimes.anon.drain(..) {
@@ -2187,7 +2207,6 @@ impl crate::game::ServerGame<'_> {
                             actor.set_velocity(velocity);
                         }
                     }
-                    edit.commit();
                 }
                 Err(why) => {
                     log::error!(
@@ -2861,3 +2880,278 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_gameplay_common::game::native_hooks::SharedGameExt1 as _;
 
 use sunrise_world::level::LevelAccess as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::native_entity_refs::tests::with_resident_game;
+    use mod_api::{__private::entity_types as vt, EntityId};
+    use sunrise_core::{
+        geometry::{Aabb, Vec3},
+        nbt::JavaString,
+    };
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        classes_generated::EntityC,
+        cold::ColdBase,
+        occupant::ServerOccupant,
+    };
+
+    fn test_base(raw_id: u32) -> EntityBase {
+        let id = EntityId::new(raw_id).expect("nonzero entity id");
+        EntityBase::new(
+            id,
+            vt::PIG,
+            [0x5458, 0, 0, raw_id as i32],
+            Vec3::new(0.5, 64.0, 0.5),
+            DEFAULT_MAX_AIR,
+        )
+    }
+
+    fn test_bounds() -> Aabb {
+        Aabb::unit_cube(Vec3::new(0.0, 64.0, 0.0))
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn host_transaction_abort_rolls_back_spawns_removals_synced_data_and_tags() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let first_id = game.server.next_entity.saturating_add(100);
+                let keep_id = EntityId::new(first_id).unwrap();
+                let remove_id = EntityId::new(first_id + 1).unwrap();
+                let spawn_id = EntityId::new(first_id + 2).unwrap();
+                let (keep_key, remove_key) = {
+                    let mut edit = game.edit_server(lp);
+                    let keep = edit
+                        .spawn(
+                            test_base(keep_id.get()),
+                            ColdBase::new(),
+                            test_bounds(),
+                            true,
+                        )
+                        .unwrap();
+                    let remove = edit
+                        .spawn(
+                            test_base(remove_id.get()),
+                            ColdBase::new(),
+                            test_bounds(),
+                            true,
+                        )
+                        .unwrap();
+                    let keep_occ = ServerOccupant::Entity(keep);
+                    assert!(edit.tags(keep_occ).unwrap().add(JavaString::from("before")));
+                    (keep, remove)
+                };
+                let keep_occ = ServerOccupant::Entity(keep_key);
+                assert!(!lp.common.lv.store.journal().is_open());
+                assert!(!lp.common.lv.store.base(keep_key).unwrap().synced().silent());
+                assert_eq!(
+                    lp.common.lv.store.base(keep_key).unwrap().synced().air,
+                    DEFAULT_MAX_AIR
+                );
+
+                let spawned_key = game.storage_scope(lp, |game, lp, _| {
+                    let spawned = game
+                        .edit_server(lp)
+                        .spawn(
+                            test_base(spawn_id.get()),
+                            ColdBase::new(),
+                            test_bounds(),
+                            true,
+                        )
+                        .unwrap();
+                    assert!(lp.common.lv.store.journal().is_open());
+                    assert_eq!(lp.common.lv.store.journal().depth(), 1);
+                    assert!(
+                        game.edit_server(lp)
+                            .remove(remove_key, RemovalReason::Discarded)
+                            .is_some()
+                    );
+                    assert!(lp.common.lv.store.base(remove_key).unwrap().is_removed());
+                    {
+                        let mut edit = game.edit_server(lp);
+                        let mut synced = edit.synced(keep_occ).unwrap();
+                        let mut view = synced.view::<EntityC>().unwrap();
+                        let _ = view.set(EntityC::DATA_SILENT, true);
+                        let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, 42);
+                    }
+                    {
+                        let mut edit = game.edit_server(lp);
+                        let mut tags = edit.tags(keep_occ).unwrap();
+                        assert!(tags.add(JavaString::from("tentative")));
+                        assert!(tags.remove(&JavaString::from("before")));
+                    }
+                    {
+                        let mut tx = game.edit_server_tx(lp);
+                        assert_eq!(tx.journal_depth(), 2);
+                        {
+                            let mut synced = tx.synced(keep_occ).unwrap();
+                            let mut view = synced.view::<EntityC>().unwrap();
+                            let _ = view.set(EntityC::DATA_NO_GRAVITY, true);
+                        }
+                        assert!(tx.commit().is_some());
+                    }
+                    assert_eq!(lp.common.lv.store.journal().depth(), 1);
+                    let synced = lp.common.lv.store.base(keep_key).unwrap().synced();
+                    assert!(synced.silent());
+                    assert_eq!(synced.air, 42);
+                    assert!(synced.no_gravity());
+                    let tags = lp.common.lv.store.cold(keep_key).unwrap().tags();
+                    assert!(tags.contains(&JavaString::from("tentative")));
+                    assert!(!tags.contains(&JavaString::from("before")));
+                    (spawned, false)
+                });
+
+                assert!(!lp.common.lv.store.journal().is_open());
+                assert_eq!(lp.common.lv.store.journal().depth(), 0);
+                assert!(lp.common.lv.store.base(spawned_key).is_none());
+                assert!(lp.common.lv.store.by_id(spawn_id).is_none());
+                assert!(game.server.levels.0.directory().entry(spawn_id).is_none());
+                assert!(
+                    lp.common
+                        .lv
+                        .store
+                        .base(remove_key)
+                        .is_some_and(|base| !base.is_removed())
+                );
+                assert_eq!(
+                    lp.common.lv.store.by_id(remove_id),
+                    Some(ServerOccupant::Entity(remove_key))
+                );
+                let synced = lp.common.lv.store.base(keep_key).unwrap().synced();
+                assert!(!synced.silent());
+                assert_eq!(synced.air, DEFAULT_MAX_AIR);
+                assert!(!synced.no_gravity());
+                let tags = lp.common.lv.store.cold(keep_key).unwrap().tags();
+                assert!(tags.contains(&JavaString::from("before")));
+                assert!(!tags.contains(&JavaString::from("tentative")));
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn nested_host_transaction_commit_and_outer_abort_rolls_back_store_writes() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let first_id = game.server.next_entity.saturating_add(200);
+                let keep_id = EntityId::new(first_id).unwrap();
+                let child_id = EntityId::new(first_id + 1).unwrap();
+                let commit_id = EntityId::new(first_id + 2).unwrap();
+                let keep_key = game
+                    .edit_server(lp)
+                    .spawn(
+                        test_base(keep_id.get()),
+                        ColdBase::new(),
+                        test_bounds(),
+                        true,
+                    )
+                    .unwrap();
+                let keep_occ = ServerOccupant::Entity(keep_key);
+
+                // Child-only store scope transfers to outer on nested commit and unwinds on outer abort.
+                let child_key = game.storage_scope(lp, |game, lp, _| {
+                    assert!(!lp.common.lv.store.journal().is_open());
+                    let spawned = game.storage_scope(lp, |game, lp, _| {
+                        let spawned = game
+                            .edit_server(lp)
+                            .spawn(
+                                test_base(child_id.get()),
+                                ColdBase::new(),
+                                test_bounds(),
+                                true,
+                            )
+                            .unwrap();
+                        assert!(
+                            game.edit_server(lp)
+                                .tags(keep_occ)
+                                .unwrap()
+                                .add(JavaString::from("child_only"))
+                        );
+                        (spawned, true)
+                    });
+                    assert_eq!(lp.common.lv.store.journal().depth(), 1);
+                    assert!(lp.common.lv.store.base(spawned).is_some());
+                    (spawned, false)
+                });
+                assert!(!lp.common.lv.store.journal().is_open());
+                assert!(lp.common.lv.store.base(child_key).is_none());
+                assert!(
+                    !lp.common
+                        .lv
+                        .store
+                        .cold(keep_key)
+                        .unwrap()
+                        .tags()
+                        .contains(&JavaString::from("child_only"))
+                );
+
+                // Nested scopes in both outer and inner merge depth 2 -> 1 on inner commit and unwind on outer abort.
+                game.storage_scope(lp, |game, lp, _| {
+                    assert!(
+                        game.edit_server(lp)
+                            .tags(keep_occ)
+                            .unwrap()
+                            .add(JavaString::from("outer"))
+                    );
+                    assert_eq!(lp.common.lv.store.journal().depth(), 1);
+                    game.storage_scope(lp, |game, lp, _| {
+                        assert!(
+                            game.edit_server(lp)
+                                .tags(keep_occ)
+                                .unwrap()
+                                .add(JavaString::from("inner"))
+                        );
+                        assert_eq!(lp.common.lv.store.journal().depth(), 2);
+                        ((), true)
+                    });
+                    assert_eq!(lp.common.lv.store.journal().depth(), 1);
+                    ((), false)
+                });
+                assert_eq!(lp.common.lv.store.journal().depth(), 0);
+                let tags = lp.common.lv.store.cold(keep_key).unwrap().tags();
+                assert!(!tags.contains(&JavaString::from("outer")));
+                assert!(!tags.contains(&JavaString::from("inner")));
+
+                // Root commit settles store scope to depth 0 and persists entity, tag, and synced writes.
+                let committed_key = game.storage_scope(lp, |game, lp, _| {
+                    let spawned = game
+                        .edit_server(lp)
+                        .spawn(
+                            test_base(commit_id.get()),
+                            ColdBase::new(),
+                            test_bounds(),
+                            true,
+                        )
+                        .unwrap();
+                    assert!(
+                        game.edit_server(lp)
+                            .tags(keep_occ)
+                            .unwrap()
+                            .add(JavaString::from("committed"))
+                    );
+                    {
+                        let mut edit = game.edit_server(lp);
+                        let mut synced = edit.synced(keep_occ).unwrap();
+                        let mut view = synced.view::<EntityC>().unwrap();
+                        let _ = view.set(EntityC::DATA_SILENT, true);
+                    }
+                    (spawned, true)
+                });
+                assert!(!lp.common.lv.store.journal().is_open());
+                assert!(lp.common.lv.store.base(committed_key).is_some());
+                assert!(lp.common.lv.store.base(keep_key).unwrap().synced().silent());
+                assert!(
+                    lp.common
+                        .lv
+                        .store
+                        .cold(keep_key)
+                        .unwrap()
+                        .tags()
+                        .contains(&JavaString::from("committed"))
+                );
+            });
+        });
+    }
+}

@@ -1410,6 +1410,7 @@ impl crate::game::ServerGame<'_> {
         if !lp.common.lv.bodies.mobs.contains(key) || lp.common.lv.store.base(key).is_none() {
             return;
         }
+        self.ensure_host_store_scope(lp);
         let pin = self
             .server
             .levels

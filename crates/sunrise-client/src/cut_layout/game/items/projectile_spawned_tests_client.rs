@@ -37,12 +37,12 @@ pub(crate) fn played(game: &mut sunrise_gameplay::game::ServerGame<'_>) -> Vec<(
 #[test]
 #[ignore = "daily"]
 fn requirements_draw_the_level_random_before_each_effect() {
-    let coin = json!({"condition": "minecraft:random_chance", "chance": 0.5});
+    let coin = json!({"type": "minecraft:random_chance", "chance": 0.5});
     let effects = json!([
         {"requirements": coin, "effect": sound("minecraft:entity.arrow.shoot")},
         {"effect": sound("minecraft:entity.snowball.throw")},
         // Arrows only: the projectile is the context's `this`.
-        {"requirements": {"condition": "minecraft:entity_properties", "entity": "this",
+        {"requirements": {"type": "minecraft:entity_properties", "entity": "this",
             "predicate": {"type": "minecraft:arrow"}}, "effect": ignite(3.0)},
     ]);
     with_enchantments(&[("coin", effects)], |game| {

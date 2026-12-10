@@ -65,7 +65,7 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
     let rest = crate::lan::track::LevelAtRest::assert_at_rest(0).unwrap();
 
     hub.sync_player_state(1, &mut slab);
-    hub.track_entities(&mut ctx, None, &slab);
+    hub.track_level_entities(ctx.level, ctx.entities, None, &slab);
     if hub.take_drained_dirty(level).contains(&2) {
         slab.body_parts(hub.guests[1].player)
             .unwrap()
@@ -95,7 +95,7 @@ fn players_receive_another_players_initial_main_hand_and_changes() {
             &mut slab,
         );
         hub.sync_player_state(1, &mut slab);
-        hub.track_entities(&mut ctx, None, &slab);
+        hub.track_level_entities(ctx.level, ctx.entities, None, &slab);
         if hub.take_drained_dirty(level).contains(&2) {
             slab.body_parts(hub.guests[1].player)
                 .unwrap()

@@ -648,6 +648,7 @@ pub mod tests {
         to: sunrise_core::geometry::Vec3,
     ) {
         use sunrise_sim::store::occupant::ServerOccupant;
+        game.ensure_host_store_scope(lp);
         let pin = game
             .server
             .levels

@@ -199,31 +199,33 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(key) = stopped
             && let Some(body) = self.server.players.player_body_of(key)
-            && let Some(pin) = self
+        {
+            self.ensure_host_store_scope(lp);
+            if let Ok(pin) = self
                 .server
                 .levels
                 .0
                 .pin_lifetime(lp.common.lv.store.lifetime())
-                .ok()
-        {
-            let mut players =
-                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-            if let Some(mut bound) = players.bind_player_body(body) {
-                let mut edit = lp
-                    .common
-                    .lv
-                    .store
-                    .edit_server_direct(self.server.levels.0.directory_mut(), pin);
-                // `Player.stopFallFlying` sets then clears the flag, so the unchanged value is still sent.
-                edit.with_synced_bound_player(&mut bound, |mut synced| {
-                    if let Some(mut view) = synced.view::<EntityC>() {
-                        let flag = SHARED_FLAG_FALL_FLYING as i8;
-                        let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
-                        let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared | flag);
-                        let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared & !flag);
-                    }
-                });
-                edit.commit();
+            {
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                if let Some(mut bound) = players.bind_player_body(body) {
+                    let mut edit = lp
+                        .common
+                        .lv
+                        .store
+                        .edit_server_direct(self.server.levels.0.directory_mut(), pin);
+                    // `Player.stopFallFlying` sets then clears the flag, so the unchanged value is still sent.
+                    edit.with_synced_bound_player(&mut bound, |mut synced| {
+                        if let Some(mut view) = synced.view::<EntityC>() {
+                            let flag = SHARED_FLAG_FALL_FLYING as i8;
+                            let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                            let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared | flag);
+                            let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared & !flag);
+                        }
+                    });
+                    edit.commit();
+                }
             }
         }
         if let Some((uuid, name, gliding)) = changed {

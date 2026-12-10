@@ -123,8 +123,6 @@ impl ClientGame<'_> {
             at
         } else if let Some(i) = self.client.interactions.get(&id) {
             [i.position.x, i.position.z]
-        } else if let Some(t) = r.entities.get(&id) {
-            [t.position[0], t.position[2]]
         } else {
             return false;
         };

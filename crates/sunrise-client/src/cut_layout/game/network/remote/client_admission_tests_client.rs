@@ -21,7 +21,7 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                 let cart_at = [2.0, 64.0, 2.0];
                 let player = add_entity(game, id, uuid, "minecraft:player", player_at);
                 deliver(game, lp, player.clone());
-                assert_eq!(game.client.remote.as_ref().unwrap().tracked(id), None);
+                assert_eq!(game.client.tracked(id), None);
                 assert!(
                     !game
                         .client
@@ -66,7 +66,7 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                 assert_eq!(game.live_remote_camera_id(), Some(id as u32));
                 assert!(!sound.state().removed);
                 assert_eq!(
-                    game.client.remote.as_ref().unwrap().tracked(id),
+                    game.client.tracked(id),
                     Some(("minecraft:minecart", cart_at))
                 );
                 assert_eq!(
@@ -99,12 +99,18 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                 );
                 let remote = game.client.remote.as_ref().unwrap();
                 assert!(!remote.listed.contains(&uuid));
-                assert_eq!(remote.tracked(id), Some(("minecraft:minecart", cart_at)));
+                assert_eq!(
+                    game.client.tracked(id),
+                    Some(("minecraft:minecart", cart_at))
+                );
                 assert!(!remote.level_players.contains_key(&id));
 
                 deliver(game, lp, player.clone());
                 let remote = game.client.remote.as_ref().unwrap();
-                assert_eq!(remote.tracked(id), Some(("minecraft:player", player_at)));
+                assert_eq!(
+                    game.client.tracked(id),
+                    Some(("minecraft:player", player_at))
+                );
                 assert!(sound.state().removed);
                 assert_eq!(remote.level_player(id), Some((uuid, Some("Unlisted"))));
                 assert_eq!(game.live_remote_camera_id(), None);
@@ -124,7 +130,7 @@ fn add_player_requires_info_before_replacing_a_tracked_entity() {
                     C::PlayerInfoRemove(play::PlayerInfoRemove { uuids: vec![uuid] }),
                 );
                 deliver(game, lp, player);
-                assert_eq!(game.client.remote.as_ref().unwrap().tracked(id), None);
+                assert_eq!(game.client.tracked(id), None);
             });
         },
     );

@@ -1665,21 +1665,17 @@ impl crate::game::ClientGame<'_> {
                 (pitch, yaw),
             );
         }
-        for h in lp
-            .common
-            .lv
-            .bodies
-            .hooks
-            .iter()
-            .filter_map(|(key, h)| Some((h.previous, store.base(key)?.position())))
-            .chain(
-                self.client
-                    .remote_hooks
-                    .iter()
-                    .map(|h| (h.previous, h.position)),
-            )
-        {
-            g.hitbox(at(h.0, h.1), (0.25, 0.25), 0.2125, false, (0.0, 0.0));
+        for (key, h) in lp.common.lv.bodies.hooks.iter() {
+            let Some(base) = store.base(key) else {
+                continue;
+            };
+            g.hitbox(
+                at(h.previous, base.position()),
+                (0.25, 0.25),
+                0.2125,
+                false,
+                (0.0, 0.0),
+            );
         }
         for (key, _) in lp.common.lv.bodies.bolts.iter() {
             let Some(base) = store.base(key) else {

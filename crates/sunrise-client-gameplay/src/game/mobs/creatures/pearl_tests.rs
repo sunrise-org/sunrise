@@ -100,6 +100,7 @@ fn a_pearl_feels_the_water_its_box_touches() {
         env: sunrise_sim::mobs::world::MobEnv {
             sky_darken: 0,
             bees_stay_in_hive: false,
+            inputs: None,
         },
         game_time: 1000,
         day_time: 1000,

@@ -515,6 +515,11 @@ fn hive_near_fire(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
 pub fn bees_stay_in_hive(w: &MobWorld) -> bool {
     w.env.bees_stay_in_hive
 }
+/// `EnvironmentAttributes.BEES_STAY_IN_HIVE` at `at` through `MobWorld::env`.
+pub fn bees_stay_in_hive_at(w: &MobWorld, at: sunrise_core::geometry::Vec3) -> bool {
+    w.env_bool(&super::world::BEES_STAY_IN_HIVE, at)
+        .unwrap_or(w.env.bees_stay_in_hive)
+}
 fn tired_of_looking_for_nectar(m: &Mob) -> bool {
     get(m).is_some_and(|b| b.ticks_without_nectar > 3600)
 }
@@ -524,7 +529,7 @@ fn wants_to_enter_hive(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     if b.stay_out_of_hive > 0 || b.pollinating || has_stung(m) || m.ai.target.is_some() {
         return false;
     }
-    (has_nectar(m) || tired_of_looking_for_nectar(m) || bees_stay_in_hive(w))
+    (has_nectar(m) || tired_of_looking_for_nectar(m) || bees_stay_in_hive_at(w, base.position()))
         && !hive_near_fire(m, base, w)
 }
 /// `Bee.setHivePos`.

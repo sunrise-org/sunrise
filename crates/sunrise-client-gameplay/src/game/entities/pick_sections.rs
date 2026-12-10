@@ -117,7 +117,6 @@ struct PickFingerprint {
     cushions: (usize, Option<EntityKey>),
     interactions: usize,
     remote_general: (usize, Option<i32>),
-    remote_knots: usize,
     local_knots: (usize, Option<EntityKey>),
     crystals: (usize, Option<EntityKey>),
     displays: (usize, Option<i32>),
@@ -163,7 +162,6 @@ impl PickFingerprint {
                     r.general.rows.keys().next_back().copied(),
                 )
             }),
-            remote_knots: game.client.remote_knots.len(),
             local_knots: column_fingerprint(&b.knots),
             crystals: column_fingerprint(&b.crystals),
             displays: (
@@ -416,9 +414,6 @@ pub(in crate::game) fn visit_section_members(
             consider(PickKind::RemoteGeneral, id as u32, row.position);
         }
     }
-    for (&id, &block) in &game.client.remote_knots {
-        consider(PickKind::RemoteKnot, id, knot_position(block));
-    }
     for (key, knot) in b.knots.iter() {
         if let Some(id) = game.pick_wire(key) {
             consider(PickKind::LocalKnot, id, knot_position(knot.fence));
@@ -545,7 +540,7 @@ impl crate::game::ClientGame<'_> {
             PickKind::Dragon => b.dragons.contains(key),
             PickKind::Orb => b.orbs.contains(key),
             PickKind::Item => b.items.contains(key),
-            PickKind::LocalKnot => b.knots.contains(key),
+            PickKind::LocalKnot | PickKind::RemoteKnot => b.knots.contains(key),
             _ => false,
         };
         present.then_some(key)
@@ -718,9 +713,6 @@ impl crate::game::ClientGame<'_> {
         {
             return Some((PickKind::RemoteGeneral, row.position));
         }
-        if let Some(&block) = self.client.remote_knots.get(&id) {
-            return Some((PickKind::RemoteKnot, knot_position(block)));
-        }
         None
     }
 
@@ -744,7 +736,7 @@ impl crate::game::ClientGame<'_> {
                 .client_section_player(lp)
                 .filter(|p| p.entity_id as u32 == id)
                 .map(|p| p.position.components()),
-            PickKind::LocalKnot => self
+            PickKind::LocalKnot | PickKind::RemoteKnot => self
                 .pick_family_key(lp, kind, id)
                 .and_then(|key| lp.common.lv.bodies.knots.get(key))
                 .map(|k| knot_position(k.fence)),
@@ -781,12 +773,6 @@ impl crate::game::ClientGame<'_> {
                 .rows
                 .get(&(id as i32))
                 .map(|e| e.position),
-            PickKind::RemoteKnot => self
-                .client
-                .remote_knots
-                .get(&id)
-                .copied()
-                .map(knot_position),
         }
     }
 
@@ -882,13 +868,7 @@ impl crate::game::ClientGame<'_> {
                 .get(&(id as i32))
                 .filter(|row| general_type_catalog().pickable(row.type_slot))
                 .map(|row| (id, row.bounds(), 0.0)),
-            PickKind::RemoteKnot => self
-                .client
-                .remote_knots
-                .get(&id)
-                .copied()
-                .map(|block| (id, knot_bounds(block), 0.0)),
-            PickKind::LocalKnot => {
+            PickKind::LocalKnot | PickKind::RemoteKnot => {
                 let key = self.pick_family_key(lp, kind, id)?;
                 let k = b.knots.get(key)?;
                 Some((id, knot_bounds(k.fence), 0.0))
@@ -924,9 +904,6 @@ impl crate::game::ClientGame<'_> {
             .and_then(|r| r.general.rows.get(&(id as i32)))
         {
             return Some(row.bounds());
-        }
-        if let Some(&block) = self.client.remote_knots.get(&id) {
-            return Some(knot_bounds(block));
         }
         None
     }

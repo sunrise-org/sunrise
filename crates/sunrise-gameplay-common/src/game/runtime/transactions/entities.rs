@@ -3,7 +3,7 @@ use super::{Frame, KeptAttachments, LevelJournals, LevelKey};
 use crate::game::Dim;
 use crate::game::commands_common::Target;
 use mod_api::EntityRef;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::store::key::EntityKey;
 
@@ -14,31 +14,22 @@ pub(in crate::game) type KeptAnon = (
     Option<(sunrise_core::geometry::Vec3, sunrise_core::nbt::Tag)>,
 );
 
-/// What a transaction did to entities, for its close.
+/// Deferred entity lifecycle announcements, removals, and anon persistence restores for one level.
 #[derive(Default)]
 pub struct EntityJournal {
-    /// The travellers that arrived from another level, by the ids they arrived under.
-    pub arrivals: HashSet<u32>,
     /// The removals asked for, in order: each runs at the root commit.
     pub removals: Vec<Removal>,
-    /// Each mob's `removed` flag before the transaction first removed it.
-    pub mob_removed: HashMap<u32, bool>,
     /// The join and leave announcements held for the root commit, in order.
     pub announcements: Vec<Announcement>,
-    /// Each raw record a spawn wrote over in `persist.anon` (by kind and position: an end
-    /// crystal standing there keeps its own there), as it was before the first such spawn.
+    /// Each raw record a spawn wrote over in `persist.anon`, as it was before the first such spawn.
     pub anon: Vec<KeptAnon>,
 }
 
 impl EntityJournal {
-    /// Whether this journal recorded no entity arrivals, removals, announcements, or anon writes.
+    /// Whether this journal recorded no entity removals, announcements, or anon writes.
     #[inline]
     pub fn is_empty_for_commit(&self) -> bool {
-        self.arrivals.is_empty()
-            && self.removals.is_empty()
-            && self.mob_removed.is_empty()
-            && self.announcements.is_empty()
-            && self.anon.is_empty()
+        self.removals.is_empty() && self.announcements.is_empty() && self.anon.is_empty()
     }
 }
 
@@ -129,23 +120,15 @@ pub fn committing_in(commits: &mut [Committing], level: LevelKey) -> Option<&mut
 }
 
 impl EntityJournal {
-    /// A nested commit: the parent's mark is earlier and stays.
+    /// Merges a committed child frame's deferred lifecycle records into the enclosing frame.
     pub fn merge(&mut self, child: Self) {
-        self.arrivals.extend(child.arrivals);
         self.removals.extend(child.removals);
-        for (id, was) in child.mob_removed {
-            self.mob_removed.entry(id).or_insert(was);
-        }
         for kept in child.anon {
             self.keep_anon(kept);
         }
         for announcement in child.announcements {
             self.announce(announcement);
         }
-    }
-    /// A nested abort: its arrivals stay out of the parent's abort too.
-    pub fn keep_arrivals(&mut self, arrivals: HashSet<u32>) {
-        self.arrivals.extend(arrivals);
     }
     /// Keeps the first record each key had: a later spawn there wrote over this one's.
     fn keep_anon(&mut self, kept: KeptAnon) {
@@ -218,13 +201,6 @@ impl crate::game::CommonGame<'_> {
             journal.lifetimes.keep_anon(kept);
         }
     }
-    /// Entity `id` arrived from another level: an abort leaves it where it is.
-    pub fn journal_arrival(&mut self, lp: &mut crate::game::CommonTurn, id: u32) {
-        let key = LevelKey::of(&lp.lv);
-        if let Some(journal) = self.transactions.level_mut(key) {
-            journal.lifetimes.arrivals.insert(id);
-        }
-    }
     /// `entity_remove` of `target` inside a transaction or a commit being told: marked now, removed later; false when neither is open.
     pub fn journal_removal(
         &mut self,
@@ -239,13 +215,11 @@ impl crate::game::CommonGame<'_> {
         };
         match target {
             Target::Mob(id) => {
-                let key = crate::game::commands_common::entity_key_of(&lp.lv.store, id);
-                if let Some(mob) = key.and_then(|key| lp.lv.bodies.mobs.get_mut(key)) {
-                    journal
-                        .lifetimes
-                        .mob_removed
-                        .entry(id)
-                        .or_insert(mob.removed);
+                let entity_key = crate::game::commands_common::entity_key_of(&lp.lv.store, id);
+                if let Some(mob) = entity_key.and_then(|key| lp.lv.bodies.mobs.get_mut(key)) {
+                    if mob.removed {
+                        return true;
+                    }
                     mob.removed = true;
                 }
                 journal.lifetimes.removals.push(Removal::Mob { id, killed });

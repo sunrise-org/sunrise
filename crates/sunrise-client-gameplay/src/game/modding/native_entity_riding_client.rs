@@ -15,7 +15,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Result<EntityKey, EntityReadError> {
         let (remote, id) = self.native_client_entity_context(entity)?;
         if id == remote.entity_id
-            || remote.tracked_entity(id).is_some()
+            || self.client.tracked_entity(id).is_some()
             || lp
                 .common
                 .lv

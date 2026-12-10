@@ -786,4 +786,97 @@ pub(crate) mod tests {
         assert!(collect_dragon_breath(high_player, &mut ground_cloud).is_none());
         assert_eq!(radius(&ground_cloud), 1.0);
     }
+    /// Lingering potion clouds tick through `ordered_tick` / `tick_cloud_body`, shrink, apply effects, and expire.
+    #[test]
+    #[ignore = "daily"]
+    fn lingering_potion_cloud_ticks_shrinks_applies_and_expires_via_ordered_tick() {
+        use crate::game::server_side::native_guest_turn_tests::{place_host, with_guests_at};
+        use sunrise_gameplay_common::game::GameGameExt1 as _;
+
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        with_guests_at(root, |game| {
+            game.with_turn(|game, lp| {
+                place_host(game, lp);
+                lp.common.load_ticking_neighbourhood(0, 0);
+                game.update_chunk_tickets(lp);
+                assert!(
+                    game.entity_ticking_area(lp)(0, 0),
+                    "the cloud's chunk ticks entities"
+                );
+
+                let cloud = Breath {
+                    attachment_lifetime: Default::default(),
+                    at: [0.0, 64.0, 0.0],
+                    motion: [0.0; 3],
+                    fall_distance: 0.0,
+                    fire_ticks: 0,
+                    first_tick: true,
+                    radius: 3.0,
+                    age: 0,
+                    duration: 6,
+                    from_dragon: false,
+                    victims: Vec::new(),
+                    potion: Some(PotionCloud::new(
+                        PotionContents {
+                            custom_effects: vec![EffectInstance::new("speed", 100, 0)],
+                            ..Default::default()
+                        },
+                        CloudSettings {
+                            wait_time: 2,
+                            reapplication_delay: 20,
+                            radius_on_use: 0.0,
+                            duration_on_use: 0,
+                            duration_scale: 1.0,
+                        },
+                        -0.1,
+                    )),
+                };
+                let (id, key) = game
+                    .spawn_cloud_body(lp, cloud)
+                    .expect("the lingering cloud spawns");
+
+                // Admission gate blocks clouds with id > ticked_entities_through.
+                game.server.ticked_entities_through = id - 1;
+                game.tick_cloud_body(lp, key).unwrap();
+                assert_eq!(lp.common.lv.bodies.clouds.get(key).unwrap().age, 0);
+                game.server.ticked_entities_through = u32::MAX;
+
+                // Tick 1 (wait_time = 2): ages without shrinking or applying.
+                game.tick_entities_walk(lp, true).unwrap();
+                let c = lp.common.lv.bodies.clouds.get(key).unwrap();
+                assert_eq!(c.age, 1);
+                assert_eq!(c.radius, 3.0);
+                assert!(lp.common.pl.potion_effects.get("speed").is_none());
+
+                // Tick 2: wait ends, radius shrinks by radius_per_tick.
+                game.tick_entities_walk(lp, true).unwrap();
+                let c = lp.common.lv.bodies.clouds.get(key).unwrap();
+                assert_eq!(c.age, 2);
+                assert!((c.radius - 2.9).abs() < 1e-5, "radius={}", c.radius);
+                assert!(lp.common.pl.potion_effects.get("speed").is_none());
+
+                // Ticks 3..=5: direct tick_cloud_body and ordered walk both advance and apply on age % 5 == 0.
+                game.tick_cloud_body(lp, key).unwrap();
+                game.tick_entities_walk(lp, true).unwrap();
+                game.tick_entities_walk(lp, true).unwrap();
+                let c = lp.common.lv.bodies.clouds.get(key).unwrap();
+                assert_eq!(c.age, 5);
+                assert!((c.radius - 2.6).abs() < 1e-5, "radius={}", c.radius);
+                assert_eq!(
+                    lp.common.pl.potion_effects.get("speed").unwrap().duration,
+                    100
+                );
+
+                // Ticks 6..=7: still live until age == duration + wait_time (8).
+                game.tick_entities_walk(lp, true).unwrap();
+                game.tick_entities_walk(lp, true).unwrap();
+                assert_eq!(lp.common.lv.bodies.clouds.get(key).unwrap().age, 7);
+
+                // Tick 8: expires and is removed from both bodies.clouds and store.
+                game.tick_entities_walk(lp, true).unwrap();
+                assert!(!lp.common.lv.bodies.clouds.contains(key));
+                assert!(lp.common.lv.store.base(key).is_none_or(|b| b.is_removed()));
+            });
+        });
+    }
 }

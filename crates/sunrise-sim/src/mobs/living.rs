@@ -3395,6 +3395,7 @@ mod tests {
                 env: crate::mobs::world::MobEnv {
                     sky_darken: 0,
                     bees_stay_in_hive: false,
+                    inputs: None,
                 },
                 game_time: 1000,
                 day_time: 18000,
@@ -3540,6 +3541,7 @@ mod tests {
                 env: crate::mobs::world::MobEnv {
                     sky_darken: 0,
                     bees_stay_in_hive: false,
+                    inputs: None,
                 },
                 game_time: 1000,
                 day_time: 18000,
@@ -3686,6 +3688,7 @@ mod tests {
             env: crate::mobs::world::MobEnv {
                 sky_darken: 0,
                 bees_stay_in_hive: false,
+                inputs: None,
             },
             game_time: 1000,
             day_time: 18000,
@@ -3848,6 +3851,7 @@ mod tests {
                 env: crate::mobs::world::MobEnv {
                     sky_darken: 0,
                     bees_stay_in_hive: false,
+                    inputs: None,
                 },
                 game_time: 1000,
                 day_time: 6000,

@@ -105,6 +105,7 @@ impl ServerGameRideHost<'_, '_> {
         if level != self.lp.common.lv.store.instance() {
             return Err(RideRefusal::DifferentLevel);
         }
+        self.game.ensure_host_store_scope(self.lp);
         let pin = self
             .game
             .pin_level(level)

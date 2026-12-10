@@ -788,7 +788,7 @@ impl super::MobWorld<'_> {
     /// so levels without sky light do not look up a chunk.
     #[inline]
     pub fn spawn_sky_light(&self, light: impl FnOnce() -> u8) -> i32 {
-        if !self.dimension_type.height.has_skylight {
+        if !self.has_skylight() {
             return 0;
         }
         i32::from(light() >> 4)
@@ -829,7 +829,7 @@ impl SpawnLevel for super::MobWorld<'_> {
         self.spawn_biome_tag(tag, self.world.noise_biome(x, y, z))
     }
     fn sky_light(&self, x: i32, y: i32, z: i32) -> i32 {
-        self.spawn_sky_light(|| self.world.light(x, y, z))
+        i32::from(super::MobWorld::sky_light(self, BlockPos::new(x, y, z)))
     }
     fn block_light(&self, x: i32, y: i32, z: i32) -> i32 {
         spawn_block_light(self.world.light(x, y, z))
@@ -1000,18 +1000,13 @@ mod light_draw_tests {
                             .map(|bound| expected.next_int_bound(*bound).unwrap())
                             .collect();
                         assert_eq!(random.next_int(), expected.next_int(), "{type_id}");
-                        let light = level
-                            .block_light(0, 70, 0)
-                            .max(level.sky_light(0, 70, 0) - level.sky_darken());
+                        let sky = i32::from(level.sky_light(BlockPos::new(0, 70, 0)));
+                        let light = level.block_light(0, 70, 0).max(sky - level.sky_darken());
                         let test = rolls.get(1).copied().unwrap_or(match type_id {
                             "minecraft:the_nether" => 7,
                             _ => 15,
                         });
-                        assert_eq!(
-                            dark,
-                            rolls[0] >= level.sky_light(0, 70, 0) && light <= test,
-                            "{type_id}"
-                        );
+                        assert_eq!(dark, rolls[0] >= sky && light <= test, "{type_id}");
                     }
                 },
             ),

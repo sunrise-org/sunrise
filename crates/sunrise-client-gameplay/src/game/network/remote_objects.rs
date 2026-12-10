@@ -120,6 +120,7 @@ fn is_object_family(family: Family) -> bool {
             | Family::Cushion
             | Family::Bolt
             | Family::OminousSpawner
+            | Family::Knot
     )
 }
 
@@ -235,7 +236,41 @@ impl ClientGame<'_> {
         self.remove_remote_object(lp, id);
         if kind == "minecraft:leash_knot" {
             // A lead that came before its knot waits as a mob holder with the knot's id.
-            self.client.remote_knots.insert(id, block);
+            let knot = sunrise_sim::mobs::leash::knot_state(block);
+            let half = knot.width * 0.5;
+            let knot_bounds = Aabb::new(
+                Vec3::new(
+                    knot.position.x - half,
+                    knot.position.y,
+                    knot.position.z - half,
+                ),
+                Vec3::new(
+                    knot.position.x + half,
+                    knot.position.y + knot.height,
+                    knot.position.z + half,
+                ),
+            );
+            let key = self.admit_object_replica(
+                lp,
+                id,
+                vt::LEASH_KNOT,
+                knot.position,
+                [0.0, 0.0],
+                knot_bounds,
+            );
+            lp.common.lv.bodies.knots.insert(
+                key,
+                sunrise_gameplay_common::leash_knot::Knot {
+                    attachment_lifetime: Default::default(),
+                    fence: block,
+                    check_interval: 0,
+                    fire_ticks: 0,
+                    invulnerable: false,
+                    no_gravity: false,
+                    silent: false,
+                    glowing: false,
+                },
+            );
             for (_, m) in lp.common.lv.bodies.mobs.iter_mut() {
                 if m.extra.leash == Some(Holder::Mob(id)) {
                     m.extra.leash = Some(Holder::Knot(block));
@@ -887,7 +922,7 @@ impl ClientGame<'_> {
         self.client.interactions.clear();
         let bodies = &mut lp.common.lv.bodies;
         bodies.ominous_spawners = Default::default();
-        self.client.remote_knots.clear();
+        bodies.knots = Default::default();
         bodies.carts = Default::default();
         bodies.boats = Default::default();
         bodies.armor_stands = Default::default();
@@ -901,7 +936,6 @@ impl ClientGame<'_> {
     pub fn remove_remote_object(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
         self.client.text_displays.0.shift_remove(&(id as i32));
         self.client.interactions.remove(&(id as i32));
-        self.client.remote_knots.remove(&id);
         if let Some(key) = self.object_key(id)
             && self
                 .client

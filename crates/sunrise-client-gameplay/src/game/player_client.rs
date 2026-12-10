@@ -735,7 +735,7 @@ impl crate::game::ClientGame<'_> {
         if !remote.has_level() {
             return None;
         }
-        Shows::from_kind(remote.tracked(id)?.0)?;
+        Shows::from_kind(self.client.tracked(id)?.0)?;
         self.client
             .text_displays
             .0
@@ -758,17 +758,16 @@ impl crate::game::ClientGame<'_> {
         match target {
             Target::Other(_) => self.native_client_tracked(entity).map(|(_, pos)| pos),
             Target::Hook(id) => self.client_entity_projection(lp, target, pos3).or_else(|| {
-                self.client
-                    .remote_hooks
-                    .iter()
-                    .find(|h| h.id() == id)
-                    .map(|h| [h.position.x, h.position.y, h.position.z])
+                let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
+                if !lp.common.lv.bodies.hooks.contains(key) {
+                    return None;
+                }
+                let p = self.client.replica_store.view().base(key)?.position();
+                Some([p.x, p.y, p.z])
             }),
             Target::Knot(id) => self
                 .client
-                .remote_knots
-                .get(&id)
-                .copied()
+                .knot_fence_by_wire(id)
                 .map(|fence| {
                     let p = sunrise_sim::mobs::leash::knot_state(fence).position;
                     [p.x, p.y, p.z]
@@ -911,14 +910,31 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_move_remote_hook(
         &mut self,
+        lp: &mut crate::game::ClientTurn,
         id: u32,
         position: [f64; 3],
         on_ground: bool,
     ) -> bool {
-        let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id() == id) else {
+        let Some(key) = EntityId::new(id).and_then(|wire| self.client.replicas.key_by_wire(wire))
+        else {
             return false;
         };
-        h.move_to(position, on_ground);
+        if !self.client.replicas.has_remote_hook(key) {
+            return false;
+        }
+        let Some(at) = self
+            .client
+            .replica_store
+            .view()
+            .base(key)
+            .map(|b| b.position())
+        else {
+            return false;
+        };
+        let Some(h) = lp.common.lv.bodies.hooks.get_mut(key) else {
+            return false;
+        };
+        h.move_to(at, position, on_ground);
         true
     }
 

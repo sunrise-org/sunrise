@@ -76,14 +76,14 @@ impl crate::game::ClientGame<'_> {
 
     fn client_entity_exists(&self, lp: &crate::game::ClientTurn, id: i32, uid: u32) -> bool {
         self.client_walk_entity(uid).is_some()
-            || self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.tracked_entity(id).is_some())
+            || (self.client.remote.is_some() && self.client.tracked_entity(id).is_some())
             || self.resident_dragon_part(lp, uid).is_some()
             || self.client_own_hook(lp, uid).is_some()
-            || self.client.remote_hooks.iter().any(|h| h.id() == uid)
+            || self
+                .client
+                .replicas
+                .key_by_wire_i32(uid as i32)
+                .is_some_and(|k| lp.common.lv.bodies.hooks.contains(k))
             || self.client.interactions.contains_key(&id)
     }
 
@@ -154,9 +154,6 @@ impl crate::game::ClientGame<'_> {
             if lp.common.lv.bodies.dragons.contains(key) {
                 self.common.place_dragon_parts(&mut lp.common);
             }
-            updated = true;
-        } else if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == uid) {
-            h.position = v;
             updated = true;
         } else if let Some(inter) = self.client.interactions.get_mut(&id) {
             inter.position = v;
@@ -451,10 +448,6 @@ impl crate::game::ClientGame<'_> {
             live.set_velocity(v);
             return Ok(());
         }
-        if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == uid) {
-            h.velocity = v;
-            return Ok(());
-        }
         if self.client_entity_exists(lp, id, uid) {
             Err(MoveWriteError::Unavailable)
         } else {
@@ -504,14 +497,6 @@ impl crate::game::ClientGame<'_> {
             let mut edit = self.client.replica_store.edit();
             let (mut live, _) = edit.turn_view(key).ok_or(MoveWriteError::Stale)?;
             live.set_velocity(next);
-            return Ok(());
-        }
-        if let Some(h) = self.client.remote_hooks.iter_mut().find(|h| h.id == uid) {
-            let next = h.velocity.add_vector(add);
-            if !next.is_finite() {
-                return Err(MoveWriteError::NotFinite);
-            }
-            h.velocity = next;
             return Ok(());
         }
         if self.client_entity_exists(lp, id, uid) {
@@ -870,8 +855,8 @@ impl crate::game::ClientGame<'_> {
         if let Some(target) = self.native_client_entity_target(lp, entity) {
             return Some(self.target_eye_height(lp, target));
         }
-        let (remote, id) = self.native_client_entity_context(entity).ok()?;
-        remote.tracked(id)?;
+        let (_, id) = self.native_client_entity_context(entity).ok()?;
+        self.client.tracked(id)?;
         self.client
             .interactions
             .get(&id)

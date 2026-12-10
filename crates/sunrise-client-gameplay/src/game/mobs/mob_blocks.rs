@@ -766,10 +766,14 @@ impl ClientGame<'_> {
             owner.fishing_cast_with_this_item = if local_player {
                 self.cast_rod(lp).is_some() && self.main_hand_rod(lp) != off_hand
             } else {
-                let active = self.client.remote_hooks.iter().filter(|h| h.owner_fishing);
+                let active = self
+                    .client
+                    .replicas
+                    .iter_hook_owners()
+                    .filter(|(_, m)| m.owner_fishing);
                 fishing_cast_item(
                     wire,
-                    active.map(|hook| hook.owner),
+                    active.map(|(_, m)| m.owner),
                     mob.extra.main_hand_stack().is_some_and(|s| {
                         self.stack_can_perform(
                             lp,

@@ -211,10 +211,6 @@ impl crate::game::ClientGame<'_> {
         {
             return Some(row.position);
         }
-        if let Some(&block) = self.client.remote_knots.get(&id) {
-            let p = sunrise_sim::mobs::leash::knot_state(block).position;
-            return Some([p.x, p.y, p.z]);
-        }
         let replica = self.replica_key(id as i32);
         if let Some(k) = replica.and_then(|key| lp.common.lv.bodies.knots.get(key)) {
             let p = sunrise_sim::mobs::leash::knot_state(k.fence).position;

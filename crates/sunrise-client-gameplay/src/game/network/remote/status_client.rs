@@ -20,10 +20,19 @@ impl crate::game::ClientGame<'_> {
             "dimension": r.dimension.name,
             "game_mode": r.game_mode,
             "chunks": lp.common.lv.world.chunks.len(),
-            "entities": r.entities.values().fold(std::collections::BTreeMap::<&str, u32>::new(), |mut m, t| {
-                *m.entry(t.kind.as_str()).or_default() += 1;
-                m
-            }),
+            "entities": self.client.replicas.iter_wire().fold(
+                std::collections::BTreeMap::<&str, u32>::new(),
+                |mut m, (_, key, _)| {
+                    if !self.client.replicas.is_local_key(key)
+                        && let Some(base) = self.client.replica_store.view().base(key)
+                        && let Some(kind) =
+                            crate::game::client_side::replicas::replica_kind_name(base.kind)
+                    {
+                        *m.entry(kind).or_default() += 1;
+                    }
+                    m
+                },
+            ),
             "players": r.players.values().collect::<Vec<_>>(),
             // Where the other players' entities are (harnesses check movement).
             // What the other players hold and wear, as this client draws them.
@@ -46,11 +55,21 @@ impl crate::game::ClientGame<'_> {
                     })
                 })
                 .collect::<Vec<_>>(),
-            "player_positions": r
-                .entities
-                .values()
-                .filter(|t| t.kind == "minecraft:player")
-                .map(|t| t.position)
+            "player_positions": self
+                .client
+                .replicas
+                .iter_wire()
+                .filter(|&(_, key, _)| !self.client.replicas.is_local_key(key))
+                .filter_map(|(_, key, _)| {
+                    let base = self.client.replica_store.view().base(key)?;
+                    (base.kind == mod_api::__private::entity_types::PLAYER).then(|| {
+                        self.client
+                            .replicas
+                            .live_pose(key)
+                            .map_or_else(|| base.position(), |pose| pose.codec_base)
+                            .components()
+                    })
+                })
                 .collect::<Vec<_>>(),
             // The other players this client draws dead (lying down, after EntityEvent DEATH).
             "dead_players": lp.common.lv.bodies.mobs

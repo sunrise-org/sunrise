@@ -1751,9 +1751,6 @@ pub struct ClientState {
         i32,
         sunrise_gameplay_common::game::interactions_common::RemoteInteraction,
     >,
-    /// The fence knots a server tracks to this client, by entity id, at their
-    /// block (`LeashFenceKnotEntity`).
-    pub(in crate::game::client_side) remote_knots: HashMap<u32, [i32; 3]>,
     pub(in crate::game::client_side) text_display_vertices: usize,
     pub(in crate::game) skin_slots: sunrise_client::skins::SkinSlots,
     /// What `apply_player_skin_override` resolved for the selected dynamic texture.
@@ -1767,8 +1764,6 @@ pub struct ClientState {
     pub(in crate::game::client_side) cart_models: minecarts_client::CartModels,
     /// The horse inventory (game/interface/mount_menu.rs).
     pub mount_menu: mount_menu::MountMenu,
-    /// The other players' hooks a server tracks to this client.
-    pub(in crate::game) remote_hooks: Vec<fishing_client::RemoteHook>,
     pub remote_clouds: Vec<sunrise_client_gameplay::remote::projectiles::RemoteCloud>,
     pub(in crate::game::client_side) tick_hit: std::cell::Cell<Option<Option<Hit>>>,
     pub(in crate::game::client_side) tick_mob:
@@ -2050,6 +2045,101 @@ pub(in crate::game) struct ClientConstructEffects {
     pub(in crate::game) social: social::Social,
     pub(in crate::game) skin_profiles: RefCell<sunrise_client::skins::Resolver>,
     pub(in crate::game) chat_ui: chat::ChatUiState,
+}
+
+impl ClientState {
+    pub fn tracked(&self, id: i32) -> Option<(&'static str, [f64; 3])> {
+        let key = self.replicas.key_by_wire_i32(id)?;
+        if self.replicas.is_local_key(key) {
+            return None;
+        }
+        let base = self.replica_store.view().base(key)?;
+        let kind = replicas::replica_kind_name(base.kind)?;
+        let pos = self
+            .replicas
+            .live_pose(key)
+            .map_or_else(|| base.position(), |pose| pose.codec_base);
+        Some((kind, [pos.x, pos.y, pos.z]))
+    }
+
+    pub fn tracked_entity(&self, id: i32) -> Option<(&'static str, [f64; 3])> {
+        if let Some(row) = self.remote.as_ref().and_then(|r| r.general.rows.get(&id)) {
+            return Some((row.kind(), row.position));
+        }
+        self.tracked(id)
+    }
+
+    pub(in crate::game) fn entity_on_fire(&self, id: i32) -> Option<bool> {
+        if let Some(r) = self.remote.as_ref()
+            && id == r.entity_id
+        {
+            return Some(r.own_on_fire);
+        }
+        let key = self.replicas.key_by_wire_i32(id)?;
+        if self.replicas.is_local_key(key) {
+            return None;
+        }
+        let base = self.replica_store.view().base(key)?;
+        Some(
+            base.synced()
+                .shared_flag(sunrise_sim::store::base::SHARED_FLAG_ON_FIRE),
+        )
+    }
+
+    pub(in crate::game) fn tracked_fire_immunity(&self, id: i32) -> Option<bool> {
+        let key = self.replicas.key_by_wire_i32(id)?;
+        if self.replicas.is_local_key(key) {
+            return None;
+        }
+        Some(self.replicas.live_pose(key)?.mod_fire_immune)
+    }
+
+    pub(in crate::game) fn set_tracked_fire_immunity(&mut self, id: i32, immune: bool) -> bool {
+        let Some(key) = self.replicas.key_by_wire_i32(id) else {
+            return false;
+        };
+        if self.replicas.is_local_key(key) {
+            return false;
+        }
+        let Some(pose) = self.replicas.live_pose_mut(key) else {
+            return false;
+        };
+        pose.mod_fire_immune = immune;
+        true
+    }
+
+    pub(in crate::game) fn set_tracked_position(&mut self, id: i32, position: [f64; 3]) {
+        let Some(key) = self.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        if self.replicas.is_local_key(key) {
+            return;
+        }
+        if let Some(pose) = self.replicas.live_pose_mut(key) {
+            pose.codec_base =
+                sunrise_core::geometry::Vec3::new(position[0], position[1], position[2]);
+        }
+    }
+
+    pub(in crate::game) fn knot_fence_by_wire(&self, id: u32) -> Option<[i32; 3]> {
+        let key = self.replicas.key_by_wire(mod_api::EntityId::new(id)?)?;
+        let base = self.replica_store.view().base(key)?;
+        if base.kind != mod_api::__private::entity_types::LEASH_KNOT {
+            return None;
+        }
+        let pos = base.position();
+        Some([
+            pos.x.floor() as i32,
+            pos.y.floor() as i32,
+            pos.z.floor() as i32,
+        ])
+    }
+
+    pub(in crate::game) fn has_remote_replica(&self, id: i32) -> bool {
+        self.replicas
+            .key_by_wire_i32(id)
+            .is_some_and(|key| !self.replicas.is_local_key(key))
+    }
 }
 
 #[cfg(feature = "client")]
@@ -2362,7 +2452,6 @@ impl ClientState {
             block_display_parts_scratch: Vec::new(),
             display_inline_profiles_scratch: Vec::new(),
             interactions: Default::default(),
-            remote_knots: Default::default(),
             text_display_vertices: 0,
             skin_slots: sunrise_client::skins::SkinSlots::new(sunrise_client::hud::SKIN_SLOTS),
             player_skin_slot: None,
@@ -2372,7 +2461,6 @@ impl ClientState {
             trim_slots: Default::default(),
             cart_models: prepared.cart_models,
             mount_menu: Default::default(),
-            remote_hooks: Vec::new(),
             remote_clouds: Vec::new(),
             tick_hit: Default::default(),
             tick_mob: None,

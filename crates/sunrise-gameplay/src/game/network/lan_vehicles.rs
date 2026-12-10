@@ -441,6 +441,7 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         fall: f64,
     ) {
+        self.ensure_host_store_scope(lp);
         let Some(pin) = self.pin_level(lp.common.lv.store.instance()) else {
             return;
         };
@@ -685,6 +686,7 @@ impl crate::game::ServerGame<'_> {
         p: &play::MoveVehicleRequest,
         motion: Option<Vec3>,
     ) {
+        self.ensure_host_store_scope(lp);
         let Some(pin) = self.pin_level(lp.common.lv.store.instance()) else {
             return;
         };

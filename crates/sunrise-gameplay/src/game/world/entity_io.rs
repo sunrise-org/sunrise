@@ -74,6 +74,7 @@ pub fn admit_loaded_body(
     ticking: bool,
     insert_body: impl FnOnce(&mut LevelBodies, EntityKey),
 ) -> Option<EntityKey> {
+    game.ensure_host_store_scope(lp);
     let pin = game
         .server
         .levels

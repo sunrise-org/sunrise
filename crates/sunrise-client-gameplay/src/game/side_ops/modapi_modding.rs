@@ -160,7 +160,8 @@ impl SideOps for crate::game::client_side::ClientState {
         use crate::game::client_side::text_displays::Shows;
 
         let (remote, id) = game.native_client_entity_context(entity).ok()?;
-        if remote
+        if game
+            .client
             .tracked(id)
             .is_some_and(|(kind, _)| Shows::from_kind(kind).is_some())
             && let Some(display) = game.client.text_displays.0.get(&id)
@@ -189,7 +190,10 @@ impl SideOps for crate::game::client_side::ClientState {
         game.native_client_general(entity).map(|row| row.type_slot)
     }
     fn side_client_entity_on_fire(&self, entity: EntityRef) -> Option<bool> {
-        self.remote.as_ref()?.entity_on_fire(entity.wire_id())
+        self.remote
+            .is_some()
+            .then(|| self.entity_on_fire(entity.wire_id()))
+            .flatten()
     }
     fn side_remote_logged_in(&self) -> bool {
         self.remote.as_ref().is_some_and(|remote| remote.logged_in)

@@ -6,9 +6,8 @@
 //! `ClientPacketListener.handleBundlePacket`, matching NeoForge `AttachmentSync`). Render
 //! extraction retains the published generation, not the live synced holder. The row's behaviour
 //! is the server's.
-use super::{Lerp, Remote};
+use super::Remote;
 use indexmap::IndexMap;
-use std::collections::HashMap;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::general::general_type_catalog;
@@ -77,13 +76,16 @@ impl Remote {
 /// `InterpolationHandler` (`Entity.moveOrInterpolateTo`, 3 steps) toward the server's last move.
 pub(in crate::game) fn tick_remote_general(
     rows: &mut IndexMap<i32, RemoteGeneral>,
-    lerps: &mut HashMap<i32, Lerp>,
+    replicas: &mut crate::game::client_side::replicas::ReplicaRegistry,
 ) {
-    for (id, row) in rows.iter_mut() {
+    for (&id, row) in rows.iter_mut() {
         row.previous = row.position;
         row.previous_rotation = row.rotation;
         row.age = row.age.wrapping_add(1);
-        let Some(l) = lerps.get_mut(id).filter(|l| l.steps > 0) else {
+        let Some(key) = replicas.key_by_wire_i32(id) else {
+            continue;
+        };
+        let Some(l) = replicas.lerp_mut(key).filter(|l| l.steps > 0) else {
             continue;
         };
         let n = f64::from(l.steps);
@@ -180,7 +182,9 @@ impl crate::game::ClientGame<'_> {
         );
         if let Some(r) = self.client.remote.as_mut() {
             r.general.rows.insert(id, row);
-            r.lerps.remove(&id);
+            if let Some(key) = self.client.replicas.key_by_wire_i32(id) {
+                self.client.replicas.remove_lerp(key);
+            }
         }
         self.pick_section_sync_id(lp, id as u32);
     }

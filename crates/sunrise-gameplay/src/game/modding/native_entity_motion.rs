@@ -113,6 +113,7 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         f: impl FnOnce(&mut LiveActorMut<'_, ServerOccupant>) -> R,
     ) -> Option<R> {
+        self.ensure_host_store_scope(lp);
         let pin = self
             .server
             .levels
@@ -718,6 +719,7 @@ pub(in crate::game) mod tests {
         key: EntityKey,
         to: Vec3,
     ) {
+        game.ensure_host_store_scope(lp);
         let pin = game
             .server
             .levels

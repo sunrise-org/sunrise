@@ -81,7 +81,14 @@ impl ClientGame<'_> {
                 a.z + (b.z - a.z) * alpha,
             )
         };
-        let mut knots: Vec<[i32; 3]> = self.client.remote_knots.values().copied().collect();
+        let mut knots: Vec<[i32; 3]> = lp
+            .common
+            .lv
+            .bodies
+            .knots
+            .iter()
+            .map(|(_, k)| k.fence)
+            .collect();
         // EntityRenderer.extractRenderState: a leashed mob or boat (an
         // `AbstractBoat` is `Leashable` too) with where it hangs.
         let body_of = |previous: f32, current: f32| {
@@ -297,12 +304,12 @@ impl ClientGame<'_> {
             return;
         };
         for p in knots {
-            if self
-                .client
-                .remote_knots
-                .iter()
-                .any(|(&id, &pos)| pos == p && self.hides_as_camera(lp, id))
-            {
+            if lp.common.lv.bodies.knots.iter().any(|(key, k)| {
+                k.fence == p
+                    && replicas
+                        .wire_of_key(key)
+                        .is_some_and(|id| self.hides_as_camera(lp, id.get()))
+            }) {
                 continue;
             }
             let state = leash::knot_state(p);

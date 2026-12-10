@@ -289,6 +289,7 @@ impl crate::game::ServerGame<'_> {
             return Some(f(&mut parts.body.tags_mut()));
         }
         let occupant = self.target_occupant(lp, t)?;
+        self.ensure_host_store_scope(lp);
         let pin = self
             .server
             .levels

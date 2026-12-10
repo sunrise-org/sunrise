@@ -112,30 +112,30 @@ impl crate::game::ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         p: play::MoveMinecartAlongTrack,
     ) {
-        if !self.minecart_improvements()
-            || !self
-                .client
-                .replicas
-                .key_by_wire_i32(p.id)
-                .is_some_and(|key| lp.common.lv.bodies.carts.contains(key))
-        {
+        if !self.minecart_improvements() || self.client.remote.is_none() {
             return;
         }
-        let Some(r) = self.client.remote.as_mut() else {
+        let Some(key) = self
+            .client
+            .replicas
+            .key_by_wire_i32(p.id)
+            .filter(|&key| lp.common.lv.bodies.carts.contains(key))
+        else {
             return;
         };
         let at = |v: [f64; 3]| Vec3::new(v[0], v[1], v[2]);
-        r.cart_lerps
-            .entry(p.id)
-            .or_insert_with(CartLerp::new)
-            .pending
-            .extend(p.steps.iter().map(|s| CartStep {
+        if !self.client.replicas.has_cart_lerp(key) {
+            self.client.replicas.set_cart_lerp(key, CartLerp::new());
+        }
+        if let Some(lerp) = self.client.replicas.cart_lerp_mut(key) {
+            lerp.pending.extend(p.steps.iter().map(|s| CartStep {
                 position: at(s.position),
                 movement: at(s.movement),
                 yaw: sunrise_protocol::buf::unpack_degrees(s.yaw),
                 pitch: sunrise_protocol::buf::unpack_degrees(s.pitch),
                 weight: s.weight,
             }));
+        }
     }
 }
 
@@ -249,12 +249,7 @@ mod tests {
                         live.set_rotation(yaw, pitch);
                     }
                     drop(edit);
-                    game.client
-                        .remote
-                        .as_mut()
-                        .unwrap()
-                        .cart_lerps
-                        .insert(id as i32, lerp);
+                    game.client.replicas.set_cart_lerp(key, lerp);
                     game.seat_local_on(id);
 
                     // A quarter of the way to the cart's first queued step, plus the seat and the local eye height.

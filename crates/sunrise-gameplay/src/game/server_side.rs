@@ -2092,11 +2092,37 @@ pub(in crate::game) struct ServerConstructEffects {
 }
 
 impl ServerGame<'_> {
-    /// Opens a pinned direct server edit of the installed level's store whose writes land immediately.
+    /// Opens a pinned host journal scope on the installed level's store when a host transaction is active.
+    pub(in crate::game) fn ensure_host_store_scope(&mut self, lp: &mut ServerTurn) {
+        let Some(frame) = self.common.transactions.last_mut() else {
+            return;
+        };
+        let key = sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
+        if frame
+            .levels
+            .get(key)
+            .is_some_and(|journal| journal.store_scope_open)
+        {
+            return;
+        }
+        let Ok(pin) = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+        else {
+            return;
+        };
+        lp.common.lv.store.begin_host_scope_pinned(pin);
+        frame.levels.entry(key).store_scope_open = true;
+    }
+
+    /// Opens a pinned direct server edit of the installed level's store, journaling into any open host transaction.
     pub(in crate::game) fn edit_server<'e>(
         &'e mut self,
         lp: &'e mut ServerTurn,
     ) -> sunrise_sim::store::entity_store::ServerEdit<'e> {
+        self.ensure_host_store_scope(lp);
         let pin = self.installed_level_pin(lp);
         lp.common
             .lv
@@ -2104,11 +2130,12 @@ impl ServerGame<'_> {
             .edit_server_direct(self.server.levels.0.directory_mut(), pin)
     }
 
-    /// Opens a pinned transactional root scope that rolls back unless `commit` is called.
+    /// Opens a pinned transactional scope that nests inside any open host transaction and rolls back unless committed.
     pub(in crate::game) fn edit_server_tx<'e>(
         &'e mut self,
         lp: &'e mut ServerTurn,
     ) -> sunrise_sim::store::entity_store::ServerEdit<'e> {
+        self.ensure_host_store_scope(lp);
         let pin = self.installed_level_pin(lp);
         lp.common
             .lv

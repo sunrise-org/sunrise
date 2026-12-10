@@ -69,6 +69,9 @@ pub struct HubLevel {
     pub(in crate::lan) row_gen: u32,
     pub(in crate::lan) state: HubRowState,
     pub(in crate::lan) entities: Entities,
+    pub(in crate::lan) k9_order:
+        Option<crate::lan::track::TrackOrder<crate::lan::player_record::PlayerBody>>,
+    pub(in crate::lan) k9_stream: Vec<crate::lan::track::TrackOutput>,
     pub(in crate::lan) held: Waiters,
 }
 
@@ -90,6 +93,8 @@ impl HubLevel {
             row_gen: 0,
             state,
             entities: Entities::default(),
+            k9_order: None,
+            k9_stream: Vec::new(),
             held: Waiters::default(),
         }
     }
@@ -123,6 +128,8 @@ impl HubLevel {
         self.clock = None;
         self.binding = None;
         self.entities = Entities::default();
+        self.k9_order = None;
+        self.k9_stream.clear();
         self.held = Waiters::default();
     }
 }

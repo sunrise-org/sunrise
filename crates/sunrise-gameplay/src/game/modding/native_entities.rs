@@ -455,6 +455,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             Vec::new()
         };
+        self.ensure_host_store_scope(lp);
         let Ok(pin) = self
             .server
             .levels

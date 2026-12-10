@@ -3396,7 +3396,7 @@ pub struct MobWorld<'a> {
     /// step track, false in every other dimension.
     pub monsters_burn: bool,
     /// What the level's environment says to mobs.
-    pub env: world::MobEnv,
+    pub env: world::MobEnv<'a>,
     pub game_time: i64,
     pub day_time: i64,
     pub raining: bool,

@@ -108,7 +108,12 @@ impl ClientGame<'_> {
                 if let Some(display) = self.client.text_displays.0.get(&id) {
                     return Some(display.previous_position().to_array());
                 }
-                remote.entities.get(&id).map(|tracked| tracked.previous)
+                self.client
+                    .replicas
+                    .key_by_wire_i32(id)
+                    .filter(|&k| !self.client.replicas.is_local_key(k))
+                    .and_then(|k| self.client.replicas.live_pose(k))
+                    .map(|pose| pose.old_pos.components())
             }
         }
     }

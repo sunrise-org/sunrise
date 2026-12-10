@@ -123,6 +123,7 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
             return;
         };
+        self.ensure_host_store_scope(lp);
         let pin = self
             .server
             .levels

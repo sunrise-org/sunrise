@@ -1931,6 +1931,7 @@ impl crate::game::ServerGame<'_> {
         cloud.fire_ticks = cloud.fire_ticks.min(0);
         if self.tick_potion_cloud(lp, key, &mut cloud) {
             lp.common.lv.bodies.clouds.insert(key, cloud);
+            self.sync_cloud_slots(lp, key);
             return Ok(());
         }
         self.edit_server(lp).remove(key, RemovalReason::Discarded);
@@ -1981,6 +1982,12 @@ impl crate::game::ServerGame<'_> {
             return true;
         }
         let area = cloud_bounds(c.at, c.radius);
+        let mut targets: Vec<CloudTarget> = self
+            .fight_players(lp)
+            .into_iter()
+            .filter(|p| p.alive && !p.spectator && p.bounds.intersects(area))
+            .map(|p| CloudTarget::Player(p.who, p.position.x, p.position.z))
+            .collect();
         let mut occupants = Vec::new();
         lp.common
             .lv
@@ -1991,120 +1998,107 @@ impl crate::game::ServerGame<'_> {
                 }
                 QueryControl::Continue
             });
-        let mut players_done = false;
         for occupant in occupants {
-            for target in self.cloud_targets(lp, occupant, area, &mut players_done) {
-                let (victim, x, z, applicable) = match target {
-                    CloudTarget::Player(who, x, z) => {
-                        let victim = Victim::Player(who);
-                        if potion.victims.iter().any(|(v, _)| *v == victim) {
-                            continue;
-                        }
-                        // Check applicability before radius, victim recording, or cloud shrinking.
-                        let ok = self.player_cloud_applicable(lp, who, &effects);
-                        (victim, x, z, ok)
+            if let Some(target) = self.cloud_mob_target(lp, occupant) {
+                targets.push(target);
+            }
+        }
+        for target in targets {
+            let (victim, x, z, applicable) = match target {
+                CloudTarget::Player(who, x, z) => {
+                    let victim = Victim::Player(who);
+                    if potion.victims.iter().any(|(v, _)| *v == victim) {
+                        continue;
                     }
-                    CloudTarget::Mob(mob_id, kind, x, z) => {
-                        let victim = Victim::Mob(mob_id);
-                        if potion.victims.iter().any(|(v, _)| *v == victim) {
-                            continue;
-                        }
-                        if !mob_ref(lp, mob_id).is_some_and(Mob::alive) {
-                            continue;
-                        }
-                        let ok = effects.iter().any(|effect| {
-                            let key = effect
-                                .registry_index
-                                .and_then(mod_api::__private::effect_key_by_index);
-                            self.can_be_affected_resolved(
-                                lp,
-                                Some(mob_id as i32),
-                                &kind,
-                                effect.id,
-                                key,
-                            )
-                        });
-                        (victim, x, z, ok)
-                    }
-                };
-                if !applicable {
-                    continue;
+                    // Check applicability before radius, victim recording, or cloud shrinking.
+                    let ok = self.player_cloud_applicable(lp, who, &effects);
+                    (victim, x, z, ok)
                 }
-                let (dx, dz) = (x - c.at[0], z - c.at[2]);
-                if dx * dx + dz * dz > f64::from(c.radius * c.radius) {
-                    continue;
-                }
-                potion.victims.push((
-                    victim,
-                    c.age.wrapping_add(potion.settings.reapplication_delay),
-                ));
-                let cloud_source = self
-                    .common
-                    .native_lifecycle
-                    .epoch()
-                    .zip(EntityId::new(cloud_id))
-                    .map(|(epoch, id)| EntityRef::new(epoch, id, Incarnation::ENTITY));
-                self.cloud_affect_from(
-                    lp,
-                    victim,
-                    &effects,
-                    potion.settings.duration_scale,
-                    c.at,
-                    &potion.source,
-                    (potion.owner, potion.guest),
-                    Some(cloud_id),
-                    cloud_source,
-                );
-                if potion.settings.radius_on_use != 0.0 {
-                    c.radius += potion.settings.radius_on_use;
-                    if c.radius < 0.5 {
-                        return false;
+                CloudTarget::Mob(mob_id, kind, x, z) => {
+                    let victim = Victim::Mob(mob_id);
+                    if potion.victims.iter().any(|(v, _)| *v == victim) {
+                        continue;
                     }
-                    c.radius = c.radius.clamp(0.0, 32.0);
-                }
-                if potion.settings.duration_on_use != 0 && c.duration != -1 {
-                    c.duration = c.duration.wrapping_add(potion.settings.duration_on_use);
-                    if c.duration <= 0 {
-                        return false;
+                    if !mob_ref(lp, mob_id).is_some_and(Mob::alive) {
+                        continue;
                     }
+                    let ok = effects.iter().any(|effect| {
+                        let key = effect
+                            .registry_index
+                            .and_then(mod_api::__private::effect_key_by_index);
+                        self.can_be_affected_resolved(
+                            lp,
+                            Some(mob_id as i32),
+                            &kind,
+                            effect.id,
+                            key,
+                        )
+                    });
+                    (victim, x, z, ok)
+                }
+            };
+            if !applicable {
+                continue;
+            }
+            let (dx, dz) = (x - c.at[0], z - c.at[2]);
+            if dx * dx + dz * dz > f64::from(c.radius * c.radius) {
+                continue;
+            }
+            potion.victims.push((
+                victim,
+                c.age.wrapping_add(potion.settings.reapplication_delay),
+            ));
+            let cloud_source = self
+                .common
+                .native_lifecycle
+                .epoch()
+                .zip(EntityId::new(cloud_id))
+                .map(|(epoch, id)| EntityRef::new(epoch, id, Incarnation::ENTITY));
+            self.cloud_affect_from(
+                lp,
+                victim,
+                &effects,
+                potion.settings.duration_scale,
+                c.at,
+                &potion.source,
+                (potion.owner, potion.guest),
+                Some(cloud_id),
+                cloud_source,
+            );
+            if potion.settings.radius_on_use != 0.0 {
+                c.radius += potion.settings.radius_on_use;
+                if c.radius < 0.5 {
+                    return false;
+                }
+                c.radius = c.radius.clamp(0.0, 32.0);
+            }
+            if potion.settings.duration_on_use != 0 && c.duration != -1 {
+                c.duration = c.duration.wrapping_add(potion.settings.duration_on_use);
+                if c.duration <= 0 {
+                    return false;
                 }
             }
         }
         true
     }
-    /// What a cloud's query hit is, read live at its turn: the live players in the box for the first player found, else the mob.
-    fn cloud_targets(
+    /// Resolves one entity occupant hit from the live store query into a mob cloud target.
+    fn cloud_mob_target(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         occupant: ServerOccupant,
-        area: Aabb,
-        players_done: &mut bool,
-    ) -> Vec<CloudTarget> {
-        match occupant {
-            ServerOccupant::Player(_) => {
-                if std::mem::replace(players_done, true) {
-                    return Vec::new();
-                }
-                self.fight_players(lp)
-                    .into_iter()
-                    .filter(|p| p.alive && !p.spectator && p.bounds.intersects(area))
-                    .map(|p| CloudTarget::Player(p.who, p.position.x, p.position.z))
-                    .collect()
-            }
-            ServerOccupant::Entity(key) => {
-                let (Some(m), Some(base)) = (
-                    lp.common.lv.bodies.mobs.get(key),
-                    lp.common.lv.store.base(key),
-                ) else {
-                    return Vec::new();
-                };
-                let at = base.position();
-                (m.alive() && !m.removed)
-                    .then(|| CloudTarget::Mob(base.id.get(), m.kind.id.clone(), at.x, at.z))
-                    .into_iter()
-                    .collect()
-            }
-        }
+    ) -> Option<CloudTarget> {
+        let ServerOccupant::Entity(key) = occupant else {
+            return None;
+        };
+        let (Some(m), Some(base)) = (
+            lp.common.lv.bodies.mobs.get(key),
+            lp.common.lv.store.base(key),
+        ) else {
+            return None;
+        };
+        let at = base.position();
+        (m.alive() && !m.removed)
+            .then(|| CloudTarget::Mob(base.id.get(), m.kind.id.clone(), at.x, at.z))
     }
     /// Cloud-wide player applicability gate, swapping to a guest turn only when hooks listen.
     fn player_cloud_applicable(

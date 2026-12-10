@@ -302,7 +302,12 @@ impl crate::game::ClientGame<'_> {
                 if self.client.interactions.contains_key(&(id as i32)) {
                     "minecraft:interaction"
                 } else {
-                    self.client.remote.as_ref()?.tracked(id as i32)?.0
+                    self.client
+                        .remote
+                        .is_some()
+                        .then(|| self.client.tracked(id as i32))
+                        .flatten()?
+                        .0
                 }
             }
             Target::Crystal(_) => "minecraft:end_crystal",
@@ -378,8 +383,9 @@ impl crate::game::ClientGame<'_> {
                 .or_else(|| {
                     self.client
                         .remote
-                        .as_ref()?
-                        .tracked(id as i32)
+                        .is_some()
+                        .then(|| self.client.tracked(id as i32))
+                        .flatten()
                         .map(|(_, p)| p)
                 }),
             Target::Crystal(id) => self.client_pick_at(&bodies.crystals, id),
@@ -395,17 +401,20 @@ impl crate::game::ClientGame<'_> {
             Target::Rocket(id) => self.client_pick_at(&bodies.rockets, id),
             Target::Cloud(id) => self.client_pick_at(&bodies.clouds, id),
             Target::Bolt(id) => self.client_pick_at(&bodies.bolts, id),
-            Target::Hook(id) => self
-                .client
-                .remote_hooks
-                .iter()
-                .find(|h| h.id == id)
-                .map(|h| [h.position.x, h.position.y, h.position.z])
+            Target::Hook(id) => mod_api::EntityId::new(id)
+                .and_then(|wire| self.client.replicas.key_by_wire(wire))
+                .filter(|&key| lp.common.lv.bodies.hooks.contains(key))
+                .and_then(|key| self.client.replica_store.view().base(key))
+                .map(|base| {
+                    let p = base.position();
+                    [p.x, p.y, p.z]
+                })
                 .or_else(|| {
                     self.client
                         .remote
-                        .as_ref()?
-                        .tracked(id as i32)
+                        .is_some()
+                        .then(|| self.client.tracked(id as i32))
+                        .flatten()
                         .map(|(_, p)| p)
                 }),
             Target::Trident(id) => self.client_pick_at(&bodies.tridents, id),
@@ -415,8 +424,9 @@ impl crate::game::ClientGame<'_> {
             Target::Knot(id) => self
                 .client
                 .remote
-                .as_ref()?
-                .tracked(id as i32)
+                .is_some()
+                .then(|| self.client.tracked(id as i32))
+                .flatten()
                 .map(|(_, p)| p),
             Target::General(id) => self
                 .client
@@ -443,9 +453,12 @@ impl crate::game::ClientGame<'_> {
         let tracked_rotation = |id: u32| {
             self.client
                 .remote
-                .as_ref()
-                .and_then(|r| r.entities.get(&(id as i32)))
-                .map_or([0.0; 2], |t| [t.yaw, t.pitch])
+                .is_some()
+                .then(|| self.client.replicas.key_by_wire_i32(id as i32))
+                .flatten()
+                .filter(|&k| !self.client.replicas.is_local_key(k))
+                .and_then(|k| self.client.replica_store.view().base(k))
+                .map_or([0.0; 2], |b| [b.yaw, b.pitch])
         };
         match target {
             Target::Player => [lp.common.pl.yaw, lp.common.pl.pitch],
@@ -561,11 +574,12 @@ impl crate::game::ClientGame<'_> {
                 let rotation = self
                     .client
                     .remote
-                    .as_ref()
-                    .and_then(|r| {
-                        let id = subject.id().wire();
-                        r.entities.get(&id).map(|t| [t.yaw, t.pitch])
-                    })
+                    .is_some()
+                    .then(|| self.client.replicas.key_by_wire_i32(subject.id().wire()))
+                    .flatten()
+                    .filter(|&k| !self.client.replicas.is_local_key(k))
+                    .and_then(|k| self.client.replica_store.view().base(k))
+                    .map(|b| [b.yaw, b.pitch])
                     .unwrap_or([0.0, 0.0]);
                 (
                     mod_api::__private::resolved_entity_type_key(name),

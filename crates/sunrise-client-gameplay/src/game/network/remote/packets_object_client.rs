@@ -91,9 +91,9 @@ impl crate::game::ClientGame<'_> {
         };
         let replace = self.tracks_remote_entity(p.id);
         self.spawn_entity(lp, p.id, &kind, p.position, rotation);
-        if let Some(r) = self.client.remote.as_mut() {
-            r.cart_lerps.remove(&p.id);
-            r.lerps.remove(&p.id);
+        if let Some(key) = self.client.replicas.key_by_wire_i32(p.id) {
+            self.client.replicas.remove_cart_lerp(key);
+            self.client.replicas.remove_lerp(key);
         }
         if !self.spawn_remote_object(lp, p.id, &kind, p.position, rotation, p.data) {
             self.spawn_added_projectile(lp, &p, &kind, (rotation[0], rotation[1]), replace);
@@ -104,14 +104,11 @@ impl crate::game::ClientGame<'_> {
         // Entity.recreateFromPacket: objects must exist before applying motion.
         self.remote_motion(lp, p.id, p.velocity);
         if self.minecart_improvements()
-            && self
-                .client
-                .replicas
-                .key_by_wire_i32(p.id)
-                .is_some_and(|key| lp.common.lv.bodies.carts.contains(key))
-            && let Some(r) = self.client.remote.as_mut()
+            && self.client.remote.is_some()
+            && let Some(key) = self.client.replicas.key_by_wire_i32(p.id)
+            && lp.common.lv.bodies.carts.contains(key)
         {
-            r.cart_lerps.insert(p.id, CartLerp::new());
+            self.client.replicas.set_cart_lerp(key, CartLerp::new());
         }
         self.move_remote_text_display(p.id, p.position, Some((rotation[0], rotation[1])));
         self.move_remote_interaction(p.id, p.position);
@@ -258,8 +255,8 @@ impl crate::game::ClientGame<'_> {
         let holder = match p.dest {
             0 => None,
             d if Some(d) == me => Some(Holder::Player),
-            d => match self.client.remote_knots.get(&(d as u32)) {
-                Some(&block) => Some(Holder::Knot(block)),
+            d => match self.client.knot_fence_by_wire(d as u32) {
+                Some(block) => Some(Holder::Knot(block)),
                 // Not a known knot yet: kept by id until the knot arrives.
                 None if self
                     .client

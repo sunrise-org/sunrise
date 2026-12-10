@@ -1723,7 +1723,13 @@ impl crate::game::ServerGame<'_> {
         let ench = &self.common.res.stations().enchantments;
         let rng = lp.common.lv.world.random.get_mut();
         for (req, level) in checks {
-            if req.is_none_or(|r| ench.condition(&r, level, &ctx, rng)) {
+            if req.is_none_or(|r| match ench.condition(&r, level, &ctx, rng) {
+                Ok(held) => held,
+                Err(error) => {
+                    log::warn!("armor stand enchantment condition refused: {error}");
+                    false
+                }
+            }) {
                 return true;
             }
         }

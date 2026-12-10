@@ -1,7 +1,7 @@
 //! The immutable world view used by mob simulation.
 use super::*;
-use crate::game::GameGameExt1 as _;
-use sunrise_sim::mobs::world::{BEES_STAY_IN_HIVE, MONSTERS_BURN, MobEnv};
+use crate::game::{GameGameExt1 as _, Side as _};
+use sunrise_sim::mobs::world::{BEES_STAY_IN_HIVE, EnvInputs, MONSTERS_BURN, MobEnv};
 use sunrise_world::environment_attributes::Attribute;
 
 /// Side-specific inputs supplied to [`Game::mob_world_base_with`] by server or client.
@@ -41,18 +41,50 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
         let levels = self.weather_levels(lp, 1.0);
         let (raining, thundering) = sunrise_level::world::weather_flags(levels);
         let environment = self.dim_environment(lp);
+        let dimension_type = self.dimension_type(lp);
+        let clocks = if self
+            .side_state()
+            .side_remote_named_clock_time("minecraft:overworld")
+            .is_some()
+        {
+            let layout = std::sync::Arc::clone(self.ui.clocks.layout());
+            let totals: std::sync::Arc<[i64]> = self
+                .ui
+                .clocks
+                .iter()
+                .map(|(_, name, total, _)| {
+                    self.side_state()
+                        .side_remote_named_clock_time(name)
+                        .unwrap_or(total)
+                })
+                .collect();
+            sunrise_world::clock_layout::ClockValues::new(layout, totals)
+                .expect("one total per layout clock")
+        } else {
+            self.ui.clocks.loot_values()
+        };
         let clock = |name: &str| {
             self.side_state()
                 .side_remote_named_clock_time(name)
-                .unwrap_or_else(|| self.ui.clocks.total_by_name(name).unwrap_or(0))
+                .unwrap_or_else(|| clocks.total_by_name(name).unwrap_or(0))
         };
         let dimension_bool = |attribute: &Attribute| {
             sunrise_sim::mobs::world::dimension_bool(environment, attribute, levels, &clock)
         };
         let monsters_burn = dimension_bool(&MONSTERS_BURN);
+        let bees_stay_in_hive = dimension_bool(&BEES_STAY_IN_HIVE);
+        let sky_darken = self.sky_darken(lp);
         let env = MobEnv {
-            sky_darken: self.sky_darken(lp),
-            bees_stay_in_hive: dimension_bool(&BEES_STAY_IN_HIVE),
+            sky_darken,
+            bees_stay_in_hive,
+            inputs: Some(EnvInputs {
+                environment,
+                rain: levels.0,
+                thunder: levels.1,
+                clocks,
+                dim: dimension_type,
+                biome_zoom: Some(self.side_state().streaming_state(lp).biome_zoom),
+            }),
         };
         let nearest_player = params
             .player
@@ -92,7 +124,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
             rides: params.rides,
             others_villagers: None,
             others_solid: None,
-            daylight: env.sky_darken < 4,
+            daylight: !dimension_type.has_fixed_time && sky_darken < 4,
             monsters_burn,
             env,
             game_time: self.level_data.game_time,
@@ -124,7 +156,7 @@ pub trait WorldViewExt<'__sg>: crate::game::SideGame<'__sg> {
                 .ui
                 .rules
                 .int_at(sunrise_game_data::gamerules::vanilla::MAX_ENTITY_CRAMMING),
-            dimension_type: self.dimension_type(lp),
+            dimension_type,
             world_seed: self.level.seed,
             sea_level: lp.common.lv.dim().sea_level(),
             teams: params.teams,

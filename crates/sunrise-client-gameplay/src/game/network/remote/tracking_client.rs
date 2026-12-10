@@ -1,6 +1,6 @@
 use super::*;
 use crate::game::client_side::{replica_facts::EndpointFact, replicas::LivePose};
-use mod_api::{__private::entity_types as vt, EntityId};
+use mod_api::{__private::entity_types as vt, EntityId, EntityTypeKey};
 use sunrise_client::particles::TrackingBody;
 use sunrise_core::geometry::Aabb;
 use sunrise_sim::{
@@ -25,7 +25,7 @@ impl crate::game::ClientGame<'_> {
             .remote
             .as_ref()
             .is_some_and(|remote| match holder {
-                Holder::Entity(id) => remote.entities.contains_key(&(id as i32)),
+                Holder::Entity(id) => self.client.has_remote_replica(id as i32),
                 Holder::Player(uuid) => {
                     remote.profile == uuid || remote.level_players.values().any(|p| *p == uuid)
                 }
@@ -64,7 +64,7 @@ impl crate::game::ClientGame<'_> {
                 height,
             });
         }
-        let (kind, last_position) = remote.tracked(id)?;
+        let (kind, last_position) = self.client.tracked(id)?;
         let eid = id as u32;
         let key = self.client.replicas.key_by_wire_i32(id);
         let view = self.client.replica_store.view();
@@ -114,16 +114,8 @@ impl crate::game::ClientGame<'_> {
             }
             "minecraft:splash_potion"
             | "minecraft:lingering_potion"
-            | "minecraft:experience_bottle" => self.replica_position(key?)?,
-            "minecraft:fishing_bobber" => {
-                let hook = self
-                    .client
-                    .remote_hooks
-                    .iter()
-                    .find(|hook| hook.id == eid)?;
-                let Vec3 { x, y, z } = hook.position;
-                [x, y, z]
-            }
+            | "minecraft:experience_bottle"
+            | "minecraft:fishing_bobber" => self.replica_position(key?)?,
             _ => self
                 .client
                 .text_displays
@@ -191,13 +183,6 @@ impl crate::game::ClientGame<'_> {
         if let Some(c) = self.client.remote_clouds.iter().find(|c| c.id == eid) {
             return Some(c.at);
         }
-        if let Some(h) = self.client.remote_hooks.iter().find(|h| h.id == eid) {
-            return Some([h.position.x, h.position.y, h.position.z]);
-        }
-        if let Some(&fence) = self.client.remote_knots.get(&eid) {
-            let p = sunrise_sim::mobs::leash::knot_state(fence).position;
-            return Some([p.x, p.y, p.z]);
-        }
         None
     }
     pub fn spawn_entity(
@@ -226,6 +211,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             self.common.res.mob_types().get(kind).cloned()
         };
+        let mob_kind_key = mob_type.as_ref().map(|t| t.type_key);
+        let is_mob_body = mob_type.is_some() && kind != "minecraft:player";
         self.retire_replica(lp, id);
         let mob = mob_type.map(|t| {
             // The window's copy of the server's mob: no mod part goals —
@@ -256,6 +243,8 @@ impl crate::game::ClientGame<'_> {
         let key = self.admit_replica(
             id,
             kind,
+            mob_kind_key,
+            is_mob_body,
             uuid,
             bounds,
             at,
@@ -291,10 +280,6 @@ impl crate::game::ClientGame<'_> {
         }
         if let Some(r) = self.client.remote.as_mut() {
             r.synced_attributes.remove(&id);
-            r.entities.insert(
-                id,
-                Tracked::new(kind.to_owned(), position, tracked_yaw, tracked_pitch),
-            );
         }
     }
 
@@ -351,14 +336,18 @@ impl crate::game::ClientGame<'_> {
         &mut self,
         wire: i32,
         kind: &str,
+        mob_kind_key: Option<EntityTypeKey>,
+        is_mob_body: bool,
         uuid: [i32; 4],
         bounds: Aabb,
         at: Vec3,
         [yaw, pitch, head]: [f32; 3],
     ) -> Option<EntityKey> {
         let id = EntityId::from_wire(wire)?;
-        let Some(kind_key) =
-            kind_by_name(kind).or_else(|| mod_api::__private::resolved_entity_type_key(kind))
+        let Some(kind_key) = vt::vanilla_key(kind)
+            .or(mob_kind_key)
+            .or_else(|| mod_api::__private::resolved_entity_type_key(kind))
+            .or_else(|| kind_by_name(kind))
         else {
             log::warn!("Sunrise: entity {wire} of unknown type {kind} has no replica");
             return None;
@@ -392,7 +381,7 @@ impl crate::game::ClientGame<'_> {
             key,
             EndpointFact {
                 is_player: kind_key == vt::PLAYER,
-                is_mob: traits.is_some_and(|t| t.is_mob),
+                is_mob: traits.map_or(is_mob_body, |t| t.is_mob),
                 membership: Membership::Ticking,
                 ..EndpointFact::new(kind_key)
             },

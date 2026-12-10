@@ -35,6 +35,7 @@ use sunrise_sim::health::{Attack, HurtSource};
 use sunrise_sim::mobs::{Damage, DamageKind, Who};
 use sunrise_sim::store::key::EntityKey;
 use sunrise_world::enchant_values::eval_json_level_value;
+use sunrise_world::loot::bind::GenerationSources;
 use sunrise_world::{fluid::FluidKind, level::LevelAccess, registry::BlockStateId};
 
 /// The key of the mob, dragon, armor stand, boat or minecart that wire id `id` names in the level in place.
@@ -85,14 +86,22 @@ impl PlayerSlot {
     }
 }
 
-/// `ApplyEntityImpulse`'s impulse for an entity looking along `yaw` and
-/// `pitch`: the effect's `direction` turned by the look
-/// (`Entity.getLookQuaternion`: pitch about x, then yaw about y), scaled by
-/// `coordinate_scale` and the level's `magnitude`.
-pub(in crate::game) fn look_impulse(effect: &Value, level: u32, yaw: f32, pitch: f32) -> Vec3 {
+/// `ApplyEntityImpulse`'s impulse along `yaw` and `pitch`, scaled by `coordinate_scale` and `magnitude`.
+pub(in crate::game) fn look_impulse(
+    effect: &Value,
+    level: u32,
+    yaw: f32,
+    pitch: f32,
+    sources: &dyn GenerationSources,
+) -> Vec3 {
     let vec3 = |key: &str| [0, 1, 2].map(|i| effect[key][i].as_f64().unwrap_or(0.0));
     let (d, scale) = (vec3("direction"), vec3("coordinate_scale"));
-    let magnitude = f64::from(eval_json_level_value(&effect["magnitude"], level));
+    let magnitude = f64::from(
+        eval_json_level_value(&effect["magnitude"], level, sources).unwrap_or_else(|error| {
+            log::warn!("enchantment impulse magnitude refused: {error}");
+            0.0
+        }),
+    );
     // JOML Quaternionf.rotationY(...).rotateX(...).transform(Vector3d):
     // quaternion and matrix coefficients round to float before multiplying
     // the double direction. Do not replace this with double Euler rotation.
@@ -689,7 +698,13 @@ impl ServerGame<'_> {
                         .map(|at| self.enchantment_sees_sky(lp, at));
                 }
                 if entry.get("requirements").is_some_and(|req| {
-                    !enchantments.condition(req, *level, &ctx, lp.common.lv.world.random.get_mut())
+                    !requirement_holds(
+                        &enchantments,
+                        req,
+                        *level,
+                        &ctx,
+                        lp.common.lv.world.random.get_mut(),
+                    )
                 }) {
                     continue;
                 }
@@ -795,6 +810,54 @@ impl ServerGame<'_> {
         }
     }
 
+    pub(in crate::game) fn eval_enchant_level_value(&self, value: &Value, level: u32) -> f32 {
+        let result = match self.server.world_tables.0.as_ref() {
+            Some(tables) => {
+                let sources = crate::game::loot_facts::generation_sources(
+                    tables.tag_generation(),
+                    server_world_items!(self),
+                );
+                eval_json_level_value(value, level, &sources)
+            }
+            None => {
+                let sources = self
+                    .stations()
+                    .enchantments
+                    .generation_sources(Some(server_world_items!(self)));
+                eval_json_level_value(value, level, &sources)
+            }
+        };
+        result.unwrap_or_else(|error| {
+            log::warn!("enchantment level value refused: {error}");
+            0.0
+        })
+    }
+
+    pub(in crate::game) fn enchant_look_impulse(
+        &self,
+        effect: &Value,
+        level: u32,
+        yaw: f32,
+        pitch: f32,
+    ) -> Vec3 {
+        match self.server.world_tables.0.as_ref() {
+            Some(tables) => {
+                let sources = crate::game::loot_facts::generation_sources(
+                    tables.tag_generation(),
+                    server_world_items!(self),
+                );
+                look_impulse(effect, level, yaw, pitch, &sources)
+            }
+            None => {
+                let sources = self
+                    .stations()
+                    .enchantments
+                    .generation_sources(Some(server_world_items!(self)));
+                look_impulse(effect, level, yaw, pitch, &sources)
+            }
+        }
+    }
+
     pub fn apply_post_attack(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -805,7 +868,6 @@ impl ServerGame<'_> {
         slot: Option<EquipmentSlot>,
     ) {
         let target = self.post_attack_target(lp, affected);
-        let value = |key: &str| eval_json_level_value(&effect[key], level);
         match effect["type"]
             .as_str()
             .map(|kind| kind.trim_start_matches("minecraft:"))
@@ -816,7 +878,8 @@ impl ServerGame<'_> {
                 }
             }
             Some("ignite") => {
-                let ticks = (value("duration") * 20.0) as i32;
+                let ticks =
+                    (self.eval_enchant_level_value(&effect["duration"], level) * 20.0) as i32;
                 match target {
                     Some(target @ (Target::Player | Target::Guest(_))) => {
                         self.for_player(lp, target, |_game, lp| {
@@ -871,8 +934,9 @@ impl ServerGame<'_> {
                 let knockback = if effect["knockback_multiplier"].is_null() {
                     1.0
                 } else {
-                    value("knockback_multiplier")
+                    self.eval_enchant_level_value(&effect["knockback_multiplier"], level)
                 };
+                let radius = self.eval_enchant_level_value(&effect["radius"], level);
                 let attributed = holder.filter(|_| effect["attribute_to_user"] == true);
                 let cause = super::wind::BurstCause {
                     source: attributed,
@@ -881,7 +945,7 @@ impl ServerGame<'_> {
                 let _ = self.wind_burst(
                     lp,
                     feet,
-                    value("radius"),
+                    radius,
                     knockback,
                     super::wind::Source::WIND_BURST.with_cause(cause),
                 );
@@ -890,7 +954,10 @@ impl ServerGame<'_> {
                 let Some(target) = target else {
                     return;
                 };
-                let (min, max) = (value("min_damage"), value("max_damage"));
+                let (min, max) = (
+                    self.eval_enchant_level_value(&effect["min_damage"], level),
+                    self.eval_enchant_level_value(&effect["max_damage"], level),
+                );
                 let Some(damage) = self.with_damage_victim_random(lp, affected, |random| {
                     if min >= max {
                         min
@@ -928,7 +995,7 @@ impl ServerGame<'_> {
                 let (Some(holder), Some(slot)) = (holder, slot) else {
                     return;
                 };
-                let amount = value("amount") as i32;
+                let amount = self.eval_enchant_level_value(&effect["amount"], level) as i32;
                 match self.post_attack_target(lp, holder) {
                     Some(target @ (Target::Player | Target::Guest(_))) => {
                         self.for_player(lp, target, |game, lp| {
@@ -1067,7 +1134,7 @@ impl ServerGame<'_> {
                     ..Default::default()
                 };
                 if entry.get("requirements").is_none_or(|r| {
-                    table.condition(r, *level, &ctx, lp.common.lv.world.random.get_mut())
+                    requirement_holds(&table, r, *level, &ctx, lp.common.lv.world.random.get_mut())
                 }) {
                     let invocation = EntityEffectUse {
                         stack,
@@ -1202,7 +1269,13 @@ impl ServerGame<'_> {
                         ..Default::default()
                     };
                     entry.get("requirements").is_none_or(|r| {
-                        table.condition(r, level, &ctx, lp.common.lv.world.random.get_mut())
+                        requirement_holds(
+                            &table,
+                            r,
+                            level,
+                            &ctx,
+                            lp.common.lv.world.random.get_mut(),
+                        )
                     })
                 };
                 if !applies {
@@ -1249,22 +1322,22 @@ impl ServerGame<'_> {
         if ids.is_empty() {
             return;
         }
+        let min_duration = self.eval_enchant_level_value(&effect["min_duration"], level);
+        let max_duration = self.eval_enchant_level_value(&effect["max_duration"], level);
+        let min_amplifier = self.eval_enchant_level_value(&effect["min_amplifier"], level);
+        let max_amplifier = self.eval_enchant_level_value(&effect["max_amplifier"], level);
         let Some((pick, ticks, amplifier)) =
             self.with_damage_victim_random(lp, affected, |random| {
                 let pick = random.next_int_bound(ids.len() as i32).unwrap_or(0) as usize;
-                let mut between = |min: &str, max: &str| {
-                    let (lo, hi) = (
-                        eval_json_level_value(&effect[min], level),
-                        eval_json_level_value(&effect[max], level),
-                    );
+                let mut between = |lo: f32, hi: f32| {
                     if lo >= hi {
                         lo
                     } else {
                         random.next_float() * (hi - lo) + lo
                     }
                 };
-                let ticks = round_f32(between("min_duration", "max_duration") * 20.0);
-                let amplifier = round_f32(between("min_amplifier", "max_amplifier")).max(0);
+                let ticks = round_f32(between(min_duration, max_duration) * 20.0);
+                let amplifier = round_f32(between(min_amplifier, max_amplifier)).max(0);
                 (pick, ticks, amplifier)
             })
         else {
@@ -1721,7 +1794,13 @@ impl ServerGame<'_> {
                         ..Default::default()
                     };
                     if entry.get("requirements").is_some_and(|r| {
-                        !table.condition(r, level, &ctx, lp.common.lv.world.random.get_mut())
+                        !requirement_holds(
+                            &table,
+                            r,
+                            level,
+                            &ctx,
+                            lp.common.lv.world.random.get_mut(),
+                        )
                     }) {
                         continue;
                     }
@@ -1933,9 +2012,12 @@ impl ServerGame<'_> {
             if moved || changed[i] {
                 disks.extend(location_disks(
                     &self.stations().enchantments,
+                    server_world_items!(self),
+                    "minecraft:player",
                     std::iter::once((&lp.common.pl.armor[i], slots[i])),
                     on_ground,
                     riding,
+                    lp.common.lv.world.random.get_mut(),
                 ));
             }
         }
@@ -2079,9 +2161,12 @@ impl ServerGame<'_> {
             .map(|(_, item)| item);
         let disks = location_disks(
             &self.stations().enchantments,
+            server_world_items!(self),
+            "minecraft:armor_stand",
             equipment,
             stand.ground.on_ground,
             stand.vehicle.is_some(),
+            lp.common.lv.world.random.get_mut(),
         );
         for (effect, level) in disks {
             self.replace_disk(lp, &effect, level, at, who);
@@ -2111,8 +2196,8 @@ impl ServerGame<'_> {
                 .insert(k.clone(), v.as_str().unwrap_or("").to_owned());
         }
         let new = registry.resolve(&state).unwrap_or(default);
-        let radius = eval_json_level_value(&effect["radius"], level) as i32;
-        let height = eval_json_level_value(&effect["height"], level) as i32;
+        let radius = self.eval_enchant_level_value(&effect["radius"], level) as i32;
+        let height = self.eval_enchant_level_value(&effect["height"], level) as i32;
         let offset = cell_offset(effect);
         let center = [0, 1, 2].map(|i| at[i].floor() as i32 + offset[i]);
         let event = effect["trigger_game_event"].as_str() == Some("minecraft:block_place");
@@ -2248,14 +2333,39 @@ impl ServerGame<'_> {
     }
 }
 
-/// `EnchantmentHelper.runLocationChangedEffects`: the replace-disk effects of
-/// active equipment slots, with the wearer's ground/passenger requirements.
+fn requirement_holds(
+    enchantments: &Enchantments,
+    req: &Value,
+    level: u32,
+    ctx: &EffectContext<'_>,
+    random: &mut impl RandomSource,
+) -> bool {
+    match enchantments.condition(req, level, ctx, random) {
+        Ok(held) => held,
+        Err(error) => {
+            log::warn!("enchantment condition refused: {error}");
+            false
+        }
+    }
+}
+
+/// `EnchantmentHelper.runLocationChangedEffects`: the replace-disk effects of active equipment slots.
 pub(in crate::game::server_side) fn location_disks<'a>(
     enchantments: &Enchantments,
+    items: &Items,
+    entity_type: &str,
     equipment: impl IntoIterator<Item = (&'a Option<ItemStack>, &'static str)>,
     on_ground: bool,
     riding: bool,
+    random: &mut impl RandomSource,
 ) -> Vec<(Value, u32)> {
+    let ctx = EffectContext {
+        items: Some(items),
+        this: Some(entity_type),
+        grounded: Some(on_ground),
+        riding,
+        ..Default::default()
+    };
     let mut disks = Vec::new();
     for (stack, slot) in equipment {
         let Some(stack) = stack else { continue };
@@ -2276,7 +2386,9 @@ pub(in crate::game::server_side) fn location_disks<'a>(
                 .flatten()
             {
                 if effect["effect"]["type"] == "minecraft:replace_disk"
-                    && location_requirements(&effect["requirements"], on_ground, riding)
+                    && effect.get("requirements").is_none_or(|req| {
+                        requirement_holds(enchantments, req, *level, &ctx, random)
+                    })
                 {
                     disks.push((effect["effect"].clone(), *level));
                 }
@@ -2286,8 +2398,7 @@ pub(in crate::game::server_side) fn location_disks<'a>(
     disks
 }
 
-/// Soul Speed's `attribute` effects at `level` (attribute, id, amount, operation),
-/// the id taking the boots slot like `EnchantmentAttributeEffect.idForSlot`.
+/// Soul Speed's `attribute` effects at `level` (attribute, id, amount, operation) for the boots slot.
 pub(in crate::game::server_side) fn soul_speed_modifiers(
     enchantments: &Enchantments,
     level: u32,
@@ -2295,16 +2406,22 @@ pub(in crate::game::server_side) fn soul_speed_modifiers(
     let Some(e) = enchantments.get("minecraft:soul_speed") else {
         return Vec::new();
     };
+    let sources = enchantments.generation_sources(None);
     e.effects["minecraft:location_changed"][0]["effect"]["effects"]
         .as_array()
         .into_iter()
         .flatten()
         .filter(|a| a["type"] == "minecraft:attribute")
         .map(|a| {
+            let amount =
+                eval_json_level_value(&a["amount"], level, &sources).unwrap_or_else(|error| {
+                    log::warn!("soul speed modifier amount refused: {error}");
+                    0.0
+                });
             (
                 a["attribute"].as_str().unwrap_or("").to_owned(),
                 format!("{}/feet", a["id"].as_str().unwrap_or("")),
-                f64::from(eval_json_level_value(&a["amount"], level)),
+                f64::from(amount),
                 a["operation"].as_str().unwrap_or("add_value").to_owned(),
             )
         })
@@ -2320,31 +2437,6 @@ pub(in crate::game::server_side) fn cell_offset(v: &Value) -> [i32; 3] {
             .map_or(0, |n| n as i32)
     };
     [at(0), at(1), at(2)]
-}
-/// The loot-condition subset a `location_changed` effect requires of the
-/// wearer: standing on the ground and not riding (frost walker).
-pub(in crate::game::server_side) fn location_requirements(
-    req: &Value,
-    on_ground: bool,
-    riding: bool,
-) -> bool {
-    match req["type"].as_str().unwrap_or("") {
-        "" if req.is_null() => true,
-        "minecraft:all_of" => req["terms"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .all(|t| location_requirements(t, on_ground, riding)),
-        "minecraft:inverted" => !location_requirements(&req["term"], on_ground, riding),
-        "minecraft:entity_properties" => {
-            let p = &req["predicate"];
-            p["minecraft:flags"]["is_on_ground"]
-                .as_bool()
-                .is_none_or(|v| v == on_ground)
-                && (p["minecraft:vehicle"].is_null() || riding)
-        }
-        _ => false,
-    }
 }
 
 /// `LivingEntity.collectEquipmentChanges`: which armor slots differ from the
@@ -2507,25 +2599,25 @@ impl ServerGame<'_> {
         effect: &serde_json::Value,
         level: u32,
     ) {
-        let amount = || eval_json_level_value(&effect["amount"], level);
         match effect["type"].as_str() {
             Some("minecraft:all_of") => {
                 for e in effect["effects"].as_array().into_iter().flatten() {
                     self.apply_piercing_effect(lp, e, level);
                 }
             }
-            Some("minecraft:change_item_damage") => self.damage_held(lp, amount() as u32),
+            Some("minecraft:change_item_damage") => {
+                let damage = self.eval_enchant_level_value(&effect["amount"], level) as u32;
+                self.damage_held(lp, damage);
+            }
             Some("minecraft:apply_exhaustion") => {
+                let exhaustion = self.eval_enchant_level_value(&effect["amount"], level);
                 if let Some(p) = lp.common.pl.player.as_mut() {
-                    p.cause_food_exhaustion(amount());
+                    p.cause_food_exhaustion(exhaustion);
                 }
             }
-            // The direction turned by the look (`Entity.getLookQuaternion`:
-            // pitch about x, then yaw about y), scaled by coordinate_scale
-            // and the magnitude, added to the velocity (the guest's client
-            // is told of it by `guest_hit_by`).
             Some("minecraft:apply_impulse") => {
-                let impulse = look_impulse(effect, level, lp.common.pl.yaw, lp.common.pl.pitch);
+                let impulse =
+                    self.enchant_look_impulse(effect, level, lp.common.pl.yaw, lp.common.pl.pitch);
                 if let Some(p) = lp.common.pl.player.as_mut() {
                     p.velocity = p.velocity.add_vector(impulse);
                 }
@@ -2801,6 +2893,7 @@ pub(in crate::game) mod tests {
                     &sunrise_items::enchant::EffectContext::default(),
                     &mut l_rng,
                 )
+                .unwrap()
                 .then(|| enchantment_sound(&sound, 1, &mut w_rng).unwrap().2);
             let want_pitch = (expected_level.next_float() < 0.35)
                 .then(|| expected_wearer.next_float() * (1.0 - 0.6) + 0.6);
@@ -2864,7 +2957,9 @@ pub(in crate::game) mod impulse_rounding_tests {
     fn impulse_matches_pinned_joml_components() {
         let effect =
             serde_json::json!({"direction":[0,0,1],"coordinate_scale":[1,1,1],"magnitude":1});
-        let v = super::look_impulse(&effect, 1, 45.0, 30.0);
+        let ench = super::Enchantments::default();
+        let sources = ench.generation_sources(None);
+        let v = super::look_impulse(&effect, 1, 45.0, 30.0, &sources);
         assert_eq!(
             [v.x, v.y, v.z],
             [-0.6123724579811096, -0.4999999701976776, 0.6123723983764648]

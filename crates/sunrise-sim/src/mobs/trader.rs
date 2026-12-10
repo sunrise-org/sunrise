@@ -107,16 +107,11 @@ impl Goal for DrinkItem {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        // Level.isDarkOutside / isBrightOutside: a dimension with a fixed
-        // time (the Nether and the End) is neither dark nor bright outside,
-        // so neither potion is drunk.
-        if cx.w.dimension_type.has_fixed_time {
-            return false;
-        }
+        // Fixed-time dimensions are neither dark nor bright outside.
         if self.dark {
-            !cx.w.daylight && !invisible(m)
+            cx.w.is_dark_outside() && !invisible(m)
         } else {
-            cx.w.daylight && invisible(m)
+            cx.w.is_bright_outside() && invisible(m)
         }
     }
     #[inline]
@@ -429,6 +424,7 @@ mod tests {
                 };
                 let mut night = w.clone();
                 night.daylight = false;
+                night.env.sky_darken = 11;
                 night.dimension_type = DimensionFacts::overworld();
                 assert_eq!(
                     decide(&night, &mut m, &mut potion, &mut milk),
@@ -445,6 +441,7 @@ mod tests {
                     .push(crate::mobs::StoredEffect::new(INVISIBILITY, 3600, 0));
                 let mut day = w.clone();
                 day.daylight = true;
+                day.env.sky_darken = 0;
                 day.dimension_type = DimensionFacts::overworld();
                 assert_eq!(decide(&day, &mut m, &mut potion, &mut milk), (false, true));
                 let mut end_bright = day.clone();

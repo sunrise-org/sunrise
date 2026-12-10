@@ -243,6 +243,28 @@ pub fn pack_entity_dirty(
     push_wire_entries(wire, out);
 }
 
+pub(crate) fn pack_entity_non_default_parts(
+    kind: EntityTypeKey,
+    base: &SyncedBase,
+    cold: Option<&ColdBase>,
+    body: &FamilyBody,
+    out: &mut Vec<DataEntry>,
+) {
+    let Some(spec) = entity_pack_spec(kind) else {
+        return;
+    };
+    let source = EntityPackSource {
+        spec,
+        base,
+        cold,
+        body,
+    };
+    let indices = spec.layout.slots.iter().map(|s| s.index);
+    let mut wire = Vec::new();
+    pack_non_default(indices, &source, &mut wire);
+    push_wire_entries(wire, out);
+}
+
 pub fn pack_entity_non_default(
     store: &EntityStore<ServerOccupant>,
     key: EntityKey,
@@ -251,19 +273,7 @@ pub fn pack_entity_non_default(
     let (Some(base), Some(body)) = (store.base(key), store.body(key)) else {
         return;
     };
-    let Some(spec) = entity_pack_spec(base.kind) else {
-        return;
-    };
-    let source = EntityPackSource {
-        spec,
-        base: base.synced(),
-        cold: store.cold(key),
-        body,
-    };
-    let indices = spec.layout.slots.iter().map(|s| s.index);
-    let mut wire = Vec::new();
-    pack_non_default(indices, &source, &mut wire);
-    push_wire_entries(wire, out);
+    pack_entity_non_default_parts(base.kind, base.synced(), store.cold(key), body, out);
 }
 
 pub fn entity_pairing_snapshot(
@@ -298,7 +308,7 @@ fn pack_player_parts_dirty(
     push_wire_entries(wire, out);
 }
 
-fn pack_player_parts_non_default(
+pub(crate) fn pack_player_parts_non_default(
     base: &SyncedBase,
     cold: &ColdBase,
     slots: &PlayerSyncedSlots,

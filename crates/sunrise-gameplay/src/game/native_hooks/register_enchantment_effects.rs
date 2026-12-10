@@ -538,6 +538,7 @@ mod tests {
                             let mut golem_key = None;
                             let mut damage_with = |levels: &[(&str, u32)]| {
                                 if let Some(previous) = golem_key.take() {
+                                    game.ensure_host_store_scope(lp);
                                     let pin = game
                                         .server
                                         .levels

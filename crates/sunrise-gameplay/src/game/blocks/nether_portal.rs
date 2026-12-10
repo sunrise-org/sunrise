@@ -182,6 +182,13 @@ pub struct PendingPortal {
     pub cause: TravelCause,
 }
 
+/// A pending crossing imported one-way from a legacy `data/sunrise_portal_arrivals.dat` file.
+#[derive(Clone, Debug)]
+pub struct LegacyPortalArrival {
+    pub plan: Plan,
+    pub tag: Tag,
+}
+
 /// A raised crossing's portal facts, read back while the transfer boundary drains it.
 #[derive(Debug, Default)]
 struct TransferNote {
@@ -204,6 +211,8 @@ pub struct Portals {
     /// Positions before this tick's moves, by entity id.
     pub(in crate::game) before: FxHashMap<u32, Vec3>, // LOOKUP
     pub pending: Vec<PendingPortal>,
+    pub legacy_arrivals: Vec<LegacyPortalArrival>,
+    legacy_imported: bool,
     transfers: FxHashMap<ActorRef, TransferNote>, // LOOKUP
     /// The vehicles server players ride that went through a portal this
     /// tick, in their level, with their entry: they carry their riders
@@ -293,6 +302,44 @@ impl Portals {
         self.transfers
             .remove(&root)
             .map_or_else(Vec::new, |note| note.remount)
+    }
+
+    /// Imports any legacy `data/sunrise_portal_arrivals.dat` entries once and removes the retired file on success.
+    pub(in crate::game) fn import_legacy_from_root(
+        &mut self,
+        root: &sunrise_sim::save::root::RootHandle,
+    ) -> usize {
+        if self.legacy_imported {
+            return 0;
+        }
+        self.legacy_imported = true;
+        let rel = legacy_arrivals_rel();
+        let tag = match root.read_dat(&rel) {
+            Ok(Some(tag)) => tag,
+            Ok(None) => return 0,
+            Err(e) => {
+                log::warn!("legacy portal arrivals were not read: {e}");
+                return 0;
+            }
+        };
+        let Some(Tag::List(list)) = tag.get("arrivals") else {
+            log::warn!("legacy portal arrivals file is malformed: missing arrivals list");
+            return 0;
+        };
+        let mut imported = Vec::with_capacity(list.len());
+        for entry in list {
+            let Some(arrival) = legacy_arrival_from_tag(entry) else {
+                log::warn!("legacy portal arrivals file has a malformed entry; keeping file");
+                return 0;
+            };
+            imported.push(arrival);
+        }
+        let count = imported.len();
+        self.legacy_arrivals.extend(imported);
+        if let Err(e) = root.remove(&rel) {
+            log::warn!("legacy portal arrivals file was not removed after import: {e}");
+        }
+        count
     }
 }
 
@@ -385,6 +432,105 @@ pub(in crate::game) fn end_portal_rotation(
         (yaw + spawn[0], pitch + spawn[1])
     };
     [yaw, pitch.clamp(-90.0, 90.0)]
+}
+
+fn legacy_arrivals_rel() -> sunrise_sim::save::root::RelPath {
+    sunrise_sim::save::root::RelPath::new("data/sunrise_portal_arrivals.dat")
+        .expect("a plain relative path")
+}
+
+/// Decodes one legacy `sunrise_portal_arrivals.dat` entry matching the pre-Giga schema.
+fn legacy_arrival_from_tag(a: &Tag) -> Option<LegacyPortalArrival> {
+    let int = |k: &str| match a.get(k) {
+        Some(Tag::Int(v)) => Some(*v),
+        _ => None,
+    };
+    let float = |k: &str| match a.get(k) {
+        Some(Tag::Float(v)) => Some(f32::from_bits(*v)),
+        _ => None,
+    };
+    let double = |k: &str| match a.get(k) {
+        Some(Tag::Double(v)) => Some(f64::from_bits(*v)),
+        _ => None,
+    };
+    let dim = Dim::named(&sunrise_sim::save::text(a.get("dimension"))?);
+    let (Some(x), Some(y), Some(z), Some(tag)) = (int("x"), int("y"), int("z"), a.get("entity"))
+    else {
+        return None;
+    };
+    Some(LegacyPortalArrival {
+        plan: Plan {
+            dim,
+            approximate: BlockPos::new(x, y, z),
+            entry_x_axis: int("x_axis").unwrap_or(1) != 0,
+            offset: Vec3::new(
+                double("right").unwrap_or(0.5),
+                double("up").unwrap_or(0.0),
+                double("forward").unwrap_or(0.0),
+            ),
+            width: float("width").unwrap_or(0.25),
+            height: float("height").unwrap_or(0.25),
+            end: int("end").unwrap_or(0) != 0,
+            from_end: int("from_end").map_or(dim != Dim::End, |v| v != 0),
+        },
+        tag: tag.clone(),
+    })
+}
+
+fn move_legacy_passengers(tag: &mut Tag, by: Vec3, turn: f32) {
+    let Tag::Compound(c) = tag else {
+        return;
+    };
+    let Some(Tag::List(riders)) = c.get_mut(&"Passengers".into()) else {
+        return;
+    };
+    for rider in riders {
+        if let Some(at) = sunrise_sim::entity_nbt::position(rider) {
+            let [yaw, pitch] = sunrise_sim::entity_nbt::rotation(rider);
+            if let Tag::Compound(r) = rider {
+                r.insert(
+                    "Pos".into(),
+                    doubles([at.x + by.x, at.y + by.y, at.z + by.z]),
+                );
+                r.insert(
+                    "Rotation".into(),
+                    Tag::List(vec![
+                        Tag::Float((yaw + turn).to_bits()),
+                        Tag::Float(pitch.to_bits()),
+                    ]),
+                );
+            }
+        }
+        move_legacy_passengers(rider, by, turn);
+    }
+}
+
+fn set_legacy_arrival_pose(
+    tag: &mut Tag,
+    at: Vec3,
+    motion: Vec3,
+    [yaw, pitch]: [f32; 2],
+    yaw_turn: f32,
+) {
+    if let Some(was) = sunrise_sim::entity_nbt::position(tag) {
+        move_legacy_passengers(tag, at.subtract(was), yaw_turn);
+    }
+    if let Tag::Compound(c) = tag {
+        c.insert("Pos".into(), doubles([at.x, at.y, at.z]));
+        c.insert("Motion".into(), doubles([motion.x, motion.y, motion.z]));
+        c.insert(
+            "Rotation".into(),
+            Tag::List(vec![Tag::Float(yaw.to_bits()), Tag::Float(pitch.to_bits())]),
+        );
+    }
+}
+
+fn preserve_legacy_arrival_cooldown(tag: &mut Tag) {
+    if let Tag::Compound(fields) = tag
+        && !matches!(fields.get(&"PortalCooldown".into()), Some(Tag::Int(delay)) if *delay > 0)
+    {
+        fields.insert("PortalCooldown".into(), Tag::Int(ENTITY_DELAY));
+    }
 }
 
 impl crate::game::ServerGame<'_> {
@@ -833,6 +979,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return;
         }
+        self.import_legacy_portal_arrivals();
         if vehicles {
             self.server.portals.before.clear();
         }
@@ -876,6 +1023,7 @@ impl crate::game::ServerGame<'_> {
         if let ServerOccupant::Entity(key) = at
             && self.common.is_logical_server()
         {
+            self.import_legacy_portal_arrivals();
             self.handle_entity_portal(lp, key);
         }
     }
@@ -1551,6 +1699,17 @@ impl crate::game::ServerGame<'_> {
         store.base(key).filter(|base| !base.is_removed())
     }
 
+    /// Imports any legacy `data/sunrise_portal_arrivals.dat` entries once per world and deletes the retired file.
+    pub(in crate::game) fn import_legacy_portal_arrivals(&mut self) {
+        if self.server.portals.legacy_imported || !self.common.is_logical_server() {
+            return;
+        }
+        let Ok(root) = self.server.session.0.root() else {
+            return;
+        };
+        self.server.portals.import_legacy_from_root(root);
+    }
+
     /// Whether a portal crossing still needs this level, without collecting its chunks.
     pub(in crate::game) fn has_portal_arrivals(&self, dim: Dim) -> bool {
         self.server
@@ -1558,6 +1717,12 @@ impl crate::game::ServerGame<'_> {
             .pending
             .iter()
             .any(|p| p.plan.dim == dim)
+            || self
+                .server
+                .portals
+                .legacy_arrivals
+                .iter()
+                .any(|a| a.plan.dim == dim)
     }
     /// The chunks of the crossings still waiting to land in `dim`, for the streaming `extra` areas that light them (vanilla's portal ticket).
     pub(in crate::game::server_side) fn arrival_chunks(&self, dim: Dim) -> Vec<(i32, i32)> {
@@ -1567,6 +1732,14 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter(|p| p.plan.dim == dim)
             .map(|p| (p.plan.approximate.x >> 4, p.plan.approximate.z >> 4))
+            .chain(
+                self.server
+                    .portals
+                    .legacy_arrivals
+                    .iter()
+                    .filter(|a| a.plan.dim == dim)
+                    .map(|a| (a.plan.approximate.x >> 4, a.plan.approximate.z >> 4)),
+            )
             .collect()
     }
     /// `ServerLevel.addDuringTeleport` for the crossings into the level in place: raised before its entities tick, they join at the next transfer drain.
@@ -1574,7 +1747,12 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
-        if !self.common.is_logical_server() || self.server.portals.pending.is_empty() {
+        if !self.common.is_logical_server() {
+            return;
+        }
+        self.import_legacy_portal_arrivals();
+        if self.server.portals.pending.is_empty() && self.server.portals.legacy_arrivals.is_empty()
+        {
             return;
         }
         sunrise_level::spans::time("resolve_arrivals", || self.resolve_arrivals(lp));
@@ -1584,6 +1762,7 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return;
         }
+        self.import_legacy_portal_arrivals();
         let to = lp.common.lv.store.lifetime();
         let mut i = 0;
         while i < self.server.portals.pending.len() {
@@ -1663,6 +1842,79 @@ impl crate::game::ServerGame<'_> {
                 },
             );
         }
+        if !self.server.portals.legacy_arrivals.is_empty() {
+            self.resolve_legacy_arrivals(lp);
+        }
+    }
+
+    fn resolve_legacy_arrivals(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let mut spawn_queue = Vec::new();
+        let mut i = 0;
+        while i < self.server.portals.legacy_arrivals.len() {
+            let plan = self.server.portals.legacy_arrivals[i].plan;
+            let (cx, cz) = (plan.approximate.x >> 4, plan.approximate.z >> 4);
+            let ready = plan.dim == lp.common.lv.dim()
+                && (-1..=1).all(|dz| (-1..=1).all(|dx| lp.lv.streaming.is_lit(cx + dx, cz + dz)));
+            if !ready {
+                i += 1;
+                continue;
+            }
+            let LegacyPortalArrival { plan, mut tag } =
+                self.server.portals.legacy_arrivals.remove(i);
+            let motion = sunrise_sim::entity_nbt::motion(&tag);
+            let [yaw, pitch] = sunrise_sim::entity_nbt::rotation(&tag);
+            let was_yaw = yaw;
+            let (at, motion, [yaw, pitch]) = if plan.end {
+                let at = self.end_portal_exit(lp, &plan);
+                if let Some(level) = LevelId::loaded(lp, self, lp.common.lv.dim()) {
+                    self.place_portal_ticket(lp, level, Self::chunk_of(at));
+                }
+                let turn = end_portal_rotation(
+                    !plan.from_end,
+                    [yaw, pitch],
+                    self.common.level.world_spawn_angle,
+                );
+                (at, motion, turn)
+            } else {
+                let exit = sunrise_level::spans::time("exit_portal", || {
+                    self.nether_exit_portal(lp, &plan)
+                });
+                let Some(exit) = exit else {
+                    continue;
+                };
+                let (at, rotation) = self.arrival(lp, &plan, exit);
+                (at, rotate_y(motion, -rotation), [yaw + rotation, pitch])
+            };
+            set_legacy_arrival_pose(&mut tag, at, motion, [yaw, pitch], yaw - was_yaw);
+            preserve_legacy_arrival_cooldown(&mut tag);
+            super::persist::mark_fresh(&mut tag);
+            spawn_queue.push((Self::chunk_of(at), tag));
+        }
+        if spawn_queue.is_empty() {
+            return;
+        }
+        let waiting = std::mem::take(&mut lp.common.lv.world.loaded_entities);
+        for (key, tag) in spawn_queue {
+            let pending = sunrise_level::world::PendingEntity::from(tag);
+            match lp
+                .common
+                .lv
+                .world
+                .loaded_entities
+                .iter_mut()
+                .find(|(k, _)| *k == key)
+            {
+                Some((_, tags)) => tags.push(pending),
+                None => lp
+                    .common
+                    .lv
+                    .world
+                    .loaded_entities
+                    .push((key, vec![pending])),
+            }
+        }
+        sunrise_level::spans::time("spawn_legacy_arrivals", || self.spawn_loaded_entities(lp));
+        lp.common.lv.world.loaded_entities.extend(waiting);
     }
 
     /// `FallingBlockEntity.tick`: block effects mark its portal, then `Entity.handlePortal` records its crossing before the landing branch runs; the block keeps falling in its level until the crossing drains.
@@ -1823,6 +2075,118 @@ pub mod tests {
             end_portal_rotation(false, [0.0, 80.0], [0.0, 30.0]),
             [0.0, 90.0]
         );
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn legacy_portal_arrivals_import_and_retire_dat_file() {
+        let legacy_payload = || {
+            let nether_entity = Tag::compound([
+                ("id", Tag::String("minecraft:cow".into())),
+                ("PortalCooldown", Tag::Int(300)),
+            ]);
+            let end_entity = Tag::compound([
+                ("id", Tag::String("minecraft:oak_boat".into())),
+                (
+                    "Passengers",
+                    Tag::List(vec![Tag::compound([(
+                        "id",
+                        Tag::String("minecraft:pig".into()),
+                    )])]),
+                ),
+            ]);
+            let nether_entry = Tag::compound([
+                ("dimension", Tag::String("minecraft:the_nether".into())),
+                ("x", Tag::Int(12)),
+                ("y", Tag::Int(64)),
+                ("z", Tag::Int(-8)),
+                ("x_axis", Tag::Int(0)),
+                ("right", Tag::Double(0.25f64.to_bits())),
+                ("up", Tag::Double(0.5f64.to_bits())),
+                ("forward", Tag::Double(0.0f64.to_bits())),
+                ("width", Tag::Float(0.9f32.to_bits())),
+                ("height", Tag::Float(1.4f32.to_bits())),
+                ("end", Tag::Int(0)),
+                ("from_end", Tag::Int(0)),
+                ("entity", nether_entity),
+            ]);
+            let end_entry = Tag::compound([
+                ("dimension", Tag::String("minecraft:the_end".into())),
+                ("x", Tag::Int(100)),
+                ("y", Tag::Int(50)),
+                ("z", Tag::Int(0)),
+                ("x_axis", Tag::Int(1)),
+                ("right", Tag::Double(0.0f64.to_bits())),
+                ("up", Tag::Double(0.0f64.to_bits())),
+                ("forward", Tag::Double(0.0f64.to_bits())),
+                ("width", Tag::Float(1.375f32.to_bits())),
+                ("height", Tag::Float(0.5625f32.to_bits())),
+                ("end", Tag::Int(1)),
+                ("from_end", Tag::Int(0)),
+                ("entity", end_entity),
+            ]);
+            Tag::compound([("arrivals", Tag::List(vec![nether_entry, end_entry]))])
+        };
+
+        // Missing file is a clean no-op.
+        let missing_dir = tempfile::TempDir::new().unwrap();
+        let missing_root =
+            sunrise_sim::save::root::RootHandle::new(missing_dir.path().to_path_buf());
+        let mut portals = Portals::default();
+        assert_eq!(portals.import_legacy_from_root(&missing_root), 0);
+        assert!(portals.legacy_arrivals.is_empty());
+
+        // Gzipped legacy file imports all arrivals and removes the retired .dat file.
+        let gzip_dir = tempfile::TempDir::new().unwrap();
+        let gzip_root = sunrise_sim::save::root::RootHandle::new(gzip_dir.path().to_path_buf());
+        let rel = legacy_arrivals_rel();
+        gzip_root.write_dat(&rel, legacy_payload()).unwrap();
+        assert!(gzip_root.exists(&rel));
+        let mut portals = Portals::default();
+        assert_eq!(portals.import_legacy_from_root(&gzip_root), 2);
+        assert_eq!(portals.legacy_arrivals.len(), 2);
+        assert_eq!(portals.legacy_arrivals[0].plan.dim, Dim::Nether);
+        assert_eq!(
+            portals.legacy_arrivals[0].plan.approximate,
+            BlockPos::new(12, 64, -8)
+        );
+        assert!(!portals.legacy_arrivals[0].plan.entry_x_axis);
+        assert!(!portals.legacy_arrivals[0].plan.end);
+        assert_eq!(portals.legacy_arrivals[1].plan.dim, Dim::End);
+        assert!(portals.legacy_arrivals[1].plan.end);
+        assert!(!portals.legacy_arrivals[1].plan.from_end);
+        assert!(!gzip_root.exists(&rel));
+
+        // Raw uncompressed NBT legacy file also imports cleanly and is removed.
+        let raw_dir = tempfile::TempDir::new().unwrap();
+        let raw_path = raw_dir.path().join(rel.as_str());
+        std::fs::create_dir_all(raw_path.parent().unwrap()).unwrap();
+        let raw_bytes = sunrise_core::nbt::write_named(
+            &sunrise_core::nbt::NamedTag {
+                name: "".into(),
+                tag: legacy_payload(),
+            },
+            sunrise_core::nbt::Limits::saved(),
+        )
+        .unwrap();
+        std::fs::write(&raw_path, raw_bytes).unwrap();
+        let raw_root = sunrise_sim::save::root::RootHandle::new(raw_dir.path().to_path_buf());
+        let mut portals = Portals::default();
+        assert_eq!(portals.import_legacy_from_root(&raw_root), 2);
+        assert_eq!(portals.legacy_arrivals.len(), 2);
+        assert!(!raw_path.exists());
+
+        // Corrupt bytes do not panic and keep the legacy file on disk.
+        let corrupt_dir = tempfile::TempDir::new().unwrap();
+        let corrupt_path = corrupt_dir.path().join(rel.as_str());
+        std::fs::create_dir_all(corrupt_path.parent().unwrap()).unwrap();
+        std::fs::write(&corrupt_path, b"not-valid-nbt").unwrap();
+        let corrupt_root =
+            sunrise_sim::save::root::RootHandle::new(corrupt_dir.path().to_path_buf());
+        let mut portals = Portals::default();
+        assert_eq!(portals.import_legacy_from_root(&corrupt_root), 0);
+        assert!(portals.legacy_arrivals.is_empty());
+        assert!(corrupt_path.exists());
     }
 }
 

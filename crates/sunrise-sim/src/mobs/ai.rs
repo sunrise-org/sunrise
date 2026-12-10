@@ -4457,7 +4457,10 @@ fn burn_undead(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<Mo
 #[sunrise_mod_api_macros::replaceable]
 fn sun_burn_tick(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
     // Mob.isSunBurnTick: the monsters_burn attribute, not the sky darkness.
-    if m.extra.client_side || !w.monsters_burn {
+    let monsters_burn = w
+        .env_bool(&super::world::MONSTERS_BURN, base.position())
+        .unwrap_or(w.monsters_burn);
+    if m.extra.client_side || !monsters_burn {
         return false;
     }
     let (x, y, z) = (
@@ -8861,6 +8864,7 @@ mod fox_screech_tests {
             with_test_world(&[], |w, types| {
                 let mut night = w.clone();
                 night.daylight = false;
+                night.env.sky_darken = 11;
                 let alone = sounds(&night, types);
                 assert_eq!(alone.len(), 200);
                 let screeches: Vec<_> = alone
@@ -8884,6 +8888,7 @@ mod fox_screech_tests {
 
                 let mut end = night.clone();
                 end.daylight = true;
+                end.env.sky_darken = 0;
                 end.dimension_type =
                     sunrise_world::dimension_type::DimensionFacts::vanilla("minecraft:the_end")
                         .unwrap();

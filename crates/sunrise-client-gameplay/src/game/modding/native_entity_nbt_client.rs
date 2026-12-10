@@ -105,15 +105,16 @@ impl ClientGame<'_> {
             return None;
         }
         let c = &self.common;
-        let tracked = remote.entities.get(&wire_id);
-        let kind = tracked.map(|t| t.kind.as_str());
+        let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
+        let base = self.client.replica_store.view().base(key)?;
+        let live = self.client.replicas.live_pose(key);
+        let kind = crate::game::client_side::replicas::replica_kind_name(base.kind);
         if kind == Some("minecraft:player") {
             return None;
         }
-        let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
         let uuid = match remote.general.rows.get(&wire_id) {
             Some(row) => uuid_ints(row.uuid),
-            None => uuid_ints(self.client.replica_store.base(key)?.uuid_u128()),
+            None => uuid_ints(base.uuid_u128()),
         };
         let items = self.items();
         let registry = c.pack.assets.registry;
@@ -371,9 +372,9 @@ impl ClientGame<'_> {
             }
             Some(Target::Knot(_)) | None => {
                 // These families use specialised client stores instead of a shared Target.
-                let t = tracked?;
-                let rotation = [t.yaw, t.pitch];
-                match t.kind.as_str() {
+                let kind = kind?;
+                let rotation = [base.yaw, base.pitch];
+                match kind {
                     kind if Shows::from_kind(kind).is_some() => {
                         let display = self.client.text_displays.0.get(&wire_id)?;
                         let mut tag = entity_nbt::entity_base_tag(
@@ -394,8 +395,8 @@ impl ClientGame<'_> {
                     }
                     "minecraft:area_effect_cloud" => {
                         let cloud = self.client.remote_clouds.iter().find(|e| e.id == id)?;
-                        // The synced particle is the rendered particle, not the saved custom
-                        // particle or potion contents which produced it on the server.
+                        let tick_count = live.map_or(0, |p| p.tick_count);
+                        // Synced particle is rendered, not the server's saved custom particle or potion contents.
                         area_effect_cloud_to_nbt(
                             &Breath {
                                 attachment_lifetime: Default::default(),
@@ -403,9 +404,9 @@ impl ClientGame<'_> {
                                 motion: [0.0; 3],
                                 fall_distance: 0.0,
                                 fire_ticks: 0,
-                                first_tick: t.tick_count == 0,
+                                first_tick: tick_count == 0,
                                 radius: cloud.radius,
-                                age: t.tick_count,
+                                age: tick_count,
                                 duration: -1,
                                 from_dragon: false,
                                 victims: Vec::new(),
@@ -416,9 +417,9 @@ impl ClientGame<'_> {
                         )
                     }
                     "minecraft:leash_knot" => {
-                        let block = *self.client.remote_knots.get(&id)?;
+                        let block = self.client.knot_fence_by_wire(id)?;
                         let at = leash::knot_state(block).position;
-                        entity_nbt::entity_base_tag(&t.kind, at, Vec3::ZERO, rotation, uuid, None)
+                        entity_nbt::entity_base_tag(kind, at, Vec3::ZERO, rotation, uuid, None)
                     }
                     _ => return None,
                 }

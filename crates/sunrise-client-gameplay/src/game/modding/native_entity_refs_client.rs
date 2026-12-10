@@ -168,8 +168,8 @@ impl crate::game::ClientGame<'_> {
             }
             PickKind::LocalPlayer => None,
             _ => {
-                let remote = self.client.remote.as_ref()?;
-                remote.tracked(member.id as i32)?;
+                self.client.remote.as_ref()?;
+                self.client.tracked(member.id as i32)?;
                 let key = self
                     .client
                     .replicas

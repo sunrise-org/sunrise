@@ -163,7 +163,6 @@ impl ServerGame<'_> {
         id: u32,
         state: TransferredEntityState,
     ) {
-        self.common.journal_arrival(&mut lp.common, id);
         let level = lp.common.lv.dim();
         self.common.entity_attachments.move_collider(id, level);
         if let Some(source) = state.journaled {

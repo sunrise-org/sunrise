@@ -832,8 +832,10 @@ pub(crate) mod tests {
             assert_eq!(pig.position, [9.5, 70.0, 8.0]);
             assert_eq!(pig.rotation.0, 90.0);
             assert!(pig.on_ground);
-            let r = game.client.remote.as_ref().unwrap();
-            assert!(r.tracked_entity(50).is_none(), "not in the player's world");
+            assert!(
+                game.client.tracked_entity(50).is_none(),
+                "not in the player's world"
+            );
             assert!(
                 lp.common.lv.bodies.mobs.iter().map(|(k, _)| k).all(|k| game
                     .client

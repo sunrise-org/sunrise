@@ -130,9 +130,8 @@ impl crate::game::ClientGame<'_> {
             .expect("boat key is live");
         let Some([x, y, z]) = self
             .client
-            .remote
-            .as_ref()
-            .and_then(|r| r.lerps.get(&(id as i32)))
+            .replicas
+            .lerp(key)
             .filter(|lerp| lerp.steps > 0)
             .map(|lerp| lerp.target)
         else {
@@ -140,11 +139,7 @@ impl crate::game::ClientGame<'_> {
         };
         let to = Vec3::new(x, y, z).add_vector(delta);
         if self.boat_lerp_target_fits(lp, id, boat, base.position(), to)
-            && let Some(lerp) = self
-                .client
-                .remote
-                .as_mut()
-                .and_then(|r| r.lerps.get_mut(&(id as i32)))
+            && let Some(lerp) = self.client.replicas.lerp_mut(key)
         {
             lerp.target = to.components();
         }

@@ -51,7 +51,7 @@ impl ClientGame<'_> {
                     )
                     .is_some()
                 })
-            || remote.tracked(id).is_some()
+            || self.client.tracked(id).is_some()
         {
             Residence::Found
         } else {

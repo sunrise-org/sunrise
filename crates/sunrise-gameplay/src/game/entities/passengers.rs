@@ -250,6 +250,7 @@ impl ServerGame<'_> {
         if placements.is_empty() {
             return;
         }
+        self.ensure_host_store_scope(lp);
         let Some(pin) = self.pin_level(lp.common.lv.store.instance()) else {
             return;
         };
@@ -367,15 +368,17 @@ impl ServerGame<'_> {
                 let (dx, dz) = trap_horse_scatter(&mut horse.random);
                 if let Some(other_key) = self.mob_entity_key(lp, other)
                     && let Some(v) = lp.common.lv.store.base(other_key).map(|b| b.velocity)
-                    && let Some(pin) = self.pin_level(lp.common.lv.store.instance())
                 {
-                    let mut edit = lp
-                        .common
-                        .lv
-                        .store
-                        .edit_server_direct(self.server.levels.0.directory_mut(), pin);
-                    if let Some((mut actor, _)) = edit.turn_view(other_key) {
-                        actor.set_velocity(Vec3::new(v.x + dx, v.y, v.z + dz));
+                    self.ensure_host_store_scope(lp);
+                    if let Some(pin) = self.pin_level(lp.common.lv.store.instance()) {
+                        let mut edit = lp
+                            .common
+                            .lv
+                            .store
+                            .edit_server_direct(self.server.levels.0.directory_mut(), pin);
+                        if let Some((mut actor, _)) = edit.turn_view(other_key) {
+                            actor.set_velocity(Vec3::new(v.x + dx, v.y, v.z + dz));
+                        }
                     }
                 }
             }

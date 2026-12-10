@@ -1,9 +1,15 @@
 //! Entity tracking (ChunkMap.TrackedEntity / ServerEntity) for a level's clients.
 use super::track::{
-    self, DataEntry, General, PairingSnapshot, TrackClock, TrackerMap, ViewerCaps,
-    data_needs_split, project_data_entries,
+    self, Audience, ConnIncarnation, DataEntry, Delivery, General, LevelAtRest, PairingInputs,
+    PairingSnapshot, SentState, TrackClock, TrackKey, TrackOrder, TrackOutput, TrackTag,
+    TrackedRow, TrackerMap, TrackingView, ViewerCaps, encode_output_for_caps,
 };
+#[cfg(test)]
+use super::track::{data_needs_split, project_data_entries};
+use crate::lan::player_record::PlayerBody;
+use crate::store::{entity_store::StoreTrackRead, section_index::section_for_position};
 use mod_api::{__private::entity_types, EntityTypeKey};
+use smallvec::SmallVec;
 use std::sync::Arc;
 use sunrise_mod_runtime::attachments::{AttachmentSyncInput, Holder as AttachmentHolder};
 use sunrise_protocol::{
@@ -274,6 +280,7 @@ impl Riding {
     pub fn passengers(&self, id: i32) -> &[i32] {
         self.passengers.get(&id).map_or(&[], Vec::as_slice)
     }
+    #[cfg(test)]
     fn set_passengers(&self, vehicle: i32) -> play::Clientbound {
         play::Clientbound::SetPassengers(SetPassengers {
             vehicle,
@@ -305,6 +312,10 @@ struct ServerEntity {
     tracked: Arc<Tracked>,
     /// How pairing introduces it (None: a type the clients don't know, never paired).
     kind: Option<Kind>,
+    /// Custom registry key kept only for `Kind::General` pairing payloads.
+    custom_kind: Option<String>,
+    /// Unquantized `[yaw, pitch]` kept for `Kind::General` pairing payloads.
+    general_rotation: [f32; 2],
     /// The type's tracking range in chunks.
     range: i32,
     /// The update interval clock and whether velocity is tracked.
@@ -360,6 +371,14 @@ struct ServerEntity {
 /// SectionPos.of(entity).
 fn section_of(position: [f64; 3]) -> [i32; 3] {
     position.map(|v| (v.floor() as i32) >> 4)
+}
+
+fn section_pack(position: [f64; 3]) -> u64 {
+    section_for_position(sunrise_core::geometry::Vec3::new(
+        position[0],
+        position[1],
+        position[2],
+    ))
 }
 
 /// VecDeltaCodec.encode.
@@ -439,12 +458,14 @@ fn full_precision_required(e: &EntityState, delta: [i64; 3]) -> bool {
 }
 
 /// One entity's packets in order, with a vanilla client's replacement of each data packet naming a native mod's particle.
+#[cfg(test)]
 #[derive(Default)]
 struct Staged {
     packets: Vec<play::Clientbound>,
     vanilla: Vec<(usize, Option<play::Clientbound>)>,
 }
 
+#[cfg(test)]
 impl Staged {
     fn clear(&mut self) {
         self.packets.clear();
@@ -512,6 +533,8 @@ impl ServerEntity {
                 kind: e.registry_name(),
             }),
             kind,
+            custom_kind: e.general.is_some().then(|| e.custom_kind.clone()).flatten(),
+            general_rotation: [e.yaw, e.pitch],
             range,
             clock,
             arrow: is_arrow(e.kind),
@@ -542,9 +565,7 @@ impl ServerEntity {
         })
     }
 
-    /// ServerEntity.sendPairingData: the packets that introduce the entity
-    /// to a client that starts tracking it; false, with nothing written, when
-    /// it cannot be introduced, so no client is recorded as tracking it.
+    #[cfg(test)]
     #[must_use]
     fn pairing(&self, e: &EntityState, kind: Kind, riding: &Riding, out: &mut Staged) -> bool {
         match kind {
@@ -616,6 +637,572 @@ impl ServerEntity {
         true
     }
 
+    fn pairing_inputs(
+        &self,
+        e: &EntityState,
+        kind: Kind,
+        riding: &Riding,
+        pairing: &PairingSnapshot,
+    ) -> Option<Arc<PairingInputs>> {
+        let add = match kind {
+            Kind::Type(registry_id) => AddEntity {
+                id: e.id,
+                uuid: e.uuid,
+                kind: registry_id,
+                position: e.position,
+                velocity: e.velocity,
+                pitch: pack_degrees(e.pitch),
+                yaw: pack_degrees(e.yaw),
+                head_yaw: pack_degrees(e.head_yaw),
+                data: e.data,
+            },
+            Kind::General => {
+                let Some(type_key) = self.custom_kind.clone().or_else(|| e.custom_kind.clone())
+                else {
+                    log::warn!("Sunrise: general entity {} has no type id", e.id);
+                    return None;
+                };
+                let spawn = general_entity::Message::Spawn {
+                    id: e.id,
+                    uuid: e.uuid,
+                    type_key,
+                    position: self.base,
+                    rotation: self.general_rotation,
+                    velocity: e.velocity,
+                };
+                if let Err(error) = general_entity::encode(&spawn) {
+                    log::warn!("Sunrise: general entity {} not paired: {error}", e.id);
+                    return None;
+                }
+                AddEntity {
+                    id: e.id,
+                    uuid: e.uuid,
+                    kind: -1,
+                    position: self.base,
+                    velocity: e.velocity,
+                    pitch: pack_degrees(e.pitch),
+                    yaw: pack_degrees(e.yaw),
+                    head_yaw: pack_degrees(e.head_yaw),
+                    data: 0,
+                }
+            }
+        };
+        let mut equipment: SmallVec<[(u8, Option<Stack>); 6]> = SmallVec::new();
+        if !self.equipment.is_empty() {
+            equipment.extend(self.equipment.iter().cloned());
+            equipment.sort_by_key(|&(slot, _)| slot);
+        }
+        let passengers = SmallVec::from_slice(riding.passengers(e.id));
+        let vehicle = riding
+            .vehicle
+            .get(&e.id)
+            .map(|&v| (v, SmallVec::from_slice(riding.passengers(v))));
+        Some(Arc::new(PairingInputs {
+            add,
+            data: pairing.clone(),
+            attributes: e.attributes.clone(),
+            equipment,
+            passengers,
+            vehicle,
+            leash_holder: e.leash,
+        }))
+    }
+
+    fn encode_general_pair_packets(
+        &self,
+        id: u32,
+        inputs: &PairingInputs,
+        caps: ViewerCaps,
+    ) -> SmallVec<[Vec<u8>; 8]> {
+        let mut packets = SmallVec::new();
+        let Some(type_key) = self.custom_kind.clone() else {
+            return packets;
+        };
+        let spawn = general_entity::Message::Spawn {
+            id: id as i32,
+            uuid: inputs.add.uuid,
+            type_key,
+            position: inputs.add.position,
+            rotation: self.general_rotation,
+            velocity: inputs.add.velocity,
+        };
+        let Ok(data) = general_entity::encode(&spawn) else {
+            return packets;
+        };
+        packets.push(
+            play::Clientbound::CustomPayload(CustomPayload {
+                channel: general_entity::CHANNEL.into(),
+                data,
+            })
+            .encode(),
+        );
+        let values = inputs.data.project(caps);
+        if !values.is_empty() {
+            packets.push(
+                play::Clientbound::SetEntityData(SetEntityData {
+                    id: id as i32,
+                    values,
+                })
+                .encode(),
+            );
+        }
+        if !inputs.attributes.is_empty() {
+            packets.push(
+                play::Clientbound::UpdateAttributes(UpdateAttributes {
+                    id: id as i32,
+                    values: inputs.attributes.clone(),
+                })
+                .encode(),
+            );
+        }
+        if !inputs.equipment.is_empty() {
+            packets.push(
+                play::Clientbound::SetEquipment(SetEquipment {
+                    id: id as i32,
+                    slots: inputs.equipment.to_vec(),
+                })
+                .encode(),
+            );
+        }
+        if !inputs.passengers.is_empty() {
+            packets.push(
+                play::Clientbound::SetPassengers(SetPassengers {
+                    vehicle: id as i32,
+                    passengers: inputs.passengers.to_vec(),
+                })
+                .encode(),
+            );
+        }
+        if let Some((vehicle, passengers)) = &inputs.vehicle {
+            packets.push(
+                play::Clientbound::SetPassengers(SetPassengers {
+                    vehicle: *vehicle,
+                    passengers: passengers.to_vec(),
+                })
+                .encode(),
+            );
+        }
+        if let Some(holder) = inputs.leash_holder {
+            packets.push(
+                play::Clientbound::SetEntityLink(SetEntityLink {
+                    source: id as i32,
+                    dest: holder,
+                })
+                .encode(),
+            );
+        }
+        packets
+    }
+
+    fn emit_k9_trackers(
+        view: &mut TrackingView<'_, PlayerBody>,
+        id: u32,
+        packet: play::Clientbound,
+    ) {
+        let Some(row) = view.order().get(id) else {
+            return;
+        };
+        if row.seen_by().is_empty() {
+            return;
+        }
+        let to = row.seen_by().to_audience();
+        view.emit(TrackOutput::Broadcast { id, to, packet });
+    }
+
+    fn emit_k9_changes(
+        &mut self,
+        id: u32,
+        e: &EntityState,
+        riding: &Riding,
+        view: &mut TrackingView<'_, PlayerBody>,
+        self_caps: Option<ViewerCaps>,
+        store_read: Option<&StoreTrackRead<'_>>,
+    ) -> bool {
+        let drained = self.emit_k9_update(id, e, riding, view, self_caps, store_read);
+        if e.sync_velocity {
+            Self::emit_k9_trackers(
+                view,
+                id,
+                play::Clientbound::SetEntityMotion(SetEntityMotion {
+                    id: e.id,
+                    velocity: e.velocity,
+                }),
+            );
+        }
+        if view.order().get(id).is_some_and(|r| r.clock != self.clock) {
+            view.set_clock(id, self.clock);
+        }
+        drained
+    }
+
+    fn emit_k9_update(
+        &mut self,
+        id: u32,
+        e: &EntityState,
+        riding: &Riding,
+        view: &mut TrackingView<'_, PlayerBody>,
+        self_caps: Option<ViewerCaps>,
+        store_read: Option<&StoreTrackRead<'_>>,
+    ) -> bool {
+        for value in &e.dirty_attributes {
+            self.queue_attribute(value);
+        }
+        if e.attributes != self.attributes {
+            for value in &e.attributes {
+                if !self.attributes.contains(value) {
+                    self.queue_attribute(value);
+                }
+            }
+            self.attributes.clone_from(&e.attributes);
+        }
+        if e.precise && !self.precise && e.sync_when_precise {
+            self.base = e.position;
+            Self::emit_k9_trackers(
+                view,
+                id,
+                play::Clientbound::EntityPositionSync(position_sync(e, &[])),
+            );
+        }
+        self.precise = e.precise;
+        if let Some(steps) = &e.minecart_steps {
+            self.minecart_steps.extend_from_slice(steps);
+        } else {
+            self.minecart_steps.clear();
+        }
+        let passengers = riding.passengers(e.id);
+        if passengers != self.passengers.as_slice() {
+            if let Some(row) = view.order().get(id)
+                && !row.seen_by().is_empty()
+            {
+                let to = row.seen_by().to_audience();
+                view.emit(TrackOutput::Passengers {
+                    vehicle: id,
+                    to,
+                    passengers: SmallVec::from_slice(passengers),
+                });
+            }
+            self.passengers.clear();
+            self.passengers.extend_from_slice(passengers);
+        }
+        self.emit_k9_leash(id, e, view);
+        let flushed = self.clock.tick_count.is_multiple_of(10)
+            && (e.kind == entity_types::ITEM_FRAME || e.kind == entity_types::GLOW_ITEM_FRAME);
+        let mut drained = false;
+        if flushed {
+            drained = self.emit_k9_dirty(id, e, view, self_caps, store_read);
+        }
+        if e.stepped {
+            self.ticks_since_step += 1;
+            if e.sync_position {
+                self.add_step(e.position);
+            }
+        }
+        if e.sync_position {
+            self.clock.advance_sync_position();
+        }
+        let dirty = !flushed && !e.dirty_meta.is_empty();
+        if self.clock.interval_due() || dirty || e.needs_sync {
+            let rotation = (pack_degrees(e.pitch), pack_degrees(e.yaw));
+            let turned = |a: i8, b: i8| (i32::from(a) - i32::from(b)).abs() >= 1;
+            let rotate = self.arrow
+                || turned(rotation.1, self.rotation.1)
+                || turned(rotation.0, self.rotation.0);
+            if riding.vehicle.contains_key(&e.id) {
+                if rotate {
+                    Self::emit_k9_trackers(
+                        view,
+                        id,
+                        play::Clientbound::MoveEntityRot(MoveEntityRot(MoveEntity {
+                            id: e.id,
+                            delta: None,
+                            rotation: Some((rotation.1, rotation.0)),
+                            on_ground: e.on_ground,
+                        })),
+                    );
+                    self.rotation = rotation;
+                }
+                self.tracked_steps.clear();
+                self.ticks_since_step = 0;
+                self.base = e.position;
+                self.was_riding = true;
+                if !flushed {
+                    drained = self.emit_k9_dirty(id, e, view, self_caps, store_read);
+                }
+                self.emit_k9_head(id, e, view);
+                self.clock.step_tick();
+                self.emit_k9_equipment(id, e, view);
+                return drained;
+            }
+            if e.minecart_steps.is_some() {
+                if !flushed {
+                    drained = self.emit_k9_dirty(id, e, view, self_caps, store_read);
+                }
+                self.emit_k9_minecart(id, e, rotation, rotate, view);
+                self.emit_k9_head(id, e, view);
+                self.clock.step_tick();
+                self.emit_k9_equipment(id, e, view);
+                return drained;
+            }
+            self.teleport_delay += 1;
+            let d: f64 = (0..3).map(|k| (e.position[k] - self.base[k]).powi(2)).sum();
+            let send_position =
+                self.arrow || d >= 7.629_394_5e-6 || self.clock.tick_count.is_multiple_of(60);
+            if e.stepped {
+                self.add_step(e.position);
+            }
+            let packet = if e.precise
+                || self.teleport_delay > 400
+                || self.was_riding
+                || self.was_on_ground != e.on_ground
+            {
+                self.was_on_ground = e.on_ground;
+                self.teleport_delay = 0;
+                self.was_riding = false;
+                Some(play::Clientbound::EntityPositionSync(position_sync(
+                    e,
+                    &self.tracked_steps,
+                )))
+            } else if send_position {
+                let delta = try_encode_steps(self.base, &self.tracked_steps, e.position)
+                    .filter(|d| !full_precision_required(e, delta_axes(d)));
+                if let Some(delta) = delta {
+                    let m = MoveEntity {
+                        id: e.id,
+                        delta: Some(delta),
+                        rotation: rotate.then_some((rotation.1, rotation.0)),
+                        on_ground: e.on_ground,
+                    };
+                    Some(if rotate {
+                        play::Clientbound::MoveEntityPosRot(MoveEntityPosRot(m))
+                    } else {
+                        play::Clientbound::MoveEntityPos(MoveEntityPos(m))
+                    })
+                } else {
+                    Some(play::Clientbound::EntityPositionSync(position_sync(
+                        e,
+                        &self.tracked_steps,
+                    )))
+                }
+            } else if rotate {
+                Some(play::Clientbound::MoveEntityRot(MoveEntityRot(
+                    MoveEntity {
+                        id: e.id,
+                        delta: None,
+                        rotation: Some((rotation.1, rotation.0)),
+                        on_ground: e.on_ground,
+                    },
+                )))
+            } else {
+                None
+            };
+            self.tracked_steps.clear();
+            self.ticks_since_step = 0;
+            if self.clock.track_deltas || e.needs_sync {
+                let diff: f64 = (0..3)
+                    .map(|k| (e.velocity[k] - self.velocity[k]).powi(2))
+                    .sum();
+                let still = e.velocity.iter().all(|v| *v == 0.0);
+                if diff > 1.0e-7 || diff > 0.0 && still {
+                    self.velocity = e.velocity;
+                    let motion = play::Clientbound::SetEntityMotion(SetEntityMotion {
+                        id: e.id,
+                        velocity: e.velocity,
+                    });
+                    match e.acceleration {
+                        Some(power) => {
+                            Self::emit_k9_trackers(
+                                view,
+                                id,
+                                play::Clientbound::BundleDelimiter(
+                                    sunrise_protocol::packets::Empty,
+                                ),
+                            );
+                            Self::emit_k9_trackers(view, id, motion);
+                            Self::emit_k9_trackers(
+                                view,
+                                id,
+                                play::Clientbound::ProjectilePower(play::ProjectilePower {
+                                    id: e.id,
+                                    power,
+                                }),
+                            );
+                            Self::emit_k9_trackers(
+                                view,
+                                id,
+                                play::Clientbound::BundleDelimiter(
+                                    sunrise_protocol::packets::Empty,
+                                ),
+                            );
+                        }
+                        None => Self::emit_k9_trackers(view, id, motion),
+                    }
+                }
+            }
+            if let Some(packet) = packet {
+                let (position, rotated) = match &packet {
+                    play::Clientbound::EntityPositionSync(_)
+                    | play::Clientbound::MoveEntityPosRot(_) => (true, true),
+                    play::Clientbound::MoveEntityPos(_) => (true, false),
+                    _ => (false, true),
+                };
+                Self::emit_k9_trackers(view, id, packet);
+                if position {
+                    self.base = e.position;
+                }
+                if rotated {
+                    self.rotation = rotation;
+                }
+            }
+            if !flushed {
+                drained = self.emit_k9_dirty(id, e, view, self_caps, store_read);
+            }
+            self.emit_k9_head(id, e, view);
+        }
+        self.clock.step_tick();
+        self.emit_k9_equipment(id, e, view);
+        drained
+    }
+
+    fn emit_k9_leash(&mut self, id: u32, e: &EntityState, view: &mut TrackingView<'_, PlayerBody>) {
+        if e.leash != self.leash {
+            if let Some(row) = view.order().get(id)
+                && !row.seen_by().is_empty()
+            {
+                let to = row.seen_by().to_audience();
+                view.emit(TrackOutput::Link {
+                    source: id,
+                    dest: e.leash.unwrap_or(0),
+                    to,
+                });
+            }
+            self.leash = e.leash;
+        }
+    }
+
+    fn emit_k9_minecart(
+        &mut self,
+        id: u32,
+        e: &EntityState,
+        rotation: (i8, i8),
+        rotate: bool,
+        view: &mut TrackingView<'_, PlayerBody>,
+    ) {
+        if self.minecart_steps.is_empty() {
+            let distance: f64 = (0..3).map(|k| (e.position[k] - self.base[k]).powi(2)).sum();
+            let motion: f64 = (0..3)
+                .map(|k| (e.velocity[k] - self.velocity[k]).powi(2))
+                .sum();
+            if distance >= 7.629_394_531_25e-6
+                || self.clock.tick_count.is_multiple_of(60)
+                || rotate
+                || motion > 1.0e-7
+            {
+                self.minecart_steps.push(play::MinecartStep {
+                    position: e.position,
+                    movement: e.velocity,
+                    yaw: rotation.1,
+                    pitch: rotation.0,
+                    weight: 1.0,
+                });
+            }
+        }
+        if !self.minecart_steps.is_empty() {
+            let steps = std::mem::take(&mut self.minecart_steps);
+            Self::emit_k9_trackers(
+                view,
+                id,
+                play::Clientbound::MoveMinecartAlongTrack(play::MoveMinecartAlongTrack {
+                    id: e.id,
+                    steps,
+                }),
+            );
+        }
+        self.rotation = rotation;
+        self.base = e.position;
+    }
+
+    fn emit_k9_dirty(
+        &mut self,
+        id: u32,
+        e: &EntityState,
+        view: &mut TrackingView<'_, PlayerBody>,
+        self_caps: Option<ViewerCaps>,
+        store_read: Option<&StoreTrackRead<'_>>,
+    ) -> bool {
+        let has_data = !e.dirty_meta.is_empty();
+        let has_attrs = !self.pending_attributes.is_empty();
+        if !has_data && !has_attrs {
+            return false;
+        }
+        let dirty_data = if has_data {
+            e.dirty_meta.clone()
+        } else {
+            Vec::new()
+        };
+        let dirty_attrs = std::mem::take(&mut self.pending_attributes);
+        view.send_dirty_entity_data(
+            id,
+            self_caps,
+            dirty_data,
+            |out| {
+                if let Some(snapshot) = &e.pairing_meta {
+                    out.extend_from_slice(snapshot.as_slice());
+                } else if !store_read.is_some_and(|read| read.pack_non_default(id, None, out)) {
+                    out.extend_from_slice(self.pairing.as_slice());
+                }
+            },
+            dirty_attrs,
+        );
+        if has_data && let Some(row) = view.order().get(id) {
+            self.pairing = row.pairing.clone();
+        }
+        has_data
+    }
+
+    fn emit_k9_head(&mut self, id: u32, e: &EntityState, view: &mut TrackingView<'_, PlayerBody>) {
+        let head = pack_degrees(e.head_yaw);
+        if (i32::from(head) - i32::from(self.head)).abs() >= 1 {
+            Self::emit_k9_trackers(
+                view,
+                id,
+                play::Clientbound::RotateHead(RotateHead {
+                    id: e.id,
+                    head_yaw: head,
+                }),
+            );
+            self.head = head;
+        }
+    }
+
+    fn emit_k9_equipment(
+        &mut self,
+        id: u32,
+        e: &EntityState,
+        view: &mut TrackingView<'_, PlayerBody>,
+    ) {
+        if e.equipment != self.equipment {
+            let mut slots: SmallVec<[(u8, Option<Stack>); 6]> = SmallVec::new();
+            for m in &e.equipment {
+                if !self.equipment.contains(m) {
+                    slots.push(m.clone());
+                }
+            }
+            for (slot, _) in &self.equipment {
+                if !e.equipment.iter().any(|(k, _)| k == slot) {
+                    slots.push((*slot, None));
+                }
+            }
+            if !slots.is_empty()
+                && let Some(row) = view.order().get(id)
+                && !row.seen_by().is_empty()
+            {
+                let to = row.seen_by().to_audience();
+                view.emit(TrackOutput::Equipment { id, to, slots });
+            }
+            self.equipment.clone_from(&e.equipment);
+        }
+    }
+
     /// `SteppedInterpolationTracker.addStep`: a step at `position` with the
     /// ticks since the last one, if any passed.
     fn add_step(&mut self, position: [f64; 3]) {
@@ -625,11 +1212,7 @@ impl ServerEntity {
         }
     }
 
-    /// Changes since the last update (ServerEntity.sendChanges): movement and
-    /// rotation every update interval (positions at least every 60 ticks, a
-    /// full position sync every 400 or when the entity lands or leaves the
-    /// ground), velocity for types that track it, changed data at once; then
-    /// the motion of an entity marked hurt (`Entity.syncVelocity`).
+    #[cfg(test)]
     fn send_changes(
         &mut self,
         e: &EntityState,
@@ -647,7 +1230,7 @@ impl ServerEntity {
         drained
     }
 
-    /// `ServerEntity.sendChanges` up to its `tickCount++`: see [`Self::send_changes`].
+    #[cfg(test)]
     fn send_update(
         &mut self,
         e: &EntityState,
@@ -864,13 +1447,13 @@ impl ServerEntity {
         }
     }
 
-    /// `HappyGhast.setServerStillTimeout`: `syncPacketPositionCodec`, then the position to every tracker at once.
+    #[cfg(test)]
     fn force_position_sync(&mut self, e: &EntityState, out: &mut Staged) {
         self.base = e.position;
         out.push(play::Clientbound::EntityPositionSync(position_sync(e, &[])));
     }
 
-    /// Leashable.setLeashedTo / dropLeash: sendToTrackingPlayers at once.
+    #[cfg(test)]
     fn send_leash(&mut self, e: &EntityState, out: &mut Staged) {
         if e.leash != self.leash {
             out.push(play::Clientbound::SetEntityLink(SetEntityLink {
@@ -881,9 +1464,7 @@ impl ServerEntity {
         }
     }
 
-    /// ServerEntity.handleMinecartPosRot: send every recorded substep in order.
-    /// Only an empty queue uses the fallback endpoint (e.g. a stationary cart
-    /// teleported by a command); this never replaces a curved track's steps.
+    #[cfg(test)]
     fn send_minecart(
         &mut self,
         e: &EntityState,
@@ -924,7 +1505,7 @@ impl ServerEntity {
         self.base = e.position;
     }
 
-    /// ServerEntity.sendDirtyEntityData: the dirty data (refreshing the pairing snapshot), then independently the dirty attributes.
+    #[cfg(test)]
     fn send_dirty(
         &mut self,
         e: &EntityState,
@@ -958,6 +1539,7 @@ impl ServerEntity {
         drained
     }
 
+    #[cfg(test)]
     fn send_head(&mut self, e: &EntityState, out: &mut Staged) {
         let head = pack_degrees(e.head_yaw);
         if (i32::from(head) - i32::from(self.head)).abs() >= 1 {
@@ -969,7 +1551,7 @@ impl ServerEntity {
         }
     }
 
-    /// LivingEntity.detectEquipmentUpdates: changed slots every tick.
+    #[cfg(test)]
     fn send_equipment(&mut self, e: &EntityState, out: &mut Staged) {
         if e.equipment != self.equipment {
             // Cleared slots are sent as empty stacks.
@@ -1026,6 +1608,8 @@ pub struct TrackEvent {
 pub struct Tracker {
     seen: crate::fast_hash::FxHashMap<i32, Arc<Tracked>>, // LOOKUP
     events: Vec<TrackEvent>,
+    k9_cleared: bool,
+    k9_forgotten: Vec<u32>,
 }
 
 impl Tracker {
@@ -1034,6 +1618,7 @@ impl Tracker {
         use std::mem::size_of;
         self.seen.capacity() * (size_of::<(i32, Arc<Tracked>)>() + 1)
             + self.events.capacity() * size_of::<TrackEvent>()
+            + self.k9_forgotten.capacity() * size_of::<u32>()
     }
     pub fn is_tracking(&self, id: i32) -> bool {
         self.seen.contains_key(&id)
@@ -1042,8 +1627,7 @@ impl Tracker {
         // ORDER-FREE: every caller removes each id from the client alike
         self.seen.keys().copied().collect()
     }
-    /// Stop tracking everything without a packet: the caller removes them
-    /// from the client.
+    /// Stop tracking everything without a packet: the caller removes them from the client.
     pub fn clear(&mut self) {
         let events = &mut self.events;
         // ORDER-FREE: each stop is its own event and the caller removes every entity alike
@@ -1054,9 +1638,10 @@ impl Tracker {
             at: None,
             attachment_sync_from: None,
         }));
+        self.k9_cleared = true;
+        self.k9_forgotten.clear();
     }
-    /// Stop tracking `id` without a packet: the caller removes it from the
-    /// client, and the next tick pairs it again if it is still in range.
+    /// Stop tracking `id` without a packet so the next pass pairs it again if still in range.
     pub fn forget(&mut self, id: i32) -> bool {
         let Some(tracked) = self.seen.remove(&id) else {
             return false;
@@ -1068,6 +1653,9 @@ impl Tracker {
             at: None,
             attachment_sync_from: None,
         });
+        if !self.k9_cleared {
+            self.k9_forgotten.push(id as u32);
+        }
         true
     }
     pub fn len(&self) -> usize {
@@ -1080,6 +1668,38 @@ impl Tracker {
     /// (`TrackEvent::at`): the output can be cut there for the mods.
     pub fn cut(&self) -> bool {
         self.events.iter().any(|e| e.at.is_some())
+    }
+    pub(in crate::lan) fn record_pair(
+        &mut self,
+        id: i32,
+        tracked: Arc<Tracked>,
+        at: Option<usize>,
+        attachment_sync_from: Option<(AttachmentHolder, u64)>,
+    ) -> bool {
+        if self.seen.insert(id, Arc::clone(&tracked)).is_some() {
+            return false;
+        }
+        self.events.push(TrackEvent {
+            start: true,
+            entity: id,
+            tracked,
+            at,
+            attachment_sync_from,
+        });
+        true
+    }
+    pub(in crate::lan) fn record_unpair(&mut self, id: i32, at: Option<usize>) -> bool {
+        let Some(tracked) = self.seen.remove(&id) else {
+            return false;
+        };
+        self.events.push(TrackEvent {
+            start: false,
+            entity: id,
+            tracked,
+            at,
+            attachment_sync_from: None,
+        });
+        true
     }
     /// The starts and stops since the last call, in order.
     pub fn take_events(&mut self) -> Vec<TrackEvent> {
@@ -1225,26 +1845,34 @@ pub struct Entities {
     flags: Vec<Vec<u8>>,
     /// Per-viewer newly paired entity indices collected during the sweep, kept between ticks.
     starts: Vec<Vec<usize>>,
+    /// Per-viewer entity ids leaving range during the sweep, kept between ticks.
+    stops: Vec<Vec<u32>>,
     /// Entities with updates or new pairings this tick in tracker order, kept between ticks.
     active: Vec<usize>,
     /// The ids of rows that left the level this tick, kept between ticks.
     gone: Vec<u32>,
     /// Whether a client starts tracking each entity this tick.
     pairs: Vec<bool>,
-    /// The entities that appeared or moved to another section this tick
-    /// (their pairs with every client are checked again), in order and as a
-    /// flag per entity.
+    /// Entities that appeared or moved section this tick, kept between ticks.
     moved: Vec<usize>,
     is_moved: Vec<bool>,
-    /// The entities with nothing to send this tick (idle, not moved, no sync
-    /// asked, leash as sent, paired before): unless a client starts tracking
-    /// them, the send pass skips them without looking their state up again.
-    /// Thousands of items frozen past the simulation distance cost a flag each.
+    /// Idle entities with nothing to send unless a viewer pairs with them.
     quiet: Vec<bool>,
-    /// One entity's packets and their bodies, kept between entities.
+    standalone_order: Option<TrackOrder<PlayerBody>>,
+    standalone_stream: Vec<TrackOutput>,
+    standalone_viewer_meta: Vec<(ConnIncarnation, ViewerCaps)>,
+    standalone_present: crate::fast_hash::FxHashSet<u32>, // LOOKUP
+    deliver_index: crate::fast_hash::FxHashMap<ConnIncarnation, usize>, // LOOKUP
+    unpair_pending: Vec<Vec<i32>>,
+    unpair_scratch: Vec<u32>,
+    pair_input_lookup: crate::fast_hash::FxHashMap<u32, usize>, // LOOKUP
+    #[cfg(test)]
     packets: Staged,
+    #[cfg(test)]
     bodies: Bodies,
+    #[cfg(test)]
     self_packets: Staged,
+    #[cfg(test)]
     self_bodies: Bodies,
     drained_dirty: Vec<i32>,
     /// Tests: force the send strategy.
@@ -1252,23 +1880,23 @@ pub struct Entities {
     send_apart_always: Option<bool>,
 }
 
-/// The isolated send benchmark regresses at 120 viewers, but consistently improves
-/// 400-viewer crowds on two and four cores (docs/performance/tracker-send.md).
+#[cfg(test)]
 const SEND_APART_VIEWERS: usize = 400;
+#[cfg(test)]
 const SEND_APART_ENTITIES: usize = 400;
 
 /// The client sees the entity this tick, and already tracked it.
 const SEES: u8 = 1;
 const TRACKS: u8 = 2;
 
-/// One entity's packets, encoded once for all the clients they go to.
+#[cfg(test)]
 #[derive(Default)]
 struct Bodies {
     all: Vec<super::Body>,
-    /// What other clients get instead, when a native mod's particle is among them.
     vanilla: Option<Vec<super::Body>>,
 }
 
+#[cfg(test)]
 impl Bodies {
     fn encode(&mut self, staged: &Staged) {
         self.all.clear();
@@ -1308,7 +1936,7 @@ impl Bodies {
 }
 
 /// The encoded `BundleDelimiter` packet, shared across every pairing bundle.
-fn bundle_delimiter() -> super::Body {
+pub(in crate::lan) fn bundle_delimiter() -> super::Body {
     static DELIMITER: std::sync::OnceLock<super::Body> = std::sync::OnceLock::new();
     DELIMITER
         .get_or_init(|| {
@@ -1317,6 +1945,31 @@ fn bundle_delimiter() -> super::Body {
             )
         })
         .clone()
+}
+
+fn empty_pairing_inputs() -> Arc<PairingInputs> {
+    static EMPTY: std::sync::OnceLock<Arc<PairingInputs>> = std::sync::OnceLock::new();
+    Arc::clone(EMPTY.get_or_init(|| {
+        Arc::new(PairingInputs {
+            add: AddEntity {
+                id: 0,
+                uuid: 0,
+                kind: 0,
+                position: [0.0; 3],
+                velocity: [0.0; 3],
+                pitch: 0,
+                yaw: 0,
+                head_yaw: 0,
+                data: 0,
+            },
+            data: PairingSnapshot::default(),
+            attributes: Vec::new(),
+            equipment: SmallVec::new(),
+            passengers: SmallVec::new(),
+            vehicle: None,
+            leash_holder: None,
+        })
+    }))
 }
 
 /// Lazy source of initial synced attachments for an entity that is actually
@@ -1465,18 +2118,16 @@ fn prepare_pairing_attachment_sync(
     }
 }
 
-/// One entity's pairing bundle (`ServerEntity.addPairing` + NeoForge's
-/// `AttachmentSync.syncInitialEntityAttachments`), encoded once for every client
-/// starting to track it. The attachment snapshot is collected and encoded lazily
-/// on the first attachment-capable viewer and shared across all eligible recipients
-/// of the same pairing pass.
+#[cfg(test)]
 type PairingAttachments = ((AttachmentHolder, u64), Option<EncodedAttachmentSnapshot>);
 
+#[cfg(test)]
 struct PairingBodies {
     base: Bodies,
     attachment_sync: std::sync::OnceLock<PairingAttachments>,
 }
 
+#[cfg(test)]
 impl PairingBodies {
     fn of(staged: &Staged) -> Self {
         Self {
@@ -1531,9 +2182,9 @@ impl PairingBodies {
 
 /// A tick's entities: the players' states, then the rest of the level's.
 #[derive(Clone, Copy)]
-struct Rows<'a> {
-    guests: &'a [EntityState],
-    world: &'a [EntityState],
+pub(in crate::lan) struct Rows<'a> {
+    pub guests: &'a [EntityState],
+    pub world: &'a [EntityState],
 }
 
 impl<'a> Rows<'a> {
@@ -1549,41 +2200,198 @@ impl<'a> Rows<'a> {
     }
 }
 
+fn fill_standalone_viewer_meta(viewers: &[Viewer], out: &mut Vec<(ConnIncarnation, ViewerCaps)>) {
+    out.clear();
+    for (idx, v) in viewers.iter().enumerate() {
+        let mut dup = 0u64;
+        for prev in &viewers[..idx] {
+            if prev.entity_id == v.entity_id && prev.sources.is_some() == v.sources.is_some() {
+                dup += 1;
+            }
+        }
+        let raw =
+            ((v.entity_id as u32 as u64) << 16) | (u64::from(v.sources.is_some()) << 8) | (dup + 1);
+        let conn = ConnIncarnation::from_u64(raw).expect("non-zero standalone conn");
+        let caps = ViewerCaps {
+            sunrise_mod_particles: v.sunrise,
+        };
+        out.push((conn, caps));
+    }
+}
+
+fn flush_pending_unpairs(v_idx: usize, viewers: &mut [Viewer], unpair_pending: &mut [Vec<i32>]) {
+    if unpair_pending[v_idx].is_empty() {
+        return;
+    }
+    let ids = std::mem::take(&mut unpair_pending[v_idx]);
+    let stops = ids.len();
+    let v = &mut viewers[v_idx];
+    v.out.push(
+        play::Clientbound::RemoveEntities(play::RemoveEntities { ids })
+            .encode()
+            .into(),
+    );
+    let at = v.out.len();
+    for e in v.tracker.events.iter_mut().rev().take(stops) {
+        e.at = Some(at);
+    }
+}
+
 impl Entities {
-    /// `ChunkMap.addEntity` after this tick's tracking pass: pair now without
-    /// running sendChanges or advancing either clock. The first sendChanges
-    /// belongs to the next pass, including for an arrow that lands meanwhile.
-    pub fn pair_after_tick(
+    pub(in crate::lan) fn tracked_meta(&self, id: u32) -> Option<Arc<Tracked>> {
+        self.states.get(id).map(|s| Arc::clone(&s.tracked))
+    }
+
+    pub(in crate::lan) fn encode_pair_for_caps(
+        &self,
+        id: u32,
+        output: &TrackOutput,
+        caps: ViewerCaps,
+    ) -> SmallVec<[Vec<u8>; 8]> {
+        if let TrackOutput::Pair { inputs, .. } = output
+            && let Some(s) = self.states.get(id)
+            && matches!(s.kind, Some(Kind::General))
+        {
+            return s.encode_general_pair_packets(id, inputs, caps);
+        }
+        encode_output_for_caps(output, caps)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::lan) fn admit_k9(
         &mut self,
+        view: &mut TrackingView<'_, PlayerBody>,
+        key: TrackKey<PlayerBody>,
+        delivery: Delivery,
+        e: &EntityState,
+        riding: &Riding,
+        initial_viewers: Audience,
+        mut kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
+        mark_added: bool,
+    ) -> bool {
+        let id = key.id();
+        if view.order().contains(id) {
+            return false;
+        }
+        let Some(mut s) = ServerEntity::new(e, &mut kind, riding) else {
+            return false;
+        };
+        s.seen = self.tick;
+        s.added = mark_added;
+        s.general_rotation = [e.yaw, e.pitch];
+        let row = TrackedRow::new(
+            key,
+            SentState {
+                position: s.base,
+                velocity: s.velocity,
+                yaw: s.rotation.1 as u8,
+                pitch: s.rotation.0 as u8,
+                head_yaw: s.head as u8,
+                on_ground: s.was_on_ground,
+                passengers: SmallVec::from_slice(&s.passengers),
+            },
+            s.clock,
+            delivery,
+            s.pairing.clone(),
+            section_pack(e.position),
+        );
+        let (effective_viewers, inputs) = if !initial_viewers.is_empty()
+            && !e.bare
+            && let Some(k) = s.kind
+            && let Some(inp) = s.pairing_inputs(e, k, riding, &s.pairing)
+        {
+            (initial_viewers, inp)
+        } else {
+            (Audience::new(), empty_pairing_inputs())
+        };
+        view.admit(row, effective_viewers, inputs);
+        self.states.insert(id, s);
+        true
+    }
+
+    pub(in crate::lan) fn ensure_aux_for_admitted(
+        &mut self,
+        order: &TrackOrder<PlayerBody>,
+        e: &EntityState,
+        riding: &Riding,
+        mut kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
+    ) {
+        let id = e.id as u32;
+        if self.states.contains_key(id) {
+            return;
+        }
+        let Some(row) = order.get(id) else {
+            return;
+        };
+        let Some(mut s) = ServerEntity::new(e, &mut kind, riding) else {
+            return;
+        };
+        s.seen = self.tick;
+        s.clock = row.clock;
+        if !row.pairing.is_empty() {
+            s.pairing = row.pairing.clone();
+        }
+        s.general_rotation = [e.yaw, e.pitch];
+        self.states.insert(id, s);
+    }
+
+    pub(in crate::lan) fn retire_k9(
+        &mut self,
+        view: &mut TrackingView<'_, PlayerBody>,
+        id: u32,
+    ) -> bool {
+        let retired = view.retire(id);
+        self.states.remove(id);
+        retired
+    }
+
+    pub(in crate::lan) fn prune_retired_aux(&mut self, order: &TrackOrder<PlayerBody>) {
+        self.gone.clear();
+        for (id, _) in self.states.iter() {
+            if !order.contains(id) {
+                self.gone.push(id);
+            }
+        }
+        for &id in &self.gone {
+            self.states.remove(id);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::lan) fn admit_k9_batch(
+        &mut self,
+        order: &mut TrackOrder<PlayerBody>,
+        stream: &mut Vec<TrackOutput>,
+        rest: &LevelAtRest,
         entities: &[EntityState],
         riding: &Riding,
         codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
+        viewer_meta: &[(ConnIncarnation, ViewerCaps)],
         attachments: Option<&InitialAttachmentLookup<'_>>,
         mut kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
     ) {
-        let project = (attachments.is_some()
-            && viewers.iter().any(|v| v.attachment_sender.is_some()))
-        .then(|| capture_attachment_projection(codec_context.clone(), true));
         for e in entities {
-            if self.states.contains_key(e.id as u32) {
+            let id = e.id as u32;
+            if order.contains(id) {
                 continue;
             }
-            let Some(mut s) = ServerEntity::new(e, &mut kind, riding) else {
-                continue;
+            let base_range = match &e.general {
+                Some(general) => general.range,
+                None => i32::from(track::settings_for_kind(e.kind).0),
             };
-            s.seen = self.tick;
-            // Pairing has already happened by the time the next pass runs.
-            s.added = false;
-            let mut range = s.range;
+            if base_range == 0 {
+                continue;
+            }
+            let mut range = base_range;
             let mut pending = riding.passengers(e.id).to_vec();
-            while let Some(id) = pending.pop() {
-                if let Some(passenger) = self.states.get(id as u32) {
+            while let Some(passenger_id) = pending.pop() {
+                if let Some(passenger) = self.states.get(passenger_id as u32) {
                     range = range.max(passenger.range);
-                } else if let Some(passenger) = entities.iter().find(|p| p.id == id) {
+                } else if let Some(passenger) = entities.iter().find(|p| p.id == passenger_id) {
                     range = range.max(i32::from(track::settings_for_kind(passenger.kind).0));
                 }
-                pending.extend_from_slice(riding.passengers(id));
+                pending.extend_from_slice(riding.passengers(passenger_id));
             }
             let probe = Probe {
                 x: e.position[0],
@@ -1601,42 +2409,82 @@ impl Entities {
                 (e.position[0].floor() as i32) >> 4,
                 (e.position[2].floor() as i32) >> 4,
             )];
-            let mut bodies = None;
-            for v in &mut *viewers {
+            let mut initial_viewers = Audience::new();
+            let mut resolved_kind: Option<Option<Kind>> = None;
+            for (v, &(conn, caps)) in viewers.iter().zip(viewer_meta) {
                 if v.entity_id == e.id
                     || v.tracker.is_tracking(e.id)
                     || !sees(v, &probe, &chunks, &mut [0])
                 {
                     continue;
                 }
-                let Some(kind) = s.kind.filter(|&kind| v.pairs_with(kind)) else {
-                    continue;
-                };
-                let built = bodies.get_or_insert_with(|| {
-                    let mut staged = Staged::default();
-                    s.pairing(e, kind, riding, &mut staged)
-                        .then(|| PairingBodies::of(&staged))
+                let k = *resolved_kind.get_or_insert_with(|| match &e.general {
+                    Some(_) => Some(Kind::General),
+                    None => kind(e.kind, e.custom_kind.as_deref()).map(Kind::Type),
                 });
-                let Some(bodies) = built else {
-                    continue;
-                };
-                if let Some(project) = &project
-                    && v.attachment_sender.is_some()
-                {
-                    bodies.prepare_attachments(e, attachments, project);
+                if k.is_some_and(|k| v.pairs_with(k)) {
+                    initial_viewers.push(conn, caps);
                 }
-                let attachment_sync_from = bodies.write_to(v);
-                v.tracker.seen.insert(e.id, Arc::clone(&s.tracked));
-                v.tracker.events.push(TrackEvent {
-                    start: true,
-                    entity: e.id,
-                    tracked: Arc::clone(&s.tracked),
-                    at: Some(v.out.len()),
-                    attachment_sync_from,
-                });
             }
-            self.states.insert(e.id as u32, s);
+            let mut view = TrackingView::at_rest(order, rest, stream);
+            self.admit_k9(
+                &mut view,
+                TrackKey::Entity(TrackTag { id }),
+                Delivery::Trackers,
+                e,
+                riding,
+                initial_viewers,
+                |t, c| match resolved_kind {
+                    Some(Some(Kind::Type(id))) => Some(id),
+                    Some(None) => None,
+                    _ => kind(t, c),
+                },
+                false,
+            );
         }
+        self.deliver_outputs_to_viewers(
+            stream,
+            Rows {
+                guests: &[],
+                world: entities,
+            },
+            codec_context,
+            viewers,
+            viewer_meta,
+            attachments,
+        );
+    }
+
+    /// `ChunkMap.addEntity` after this tick's tracking pass: pair now without advancing either clock.
+    pub fn pair_after_tick(
+        &mut self,
+        entities: &[EntityState],
+        riding: &Riding,
+        codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
+        viewers: &mut [Viewer],
+        attachments: Option<&InitialAttachmentLookup<'_>>,
+        kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
+    ) {
+        let mut order = self.standalone_order.take().unwrap_or_default();
+        let mut stream = std::mem::take(&mut self.standalone_stream);
+        let mut viewer_meta = std::mem::take(&mut self.standalone_viewer_meta);
+        fill_standalone_viewer_meta(viewers, &mut viewer_meta);
+        let rest = LevelAtRest::assert_at_rest(0).expect("standalone tracker at rest");
+        self.admit_k9_batch(
+            &mut order,
+            &mut stream,
+            &rest,
+            entities,
+            riding,
+            codec_context,
+            viewers,
+            &viewer_meta,
+            attachments,
+            kind,
+        );
+        self.standalone_order = Some(order);
+        self.standalone_stream = stream;
+        self.standalone_viewer_meta = viewer_meta;
     }
 
     pub fn len(&self) -> usize {
@@ -1675,12 +2523,7 @@ impl Entities {
         self.starts = Vec::new();
     }
 
-    /// One tick of ChunkMap.tick for the entities in the level now and the
-    /// clients in it: each client first loses the entities that left its
-    /// range or the level (one ClientboundRemoveEntitiesPacket), then each
-    /// entity's changes are made once and go to every client tracking it,
-    /// and the clients that start tracking it are paired with it. A client
-    /// never tracks its own entity. `kind` names a type's registry id.
+    /// One tick of ChunkMap.tick for standalone callers and tests using the K9 tracking path.
     pub fn tick(
         &mut self,
         entities: &[EntityState],
@@ -1701,9 +2544,7 @@ impl Entities {
         );
     }
 
-    /// [`Self::tick`] with borrowed `synced` id ranges (entities added before
-    /// `ChunkMap.tick` whose first update rides along with their pairing) and
-    /// `codec_context` for initial attachment sync projection.
+    /// [`Self::tick`] with borrowed `synced` id ranges and `codec_context` for initial attachment sync.
     #[allow(clippy::too_many_arguments)]
     pub fn tick_with_context(
         &mut self,
@@ -1714,12 +2555,116 @@ impl Entities {
         codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
         viewers: &mut [Viewer],
         attachments: Option<&InitialAttachmentLookup<'_>>,
-        mut kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
+        kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
     ) {
         let rows = Rows {
             guests,
             world: world_entities,
         };
+        let mut order = self.standalone_order.take().unwrap_or_default();
+        let mut stream = std::mem::take(&mut self.standalone_stream);
+        let mut viewer_meta = std::mem::take(&mut self.standalone_viewer_meta);
+        fill_standalone_viewer_meta(viewers, &mut viewer_meta);
+        let rest = LevelAtRest::assert_at_rest(0).expect("standalone tracker at rest");
+        self.sync_standalone_transitions(
+            &mut order,
+            &mut stream,
+            &rest,
+            rows,
+            riding,
+            viewers,
+            &viewer_meta,
+            kind,
+        );
+        self.run_k9_pass(
+            &mut order,
+            &mut stream,
+            &rest,
+            None,
+            rows,
+            riding,
+            synced,
+            codec_context,
+            viewers,
+            &viewer_meta,
+            attachments,
+        );
+        self.standalone_order = Some(order);
+        self.standalone_stream = stream;
+        self.standalone_viewer_meta = viewer_meta;
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn sync_standalone_transitions(
+        &mut self,
+        order: &mut TrackOrder<PlayerBody>,
+        stream: &mut Vec<TrackOutput>,
+        rest: &LevelAtRest,
+        rows: Rows<'_>,
+        riding: &Riding,
+        viewers: &[Viewer],
+        viewer_meta: &[(ConnIncarnation, ViewerCaps)],
+        mut kind: impl FnMut(EntityTypeKey, Option<&str>) -> Option<i32>,
+    ) {
+        self.standalone_present.clear();
+        let mut view = TrackingView::at_rest(order, rest, stream);
+        for e in rows.iter() {
+            let id = e.id as u32;
+            self.standalone_present.insert(id);
+            if !view.order().contains(id) {
+                let delivery = if e.kind == entity_types::PLAYER {
+                    viewers
+                        .iter()
+                        .zip(viewer_meta)
+                        .find_map(|(v, &(conn, _))| {
+                            (v.sources.is_none() && v.entity_id == e.id)
+                                .then_some(Delivery::TrackersAndSelf(conn))
+                        })
+                        .unwrap_or(Delivery::Trackers)
+                } else {
+                    Delivery::Trackers
+                };
+                self.admit_k9(
+                    &mut view,
+                    TrackKey::Entity(TrackTag { id }),
+                    delivery,
+                    e,
+                    riding,
+                    Audience::new(),
+                    &mut kind,
+                    true,
+                );
+            }
+        }
+        self.gone.clear();
+        for (id, _) in view.order().iter() {
+            if !self.standalone_present.contains(&id) {
+                self.gone.push(id);
+            }
+        }
+        let mut retired_idx = 0;
+        while retired_idx < self.gone.len() {
+            let id = self.gone[retired_idx];
+            retired_idx += 1;
+            self.retire_k9(&mut view, id);
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::lan) fn run_k9_pass(
+        &mut self,
+        order: &mut TrackOrder<PlayerBody>,
+        stream: &mut Vec<TrackOutput>,
+        rest: &LevelAtRest,
+        store_read: Option<&StoreTrackRead<'_>>,
+        rows: Rows<'_>,
+        riding: &Riding,
+        synced: &[(i32, i32)],
+        codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
+        viewers: &mut [Viewer],
+        viewer_meta: &[(ConnIncarnation, ViewerCaps)],
+        attachments: Option<&InitialAttachmentLookup<'_>>,
+    ) {
         let mut laps = crate::spans::laps();
         self.tick = self.tick.wrapping_add(1);
         let now = self.tick;
@@ -1733,30 +2678,41 @@ impl Entities {
         self.is_moved.clear();
         self.quiet.clear();
         self.drained_dirty.clear();
-        // The states stamped this tick: when that is all of them, none left.
-        let mut stamped = 0;
+        for (v, &(conn, _)) in viewers.iter_mut().zip(viewer_meta) {
+            if v.tracker.k9_cleared {
+                self.unpair_scratch.clear();
+                for (id, row) in order.iter() {
+                    if row.seen_by().contains(conn) {
+                        self.unpair_scratch.push(id);
+                    }
+                }
+                let mut view = TrackingView::at_rest(order, rest, stream);
+                for &id in &self.unpair_scratch {
+                    view.remove_viewer(id, conn);
+                }
+                v.tracker.k9_cleared = false;
+                v.tracker.k9_forgotten.clear();
+            } else if !v.tracker.k9_forgotten.is_empty() {
+                let mut view = TrackingView::at_rest(order, rest, stream);
+                for id in v.tracker.k9_forgotten.drain(..) {
+                    view.remove_viewer(id, conn);
+                }
+            }
+        }
         for (input, e) in rows.iter().enumerate() {
-            let index = self.probes.len();
             let key = e.id as u32;
-            let added = !self.states.contains_key(key);
-            if added {
-                let Some(state) = ServerEntity::new(e, &mut kind, riding) else {
-                    continue;
-                };
-                self.states.insert(key, state);
+            if !order.contains(key) {
+                continue;
             }
-            let s = self.states.get_mut(key).expect("a tracked row");
-            if s.seen != now {
-                stamped += 1;
-            }
+            let Some(s) = self.states.get_mut(key) else {
+                continue;
+            };
+            let index = self.probes.len();
             s.seen = now;
             s.index = index;
-            // ChunkMap.addEntity, ChunkMap.tick's section change, and a
-            // player going in or out of spectator mode (which ChunkMap.move
-            // catches at the player's next move, a second later at most):
-            // updatePlayers.
             let section = section_of(e.position);
-            let moved = added
+            let section_key = section_pack(e.position);
+            let moved = s.added
                 || section != s.section
                 || e.spectator != s.spectator
                 || e.watching != s.watching
@@ -1767,6 +2723,12 @@ impl Entities {
                 s.watching = e.watching;
                 s.hidden = e.hidden;
                 self.moved.push(index);
+            }
+            if order
+                .get(key)
+                .is_some_and(|r| r.last_section != section_key)
+            {
+                TrackingView::at_rest(order, rest, stream).set_last_section(key, section_key);
             }
             self.is_moved.push(moved);
             self.quiet.push(
@@ -1803,7 +2765,7 @@ impl Entities {
                 general: e.general.is_some(),
             });
         }
-        // ORDER-FREE: a vehicle takes its widest indirect passenger's range (TrackedEntity.getEffectiveRange) into its own probe
+        // ORDER-FREE: a vehicle takes its widest indirect passenger's range into its own probe.
         for (&vehicle, passengers) in &riding.passengers {
             let Some(own) = self.states.get(vehicle as u32).filter(|s| s.seen == now) else {
                 continue;
@@ -1821,58 +2783,52 @@ impl Entities {
         laps.lap("lan_track_index");
         self.pairs.clear();
         self.pairs.resize(self.probes.len(), false);
-        // The per-player sweep runs shared out (#8158): every player's flags,
-        // tracker and packets are its own, and the entities' state is only
-        // read, so one player's sweep never depends on another's. What the
-        // players start tracking meets the pairs after, in their order; each
-        // player's packets keep their order, as vanilla's do.
         let mut flags = std::mem::take(&mut self.flags);
         flags.resize_with(viewers.len(), Vec::new);
         let mut starts = std::mem::take(&mut self.starts);
         starts.resize_with(viewers.len(), Vec::new);
-        let mut players: Vec<(&mut Viewer, &mut Vec<u8>, &mut Vec<usize>)> = viewers
-            .iter_mut()
-            .zip(&mut flags)
-            .zip(&mut starts)
-            .map(|((viewer, flags), starts)| (viewer, flags, starts))
-            .collect();
+        let mut stops = std::mem::take(&mut self.stops);
+        stops.resize_with(viewers.len(), Vec::new);
         {
-            let (probes, chunks, members, states, is_moved, moved) = (
+            let mut players: Vec<(&Viewer, &mut Vec<u8>, &mut Vec<usize>, &mut Vec<u32>)> = viewers
+                .iter()
+                .zip(&mut flags)
+                .zip(&mut starts)
+                .zip(&mut stops)
+                .map(|(((viewer, flags), starts), stops)| (viewer, flags, starts, stops))
+                .collect();
+            let (probes, chunks, members, states, is_moved, moved, order_ref) = (
                 &self.probes,
                 &self.chunks,
                 &self.chunk_members,
                 &self.states,
                 &self.is_moved,
                 &self.moved,
+                &*order,
             );
             crate::parallel::par_chunks_mut(&mut players, 16, |players| {
                 let mut held = Vec::new();
-                for (v, flags, starts) in players {
+                for (v, flags, starts, stops) in players {
                     flags.clear();
                     starts.clear();
+                    stops.clear();
                     held.clear();
                     held.resize(chunks.len(), 0);
                     let (chunks, held) = (&**chunks, held.as_mut_slice());
                     let mut kept = 0;
                     let room = sunrise_protocol::viewed_levels::MAX_ENTITIES;
-                    // A client that moved (ChunkMap.move), or whose own entity
-                    // appeared or changed section (ChunkMap.tick's movedPlayers), has
-                    // every pair checked again.
                     let all = v.moved
                         || states
                             .get(v.entity_id as u32)
                             .is_none_or(|s| s.seen != now || is_moved[s.index]);
                     if all {
-                        // `sees` caps the range at its view distance, so only the
-                        // entities in chunks that far from its own can be seen; the
-                        // rest stay 0, as checking each of them gave.
                         flags.resize(probes.len(), 0);
                         let reach = v.view_distance + 1;
                         let (vx, vz) = (
                             (v.position[0].floor() as i32) >> 4,
                             (v.position[2].floor() as i32) >> 4,
                         );
-                        // ORDER-FREE: the chunk list is a slice, and each member sets only its own flag
+                        // ORDER-FREE: the chunk list is a slice and each member sets only its own flag.
                         for (&(cx, cz), members) in chunks.iter().zip(members) {
                             if v.sources.is_none()
                                 && ((cx - vx).abs() > reach || (cz - vz).abs() > reach)
@@ -1890,17 +2846,12 @@ impl Entities {
                                     flags[index] = SEES | TRACKS;
                                     kept += 1;
                                 } else if v.sources.is_none() || starts.len() + kept < room {
-                                    // A viewing client collects no more starts than its world
-                                    // could take with what it keeps so far; the cut below is exact.
                                     flags[index] = SEES;
                                     starts.push(index);
                                 }
                             }
                         }
                     } else if v.tracker.seen.len() * 4 > probes.len() {
-                        // Otherwise its pairs stay as they were, but for the
-                        // entities that appeared or changed section; a client
-                        // tracking much of the level goes through it in order.
                         flags.reserve(probes.len());
                         for (index, (p, &entity_moved)) in probes.iter().zip(is_moved).enumerate() {
                             let tracks = v.tracker.seen.contains_key(&p.id);
@@ -1920,9 +2871,8 @@ impl Entities {
                             flags.push(flag);
                         }
                     } else {
-                        // One tracking little of it, from what it tracks.
                         flags.resize(probes.len(), 0);
-                        // ORDER-FREE: each tracked entity sets only its own flag
+                        // ORDER-FREE: each tracked entity sets only its own flag.
                         for id in v.tracker.seen.keys() {
                             if let Some(s) = states.get(*id as u32).filter(|s| s.seen == now) {
                                 flags[s.index] = SEES | TRACKS;
@@ -1943,45 +2893,19 @@ impl Entities {
                             }
                         }
                     }
-                    // Usually the client still sees all it tracks.
-                    let mut removed = Vec::new();
                     if kept != v.tracker.seen.len() {
-                        let Tracker { seen, events, .. } = &mut *v.tracker;
-                        // ORDER-FREE: the client drops every id of the one removal packet alike
-                        seen.retain(|id, tracked| match states.get(*id as u32) {
-                            Some(s) if s.seen == now && flags[s.index] & TRACKS != 0 => true,
-                            _ => {
-                                removed.push(*id);
-                                events.push(TrackEvent {
-                                    start: false,
-                                    entity: *id,
-                                    tracked: Arc::clone(tracked),
-                                    // Set once the removal below is in `out`.
-                                    at: None,
-                                    attachment_sync_from: None,
-                                });
-                                false
+                        // ORDER-FREE: removals coalesce into one RemoveEntities packet per viewer.
+                        for &id in v.tracker.seen.keys() {
+                            let still_tracked = states
+                                .get(id as u32)
+                                .is_some_and(|s| s.seen == now && flags[s.index] & TRACKS != 0);
+                            if !still_tracked && order_ref.contains(id as u32) {
+                                stops.push(id as u32);
                             }
-                        });
-                    }
-                    if !removed.is_empty() {
-                        let stops = removed.len();
-                        v.out.push(
-                            play::Clientbound::RemoveEntities(play::RemoveEntities {
-                                ids: removed,
-                            })
-                            .encode()
-                            .into(),
-                        );
-                        // Every stop of the batch ends with its one removal packet.
-                        let at = v.out.len();
-                        for e in v.tracker.events.iter_mut().rev().take(stops) {
-                            e.at = Some(at);
                         }
                     }
-                    // A viewing client starts tracking no more than its viewed world holds.
                     if v.sources.is_some() {
-                        let room = room.saturating_sub(v.tracker.seen.len());
+                        let room = room.saturating_sub(kept);
                         for &index in starts.iter().skip(room) {
                             flags[index] = 0;
                         }
@@ -1990,74 +2914,310 @@ impl Entities {
                 }
             });
         }
+        for (viewer_stops, &(conn, _)) in stops.iter().zip(viewer_meta) {
+            if viewer_stops.is_empty() {
+                continue;
+            }
+            let mut view = TrackingView::at_rest(order, rest, stream);
+            for &id in viewer_stops {
+                view.remove_viewer(id, conn);
+            }
+        }
         self.flags = flags;
-        for starts in &starts {
-            for &index in starts {
+        for viewer_starts in &starts {
+            for &index in viewer_starts {
                 self.pairs[index] = true;
             }
         }
         self.starts = starts;
+        self.stops = stops;
         let mut active = std::mem::take(&mut self.active);
         active.clear();
         let (quiet, pairs) = (&self.quiet, &self.pairs);
         active.extend(
-            self.states
+            order
                 .iter()
-                .filter(|(_, s)| s.seen == now)
-                .map(|(_, s)| s.index)
-                .filter(|&index| !quiet[index] || pairs[index]),
+                .filter_map(|(id, _)| self.states.get(id))
+                .filter(|s| s.seen == now && (!quiet[s.index] || pairs[s.index]))
+                .map(|s| s.index),
         );
         laps.lap("lan_track_visibility");
-        if self.send_apart(viewers.len(), active.len()) {
-            self.send_on_threads(
-                rows,
-                riding,
-                synced,
-                codec_context,
-                viewers,
-                now,
-                attachments,
-            );
-        } else {
-            self.send_in_order(
-                rows,
-                riding,
-                synced,
-                codec_context,
-                viewers,
-                &active,
-                attachments,
-            );
-            laps.lap("lan_track_diff_encode_fanout");
-        }
-        self.active = active;
-        // ChunkMap.removeEntity for the ones no longer in the level.
-        if self.states.len() > stamped {
-            self.gone.clear();
-            self.gone.extend(
-                self.states
-                    .iter()
-                    .filter(|(_, s)| s.seen != now)
-                    .map(|(id, _)| id),
-            );
-            for &id in &self.gone {
-                self.states.remove(id);
+        {
+            let mut view = TrackingView::at_rest(order, rest, stream);
+            for &index in &active {
+                let e = rows.get(self.probes[index].input as usize);
+                let id = e.id as u32;
+                let s = self.states.get_mut(id).expect("an active row is tracked");
+                let synced_entity = s.added
+                    && e.kind != entity_types::PLAYER
+                    && !s.arrow
+                    && synced
+                        .iter()
+                        .any(|&(after, through)| e.id > after && e.id <= through);
+                let self_caps = if e.kind == entity_types::PLAYER {
+                    viewers
+                        .iter()
+                        .zip(viewer_meta)
+                        .find_map(|(v, &(conn, caps))| {
+                            (v.sources.is_none() && v.entity_id == e.id).then_some((conn, caps))
+                        })
+                        .map(|(conn, caps)| {
+                            let target = Delivery::TrackersAndSelf(conn);
+                            if view.order().get(id).is_some_and(|r| r.delivery != target) {
+                                view.set_delivery(id, target);
+                            }
+                            caps
+                        })
+                } else {
+                    None
+                };
+                let pair_new_viewers = |s: &mut ServerEntity,
+                                        view: &mut TrackingView<'_, PlayerBody>,
+                                        pairs: bool,
+                                        flags: &[Vec<u8>]| {
+                    if !pairs || e.bare {
+                        return;
+                    }
+                    let Some(kind) = s.kind else {
+                        return;
+                    };
+                    s.general_rotation = [e.yaw, e.pitch];
+                    let mut cached_inputs: Option<Option<Arc<PairingInputs>>> = None;
+                    for ((v, v_flags), &(conn, caps)) in viewers.iter().zip(flags).zip(viewer_meta)
+                    {
+                        let f = v_flags[index];
+                        if f & TRACKS != 0 || f & SEES == 0 || !v.pairs_with(kind) {
+                            continue;
+                        }
+                        let built = cached_inputs.get_or_insert_with(|| {
+                            let pairing = view
+                                .order()
+                                .get(id)
+                                .map(|r| &r.pairing)
+                                .unwrap_or(&s.pairing);
+                            s.pairing_inputs(e, kind, riding, pairing)
+                        });
+                        let Some(inputs) = built else {
+                            continue;
+                        };
+                        if view
+                            .order()
+                            .get(id)
+                            .is_some_and(|r| r.seen_by().contains(conn))
+                        {
+                            view.remove_viewer(id, conn);
+                        }
+                        view.add_viewer(id, conn, caps, Arc::clone(inputs));
+                    }
+                };
+                let is_moved = self.is_moved[index];
+                let run_changes = |s: &mut ServerEntity,
+                                   view: &mut TrackingView<'_, PlayerBody>,
+                                   drained_dirty: &mut Vec<i32>| {
+                    if e.idle && !is_moved && !e.needs_sync && !e.sync_velocity {
+                        s.emit_k9_leash(id, e, view);
+                    } else if s.emit_k9_changes(id, e, riding, view, self_caps, store_read) {
+                        drained_dirty.push(e.id);
+                    }
+                };
+                if s.added && synced_entity {
+                    pair_new_viewers(s, &mut view, self.pairs[index], &self.flags);
+                    run_changes(s, &mut view, &mut self.drained_dirty);
+                } else if !s.added {
+                    run_changes(s, &mut view, &mut self.drained_dirty);
+                    pair_new_viewers(s, &mut view, self.pairs[index], &self.flags);
+                } else {
+                    pair_new_viewers(s, &mut view, self.pairs[index], &self.flags);
+                }
+                s.added = false;
             }
         }
-    }
-
-    /// Whether this tick's send pass runs on several threads: with many clients and many
-    /// entities to send (a crowd, each player tracked by every other).
-    fn send_apart(&self, viewers: usize, active: usize) -> bool {
-        #[cfg(test)]
-        if let Some(apart) = self.send_apart_always {
-            return apart;
+        for &index in &active {
+            let id = self.probes[index].id as u32;
+            if let (Some(s), Some(row)) = (self.states.get(id), order.get_mut(id)) {
+                row.last_sent.position = s.base;
+                row.last_sent.velocity = s.velocity;
+                row.last_sent.yaw = s.rotation.1 as u8;
+                row.last_sent.pitch = s.rotation.0 as u8;
+                row.last_sent.head_yaw = s.head as u8;
+                row.last_sent.on_ground = s.was_on_ground;
+                if row.last_sent.passengers.as_slice() != s.passengers.as_slice() {
+                    row.last_sent.passengers.clear();
+                    row.last_sent.passengers.extend_from_slice(&s.passengers);
+                }
+            }
         }
-        viewers >= SEND_APART_VIEWERS && active >= SEND_APART_ENTITIES
+        self.active = active;
+        self.deliver_outputs_to_viewers(
+            stream,
+            rows,
+            codec_context,
+            viewers,
+            viewer_meta,
+            attachments,
+        );
+        laps.lap("lan_track_diff_encode_fanout");
     }
 
-    /// The send pass of [`Self::tick`], one entity after the other: its changes made once and
-    /// sent to every client tracking it, and the clients that start tracking it paired with it.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::lan) fn deliver_outputs_to_viewers(
+        &mut self,
+        stream: &mut Vec<TrackOutput>,
+        rows: Rows<'_>,
+        codec_context: &sunrise_mod_runtime::attachments::SharedCodecContext,
+        viewers: &mut [Viewer],
+        viewer_meta: &[(ConnIncarnation, ViewerCaps)],
+        attachments: Option<&InitialAttachmentLookup<'_>>,
+    ) {
+        if stream.is_empty() {
+            return;
+        }
+        self.deliver_index.clear();
+        for (idx, &(conn, _)) in viewer_meta.iter().enumerate() {
+            self.deliver_index.insert(conn, idx);
+        }
+        self.unpair_pending.resize_with(viewers.len(), Vec::new);
+        for pending in &mut self.unpair_pending {
+            pending.clear();
+        }
+        let want_attachments = attachments.is_some()
+            && viewers.iter().any(|v| v.attachment_sender.is_some())
+            && stream.iter().any(|o| matches!(o, TrackOutput::Pair { .. }));
+        let project =
+            want_attachments.then(|| capture_attachment_projection(codec_context.clone(), true));
+        if want_attachments {
+            self.pair_input_lookup.clear();
+            for (input, e) in rows.iter().enumerate() {
+                self.pair_input_lookup.insert(e.id as u32, input);
+            }
+        }
+        let mut delimiter_cache: Option<super::Body> = None;
+        for output in stream.drain(..) {
+            match &output {
+                TrackOutput::Unpair { id, to } => {
+                    for &(conn, _) in to.iter() {
+                        let Some(&v_idx) = self.deliver_index.get(&conn) else {
+                            continue;
+                        };
+                        if viewers[v_idx].tracker.record_unpair(*id as i32, None) {
+                            self.unpair_pending[v_idx].push(*id as i32);
+                        }
+                    }
+                }
+                TrackOutput::Pair { id, to, .. } => {
+                    let id = *id;
+                    let split = output.needs_capability_split();
+                    let mut sunrise_bodies: Option<SmallVec<[super::Body; 8]>> = None;
+                    let mut vanilla_bodies: Option<SmallVec<[super::Body; 8]>> = None;
+                    let mut attachment_prepared: Option<
+                        Option<((AttachmentHolder, u64), Option<EncodedAttachmentSnapshot>)>,
+                    > = None;
+                    let tracked = self.tracked_meta(id);
+                    for &(conn, caps) in to.iter() {
+                        let Some(&v_idx) = self.deliver_index.get(&conn) else {
+                            continue;
+                        };
+                        flush_pending_unpairs(v_idx, viewers, &mut self.unpair_pending);
+                        let bodies = if !split || caps.sunrise_mod_particles {
+                            sunrise_bodies.get_or_insert_with(|| {
+                                let eff = if split { ViewerCaps::SUNRISE } else { caps };
+                                self.encode_pair_for_caps(id, &output, eff)
+                                    .into_iter()
+                                    .map(super::Body::shared)
+                                    .collect()
+                            })
+                        } else {
+                            vanilla_bodies.get_or_insert_with(|| {
+                                self.encode_pair_for_caps(id, &output, ViewerCaps::VANILLA)
+                                    .into_iter()
+                                    .map(super::Body::shared)
+                                    .collect()
+                            })
+                        };
+                        if bodies.is_empty() {
+                            continue;
+                        }
+                        let v = &mut viewers[v_idx];
+                        let mut attachment_sync_from = None;
+                        let prepared_sync = v.attachment_sender.as_ref().and_then(|sender| {
+                            let entry = attachment_prepared.get_or_insert_with(|| {
+                                let project = project.as_ref()?;
+                                let &input = self.pair_input_lookup.get(&id)?;
+                                let entity = rows.get(input);
+                                let holder = if entity.kind == entity_types::PLAYER {
+                                    AttachmentHolder::Player(entity.uuid)
+                                } else {
+                                    AttachmentHolder::Entity(entity.id as u32)
+                                };
+                                let from =
+                                    sunrise_mod_runtime::attachments::attachment_sync_watermark();
+                                Some((
+                                    (holder, from),
+                                    encode_initial_attachment_snapshot(
+                                        entity,
+                                        attachments,
+                                        project,
+                                    ),
+                                ))
+                            });
+                            let (from, snapshot) = entry.as_ref()?;
+                            attachment_sync_from = Some(*from);
+                            prepare_pairing_attachment_sync(sender, snapshot.as_ref()?)
+                        });
+                        let delimiter = delimiter_cache.get_or_insert_with(bundle_delimiter);
+                        v.out.push(delimiter.clone());
+                        v.out.extend(bodies.iter().cloned());
+                        if let Some(sync) = prepared_sync {
+                            v.out.push(sync);
+                        }
+                        v.out.push(delimiter.clone());
+                        let at = v.out.len();
+                        if let Some(tracked) = &tracked {
+                            v.tracker.record_pair(
+                                id as i32,
+                                Arc::clone(tracked),
+                                Some(at),
+                                attachment_sync_from,
+                            );
+                        }
+                    }
+                }
+                _ => {
+                    let split = output.needs_capability_split();
+                    let mut sunrise_bodies: Option<SmallVec<[super::Body; 8]>> = None;
+                    let mut vanilla_bodies: Option<SmallVec<[super::Body; 8]>> = None;
+                    for &(conn, caps) in output.audience().iter() {
+                        let Some(&v_idx) = self.deliver_index.get(&conn) else {
+                            continue;
+                        };
+                        flush_pending_unpairs(v_idx, viewers, &mut self.unpair_pending);
+                        let bodies = if !split || caps.sunrise_mod_particles {
+                            sunrise_bodies.get_or_insert_with(|| {
+                                let eff = if split { ViewerCaps::SUNRISE } else { caps };
+                                encode_output_for_caps(&output, eff)
+                                    .into_iter()
+                                    .map(super::Body::shared)
+                                    .collect()
+                            })
+                        } else {
+                            vanilla_bodies.get_or_insert_with(|| {
+                                encode_output_for_caps(&output, ViewerCaps::VANILLA)
+                                    .into_iter()
+                                    .map(super::Body::shared)
+                                    .collect()
+                            })
+                        };
+                        viewers[v_idx].out.extend(bodies.iter().cloned());
+                    }
+                }
+            }
+        }
+        for v_idx in 0..viewers.len() {
+            flush_pending_unpairs(v_idx, viewers, &mut self.unpair_pending);
+        }
+    }
+
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn send_in_order(
         &mut self,
@@ -2175,10 +3335,7 @@ impl Entities {
         }
     }
 
-    /// [`Self::send_in_order`] in two steps on several threads, the same bytes in the same
-    /// order for each client: each entity's packets made and encoded once (an entity's state
-    /// is its own), then each client's packets, entity by entity (a client's list and tracker
-    /// are its own).
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     fn send_on_threads(
         &mut self,
@@ -3066,5 +4223,251 @@ mod tests {
                 [play::Clientbound::UpdateAttributes(p)] if p.id == 1 && p.values == vec![speed(0.25)]
             ));
         }
+    }
+
+    #[test]
+    fn k9_admit_dirty_mixed_caps_and_retire_flow_through_track_order() {
+        let mut level = Entities::default();
+        let mut order: TrackOrder<PlayerBody> = TrackOrder::new();
+        let mut stream: Vec<TrackOutput> = Vec::new();
+        let rest = LevelAtRest::assert_at_rest(0).expect("at rest");
+        let riding = Riding::default();
+        let codec_context = sunrise_mod_runtime::attachments::SharedCodecContext::empty();
+        let chunks: crate::fast_hash::FxHashSet<(i32, i32)> = [(0, 0)].into_iter().collect();
+        let mut sunrise_tracker = Tracker::default();
+        let mut vanilla_tracker = Tracker::default();
+        let mut sunrise_out = Vec::new();
+        let mut vanilla_out = Vec::new();
+        let viewer_meta = [
+            (ConnIncarnation::from_u64(10).unwrap(), ViewerCaps::SUNRISE),
+            (ConnIncarnation::from_u64(20).unwrap(), ViewerCaps::VANILLA),
+        ];
+        let mut zombie = state(0.0);
+        zombie.id = 42;
+        zombie.uuid = 42;
+        {
+            let mut view = TrackingView::at_rest(&mut order, &rest, &mut stream);
+            assert!(level.admit_k9(
+                &mut view,
+                TrackKey::Entity(TrackTag { id: 42 }),
+                Delivery::Trackers,
+                &zombie,
+                &riding,
+                Audience::new(),
+                |_, _| Some(99),
+                true,
+            ));
+        }
+        assert!(order.contains(42));
+        {
+            let mut viewers = [
+                Viewer {
+                    entity_id: 1,
+                    spectator: false,
+                    permission: 0,
+                    sunrise: true,
+                    general_entity: true,
+                    attachment_sender: None,
+                    moved: true,
+                    position: [0.0, 64.0, 0.0],
+                    view_distance: 10,
+                    chunks: &chunks,
+                    sources: None,
+                    far: &[],
+                    tracker: &mut sunrise_tracker,
+                    out: &mut sunrise_out,
+                },
+                Viewer {
+                    entity_id: 2,
+                    spectator: false,
+                    permission: 0,
+                    sunrise: false,
+                    general_entity: false,
+                    attachment_sender: None,
+                    moved: true,
+                    position: [0.0, 64.0, 0.0],
+                    view_distance: 10,
+                    chunks: &chunks,
+                    sources: None,
+                    far: &[],
+                    tracker: &mut vanilla_tracker,
+                    out: &mut vanilla_out,
+                },
+            ];
+            level.run_k9_pass(
+                &mut order,
+                &mut stream,
+                &rest,
+                None,
+                Rows {
+                    guests: &[],
+                    world: std::slice::from_ref(&zombie),
+                },
+                &riding,
+                &[],
+                &codec_context,
+                &mut viewers,
+                &viewer_meta,
+                None,
+            );
+        }
+        assert!(sunrise_tracker.is_tracking(42));
+        assert!(vanilla_tracker.is_tracking(42));
+        assert_eq!(order.get(42).unwrap().seen_by().len(), 2);
+        sunrise_out.clear();
+        vanilla_out.clear();
+        let mod_particle = DataEntry {
+            index: 12,
+            serializer: serializer::PARTICLE,
+            value: Value::Particle(sunrise_protocol::entity_data::Particle {
+                id: sunrise_protocol::entity_data::MOD_PARTICLE_ID,
+                data: Some(sunrise_protocol::entity_data::ParticleData::Mod {
+                    name: "test:spark".into(),
+                    options: Vec::new(),
+                }),
+            }),
+        };
+        let health = float_entry(9, 15.0);
+        zombie.dirty_meta = vec![mod_particle.clone(), health.clone()];
+        zombie.pairing_meta = Some(PairingSnapshot::new(vec![mod_particle, health.clone()]));
+        {
+            let mut viewers = [
+                Viewer {
+                    entity_id: 1,
+                    spectator: false,
+                    permission: 0,
+                    sunrise: true,
+                    general_entity: true,
+                    attachment_sender: None,
+                    moved: false,
+                    position: [0.0, 64.0, 0.0],
+                    view_distance: 10,
+                    chunks: &chunks,
+                    sources: None,
+                    far: &[],
+                    tracker: &mut sunrise_tracker,
+                    out: &mut sunrise_out,
+                },
+                Viewer {
+                    entity_id: 2,
+                    spectator: false,
+                    permission: 0,
+                    sunrise: false,
+                    general_entity: false,
+                    attachment_sender: None,
+                    moved: false,
+                    position: [0.0, 64.0, 0.0],
+                    view_distance: 10,
+                    chunks: &chunks,
+                    sources: None,
+                    far: &[],
+                    tracker: &mut vanilla_tracker,
+                    out: &mut vanilla_out,
+                },
+            ];
+            level.run_k9_pass(
+                &mut order,
+                &mut stream,
+                &rest,
+                None,
+                Rows {
+                    guests: &[],
+                    world: std::slice::from_ref(&zombie),
+                },
+                &riding,
+                &[],
+                &codec_context,
+                &mut viewers,
+                &viewer_meta,
+                None,
+            );
+        }
+        let decode_all = |bodies: &[super::super::Body]| -> Vec<play::Clientbound> {
+            bodies
+                .iter()
+                .map(|b| {
+                    let mut r = sunrise_protocol::buf::Reader::new(b);
+                    let id = r.varint().unwrap();
+                    play::Clientbound::decode(id, r.rest()).unwrap()
+                })
+                .collect()
+        };
+        let sunrise_pkts = decode_all(&sunrise_out);
+        let vanilla_pkts = decode_all(&vanilla_out);
+        let sunrise_data = data_packets(&sunrise_pkts);
+        let vanilla_data = data_packets(&vanilla_pkts);
+        assert!(
+            matches!(sunrise_data.as_slice(), [d] if d.id == 42 && d.values.len() == 2),
+            "unexpected sunrise packets: {sunrise_pkts:?}"
+        );
+        assert!(
+            matches!(vanilla_data.as_slice(), [d] if d.id == 42 && d.values == vec![health.to_wire()]),
+            "unexpected vanilla packets: {vanilla_pkts:?}"
+        );
+        assert_eq!(level.drained_dirty(), &[42]);
+        sunrise_out.clear();
+        vanilla_out.clear();
+        {
+            let mut view = TrackingView::at_rest(&mut order, &rest, &mut stream);
+            assert!(level.retire_k9(&mut view, 42));
+        }
+        assert!(!order.contains(42));
+        {
+            let mut viewers = [
+                Viewer {
+                    entity_id: 1,
+                    spectator: false,
+                    permission: 0,
+                    sunrise: true,
+                    general_entity: true,
+                    attachment_sender: None,
+                    moved: false,
+                    position: [0.0, 64.0, 0.0],
+                    view_distance: 10,
+                    chunks: &chunks,
+                    sources: None,
+                    far: &[],
+                    tracker: &mut sunrise_tracker,
+                    out: &mut sunrise_out,
+                },
+                Viewer {
+                    entity_id: 2,
+                    spectator: false,
+                    permission: 0,
+                    sunrise: false,
+                    general_entity: false,
+                    attachment_sender: None,
+                    moved: false,
+                    position: [0.0, 64.0, 0.0],
+                    view_distance: 10,
+                    chunks: &chunks,
+                    sources: None,
+                    far: &[],
+                    tracker: &mut vanilla_tracker,
+                    out: &mut vanilla_out,
+                },
+            ];
+            level.deliver_outputs_to_viewers(
+                &mut stream,
+                Rows {
+                    guests: &[],
+                    world: &[],
+                },
+                &codec_context,
+                &mut viewers,
+                &viewer_meta,
+                None,
+            );
+        }
+        assert!(!sunrise_tracker.is_tracking(42));
+        assert!(!vanilla_tracker.is_tracking(42));
+        assert!(matches!(
+            decode_all(&sunrise_out).as_slice(),
+            [play::Clientbound::RemoveEntities(r)] if r.ids == [42]
+        ));
+        assert!(matches!(
+            decode_all(&vanilla_out).as_slice(),
+            [play::Clientbound::RemoveEntities(r)] if r.ids == [42]
+        ));
     }
 }

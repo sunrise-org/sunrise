@@ -320,7 +320,7 @@ impl Hub {
         self.sync_hidden(&*players);
         if publish_players || !ctx.entities.is_empty() {
             crate::spans::time("lan_track_entities", || {
-                self.track_entities(ctx, entity_attachments, players)
+                self.track_level_entities(ctx.level, ctx.entities, entity_attachments, players)
             });
         }
         if publish_players {
@@ -459,6 +459,7 @@ impl Hub {
         // `PlayerList.remove`: the entities it tracked stop (`removePairing`). The stops stay
         // with the guest: the game tells them after `player_logged_out` (`HostEvent::Left`).
         g.tracker.clear();
+        self.remove_viewer_from_all_k9(g.incarnation(), Some(g.entity_id as u32));
         // To the held players too: they were told of this one, and see its entity.
         self.broadcast_watching(&C::PlayerInfoRemove(play::PlayerInfoRemove {
             uuids: vec![g.uuid],

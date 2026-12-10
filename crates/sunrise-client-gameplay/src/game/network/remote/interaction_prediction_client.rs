@@ -980,13 +980,10 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<([[f64; 3]; 2], [f64; 3])> {
         let knot_block = self
             .client
-            .remote_knots
-            .get(&entity.id().get())
-            .copied()
-            .or_else(|| {
-                let key = self.client.replicas.key_by_wire(entity.id())?;
-                lp.common.lv.bodies.knots.get(key).map(|k| k.fence)
-            });
+            .replicas
+            .key_by_wire(entity.id())
+            .and_then(|key| lp.common.lv.bodies.knots.get(key))
+            .map(|k| k.fence);
         if let Some(block) = knot_block {
             let bounds = crate::game::pick_entity::knot_bounds(block);
             let p = sunrise_sim::mobs::leash::knot_state(block).position;

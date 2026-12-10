@@ -756,6 +756,7 @@ impl crate::game::ServerGame<'_> {
         lp.lv.streaming.sky_light = facts.height.has_skylight;
         self.load_world_state(lp)?;
         self.load_scoreboard();
+        self.import_legacy_portal_arrivals();
         self.open_configured_levels(lp, &configured_levels)?;
         Ok(stack)
     }

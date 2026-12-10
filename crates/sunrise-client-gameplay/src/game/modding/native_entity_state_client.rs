@@ -200,9 +200,8 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<bool> {
         let (kind, _) = self.native_client_tracked(entity)?;
         (kind == "minecraft:player").then_some(())?;
+        self.client.remote.as_ref()?;
         self.client
-            .remote
-            .as_ref()?
             .tracked_fire_immunity(wire_entity_id(entity.id().get()))
     }
 
@@ -287,9 +286,10 @@ impl crate::game::ClientGame<'_> {
         {
             return false;
         }
-        self.client.remote.as_mut().is_some_and(|remote| {
-            remote.set_tracked_fire_immunity(wire_entity_id(entity.id().get()), immune)
-        })
+        self.client.remote.is_some()
+            && self
+                .client
+                .set_tracked_fire_immunity(wire_entity_id(entity.id().get()), immune)
     }
 
     /// The entity's pose (`Entity.getPose`) on a client: the local player's predicted pose, or

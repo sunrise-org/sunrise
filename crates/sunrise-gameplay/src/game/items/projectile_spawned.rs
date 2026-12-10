@@ -3,12 +3,11 @@
 //! made from, then of an arrow's weapon, run on it
 //! (`EnchantmentHelper.onProjectileSpawned`). One path for every spawn site:
 //! bows, crossbows, thrown items, dispensers, mobs and the mod host.
-use super::enchant_effects::{EntityEffectUse, look_impulse};
+use super::enchant_effects::EntityEffectUse;
 use serde_json::Value;
 use sunrise_core::{geometry::Vec3, random::EntityRandom};
 use sunrise_items::{enchant::EffectContext, items::ItemStack};
 use sunrise_sim::{mobs::Who, projectiles::Projectile};
-use sunrise_world::enchant_values::eval_json_level_value;
 use sunrise_world::worldgen::value_provider::FloatProvider;
 
 use super::projectile_spawned_validation::{requirements_supported, valid_ranges};
@@ -227,7 +226,13 @@ impl crate::game::ServerGame<'_> {
                     ..Default::default()
                 };
                 if conditional.get("requirements").is_none_or(|r| {
-                    table.condition(r, level, &ctx, lp.common.lv.world.random.get_mut())
+                    match table.condition(r, level, &ctx, lp.common.lv.world.random.get_mut()) {
+                        Ok(held) => held,
+                        Err(error) => {
+                            log::warn!("projectile enchantment condition refused: {error}");
+                            false
+                        }
+                    }
                 }) {
                     if let Some(bound) = bound {
                         let invocation = EntityEffectUse {
@@ -287,18 +292,28 @@ impl crate::game::ServerGame<'_> {
         };
         let sound = match kind {
             SpawnedEffect::Ignite => {
+                let duration = self.eval_enchant_level_value(&effect["duration"], level);
                 if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) {
-                    p.ignite_for_seconds(eval_json_level_value(&effect["duration"], level));
+                    p.ignite_for_seconds(duration);
                 }
                 None
             }
             // Entity.addDeltaMovement skips a non-finite impulse; the motion is synced either way.
             SpawnedEffect::Impulse => {
-                let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) else {
+                let Some((yaw, pitch)) = lp
+                    .common
+                    .lv
+                    .bodies
+                    .projectiles
+                    .get(key)
+                    .map(|p| (p.yaw, p.pitch))
+                else {
                     return;
                 };
-                let impulse = look_impulse(effect, level, p.yaw, p.pitch);
-                p.needs_sync = true;
+                let impulse = self.enchant_look_impulse(effect, level, yaw, pitch);
+                if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) {
+                    p.needs_sync = true;
+                }
                 if impulse.is_finite() {
                     let mut edit = self.edit_server(lp);
                     if let Some((mut actor, _)) = edit.turn_view(key) {

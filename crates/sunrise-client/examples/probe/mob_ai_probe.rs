@@ -1532,6 +1532,7 @@ pub fn main() -> sunrise_client::Result<()> {
                         bees_stay_in_hive: (12542..23460).contains(&day_time.rem_euclid(24000))
                             || s.rain
                             || s.thunder,
+                        inputs: None,
                     },
                     monsters_burn: !(12542..23460).contains(&day_time.rem_euclid(24000)),
                     game_time,

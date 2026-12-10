@@ -12,7 +12,19 @@ pub mod tests {
     use indexmap::IndexMap;
 
     #[cfg(test)]
-    use std::collections::HashMap;
+    use crate::game::client_side::replicas::{ReplicaRegistry, ReplicaSerials};
+
+    #[cfg(test)]
+    use mod_api::EntityId;
+
+    #[cfg(test)]
+    use sunrise_core::LevelKey;
+
+    #[cfg(test)]
+    use sunrise_sim::{
+        lan::view_transition::{RoleBinding, ViewEpoch, ViewRole},
+        store::key::EntityKey,
+    };
 
     #[cfg(test)]
     #[test]
@@ -25,17 +37,25 @@ pub mod tests {
             mod_api::EntityRenderAttachments::default(),
         );
         let mut rows = IndexMap::from([(5, row)]);
-        let mut lerps = HashMap::from([(
-            5,
+        let mut serials = ReplicaSerials::default();
+        let mut replicas = ReplicaRegistry::new(RoleBinding {
+            role: ViewRole::Active,
+            epoch: ViewEpoch::new(1),
+            level: LevelKey::OVERWORLD,
+        });
+        let key = EntityKey::from_parts(0, 1);
+        replicas.attach(&mut serials, EntityId::from_wire(5).unwrap(), key);
+        replicas.set_lerp(
+            key,
             Lerp {
                 target: [3.0, 70.0, 0.0],
                 rotation: Some((90.0, 30.0)),
                 steps: 3,
             },
-        )]);
+        );
         let mut seen = Vec::new();
         for _ in 0..4 {
-            tick_remote_general(&mut rows, &mut lerps);
+            tick_remote_general(&mut rows, &mut replicas);
             let r = &rows[&5];
             seen.push((r.previous[0], r.position[0], r.rotation, r.age));
         }

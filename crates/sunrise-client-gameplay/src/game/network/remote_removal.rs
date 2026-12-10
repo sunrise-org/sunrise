@@ -1,6 +1,6 @@
 //! Removing entities a server dropped (`RemoveEntities`), out of remote.rs,
 //! which may not grow.
-use super::replicas::{DetachedCamera, OwnedPose};
+use super::replicas::{DetachedCamera, OwnedPose, replica_kind_name};
 use crate::game::ClientGame;
 use mod_api::EntityId;
 use sunrise_gameplay_common::game::native_hooks::entity_leave_level::GameHooks as _;
@@ -43,6 +43,8 @@ impl ClientGame<'_> {
         if let Some(family) = family {
             lp.common.lv.bodies.remove(family, key);
         }
+        // Remote players (Family::Other) and mod mobs (no kind_spec) also live in `bodies.mobs`.
+        lp.common.lv.bodies.mobs.remove(key);
         true
     }
 
@@ -145,6 +147,12 @@ impl ClientGame<'_> {
             if vehicles.contains(&(id as u32)) {
                 self.remote_clear_passengers(id);
             }
+            if notify_leave
+                && self.client.remote.is_some()
+                && let Some((kind, _)) = self.client.tracked(id)
+            {
+                left.push((id as u32, kind.to_owned()));
+            }
             // Before the crystals go: the dragon's beam index follows them.
             self.remove_remote_dragon(lp, id);
             self.remove_remote_object(lp, id as u32);
@@ -158,14 +166,7 @@ impl ClientGame<'_> {
                     r.level_uuids.remove(&old_uuid);
                 }
                 r.glowing.remove(&id);
-                if let Some(tracked) = r.entities.remove(&id)
-                    && notify_leave
-                {
-                    left.push((id as u32, tracked.kind));
-                }
                 r.synced_attributes.remove(&id);
-                r.lerps.remove(&id);
-                r.cart_lerps.remove(&id);
             }
             self.retire_replica(lp, id);
         }
@@ -182,33 +183,44 @@ impl ClientGame<'_> {
         }
     }
 
-    /// Fire client-side `entity_leave_level` for every tracked remote entity being dropped with
-    /// `dimension` (after clearing `r.entities`), in ascending entity ID order.
+    /// Fire client-side `entity_leave_level` for every tracked remote replica in ascending ID order after retiring them.
     pub(in crate::game::client_side) fn notify_all_remote_entities_leave(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         dimension: &str,
     ) {
-        if !mod_api::__private::listened(mod_api::HookId::EntityLeaveLevel) {
-            if let Some(r) = self.client.remote.as_mut() {
-                r.entities.clear();
-            }
+        if self.client.remote.is_none() {
             return;
         }
-        let mut left: Vec<(u32, String)> = self
-            .client
-            .remote
-            .as_mut()
-            .map(|r| {
-                r.entities
-                    .drain()
-                    .map(|(id, tracked)| (id as u32, tracked.kind))
-                    .collect()
-            })
-            .unwrap_or_default();
+        let listen = mod_api::__private::listened(mod_api::HookId::EntityLeaveLevel);
+        let mut left: Vec<(u32, Option<String>)> = {
+            let view = self.client.replica_store.view();
+            self.client
+                .replicas
+                .iter_wire()
+                .filter(|&(_, key, _)| !self.client.replicas.is_local_key(key))
+                .map(|(wire, key, _)| {
+                    let kind = listen
+                        .then(|| {
+                            let base = view.base(key)?;
+                            Some(replica_kind_name(base.kind)?.to_owned())
+                        })
+                        .flatten();
+                    (wire.get(), kind)
+                })
+                .collect()
+        };
+        for &(id, _) in &left {
+            self.retire_replica(lp, id as i32);
+        }
+        if !listen {
+            return;
+        }
         left.sort_unstable_by_key(|(id, _)| *id);
         for (id, kind) in left {
-            self.native_entity_leave_level(lp, dimension, id, &kind);
+            if let Some(kind) = kind {
+                self.native_entity_leave_level(lp, dimension, id, &kind);
+            }
         }
     }
 }
@@ -295,10 +307,9 @@ mod client_entity_leave_level_tests {
                         }),
                     )
                     .unwrap();
-                    let remote = game.client.remote.as_ref().unwrap();
-                    assert!(!remote.entities.contains_key(&41));
-                    assert!(!remote.entities.contains_key(&42));
-                    assert!(!remote.entities.contains_key(&43));
+                    assert!(!game.client.has_remote_replica(41));
+                    assert!(!game.client.has_remote_replica(42));
+                    assert!(!game.client.has_remote_replica(43));
                     assert_eq!(
                         *log.lock().unwrap(),
                         vec![

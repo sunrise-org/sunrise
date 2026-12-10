@@ -369,9 +369,9 @@ impl Mob {
         1.0 + (self.random.next_float() - self.random.next_float()) * 0.2
     }
 }
-/// `Level.isBrightOutside`: a fixed-time dimension (the End) is never bright.
+/// Delegates to `MobWorld::is_bright_outside`.
 fn bright_outside(w: &MobWorld) -> bool {
-    w.daylight && !w.dimension_type.has_fixed_time
+    w.is_bright_outside()
 }
 /// `OfferFlowerGoal.getNearestEntity`: the nearest of
 /// #candidate_for_iron_golem_gift (villagers and copper golems) in the golem's
@@ -789,6 +789,7 @@ mod tests {
             assert!(!bright_outside(&end));
             let mut night = w.clone();
             night.daylight = false;
+            night.env.sky_darken = 11;
             assert!(!bright_outside(&night));
         });
     }

@@ -3,6 +3,34 @@
 pub use crate::geometry::trig::{DEG_TO_RAD, RAD_TO_DEG, atan2, cos, sin};
 use crate::random::{InvalidBound, RandomSource};
 
+/// Asserts that two `f32` values have identical IEEE 754 bit patterns.
+#[macro_export]
+macro_rules! assert_f32_bits {
+    ($actual:expr, $expected:expr $(,)?) => {{
+        let actual: f32 = $actual;
+        let expected: f32 = $expected;
+        ::core::assert_eq!(
+            actual.to_bits(),
+            expected.to_bits(),
+            "f32 bit mismatch: actual={actual:?} ({:#010x}), expected={expected:?} ({:#010x})",
+            actual.to_bits(),
+            expected.to_bits()
+        );
+    }};
+    ($actual:expr, $expected:expr, $($arg:tt)+) => {{
+        let actual: f32 = $actual;
+        let expected: f32 = $expected;
+        ::core::assert_eq!(
+            actual.to_bits(),
+            expected.to_bits(),
+            "f32 bit mismatch ({}): actual={actual:?} ({:#010x}), expected={expected:?} ({:#010x})",
+            ::core::format_args!($($arg)+),
+            actual.to_bits(),
+            expected.to_bits()
+        );
+    }};
+}
+
 /// `Mth.floor(double)` (`Mth.java:66`): `(int) Math.floor(v)` with Java saturating cast (`NaN -> 0`).
 #[inline]
 pub fn floor(v: f64) -> i32 {
@@ -268,5 +296,23 @@ mod tests {
         let uuid = create_insecure_uuid(&mut u);
         assert_eq!(uuid[1] & 0xF000, 0x4000);
         assert_eq!((uuid[2] as u32) & 0xC000_0000, 0x8000_0000);
+    }
+
+    #[test]
+    fn assert_f32_bits_pins_wrap_degrees_and_rot_lerp() {
+        crate::assert_f32_bits!(wrap_degrees_f32(180.0), -180.0);
+        crate::assert_f32_bits!(wrap_degrees_f32(-180.0), -180.0);
+        crate::assert_f32_bits!(wrap_degrees_f32(540.0), -180.0);
+        crate::assert_f32_bits!(wrap_degrees_f32(-540.0), -180.0);
+        crate::assert_f32_bits!(wrap_degrees_f32(0.0), 0.0, "positive zero");
+        crate::assert_f32_bits!(wrap_degrees_f32(-0.0), -0.0, "negative zero");
+        assert!(wrap_degrees_f32(f32::NAN).is_nan());
+
+        crate::assert_f32_bits!(degrees_difference(170.0, -170.0), 20.0);
+        crate::assert_f32_bits!(degrees_difference(0.0, 180.0), -180.0);
+        crate::assert_f32_bits!(degrees_difference(180.0, 180.0), 0.0);
+        crate::assert_f32_bits!(rot_lerp_f32(0.5, 170.0, -170.0), 180.0);
+        crate::assert_f32_bits!(rot_lerp_f32(0.0, -0.0, -0.0), 0.0);
+        crate::assert_f32_bits!(rot_lerp_f32(1.0, 10.0, 370.0), 10.0);
     }
 }

@@ -2,6 +2,7 @@ use super::replica_facts::EndpointFactTable;
 use mod_api::{EntityId, EntityTypeKey, PlayerRecord, ReplicaSerial};
 use std::fmt;
 use sunrise_core::geometry::Vec3;
+use sunrise_gameplay_common::game::remote::{Lerp, minecarts::CartLerp};
 use sunrise_protocol::packets::play::AttributeSnapshot;
 use sunrise_sim::{
     fast_hash::FxHashMap,
@@ -113,6 +114,7 @@ pub struct LivePose {
     pub size_answer: Option<SizeAnswer>,
     pub interp: Option<Interp>,
     pub stepped: Option<SteppedInterpolation>,
+    pub mod_fire_immune: bool,
 }
 
 impl LivePose {
@@ -128,6 +130,7 @@ impl LivePose {
             size_answer: None,
             interp: None,
             stepped: None,
+            mod_fire_immune: false,
         }
     }
 
@@ -201,8 +204,14 @@ pub struct PendingLocalAttributes {
     pub early: Vec<Vec<AttributeSnapshot>>,
 }
 
+/// Ownership metadata for a remote fishing hook replica.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RemoteHookOwner {
+    pub owner: u32,
+    pub owner_fishing: bool,
+}
+
 /// One view role's replica registry: wire id to exact replica, plus the per-replica client columns.
-#[derive(Debug)]
 pub struct ReplicaRegistry {
     binding: RoleBinding,
     by_wire: FxHashMap<EntityId, (EntityKey, ReplicaSerial)>,
@@ -210,9 +219,31 @@ pub struct ReplicaRegistry {
     local: Option<(EntityId, EntityKey, ReplicaSerial)>,
     live_poses: SlotColumn<LivePose>,
     present: SlotColumn<Presentation>,
+    lerps: SlotColumn<Lerp>,
+    cart_lerps: SlotColumn<CartLerp>,
+    hook_owners: SlotColumn<RemoteHookOwner>,
     pending_local_attributes: Option<(ReplicaId, PendingLocalAttributes)>,
     player_records_by_uuid: FxHashMap<u128, PlayerRecord>, // LOOKUP
     player_uuids_by_record: FxHashMap<PlayerRecord, u128>, // LOOKUP
+}
+
+impl fmt::Debug for ReplicaRegistry {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ReplicaRegistry")
+            .field("binding", &self.binding)
+            .field("by_wire", &self.by_wire)
+            .field("by_key", &self.by_key)
+            .field("local", &self.local)
+            .field("live_poses", &self.live_poses)
+            .field("present", &self.present)
+            .field("lerps_len", &self.lerps.len())
+            .field("cart_lerps_len", &self.cart_lerps.len())
+            .field("hook_owners", &self.hook_owners)
+            .field("pending_local_attributes", &self.pending_local_attributes)
+            .field("player_records_by_uuid", &self.player_records_by_uuid)
+            .field("player_uuids_by_record", &self.player_uuids_by_record)
+            .finish()
+    }
 }
 
 impl ReplicaRegistry {
@@ -224,6 +255,9 @@ impl ReplicaRegistry {
             local: None,
             live_poses: SlotColumn::new(),
             present: SlotColumn::new(),
+            lerps: SlotColumn::new(),
+            cart_lerps: SlotColumn::new(),
+            hook_owners: SlotColumn::new(),
             pending_local_attributes: None,
             player_records_by_uuid: FxHashMap::default(),
             player_uuids_by_record: FxHashMap::default(),
@@ -349,6 +383,9 @@ impl ReplicaRegistry {
         self.by_key.remove(&key);
         self.live_poses.remove(key);
         self.present.remove(key);
+        self.lerps.remove(key);
+        self.cart_lerps.remove(key);
+        self.clear_remote_hook_owner(key);
     }
 
     /// `Login`: admits the local player as an endpoint with an empty carry that queues its early attributes.
@@ -410,6 +447,15 @@ impl ReplicaRegistry {
         if let Some(present) = self.present.remove(old_key) {
             self.present.insert(key, present);
         }
+        if let Some(lerp) = self.lerps.remove(old_key) {
+            self.lerps.insert(key, lerp);
+        }
+        if let Some(cart_lerp) = self.cart_lerps.remove(old_key) {
+            self.cart_lerps.insert(key, cart_lerp);
+        }
+        if let Some(hook_owner) = self.hook_owners.remove(old_key) {
+            self.hook_owners.insert(key, hook_owner);
+        }
         if let Some((wire, local_key, _)) = self.local.as_mut()
             && *wire == replica.wire
         {
@@ -420,6 +466,10 @@ impl ReplicaRegistry {
 
     pub fn local(&self) -> Option<(EntityKey, ReplicaSerial)> {
         self.local.map(|(_, key, serial)| (key, serial))
+    }
+
+    pub fn is_local_key(&self, key: EntityKey) -> bool {
+        self.local.is_some_and(|(_, local_key, _)| local_key == key)
     }
 
     /// The exact handle of the local player's replica.
@@ -435,6 +485,9 @@ impl ReplicaRegistry {
         self.local = None;
         self.live_poses = SlotColumn::new();
         self.present = SlotColumn::new();
+        self.lerps = SlotColumn::new();
+        self.cart_lerps = SlotColumn::new();
+        self.hook_owners = SlotColumn::new();
         self.pending_local_attributes = None;
     }
 
@@ -466,6 +519,102 @@ impl ReplicaRegistry {
 
     pub fn set_live_pose(&mut self, key: EntityKey, pose: LivePose) {
         self.live_poses.insert(key, pose);
+    }
+
+    pub fn lerp(&self, key: EntityKey) -> Option<&Lerp> {
+        self.lerps.get(key)
+    }
+
+    pub fn lerp_mut(&mut self, key: EntityKey) -> Option<&mut Lerp> {
+        self.lerps.get_mut(key)
+    }
+
+    pub fn set_lerp(&mut self, key: EntityKey, lerp: Lerp) {
+        self.lerps.insert(key, lerp);
+    }
+
+    pub fn remove_lerp(&mut self, key: EntityKey) -> Option<Lerp> {
+        self.lerps.remove(key)
+    }
+
+    pub fn iter_lerps(&self) -> impl Iterator<Item = (EntityKey, &Lerp)> {
+        self.lerps.iter()
+    }
+
+    pub fn iter_lerps_mut(&mut self) -> impl Iterator<Item = (EntityKey, &mut Lerp)> {
+        self.lerps.iter_mut()
+    }
+
+    pub fn prune_finished_lerps(&mut self) {
+        let finished: Vec<EntityKey> = self
+            .lerps
+            .iter()
+            .filter_map(|(key, lerp)| (lerp.steps == 0).then_some(key))
+            .collect();
+        for key in finished {
+            self.lerps.remove(key);
+        }
+    }
+
+    pub fn cart_lerp(&self, key: EntityKey) -> Option<&CartLerp> {
+        self.cart_lerps.get(key)
+    }
+
+    pub fn cart_lerp_mut(&mut self, key: EntityKey) -> Option<&mut CartLerp> {
+        self.cart_lerps.get_mut(key)
+    }
+
+    pub fn set_cart_lerp(&mut self, key: EntityKey, lerp: CartLerp) {
+        self.cart_lerps.insert(key, lerp);
+    }
+
+    pub fn remove_cart_lerp(&mut self, key: EntityKey) -> Option<CartLerp> {
+        self.cart_lerps.remove(key)
+    }
+
+    pub fn has_cart_lerp(&self, key: EntityKey) -> bool {
+        self.cart_lerps.contains(key)
+    }
+
+    pub fn hook_owner(&self, key: EntityKey) -> Option<RemoteHookOwner> {
+        self.hook_owners.get(key).copied()
+    }
+
+    pub fn set_hook_owner(&mut self, key: EntityKey, meta: RemoteHookOwner) {
+        self.hook_owners.insert(key, meta);
+    }
+
+    pub fn register_remote_hook_owner(&mut self, key: EntityKey, owner: u32) {
+        for (_, meta) in self.hook_owners.iter_mut() {
+            if meta.owner == owner {
+                meta.owner_fishing = false;
+            }
+        }
+        self.hook_owners.insert(
+            key,
+            RemoteHookOwner {
+                owner,
+                owner_fishing: true,
+            },
+        );
+    }
+
+    pub fn clear_remote_hook_owner(&mut self, key: EntityKey) -> Option<RemoteHookOwner> {
+        let removed = self.hook_owners.remove(key)?;
+        for (_, meta) in self.hook_owners.iter_mut() {
+            if meta.owner == removed.owner {
+                meta.owner_fishing = false;
+            }
+        }
+        Some(removed)
+    }
+
+    pub fn iter_hook_owners(&self) -> impl Iterator<Item = (EntityKey, &RemoteHookOwner)> {
+        self.hook_owners.iter()
+    }
+
+    pub fn has_remote_hook(&self, key: EntityKey) -> bool {
+        self.hook_owners.contains(key)
     }
 
     pub fn presentation(&self, key: EntityKey) -> Option<&Presentation> {
@@ -557,6 +706,13 @@ impl ReplicaRegistry {
     pub fn is_empty(&self) -> bool {
         self.by_wire.is_empty()
     }
+}
+
+/// Canonical entity type name for a replica kind, covering vanilla and mod-registered types.
+pub fn replica_kind_name(kind: EntityTypeKey) -> Option<&'static str> {
+    kind_spec(kind)
+        .map(|spec| spec.id)
+        .or_else(|| mod_api::__private::entity_type_name(kind))
 }
 
 /// Side marker for the dispatcher that runs `on_assign` effects after a client packet wrote a slot.

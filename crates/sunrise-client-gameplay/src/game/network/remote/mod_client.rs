@@ -6,7 +6,7 @@ use mod_api::InteractionKey;
 pub(in crate::game) use session_state::{
     BACKLOG_LIMIT, CHUNK_PACKETS_PER_FRAME, ClientMenu, ConstructingClientLevel, ItemUseAim,
     NoTerrain, OwnProfile, PendingCauldron, PlayerTextures, Remote, RemoteDimensionEntry,
-    ServicesKeys, TICK_DECODE_WAIT, Tracked, client_millis, skin_entries,
+    ServicesKeys, TICK_DECODE_WAIT, client_millis, skin_entries,
 };
 use std::{
     collections::{HashMap, VecDeque},
@@ -545,13 +545,22 @@ impl crate::game::ClientGame<'_> {
             | C::MoveEntityRot(play::MoveEntityRot(m)) => {
                 // handleMoveEntity: the delta counts from the position codec's
                 // base, which then moves to the delta's end.
-                let base = self
+                let Some(key) = self
                     .client
-                    .remote
-                    .as_ref()
-                    .and_then(|r| r.entities.get(&m.id))
-                    .map(|t| t.codec_base);
-                let Some(base) = base else { return Ok(()) };
+                    .replicas
+                    .key_by_wire_i32(m.id)
+                    .filter(|&k| !self.client.replicas.is_local_key(k))
+                else {
+                    return Ok(());
+                };
+                let Some(base) = self
+                    .client
+                    .replicas
+                    .live_pose(key)
+                    .map(|p| [p.codec_base.x, p.codec_base.y, p.codec_base.z])
+                else {
+                    return Ok(());
+                };
                 // VecDeltaCodec.decode: each step's position from the last.
                 let path = m.delta.as_ref().map(|d| match d {
                     play::VecDelta::Linear(_) => Path::Linear(d.end(base)),
@@ -574,14 +583,11 @@ impl crate::game::ClientGame<'_> {
                         sunrise_protocol::buf::unpack_degrees(x),
                     )
                 });
-                if let (Some(path), Some(t)) = (
-                    &path,
-                    self.client
-                        .remote
-                        .as_mut()
-                        .and_then(|r| r.entities.get_mut(&m.id)),
-                ) {
-                    t.codec_base = path.end();
+                if let Some(path) = &path
+                    && let Some(pose) = self.client.replicas.live_pose_mut(key)
+                {
+                    let [x, y, z] = path.end();
+                    pose.codec_base = Vec3::new(x, y, z);
                 }
                 self.remote_move_entity_and_file(lp, m.id, path, rotation, m.on_ground);
             }
@@ -1148,21 +1154,36 @@ impl crate::game::ClientGame<'_> {
     /// The minecarts the server sent, for the control socket's `status`
     /// (their velocity is not tracked here).
     pub(in crate::game::client_side) fn remote_carts(&self) -> Option<Vec<serde_json::Value>> {
-        let r = self.client.remote.as_ref()?;
-        let mut carts: Vec<&Tracked> = r
-            .entities
-            .values()
-            .filter(|t| t.kind.ends_with("minecart"))
+        let _ = self.client.remote.as_ref()?;
+        let view = self.client.replica_store.view();
+        let mut carts: Vec<(&'static str, [f64; 3])> = self
+            .client
+            .replicas
+            .iter_wire()
+            .filter(|&(_, key, _)| !self.client.replicas.is_local_key(key))
+            .filter_map(|(_, key, _)| {
+                let base = view.base(key)?;
+                let kind = super::replicas::replica_kind_name(base.kind)?;
+                kind.ends_with("minecart").then(|| {
+                    let pos = if self.client.replicas.has_cart_lerp(key) {
+                        base.position()
+                    } else {
+                        self.client
+                            .replicas
+                            .live_pose(key)
+                            .map_or_else(|| base.position(), |pose| pose.codec_base)
+                    };
+                    (kind, pos.components())
+                })
+            })
             .collect();
-        carts.sort_by(|a, b| {
-            a.position
-                .partial_cmp(&b.position)
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+        carts.sort_by(|a, b| a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal));
         Some(
             carts
                 .into_iter()
-                .map(|t| serde_json::json!({"kind": t.kind, "position": t.position, "velocity": [0.0, 0.0, 0.0]}))
+                .map(|(kind, position)| {
+                    serde_json::json!({"kind": kind, "position": position, "velocity": [0.0, 0.0, 0.0]})
+                })
                 .collect(),
         )
     }
@@ -1224,7 +1245,12 @@ impl crate::game::ClientGame<'_> {
         id: u32,
         partial: f32,
     ) -> Option<([f64; 3], f32, f32)> {
-        let lerp = self.client.remote.as_ref()?.cart_lerps.get(&(id as i32))?;
+        let _ = self.client.remote.as_ref()?;
+        let lerp = self
+            .client
+            .replicas
+            .key_by_wire_i32(id as i32)
+            .and_then(|key| self.client.replicas.cart_lerp(key))?;
         if lerp.current.is_empty() {
             return None;
         }

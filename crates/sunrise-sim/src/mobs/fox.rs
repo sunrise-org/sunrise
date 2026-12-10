@@ -59,7 +59,7 @@ pub fn flag(m: &Mob, f: i32) -> bool {
 /// blocks of the fox's; otherwise the ambient sound.
 pub fn awake_ambient(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> &'static str {
     // Level.isBrightOutside: the End has a fixed time, so never there.
-    let bright = w.daylight && !w.dimension_type.has_fixed_time;
+    let bright = w.is_bright_outside();
     if !bright && m.random.next_float() < 0.1 {
         let around = m.bounds(base).inflate(Vec3::new(16.0, 16.0, 16.0));
         let player_near = w
@@ -873,7 +873,7 @@ impl Sleep {
             base.position().y.floor() as i32,
             base.position().z.floor() as i32,
         );
-        w.daylight
+        w.is_bright_outside()
             && has_shelter(m, base, w)
             && !alertable(m, base, w)
             && w.block_name(x, y, z) != "minecraft:powder_snow"
@@ -948,9 +948,8 @@ impl Goal for StrollThroughVillage {
         if riders::mob_controlled(cx.base.id.get(), m, w) {
             return false;
         }
-        // Level.isBrightOutside: never in a dimension with a fixed time
-        // (the Nether, the End).
-        if w.daylight && !w.dimension_type.has_fixed_time {
+        // Level.isBrightOutside: never in a fixed-time dimension.
+        if w.is_bright_outside() {
             return false;
         }
         if m.random.next_int_bound(reduced(200)).unwrap_or(1) != 0 {
@@ -1379,9 +1378,8 @@ impl Goal for SeekShelter {
             false
         } else {
             self.interval = 100;
-            // `ServerLevel.isVillage(pos)`: a section of a village POI or its
-            // neighbour's, where the fox keeps strolling in the sun.
-            cx.w.daylight
+            // `ServerLevel.isVillage(pos)`: a village section or neighbour stays bright.
+            cx.w.is_bright_outside()
                 && sees_sky
                 && sections_to_village(&village_sections(m, cx.w), section_of(at)) > 1
                 && self.set_wanted_pos(m, cx.base, cx.w)

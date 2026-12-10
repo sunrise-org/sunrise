@@ -315,6 +315,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         f: impl FnOnce(&mut ServerEdit<'_>, &mut LevelBodies) -> R,
     ) -> Option<R> {
+        self.ensure_host_store_scope(lp);
         let pin = self
             .server
             .levels

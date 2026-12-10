@@ -11,7 +11,7 @@ use sunrise_items::equipment::{BODY, MAINHAND, OFFHAND, SADDLE};
 use sunrise_sim::store::{
     classes_generated::{
         AvatarC, ClassId, CreeperC, EntityC, ExperienceOrbC, LivingEntityC, MobC, PlayerC,
-        SlotSpec, StriderC,
+        SlotSpec, StriderC, kind_spec,
     },
     key::EntityKey,
     occupant::ClientOccupant,
@@ -192,35 +192,6 @@ impl ClientEntityEffects<'_, '_> {
         let (index, _, value) = self.entry;
         let (index, id) = (*index, self.wire);
         if let Some(r) = self.game.client.remote.as_mut() {
-            if let Some(t) = r.entities.get_mut(&id) {
-                match value {
-                    Value::Byte(flags) if index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
-                        t.on_fire = flags & 1 != 0;
-                    }
-                    Value::Int(air) if index == EntityC::DATA_AIR_SUPPLY_ID.index() => {
-                        t.air_supply = Some(*air);
-                    }
-                    Value::OptText(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
-                        t.custom_name = name.clone();
-                    }
-                    Value::Text(name) if index == EntityC::DATA_CUSTOM_NAME.index() => {
-                        t.custom_name = Some(name.clone());
-                    }
-                    Value::Bool(visible) if index == EntityC::DATA_CUSTOM_NAME_VISIBLE.index() => {
-                        t.custom_name_visible = *visible;
-                    }
-                    Value::Bool(silent) if index == EntityC::DATA_SILENT.index() => {
-                        t.silent = *silent;
-                    }
-                    Value::Bool(no_gravity) if index == EntityC::DATA_NO_GRAVITY.index() => {
-                        t.no_gravity = *no_gravity;
-                    }
-                    Value::Int(ticks) if index == EntityC::DATA_TICKS_FROZEN.index() => {
-                        t.ticks_frozen = *ticks;
-                    }
-                    _ => {}
-                }
-            }
             match value {
                 Value::Byte(flags) if index == EntityC::DATA_SHARED_FLAGS_ID.index() => {
                     if flags & 0x40 != 0 {
@@ -560,221 +531,456 @@ impl crate::game::ClientGame<'_> {
             self.remote_dragon_hurt(lp, p.id);
         }
     }
-    /// `C::EntityEvent`: its arms of `apply_packet`, guard and order kept.
+    /// `C::EntityEvent`: walk the target kind's `ClassTraits.event_chain`, subclass to superclass.
     pub(in crate::game::client_side) fn apply_entity_event_packet(
         &mut self,
         lp: &mut crate::game::ClientTurn,
         p: play::EntityEvent,
     ) -> Result<()> {
-        if p.event == super::super::fireworks::FIREWORK_EXPLODE_EVENT {
-            self.remote_firework_explosion(lp, p.id);
-        }
-        self.remote_fangs_event(lp, p.id as u32, p.event);
-        self.remote_boat_event(lp, p.id, p.event);
-        self.remote_tnt_cart_event(lp, p.id, p.event);
-        self.remote_armor_stand_event(lp, p.id, p.event);
-        if p.event == 64 {
-            self.remote_armadillo_peek(lp, p.id);
-        }
-        if p.event == 31 {
-            self.remote_hook_pull(lp, p.id as u32);
-        }
-        if p.event == 0 {
-            self.remote_arrow_puff(lp, p.id as u32);
-        }
-        if p.event == 2 {
-            self.remote_kinetic_hit(lp, p.id);
-        }
-        // LocalPlayer.setPermissions also refreshes an open World Options screen.
-        if (24..=28).contains(&p.event)
-            && self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.entity_id == p.id)
-        {
-            self.common.ui.registries.permission = (p.event - 24) as u8;
-            self.remote_world_options_permission(lp, p.event >= 26);
-        }
-        // Player.handleEntityEvent 22 / 23: reduced debug info on / off.
-        if (22..=23).contains(&p.event)
-            && let Some(r) = self.client.remote.as_mut().filter(|r| r.entity_id == p.id)
-        {
-            r.reduced_debug_info = p.event == 22;
-            self.client.debug_entries.0.invalidate();
-        }
-        if p.event == 69 {
-            self.remote_ravager_roar(lp, p.id);
-        }
-        if p.event == 63 {
-            self.start_sniffer_digging_sound(lp, p.id as u32);
-        }
-        if p.event == 21 {
-            self.start_guardian_sound(lp, p.id as u32);
-        }
-        if p.event == 16 {
-            self.zombie_villager_cure_sound(lp, p.id as u32);
-        }
-        if p.event == 15 {
-            self.witch_magic_particles(lp, p.id as u32);
-        }
-        if p.event == 70 {
-            self.remote_cart_primed(lp, p.id as u32);
-        }
-        if p.event == 45 {
-            self.fox_eat_particles(lp, p.id as u32);
-        }
-        // Rabbit.handleEntityEvent(1): the hop clocks and one block-dust crumb.
-        if p.event == 1 {
-            let key = self.client.replicas.key_by_wire_i32(p.id);
-            let hop = match mob_in_mut(&self.client.replicas, lp, p.id) {
-                Some(m) if m.species() == sunrise_sim::mobs::Species::Rabbit => {
-                    let sample = key
-                        .and_then(|key| self.client.replica_store.view().base(key).copied())
-                        .map(|base| {
-                            (
-                                base.position(),
-                                base.velocity,
-                                f64::from(m.width()),
-                                m.ground.supporting_block.map(|p| [p.x, p.y, p.z]),
-                            )
-                        });
-                    sunrise_sim::mobs::rabbit::hop_event(m);
-                    sample
-                }
-                _ => None,
+        let is_local = self
+            .client
+            .remote
+            .as_ref()
+            .is_some_and(|r| r.entity_id == p.id);
+        let (key, kind) = if is_local {
+            (None, vt::PLAYER)
+        } else {
+            let Some(key) = self.client.replicas.key_by_wire_i32(p.id) else {
+                return Ok(());
             };
-            if let Some((position, movement, width, support)) = hop {
-                let id = p.id;
-                self.sprint_particle(lp, position, movement, support, width, |game, lp| {
-                    mob_in_mut(&game.client.replicas, lp, id)
-                        .map(|m| (m.random.next_double(), m.random.next_double()))
-                });
-            }
-        }
-        if p.event == 19
-            && let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id)
-        {
-            sunrise_sim::mobs::aquatic::squid_cycle_event(m);
-        }
-        // LivingEntity.handleEntityEvent 55: another player swapped its hands.
-        if p.event == 55
-            && let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id)
-        {
-            m.extra.swap_hands();
-        }
-        if let Some(slot) = sunrise_sim::mobs::item_break::equipment_break_slot(p.event) {
-            self.remote_equipment_break(lp, p.id, slot);
-        }
-        // EntityEvent.DEATH: start the death animation.
-        if p.event == 3
-            && let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id)
-        {
-            m.health = 0.0;
-        }
-        // LivingEntity.handleEntityEvent 3 on this player: its death sound, for this client alone.
-        if p.event == 3
-            && self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.entity_id == p.id)
-            && lp.common.pl.player.is_some()
-        {
-            let sound = "minecraft:entity.player.death";
-            let pitch = player_voice_pitch();
-            self.play_client_player_sound(lp, sound, 1.0, pitch);
-        }
-        if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
-            sunrise_sim::mobs::sync::entity_event(m, p.event as u8);
-        }
-        if p.event == 46 {
-            self.entity_teleport_particles(lp, p.id);
-        }
-        // LivingEntity.handleEntityEvent 60: the poof as the dead body goes.
-        if p.event == 60
-            && let Some(m) = mob_in(&self.client.replicas, lp, p.id)
-            && let Some(base) = self
-                .client
-                .replicas
-                .key_by_wire_i32(p.id)
-                .and_then(|key| self.client.replica_store.view().base(key).copied())
-        {
-            let (at, w, h) = (base.position(), f64::from(m.width()), f64::from(m.height()));
-            self.death_poof([at.x, at.y, at.z], w, h);
-        }
-        if p.event == sunrise_gameplay_common::game::totem_common::TOTEM_EVENT {
-            self.remote_totem(lp, p.id);
-        }
-        // Mob.handleEntityEvent 20: the spawn poof.
-        if p.event == 20 && mob_in(&self.client.replicas, lp, p.id).is_some() {
-            self.poof_particles(lp, p.id as u32);
-        }
-        // The one table of particle bursts is `entity_event_burst`; any other event draws nothing.
-        self.entity_event_particles(lp, p.id as u32, p.event);
-        // Snowball and ThrownEgg.handleEntityEvent 3: the crumbs where the projectile is.
-        if p.event == 3 {
-            let crumbs = self
-                .client
-                .replicas
-                .key_by_wire_i32(p.id)
-                .and_then(|key| {
-                    let pr = lp.common.lv.bodies.projectiles.get(key)?;
-                    let at = self.client.replica_store.view().base(key)?.position();
-                    Some((pr, at))
-                })
-                .and_then(|(pr, at)| {
-                    let item = match pr.kind {
-                        sunrise_sim::projectiles::ProjectileKind::Snowball => "minecraft:snowball",
-                        sunrise_sim::projectiles::ProjectileKind::Egg => "minecraft:egg",
-                        sunrise_sim::projectiles::ProjectileKind::Thrown(t) => t.item,
-                        _ => return None,
-                    };
-                    Some(([at.x, at.y, at.z], item))
-                });
-            if let Some((at, item)) = crumbs {
-                self.item_burst(lp, at, item);
-            }
-        }
-        if p.event == sunrise_gameplay_common::game::combat_common::DROWN_EVENT {
-            self.remote_drown(lp, p.id);
-        }
-        // Entity events 53 and 54: honey crumbs while sliding and from a landing.
-        if sunrise_sim::landing::honey_particle_count(p.event).is_some() {
-            let at = if self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.entity_id == p.id)
-            {
-                lp.common
-                    .pl
-                    .player
-                    .as_ref()
-                    .map(|q| [q.position.x, q.position.y, q.position.z])
-            } else {
-                mob_in(&self.client.replicas, lp, p.id)
-                    .and_then(|_| self.client.replicas.key_by_wire_i32(p.id))
-                    .and_then(|key| self.client.replica_store.view().base(key).copied())
-                    .map(|base| {
-                        let at = base.position();
-                        [at.x, at.y, at.z]
-                    })
+            let Some(base) = self.client.replica_store.view().base(key) else {
+                return Ok(());
             };
-            if let Some(at) = at {
-                self.honey_entity_particles(lp, at, p.event);
+            (Some(key), base.kind)
+        };
+        let event_chain: &'static [ClassId] = if let Some(spec) = kind_spec(kind) {
+            spec.traits.event_chain
+        } else if key.is_some_and(|k| lp.common.lv.bodies.mobs.contains(k)) {
+            &[ClassId::Entity, ClassId::LivingEntity, ClassId::Mob]
+        } else if key.is_some_and(|k| {
+            lp.common.lv.bodies.projectiles.get(k).is_some_and(|pr| {
+                matches!(pr.kind, sunrise_sim::projectiles::ProjectileKind::Thrown(_))
+            })
+        }) {
+            &[ClassId::Entity, ClassId::Snowball]
+        } else {
+            &[ClassId::Entity]
+        };
+        for &class in event_chain.iter().rev() {
+            if self.dispatch_class_entity_event(lp, &p, kind, is_local, class) {
+                break;
             }
-        }
-        if p.event == sunrise_gameplay_common::game::item_use_common::USE_ITEM_COMPLETE_EVENT
-            && self
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.entity_id == p.id)
-        {
-            self.remote_complete_using(lp);
         }
         Ok(())
+    }
+
+    fn dispatch_class_entity_event(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        p: &play::EntityEvent,
+        kind: mod_api::EntityTypeKey,
+        is_local: bool,
+        class: ClassId,
+    ) -> bool {
+        match class {
+            ClassId::FireworkRocketEntity => match p.event {
+                super::super::fireworks::FIREWORK_EXPLODE_EVENT => {
+                    self.remote_firework_explosion(lp, p.id);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::EvokerFangs => match p.event {
+                4 => {
+                    self.remote_fangs_event(lp, p.id as u32, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::AbstractBoat => match p.event {
+                sunrise_gameplay_common::game::boats_common::BUBBLE_DOWN_EVENT
+                | sunrise_gameplay_common::game::boats_common::BUBBLE_UP_EVENT => {
+                    self.remote_boat_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::MinecartTNT => match p.event {
+                sunrise_gameplay_common::game::minecarts::TNT_PRIME_EVENT => {
+                    self.remote_tnt_cart_event(lp, p.id, p.event);
+                    self.remote_cart_primed(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::ArmorStand => match p.event {
+                32 => {
+                    self.remote_armor_stand_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Armadillo => match p.event {
+                64 => {
+                    self.remote_armadillo_peek(lp, p.id);
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::FishingHook => match p.event {
+                31 => {
+                    self.remote_hook_pull(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Arrow => match p.event {
+                0 => {
+                    self.remote_arrow_puff(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Snowball | ClassId::ThrownEgg => match p.event {
+                3 => {
+                    self.remote_projectile_crumbs(lp, p.id);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Player => match p.event {
+                sunrise_gameplay_common::game::item_use_common::USE_ITEM_COMPLETE_EVENT => {
+                    if is_local {
+                        self.remote_complete_using(lp);
+                    }
+                    true
+                }
+                22..=23 => {
+                    if is_local && let Some(r) = self.client.remote.as_mut() {
+                        r.reduced_debug_info = p.event == 22;
+                        self.client.debug_entries.0.invalidate();
+                    }
+                    true
+                }
+                24..=28 => {
+                    if is_local {
+                        self.common.ui.registries.permission = (p.event - 24) as u8;
+                        self.remote_world_options_permission(lp, p.event >= 26);
+                    }
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Ravager => match p.event {
+                4 | 39 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                69 => {
+                    self.remote_ravager_roar(lp, p.id);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Warden => match p.event {
+                4 | 61 | 62 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Hoglin | ClassId::Zoglin => match p.event {
+                4 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::IronGolem => match p.event {
+                4 | 11 | 34 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Creaking => match p.event {
+                4 | 66 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Goat => match p.event {
+                58 | 59 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Wolf => match p.event {
+                8 | 56 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Sheep => match p.event {
+                10 => {
+                    self.mob_sync_event(lp, p.id, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Rabbit => match p.event {
+                1 => {
+                    self.remote_rabbit_hop(lp, p.id);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Squid => match p.event {
+                19 => {
+                    if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
+                        sunrise_sim::mobs::aquatic::squid_cycle_event(m);
+                    }
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Fox => match p.event {
+                45 => {
+                    self.fox_eat_particles(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Witch => match p.event {
+                15 => {
+                    self.witch_magic_particles(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::ZombieVillager => match p.event {
+                16 => {
+                    self.zombie_villager_cure_sound(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Villager => match p.event {
+                12 | 13 | 14 | 42 => {
+                    self.entity_event_particles(lp, p.id as u32, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Allay => match p.event {
+                18 => {
+                    self.entity_event_particles(lp, p.id as u32, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Dolphin => match p.event {
+                38 => {
+                    self.entity_event_particles(lp, p.id as u32, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Ocelot => match p.event {
+                40 | 41 => {
+                    self.entity_event_particles(lp, p.id as u32, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::TamableAnimal | ClassId::AbstractHorse => match p.event {
+                6 | 7 => {
+                    self.entity_event_particles(lp, p.id as u32, p.event);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Animal => match p.event {
+                18 => {
+                    self.entity_event_particles(lp, p.id as u32, p.event);
+                    true
+                }
+                63 if kind == vt::SNIFFER => {
+                    self.start_sniffer_digging_sound(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Mob => match p.event {
+                20 => {
+                    self.poof_particles(lp, p.id as u32);
+                    true
+                }
+                21 if matches!(kind, vt::GUARDIAN | vt::ELDER_GUARDIAN) => {
+                    self.start_guardian_sound(lp, p.id as u32);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::LivingEntity => match p.event {
+                2 => {
+                    self.remote_kinetic_hit(lp, p.id);
+                    true
+                }
+                3 => {
+                    if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
+                        m.health = 0.0;
+                        if m.species() == sunrise_sim::mobs::Species::Wolf {
+                            sunrise_sim::mobs::tame::die(m);
+                        }
+                    }
+                    if is_local && lp.common.pl.player.is_some() {
+                        let sound = "minecraft:entity.player.death";
+                        let pitch = player_voice_pitch();
+                        self.play_client_player_sound(lp, sound, 1.0, pitch);
+                    }
+                    true
+                }
+                46 => {
+                    self.entity_teleport_particles(lp, p.id);
+                    true
+                }
+                47..=52 | 65 | 68 => {
+                    if let Some(slot) = sunrise_sim::mobs::item_break::equipment_break_slot(p.event)
+                    {
+                        self.remote_equipment_break(lp, p.id, slot);
+                    }
+                    true
+                }
+                54 => {
+                    self.remote_honey_particles(lp, p.id, is_local, p.event);
+                    true
+                }
+                55 => {
+                    if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
+                        m.extra.swap_hands();
+                    }
+                    true
+                }
+                60 => {
+                    if let Some(m) = mob_in(&self.client.replicas, lp, p.id)
+                        && let Some(base) = self
+                            .client
+                            .replicas
+                            .key_by_wire_i32(p.id)
+                            .and_then(|key| self.client.replica_store.view().base(key).copied())
+                    {
+                        let (at, w, h) =
+                            (base.position(), f64::from(m.width()), f64::from(m.height()));
+                        self.death_poof([at.x, at.y, at.z], w, h);
+                    }
+                    true
+                }
+                sunrise_gameplay_common::game::combat_common::DROWN_EVENT => {
+                    self.remote_drown(lp, p.id);
+                    true
+                }
+                _ => false,
+            },
+            ClassId::Entity => match p.event {
+                sunrise_gameplay_common::game::totem_common::TOTEM_EVENT => {
+                    self.remote_totem(lp, p.id);
+                    true
+                }
+                53 => {
+                    self.remote_honey_particles(lp, p.id, is_local, p.event);
+                    true
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn mob_sync_event(&mut self, lp: &mut crate::game::ClientTurn, id: i32, event: i8) {
+        if let Some(m) = mob_in_mut(&self.client.replicas, lp, id) {
+            sunrise_sim::mobs::sync::entity_event(m, event as u8);
+        }
+    }
+
+    fn remote_rabbit_hop(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+        let key = self.client.replicas.key_by_wire_i32(id);
+        let hop = mob_in_mut(&self.client.replicas, lp, id).and_then(|m| {
+            let sample = key
+                .and_then(|key| self.client.replica_store.view().base(key).copied())
+                .map(|base| {
+                    (
+                        base.position(),
+                        base.velocity,
+                        f64::from(m.width()),
+                        m.ground.supporting_block.map(|p| [p.x, p.y, p.z]),
+                    )
+                });
+            sunrise_sim::mobs::rabbit::hop_event(m);
+            sample
+        });
+        if let Some((position, movement, width, support)) = hop {
+            self.sprint_particle(lp, position, movement, support, width, |game, lp| {
+                mob_in_mut(&game.client.replicas, lp, id)
+                    .map(|m| (m.random.next_double(), m.random.next_double()))
+            });
+        }
+    }
+
+    fn remote_projectile_crumbs(&mut self, lp: &mut crate::game::ClientTurn, id: i32) {
+        let crumbs = self
+            .client
+            .replicas
+            .key_by_wire_i32(id)
+            .and_then(|key| {
+                let pr = lp.common.lv.bodies.projectiles.get(key)?;
+                let at = self.client.replica_store.view().base(key)?.position();
+                Some((pr, at))
+            })
+            .and_then(|(pr, at)| {
+                let item = match pr.kind {
+                    sunrise_sim::projectiles::ProjectileKind::Snowball => "minecraft:snowball",
+                    sunrise_sim::projectiles::ProjectileKind::Egg => "minecraft:egg",
+                    sunrise_sim::projectiles::ProjectileKind::Thrown(t) => t.item,
+                    _ => return None,
+                };
+                Some(([at.x, at.y, at.z], item))
+            });
+        if let Some((at, item)) = crumbs {
+            self.item_burst(lp, at, item);
+        }
+    }
+
+    fn remote_honey_particles(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        id: i32,
+        is_local: bool,
+        event: i8,
+    ) {
+        let at = if is_local {
+            lp.common
+                .pl
+                .player
+                .as_ref()
+                .map(|q| [q.position.x, q.position.y, q.position.z])
+        } else {
+            self.client
+                .replicas
+                .key_by_wire_i32(id)
+                .and_then(|key| self.client.replica_store.view().base(key).copied())
+                .map(|base| {
+                    let at = base.position();
+                    [at.x, at.y, at.z]
+                })
+        };
+        if let Some(at) = at {
+            self.honey_entity_particles(lp, at, event);
+        }
     }
     /// `C::RemoveMobEffect` (`LivingEntity.removeEffectNoUpdate`): this player or another living entity.
     pub(in crate::game) fn apply_remove_mob_effect_packet(

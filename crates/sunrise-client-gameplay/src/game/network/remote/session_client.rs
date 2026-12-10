@@ -424,14 +424,10 @@ impl crate::game::ClientGame<'_> {
                 .and_then(|r| r.heard_level.replace(spawn.dimension.clone()));
             if let Some(old_dim) = old_dim {
                 self.notify_all_remote_entities_leave(lp, &old_dim);
-            } else if let Some(r) = self.client.remote.as_mut() {
-                r.entities.clear();
             }
             if let Some(r) = self.client.remote.as_mut() {
                 r.synced_attributes.clear();
-                r.lerps.clear();
                 r.general.clear();
-                r.cart_lerps.clear();
                 // The entity ids are the old world's; the new dimension's
                 // player entities re-map to their profiles on AddEntity.
                 r.level_players.clear();
@@ -1263,14 +1259,11 @@ impl crate::game::ClientGame<'_> {
             cauldron_receipt: 0,
             pending_cauldrons: Default::default(),
             menu_extra: None,
-            entities: HashMap::new(),
             tick_fluids: Vec::new(),
             tick_rain: Vec::new(),
             tick_standings: Vec::new(),
             tick_water_fx: Vec::new(),
-            lerps: HashMap::new(),
             general: Default::default(),
-            cart_lerps: HashMap::new(),
             own_tick_count: 0,
             health: (20.0, 20, 5.0),
             flash_on_set_health: false,

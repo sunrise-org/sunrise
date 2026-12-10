@@ -44,7 +44,7 @@ impl ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_pick_knot_fence(&self, id: u32) -> Option<[i32; 3]> {
-        self.client.remote_knots.get(&id).copied()
+        self.client.knot_fence_by_wire(id)
     }
 
     pub(in crate::game) fn crosshair_entity_hit(

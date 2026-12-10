@@ -392,10 +392,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Whether the client tracks `id` already: asked by `AddEntity` before it tracks the new one.
     pub(in crate::game::client_side) fn tracks_remote_entity(&self, id: i32) -> bool {
-        self.client
-            .remote
-            .as_ref()
-            .is_some_and(|r| r.tracked_entity(id).is_some())
+        self.client.remote.is_some() && self.client.tracked_entity(id).is_some()
     }
 
     /// `AddEntity`'s `spawn_remote_projectile`: a new id can only collide with a crystal or a small body.

@@ -540,6 +540,7 @@ impl crate::game::ServerGame<'_> {
             .base(key)
             .is_some_and(|base| base.position() != p.position)
         {
+            self.ensure_host_store_scope(lp);
             let Ok(pin) = self
                 .server
                 .levels
@@ -577,6 +578,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
+        self.ensure_host_store_scope(lp);
         let Ok(pin) = self
             .server
             .levels

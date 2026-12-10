@@ -851,8 +851,8 @@ impl ClientGame<'_> {
             .0
             .get_mut(&id)?
             .apply_teleport_packet(position, yaw, pitch, relatives);
-        if let Some(r) = self.client.remote.as_mut() {
-            r.set_tracked_position(id, resolved);
+        if self.client.remote.is_some() {
+            self.client.set_tracked_position(id, resolved);
         }
         if !interpolated {
             self.file_snapped_display(id);

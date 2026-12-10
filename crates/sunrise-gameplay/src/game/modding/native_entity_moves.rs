@@ -390,6 +390,7 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         to: Vec3,
     ) -> Result<(), MoveWriteError> {
+        self.ensure_host_store_scope(lp);
         let Ok(pin) = self
             .server
             .levels

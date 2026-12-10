@@ -28,9 +28,8 @@ use {
     crate::game::client_side::remote_chunks::ChunkFormat,
     crate::game::client_side::remote_chunks::RemoteLight,
     crate::game::client_side::replicas::DetachedCamera, sunrise_gameplay_common::game::Dim,
-    sunrise_gameplay_common::game::Hit, sunrise_gameplay_common::game::remote::Lerp,
+    sunrise_gameplay_common::game::Hit,
     sunrise_gameplay_common::game::remote::chat_received::QueuedChat,
-    sunrise_gameplay_common::game::remote::minecarts::CartLerp,
 };
 
 /// Streaming needs a generator; a server world never generates.
@@ -43,64 +42,6 @@ impl ChunkGenerator for NoTerrain {
     }
     fn finish(&self, _: Proto) -> Chunk {
         Chunk::empty(0, 0)
-    }
-}
-
-/// A server entity the client tracks (position as last sent).
-pub struct Tracked {
-    pub kind: String,
-    pub position: [f64; 3],
-    pub previous: [f64; 3],
-    pub yaw: f32,
-    pub pitch: f32,
-    pub previous_yaw: f32,
-    pub previous_pitch: f32,
-    /// `Entity.getPositionCodec`'s base: the position the server last
-    /// reported (AddEntity, MoveEntity, EntityPositionSync), which a move
-    /// packet's delta counts from. A TeleportEntity moves the entity but not
-    /// this base, so the server's next delta still lands where it means.
-    pub codec_base: [f64; 3],
-    /// Shared flag 0, not the saved remaining fire ticks.
-    pub on_fire: bool,
-    pub mod_fire_immune: bool,
-    pub silent: bool,
-    /// Retained for an item before its stack arrives and creates its body.
-    pub no_gravity: bool,
-    /// Inherited saved fields, including for bodies that don't model them themselves.
-    pub air_supply: Option<i32>,
-    pub custom_name: Option<sunrise_core::nbt::Tag>,
-    pub custom_name_visible: bool,
-    pub ticks_frozen: i32,
-    /// `Entity.tickCount` of this client's copy: the ticks the client level gave it since the
-    /// server added it (`Entity.commonTick`), counted in `tick_remote_entities`.
-    pub tick_count: i32,
-    /// What `entity_size` answered at this copy's last size refresh, with the synced pose it
-    /// was asked for, unless the copy is a mob, which keeps its own (`Mob::size_answer`).
-    pub size_answer: Option<sunrise_sim::pose::SizeAnswer>,
-}
-
-impl Tracked {
-    pub fn new(kind: String, position: [f64; 3], yaw: f32, pitch: f32) -> Self {
-        Self {
-            kind,
-            position,
-            previous: position,
-            yaw,
-            pitch,
-            previous_yaw: yaw,
-            previous_pitch: pitch,
-            codec_base: position,
-            on_fire: false,
-            mod_fire_immune: false,
-            silent: false,
-            no_gravity: false,
-            air_supply: None,
-            custom_name: None,
-            custom_name_visible: false,
-            ticks_frozen: 0,
-            tick_count: 0,
-            size_answer: None,
-        }
     }
 }
 
@@ -396,7 +337,6 @@ pub struct Remote {
     /// A mod menu's extra data, kept for the `OpenScreen` of its window that
     /// follows (`sunrise:menu_extra`).
     pub(in crate::game) menu_extra: Option<sunrise_protocol::menu_extra::Message>,
-    pub entities: HashMap<i32, Tracked>,
     /// Synced entity attributes keyed by entity id and attribute id.
     pub(in crate::game) synced_attributes:
         HashMap<i32, HashMap<sunrise_world::attributes::entity::AttributeId, f64>>,
@@ -405,12 +345,8 @@ pub struct Remote {
     pub(in crate::game) tick_rain: Vec<bool>,
     pub(in crate::game) tick_standings: Vec<Option<String>>,
     pub(in crate::game) tick_water_fx: Vec<sunrise_sim::mobs::MobEvent>,
-    pub(in crate::game) lerps: HashMap<i32, Lerp>,
     /// A native mod's general rows the server shows the window (`general.rs`).
     pub general: general::RemoteGenerals,
-    /// The minecarts the server moves with `ClientboundMoveMinecartPacket`
-    /// (`NewMinecartBehavior`), which have no interpolation handler.
-    pub(in crate::game) cart_lerps: HashMap<i32, CartLerp>,
     /// `Entity.tickCount` of the local player: its ticks in the client level since the player
     /// was made (Login or Respawn, then the server's first teleport).
     pub(in crate::game) own_tick_count: i32,
@@ -798,11 +734,7 @@ impl crate::game::ClientGame<'_> {
 
     /// Shared flag 0 (`Entity.isOnFire`), separate from any local fire countdown.
     pub fn tracked_entity_on_fire(&self, id: u32) -> bool {
-        self.client
-            .remote
-            .as_ref()
-            .and_then(|remote| remote.entity_on_fire(id as i32))
-            .unwrap_or(false)
+        self.client.remote.is_some() && self.client.entity_on_fire(id as i32).unwrap_or(false)
     }
 
     /// Shared flag 6 of an entity on a server's client (`None` without a server).

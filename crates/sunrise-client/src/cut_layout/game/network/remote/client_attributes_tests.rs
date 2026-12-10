@@ -9,7 +9,6 @@ fn update_attributes_answers_the_local_players_living_reads() {
     use crate::game::server_side::native_entity_refs::tests::with_client_game;
     use mod_api::{AttributeOperation, EntityReadError};
     use std::ops::ControlFlow;
-    use sunrise_client_gameplay::game::client_side::remote_client::session_state::Tracked;
     use sunrise_core::geometry::Vec3;
     use sunrise_protocol::{
         buf::Reader,
@@ -41,10 +40,6 @@ fn update_attributes_answers_the_local_players_living_reads() {
             let remote = game.client.remote.as_mut().unwrap();
             remote.entity_id = 42;
             remote.logged_in = true;
-            remote.entities.insert(
-                60,
-                Tracked::new("minecraft:zombie".into(), [0.0; 3], 0.0, 0.0),
-            );
 
             let health = "minecraft:max_health";
             let living = game.living(lp, game.entity(lp, 42).unwrap()).unwrap();

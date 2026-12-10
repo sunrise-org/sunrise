@@ -61,7 +61,9 @@ pub struct LevelJournal {
     pub light_pending: IndexSet<Pos, FxBuild>, // ORDER: first-write light order (no vanilla field)
     /// Held while strict edits or saved pots may leave tentative values the save gate must refuse.
     pub level_save_gate: Option<SaveGateLease>,
-    /// The entities added and removed in this level, and the announcements held for them.
+    /// Whether this frame owns an open pinned scope on this level's `EntityStore` journal.
+    pub store_scope_open: bool,
+    /// Deferred entity lifecycle announcements, removals, and anon persistence restores.
     pub lifetimes: entities::EntityJournal,
 }
 
@@ -96,6 +98,7 @@ impl LevelJournal {
             save_chunks: Default::default(),
             light_pending: Default::default(),
             level_save_gate: None,
+            store_scope_open: false,
             lifetimes: Default::default(),
         }
     }
@@ -129,6 +132,7 @@ impl LevelJournal {
         self.save_chunks.clear();
         self.light_pending.clear();
         self.level_save_gate = None;
+        self.store_scope_open = false;
         self.lifetimes = Default::default();
     }
 
@@ -161,6 +165,7 @@ impl LevelJournal {
             && self.save_chunks.is_empty()
             && self.light_pending.is_empty()
             && self.level_save_gate.is_none()
+            && !self.store_scope_open
             && self.lifetimes.is_empty_for_commit()
     }
 
@@ -326,6 +331,7 @@ impl LevelJournal {
         }
         self.save_chunks.extend(child.save_chunks.drain(..));
         self.light_pending.extend(child.light_pending.drain(..));
+        self.store_scope_open |= std::mem::take(&mut child.store_scope_open);
         self.lifetimes.merge(std::mem::take(&mut child.lifetimes));
     }
 }
@@ -510,8 +516,6 @@ pub struct Frame {
     /// A scratch slot owned by this frame, and before-images of ancestor loans it wrote.
     pub owned_scratch: Option<u64>,
     pub scratch_kept: HashMap<u64, scratch::Scratch>,
-    /// The last entity id assigned as this frame opened: every entity added in it has a greater one.
-    pub lifetimes_mark: u32,
     /// Each attachment map that went with an entity to another level, by the id it arrived under.
     pub travelled: HashMap<u32, KeptAttachments>,
     /// The level and id each entity that left its level arrived under, by source id.

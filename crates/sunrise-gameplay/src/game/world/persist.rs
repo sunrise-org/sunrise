@@ -1721,6 +1721,7 @@ impl crate::game::ServerGame<'_> {
         if keys.is_empty() {
             return;
         }
+        self.ensure_host_store_scope(lp);
         let Ok(pin) = self
             .server
             .levels

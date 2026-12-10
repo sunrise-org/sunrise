@@ -1284,7 +1284,7 @@ impl Goal for RestrictSun {
     }
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        cx.w.daylight && m.extra.head_id().is_none()
+        cx.w.is_bright_outside() && m.extra.head_id().is_none()
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, _: &mut Cx) {
@@ -1338,7 +1338,7 @@ impl Goal for FleeSun {
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         if m.ai.target.is_some()
-            || !cx.w.daylight
+            || !cx.w.is_bright_outside()
             || m.fire_ticks <= 0
             || m.extra.head_id().is_some()
         {
