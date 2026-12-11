@@ -184,7 +184,7 @@ fn fire_lava_and_water_reach_a_projectile_in_its_tick() {
                         Projectile::new(ProjectileKind::Snowball, Vec3::new(0.5, 64.5, 3.5), None);
                     admit_projectile(game, lp, 72, snowball, Vec3::ZERO);
 
-                    game.tick_projectiles(lp).unwrap();
+                    game.tick_entities_walk(lp, true).unwrap();
 
                     assert_eq!(
                         impacts.load(Ordering::SeqCst),

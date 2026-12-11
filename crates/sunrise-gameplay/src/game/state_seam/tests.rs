@@ -1077,7 +1077,7 @@ fn has_cart(level: &sunrise_gameplay_common::game::CommonLevel, id: u32) -> bool
         level
             .store
             .base(key)
-            .is_some_and(|base| base.id.get() == id)
+            .is_some_and(|base| base.uuid == [0, 0, 0, id as i32])
     })
 }
 

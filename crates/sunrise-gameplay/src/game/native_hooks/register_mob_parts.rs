@@ -62,11 +62,9 @@ impl MobTarget<'_> {
     ) -> Option<&'b mut Mob> {
         match self {
             Self::Resident(key) => {
-                lp.common
-                    .lv
-                    .store
-                    .base(*key)
-                    .filter(|base| !base.is_removed())?;
+                if crate::game::ordered_tick::entity_removed(lp, *key) {
+                    return None;
+                }
                 lp.common.lv.bodies.mobs.get_mut(*key)
             }
             Self::Unjoined { mob, .. } => Some(&mut **mob),
@@ -436,7 +434,7 @@ pub(crate) mod tests {
                     let lv = &lp.common.lv;
                     assert!(
                         mob_key_of(lp, 202).is_none_or(|key| {
-                            lv.store.base(key).is_none_or(|base| base.is_removed())
+                            crate::game::ordered_tick::entity_removed(lp, key)
                                 && !lv.bodies.mobs.get(key).is_some_and(|m| {
                                     m.ai.goals.entries().any(|(_, n, _)| n == "ShouldNotApply")
                                 })

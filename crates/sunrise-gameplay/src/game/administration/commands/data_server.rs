@@ -543,10 +543,25 @@ impl crate::game::ServerGame<'_> {
             Target::Trident(id) => {
                 let loaded = entity_nbt::trident_from_nbt(&tag).ok_or_else(stale)?;
                 let uuid = self.uuid_for(lp, id);
-                entity_key(lp, id)
-                    .and_then(|key| lp.common.lv.bodies.tridents.get_mut(key))
+                let key = entity_key(lp, id).ok_or_else(stale)?;
+                let mut base = (
+                    *lp.common.lv.store.base(key).ok_or_else(stale)?,
+                    ColdBase::new(),
+                );
+                let Tag::Compound(fields) = &tag else {
+                    return Err(stale());
+                };
+                EntityBaseCodec
+                    .read_base(fields, &mut base)
+                    .map_err(|()| stale())?;
+                lp.common
+                    .lv
+                    .bodies
+                    .tridents
+                    .get_mut(key)
                     .ok_or_else(stale)?
                     .load_nbt(loaded, &tag, self.common.pack.assets.registry);
+                self.commit_base(lp, key, &base.0);
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
             Target::Rocket(id) => {

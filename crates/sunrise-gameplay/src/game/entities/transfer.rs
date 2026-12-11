@@ -1703,6 +1703,9 @@ pub(in crate::game) trait TransferOuterSteps {
     fn veto(&mut self, plan: &mut TransferPlan, queue: &mut PublishQueue<'_>)
     -> TransferVetoResult;
 
+    /// Callback-free sync of side-table pose into the source store before admission.
+    fn sync_before_commit(&mut self, _plan: &TransferPlan) {}
+
     /// Lends the concrete callback-free commit operand over only source, dest, directory and lives.
     fn commit_operand(
         &mut self,
@@ -1833,6 +1836,7 @@ impl TransferBoundary {
                 };
             }
         }
+        steps.sync_before_commit(&plan);
         let from = plan.from.lifetime();
         let to = plan.to.lifetime();
         let result = match steps.commit_operand(from, to) {
@@ -1906,7 +1910,6 @@ struct LevelSide<'a> {
     store: &'a mut EntityStore<ServerOccupant>,
     bodies: &'a mut LevelBodies,
     portals: &'a mut PortalLevelState,
-    persist: &'a mut sunrise_gameplay_common::game::entity_memory::EntityMemory,
 }
 
 /// The dimension holding exactly `lifetime`, installed or parked.
@@ -1932,7 +1935,6 @@ fn level_side<'a>(
             store: &mut lv.store,
             bodies: &mut lv.bodies,
             portals: &mut lp.lv.portal_states,
-            persist: &mut lv.persist,
         });
     }
     let dim = dim_of(levels, lp, lifetime)?;
@@ -1945,7 +1947,6 @@ fn level_side<'a>(
         store: &mut common.store,
         bodies: &mut common.bodies,
         portals: &mut record.server.portal_states,
-        persist: &mut common.persist,
     })
 }
 
@@ -2051,15 +2052,27 @@ impl GameTransferSteps<'_, '_> {
             .iter()
             .map(|&(_, _, old, ..)| self.game.server.portals.carried_cooldown.remove(&old))
             .collect();
+        let taken = if moves.is_empty() {
+            Vec::new()
+        } else {
+            dim_of(&self.game.server.levels.0, self.lp, from)
+                .and_then(|dim| {
+                    in_level(self.game, self.lp, dim, |g, lp| {
+                        moves
+                            .iter()
+                            .map(|&(_, _, old, ..)| g.take_transferred_entity_state(lp, old))
+                            .collect()
+                    })
+                })
+                .unwrap_or_default()
+        };
         let mut lifted = Vec::with_capacity(moves.len());
         if let Some(source) = level_side(&mut self.game.server.levels.0, self.lp, from) {
             for (&(src, _, old, _, family, _), carried) in moves.iter().zip(carried) {
                 let left = source.portals.entities.remove(&old).map(|s| s.cooldown);
-                let transient = source.persist.transient.remove(&old);
                 lifted.push((
                     MovedBody::take(source.bodies, family, src),
                     carried.or(left),
-                    transient,
                 ));
             }
         } else {
@@ -2078,14 +2091,20 @@ impl GameTransferSteps<'_, '_> {
                 log::error!("transfer destination {to:?} closed before its bodies settled");
                 return;
             };
-            for (&(_, dst, _, new, _, plan_index), (body, cooldown, transient)) in
+            for (&(_, dst, _, new, family, plan_index), (body, cooldown)) in
                 moves.iter().zip(lifted)
             {
                 if let Some(body) = body {
                     body.put(dest.bodies, dst);
                 }
-                if transient && let Some(new) = new {
-                    dest.persist.transient.insert(new);
+                if family == Family::General
+                    && let Some(base) = dest.store.base(dst)
+                    && let Some(row) = dest.bodies.general.get_mut(dst)
+                {
+                    let rotation = [base.yaw, base.pitch];
+                    row.rotation = rotation;
+                    row.previous_rotation = rotation;
+                    row.previous = base.position();
                 }
                 if let (Some(new), Some(cooldown)) = (new, cooldown.filter(|&c| c != 0)) {
                     dest.portals.entities.insert(
@@ -2105,6 +2124,17 @@ impl GameTransferSteps<'_, '_> {
                     }
                 }
             }
+        }
+        if !taken.is_empty()
+            && let Some(dim) = dim_of(&self.game.server.levels.0, self.lp, to)
+        {
+            in_level(self.game, self.lp, dim, |g, lp| {
+                for (&(_, _, _, new, ..), state) in moves.iter().zip(taken) {
+                    if let Some(new) = new {
+                        g.adopt_transferred_entity_state(lp, new, state);
+                    }
+                }
+            });
         }
         let (Some(arrival), Some(dst), Some(pin)) = (arrival, root_dest, committed.to_pin()) else {
             return;
@@ -2222,6 +2252,44 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
         }
         self.forward_raised(queue);
         TransferVetoResult::Allow
+    }
+
+    fn sync_before_commit(&mut self, plan: &TransferPlan) {
+        let from = plan.from.lifetime();
+        let to = plan.to.lifetime();
+        let rotations: Vec<(EntityKey, [f32; 2])> = {
+            let Some(source) = level_side(&mut self.game.server.levels.0, self.lp, from) else {
+                return;
+            };
+            plan.included()
+                .filter_map(|(_, node)| {
+                    let ServerOccupant::Entity(key) = node.occupant else {
+                        return None;
+                    };
+                    let row = source.bodies.general.get(key)?;
+                    Some((key, row.rotation))
+                })
+                .collect()
+        };
+        if rotations.is_empty() {
+            return;
+        }
+        let state = &mut self.game.server;
+        let Some(parts) = state
+            .levels
+            .0
+            .commit_parts(&mut self.lp.common.lv.store, from, to)
+        else {
+            return;
+        };
+        let mut edit = parts
+            .source
+            .edit_server_direct(parts.directory, plan.from.clone());
+        for (key, [yaw, pitch]) in rotations {
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_rotation(yaw, pitch);
+            }
+        }
     }
 
     fn commit_operand(

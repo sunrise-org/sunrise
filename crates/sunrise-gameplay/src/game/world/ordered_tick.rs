@@ -21,12 +21,15 @@ pub struct TickWalkState {
     pub told: super::native_ticks::Told,
     /// The pass this walk stamps and whether the level runs normally.
     pub round: TickRound,
+    /// Whether this walk has already lent the guest views to a mob turn.
+    pub guest_views_lent: bool,
 }
 
 impl TickWalkState {
     fn begin(&mut self, round: TickRound, told: super::native_ticks::Told) {
         self.round = round;
         self.told = told;
+        self.guest_views_lent = false;
     }
 }
 
@@ -90,14 +93,22 @@ impl crate::game::ServerGame<'_> {
         self.server
             .ordered
             .begin(TickRound::new(walk.pass(), running), hooks.told);
-        let mut first_error = None;
-        while let Some(at) = lp.common.lv.store.next_tick_occupant(&mut walk) {
-            if let Err(e) = self.tick_walk_root(lp, at, &ticking, &mut hooks) {
-                first_error.get_or_insert(e);
+        let walked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let mut first_error = None;
+            while let Some(at) = lp.common.lv.store.next_tick_occupant(&mut walk) {
+                if let Err(e) = self.tick_walk_root(lp, at, &ticking, &mut hooks) {
+                    first_error.get_or_insert(e);
+                }
             }
-        }
+            first_error
+        }));
         lp.common.lv.store.end_tick_walk(walk);
+        let first_error = match walked {
+            Ok(first_error) => first_error,
+            Err(payload) => std::panic::resume_unwind(payload),
+        };
         self.drain_transfers(lp);
+        self.drain_entity_inside(lp);
         first_error.map_or(Ok(()), Err)
     }
 
@@ -185,7 +196,7 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         let result = self.turn_seam(lp, frame, |game, lp| game.tick_entity_body(lp, key, family));
-        let stored = lp.common.lv.store.view().is_live(key);
+        let stored = lp.common.lv.store.view().is_live(key) && !entity_removed(lp, key);
         if stored {
             self.native_tick_post_one(lp, hooks, id, name);
         }

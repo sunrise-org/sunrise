@@ -135,9 +135,13 @@ pub(crate) fn bound_cart_case(
             assert_eq!(VALUE.get(&mut values, Holder::Entity(71)), Ok(10));
             assert_eq!(index.lock().unwrap().snapshot(&key).len(), 1);
             game.server.next_entity = game.server.next_entity.max(72);
+            let existing = cart_ids(lp);
             game.summon_with_nbt(lp, "minecraft:minecart", [8.5, 70.0, 0.5], "{}")
                 .unwrap();
-            let spawned = *cart_ids(lp).iter().find(|&&id| id != 71).unwrap();
+            let spawned = *cart_ids(lp)
+                .iter()
+                .find(|id| !existing.contains(id))
+                .unwrap();
             assert_ne!(spawned, 71);
             let spawned_holder = game.entity(lp, spawned).unwrap();
             let mut spawned_values = Attachments::default();
@@ -152,7 +156,10 @@ pub(crate) fn bound_cart_case(
             };
             let mut ids = cart_ids(lp);
             ids.sort_unstable();
-            assert_eq!(ids, [71, spawned]);
+            let mut expected = existing.clone();
+            expected.push(spawned);
+            expected.sort_unstable();
+            assert_eq!(ids, expected);
             for (id, expected) in [(71, original), (spawned, spawned_registration)] {
                 let actual = cart_mut(lp, id)
                     .attachment_lifetime()

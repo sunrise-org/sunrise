@@ -175,7 +175,10 @@ impl ServerGame<'_> {
     ) -> Result<PlayerView, ViewLoan> {
         use sunrise_core::geometry::border::BorderStatus;
         use sunrise_gameplay_common::game::{held_items::OFFHAND_SLOT, view_vector};
-        use sunrise_sim::{first_person_sim::Hand, store::occupant::ServerOccupant};
+        use sunrise_sim::{
+            first_person_sim::Hand,
+            store::{occupant::ServerOccupant, owner::DirectoryEntry},
+        };
 
         if self.server.players.actor_conn().is_some() || self.server.players.in_player_action() {
             return Err(ViewLoan::Other);
@@ -209,7 +212,12 @@ impl ServerGame<'_> {
             .player_body_of(g.player)
             .zip(mod_api::EntityId::new(g.entity_id as u32))
             .is_some_and(|(body, id)| {
-                lp.common.lv.store.by_id(id) == Some(ServerOccupant::Player(body))
+                lp.common.lv.store.player_body(body).is_some()
+                    && self.server.levels.0.directory().entry(id)
+                        == Some(DirectoryEntry {
+                            level: lp.common.lv.store.instance(),
+                            occupant: ServerOccupant::Player(body),
+                        })
             });
         let border = p.border.as_ref().ok_or(ViewLoan::Border)?;
         let level_border = lp.common.lv.border.geometry();
@@ -237,7 +245,9 @@ impl ServerGame<'_> {
         let vehicle = self.server_player_vehicle_id(lp, g.player);
         // The acting copy can compare unequal to the parked values when they contain NaN.
         let acting_rotation = [body.yaw, body.pitch];
+        let acting_abilities = mode.abilities;
         if (vehicle.is_none() && acting_rotation != [body.yaw, body.pitch])
+            || acting_abilities != mode.abilities
             || host
                 .hub
                 .guests
@@ -498,6 +508,7 @@ impl ServerGame<'_> {
         };
         let level = lp.lv.hub_level();
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let acting = self.server_own_profile_uuid(lp);
         out.extend(
             host.hub
                 .guests
@@ -507,6 +518,7 @@ impl ServerGame<'_> {
                     host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.spectator()
                 })
                 .map(|g| g.row)
+                .filter(|g| acting != Some(g.uuid))
                 .filter_map(|g| {
                     let (key, hook) = self.common.own_hook(&lp.common, g.uuid)?;
                     let at = lp.common.lv.store.base(key)?.position();

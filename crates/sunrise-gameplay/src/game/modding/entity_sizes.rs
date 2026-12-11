@@ -515,6 +515,9 @@ pub(in crate::game) mod tests {
                             .default_state("minecraft:stone")
                             .unwrap();
                         lp.common.lv.world.set(0, 65, 0, stone).unwrap();
+                        let console = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
+                        game.hold_console_body(lp, Box::new(console));
+                        crate::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
                         let mut body = PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5));
                         body.shift_key_down = true;
                         body.pose_fit_sizes = game.body_fit_sizes(lp, 1, &body, None);

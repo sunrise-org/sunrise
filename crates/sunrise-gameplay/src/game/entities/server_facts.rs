@@ -1,12 +1,18 @@
 use super::actors::Actors;
+use crate::game::{ServerGame, server_side::ServerTurn};
 use mod_api::{__private::entity_types as vt, EntityTypeKey};
-use sunrise_core::fast_hash::FxHashMap;
-use sunrise_sim::store::{
-    classes_generated::kind_spec,
-    entity_store::{FamilyBody, PlayerSyncedBody, StoreView},
-    occupant::ServerOccupant,
-    riding::RidingGraph,
-    riding_authority::{self, ControlFacts, MoveFacts, Side},
+use sunrise_gameplay_common::game::mounts_common::steering_item;
+use sunrise_items::items::EntityTypeTags;
+use sunrise_sim::{
+    lan::PlayerKey,
+    mobs::{Mob, Species, happy_ghast},
+    store::{
+        classes_generated::kind_spec,
+        entity_store::{FamilyBody, PlayerSyncedBody, StoreView},
+        occupant::ServerOccupant,
+        riding::RidingGraph,
+        riding_authority::{self, ControlFacts, MoveFacts, Side},
+    },
 };
 
 /// Optional equipment and saddle control flags not stored on `EntityBase` or synced slots.
@@ -44,104 +50,88 @@ impl ServerControlExt for NoControlExt {}
 
 static NO_CONTROL_EXT: NoControlExt = NoControlExt;
 
-/// One occupant's equipment, hand and still-timeout control facts as server gameplay last recorded them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::game) struct ServerControlSnapshot {
-    pub(in crate::game) saddled: bool,
-    pub(in crate::game) can_control_vehicle: bool,
-    pub(in crate::game) holding_carrot_on_a_stick: bool,
-    pub(in crate::game) holding_warped_fungus_on_a_stick: bool,
-    pub(in crate::game) wearing_body_armor: bool,
-    pub(in crate::game) on_still_timeout: bool,
+/// Live per-occupant control facts read directly from the server game and turn.
+pub(in crate::game) struct LiveServerControlExt<'a, 'g> {
+    game: &'a ServerGame<'g>,
+    lp: &'a ServerTurn,
 }
 
-impl ServerControlSnapshot {
-    pub(in crate::game) const fn default_entity() -> Self {
-        Self {
-            saddled: false,
-            can_control_vehicle: true,
-            holding_carrot_on_a_stick: false,
-            holding_warped_fungus_on_a_stick: false,
-            wearing_body_armor: false,
-            on_still_timeout: false,
+impl<'a, 'g> LiveServerControlExt<'a, 'g> {
+    pub(in crate::game) fn new(game: &'a ServerGame<'g>, lp: &'a ServerTurn) -> Self {
+        Self { game, lp }
+    }
+
+    fn mob(&self, o: ServerOccupant) -> Option<&Mob> {
+        self.lp.common.lv.bodies.mobs.get(o.entity_key()?)
+    }
+
+    fn player_hands(&self, key: PlayerKey) -> Option<(Option<&str>, Option<&str>)> {
+        let players = &self.game.server.players;
+        if let Some(record) = players.get(key) {
+            let items = record.view();
+            return Some((
+                items.main_hand().map(|s| s.item.as_ref()),
+                items.items.offhand.as_ref().map(|s| s.item.as_ref()),
+            ));
         }
+        let in_turn = match players.actor() {
+            Some(actor) => actor == key,
+            None => key == PlayerKey::CONSOLE,
+        };
+        in_turn.then(|| {
+            let main = self
+                .lp
+                .common
+                .pl
+                .inventory
+                .get(self.lp.common.pl.selected)
+                .and_then(Option::as_ref)
+                .map(|s| s.item.as_ref());
+            let offhand = self.lp.common.pl.offhand.as_ref().map(|s| s.item.as_ref());
+            (main, offhand)
+        })
     }
 
-    pub(in crate::game) const fn default_player() -> Self {
-        Self {
-            saddled: false,
-            can_control_vehicle: true,
-            holding_carrot_on_a_stick: false,
-            holding_warped_fungus_on_a_stick: false,
-            wearing_body_armor: false,
-            on_still_timeout: false,
-        }
-    }
-
-    const fn default_for(o: ServerOccupant) -> Self {
-        match o {
-            ServerOccupant::Entity(_) => Self::default_entity(),
-            ServerOccupant::Player(_) => Self::default_player(),
-        }
-    }
-}
-
-/// Per-occupant control facts server gameplay feeds into `ServerFacts::with_ext`.
-#[derive(Clone, Debug, Default)]
-pub(in crate::game) struct ServerControlTable {
-    entries: FxHashMap<ServerOccupant, ServerControlSnapshot>, // LOOKUP
-}
-
-impl ServerControlTable {
-    pub(in crate::game) fn insert(
-        &mut self,
-        o: ServerOccupant,
-        snapshot: ServerControlSnapshot,
-    ) -> Option<ServerControlSnapshot> {
-        self.entries.insert(o, snapshot)
-    }
-
-    pub(in crate::game) fn get(&self, o: ServerOccupant) -> Option<ServerControlSnapshot> {
-        self.entries.get(&o).copied()
-    }
-
-    pub(in crate::game) fn remove(&mut self, o: ServerOccupant) -> Option<ServerControlSnapshot> {
-        self.entries.remove(&o)
-    }
-
-    pub(in crate::game) fn clear(&mut self) {
-        self.entries.clear();
-    }
-
-    fn snapshot(&self, o: ServerOccupant) -> ServerControlSnapshot {
-        self.get(o)
-            .unwrap_or_else(|| ServerControlSnapshot::default_for(o))
+    fn player_steers(&self, o: ServerOccupant, species: Species) -> bool {
+        let Some(body) = o.player() else {
+            return false;
+        };
+        let Some((main, offhand)) = self.player_hands(body.key) else {
+            return false;
+        };
+        steering_item(species, main, offhand)
     }
 }
 
-impl ServerControlExt for ServerControlTable {
+impl ServerControlExt for LiveServerControlExt<'_, '_> {
     fn saddled(&self, o: ServerOccupant) -> bool {
-        self.snapshot(o).saddled
+        self.mob(o).is_some_and(|mob| mob.extra.saddled())
     }
 
     fn can_control_vehicle(&self, o: ServerOccupant) -> bool {
-        self.snapshot(o).can_control_vehicle
+        let Some(mob) = self.mob(o) else {
+            return true;
+        };
+        !self.game.common.res.items().entity_type_tags.has_bit(
+            mob.kind.flags.entity_tag_slot,
+            EntityTypeTags::NON_CONTROLLING_RIDER,
+        )
     }
 
     fn holding_carrot_on_a_stick(&self, o: ServerOccupant) -> bool {
-        self.snapshot(o).holding_carrot_on_a_stick
+        self.player_steers(o, Species::Pig)
     }
 
     fn holding_warped_fungus_on_a_stick(&self, o: ServerOccupant) -> bool {
-        self.snapshot(o).holding_warped_fungus_on_a_stick
+        self.player_steers(o, Species::Strider)
     }
 
     fn wearing_body_armor(&self, o: ServerOccupant) -> bool {
-        self.snapshot(o).wearing_body_armor
+        self.mob(o).is_some_and(happy_ghast::wearing_harness)
     }
 
     fn on_still_timeout(&self, o: ServerOccupant) -> bool {
-        self.snapshot(o).on_still_timeout
+        self.mob(o).is_some_and(happy_ghast::on_still_timeout)
     }
 }
 

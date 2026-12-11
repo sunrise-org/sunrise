@@ -403,7 +403,12 @@ impl crate::game::ServerGame<'_> {
                 LeashHolder::Entity(entity)
             }
             Some(Holder::Player) => {
-                let holder = lp.common.lv.store.by_uuid(ints_uuid(player?))?;
+                let holder = self
+                    .server
+                    .levels
+                    .0
+                    .directory()
+                    .by_uuid(lp.common.lv.store.instance(), ints_uuid(player?))?;
                 LeashHolder::Entity(self.riding_entity_ref(lp, holder)?)
             }
         })
@@ -767,7 +772,7 @@ impl crate::game::ServerGame<'_> {
         match t {
             Target::Mob(id) => self.dismount_mob(lp, id),
             Target::Player | Target::Guest(_) => {
-                self.for_player(lp, t, |g, lp| g.leave_acting(lp));
+                self.for_player(lp, t, |g, lp| g.stop_riding(lp));
             }
             Target::General(id) => {
                 let Some(vehicle) = self.occupant_wire(lp, vehicle) else {
@@ -2340,7 +2345,7 @@ pub mod tests {
                 assert_near(get_off(game, lp, player, strider), [0.5, 64.0, 1.5]);
                 let ghast = add_mob(game, lp, 122, "minecraft:happy_ghast", at);
                 assert_near(get_off(game, lp, player, ghast), [0.5, 68.0, 0.5]);
-                let boat = add_boat(game, lp, 123, "oak", at, 0.0);
+                let boat = add_boat(game, lp, 125, "oak", at, 0.0);
                 assert_near(get_off(game, lp, player, boat), [0.5, 64.0, 1.77229]);
                 // As for a mob, a cart facing south lets it off to the north.
                 let cart = add_cart(game, lp, 124, at);

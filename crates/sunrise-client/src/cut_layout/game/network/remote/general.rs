@@ -558,7 +558,10 @@ pub(crate) mod tests {
                         )
                         .unwrap();
                         game.handle_packet(lp, position(2)).unwrap();
-                        assert_eq!(game.entity(lp, 7), Some(me));
+                        let reborn = game.entity(lp, 7).expect("the respawned local player");
+                        assert_ne!(reborn, me);
+                        assert_eq!(reborn.id(), me.id());
+                        let me = reborn;
                         assert_eq!(
                             ghast.position(
                                 &sunrise_client_gameplay::game::client_side::ClientAtRef {

@@ -877,6 +877,7 @@ fn exhausted_ids_refuse_every_mod_spawn() {
         let console_body = Box::new(player);
         game.with_console_body(lp, console_body, |game, lp| {
             crate::game::native_entity_refs::tests::bind_local_player(game, lp, 20, 123);
+            game.server.serving = Some(crate::game::server_side::integrated::Serving::fixture(0));
             let mob = summon(game, lp, "minecraft:zombie", "{}").unwrap();
             let dim = lp.common.lv.dim().id();
             let fixture = Fixture {

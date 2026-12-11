@@ -1269,14 +1269,13 @@ fn a_carried_vehicle_takes_its_passengers_and_theirs_with_it() {
             let (vehicle, _) = stand_with_id(game, lp, [8.5, 70.0, 8.0]);
             let (middle, _) = stand_with_id(game, lp, [8.5, 71.0, 8.0]);
             let (top, _) = stand_with_id(game, lp, [8.5, 72.0, 8.0]);
-            let update = |_game: &mut sunrise_gameplay::game::ServerGame<'_>,
-                          lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-                          id: u32,
-                          f: &dyn Fn(&mut sunrise_sim::mobs::Mob)| {
-                let key = entity_key(lp, id).expect("a pig");
-                f(lp.common.lv.bodies.mobs.get_mut(key).expect("a pig"));
-            };
-            update(game, lp, vehicle, &|m| m.ground.on_ground = true);
+            game.entity(lp, vehicle)
+                .unwrap()
+                .set_on_ground(
+                    &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
+                    true,
+                )
+                .unwrap();
             let target = sunrise_gameplay_common::game::commands_common::Target::Mob;
             assert!(game.start_riding_target(lp, target(middle), target(vehicle), true));
             assert!(game.start_riding_target(lp, target(top), target(middle), true));

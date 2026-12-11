@@ -67,6 +67,14 @@ impl EntityMaps {
         }
     }
 
+    /// Re-keys the collider from `old_id` to `new_id` in `level`.
+    pub fn rekey_collider(&mut self, old_id: u32, new_id: u32, level: Dim) {
+        if let Some(entry) = self.colliders.remove(&old_id) {
+            self.unindex(old_id);
+            self.insert_collider(new_id, level, entry);
+        }
+    }
+
     pub(in crate::game) fn unindex(&mut self, id: u32) {
         self.by_level.retain(|_, ids| {
             ids.remove(&id);

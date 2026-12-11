@@ -1805,6 +1805,7 @@ mod exit_contract {
                         Some(Default::default()),
                     ));
                     game.server.world_adopted = true;
+                    game.server.session.0.publish_tables();
                     game.level.name = "guest turn checkpoint".into();
 
                     let (seed, _) = parse_snbt("{Data:{Player:{XpLevel:17}}}").unwrap();

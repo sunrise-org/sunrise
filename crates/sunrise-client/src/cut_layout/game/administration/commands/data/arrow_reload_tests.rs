@@ -102,8 +102,8 @@ fn a_merge_reloads_an_arrows_own_save_data() {
             lp,
             "minecraft:arrow",
             stuck("minecraft:arrow", uuid),
-            None,
             Some(uuid),
+            None,
         );
         let (id, key) = loaded_entity(lp, uuid);
         merge(
@@ -150,8 +150,8 @@ fn a_merge_reloads_an_arrows_own_save_data() {
             lp,
             "minecraft:spectral_arrow",
             stuck("minecraft:spectral_arrow", uuid),
-            None,
             Some(uuid),
+            None,
         );
         let (id, key) = loaded_entity(lp, uuid);
         merge(

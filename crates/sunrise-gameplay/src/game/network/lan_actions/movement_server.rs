@@ -232,7 +232,7 @@ impl crate::game::ServerGame<'_> {
             self.native_entity_toggle_glide(lp, uuid, &name, gliding);
         }
     }
-    /// `handlePlayerCommand` START_RIDING_JUMP: latches the jump on the mount the guest directly controls, for that mount's own turn.
+    /// `handlePlayerCommand` START_RIDING_JUMP: latches jump power and runs `handleStartJump` immediately on the controlled jumpable mount.
     pub(in crate::game::server_side) fn lan_start_riding_jump(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -243,7 +243,47 @@ impl crate::game::ServerGame<'_> {
         if power == 0 {
             return;
         }
-        self.as_player(lp, conn, |g, lp| g.latch_riding_jump(lp, power));
+        self.as_player(lp, conn, |g, lp| {
+            if !g.latch_riding_jump(lp, power) {
+                return;
+            }
+            let Some(vehicle) = g.acting_vehicle(lp) else {
+                return;
+            };
+            let Some(id) = g.entity_wire_id(lp, vehicle) else {
+                return;
+            };
+            let Some(key) = vehicle.entity_key() else {
+                return;
+            };
+            let Some(pos) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+                return;
+            };
+            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                return;
+            };
+            let camel = sunrise_sim::mobs::camel::is_camel(m.species()).then_some(id);
+            let Some((sound, volume)) =
+                crate::game::server_side::mounts::start_riding_jump(m, data)
+            else {
+                return;
+            };
+            let at = m.center_at(pos).components();
+            // LivingEntity.getSoundSource and Entity.playSound: neutral source at the mount's position.
+            let name = format!("minecraft:{sound}");
+            g.send_level_sound(
+                lp,
+                LevelSound::new(&name, at, volume, 1.0).in_source(SoundSource::Neutral),
+                None,
+            );
+            if let Some(id) = camel {
+                g.post_entity_event(
+                    lp,
+                    "minecraft:entity_action",
+                    sunrise_sim::mobs::Who::Mob(id),
+                );
+            }
+        });
     }
 }
 

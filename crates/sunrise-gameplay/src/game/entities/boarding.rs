@@ -2,8 +2,8 @@
 use super::actors::{ActorRef, ActorResolveError, Actors, Located};
 use super::ride_transitions::{
     RideCause, RideNotice, RideTransitionHost, RideVeto, ServerRidePolicy, ServerRideRules,
-    StoreRideEdit, VanillaRidePolicy, ride_eject, ride_input, ride_start, ride_stop,
-    ride_take_jump,
+    StoreRideEdit, VanillaRidePolicy, can_latch_jump, ride_eject, ride_input, ride_start,
+    ride_stop, ride_take_jump,
 };
 use crate::game::ServerGame;
 use crate::game::ordered_tick;
@@ -136,12 +136,7 @@ impl ServerGameRideHost<'_, '_> {
             .lv
             .store
             .edit_server_direct(self.game.server.levels.0.directory_mut(), pin);
-        let mut ride = StoreRideEdit::new(
-            &mut open,
-            &actors,
-            &self.game.server.control_table,
-            self.policy,
-        );
+        let mut ride = StoreRideEdit::new(&mut open, &actors, self.policy);
         Ok(edit(&mut ride))
     }
 
@@ -261,8 +256,22 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
                 !self.acts_as(body) || self.game.native_may_leave(self.lp, vehicle_id)
             }
             ActorRef::Entity(id) => {
-                self.game
-                    .native_mob_may_ride(self.lp, id.get(), vehicle_id, false)
+                use sunrise_gameplay_common::game::commands_common::Target;
+                let rider_id = id.get();
+                let reentrant_removed = self
+                    .lp
+                    .common
+                    .lv
+                    .persist
+                    .mount_notifications
+                    .contains(&(rider_id, vehicle_id, false))
+                    && self.lp.common.lv.persist.removals.iter().any(|target| {
+                        matches!(*target, Target::Boat(n) | Target::Cart(n) if n == vehicle_id)
+                    });
+                reentrant_removed
+                    || self
+                        .game
+                        .native_mob_may_ride(self.lp, rider_id, vehicle_id, false)
             }
             ActorRef::Part { .. } => true,
         };
@@ -322,7 +331,16 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
         vehicle: ServerOccupant,
         power: u8,
     ) -> bool {
-        self.with_ride_edit(level, |edit| edit.latch_jump(rider, vehicle, power))
+        if level != self.lp.common.lv.store.instance() {
+            return false;
+        }
+        let controls = self.game.with_ride_facts(self.lp, |facts, graph| {
+            can_latch_jump(facts, graph, rider, vehicle)
+        });
+        if !controls {
+            return false;
+        }
+        self.with_ride_edit(level, |edit| edit.latch_jump(vehicle, power, controls))
             .unwrap_or(false)
     }
 

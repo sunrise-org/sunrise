@@ -1755,6 +1755,9 @@ impl crate::game::ServerGame<'_> {
         cause: TravelCause,
         riders: &[u32],
     ) {
+        if departure.residence(lp, self).is_none() || arrival.residence(lp, self).is_none() {
+            return;
+        }
         let levels = &self.server.levels.0;
         let (Some(from), Some(to), Some(vehicle)) = (
             levels.lifetime_of_key(departure.key),

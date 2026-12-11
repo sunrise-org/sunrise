@@ -336,10 +336,12 @@ mod boat_callback_review_tests {
         mod_platform::testing::with_mods(mods, || {
             super::super::native_entity_refs::tests::with_game(|game| {
                 game.with_turn(|game, lp| {
-                    sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
-                        &mut lp.common.lv.world,
-                        (0, 0),
-                    );
+                    for column in [(0, 0), (0, -1)] {
+                        sunrise_gameplay_common::game::test_fixtures::fixture_resident_column(
+                            &mut lp.common.lv.world,
+                            column,
+                        );
+                    }
                     game.options.dedicated = Some(Vec::new());
                     admit_boat(game, lp, 71, Vec3::ZERO);
                     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();

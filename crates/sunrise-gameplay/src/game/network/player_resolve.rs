@@ -504,7 +504,14 @@ impl crate::game::ServerGame<'_> {
             let instance = self.server.levels.0.level_instance(&lp.common.lv, dim)?;
             Some(LevelKey { dim, instance })
         });
-        let live = match (present, level, self.record_body(key)) {
+        let guard = if in_turn {
+            self.acting_record(lp)
+                .filter(|&(acting, _)| acting == key)
+                .map(|(_, guard)| guard)
+        } else {
+            self.record_body(key)
+        };
+        let live = match (present, level, guard) {
             (true, Some(level), Some(guard)) => Some(LiveBody { guard, level }),
             _ => None,
         };

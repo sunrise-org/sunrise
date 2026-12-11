@@ -60,6 +60,7 @@ fn rolls_live_death_context_without_dropping() {
         return;
     }
     with_resident_game(|game| {
+        game.server.serving = Some(crate::game::server_side::integrated::Serving::fixture(0));
         game.with_turn(|game, lp| {
             let files: [(String, Vec<Vec<u8>>); 3] = [
                 ("loot_table/test:death_preview".into(), vec![br#"{

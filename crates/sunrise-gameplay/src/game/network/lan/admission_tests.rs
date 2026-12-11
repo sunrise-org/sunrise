@@ -250,7 +250,7 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 transport.setup(game, lp, Arc::new(AtomicBool::new(true)));
                 let (old, old_conn) = place(game, lp, transport);
                 if fail_save {
-                    std::fs::create_dir_all(file.with_extension("dat_new")).unwrap();
+                    std::fs::create_dir_all(&file).unwrap();
                 }
                 let duplicate = |event: &NetEvent| matches!(event, NetEvent::Duplicate(conns) if conns == &[old_conn]);
                 if cancel_waiter {
@@ -278,6 +278,7 @@ fn duplicate_login_waits_for_gameplay_leave_on_tcp_and_pipe() {
                 if paused {
                     game.server.level_pass = Default::default();
                     let _holding = sunrise_sim::lan::Holding::start();
+                    game.tick_lan_ingress(lp);
                     game.tick_lan(lp, true);
                 } else {
                     turn(game, lp);

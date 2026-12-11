@@ -84,6 +84,7 @@ fn a_sulfur_cube_sends_its_fuse_at_19_and_from_bucket_at_20() {
             let saved = Tag::compound([("from_bucket", Tag::Byte(1)), ("fuse", Tag::Int(40))]);
             let cube = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
             sunrise_sim::mobs::sulfur_cube::from_nbt(cube, &saved);
+            game.sync_and_drain_mob(lp, key);
             let (meta, _) = cube_wire(lp, key);
             assert!(
                 meta.contains(&(19, serializer::INT, Value::Int(40))),
@@ -232,6 +233,7 @@ pub(in crate::game::server_side) fn run_a_loaded_sulfur_cube_fuse_matches_the_pi
                     let cube = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
                     sulfur_cube::tick_fuse(cube, &base, &mut Vec::new());
                 }
+                game.sync_and_drain_mob(lp, key);
                 let (ticked, defaults) = cube_wire(lp, key);
                 let fuse_after = sulfur_cube::fuse(lp.common.lv.bodies.mobs.get(key).unwrap());
                 let back = put(game, lp, load(Some("-1"), None).1);

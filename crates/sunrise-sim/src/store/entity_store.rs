@@ -3205,10 +3205,120 @@ impl StoreTrackRead<'_> {
     }
 }
 
+const NOT_LINKED: u32 = u32::MAX;
+
+#[derive(Clone, Copy, Debug)]
+struct LookupNode {
+    key: EntityKey,
+    prev: u32,
+    next: u32,
+    linked: bool,
+}
+
+impl Default for LookupNode {
+    fn default() -> Self {
+        Self {
+            key: EntityKey::from_parts(0, 0),
+            prev: NOT_LINKED,
+            next: NOT_LINKED,
+            linked: false,
+        }
+    }
+}
+
+/// Intrusive doubly-linked list indexed by `EntityKey::slot()` preserving vanilla `EntityLookup` insertion order.
+#[derive(Clone, Debug)]
+struct LookupOrder {
+    nodes: Vec<LookupNode>,
+    head: u32,
+    tail: u32,
+}
+
+impl LookupOrder {
+    const fn new() -> Self {
+        Self {
+            nodes: Vec::new(),
+            head: NOT_LINKED,
+            tail: NOT_LINKED,
+        }
+    }
+
+    fn push_back(&mut self, key: EntityKey) {
+        let slot = key.slot();
+        debug_assert_ne!(slot, NOT_LINKED);
+        let idx = slot as usize;
+        if idx >= self.nodes.len() {
+            self.nodes.resize(idx + 1, LookupNode::default());
+        }
+        debug_assert!(!self.nodes[idx].linked);
+        let prev = self.tail;
+        self.nodes[idx] = LookupNode {
+            key,
+            prev,
+            next: NOT_LINKED,
+            linked: true,
+        };
+        if prev != NOT_LINKED {
+            self.nodes[prev as usize].next = slot;
+        } else {
+            self.head = slot;
+        }
+        self.tail = slot;
+    }
+
+    fn remove(&mut self, key: EntityKey) {
+        let idx = key.slot() as usize;
+        let Some(node) = self.nodes.get(idx).copied() else {
+            return;
+        };
+        if !node.linked || node.key != key {
+            return;
+        }
+        if node.prev != NOT_LINKED {
+            self.nodes[node.prev as usize].next = node.next;
+        } else {
+            self.head = node.next;
+        }
+        if node.next != NOT_LINKED {
+            self.nodes[node.next as usize].prev = node.prev;
+        } else {
+            self.tail = node.prev;
+        }
+        self.nodes[idx] = LookupNode::default();
+    }
+
+    fn iter(&self) -> LookupOrderIter<'_> {
+        LookupOrderIter {
+            nodes: &self.nodes,
+            next: self.head,
+        }
+    }
+}
+
+struct LookupOrderIter<'a> {
+    nodes: &'a [LookupNode],
+    next: u32,
+}
+
+impl Iterator for LookupOrderIter<'_> {
+    type Item = EntityKey;
+
+    #[inline]
+    fn next(&mut self) -> Option<EntityKey> {
+        if self.next == NOT_LINKED {
+            return None;
+        }
+        let node = self.nodes[self.next as usize];
+        self.next = node.next;
+        Some(node.key)
+    }
+}
+
 #[derive(Debug)]
 pub struct EntityStore<O: OccupantKey> {
     lifetime: LevelLifetime,
     bases: SplitColumn<EntityBase>,
+    lookup_order: LookupOrder,
     cold: SlotColumn<ColdBase>,
     bounds: SlotColumn<Aabb>,
     bodies: SplitSlotColumn<FamilyBody>,
@@ -3234,6 +3344,7 @@ impl<O: OccupantKey> EntityStore<O> {
         Self {
             lifetime,
             bases: SplitColumn::new(),
+            lookup_order: LookupOrder::new(),
             cold: SlotColumn::new(),
             bounds: SlotColumn::new(),
             bodies: SplitSlotColumn::new(),
@@ -3354,6 +3465,14 @@ impl<O: OccupantKey> EntityStore<O> {
 
     pub fn iter_live_bases(&self) -> impl Iterator<Item = (EntityKey, &EntityBase)> {
         self.bases.iter().filter(|(_, b)| !b.is_removed())
+    }
+
+    /// Live entities in vanilla `EntityLookup` insertion order, preserved across removals.
+    pub fn iter_live_lookup_order(&self) -> impl Iterator<Item = (EntityKey, &EntityBase)> {
+        let bases = &self.bases;
+        self.lookup_order
+            .iter()
+            .filter_map(move |key| bases.get(key).filter(|b| !b.is_removed()).map(|b| (key, b)))
     }
 
     pub fn iter_live_keys(&self) -> impl Iterator<Item = EntityKey> + '_ {
@@ -3550,6 +3669,7 @@ impl<O: OccupantKey> EntityStore<O> {
                     self.directory.remove_exact(row);
                 }
                 self.bases.remove(item.key, &self.barrier);
+                self.lookup_order.remove(item.key);
                 self.cold.remove(item.key);
                 self.bounds.remove(item.key);
                 self.bodies.remove(item.key);
@@ -3595,6 +3715,7 @@ impl<O: OccupantKey> EntityStore<O> {
                         self.directory.remove_exact(row);
                     }
                     self.bases.remove(key, &self.barrier);
+                    self.lookup_order.remove(key);
                     self.cold.remove(key);
                     self.bounds.remove(key);
                     self.bodies.remove(key);
@@ -3948,6 +4069,7 @@ impl<O: OccupantKey> EntityStore<O> {
             self.departures.release_at_root_commit();
             self.notices.push_released(notice);
             self.bases.remove(key, &self.barrier);
+            self.lookup_order.remove(key);
             self.cold.remove(key);
             self.bounds.remove(key);
             self.bodies.remove(key);
@@ -4760,6 +4882,12 @@ impl<'a, O: OccupantKey> StoreView<'a, O> {
         self.store.iter_live_bases()
     }
 
+    pub fn iter_live_lookup_order(
+        &self,
+    ) -> impl Iterator<Item = (EntityKey, &'a EntityBase)> + use<'a, O> {
+        self.store.iter_live_lookup_order()
+    }
+
     pub fn iter_live_keys(&self) -> impl Iterator<Item = EntityKey> + use<'a, O> {
         self.store.iter_live_keys()
     }
@@ -5417,6 +5545,7 @@ impl ClientEdit<'_> {
         if let Some(slot) = self.core.store.bases.get_mut(key) {
             slot.set_key(key);
         }
+        self.core.store.lookup_order.push_back(key);
         self.core.store.cold.insert(key, cold);
         self.core.store.bounds.insert(key, bounds);
         self.core.store.bodies.insert(key, body);
@@ -5770,6 +5899,7 @@ impl<'a> ServerEdit<'a> {
         if let Some(slot) = self.core.store.bases.get_mut(key) {
             slot.set_key(key);
         }
+        self.core.store.lookup_order.push_back(key);
         self.core.store.cold.insert(key, cold);
         self.core.store.bounds.insert(key, bounds);
         self.core.store.bodies.insert(key, body);
@@ -6336,5 +6466,97 @@ mod family_body_coverage_tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn lookup_order_preserves_insertion_order_across_removals_and_journal_rollbacks() {
+        use crate::store::{
+            base::DEFAULT_MAX_AIR,
+            level_lifetime::{LevelLives, LevelRegistryPin as _},
+        };
+
+        let mut lives = LevelLives::default();
+        let lifetime = lives.open(LevelKey::OVERWORLD);
+        let mut store = EntityStore::<ClientOccupant>::new(lifetime);
+        let make_base = |id: u32| {
+            EntityBase::new(
+                EntityId::new(id).unwrap(),
+                vt::PIG,
+                [0, 0, 0, id as i32],
+                Vec3::ZERO,
+                DEFAULT_MAX_AIR,
+            )
+        };
+        let bounds = Aabb::new(Vec3::ZERO, Vec3::ZERO);
+        let ids = |store: &EntityStore<ClientOccupant>| -> Vec<u32> {
+            store
+                .iter_live_lookup_order()
+                .map(|(_, base)| base.id.get())
+                .collect()
+        };
+
+        let mut keys = Vec::new();
+        {
+            let mut edit = store.edit();
+            for id in 1..=5 {
+                let key = edit
+                    .spawn(make_base(id), ColdBase::new(), bounds, true)
+                    .unwrap();
+                keys.push(key);
+            }
+        }
+        assert_eq!(ids(&store), vec![1, 2, 3, 4, 5]);
+
+        {
+            let mut edit = store.edit();
+            assert!(edit.remove(keys[0], RemovalReason::Discarded).is_some());
+            assert!(edit.remove(keys[2], RemovalReason::Discarded).is_some());
+            assert!(edit.remove(keys[4], RemovalReason::Discarded).is_some());
+        }
+        assert_eq!(ids(&store), vec![2, 4]);
+
+        {
+            let mut edit = store.edit();
+            let k6 = edit
+                .spawn(make_base(6), ColdBase::new(), bounds, true)
+                .unwrap();
+            let k7 = edit
+                .spawn(make_base(7), ColdBase::new(), bounds, true)
+                .unwrap();
+            keys.push(k6);
+            keys.push(k7);
+        }
+        assert_eq!(ids(&store), vec![2, 4, 6, 7]);
+
+        // Journaled remove + spawn abort restores the removed entity at its original slot in lookup order.
+        {
+            let pin = lives.pin(lifetime).unwrap();
+            let mut edit = store.edit_scoped(pin);
+            assert!(edit.remove(keys[1], RemovalReason::Discarded).is_some());
+            let _ = edit
+                .spawn(make_base(8), ColdBase::new(), bounds, true)
+                .unwrap();
+            assert_eq!(
+                edit.view()
+                    .iter_live_lookup_order()
+                    .map(|(_, b)| b.id.get())
+                    .collect::<Vec<_>>(),
+                vec![4, 6, 7, 8]
+            );
+            assert!(edit.abort());
+        }
+        assert_eq!(ids(&store), vec![2, 4, 6, 7]);
+
+        // Journaled remove commit unlinks the removed entity while preserving remaining order.
+        {
+            let pin = lives.pin(lifetime).unwrap();
+            let mut edit = store.edit_scoped(pin);
+            assert!(edit.remove(keys[1], RemovalReason::Discarded).is_some());
+            let _ = edit
+                .spawn(make_base(9), ColdBase::new(), bounds, true)
+                .unwrap();
+            assert!(edit.commit().is_some());
+        }
+        assert_eq!(ids(&store), vec![4, 6, 7, 9]);
     }
 }

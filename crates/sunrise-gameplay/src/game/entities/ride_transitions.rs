@@ -1,6 +1,6 @@
 //! The one server riding transition layer: `ride_start`, `ride_stop`, `ride_eject` and `ride_input` are the only callers of the riding edit.
 use super::actors::{ActorRef, ActorResolveError, Actors, Located};
-use super::server_facts::{ServerControlExt, ServerFacts};
+use super::server_facts::ServerFacts;
 use mod_api::{__private::entity_types as vt, EntityTypeKey};
 use sunrise_sim::store::{
     entity_store::{ServerEdit, StoreView},
@@ -267,11 +267,22 @@ impl RideRules<ServerOccupant> for DecidedRideRules {
     }
 }
 
-/// The riding edit over one open `ServerEdit`, deciding with `ServerRideRules` and `ServerFacts` before it writes.
+/// Whether `rider` directly controls the jumpable mount `vehicle` under `facts`.
+pub(in crate::game) fn can_latch_jump(
+    facts: &ServerFacts<'_>,
+    graph: &RidingGraph<ServerOccupant>,
+    rider: ServerOccupant,
+    vehicle: ServerOccupant,
+) -> bool {
+    facts.is_admitted(vehicle)
+        && graph.direct_controlled_vehicle(rider, facts) == Some(vehicle)
+        && is_jumpable_mount_kind(facts.kind(vehicle))
+}
+
+/// The riding edit over one open `ServerEdit`, deciding with `ServerRideRules` before it writes.
 pub(in crate::game) struct StoreRideEdit<'r, 'a> {
     edit: &'r mut ServerEdit<'a>,
     actors: &'r dyn Actors,
-    ext: &'r dyn ServerControlExt,
     policy: &'r dyn ServerRidePolicy,
 }
 
@@ -279,13 +290,11 @@ impl<'r, 'a> StoreRideEdit<'r, 'a> {
     pub(in crate::game) fn new(
         edit: &'r mut ServerEdit<'a>,
         actors: &'r dyn Actors,
-        ext: &'r dyn ServerControlExt,
         policy: &'r dyn ServerRidePolicy,
     ) -> Self {
         Self {
             edit,
             actors,
-            ext,
             policy,
         }
     }
@@ -346,20 +355,13 @@ impl<'r, 'a> StoreRideEdit<'r, 'a> {
         self.edit.eject_passengers(vehicle)
     }
 
-    /// Vanilla `START_RIDING_JUMP`: latches only on the jumping mount `rider` directly controls.
+    /// Vanilla `START_RIDING_JUMP`: latches only when the pre-decided control check allowed it.
     pub(in crate::game) fn latch_jump(
         &mut self,
-        rider: ServerOccupant,
         vehicle: ServerOccupant,
         power: u8,
+        controls: bool,
     ) -> bool {
-        let controls = {
-            let view = self.edit.view();
-            let facts = ServerFacts::with_ext(view, self.actors, self.ext);
-            facts.is_admitted(vehicle)
-                && view.riding().direct_controlled_vehicle(rider, &facts) == Some(vehicle)
-                && is_jumpable_mount_kind(facts.kind(vehicle))
-        };
         controls && self.edit.latch_jump(vehicle, power)
     }
 

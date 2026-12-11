@@ -258,7 +258,7 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                         .invulnerable_time = 8
                 })
                 .unwrap();
-                game.tick_creature_entities(lp).unwrap();
+                game.tick_mobs(lp).unwrap();
                 game.tick_guests(lp);
                 assert!(
                     open(game, 0),
@@ -299,10 +299,13 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                     .edit_server(game.server.levels.0.directory_mut(), pin);
                 edit.set_position(ServerOccupant::Entity(pig_key), moved);
                 edit.commit();
+                game.tick_mobs(lp).unwrap();
                 game.tick_guests(lp);
                 assert_eq!(
                     *heard.lock().unwrap(),
                     [
+                        ("pre", vec![90]),
+                        ("post", vec![90]),
                         ("pre", vec![rider]),
                         ("post", vec![rider]),
                         ("pre", vec![other]),
@@ -310,8 +313,11 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                     ]
                 );
                 assert!(
-                    post_positions.lock().unwrap().contains(&(rider, seated)),
-                    "the rider's Post still sees the old seat position"
+                    post_positions
+                        .lock()
+                        .unwrap()
+                        .contains(&(rider, [at[0] + 2.0, seated[1], seated[2]])),
+                    "the rider's Post sees the reseated position"
                 );
                 assert_eq!(guest_position(game, 0)[0], at[0] + 2.0);
             })

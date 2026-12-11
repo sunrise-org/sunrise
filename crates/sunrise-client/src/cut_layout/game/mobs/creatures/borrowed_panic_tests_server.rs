@@ -757,6 +757,7 @@ pub(crate) fn with_consumer_game(
                 game.set_root_dim(lp, dim).unwrap();
                 game.options.dedicated = Some(Vec::new());
                 game.load_server_loot();
+                game.server.next_entity = game.server.next_entity.max(73);
                 lp.common
                     .lv
                     .world

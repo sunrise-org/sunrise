@@ -1623,6 +1623,20 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// Removes mob `key`'s store row and its resident body together.
+    pub(crate) fn remove_mob_row(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        reason: sunrise_sim::store::base::RemovalReason,
+    ) {
+        let _ = self.edit_server(lp).remove(key, reason);
+        lp.common
+            .lv
+            .bodies
+            .remove(sunrise_sim::store::family::Family::Mob, key);
+    }
+
     /// Re-reads one mob's row of the others' view after its turn; a mob that left stays as a removed row.
     fn refresh_seen_slot(
         &mut self,
@@ -1707,7 +1721,11 @@ impl crate::game::ServerGame<'_> {
         self.common.creatures.ticked.insert(id);
         self.ensure_seen_cache(lp, id);
         let capture = entries || self.entity_section_scope(lp).is_some();
-        let guests = self.lan_guest_views(lp);
+        let guests = if std::mem::replace(&mut self.server.ordered.guest_views_lent, true) {
+            self.resume_guest_views(lp)
+        } else {
+            self.lan_guest_views(lp)
+        };
         let guest_ids = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
             host.hub
                 .guests
@@ -2708,7 +2726,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 sunrise_sim::store::base::RemovalReason::Discarded
             };
-            let _ = self.edit_server(lp).remove(key, reason);
+            self.remove_mob_row(lp, key, reason);
         }
         if let Some((body, base)) = dead {
             self.mob_die(lp, &body, &base);

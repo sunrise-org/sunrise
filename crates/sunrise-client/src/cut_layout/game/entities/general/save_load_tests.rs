@@ -2286,8 +2286,6 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
             let rider = game.entity(lp, row_ids(lp)[0]).unwrap();
             let cart = game.entity(lp, cart_id).unwrap();
             assert_eq!(game.entity_start_riding(lp, rider, cart, false), Ok(()));
-            // Exercise the maintained index, not the scan while it is stale after mounting.
-            game.tick_world(lp, true).unwrap();
             assert_eq!(
                 cart.is_vehicle(&sunrise_gameplay::game::server_side::ServerAtRef {
                     g: game,
@@ -2305,7 +2303,7 @@ fn a_general_rider_keeps_minecart_drag_and_pickup_occupied() {
             // The pig touches the moving cart, but the coincident starting positions
             // mean it applies no initial push to the cart.
             admit_mob(game, lp, pig_id, "minecraft:pig", at);
-            game.tick_world(lp, true).unwrap();
+            game.tick_cart_body(lp, key_of(lp, cart_id)).unwrap();
             // The unpowered rail halves the speed. The occupied cart moves at
             // three quarters of that speed, then uses 0.997 rather than 0.96 drag.
             assert_eq!(pos_of(lp, cart_id).z, at.z + 0.25 * 0.5 * 0.75);

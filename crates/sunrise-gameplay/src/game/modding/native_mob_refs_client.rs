@@ -3,7 +3,6 @@ pub(in crate::game) mod tests {
     use crate::game::native_entity_refs::tests::with_game;
     use mod_api::EntityId;
     use sunrise_core::geometry::Vec3;
-    use sunrise_core::random::EntityRandom;
     use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::{
         NativeEntityRefsCommonGameExt1 as _, NativeEntityRefsCommonGameExt6 as _,
@@ -50,13 +49,9 @@ pub(in crate::game) mod tests {
                         Vec3::new(x, 100.0, 0.0),
                         DEFAULT_MAX_AIR,
                     );
-                    let cold = if id == 12 {
-                        ColdBase::with_random(EntityRandom::own(LegacyRandom::new(seed)))
-                    } else {
-                        ColdBase::new()
-                    };
-                    game.admit_new_mob(lp, base, cold, mob);
+                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 }
+                mob_body_mut(lp, 12).unwrap().random = LegacyRandom::new(seed);
                 let actor = game.entity(lp, 12).unwrap();
                 let actor = game.mob(lp, actor).unwrap();
                 let other = game.entity(lp, 13).unwrap();

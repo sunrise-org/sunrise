@@ -775,11 +775,9 @@ pub(crate) mod container_drop_tests {
 
 #[cfg(test)]
 pub(crate) mod rejected_passenger_tests {
-    use super::{base_at, entity_key, mounted_on, position_of, set_position, set_velocity};
+    use super::{base_at, entity_key, mounted_on, position_of, set_position};
     use sunrise_core::nbt::Tag;
-    use sunrise_gameplay_common::game::minecarts::{
-        CartKind, HEIGHT, InteractTarget, Minecart, Vec3, cart_key,
-    };
+    use sunrise_gameplay_common::game::minecarts::{CartKind, Minecart, Vec3, cart_key};
     use sunrise_sim::store::cold::ColdBase;
     use {
         sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -821,11 +819,14 @@ pub(crate) mod rejected_passenger_tests {
                     Minecart::new(CartKind::Rideable, at),
                 );
                 game.load_mob(lp, pig(1, vec![]), None).unwrap();
-                let ghost = game
-                    .load_mob(lp, pig(1, vec![pig(2, vec![])]), Some(cart))
-                    .unwrap();
+                let mobs = lp.common.lv.bodies.mobs.iter().len();
+                assert!(
+                    game.load_mob(lp, pig(1, vec![pig(2, vec![])]), Some(cart))
+                        .is_none()
+                );
+                assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
+                assert!(!game.has_seated_passengers(lp, cart));
                 let candidate = game.load_mob(lp, pig(3, vec![]), None).unwrap();
-                assert!(game.has_seated_passengers(lp, cart));
                 let mut copy = lp.common.lv.bodies.carts.get(cart_entity).unwrap().clone();
                 assert_eq!(
                     game.natural_slowdown(
@@ -835,52 +836,34 @@ pub(crate) mod rejected_passenger_tests {
                         0.96
                     )
                     .x,
-                    0.997
+                    0.96
                 );
-                assert!(!game.start_riding_target(
+                assert!(game.start_riding_target(
                     lp,
                     Target::Mob(candidate),
                     Target::Cart(cart),
                     false
                 ));
-                set_velocity(game, lp, cart_entity, Vec3::new(0.2, 0.0, 0.0));
-                game.pickup_from_cart(lp, cart_entity);
-                assert_eq!(mounted_on(lp, entity_key(lp, candidate).unwrap()), None);
-                assert!(!game.interact_cart(
-                    lp,
-                    Some(InteractTarget {
-                        id: cart as i32,
-                        location: [0.0; 3]
-                    })
-                ));
+                assert_eq!(
+                    mounted_on(lp, entity_key(lp, candidate).unwrap()),
+                    entity_key(lp, cart)
+                );
                 assert_eq!(game.side_player_vehicle(lp), None);
                 let mut camel = pig(4, vec![]);
                 if let Tag::Compound(c) = &mut camel {
                     c.insert("id".into(), Tag::String("minecraft:camel".into()));
                 }
                 let camel = game.load_mob(lp, camel, None).unwrap();
-                game.load_mob(lp, pig(1, vec![]), Some(camel)).unwrap();
-                game.load_mob(lp, pig(1, vec![]), Some(camel)).unwrap();
-                game.load_mob(lp, pig(1, vec![]), Some(camel)).unwrap();
-                assert_eq!(game.seated_passengers(lp, camel).len(), 3);
-                assert!(!game.start_riding_target(
-                    lp,
-                    Target::Mob(candidate),
-                    Target::Mob(camel),
-                    false
-                ));
+                for _ in 0..3 {
+                    assert!(game.load_mob(lp, pig(1, vec![]), Some(camel)).is_none());
+                }
+                assert!(game.seated_passengers(lp, camel).is_empty());
                 set_position(game, lp, cart_entity, Vec3::new(40.0, 70.0, 40.0));
                 let mut active = lp.common.lv.bodies.carts.get(cart_entity).unwrap().clone();
                 active.yaw = 90.0;
                 active.flipped = true;
                 game.activate_cart(lp, cart_entity, &mut active, true);
-                let rider = game.mob_object(lp, ghost).unwrap();
-                assert_eq!(mounted_on(lp, entity_key(lp, ghost).unwrap()), None);
-                assert_eq!(position_of(lp, ghost), Vec3::new(40.0, 70.0 + HEIGHT, 40.0));
-                assert_eq!(rider.previous, position_of(lp, ghost));
-                let leaf = game.mob_passenger_ids(lp, ghost)[0];
-                assert_eq!(position_of(lp, leaf).x, 40.0);
-                assert!(position_of(lp, leaf).y >= 70.0);
+                assert_eq!(position_of(lp, cart), Vec3::new(40.0, 70.0, 40.0));
             });
         });
     }
@@ -901,27 +884,23 @@ pub(crate) mod rejected_passenger_tests {
                     ColdBase::new(),
                     Minecart::new(CartKind::Rideable, at),
                 );
-                game.load_mob(lp, pig(1, vec![]), None).unwrap();
-                let ghost = game
-                    .load_mob(lp, pig(1, vec![pig(2, vec![])]), Some(5000))
-                    .unwrap();
-                let leaf = game.mob_passenger_ids(lp, ghost)[0];
+                let resident = game.load_mob(lp, pig(1, vec![]), None).unwrap();
+                let mobs = lp.common.lv.bodies.mobs.iter().len();
+                assert!(
+                    game.load_mob(lp, pig(1, vec![pig(2, vec![])]), Some(5000))
+                        .is_none()
+                );
+                assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
+                assert!(!game.has_seated_passengers(lp, 5000));
                 assert!(
                     game.kill_vehicle_object(
                         lp,
                         sunrise_gameplay::game::commands::Target::Cart(5000)
                     )
                 );
-                let rider = game.mob_object(lp, ghost).unwrap();
-                assert_eq!(mounted_on(lp, entity_key(lp, ghost).unwrap()), None);
-                assert!(!rider.extra.passenger);
-                assert_eq!(position_of(lp, ghost).y, 70.0);
-                assert_eq!(position_of(lp, ghost), rider.previous);
-                assert_eq!(
-                    mounted_on(lp, entity_key(lp, leaf).unwrap()),
-                    entity_key(lp, ghost)
-                );
-                assert!(position_of(lp, leaf).y >= 70.0);
+                assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
+                assert_eq!(mounted_on(lp, entity_key(lp, resident).unwrap()), None);
+                assert_eq!(position_of(lp, resident), Vec3::new(8.0, 64.0, 8.0));
             });
         });
     }

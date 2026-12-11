@@ -175,12 +175,12 @@ impl crate::game::ServerGame<'_> {
         crate::game::server_side::ServerAtRef { g: self, lp }
     }
 
-    /// Per-occupant control facts bound to this server game.
-    pub(in crate::game) fn server_control_facts(
-        &self,
-        _lp: &crate::game::server_side::ServerTurn,
-    ) -> &crate::game::server_side::server_facts::ServerControlTable {
-        &self.server.control_table
+    /// Live per-occupant control facts bound to this server game and turn.
+    pub(in crate::game) fn server_control_facts<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+    ) -> crate::game::server_side::server_facts::LiveServerControlExt<'a, 'a> {
+        crate::game::server_side::server_facts::LiveServerControlExt::new(self, lp)
     }
 
     /// The wire id of what `body` rides, from the level's riding graph.

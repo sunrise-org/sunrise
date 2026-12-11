@@ -3358,6 +3358,7 @@ mod tests {
                 let pos = Vec3::new(1.5, 64.0, -0.0);
                 let body = sunrise_sim::motion::PlayerMotion::new(game.motion, pos);
                 game.hold_console_body(lp, Box::new(body));
+                crate::game::native_entity_refs::tests::bind_local_player(game, lp, 5, 5);
                 lp.common.pl.container = Some((4, 64, 4));
                 lp.common
                     .lv

@@ -210,6 +210,11 @@ pub(crate) mod tests {
                 let stick = context
                     .item_key(&Identifier::parse("minecraft:stick").unwrap())
                     .unwrap();
+                // Login binds the synced damage types before any item tag arrives.
+                if tags.item_tag_names().is_none() {
+                    assert_eq!(tags.item_tags(stick), None);
+                    return;
+                }
                 let scoped = |names: Option<Vec<Identifier>>| {
                     let mut names: Vec<_> = names
                         .unwrap()

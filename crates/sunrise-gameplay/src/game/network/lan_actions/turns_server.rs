@@ -367,6 +367,7 @@ impl<'s, 'g> ActorScope<'s, 'g> {
                 out.ender_menus.clear();
                 out.rotation_forced = false;
                 out.silent_position = None;
+                out.ground_written = None;
                 out.pending_ui = Default::default();
             }
         }
@@ -862,6 +863,7 @@ impl crate::game::ServerGame<'_> {
                     motion.invulnerable = abilities.invulnerable || g.handover.is_some();
                     motion.client_loaded = client_loaded;
                     lp.pl.out.silent_position = None;
+                    lp.pl.out.ground_written = None;
                     lp.pl.out.rotation_forced = false;
                     let base = ActionBaseline::of(lp, vehicle, host.hub.guests[i].teleport_counter);
                     staging.baseline = Some(base);
@@ -912,7 +914,15 @@ impl crate::game::ServerGame<'_> {
                     // The guest's swings are counted from the prior actor's count.
                     lp.common.pl.swings_started = swings;
                     reach(&mut stage, Setup::Settled);
-                    if fresh {
+                    let unhomed = lp.common.pl.player.current_guard().is_some_and(|guard| {
+                        sg.server
+                            .levels
+                            .0
+                            .player_homes()
+                            .home(player_key)
+                            .is_none_or(|home| home.body.guard != guard)
+                    });
+                    if unhomed {
                         let conn_inc = sg
                             .server
                             .lan
@@ -922,6 +932,8 @@ impl crate::game::ServerGame<'_> {
                         if let Some(conn_inc) = conn_inc {
                             sg.admit_settled_guest_body(lp, player_key, conn_inc);
                         }
+                    }
+                    if fresh {
                         sg.apply_effect_status(lp);
                     }
                     #[cfg(test)]
@@ -1139,6 +1151,7 @@ impl crate::game::ServerGame<'_> {
             // `/rotate` sends the rotation alone, per action, rider or not.
             let forced = std::mem::take(&mut lp.pl.out.rotation_forced);
             let silent = lp.pl.out.silent_position.take();
+            let ground_written = lp.pl.out.ground_written.take();
             let (yaw, pitch) = (lp.common.pl.yaw, lp.common.pl.pitch);
             let turned = !forced && [yaw, pitch] != [baseline.yaw, baseline.pitch];
             if forced {
@@ -1171,6 +1184,9 @@ impl crate::game::ServerGame<'_> {
                 let moved: f64 = (0..3).map(|k| (at[k] - rest[k]).powi(2)).sum();
                 // The resting body stays where the turn began or the hub put it; the hub's teleport moves it.
                 baseline.restore(m, rest);
+                if let Some(on_ground) = ground_written {
+                    m.ground.on_ground = on_ground;
+                }
                 if let Some(vehicle) = left_vehicle {
                     g.send(&C::SetPassengers(play::SetPassengers {
                         vehicle: vehicle as i32,

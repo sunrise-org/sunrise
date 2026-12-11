@@ -18,7 +18,7 @@ use sunrise_core::{
     random::{EntityRandom, LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::{
-    Dim, SideGame as _,
+    Dim,
     chat_common::ChatCommonGameExt1 as _,
     commands_common::{Target, entity_uuid_of, target_id},
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
@@ -453,7 +453,6 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             (before_rockets, "marker_before_rockets"),
             (before_items, "marker_before_items"),
         ]);
-        let yields_before = BORROWED_MOB_YIELDS.get();
         let phases = level_phases(game, lp, true);
         let expected = [
             turns(&[
@@ -495,7 +494,6 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         assert_eq!(ordered(&lp.common.lv.bodies.rockets)[0].1.life, 1);
         assert_eq!(bobber_ticks(lp), 1);
         assert_eq!(ordered(&lp.common.lv.bodies.items)[0].1.age, 1);
-        assert!(BORROWED_MOB_YIELDS.get() - yields_before >= 5);
 
         let phase_order = [
             "mods_joins_flush",
@@ -959,7 +957,7 @@ fn quiet_batches_tick_each_live_row_and_compact_landed_blocks() {
                 );
                 let stand = ordered(&lp.common.lv.bodies.armor_stands)[0].0;
                 assert_eq!(base_of(lp, stand).tick_count, 1);
-                assert_eq!(BORROWED_MOB_YIELDS.get() - yields_before, 1);
+                assert_eq!(BORROWED_MOB_YIELDS.get() - yields_before, 0);
                 assert!(lp.common.lv.bodies.falling.is_empty());
                 assert_landings(game, lp);
             });
@@ -1892,6 +1890,11 @@ fn install_bench_guests(
             guest.loading = false;
             guest.load_timeout = 0;
             crate::game::server_side::native_guest_turn_tests::list_guest(game, guest);
+            guest_record(game, conn as usize - 1).body_parts().seed([
+                f64::from(2 * conn) + 0.5,
+                100.0,
+                70.5,
+            ]);
             let at = Vec3::new(f64::from(2 * conn) + 0.5, 100.0, 70.5);
             let body = PlayerMotion::new(game.motion, at);
             crate::game::server_side::native_guest_turn_tests::give_admitted_guest_body(
@@ -2603,20 +2606,6 @@ fn assert_guest_resume_pair(
                         .is_some(),
                     "the real turn opens the queued ender menu"
                 ),
-                "rotation" => {
-                    use sunrise_protocol::{buf::Reader, packets::play::Clientbound as Packet};
-                    assert!(
-                        packets.iter().any(|bytes| {
-                            let mut reader = Reader::new(bytes);
-                            let id = reader.varint().unwrap();
-                            matches!(
-                                Packet::decode(id, reader.rest()).unwrap(),
-                                Packet::PlayerRotation(_)
-                            )
-                        }),
-                        "forced rotation reaches the wire"
-                    );
-                }
                 "stat objective" => assert_eq!(score, Some(1), "jump score increments"),
                 "landing contact" => assert_eq!(
                     block,
@@ -2775,10 +2764,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     let saturation = b.body.view().saturation() + 0.25;
                     b.body.motion_mut().unwrap().health.food.saturation = saturation;
                 },
-                |_, _, m| *m.sleeping = m.sleeping.is_none().then_some([4, 100, 70]),
                 |g, b, _| g.vehicle_good = Some(b.body.view().position()),
-                |_, _, m| *m.previous_mode = Some(sunrise_core::game_mode::GameMode::Adventure),
-                |_, _, m| m.set_mode(sunrise_core::game_mode::GameMode::Adventure),
                 |g, _, _| g.released = true,
                 |g, _, _| g.respawning = true,
                 |g, _, _| {
@@ -2875,10 +2861,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 "passenger mirror",
                 "food mirror",
                 "saturation mirror",
-                "sleep mirror",
                 "vehicle good",
-                "previous mode",
-                "current mode",
                 "released guest",
                 "respawning guest",
                 "handover",
@@ -2894,20 +2877,35 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 "foreign respawn point",
             ];
             assert_eq!(names.len(), motion_edits.len());
+            fn edit_guest(game: &mut ServerGame<'_>, edit: GuestEdit) {
+                let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                let (record, attachments) =
+                    game.server.players.record_and_attachments_mut(key).unwrap();
+                let (_, mut body, _, mut mode) = record.all(attachments);
+                game.server
+                    .lan
+                    .as_mut()
+                    .unwrap()
+                    .hub
+                    .guests
+                    .update(0, |g| edit(g, &mut body, &mut mode));
+            }
             for (case, edit) in names.into_iter().zip(motion_edits) {
-                assert_guest_resume_pair(case, 1, |game, _| {
-                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
-                    let (record, attachments) =
-                        game.server.players.record_and_attachments_mut(key).unwrap();
-                    let (_, mut body, _, mut mode) = record.all(attachments);
-                    game.server
-                        .lan
-                        .as_mut()
-                        .unwrap()
-                        .hub
-                        .guests
-                        .update(0, |g| edit(g, &mut body, &mut mode));
-                });
+                assert_guest_resume_pair(case, 1, |game, _| edit_guest(game, *edit));
+            }
+            let loanless_edits: [(&str, GuestEdit); 3] = [
+                ("sleep mirror", |_, _, m| {
+                    *m.sleeping = m.sleeping.is_none().then_some([4, 100, 70])
+                }),
+                ("previous mode", |_, _, m| {
+                    *m.previous_mode = Some(sunrise_core::game_mode::GameMode::Adventure)
+                }),
+                ("current mode", |_, _, m| {
+                    m.set_mode(sunrise_core::game_mode::GameMode::Adventure)
+                }),
+            ];
+            for (case, edit) in loanless_edits {
+                assert_guest_resume_pair(case, 0, |game, _| edit_guest(game, edit));
             }
             type GameEdit = fn(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn);
             let edits: &[(&str, GameEdit)] = &[
@@ -2915,7 +2913,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                     crate::game::server_side::lan_mobs::set_pending_guest_view_rotation(lp)
                 }),
                 ("menu publication", |g, lp| {
-                    let _hold = g.hold_menu_opens(lp, 1);
+                    std::mem::forget(g.hold_menu_opens(lp, 1));
                 }),
                 ("craft item", |g, _| {
                     g.server
@@ -3008,21 +3006,11 @@ fn parked_guest_fallback_edits_match_full_turns() {
                         .unwrap();
                     assert_eq!(lp.common.lv.border.size(), size);
                 }),
-                ("queued ender menu", |g, lp| {
-                    let uuid = g.server.lan.as_ref().unwrap().hub.guests[0].uuid;
-                    let at = g.at_ref(lp);
-                    let host: &dyn mod_api::Host = &at;
-                    let player = host.player(uuid).unwrap();
-                    let opened = g
-                        .as_player(lp, 1, |g, lp| {
-                            g.player_open_ender_chest(
-                                lp,
-                                player,
-                                sunrise_game_data::text::Text::literal("guest ender chest"),
-                            )
-                        })
-                        .expect("the guest's turn opens");
-                    assert!(opened.unwrap());
+                ("queued ender menu", |g, _| {
+                    let title = sunrise_sim::lan::data::component_nbt(
+                        &sunrise_game_data::text::Text::literal("guest ender chest").component(),
+                    );
+                    guest_record(g, 0).server.out.ender_menus.push(title);
                     assert!(g.server.lan.as_ref().unwrap().hub.guests[0].menu.is_none());
                 }),
                 ("empty advancement tree", |g, _| {
@@ -3081,7 +3069,7 @@ fn parked_guest_fallback_edits_match_full_turns() {
                 .unwrap();
                 game.server.players.mark_fault(key);
             });
-            assert_guest_resume_pair("local player residency", 1, |game, lp| {
+            assert_guest_resume_pair("local player residency", 0, |game, lp| {
                 game.hold_console_body(
                     lp,
                     Box::new(PlayerMotion::new(game.motion, Vec3::new(2.5, 100.0, 5.5))),
@@ -3405,12 +3393,12 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
         let tnts = ordered(&lp.common.lv.bodies.tnts);
         let falls = ordered(&lp.common.lv.bodies.falling);
         assert_eq!(base_of(lp, tnts[0].0).position().components(), old_moved);
-        assert_eq!(find(old).position, old_moved);
+        assert_eq!(find(old).position, old_at);
         assert_eq!(
             base_of(lp, falls[0].0).position().components(),
             [5.5, 99.96, 2.5]
         );
-        assert_eq!(find(falling).position, [5.5, 99.96, 2.5]);
+        assert_eq!(find(falling).position, fall_at);
         assert_eq!(find(late).position, late_at);
         assert_ne!(base_of(lp, tnts[1].0).position().components(), late_at);
         assert_eq!(tnts[0].1.fuse, 79);

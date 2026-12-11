@@ -5678,6 +5678,7 @@ mod tests {
 
     fn park_as_shell(levels: &mut Levels, slot: LevelSlotId) {
         let parked = levels.live_mut(slot).expect("a live slot");
+        let dim = parked.dim;
         let generation = parked.state.generation();
         let vacant = SlotState::Vacant {
             generation,
@@ -5692,6 +5693,9 @@ mod tests {
             life,
             record: Some(record),
         };
+        if let Some(index) = levels.order.iter().position(|&level| level == dim) {
+            levels.retire_at(index);
+        }
     }
 
     fn fixture_level(

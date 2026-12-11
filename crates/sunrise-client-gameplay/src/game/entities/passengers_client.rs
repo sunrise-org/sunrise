@@ -28,14 +28,16 @@ impl ClientGame<'_> {
     }
 
     /// Client-side seat for a remote general entity row, at its base (its old pose when `previous`).
-    pub(in crate::game) fn client_general_seat(
-        &self,
-        lp: &crate::game::ClientTurn,
-        id: u32,
-        previous: bool,
-    ) -> Option<Seat> {
+    pub(in crate::game) fn client_general_seat(&self, id: u32, previous: bool) -> Option<Seat> {
         let key = self.client.replicas.key_by_wire_i32(id as i32)?;
-        let type_slot = lp.common.lv.bodies.general.get(key)?.type_slot;
+        let type_slot = self
+            .client
+            .remote
+            .as_ref()?
+            .general
+            .rows
+            .get(&(id as i32))?
+            .type_slot;
         let (at, yaw) = if previous {
             let pose = self.client.replicas.live_pose(key)?;
             (pose.old_pos, pose.old_yaw)
@@ -52,8 +54,14 @@ impl ClientGame<'_> {
         vehicle: u32,
         rider: u32,
     ) -> Option<Vec3> {
-        let key = self.client.replicas.key_by_wire_i32(vehicle as i32)?;
-        let slot = lp.common.lv.bodies.general.get(key)?.type_slot;
+        let slot = self
+            .client
+            .remote
+            .as_ref()?
+            .general
+            .rows
+            .get(&(vehicle as i32))?
+            .type_slot;
         self.rider_position_override(lp, slot, vehicle, rider)
     }
 
@@ -63,7 +71,7 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         id: u32,
     ) -> Option<Seat> {
-        if let Some(seat) = self.client_general_seat(lp, id, false) {
+        if let Some(seat) = self.client_general_seat(id, false) {
             return Some(seat);
         }
         let key = self.client.replicas.key_by_wire_i32(id as i32)?;
@@ -530,7 +538,7 @@ impl ClientGame<'_> {
             };
             return Some(at + glam::DVec3::Y * height);
         }
-        if let Some(seat) = self.client_general_seat(lp, vehicle, false) {
+        if let Some(seat) = self.client_general_seat(vehicle, false) {
             let at = seat.passenger_position(0.0);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
@@ -609,7 +617,7 @@ impl ClientGame<'_> {
             for &(key, vehicle_key, v) in &mounted {
                 let Some(&j) = index.get(&v) else {
                     if Self::client_seats_own_riders(lp, vehicle_key)
-                        || self.client_general_seat(lp, v, false).is_some()
+                        || self.client_general_seat(v, false).is_some()
                     {
                         continue;
                     }

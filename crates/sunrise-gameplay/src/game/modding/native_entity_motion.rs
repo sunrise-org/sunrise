@@ -463,6 +463,9 @@ impl crate::game::ServerGame<'_> {
             return Err(MoveWriteError::Unavailable);
         };
         body.ground = ground;
+        if matches!(target, Target::Player) {
+            lp.pl.out.ground_written = Some(on_ground);
+        }
         scan.map_err(|_| MoveWriteError::Unavailable)
     }
 

@@ -6654,6 +6654,7 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
+        self.server.ordered.guest_views_lent = false;
         let mut laps = sunrise_level::spans::laps();
         let level_id = lp.common.lv.dim().id();
         let primable = self.sulfur_cubes_adopted_explosive(lp);
@@ -6758,27 +6759,22 @@ impl crate::game::ServerGame<'_> {
         }
         crate::game::record_departure!(lp.common.lv.dim(), id, _kind, Some("discarded"));
         self.server.died.remove(&id);
-        self.edit_server(lp)
-            .remove(key, sunrise_sim::store::base::RemovalReason::Discarded);
+        self.remove_mob_row(lp, key, sunrise_sim::store::base::RemovalReason::Discarded);
     }
-    /// Mob `key`'s own turn after `baseTick`: a mount spends its latched jump, then the mob ticks.
+    /// Mob `key`'s own turn after `baseTick`.
     pub fn tick_mob_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) -> Result<()> {
-        let Some(base) = lp
+        let live = lp
             .common
             .lv
             .store
             .base(key)
-            .filter(|b| !b.is_removed())
-            .copied()
-        else {
+            .is_some_and(|b| !b.is_removed());
+        if !live {
             return Ok(());
-        };
-        if let Some((sound, volume)) = self.run_latched_riding_jump(lp, base.id.get()) {
-            self.server_play_sound(sound, base.position().components(), volume, 1.0);
         }
         self.mob_turn(lp, key)
     }
@@ -8539,6 +8535,38 @@ impl crate::game::ServerGame<'_> {
             p.owner = Some(Who::Player);
         }
         self.commit_projectile_flight(lp, key, pos, vel, &random, &p);
+        let mut swept = false;
+        // ShulkerBullet.tick applies block effects before hitTargetOrDeflectSelf.
+        if hit != Hit::None && before.is_some() && p.arrow.is_none() {
+            self.sweep_projectile_inside(
+                lp,
+                &mut p,
+                ProjectileMotion {
+                    id: pid,
+                    pos,
+                    vel: &mut vel,
+                    random: &mut random,
+                },
+            );
+            self.commit_projectile_flight(lp, key, pos, vel, &random, &p);
+            swept = true;
+            if p.destroyed {
+                if let Some(at) = p.take_shoot_event() {
+                    self.projectile_shoot_event(lp, p.owner, p.guest, at.components());
+                }
+                for splash in p.water_splashes.drain(..) {
+                    self.server_apply_item_splash(splash);
+                }
+                crate::game::record_departure!(
+                    lp.common.lv.dim(),
+                    pid,
+                    p.entity_type(),
+                    Some("discarded")
+                );
+                self.remove_projectile_row(lp, key);
+                return Ok(());
+            }
+        }
         if hit != Hit::None
             && let Some(mut before) = before
         {
@@ -8660,7 +8688,7 @@ impl crate::game::ServerGame<'_> {
             self.remove_projectile_row(lp, key);
             return self.apply_projectile_hit(lp, key, &p, ceiling);
         }
-        if keep || hit != Hit::None && p.arrow.is_none() {
+        if (keep || hit != Hit::None && p.arrow.is_none()) && !swept {
             self.sweep_projectile_inside(
                 lp,
                 &mut p,

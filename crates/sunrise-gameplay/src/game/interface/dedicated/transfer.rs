@@ -608,6 +608,9 @@ mod tests {
         ServerGame,
         native_entity_refs::tests::with_game_at,
         native_guest_turn_tests::{open_fixture_hub, with_guests},
+        server_side::lan_configuration_tasks::{
+            JoinContinuation, SpawnTicketHold, spawn_level_key,
+        },
     };
     use mod_api::{Flow, Hooks, HostSide, ModEntry, ServerHost};
     use std::sync::{
@@ -634,6 +637,7 @@ mod tests {
         guest::Guest,
         playerdata,
     };
+    use sunrise_sim::ticket_levels::SpawnTicketKind;
 
     const NETHER: &str = "minecraft:the_nether";
     const HELD_UUID: u128 = 0x123e4567_e89b_12d3_a456_426614174000;
@@ -1054,8 +1058,16 @@ mod tests {
                         ],
                     ));
                     open_fixture_hub(game, lp);
-                    let lan = &mut game.server.lan.as_mut().unwrap().hub.lan;
-                    let mut client = Connection::local(lan.connect_local().unwrap());
+                    let mut client = Connection::local(
+                        game.server
+                            .lan
+                            .as_mut()
+                            .unwrap()
+                            .hub
+                            .lan
+                            .connect_local()
+                            .unwrap(),
+                    );
                     client.reader.set_read_timeout(Some(WAIT)).unwrap();
                     for packet in [
                         handshake::Serverbound::Intention(handshake::Intention {
@@ -1093,17 +1105,53 @@ mod tests {
                                 // already-ready spawn; this test does not drive chunk generation.
                                 let deadline = Instant::now() + WAIT;
                                 let request = loop {
+                                    let lan = &mut game.server.lan.as_mut().unwrap().hub.lan;
                                     if let Some(request) = lan.configuration_requests().next() {
                                         break request;
                                     }
                                     assert!(Instant::now() < deadline, "no configuration request");
                                     std::thread::yield_now();
                                 };
+                                let lan = &mut game.server.lan.as_mut().unwrap().hub.lan;
                                 lan.configuration_tasks.insert(&request);
-                                request
-                                    .session
-                                    .advance_spawn(SpawnTask::Ready(PREPARED_SPAWN));
-                                lan.configuration_tasks
+                                let mut spawn = PREPARED_SPAWN;
+                                spawn.level.instance =
+                                    sunrise_sim::lan::configuration_tasks::LevelInstance::new(
+                                        lp.common.lv.instance_id(),
+                                    )
+                                    .unwrap();
+                                let conn = game
+                                    .server
+                                    .lan
+                                    .as_ref()
+                                    .unwrap()
+                                    .hub
+                                    .lan
+                                    .configuration_tasks
+                                    .conn_incarnation(request.connection)
+                                    .unwrap();
+                                let key = spawn_level_key(spawn.level).unwrap();
+                                let mut ticket = SpawnTicketHold::on(game, key).unwrap();
+                                ticket
+                                    .hold(game, lp, spawn.chunk(), SpawnTicketKind::Player)
+                                    .unwrap();
+                                game.server.pending_joins.insert(
+                                    conn,
+                                    JoinContinuation {
+                                        conn,
+                                        player,
+                                        level: spawn.level,
+                                        ticket,
+                                    },
+                                );
+                                request.session.advance_spawn(SpawnTask::Ready(spawn));
+                                game.server
+                                    .lan
+                                    .as_mut()
+                                    .unwrap()
+                                    .hub
+                                    .lan
+                                    .configuration_tasks
                                     .register(request.connection, Vec::new());
                             }
                             cfg::Clientbound::FinishConfiguration(_) => break,

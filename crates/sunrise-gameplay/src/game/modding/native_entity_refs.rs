@@ -76,7 +76,7 @@ impl crate::game::ServerGame<'_> {
             && (dimension != lp.common.lv.dim().key() || self.entity_target_accessible(lp, target)))
         .then_some(entity)
     }
-    /// The live lookup-member entities of the level in place, in store order (excluding dragon parts).
+    /// The live lookup-member entities of the level in place, in vanilla `EntityLookup` insertion order (excluding dragon parts).
     pub(in crate::game::server_side) fn level_entity_candidates<'a>(
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
@@ -85,7 +85,7 @@ impl crate::game::ServerGame<'_> {
         lp.common
             .lv
             .store
-            .iter_live_bases()
+            .iter_live_lookup_order()
             .map(move |(_, base)| EntityRef::new(level.epoch(), base.id, Incarnation::ENTITY))
     }
 

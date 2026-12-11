@@ -75,6 +75,15 @@ fn with_constructor_uuid(saved: Option<[i32; 4]>) -> Option<[i32; 4]> {
     let made = sunrise_sim::save::insecure_uuid(&mut random_source::entity());
     Some(saved.unwrap_or(made))
 }
+
+/// Constructor random and UUID for `Entity.<init>`: one seed supplies both `ColdBase.random` and the fallback UUID.
+fn with_constructor_random_and_uuid(
+    saved: Option<[i32; 4]>,
+) -> (sunrise_core::random::EntityRandom, Option<[i32; 4]>) {
+    let mut random = random_source::fresh_entity_random();
+    let made = sunrise_sim::save::insecure_uuid(&mut random);
+    (random, Some(saved.unwrap_or(made)))
+}
 /// `Entity.saveWithoutId`: materialize the mandatory fields of an entity
 /// whose simulation state is still represented by its loaded compound.
 pub(in crate::game::server_side) fn write_static_entity_fields(tag: &mut Tag) {
@@ -716,6 +725,7 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         kind: &str,
         uuid: Option<[i32; 4]>,
+        random: Option<sunrise_core::random::EntityRandom>,
         bounds: Aabb,
         part_ids: &[mod_api::EntityId],
         column: fn(&mut LevelBodies) -> &mut SlotColumn<T>,
@@ -733,7 +743,8 @@ impl crate::game::ServerGame<'_> {
             position,
             DEFAULT_MAX_AIR,
         );
-        let mut loaded = (base, ColdBase::new());
+        let cold = random.map_or_else(ColdBase::new, ColdBase::with_random);
+        let mut loaded = (base, cold);
         EntityBaseCodec.read_base(fields, &mut loaded).ok()?;
         let (mut base, mut cold) = loaded;
         if let Some(uuid) = uuid {
@@ -770,7 +781,7 @@ impl crate::game::ServerGame<'_> {
         let id = commit_next_entity_id(&mut self.server.next_entity);
         let delay = sunrise_sim::save::number(tag.get("Warmup")).unwrap_or(0) as i32;
         let owner = self.loaded_fangs_owner(lp, &tag);
-        let uuid = with_constructor_uuid(uuid);
+        let (random, uuid) = with_constructor_random_and_uuid(uuid);
         // `EvokerFangs`' 0.5 x 0.8 box; the base codec reads `Fire` and `HasVisualFire`.
         let bounds = box_at(at, 0.5, f64::from(0.8_f32));
         if self
@@ -781,6 +792,7 @@ impl crate::game::ServerGame<'_> {
                 id,
                 "minecraft:evoker_fangs",
                 uuid,
+                Some(random),
                 bounds,
                 &[],
                 |b| &mut b.fangs,
@@ -817,7 +829,7 @@ impl crate::game::ServerGame<'_> {
         a.live
             .retain_supplier(self.common.motion.attributes(), "minecraft:armor_stand");
         // Entity.<init>: its own random's first draws, saved UUID or not.
-        let uuid = with_constructor_uuid(uuid);
+        let (random, uuid) = with_constructor_random_and_uuid(uuid);
         let (id, bounds) = (self.server.next_entity, a.bounds_at(at));
         self.remember_loaded_entity_before_bound_install(
             lp,
@@ -833,6 +845,7 @@ impl crate::game::ServerGame<'_> {
             id,
             "minecraft:armor_stand",
             uuid,
+            Some(random),
             bounds,
             &[],
             |b| &mut b.armor_stands,
@@ -876,7 +889,7 @@ impl crate::game::ServerGame<'_> {
             .retain_supplier(self.common.motion.attributes(), "minecraft:ender_dragon");
         d.id = candidate_entity_id(self.server.next_entity);
         super::dragon::commit_dragon_and_part_ids(&mut self.server.next_entity);
-        let uuid = with_constructor_uuid(uuid);
+        let (random, uuid) = with_constructor_random_and_uuid(uuid);
         if from_disk && let Some(saved_uuid) = uuid.or_else(|| entity_nbt::uuid(&tag)) {
             if lp.common.lv.persist.dragon_death_canceled.is_none() {
                 let (set, on_disk) = lp.lv.save.0.load_dragon_death_canceled();
@@ -909,6 +922,7 @@ impl crate::game::ServerGame<'_> {
             id,
             "minecraft:ender_dragon",
             uuid,
+            Some(random),
             bounds,
             &parts,
             |b| &mut b.dragons,
@@ -948,6 +962,7 @@ impl crate::game::ServerGame<'_> {
             id,
             "minecraft:end_crystal",
             uuid,
+            None,
             bounds,
             &[],
             |b| &mut b.crystals,
@@ -971,7 +986,7 @@ impl crate::game::ServerGame<'_> {
         };
         let item = f.item.take();
         f.set_item(item);
-        let uuid = with_constructor_uuid(uuid);
+        let (random, uuid) = with_constructor_random_and_uuid(uuid);
         let (id, bounds) = (self.server.next_entity, pair_box(f.bounds()));
         self.remember_loaded_entity_before_bound_install(
             lp,
@@ -987,6 +1002,7 @@ impl crate::game::ServerGame<'_> {
             id,
             &kind,
             uuid,
+            Some(random),
             bounds,
             &[],
             |b| &mut b.item_frames,
@@ -1008,7 +1024,7 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return;
         };
-        let uuid = with_constructor_uuid(uuid);
+        let (random, uuid) = with_constructor_random_and_uuid(uuid);
         let (id, bounds) = (self.server.next_entity, pair_box(c.bounds_at(at)));
         self.remember(lp, id, uuid, tag.clone());
         self.admit_loaded(
@@ -1018,6 +1034,7 @@ impl crate::game::ServerGame<'_> {
             id,
             "minecraft:cushion",
             uuid,
+            Some(random),
             bounds,
             &[],
             |b| &mut b.cushions,
@@ -1056,7 +1073,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let id = commit_next_entity_id(&mut self.server.next_entity);
-        let uuid = with_constructor_uuid(uuid);
+        let (random, uuid) = with_constructor_random_and_uuid(uuid);
         self.remember(lp, id, uuid, tag.clone());
         let mut painting = sunrise_sim::entities::Painting {
             attachment_lifetime: Default::default(),
@@ -1078,6 +1095,7 @@ impl crate::game::ServerGame<'_> {
             id,
             "minecraft:painting",
             uuid,
+            Some(random),
             bounds,
             &[],
             |b| &mut b.paintings,
@@ -1314,7 +1332,7 @@ impl crate::game::ServerGame<'_> {
             Vec::new()
         };
         commit_decoded_entity_id(&mut self.server.next_entity, id);
-        let uuid = with_constructor_uuid(entity_nbt::uuid(&tag));
+        let (random, uuid) = with_constructor_random_and_uuid(entity_nbt::uuid(&tag));
         let position = other.position;
         self.remember(lp, id, uuid, tag.clone());
         let key = self.admit_loaded(
@@ -1324,6 +1342,7 @@ impl crate::game::ServerGame<'_> {
             id,
             kind,
             uuid,
+            Some(random),
             Aabb::new(position, position),
             &[],
             |b| &mut b.others,
@@ -1353,7 +1372,7 @@ impl crate::game::ServerGame<'_> {
             Vec::new()
         };
         commit_decoded_entity_id(&mut self.server.next_entity, id);
-        let uuid = with_constructor_uuid(entity_nbt::uuid(&tag));
+        let (random, uuid) = with_constructor_random_and_uuid(entity_nbt::uuid(&tag));
         self.remember(lp, id, uuid, tag.clone());
         let eye = EyeOfEnder {
             attachment_lifetime: Default::default(),
@@ -1371,6 +1390,7 @@ impl crate::game::ServerGame<'_> {
             id,
             KIND,
             uuid,
+            Some(random),
             bounds,
             &[],
             |b| &mut b.eyes,
@@ -1763,10 +1783,14 @@ impl crate::game::ServerGame<'_> {
             .entity_key()?;
         let base = store.base(key).filter(|base| !base.is_removed())?;
         let id = base.id.get();
-        let vehicle = matches!(
-            store_family(base.kind)?,
-            Family::Mob | Family::Boat | Family::Cart
-        );
+        use sunrise_gameplay_common::game::{GameGameExt3 as _, commands_common::Target};
+        let dim = lp.common.lv.dim().key();
+        let vehicle = match store_family(base.kind)? {
+            Family::Mob => true,
+            Family::Boat => self.resident_source_target_visible(lp, dim, Target::Boat(id)),
+            Family::Cart => self.resident_source_target_visible(lp, dim, Target::Cart(id)),
+            _ => false,
+        };
         (vehicle || self.seat(lp, id).is_some()).then_some(id)
     }
     /// A vehicle already in the world that was restored from the player's file

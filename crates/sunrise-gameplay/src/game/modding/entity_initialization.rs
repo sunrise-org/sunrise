@@ -173,7 +173,9 @@ impl ServerGame<'_> {
         state: TransferredEntityState,
     ) {
         let level = lp.common.lv.dim();
-        self.common.entity_attachments.move_collider(id, level);
+        self.common
+            .entity_attachments
+            .rekey_collider(state.source, id, level);
         if let Some(source) = state.journaled {
             let key = sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
             self.common.journal_travel(source, id, key);

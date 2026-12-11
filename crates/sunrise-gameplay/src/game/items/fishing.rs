@@ -1161,7 +1161,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<Hook> {
         h.needs_sync = false;
         let base = lp.common.lv.store.base(key)?;
-        let (id, uuid, ticks) = (base.id.get(), base.uuid, base.tick_count as i32);
+        let (id, uuid, tick_count) = (base.id.get(), base.uuid, base.tick_count);
         h.sync_random
             .set_seed(synchronized_seed(uuid, self.level_data.game_time));
         let owner_feet = lp.common.pl.player.as_ref().map(|p| p.position)?;
@@ -1172,6 +1172,12 @@ impl crate::game::ServerGame<'_> {
         if !self.holds_rod(lp) || d2 > 1024.0 {
             return None;
         }
+        let advanced = tick_count.wrapping_add(1);
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            *actor.tick_count_mut() = advanced;
+        }
+        let ticks = advanced as i32;
+        h.tick_count = ticks;
         h.previous_yaw = h.yaw;
         h.previous_pitch = h.pitch;
         // Projectile.tick: update leftOwner using the caster's full root-vehicle tree.

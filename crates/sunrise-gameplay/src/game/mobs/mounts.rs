@@ -90,7 +90,7 @@ fn jump_power(scale: f32) -> u8 {
 }
 
 impl ServerGame<'_> {
-    /// Runs `f` over this level's riding graph with `ServerFacts` bound to its live store, actors and control table.
+    /// Runs `f` over this level's riding graph with `ServerFacts` bound to its live store, actors and control facts.
     pub(in crate::game) fn with_ride_facts<R>(
         &self,
         lp: &crate::game::server_side::ServerTurn,
@@ -98,7 +98,7 @@ impl ServerGame<'_> {
     ) -> R {
         let ext = self.server_control_facts(lp);
         let actors = self.server_actors(lp);
-        let facts = ServerFacts::with_ext(lp.common.lv.store.view(), &actors, ext);
+        let facts = ServerFacts::with_ext(lp.common.lv.store.view(), &actors, &ext);
         f(&facts, lp.common.lv.store.riding())
     }
 
@@ -222,18 +222,6 @@ impl ServerGame<'_> {
             return false;
         };
         self.latch_riding_jump_actor(lp, rider, vehicle, power)
-    }
-
-    /// The mount's own turn: spends its latched jump through `handleStartJump`, with the sound the server plays.
-    pub(in crate::game) fn run_latched_riding_jump(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        mount: u32,
-    ) -> Option<(&'static str, f32)> {
-        let vehicle = self.level_actor(lp, mount)?;
-        let power = self.take_riding_jump_actor(lp, vehicle)?;
-        let key = self.mob_key_by_id(lp, mount)?;
-        start_riding_jump(lp.common.lv.bodies.mobs.get_mut(key)?, i32::from(power))
     }
 
     /// The input of the player controlling mount `vehicle`, read live for the mount's own turn inside that player's scope.

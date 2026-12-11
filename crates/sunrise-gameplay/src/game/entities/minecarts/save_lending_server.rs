@@ -59,6 +59,7 @@ impl crate::game::ServerGame<'_> {
         if self
             .with_destroying_vehicle(lp, target, |game, lp| {
                 if lp.common.lv.bodies.carts.contains(key) {
+                    game.score_destroyed_vehicle_once(lp, id);
                     game.release_vehicle_container(&mut lp.common, id);
                     game.edit_server(lp)
                         .remove(key, sunrise_sim::store::base::RemovalReason::Killed);

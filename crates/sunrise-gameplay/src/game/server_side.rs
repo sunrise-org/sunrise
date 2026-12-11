@@ -1108,8 +1108,6 @@ pub struct ServerState {
     /// Sweep attacks from a guest's turn, waiting for it to end
     /// (game/network/lan_pvp.rs).
     pub(in crate::game::server_side) sweeps: Vec<crate::game::lan_pvp::Sweep>,
-    /// Per-occupant vehicle control facts fed into `ServerFacts`.
-    pub(in crate::game) control_table: server_facts::ServerControlTable,
     /// Queued ride-transition notices from `ServerGameRideHost`.
     pub(in crate::game) ride_notices: Vec<ride_transitions::RideNotice>,
     /// The wandering trader spawner's clock.
@@ -1426,10 +1424,11 @@ pub struct ActionOutbox {
     pub equipment_breaks: Vec<i8>,
     pub(in crate::game::server_side) block_sounds: Vec<(String, [f64; 3], f32, f32)>,
     pub player_sounds: Vec<(String, [f64; 3], f32, f32)>,
-    pub(in crate::game::server_side) ender_menus: Vec<sunrise_core::nbt::Tag>,
+    pub(in crate::game) ender_menus: Vec<sunrise_core::nbt::Tag>,
     pub(in crate::game::server_side) pending_ui: acting_state::ServerPendingGuestUi,
     pub(in crate::game) rotation_forced: bool,
     pub(in crate::game) silent_position: Option<[f64; 3]>,
+    pub(crate) ground_written: Option<bool>,
 }
 
 /// Per-action input and protection scope for the active server actor.
@@ -1744,7 +1743,6 @@ impl ServerState {
             hook_pulls,
             smash_pushes,
             sweeps,
-            control_table: Default::default(),
             ride_notices: Vec::new(),
             trader,
             cat,

@@ -230,6 +230,11 @@ impl crate::game::ClientGame<'_> {
                 && let Some(row) = remote.general.rows.get_mut(&id)
             {
                 row.position = [at.x, at.y, at.z];
+                if let Some(key) = self.client.replicas.key_by_wire_i32(id) {
+                    let mut edit = self.client.replica_store.edit();
+                    edit.set_position(ClientOccupant(key), at);
+                    edit.commit();
+                }
             }
         }
         if let Some(remote) = self.client.remote.as_mut() {
