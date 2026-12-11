@@ -10,6 +10,9 @@ pub mod camera;
 pub(crate) mod client_reload;
 pub(crate) mod client_session;
 pub(crate) mod compute_pipeline;
+// hidden: module of an API-owned HUD value; mods use the re-export
+#[doc(hidden)]
+pub mod contextual_bar;
 pub(crate) mod debug_entries;
 pub(crate) mod dynamic_texture;
 pub(crate) mod entity_layers;

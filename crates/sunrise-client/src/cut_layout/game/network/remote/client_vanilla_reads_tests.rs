@@ -897,4 +897,221 @@ fn a_client_reads_hardcore_from_the_login_for_the_level_it_is_in() {
     );
 }
 
+/// A mod with no hook: it only pins the experience bar.
+struct BarPinner;
+
+#[mod_api::__subscriptions]
+impl mod_api::Hooks for BarPinner {}
+
+/// `f` run as mod `id`'s client tick, as the dynamic-texture tests run theirs.
+fn as_pinning_mod<R>(id: &'static str, f: impl FnOnce() -> R) -> R {
+    let _call = sunrise_level::crash::enter_native_mod(sunrise_level::crash::ModCall {
+        id,
+        hook: "client_tick_post",
+        part: None,
+    });
+    f()
+}
+
+/// The contextual bar as a mod reads it (`current_contextual_bar`, #8315).
+fn read_bar(game: &sunrise_client_gameplay::game::ClientGame<'_>) -> mod_api::ContextualBar {
+    (game as &dyn ClientHost).current_contextual_bar()
+}
+
+/// Mod `id` pins or releases the experience bar; the call's answer.
+fn pin_bar(
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    id: &'static str,
+    pinned: bool,
+) -> bool {
+    as_pinning_mod(id, || {
+        (game as &mut dyn ClientHost).set_experience_bar_pinned(pinned)
+    })
+}
+
+/// The server tracks or untracks one waypoint for this client.
+fn track_waypoint(game: &mut sunrise_client_gameplay::game::ClientGame<'_>, tracked: bool) {
+    use sunrise_protocol::packets::play::{TrackedWaypoint, WaypointId, WaypointTarget};
+    game.handle_packet(C::TrackedWaypoint(TrackedWaypoint {
+        operation: i32::from(!tracked),
+        id: WaypointId::Uuid(0x8315),
+        style: sunrise_core::identifier::Identifier::parse("minecraft:default").unwrap(),
+        color: None,
+        target: WaypointTarget::Block([40, 64, 40]),
+    }))
+    .unwrap();
+}
+
+/// `current_contextual_bar` (#8315) is the HUD's own choice: `Empty` before joining, the
+/// experience bar in survival with nothing tracked, the locator bar while a waypoint is
+/// tracked, and the experience bar again once it is untracked.
+#[test]
+#[ignore = "daily"]
+fn the_current_contextual_bar_read_follows_the_vanilla_choice() {
+    use mod_api::ContextualBar as Bar;
+    sunrise_gameplay_common::game::in_own_process(
+        "cut_layout::game::remote::tests::client_vanilla_reads_tests::the_current_contextual_bar_read_follows_the_vanilla_choice",
+        || {
+            with_client_game(|game| {
+                assert_eq!(read_bar(game), Bar::Empty);
+                let _connection = join(game);
+                assert_eq!(read_bar(game), Bar::Experience);
+                track_waypoint(game, true);
+                assert_eq!(read_bar(game), Bar::Locator);
+                track_waypoint(game, false);
+                assert_eq!(read_bar(game), Bar::Experience);
+            });
+        },
+    );
+}
+
+/// A pin (#8315) holds vanilla's experience bar over the locator bar with no recent
+/// experience change, past the 100-tick window, and releasing it returns to the locator
+/// bar at once. A call that is not a mod's records nothing.
+#[test]
+#[ignore = "daily"]
+fn an_experience_bar_pin_holds_over_the_locator_bar_until_released() {
+    use mod_api::ContextualBar as Bar;
+    sunrise_gameplay_common::game::in_own_process(
+        "cut_layout::game::remote::tests::client_vanilla_reads_tests::an_experience_bar_pin_holds_over_the_locator_bar_until_released",
+        || {
+            let mods = vec![mod_api::ModEntry::new("bar-pinner", Box::new(BarPinner))];
+            mod_platform::testing::with_mods(mods.into(), || {
+                with_client_game(|game| {
+                    let _connection = join(game);
+                    track_waypoint(game, true);
+                    assert_eq!(read_bar(game), Bar::Locator);
+                    assert!(
+                        !(game as &mut dyn ClientHost).set_experience_bar_pinned(true),
+                        "a call that is not a mod's records nothing"
+                    );
+                    assert_eq!(read_bar(game), Bar::Locator);
+                    assert!(pin_bar(game, "bar-pinner", true));
+                    assert_eq!(read_bar(game), Bar::Experience);
+                    for _ in 0..101 {
+                        game.tick_remote().unwrap();
+                    }
+                    assert_eq!(read_bar(game), Bar::Experience);
+                    assert!(pin_bar(game, "bar-pinner", false));
+                    assert_eq!(read_bar(game), Bar::Locator);
+                });
+            });
+        },
+    );
+}
+
+/// Two mods' pins (#8315) compose as an OR: one releasing does not unpin the other's.
+#[test]
+#[ignore = "daily"]
+fn two_mods_experience_bar_pins_compose() {
+    use mod_api::ContextualBar as Bar;
+    sunrise_gameplay_common::game::in_own_process(
+        "cut_layout::game::remote::tests::client_vanilla_reads_tests::two_mods_experience_bar_pins_compose",
+        || {
+            let mods = vec![
+                mod_api::ModEntry::new("bar-pinner-a", Box::new(BarPinner)),
+                mod_api::ModEntry::new("bar-pinner-b", Box::new(BarPinner)),
+            ];
+            mod_platform::testing::with_mods(mods.into(), || {
+                with_client_game(|game| {
+                    let _connection = join(game);
+                    track_waypoint(game, true);
+                    assert!(pin_bar(game, "bar-pinner-a", true));
+                    assert!(pin_bar(game, "bar-pinner-b", true));
+                    assert_eq!(read_bar(game), Bar::Experience);
+                    assert!(pin_bar(game, "bar-pinner-a", false));
+                    assert_eq!(read_bar(game), Bar::Experience);
+                    assert!(pin_bar(game, "bar-pinner-b", false));
+                    assert_eq!(read_bar(game), Bar::Locator);
+                });
+            });
+        },
+    );
+}
+
+/// The pin (#8315) is suppressed while the player controls a jumpable mount: idle with a
+/// waypoint tracked the locator bar stands, charging shows the jump bar, and after
+/// dismount the pin holds again without being set again.
+#[test]
+#[ignore = "daily"]
+fn an_experience_bar_pin_is_suppressed_on_a_jumpable_mount_and_resumes() {
+    use mod_api::ContextualBar as Bar;
+    sunrise_gameplay_common::game::in_own_process(
+        "cut_layout::game::remote::tests::client_vanilla_reads_tests::an_experience_bar_pin_is_suppressed_on_a_jumpable_mount_and_resumes",
+        || {
+            let mods = vec![mod_api::ModEntry::new("bar-pinner", Box::new(BarPinner))];
+            mod_platform::testing::with_mods(mods.into(), || {
+                with_client_game(|game| {
+                    let _connection = join(game);
+                    track_waypoint(game, true);
+                    assert!(pin_bar(game, "bar-pinner", true));
+                    assert_eq!(read_bar(game), Bar::Experience);
+                    add(game, 30, "minecraft:horse");
+                    let horse = game
+                        .entities
+                        .mobs
+                        .iter()
+                        .position(|m| m.core.id == 30)
+                        .unwrap();
+                    game.entities.mobs[horse].extra.set_saddled(true);
+                    game.handle_packet(C::SetPassengers(play::SetPassengers {
+                        vehicle: 30,
+                        passengers: vec![PLAYER as i32],
+                    }))
+                    .unwrap();
+                    assert_eq!(read_bar(game), Bar::Locator, "idle on the mount");
+                    let held = sunrise_sim::sprint::Keys {
+                        jump: true,
+                        ..Default::default()
+                    };
+                    game.charge_mount_jump(horse, held);
+                    game.charge_mount_jump(horse, held);
+                    assert_eq!(read_bar(game), Bar::JumpableVehicle, "charging");
+                    game.handle_packet(C::SetPassengers(play::SetPassengers {
+                        vehicle: 30,
+                        passengers: Vec::new(),
+                    }))
+                    .unwrap();
+                    assert_eq!(read_bar(game), Bar::Experience, "resumed on dismount");
+                });
+            });
+        },
+    );
+}
+
+/// Creative has no experience bar to pin (#8315): the locator bar stands while the pin is
+/// held, and the pin takes effect again back in survival.
+#[test]
+#[ignore = "daily"]
+fn an_experience_bar_pin_is_inert_in_creative() {
+    use mod_api::ContextualBar as Bar;
+    sunrise_gameplay_common::game::in_own_process(
+        "cut_layout::game::remote::tests::client_vanilla_reads_tests::an_experience_bar_pin_is_inert_in_creative",
+        || {
+            let mods = vec![mod_api::ModEntry::new("bar-pinner", Box::new(BarPinner))];
+            mod_platform::testing::with_mods(mods.into(), || {
+                with_client_game(|game| {
+                    let _connection = join(game);
+                    track_waypoint(game, true);
+                    assert!(pin_bar(game, "bar-pinner", true));
+                    assert_eq!(read_bar(game), Bar::Experience);
+                    // CHANGE_GAME_MODE: 1 creative, 0 survival.
+                    game.handle_packet(C::GameEvent(play::GameEvent {
+                        event: 3,
+                        param: 1.0,
+                    }))
+                    .unwrap();
+                    assert_eq!(read_bar(game), Bar::Locator);
+                    game.handle_packet(C::GameEvent(play::GameEvent {
+                        event: 3,
+                        param: 0.0,
+                    }))
+                    .unwrap();
+                    assert_eq!(read_bar(game), Bar::Experience);
+                });
+            });
+        },
+    );
+}
+
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
