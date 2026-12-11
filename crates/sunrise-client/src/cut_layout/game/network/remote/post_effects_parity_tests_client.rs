@@ -351,6 +351,14 @@ pub(crate) fn post_effects_cleared_on_login_respawn_and_reconfigure_body() {
             );
             assert!(!game.client.spectated_post_effect_active);
 
+            peer.send(
+                &cfg::Clientbound::RegistryData(
+                    sunrise_client_gameplay::game::client_side::remote_tags::built_in_damage_types(
+                    ),
+                )
+                .encode(),
+            )
+            .unwrap();
             peer.send(&cfg::Clientbound::FinishConfiguration(Empty).encode())
                 .unwrap();
             let deadline = Instant::now() + Duration::from_secs(5);

@@ -2206,13 +2206,12 @@ impl GameTransferSteps<'_, '_> {
                         },
                     );
                 }
+                // PrimedTnt.teleport: every TNT that changes level, by portal, command or mod, used a portal.
+                if let Some(tnt) = dest.bodies.tnts.get_mut(dst) {
+                    tnt.used_portal = true;
+                }
                 if plan_index == 0 {
                     root_dest = Some(dst);
-                    if arrival.as_ref().is_some_and(|a| a.tnt_used_portal)
-                        && let Some(tnt) = dest.bodies.tnts.get_mut(dst)
-                    {
-                        tnt.used_portal = true;
-                    }
                 }
             }
         }
@@ -2489,41 +2488,59 @@ impl TransferPublisher for GamePublisher<'_, '_> {
         let Some(dim) = self.to_dim else {
             return;
         };
-        for node in committed.iter().filter(|node| node.plan_index == 0) {
-            let riders = self.game.server.portals.take_remount(node.source_actor);
-            let Some(new) = node.dest_id else {
-                continue;
-            };
-            let at = node.dest_pose.position;
-            in_level(self.game, self.lp, dim, |g, lp| {
-                let chunk = [(at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4];
-                g.native_entities_load(lp, dim.id(), chunk, 1);
-                let Some(epoch) = g.common.native_lifecycle.epoch() else {
-                    return;
-                };
-                let vehicle = mod_api::EntityRef::new(epoch, new, mod_api::Incarnation::ENTITY);
-                for conn in riders {
-                    let Some(rider) = g
-                        .server
-                        .lan
-                        .as_ref()
-                        .and_then(|host| host.hub.guest(conn))
-                        .and_then(|guest| {
-                            let id = mod_api::EntityId::new(u32::try_from(guest.entity_id).ok()?)?;
-                            Some(mod_api::EntityRef::new(
-                                epoch,
-                                id,
-                                mod_api::Incarnation::ENTITY,
-                            ))
-                        })
-                    else {
-                        continue;
-                    };
-                    if let Err(refusal) = g.entity_start_riding(lp, rider, vehicle, true) {
-                        log::warn!("rider {conn} could not board its vehicle again: {refusal:?}");
+        for node in committed {
+            self.remount_root(dim, node);
+            // ItemEntity.teleport: the arrived item merges with its new neighbours before it ticks there.
+            if let ServerOccupant::Entity(key) = node.dest_occupant {
+                in_level(self.game, self.lp, dim, |g, lp| {
+                    if lp.common.lv.bodies.items.get(key).is_some() {
+                        g.merge_item_neighbours(lp, key, false);
                     }
-                }
-            });
+                });
+            }
         }
+    }
+}
+
+impl GamePublisher<'_, '_> {
+    /// Re-seats the root's server-player riders onto its newly arrived body.
+    fn remount_root(&mut self, dim: Dim, node: &CommittedNode) {
+        if node.plan_index != 0 {
+            return;
+        }
+        let riders = self.game.server.portals.take_remount(node.source_actor);
+        let Some(new) = node.dest_id else {
+            return;
+        };
+        let at = node.dest_pose.position;
+        in_level(self.game, self.lp, dim, |g, lp| {
+            let chunk = [(at.x.floor() as i32) >> 4, (at.z.floor() as i32) >> 4];
+            g.native_entities_load(lp, dim.id(), chunk, 1);
+            let Some(epoch) = g.common.native_lifecycle.epoch() else {
+                return;
+            };
+            let vehicle = mod_api::EntityRef::new(epoch, new, mod_api::Incarnation::ENTITY);
+            for conn in riders {
+                let Some(rider) = g
+                    .server
+                    .lan
+                    .as_ref()
+                    .and_then(|host| host.hub.guest(conn))
+                    .and_then(|guest| {
+                        let id = mod_api::EntityId::new(u32::try_from(guest.entity_id).ok()?)?;
+                        Some(mod_api::EntityRef::new(
+                            epoch,
+                            id,
+                            mod_api::Incarnation::ENTITY,
+                        ))
+                    })
+                else {
+                    continue;
+                };
+                if let Err(refusal) = g.entity_start_riding(lp, rider, vehicle, true) {
+                    log::warn!("rider {conn} could not board its vehicle again: {refusal:?}");
+                }
+            }
+        });
     }
 }

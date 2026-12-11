@@ -187,7 +187,7 @@ impl crate::game::ClientGame<'_> {
             if to.subtract(at).length() > f64::from(1.0e-5_f32) {
                 self.remote_move_vehicle_and_file(lp, p.position, (p.yaw, p.pitch));
             }
-            if let Some(report) = self.remote_vehicle_packets(lp).into_iter().next() {
+            if let Some(report) = self.driven_move_vehicle() {
                 self.send(lp, report);
             }
         }

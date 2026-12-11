@@ -1825,10 +1825,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             Vec3::ZERO
         });
-        let effects = super::nether_portal::ArrivalEffects {
-            motion,
-            tnt_used_portal: false,
-        };
+        let effects = super::nether_portal::ArrivalEffects { motion };
         if !self
             .server
             .portals

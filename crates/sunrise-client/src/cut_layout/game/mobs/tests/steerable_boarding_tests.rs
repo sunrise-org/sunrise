@@ -36,8 +36,6 @@ const CHILD: &str = "SUNRISE_STEERABLE_BOARDING_CHILD";
 const VEHICLE: u32 = 42;
 const MOB_RIDER: u32 = 43;
 const PLAYER: u32 = 44;
-const OTHER_PLAYER: u32 = 45;
-const CONN: u32 = 1;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Passenger {
@@ -56,12 +54,25 @@ fn scene(
     secondary: bool,
 ) -> serde_json::Value {
     let at = Vec3::new(0.5, 100.0, 2.5);
+    let (player_id, other_id) = (game.server.next_entity, game.server.next_entity + 1);
+    game.server.next_entity = other_id + 1;
+    let (conn, other_conn) = (player_id, other_id);
     let mob_type = |id| game.res.mob_types().get(id).unwrap().clone();
     let mut vehicle = Mob::new(mob_type(kind), 0.0);
     vehicle.set_saddle(saddled.then(|| ItemStack::new("minecraft:saddle", 1)));
     let mob_rider =
         (passenger == Passenger::Mob).then(|| Mob::new(mob_type("minecraft:chicken"), 0.0));
-    lp.common.lv.bodies.mobs = Default::default();
+    let stale: Vec<_> = lp
+        .common
+        .lv
+        .bodies
+        .mobs
+        .iter()
+        .map(|(key, _)| key)
+        .collect();
+    for key in stale {
+        game.complete_mob_removal_for_test(lp, key, false);
+    }
     let vehicle_base = EntityBase::new(
         EntityId::new(VEHICLE).unwrap(),
         vehicle.kind.type_key,
@@ -108,9 +119,9 @@ fn scene(
         guest.load_timeout = 0;
         guest
     };
-    let mut guest = make_guest(CONN, PLAYER, "BoardingPlayer", [0.5, 100.0, 0.5]);
+    let mut guest = make_guest(conn, player_id, "BoardingPlayer", [0.5, 100.0, 0.5]);
     let guest_rider = (passenger == Passenger::Guest)
-        .then(|| make_guest(CONN + 1, OTHER_PLAYER, "SeatedPlayer", [at.x, at.y, at.z]));
+        .then(|| make_guest(other_conn, other_id, "SeatedPlayer", [at.x, at.y, at.z]));
     // PlayerInput and Interact agree about secondary use. Interact's handling
     // of stale PlayerInput is a different packet-parity problem.
     for packet in [
@@ -184,14 +195,14 @@ fn scene(
     game.server.level_pass = Default::default();
     game.tick_lan_ingress(lp);
 
-    let guest = game.server.lan.as_ref().unwrap().hub.guest(CONN).unwrap();
+    let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
     let mut seats = game
         .seated_passengers(lp, VEHICLE)
         .into_iter()
         .map(|(_, id, player)| match (id, player) {
             (MOB_RIDER, false) => "mob",
-            (PLAYER, true) => "player",
-            (OTHER_PLAYER, true) => "other_player",
+            (id, true) if id == player_id => "player",
+            (id, true) if id == other_id => "other_player",
             _ => panic!("unexpected passenger {id}"),
         })
         .collect::<Vec<_>>();
@@ -254,7 +265,7 @@ pub(crate) fn run_interact_with_a_pig_or_strider() {
                 lp.lv
                     .streaming
                     .insert_remote(&mut lp.common.lv.world, Chunk::empty(0, 0));
-                game.server.next_entity = OTHER_PLAYER + 1;
+                game.server.next_entity = PLAYER;
                 let report = std::env::var_os("SUNRISE_STEERABLE_BOARDING_REPORT");
                 let mut rows = serde_json::Map::new();
                 for (kind, food) in [

@@ -135,6 +135,7 @@ fn bind_tags(items: &Items) -> sunrise_client::Result<TagGeneration> {
         .damage_type_tag_order
         .values()
         .flatten()
+        .chain(items.component_registry.ids("minecraft:damage_type"))
         .map(String::as_str)
         .collect();
     damage.sort_unstable();

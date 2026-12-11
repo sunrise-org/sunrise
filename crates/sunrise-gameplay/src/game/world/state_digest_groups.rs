@@ -342,6 +342,7 @@ pub(super) fn typed_shared(
 ) {
     let id = base.id.get();
     let mut live = e.shared(game, base);
+    live.uuid = live.uuid.or(Some(base.uuid));
     let ground = e.shared_ground_state();
     live.ground = live.ground.or_else(|| ground.map(|g| g.on_ground));
     live.collisions[0] = live.collisions[0].or_else(|| ground.map(|g| g.horizontal_collision));

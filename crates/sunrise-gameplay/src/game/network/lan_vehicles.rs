@@ -316,7 +316,11 @@ impl crate::game::ServerGame<'_> {
                 self.tick_cart_riding(lp, keys);
             }
             Some(Family::Boat) => {
-                if keys.shift {
+                let ejected = vehicle
+                    .entity_key()
+                    .and_then(|key| lp.common.lv.bodies.boats.get(key))
+                    .is_some_and(|b| b.eject_riders);
+                if keys.shift || ejected {
                     self.dismount_boat(lp, vehicle_wire);
                     return;
                 }

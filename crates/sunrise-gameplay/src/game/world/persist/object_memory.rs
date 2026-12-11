@@ -470,7 +470,7 @@ impl crate::game::ServerGame<'_> {
                 self.forget_entity(lp, id);
                 return;
             };
-            let bounds = box_at(parts.0.position(), 0.98, 0.98);
+            let bounds = sunrise_sim::falling_block::bounds(parts.0.position());
             let body = FallingBlock {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
@@ -612,7 +612,6 @@ impl crate::game::ServerGame<'_> {
             else {
                 return;
             };
-            let bounds = box_at(parts.0.position(), 0.98, 0.98);
             // getShortOr: floating values floor to int before short narrowing.
             let fuse = tnt_fuse(&tag);
             let block_state = tag
@@ -639,6 +638,7 @@ impl crate::game::ServerGame<'_> {
                 power: entity_nbt::tnt_power(&tag),
                 block_state,
             };
+            let bounds = body.bounds_at(parts.0.position());
             if self
                 .admit_loaded_object(lp, parts, bounds, |bodies, key| {
                     bodies.tnts.insert(key, body);

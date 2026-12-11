@@ -126,8 +126,7 @@ pub(crate) fn run_a_mob_saves_its_live_portal_cooldown() {
                 saved.get("PortalCooldown"),
                 Some(&Tag::Int(expected.after_chunk_reload))
             );
-            lp.common.lv.bodies.mobs.remove(key);
-            game.forget_entity(lp, id);
+            game.remove_unloading_entities(lp, &std::collections::HashSet::from([(0, 0)]));
             let reloaded = Target::Mob(game.load_mob(lp, saved, None).unwrap());
             assert_eq!(
                 cooldown(game, lp, reloaded),

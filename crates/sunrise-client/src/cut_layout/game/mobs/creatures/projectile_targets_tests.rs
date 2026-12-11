@@ -134,7 +134,7 @@ pub(crate) fn setup_game<'a>(
             let mut player =
                 sunrise_sim::motion::PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 12.5));
             player.client_loaded = true;
-            lp.common.pl.player.set_live(player);
+            game.hold_console_body(lp, Box::new(player));
             sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(game, lp, 1, 1);
             for command in [
                 "gamerule spawn_mobs false",

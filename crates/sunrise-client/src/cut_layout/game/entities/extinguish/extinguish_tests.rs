@@ -54,10 +54,7 @@ pub(crate) fn burn_in(
         f64::from(pos[1]),
         f64::from(pos[2]) + 0.5,
     );
-    lp.common
-        .pl
-        .player
-        .set_live(PlayerMotion::new(game.motion, at));
+    game.hold_console_body(lp, Box::new(PlayerMotion::new(game.motion, at)));
     lp.common.pl.player.as_mut().unwrap().fire_ticks = 100;
     let events = {
         let (common, state) = sunrise_gameplay_common::game::SideGame::common_and_state_mut(game);

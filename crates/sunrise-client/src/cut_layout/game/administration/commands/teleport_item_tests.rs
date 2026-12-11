@@ -79,6 +79,7 @@ fn an_item_teleported_into_another_level_arrives_there_still() {
                 lp,
                 "execute in minecraft:the_nether run tp @e[type=minecraft:item] 1.5 70 1.5"
             ));
+            game.drain_raised_transfers(lp);
             assert!(lp.common.lv.bodies.items.iter().len() == 0);
             game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();
@@ -133,6 +134,7 @@ pub(crate) fn run_portal_arrival_effects_command_items_merge_immediately() {
                 lp,
                 "execute in minecraft:the_nether run tp @e[type=minecraft:item] 1.5 70 1.5"
             ));
+            game.drain_raised_transfers(lp);
             assert!(lp.common.lv.bodies.items.iter().len() == 0);
             game.set_root_dim(lp, sunrise_gameplay_common::game::Dim::Nether)
                 .unwrap();

@@ -75,13 +75,11 @@ fn read_text_slots(tag: &Tag) -> TextDisplaySlots {
         .text()
         .cloned()
         .expect("a text display body holds text slots");
-    if let Some(component) = tag.get("text").filter(|component| match component {
-        Tag::String(_) => true,
-        Tag::Compound(fields) => !fields.is_empty(),
-        Tag::List(items) => !items.is_empty(),
-        _ => false,
-    }) {
-        slots.data_text_id = SlotComponent(component.clone());
+    if let Some(component) = tag
+        .get("text")
+        .and_then(entity_nbt::canonical_component_tag)
+    {
+        slots.data_text_id = SlotComponent(component);
     }
     slots.data_line_width_id = int("line_width", slots.data_line_width_id);
     slots.data_background_color_id = int("background", slots.data_background_color_id);

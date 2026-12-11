@@ -416,10 +416,10 @@ pub(crate) mod tests {
             )
             .unwrap();
             server.with_turn(|server, lp2| {
-                lp2.common
-                    .pl
-                    .player
-                    .set_live(PlayerMotion::new(server.motion, Vec3::new(0.5, 300.0, 0.5)));
+                server.hold_console_body(
+                    lp2,
+                    Box::new(PlayerMotion::new(server.motion, Vec3::new(0.5, 300.0, 0.5))),
+                );
                 for (index, row) in rows.iter().enumerate() {
                     let wire = 100 + index as u32;
                     let kind = row["kind"].as_str().unwrap();

@@ -826,6 +826,11 @@ fn put_sulfur_attributes(map: &mut EntityTagWriter, m: &Mob) {
 pub fn valid_custom_name_tag(tag: &Tag) -> bool {
     crate::command::component::decode(tag).is_ok()
 }
+/// A component tag after `ComponentSerialization.CODEC` decodes and re-encodes it (a plain literal becomes a bare string); `None` when it fails to decode.
+pub fn canonical_component_tag(tag: &Tag) -> Option<Tag> {
+    valid_custom_name_tag(tag)
+        .then(|| crate::scoreboard::component_tag(&crate::scoreboard::tag_to_json(tag)))
+}
 /// Decode an entity's `CustomName` tag with vanilla's component rules,
 /// returning `None` when it fails `ComponentSerialization.CODEC`.
 pub fn decode_custom_name_text(tag: &Tag) -> Option<crate::text::Text> {
@@ -4752,7 +4757,8 @@ mod equine_temper_preservation_tests;
 /// Leaf `FamilyCodec` bodies for the families whose fields this file owns: each reads and writes only its `OWNS` keys.
 mod leaf_codecs {
     use super::{
-        Compound, Tag, clamp_loaded_position, float, item_from_nbt, number, read_doubles, text,
+        Compound, Tag, canonical_component_tag, clamp_loaded_position, float, item_from_nbt,
+        number, read_doubles, text,
     };
     use crate::{
         entities::ItemEntity,
@@ -5444,7 +5450,7 @@ mod leaf_codecs {
     }
     leaf_codec!(DisplayCodec, DisplayFields, &DISPLAY_OWNS);
 
-    /// `Display.TextDisplay`: `text` stays its component NBT; the three style flags and the alignment are separate keys.
+    /// `Display.TextDisplay`: `text` is its component re-encoded as `ComponentSerialization.CODEC` writes it; the three style flags and the alignment are separate keys.
     #[derive(Clone, Debug, PartialEq)]
     pub struct TextDisplayFields {
         pub display: DisplayFields,
@@ -5464,7 +5470,7 @@ mod leaf_codecs {
         fn read(tag: &Compound) -> Option<Self> {
             Some(Self {
                 display: DisplayFields::read(tag)?,
-                text: raw(tag, "text"),
+                text: tag.get_str("text").and_then(canonical_component_tag),
                 line_width: int(tag, "line_width").unwrap_or(200),
                 background: int(tag, "background").unwrap_or(Self::DEFAULT_BACKGROUND),
                 text_opacity: byte(tag, "text_opacity").unwrap_or(-1),

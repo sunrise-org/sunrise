@@ -109,6 +109,7 @@ pub(crate) fn run_portal_arrival_effects_merge_items_before_their_first_tick() {
                 let key = item_key(lp, 0);
                 lp.common.lv.bodies.items.get_mut(key).unwrap().age = waiting_age;
                 game.resolve_arrivals(lp);
+                game.drain_raised_transfers(lp);
                 assert!(game.server.portals.pending.is_empty());
                 let mergeable = incoming_age != -32768 && incoming_age < 6000;
                 assert_eq!(
@@ -217,6 +218,7 @@ pub(crate) fn run_portal_arrival_effects_tnt_protection_is_live_but_not_saved() 
             assert!(!lp.common.lv.bodies.tnts.get(key).unwrap().used_portal);
             depart(game, lp, old);
             game.resolve_arrivals(lp);
+            game.drain_raised_transfers(lp);
             assert!(game.server.portals.pending.is_empty());
             assert_eq!(lp.common.lv.bodies.tnts.iter().len(), 1);
             let key = only_tnt(lp);
@@ -347,6 +349,7 @@ fn complete_callback_arrival(
         ));
         game.set_root_dim(lp, Dim::Nether).unwrap();
     }
+    game.drain_raised_transfers(lp);
 }
 
 #[test]

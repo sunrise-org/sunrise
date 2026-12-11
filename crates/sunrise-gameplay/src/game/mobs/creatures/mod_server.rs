@@ -5269,7 +5269,7 @@ impl crate::game::ServerGame<'_> {
             } else {
                 sunrise_sim::store::base::RemovalReason::Discarded
             };
-            let _ = self.edit_server(lp).remove(key, reason);
+            self.remove_mob_row(lp, key, reason);
             self.server.last_hurt_by_player.remove(&id);
         }
         if let Err(payload) = removal {
@@ -6810,6 +6810,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
         self.server.ordered.guest_views_lent = false;
+        self.common.creatures.ticked.clear();
         let mut laps = sunrise_level::spans::laps();
         let level_id = lp.common.lv.dim().id();
         let primable = self.sulfur_cubes_adopted_explosive(lp);
@@ -6822,6 +6823,10 @@ impl crate::game::ServerGame<'_> {
             .map(|(key, _)| key)
             .collect();
         let listed = self.entity_tick_listed_area(lp);
+        let mut players = self.server.level_players_scratch.take();
+        self.fill_level_players(lp, &mut players);
+        let nearest = crate::game::server_side::natural_spawning::NearestPlayers::new(&players);
+        let mut walked = Ok(());
         for key in keys {
             let in_list = lp.common.lv.store.base(key).is_some_and(|b| {
                 let at = b.position();
@@ -6830,17 +6835,23 @@ impl crate::game::ServerGame<'_> {
             if !in_list {
                 continue;
             }
-            self.mob_check_despawn(lp, key);
+            self.mob_check_despawn(lp, key, &nearest);
             if lp
                 .common
                 .lv
                 .store
                 .base(key)
                 .is_some_and(|b| !b.is_removed())
+                && let Err(e) = self.tick_mob_body(lp, key)
             {
-                self.tick_mob_body(lp, key)?;
+                walked = Err(e);
+                break;
             }
         }
+        drop(nearest);
+        players.clear();
+        self.server.level_players_scratch.set(players);
+        walked?;
         laps.lap("creature_ticks");
         self.tick_skeleton_traps(lp);
         self.villager_item_sense(lp);
@@ -6849,11 +6860,12 @@ impl crate::game::ServerGame<'_> {
         self.deliver_pending_mob_actions(lp, level_id)?;
         self.finish_creature_entities(lp, &mut laps, &primable)
     }
-    /// `Mob.checkDespawn` for mob `key` before its turn: the hook's answer, then vanilla's check.
+    /// `Mob.checkDespawn` for mob `key` before its turn: the hook's answer, then vanilla's check against the nearest non-spectator player.
     pub(in crate::game) fn mob_check_despawn(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
+        nearest: &crate::game::server_side::natural_spawning::NearestPlayers<'_>,
     ) {
         let Some(mut base) = lp
             .common
@@ -6873,12 +6885,14 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let (id, entity_id) = (base.id.get(), base.id);
+        let nearest_player = nearest.nearest(at.x, at.y, at.z).map(|p| p.position);
         let kept = {
             let at = crate::game::server_side::ServerAtRef {
                 g: &*self,
                 lp: &*lp,
             };
-            let world = at.mob_world_base(&[]);
+            let mut world = at.mob_world_base(&[]);
+            world.nearest_player = nearest_player;
             let mut result = mod_api::Despawn::default();
             if mod_api::__private::listened(mod_api::HookId::MobDespawn)
                 && !matches!(m.species(), Species::Wither | Species::Mannequin)
@@ -6935,6 +6949,7 @@ impl crate::game::ServerGame<'_> {
         if !live {
             return Ok(());
         }
+        self.restore_mob_leash(lp, key);
         self.mob_turn(lp, key)
     }
     /// Advance every mob one tick, then apply their events.
@@ -6944,7 +6959,7 @@ impl crate::game::ServerGame<'_> {
         self.settle_hurt_teleports(lp)?;
         lp.pl.attack_ticks = lp.pl.attack_ticks.wrapping_add(1);
         self.refresh_gear_knockback_resistance(lp);
-        self.tick_leads(lp);
+        self.tick_lead_sweeps(lp);
         // Vanilla's spawning and raids run before ChunkMap.tick.
         self.tick_spawners(lp);
         let ticked = sunrise_level::spans::time("tick_creature_entities", || {

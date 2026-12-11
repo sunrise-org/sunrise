@@ -172,11 +172,29 @@ pub(crate) fn run_portal_contact_and_waiting_handoff_match_vanilla_counters() {
         game.find_entity_portals(lp);
         game.handle_vehicle_portals(lp);
         game.handle_entity_portals(lp);
-        let report = serde_json::json!({"runtime":runtime});
+        assert_eq!(
+            game.server.portals.pending.len(),
+            kinds.len(),
+            "all four production travellers departed"
+        );
+        let handoff: Vec<i32> = ids
+            .iter()
+            .map(|id| {
+                game.server
+                    .portals
+                    .carried_cooldown
+                    .get(id)
+                    .copied()
+                    .unwrap_or(0)
+            })
+            .collect();
+        let report = serde_json::json!({"runtime": runtime, "handoff": handoff});
         if let Some(path) = std::env::var_os("SUNRISE_PORTAL_REPORT") {
             std::fs::write(path, serde_json::to_vec_pretty(&report).unwrap()).unwrap();
         }
-        assert_eq!(report["runtime"], reference["contact"], "runtime");
+        for (field, expected) in [("runtime", "contact"), ("handoff", "delays")] {
+            assert_eq!(report[field], reference[expected], "{field}");
+        }
     })
 }
 

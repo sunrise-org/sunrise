@@ -50,6 +50,16 @@ impl crate::game::ServerGame<'_> {
             attack.projectile_weapon = weapon.cloned();
         }
     }
+    /// A shot's velocity from the store, which still holds it while `tick_projectile_turn` has its body extracted.
+    fn shot_velocity(lp: &crate::game::server_side::ServerTurn, shot: u32) -> Option<Vec3> {
+        let key = lp
+            .common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(shot)?)?
+            .entity_key()?;
+        lp.common.lv.store.base(key).map(|base| base.velocity)
+    }
     pub fn shot_damage(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -60,10 +70,7 @@ impl crate::game::ServerGame<'_> {
         random: &mut sunrise_core::random::EntityRandom,
     ) -> f32 {
         let base = self.shot_damage_base(lp, shot, p, victim, who);
-        let velocity = self
-            .projectile_key_by_id(lp, shot)
-            .and_then(|key| lp.common.lv.store.base(key))
-            .map_or(Vec3::ZERO, |base| base.velocity);
+        let velocity = Self::shot_velocity(lp, shot).unwrap_or(Vec3::ZERO);
         p.arrow_damage_with_base(velocity, random, base) + p.bonus.damage
     }
     pub fn drop_death_loot(
@@ -243,11 +250,7 @@ impl crate::game::ServerGame<'_> {
                 game.damage_projectile_with_weapon(lp, shot, p, id, amount, source, aim)
             });
         }
-        let Some(velocity) = self
-            .projectile_key_by_id(lp, shot)
-            .and_then(|key| lp.common.lv.store.base(key))
-            .map(|base| base.velocity)
-        else {
+        let Some(velocity) = Self::shot_velocity(lp, shot) else {
             return false;
         };
         let Some(key) = self.mob_key_by_id(lp, id).filter(|&key| {

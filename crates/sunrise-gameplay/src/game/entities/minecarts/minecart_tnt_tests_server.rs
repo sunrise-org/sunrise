@@ -38,7 +38,11 @@ pub fn tnt_cart(
     lp.common.lv.persist.raw.remove(&id);
     lp.lv.lan_queues.entity_events.clear();
     if silent {
-        let (tag, _) = sunrise_core::nbt::parse_snbt("{Silent:1b}").unwrap();
-        lp.common.lv.persist.raw.insert(id, tag);
+        let updated = game.update_entity_base(
+            lp,
+            sunrise_gameplay_common::game::commands_common::Target::Cart(id),
+            |b| b.silent = true,
+        );
+        assert!(updated);
     }
 }

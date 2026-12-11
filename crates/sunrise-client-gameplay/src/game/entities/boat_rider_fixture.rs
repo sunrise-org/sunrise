@@ -31,7 +31,12 @@ impl crate::game::ClientGame<'_> {
             serde_json::from_str(&std::fs::read_to_string(directory.join("inputs.json"))?)?;
         let (client, peer) = Pipe::pair();
         self.connect_local(lp, client, "BoatSeatFixture")?;
-        self.client.remote.as_mut().unwrap().entity_id = 1;
+        let remote = self.client.remote.as_mut().unwrap();
+        remote.entity_id = 1;
+        let profile = remote.profile;
+        let player = mod_api::EntityId::from_wire(1).expect("1 is an entity id");
+        self.bind_local_replica(player, profile, true)
+            .ok_or("the boat rider fixture admits no local player")?;
         lp.common.pl.player.set_live(PlayerMotion::new(
             self.common.motion,
             Vec3::new(0.0, 100.0, 0.0),
@@ -49,7 +54,9 @@ impl crate::game::ClientGame<'_> {
             let mut b = Boat::new("oak".into(), Vec3::new(0.0, 100.0, 0.0), 0.0);
             let [x, y, z] = case.velocity;
             let mut edit = self.client.replica_store.edit();
+            edit.set_position(ClientOccupant(boat_key), Vec3::new(0.0, 100.0, 0.0));
             if let Some((mut live, _)) = edit.turn_view(boat_key) {
+                live.set_rotation(0.0, 0.0);
                 live.set_velocity(Vec3::new(x, y, z));
             }
             edit.commit();
@@ -86,7 +93,7 @@ impl crate::game::ClientGame<'_> {
                     backward: case.keys[3],
                     ..Keys::default()
                 };
-                if self.remote_riding() {
+                if !self.remote_ride(lp, keys) {
                     self.remote_charge_jump(lp, keys);
                 }
                 self.client_position_riders(lp);

@@ -362,6 +362,7 @@ pub(crate) fn run_portal_arrival_effects_mod_items_merge_immediately() {
                 [3.5, 70.0, -2.5],
                 None
             ));
+            game.drain_raised_transfers(lp);
             assert!(lp.common.lv.bodies.items.is_empty());
             game.set_root_dim(lp, Dim::Nether).unwrap();
             assert_eq!(lp.common.lv.bodies.items.len(), 1);
@@ -417,6 +418,7 @@ pub(crate) fn run_portal_arrival_effects_explicit_tnt_teleports_protect_portals(
                         None,
                     ));
                 }
+                game.drain_raised_transfers(lp);
                 assert_eq!(lp.common.lv.bodies.tnts.len(), 0);
                 game.set_root_dim(lp, Dim::Nether).unwrap();
                 assert_eq!(lp.common.lv.bodies.tnts.len(), 1);

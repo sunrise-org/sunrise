@@ -154,10 +154,10 @@ fn run(mode: Option<u8>) -> (Vec<(String, u32)>, usize, i32, u32, i64, bool) {
                     sunrise_sim::save::LevelShape::OVERWORLD,
                     Some(Default::default()),
                 ));
-                lp.common
-                    .pl
-                    .player
-                    .set_live(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5)));
+                game.hold_console_body(
+                    lp,
+                    Box::new(PlayerMotion::new(game.motion, Vec3::new(0.5, 64.0, 0.5))),
+                );
                 game.server.players.forged_actor().uuid = Some(7);
                 game.server.next_entity = 1000;
                 game.level.seed = 12345;

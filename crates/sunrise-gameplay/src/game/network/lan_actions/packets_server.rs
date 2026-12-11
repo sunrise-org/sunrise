@@ -155,20 +155,39 @@ impl crate::game::ServerGame<'_> {
         } else {
             &self.server.levels.0.home(dim)?.common.store
         };
-        match store.by_uuid(uuid)? {
-            sunrise_sim::store::occupant::ServerOccupant::Entity(key) => {
+        let players = &self.server.players;
+        match self
+            .server
+            .levels
+            .0
+            .directory()
+            .by_uuid(store.instance(), uuid)
+        {
+            Some(sunrise_sim::store::occupant::ServerOccupant::Entity(key)) => {
                 let id = store.base(key).filter(|base| !base.is_removed())?.id.get();
                 self.side_server_resident_entity(lp, id)
                     .filter(|resident| resident.dim == dim)
                     .map(|resident| resident.target)
             }
-            sunrise_sim::store::occupant::ServerOccupant::Player(body) => {
-                let players = &self.server.players;
+            Some(sunrise_sim::store::occupant::ServerOccupant::Player(body)) => {
                 if players.actor() == Some(body.key) {
                     return Some(crate::game::commands::Target::Player);
                 }
                 let conn = players.identity(body.key)?.conn;
                 Some(crate::game::commands::Target::Guest(conn))
+            }
+            None => {
+                // A guest placed but not yet bodied in the directory (before its first turn).
+                let host = self.server.lan.as_ref()?;
+                let guest = host
+                    .hub
+                    .guests
+                    .iter()
+                    .find(|g| g.uuid == uuid && g.placed_in(dim.id()))?;
+                if players.actor() == Some(guest.player) {
+                    return Some(crate::game::commands::Target::Player);
+                }
+                Some(crate::game::commands::Target::Guest(guest.conn))
             }
         }
     }

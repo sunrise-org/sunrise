@@ -217,7 +217,6 @@ pub(in crate::game) enum ArrivalMotion {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::game) struct ArrivalEffects {
     pub(in crate::game) motion: ArrivalMotion,
-    pub(in crate::game) tnt_used_portal: bool,
 }
 
 /// A portal crossing waiting for its destination chunks; the traveller stays live in its source level until then.
@@ -1064,7 +1063,7 @@ impl crate::game::ServerGame<'_> {
             self.handle_entity_portal(lp, key);
         }
     }
-    /// The `handlePortal` step of `Entity.baseTick` for one occupant of the tick walk; a player's portal is its trip's.
+    /// The `handlePortal` step of `Entity.baseTick` for one occupant of the tick walk; a player's portal is its trip's, and the kinds that meet blocks before their base tick are handled after the sweep (`find_entity_portals`).
     pub(in crate::game) fn base_handle_portal(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1072,10 +1071,28 @@ impl crate::game::ServerGame<'_> {
     ) {
         if let ServerOccupant::Entity(key) = at
             && self.common.is_logical_server()
+            && !self.meets_portal_after_move(lp, key)
         {
             self.import_legacy_portal_arrivals();
             self.handle_entity_portal(lp, key);
         }
+    }
+    /// Whether the live entity `key` meets blocks before its base tick (`AbstractArrow`, `ThrowableProjectile`, `AbstractHurtingProjectile`).
+    fn meets_portal_after_move(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> bool {
+        let Some(family) = lp.common.lv.store.base(key).and_then(family_of) else {
+            return false;
+        };
+        server_entity!(
+            &lp.common.lv.bodies,
+            &lp.common.lv.store,
+            family,
+            key,
+            |e| e.portal_after_move()
+        ) == Some(true)
     }
     /// One entity's `Entity.handlePortal`: where its tick starts, then its portal process, which sends it on when it ends.
     fn handle_entity_portal(
@@ -1894,10 +1911,7 @@ impl crate::game::ServerGame<'_> {
             };
             let note = self.server.portals.note(root);
             note.cause = Some(cause);
-            note.effects = Some(ArrivalEffects {
-                motion,
-                tnt_used_portal: family == Some(Family::Tnt),
-            });
+            note.effects = Some(ArrivalEffects { motion });
             self.request_transfer(
                 lp,
                 TransferIntent {

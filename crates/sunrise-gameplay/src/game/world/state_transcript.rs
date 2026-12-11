@@ -744,6 +744,7 @@ impl Walk<'_, '_> {
                 continue;
             }
             let mut member = build(self, id, base, e);
+            member.uuid = member.uuid.or(Some(base.uuid_u128()));
             if !(self.in_ticking)(member.pos) {
                 continue;
             }
@@ -776,7 +777,8 @@ fn collect_members(
 
     // Players always tick and sort ahead of joined entities; local/guest alias shares one id.
     let mut local_player_id = None;
-    if let Some(p) = lp.common.pl.player.as_ref() {
+    let genuine_local = game.server.players.actor().is_some() || game.player_identity(lp).is_some();
+    if let Some(p) = lp.common.pl.player.as_ref().filter(|_| genuine_local) {
         let id = p.entity_id as u32;
         local_player_id = Some(id);
         let (vehicle, passengers) =

@@ -563,25 +563,26 @@ impl crate::game::ClientGame<'_> {
         );
     }
 
-    /// `LocalPlayer.tick` for a passenger: its look, then the root vehicle it moves, which is present only when `MoveVehicle` follows (then its sprint).
+    /// What a passenger's client sends for its vehicles: the root vehicle move, then the paddles of the boat it controls (`AbstractBoat.tick`).
     pub fn remote_vehicle_packets(&self, lp: &crate::game::ClientTurn) -> Vec<S> {
-        let Some(p) = lp.common.pl.player.as_ref() else {
-            return Vec::new();
-        };
-        if !self.remote_riding() {
-            return Vec::new();
-        }
-        let mut out = vec![S::MovePlayerRot(play::MovePlayerRot {
-            yaw: lp.common.pl.yaw,
-            pitch: lp.common.pl.pitch,
-            flags: play::pack_move_player_flags(p.ground.on_ground, p.collision.horizontal),
-        })];
-        if let Some(root) = self.driven_root()
-            && let Some(base) = self.client.replica_store.view().base(root)
+        let mut out: Vec<S> = self.driven_move_vehicle().into_iter().collect();
+        if let Some(boat) = self
+            .local_vehicle_key()
+            .filter(|&vehicle| self.controls_boat(vehicle))
+            .and_then(|vehicle| lp.common.lv.bodies.boats.get(vehicle))
         {
-            out.push(mount_move(base));
+            out.push(S::PaddleBoat(play::PaddleBoat {
+                left: boat.paddling[0],
+                right: boat.paddling[1],
+            }));
         }
         out
+    }
+
+    /// `ServerboundMoveVehiclePacket.fromEntity` of the root vehicle this client moves.
+    pub(in crate::game::client_side) fn driven_move_vehicle(&self) -> Option<S> {
+        let root = self.driven_root()?;
+        self.client.replica_store.view().base(root).map(mount_move)
     }
 
     /// The vehicle this client moves, as `PositionMoveRotation.of` sees it: its pose and its known movement, which is the local player's.
@@ -659,12 +660,7 @@ impl crate::game::ClientGame<'_> {
             Some(velocity),
             Some(on_ground),
         );
-        if far
-            && let Some(report) = self
-                .remote_vehicle_packets(lp)
-                .into_iter()
-                .find(|packet| matches!(packet, S::MoveVehicle(_)))
-        {
+        if far && let Some(report) = self.driven_move_vehicle() {
             self.send(lp, report);
         }
         far

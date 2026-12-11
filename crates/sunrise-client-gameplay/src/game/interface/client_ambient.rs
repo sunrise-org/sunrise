@@ -7,7 +7,10 @@ use crate::game::ClientGame;
 use mod_api::EntityRef;
 use sunrise_client::particles::{ParticleEngine, ParticleLevel};
 use sunrise_client_gameplay::mob_ambient as ambient;
-use sunrise_core::{geometry::Vec3, random::RandomSource};
+use sunrise_core::{
+    geometry::Vec3,
+    random::{EntityRandom, RandomSource},
+};
 use sunrise_items::blocks::RenderShape;
 use sunrise_level::effects::effect_particle;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
@@ -313,28 +316,25 @@ impl ClientGame<'_> {
             self.common.res.facts(),
             self.common.collision,
         );
-        if let Some(p) = lp.common.pl.player.as_ref() {
+        let invisible = self.own_invisible(lp);
+        if let Some(p) = lp.common.pl.player.as_mut() {
             let effects = &lp.common.pl.potion_effects.list;
             let list: Vec<_> = effects
                 .iter()
                 .filter(|e| e.visible)
                 .filter_map(|e| effect_particle(e.id, e.ambient))
                 .collect();
-            let ambient = effects.iter().filter(|e| e.visible).all(|e| e.ambient);
-            let invisible = self.own_invisible(lp);
-            let size = (
-                f64::from(p.dimensions.width),
-                f64::from(p.dimensions.height),
-            );
-            swirl(
-                &mut self.client.particles.0,
-                &level,
-                p.position,
-                size,
-                &list,
-                ambient,
+            Swirl {
+                feet: p.position,
+                size: (
+                    f64::from(p.dimensions.width),
+                    f64::from(p.dimensions.height),
+                ),
+                list: &list,
+                ambient: effects.iter().filter(|e| e.visible).all(|e| e.ambient),
                 invisible,
-            );
+            }
+            .tick(&mut self.client.particles.0, &level, &mut p.random);
         }
         for (key, m) in lp.common.lv.bodies.mobs.iter() {
             // A mob with no effects swirls nothing: skipped before its size
@@ -349,14 +349,27 @@ impl ClientGame<'_> {
             {
                 continue;
             }
+            let invisible = synced.invisible();
             let Some(base) = self.client.replica_store.base(key) else {
                 continue;
             };
             let feet = base.position();
             let size = (f64::from(m.width()), f64::from(m.height()));
-            let invisible = synced.invisible();
+            // `DATA_EFFECT_AMBIENCE_ID`, the synched slot both kinds of mob read.
+            let Some(ambient) = self
+                .client
+                .replica_store
+                .body(key)
+                .and_then(|body| body.effect_ambient())
+            else {
+                continue;
+            };
+            // `LivingEntity.tickEffects` draws from the entity's own `random`.
+            let Some(random) = self.client.replica_store.random_mut(key) else {
+                continue;
+            };
             if m.extra.effect_particles.is_empty() {
-                // A mob of this game: its own effects, visible and not ambient.
+                // A mob of this game: its own effects, visible, each faint when ambient.
                 let list: Vec<_> = m
                     .extra
                     .effects
@@ -364,58 +377,66 @@ impl ClientGame<'_> {
                     .filter(|e| !m.extra.hidden_effects.contains(&e.id))
                     .filter_map(|e| effect_particle(e.id, m.extra.ambient_effects.contains(&e.id)))
                     .collect();
-                swirl(
-                    &mut self.client.particles.0,
-                    &level,
+                Swirl {
                     feet,
                     size,
-                    &list,
-                    false,
-                    invisible,
-                );
-            } else {
-                let list = &m.extra.effect_particles;
-                let ambient = m.extra.effect_ambient;
-                swirl(
-                    &mut self.client.particles.0,
-                    &level,
-                    feet,
-                    size,
-                    list,
+                    list: &list,
                     ambient,
                     invisible,
-                );
+                }
+                .tick(&mut self.client.particles.0, &level, random);
+            } else {
+                Swirl {
+                    feet,
+                    size,
+                    list: &m.extra.effect_particles,
+                    ambient,
+                    invisible,
+                }
+                .tick(&mut self.client.particles.0, &level, random);
             }
         }
     }
 }
 
-/// One tick of `LivingEntity.tickEffects`' client branch: a one in four
-/// chance (one in fifteen while invisible, a fifth of either when all the
-/// effects are ambient) of one of the particles at a random spot of the box.
-fn swirl(
-    particles: &mut ParticleEngine,
-    level: &ParticleLevel<'_>,
+/// What `LivingEntity.tickEffects`' client branch swirls around one entity.
+struct Swirl<'a> {
     feet: Vec3,
     size: (f64, f64),
-    list: &[ParticleOptions],
+    list: &'a [ParticleOptions],
     ambient: bool,
     invisible: bool,
-) {
-    if list.is_empty() {
-        return;
+}
+
+impl Swirl<'_> {
+    /// One tick, drawing from the entity's own `random`: one in four (fifteen invisible, five times rarer ambient).
+    fn tick(
+        &self,
+        particles: &mut ParticleEngine,
+        level: &ParticleLevel<'_>,
+        r: &mut EntityRandom,
+    ) {
+        let Self {
+            feet,
+            size,
+            list,
+            ambient,
+            invisible,
+        } = *self;
+        if list.is_empty() {
+            return;
+        }
+        let bound = if invisible { 15 } else { 4 } * if ambient { 5 } else { 1 };
+        let Ok(0) = r.next_int_bound(bound) else {
+            return;
+        };
+        // Util.getRandom, then getRandomX(0.5), getRandomY and getRandomZ.
+        let pick = r.next_int_bound(list.len() as i32).unwrap_or_default() as usize;
+        let x = feet.x + size.0 * (2.0 * r.next_double() - 1.0) * 0.5;
+        let y = feet.y + size.1 * r.next_double();
+        let z = feet.z + size.0 * (2.0 * r.next_double() - 1.0) * 0.5;
+        particles.add_with(Some(level), &list[pick], [x, y, z], [1.0; 3], false, false);
     }
-    let bound = if invisible { 15 } else { 4 } * if ambient { 5 } else { 1 };
-    let r = particles.random();
-    let Ok(0) = r.next_int_bound(bound) else {
-        return;
-    };
-    // Util.getRandom, then getRandomX(0.5), getRandomY and getRandomZ.
-    let pick = r.next_int_bound(list.len() as i32).unwrap_or_default() as usize;
-    let x = feet.x + size.0 * (2.0 * r.next_double() - 1.0) * 0.5;
-    let y = feet.y + size.1 * r.next_double();
-    let z = feet.z + size.0 * (2.0 * r.next_double() - 1.0) * 0.5;
-    particles.add_with(Some(level), &list[pick], [x, y, z], [1.0; 3], false, false);
 }
 
 use sunrise_gameplay_common::game::tables::WorldTablesExt as _;

@@ -319,13 +319,11 @@ impl crate::game::ServerGame<'_> {
         mod_api::__private::game::borrow_entity_tags(tags)
     }
 
-    /// The lossy UTF-8 presentation used by `/tag` and its existing write paths.
+    /// The live tags `/tag` and the selector read, including those added since the last save.
     pub fn tags_of(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> Vec<String> {
-        self.saved_entity_tags(lp, t)
-            .iter_utf16()
-            .map(String::from_utf16_lossy)
-            .collect()
+        self.live_tags_of(lp, t)
     }
+
     /// The selector options that need the scoreboard or entity data: which
     /// of `candidates` pass `scores=`, `team=` and `tag=`.
     pub(in crate::game) fn selector_extra_filter(

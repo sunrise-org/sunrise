@@ -2664,7 +2664,9 @@ impl crate::game::ServerGame<'_> {
             let level = lp.lv.hub_level();
             host.hub.broadcast_changes(level, &mut lp.common.lv.world);
         }
-        lp.common.lv.world.block_log.as_ref().map(Vec::len)
+        let sent = lp.common.lv.world.block_log.as_ref().map(Vec::len);
+        lp.lv.lan_queues.blocks_sent = sent;
+        sent
     }
 
     /// `ChunkMap.tick`: update views, prune retired K9 aux state, and run the level's K9 entity tracking pass.
@@ -2906,6 +2908,20 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(host) = self.server.lan.as_mut() {
             host.states_next_entity = Some(self.server.next_entity);
+        }
+    }
+
+    /// Run the level's hub pass while holding post-broadcast block changes for the next tick.
+    pub(crate) fn tick_level_hub(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        if let Some(sent) = lp.lv.lan_queues.blocks_sent.take()
+            && let Some(log) = lp.common.lv.world.block_log.as_mut()
+        {
+            lp.common.lv.world.block_log_held = log.split_off(sent.min(log.len()));
+        }
+        self.tick_lan(lp, false);
+        let held = std::mem::take(&mut lp.common.lv.world.block_log_held);
+        if let Some(log) = lp.common.lv.world.block_log.as_mut() {
+            log.extend(held);
         }
     }
 

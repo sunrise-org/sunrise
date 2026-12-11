@@ -8,6 +8,7 @@ use crate::game::server_side::{ServerTurn, acting_state::mob_key_of};
 use mod_api::{EntityId, LootDrops};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::nbt::Tag;
+use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::item_abilities::ability::SHEARS_HARVEST;
 use sunrise_gameplay_common::game::pick_entity_common::knot_bounds;
 #[allow(unused_imports)]
@@ -20,6 +21,7 @@ use sunrise_sim::mobs::leash::{self, Holder};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
     cold::ColdBase,
+    family::Family,
     key::EntityKey,
 };
 
@@ -51,6 +53,18 @@ fn knot_key_at(lp: &ServerTurn, fence: [i32; 3]) -> Option<EntityKey> {
 fn knot_key_by_id(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
     let key = lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()?;
     lp.common.lv.bodies.knots.contains(key).then_some(key)
+}
+
+/// The key of the explicitly summoned or loaded `minecraft:leash_knot` with entity id `id`.
+fn explicit_knot_key_by_id(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
+    let key = lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()?;
+    lp.common
+        .lv
+        .bodies
+        .others
+        .get(key)
+        .filter(|other| other.knot_check.is_some())
+        .map(|_| key)
 }
 
 /// The entity id of the knot tied on `fence`.
@@ -85,11 +99,12 @@ impl crate::game::ServerGame<'_> {
         }
         fences
     }
-    /// `Entity.discard` or `kill` of the knot `key`: out of the store and its column, scoreboard and tables told; its id.
+    /// `Entity.discard` or `kill` of the knot `key` held in `family`'s column: out of the store and its column, scoreboard and tables told; its id.
     fn retire_knot(
         &mut self,
         lp: &mut ServerTurn,
         key: EntityKey,
+        family: Family,
         reason: RemovalReason,
     ) -> Option<u32> {
         let base = lp.common.lv.store.base(key).filter(|b| !b.is_removed())?;
@@ -105,7 +120,7 @@ impl crate::game::ServerGame<'_> {
             })
         );
         self.edit_server(lp).remove(key, reason);
-        lp.common.lv.bodies.knots.remove(key);
+        lp.common.lv.bodies.remove(family, key);
         self.common
             .score
             .board
@@ -114,8 +129,8 @@ impl crate::game::ServerGame<'_> {
         Some(id)
     }
     /// [`Self::retire_knot`], then mods are told the knot left.
-    fn discard_knot(&mut self, lp: &mut ServerTurn, key: EntityKey) {
-        if let Some(id) = self.retire_knot(lp, key, RemovalReason::Discarded) {
+    fn discard_knot(&mut self, lp: &mut ServerTurn, key: EntityKey, family: Family) {
+        if let Some(id) = self.retire_knot(lp, key, family, RemovalReason::Discarded) {
             self.native_entity_left(lp, id);
         }
     }
@@ -132,7 +147,7 @@ impl crate::game::ServerGame<'_> {
             .map(|(key, _)| key)
             .collect();
         for key in untied {
-            self.discard_knot(lp, key);
+            self.discard_knot(lp, key, Family::Knot);
         }
     }
     /// `LeashFenceKnotEntity.notifyLeasheeRemoved`: only a knot losing a
@@ -160,7 +175,7 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if let Some(key) = knot_key_at(lp, fence) {
-            self.discard_knot(lp, key);
+            self.discard_knot(lp, key, Family::Knot);
         }
     }
     /// `LeashFenceKnotEntity.getOrCreateKnot` → `createKnot`: the first lead
@@ -235,7 +250,7 @@ impl crate::game::ServerGame<'_> {
             .filter(|(_, boat)| boat.leash == holder)
             .filter_map(|(boat, _)| id_of(lp, boat))
             .collect();
-        self.retire_knot(lp, key, RemovalReason::Killed);
+        self.retire_knot(lp, key, Family::Knot, RemovalReason::Killed);
         for id in mobs {
             if mob_key_of(lp, id)
                 .and_then(|key| lp.common.lv.bodies.mobs.get(key))
@@ -291,25 +306,60 @@ impl crate::game::ServerGame<'_> {
         }
         knot.check_interval = 0;
         let fence = knot.fence;
+        if !self.fence_stands(lp, fence) {
+            let at = leash::knot_state(fence).position.components();
+            self.discard_knot(lp, key, Family::Knot);
+            // LeashFenceKnotEntity.dropItem plays LEAD_UNTIED; it drops no lead item.
+            self.lead_sound("untied", at);
+        }
+        Ok(())
+    }
+    /// `BlockAttachedEntity.tick` for an explicitly summoned or loaded knot: the same fence check every 100 ticks.
+    pub fn tick_explicit_knot_body(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+    ) -> sunrise_game_data::Result<()> {
+        let Some(check) = lp
+            .common
+            .lv
+            .bodies
+            .others
+            .get_mut(key)
+            .and_then(|other| other.knot_check.as_mut())
+        else {
+            return Ok(());
+        };
+        // Vanilla compares the old postincrement value: first check is tick 101.
+        if *check < 100 {
+            *check += 1;
+            return Ok(());
+        }
+        *check = 0;
+        let Some(position) = lp.common.lv.store.base(key).map(|base| base.position()) else {
+            return Ok(());
+        };
+        let block = BlockPos::containing(position);
+        if !self.fence_stands(lp, [block.x, block.y, block.z]) {
+            self.discard_knot(lp, key, Family::Other);
+            // LeashFenceKnotEntity.dropItem plays LEAD_UNTIED; it drops no lead item.
+            self.lead_sound("untied", position.components());
+        }
+        Ok(())
+    }
+    /// Whether the block at `fence` is still in `#minecraft:fences`.
+    fn fence_stands(&self, lp: &ServerTurn, fence: [i32; 3]) -> bool {
         let state = self
             .common
             .res
             .facts()
             .get(lp.common.lv.world.block(fence[0], fence[1], fence[2]));
-        let standing = self
-            .common
+        self.common
             .res
             .items()
             .block_tags
             .get("minecraft:fences")
-            .is_some_and(|f| f.contains(&*state.name));
-        if !standing {
-            let at = leash::knot_state(fence).position.components();
-            self.discard_knot(lp, key);
-            // LeashFenceKnotEntity.dropItem plays LEAD_UNTIED; it drops no lead item.
-            self.lead_sound("untied", at);
-        }
-        Ok(())
+            .is_some_and(|f| f.contains(&*state.name))
     }
     /// `Leashable.canHaveALeashAttachedTo` for the mob `key` and a holder whose box centre is `center`.
     pub fn can_attach_lead(&self, lp: &ServerTurn, key: EntityKey, center: glam::DVec3) -> bool {
@@ -639,30 +689,53 @@ impl crate::game::ServerGame<'_> {
             }
         }
     }
-    /// `LeashFenceKnotEntity.hurtServer` -> `kill` and `dropItem` for a knot.
+    /// `LeashFenceKnotEntity.hurtServer` -> `kill` and `dropItem` for a natural or explicit knot.
     pub(in crate::game::server_side) fn break_leash_knot(
         &mut self,
         lp: &mut ServerTurn,
         id: u32,
         source: Option<Target>,
     ) -> bool {
-        let Some(key) = knot_key_by_id(lp, id) else {
+        let (key, family) = if let Some(key) = knot_key_by_id(lp, id) {
+            (key, Family::Knot)
+        } else if let Some(key) = explicit_knot_key_by_id(lp, id) {
+            (key, Family::Other)
+        } else {
             return false;
         };
-        let Some(fence) = lp.common.lv.bodies.knots.get(key).map(|knot| knot.fence) else {
+        let Some(at) = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .map(|base| base.position().components())
+        else {
             return false;
         };
-        let at = leash::knot_state(fence).position.components();
-        if let Some(id) = self.retire_knot(lp, key, RemovalReason::Killed) {
+        if let Some(id) = self.retire_knot(lp, key, family, RemovalReason::Killed) {
             self.native_entity_left(lp, id);
         }
         self.entity_killed_event_by(lp, at, source);
         self.lead_sound("untied", at);
         true
     }
-    /// Holders read from a save become real once the entity is found; a
-    /// holder that never shows up drops the lead after 100 ticks.
+    /// The level's lead sweeps, then every mob's pending holder restore.
     pub fn tick_leads(&mut self, lp: &mut ServerTurn) {
+        self.tick_lead_sweeps(lp);
+        let keys: Vec<EntityKey> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, _)| key)
+            .collect();
+        for key in keys {
+            self.restore_mob_leash(lp, key);
+        }
+    }
+    /// Level-wide lead sweeps: leads whose knot is gone are released, and corpses' killers forgotten.
+    pub(crate) fn tick_lead_sweeps(&mut self, lp: &mut ServerTurn) {
         // A knot killed since the last tick takes the leads tied to it along.
         let (mut mobs, mut boats) = (Vec::new(), Vec::new());
         for (key, m) in lp.common.lv.bodies.mobs.iter() {
@@ -706,6 +779,19 @@ impl crate::game::ServerGame<'_> {
                         .is_some_and(|m| !m.removed)
             });
         }
+    }
+    /// Resolves a mob's saved leash holder, dropping the lead after 100 ticks if missing.
+    pub(crate) fn restore_mob_leash(&mut self, lp: &mut ServerTurn, key: EntityKey) {
+        let Some(pending) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .and_then(|m| m.extra.leash_pending)
+        else {
+            return;
+        };
         let player_uuid = self.common.level.player_uuid.unwrap_or([0, 0, 0, 1]);
         let owner_uuid = self
             .server
@@ -719,70 +805,50 @@ impl crate::game::ServerGame<'_> {
                     .and_then(|h| h.hub.singleplayer_owner)
             })
             .map(sunrise_sim::lan::playerdata::uuid_ints);
-        let keys: Vec<EntityKey> = lp
+        let holder = resolve_pending_leash(
+            pending,
+            player_uuid,
+            owner_uuid,
+            |u| {
+                self.server.lan.as_ref().is_some_and(|h| {
+                    h.hub
+                        .guests
+                        .iter()
+                        .any(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == u)
+                })
+            },
+            |u| self.mob_by_uuid(lp, u),
+            |u| self.boat_by_uuid(lp, u),
+            |u| self.knot_by_uuid(lp, u),
+        );
+        if let Some((Holder::Knot(_), _)) = holder {
+            self.forget_untied_knots(lp);
+        }
+        if let Some((h, player)) = holder {
+            let knot_id = if let Holder::Knot(fence) = h {
+                Some(self.tie_knot(lp, fence))
+            } else {
+                None
+            };
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                if h == Holder::Player {
+                    m.extra.leash_player = player;
+                }
+                m.extra.leash = Some(h);
+                m.extra.leash_knot_id = knot_id;
+                m.extra.leash_pending = None;
+            }
+        } else if let Some(m) = lp
             .common
             .lv
             .bodies
             .mobs
-            .iter()
-            .map(|(key, _)| key)
-            .collect();
-        for key in keys {
-            let Some(pending) = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(key)
-                .and_then(|m| m.extra.leash_pending)
-            else {
-                continue;
-            };
-            let holder = resolve_pending_leash(
-                pending,
-                player_uuid,
-                owner_uuid,
-                |u| {
-                    self.server.lan.as_ref().is_some_and(|h| {
-                        h.hub
-                            .guests
-                            .iter()
-                            .any(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid) == u)
-                    })
-                },
-                |u| self.mob_by_uuid(lp, u),
-                |u| self.boat_by_uuid(lp, u),
-                |u| self.knot_by_uuid(lp, u),
-            );
-            if let Some((Holder::Knot(_), _)) = holder {
-                self.forget_untied_knots(lp);
-            }
-            if let Some((h, player)) = holder {
-                let knot_id = if let Holder::Knot(fence) = h {
-                    Some(self.tie_knot(lp, fence))
-                } else {
-                    None
-                };
-                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                    if h == Holder::Player {
-                        m.extra.leash_player = player;
-                    }
-                    m.extra.leash = Some(h);
-                    m.extra.leash_knot_id = knot_id;
-                    m.extra.leash_pending = None;
-                }
-            } else if let Some(m) = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(key)
-                .filter(|m| m.age > 100)
-            {
-                m.extra.leash_pending = None;
-                if let Some(at) = lp.common.lv.store.base(key).map(|b| b.position()) {
-                    self.drop_lead_item(lp, at.components());
-                }
+            .get_mut(key)
+            .filter(|m| m.age > 100)
+        {
+            m.extra.leash_pending = None;
+            if let Some(at) = lp.common.lv.store.base(key).map(|b| b.position()) {
+                self.drop_lead_item(lp, at.components());
             }
         }
     }

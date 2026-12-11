@@ -1228,12 +1228,29 @@ pub fn run_component_harness_on_server(
         .spawn(move || {
             let run = || -> Result<()> {
                 let mut server = server_game(&res, pack, options, settings, profile_resolver)?;
-                server.with_turn(|server, lp| match fixture {
-                    ComponentHarness::Dispenser(spec) => server.dispense_fixture(lp, &spec),
-                    ComponentHarness::Sculk(spec) => server.sculk_fixture(lp, &spec),
-                    ComponentHarness::HotPaths(output) => server.hot_paths(lp, &output),
-                    ComponentHarness::BoatAuthorityAttacks(dir, out) => {
-                        server.run_boat_authority_attacks(lp, &dir, &out)
+                server.with_turn(|server, lp| {
+                    let root = server.common.options.resources.clone();
+                    // The harness world is empty: no saved folder, so only the built-in packs load.
+                    let world = std::env::temp_dir().join("sunrise-component-harness-world");
+                    let stack = crate::game::server_side::functions::pack_stack(
+                        &world,
+                        &root,
+                        &sunrise_assets::resource_source::ResourceSource::directory(root.clone()),
+                        &Default::default(),
+                        false,
+                        &[],
+                        &[],
+                    );
+                    let staged = server.stage_world_tables(lp, &stack, false, &root)?;
+                    server.server.world_tables.0 = staged.tables;
+                    server.common.health_resources = staged.health;
+                    match fixture {
+                        ComponentHarness::Dispenser(spec) => server.dispense_fixture(lp, &spec),
+                        ComponentHarness::Sculk(spec) => server.sculk_fixture(lp, &spec),
+                        ComponentHarness::HotPaths(output) => server.hot_paths(lp, &output),
+                        ComponentHarness::BoatAuthorityAttacks(dir, out) => {
+                            server.run_boat_authority_attacks(lp, &dir, &out)
+                        }
                     }
                 })
             };

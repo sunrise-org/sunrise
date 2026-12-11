@@ -4,7 +4,10 @@
 //! moment vanilla draws them. The item entities they make are added to the
 //! world as soon as the behaviour returns, within the same tick.
 use super::GameLevel;
-use crate::game::loot_facts::{level_id_for_loan, loot_operands};
+use crate::game::loot_facts::{
+    EntityReadScope, PlayerLootReads, StoreEntityReads, level_id_for_loan, loot_operands,
+};
+use crate::game::server_side::acting_state::entity_key_of;
 use crate::game::server_side::level_loan::LevelLoanScope;
 use mod_api::{EntityId, EntityRef, Incarnation};
 use sunrise_core::geometry::Vec3;
@@ -22,7 +25,8 @@ use sunrise_items::items::{BlockLootRoll, ItemStack};
 use sunrise_level::containers::BlockEntity;
 use sunrise_level::world::loan::RandomLoan;
 use sunrise_world::loot::access::{
-    LootError, LootFacts, LootNbtRead, LootOps, LootParam, LootStreams, ParamSet,
+    LootEntityFacts, LootEntityReads as _, LootError, LootFacts, LootNbtRead, LootOps, LootParam,
+    LootStreams, ParamSet,
 };
 use sunrise_world::loot::{LootAbilityTool, LootToolAccess, eval};
 use sunrise_world::registry::BlockStateId;
@@ -35,14 +39,34 @@ struct ServerTableRoll<'r> {
     tool: Option<&'r ItemStack>,
     roll: BlockLootRoll<'r>,
     entity: Option<Compound>,
+    this: Option<OwnedEntityFacts>,
     interacting: Option<&'r OwnedEntityFacts>,
 }
 
 fn entity_compound(source: Option<&sunrise_world::loot::copy::BlockSource>) -> Option<Compound> {
     source.and_then(|source| match &source.nbt {
-        Tag::Compound(compound) => Some(compound.clone()),
+        Tag::Compound(compound) => {
+            let mut compound = compound.clone();
+            if !source.components.is_empty() {
+                compound.insert(
+                    "components".into(),
+                    Tag::Compound(source.components.clone()),
+                );
+            }
+            Some(compound)
+        }
         _ => None,
     })
+}
+
+fn owned_facts(facts: LootEntityFacts<'_>, team: Option<&str>) -> OwnedEntityFacts {
+    OwnedEntityFacts {
+        row: facts.row,
+        uuid: facts.uuid,
+        pos: facts.pos,
+        flags: facts.flags,
+        team: team.map(str::to_owned),
+    }
 }
 
 /// Lets `say` change each use's run of `spawns`, newest first so the earlier
@@ -152,6 +176,7 @@ impl crate::game::ServerGame<'_> {
             });
         }
         let empty = ItemStack::new("minecraft:air", 0);
+        let this = entity.and_then(|id| self.block_loot_this(lp, id));
         let request = ServerTableRoll {
             table: None,
             pos,
@@ -159,6 +184,7 @@ impl crate::game::ServerGame<'_> {
             tool: Some(roll.held.unwrap_or(&empty)),
             roll,
             entity: entity_compound(source.as_deref()),
+            this,
             interacting: None,
         };
         self.roll_server_table(lp, request)
@@ -176,6 +202,7 @@ impl crate::game::ServerGame<'_> {
             tool,
             roll,
             entity,
+            this,
             interacting,
         } = request;
         let registry = self.common.pack.assets.registry;
@@ -210,6 +237,7 @@ impl crate::game::ServerGame<'_> {
                     (true, LootParam::Origin),
                     (block.is_some(), LootParam::BlockState),
                     (nbt.is_some(), LootParam::BlockEntity),
+                    (this.is_some(), LootParam::ThisEntity),
                     (tool.is_some(), LootParam::Tool),
                     (roll.explosion.is_some(), LootParam::ExplosionRadius),
                     (interacting.is_some(), LootParam::InteractingEntity),
@@ -224,7 +252,7 @@ impl crate::game::ServerGame<'_> {
                         f64::from(pos[1]) + 0.5,
                         f64::from(pos[2]) + 0.5,
                     )),
-                    this: None,
+                    this: this.as_ref().map(OwnedEntityFacts::as_facts),
                     interacting: interacting.map(OwnedEntityFacts::as_facts),
                     target: None,
                     attacker: None,
@@ -345,6 +373,7 @@ impl crate::game::ServerGame<'_> {
             tool: held,
             roll: BlockLootRoll::default(),
             entity: entity_compound(source.as_deref()),
+            this: None,
             interacting: interacting.as_ref(),
         };
         self.roll_server_table(lp, request)
@@ -421,6 +450,39 @@ impl crate::game::ServerGame<'_> {
                 }))
             },
         )
+    }
+    /// `THIS_ENTITY` of a block roll by its wire id, copied out: the host's player, a guest, or a live store entity.
+    fn block_loot_this(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<OwnedEntityFacts> {
+        if self.player_identity(lp).is_some_and(|(_, host)| host == id) {
+            return self.acting_loot_facts(lp);
+        }
+        let tags = self.server.world_tables.0.as_ref()?.tag_generation();
+        let guest = self
+            .server
+            .lan
+            .iter()
+            .flat_map(|lan| &lan.hub.guests)
+            .find(|guest| u32::try_from(guest.entity_id).ok() == Some(id));
+        if let Some(guest) = guest {
+            let view = self.view_player(lp, guest.player).ok()?;
+            let reads = PlayerLootReads::new(view, tags, &self.common.score, &guest.name, None)?;
+            return Some(owned_facts(reads.facts()?, reads.team()));
+        }
+        let key = entity_key_of(lp, id)?;
+        let level = &lp.common.lv;
+        let baby = level.bodies.mobs.get(key).is_some_and(|mob| mob.is_baby());
+        let scope = EntityReadScope {
+            level,
+            tags,
+            scores: &self.common.score,
+            variants: self.world_variants(),
+        };
+        let reads = StoreEntityReads::new(scope, key, baby)?;
+        Some(owned_facts(reads.facts(), reads.team()))
     }
     /// The handle of `LootContextParams.THIS_ENTITY`, by its id.
     pub(in crate::game) fn loot_entity_ref(&self, id: Option<u32>) -> Option<EntityRef> {

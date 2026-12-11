@@ -545,13 +545,20 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         uuid: [i32; 4],
     ) -> Option<[i32; 3]> {
-        let key = lp
-            .common
-            .lv
+        let lv = &lp.common.lv;
+        let key = lv
             .store
             .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(uuid))?
             .entity_key()?;
-        lp.common.lv.bodies.knots.get(key).map(|knot| knot.fence)
+        if let Some(knot) = lv.bodies.knots.get(key) {
+            return Some(knot.fence);
+        }
+        lv.bodies
+            .others
+            .get(key)
+            .filter(|other| other.knot_check.is_some())?;
+        let block = sunrise_core::position::BlockPos::containing(lv.store.base(key)?.position());
+        Some([block.x, block.y, block.z])
     }
 
     /// The boats on the acting player's lead within 32 blocks of a point

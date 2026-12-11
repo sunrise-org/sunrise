@@ -145,6 +145,9 @@ impl crate::game::ServerGame<'_> {
             b.wear_off_hurt();
         }
         self.sync_boat_slots(lp, key);
+        if self.boat_fire_tick(lp, key) || self.boat_below_world(lp, key) {
+            return Ok(());
+        }
         let driven = !self.server_boat_can_simulate_movement(lp, id);
         if !driven {
             let from = pos;
@@ -423,6 +426,23 @@ impl crate::game::ServerGame<'_> {
             "minecraft:soul_fire" => Some(2.0),
             _ => None,
         }
+    }
+    /// `Entity.baseTick` on a burning boat `key`: 1 fire damage every 20 ticks (none in lava), then a tick burns down; true when the fire broke it.
+    pub(in crate::game::server_side) fn boat_fire_tick(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+    ) -> bool {
+        let Some((base, b)) = boat_row(lp, key) else {
+            return false;
+        };
+        let fire = base.fire_ticks;
+        if fire <= 0 {
+            return false;
+        }
+        let burn = fire % 20 == 0 && !self.in_lava(lp, b.bounds_at(base.position()));
+        self.set_store_fire_ticks(lp, key, fire - 1);
+        burn && self.burn_boat(lp, key, 1.0, "minecraft:on_fire")
     }
     /// The fire of the two `applyEffectsFromBlocks` in `AbstractBoat.tick`; true when the fire broke the boat.
     pub(in crate::game::server_side) fn boat_fire_passes(

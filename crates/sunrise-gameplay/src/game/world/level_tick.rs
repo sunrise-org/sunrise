@@ -1,6 +1,7 @@
 //! The level tick (`tick_world`) that walks `LEVEL_SCHEDULE`, and the entity walk with its level-wide residual (`tick_mobs`).
 use super::tick_schedule::{LEVEL_SCHEDULE, Phase, Step};
 use super::*;
+use sunrise_gameplay_common::game::creatures::ModGameExt1 as _;
 use sunrise_sim::tick_schedule::MobResidual;
 
 impl crate::game::ServerGame<'_> {
@@ -105,6 +106,16 @@ impl crate::game::ServerGame<'_> {
                         span("mods_joins_flush", || self.native_joins_flush(lp, false, 0));
                         span("mods_leaves_flush", || self.native_leaves_flush(lp));
                     }
+                    Step::ResolveEntityPortals => {
+                        sunrise_level::spans::time("entity_portals", || {
+                            self.find_entity_portals(lp);
+                            self.resolve_arrivals(lp);
+                        });
+                        self.drain_transfers(lp);
+                    }
+                    Step::HubLevelPass => {
+                        sunrise_level::spans::time("tick_lan", || self.tick_level_hub(lp));
+                    }
                     Step::Sleep => {
                         sunrise_level::spans::time("tick_sleep", || self.tick_sleep(lp));
                         span("sleep_status", || self.announce_sleep_status(lp));
@@ -188,12 +199,30 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         running: bool,
     ) -> Result<()> {
+        let mut primable = Vec::new();
         if running {
             span("push_carts", || self.push_carts(lp));
+            self.settle_hurt_teleports(lp)?;
+            lp.pl.attack_ticks = lp.pl.attack_ticks.wrapping_add(1);
+            self.refresh_gear_knockback_resistance(lp);
+            self.tick_spawners(lp);
+            self.common.creatures.ticked.clear();
+            if !lp.common.lv.bodies.mobs.is_empty() {
+                primable = self.sulfur_cubes_adopted_explosive(lp);
+            }
         }
         self.tick_entities_walk(lp, running)?;
         if running {
+            let mobs_present = !lp.common.lv.bodies.mobs.is_empty();
+            if mobs_present {
+                self.tick_skeleton_traps(lp);
+                self.villager_item_sense(lp);
+                self.villager_pickups(lp);
+            }
             self.deliver_walk_mob_outputs(lp)?;
+            if mobs_present {
+                self.finish_walk_mob_systems(lp, &primable)?;
+            }
             self.tick_vehicle_watch(lp);
             if self.common.is_logical_server() {
                 span("hoppers_catch_items", || self.hoppers_catch_items(lp));
@@ -201,6 +230,35 @@ impl crate::game::ServerGame<'_> {
             self.run_mob_residuals(lp);
             span("mods_leaves_flush", || self.native_leaves_flush(lp));
         }
+        Ok(())
+    }
+
+    /// The level-wide mob systems after the walk, the outbox's late events, and the size and rider settling; skipped on a level with no mobs.
+    fn finish_walk_mob_systems(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        primable: &[(u32, i32)],
+    ) -> Result<()> {
+        self.tick_allays(lp);
+        self.tick_pandas(lp);
+        self.tick_foxes(lp);
+        self.tick_dolphins(lp);
+        self.tick_mob_looting(lp);
+        self.tick_sniffer_server(lp);
+        self.piglin_pickups(lp);
+        self.sulfur_cube_pickups(lp);
+        self.sulfur_cube_power_priming(lp, primable);
+        let mut queued = Vec::new();
+        for (_, m) in lp.common.lv.bodies.mobs.iter_mut() {
+            queued.append(&mut m.outbox);
+        }
+        if !queued.is_empty() {
+            self.handle_mob_events(lp, queued)?;
+        }
+        self.settle_hurt_teleports(lp)?;
+        self.native_mob_sizes(lp);
+        self.native_entity_sizes(lp);
+        self.dismount_underwater_mob_riders(lp);
         Ok(())
     }
 

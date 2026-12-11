@@ -164,6 +164,8 @@ pub struct LanEventLevelState {
     pub block_events: Vec<([i32; 3], i32, i32, u32)>,
     pub entity_events: Vec<(i32, i8)>,
     pub(in crate::game::server_side) critical_hits: Vec<(Option<u32>, i32, bool)>,
+    /// Block log length recorded at this tick's chunk broadcast for the hub pass.
+    pub(in crate::game) blocks_sent: Option<usize>,
 }
 
 /// The server's half of a level: what `ServerState` holds per level.

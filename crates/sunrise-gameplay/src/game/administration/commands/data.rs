@@ -1142,11 +1142,11 @@ impl crate::game::ServerGame<'_> {
             return Ok(None);
         };
         // Check UUIDs only for the feature-eligible tree that will be published.
+        let level = lp.common.lv.store.instance();
+        let directory = self.server.levels.0.directory();
         if self.summon_tree_uuids(tree.tag()).into_iter().any(|u| {
-            lp.common
-                .lv
-                .store
-                .by_uuid(sunrise_sim::lan::playerdata::ints_uuid(u))
+            directory
+                .by_uuid(level, sunrise_sim::lan::playerdata::ints_uuid(u))
                 .is_some()
         }) {
             return Err(err("commands.summon.failed.uuid", &[]));

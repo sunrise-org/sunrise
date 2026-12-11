@@ -80,6 +80,8 @@ pub(crate) mod tests {
         );
         game.with_turn(|game, lp| {
             game.options.dedicated = Some(Vec::new());
+            game.native_lifecycle
+                .begin_open(Some(mod_api::Authority::IntegratedServer));
             // A world open publishes the registry snapshots; this game opens no world.
             game.install_root_registry_snapshots();
             // Entity ticking waits for every chunk within 2 columns

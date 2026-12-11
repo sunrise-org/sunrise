@@ -242,7 +242,7 @@ impl crate::game::ServerGame<'_> {
             && (alive || age <= ItemEntity::LIFETIME && state.pos.y >= void)
             && state.ticks.is_multiple_of(rate)
         {
-            self.merge_item_neighbours(lp, key);
+            self.merge_item_neighbours(lp, key, true);
         }
         let mut alive = alive
             || lp
@@ -372,12 +372,16 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// `ItemEntity.mergeWithNeighbours` for the item `key`, which has just ticked: neighbours come from the section query.
-    fn merge_item_neighbours(
+    /// `ItemEntity.mergeWithNeighbours` for the item `key`, neighbours from the section query; `age_is_ticked` when its tick already counted this tick's age, never for a teleport arrival (`ItemEntity.teleport`).
+    pub(in crate::game) fn merge_item_neighbours(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
+        age_is_ticked: bool,
     ) {
+        if !body_live(lp, key) {
+            return;
+        }
         let (Some(base), Some(me)) = (
             lp.common.lv.store.base(key),
             lp.common.lv.bodies.items.get(key),
@@ -386,7 +390,7 @@ impl crate::game::ServerGame<'_> {
         };
         let pos = base.position();
         let ticked_age = |item: &ItemEntity, is_me: bool| {
-            if is_me && item.age != i16::MIN as i32 {
+            if is_me && age_is_ticked && item.age != i16::MIN as i32 {
                 item.age.wrapping_sub(1)
             } else {
                 item.age
@@ -442,7 +446,8 @@ impl crate::game::ServerGame<'_> {
             {
                 continue;
             }
-            let this_is_to = that.stack.count >= this.stack.count;
+            // ItemEntity.tryToMerge: the smaller stack goes into the larger, into the other on a tie.
+            let this_is_to = that.stack.count < this.stack.count;
             let (to_key, from_key) = if this_is_to {
                 (key, other)
             } else {
@@ -463,7 +468,9 @@ impl crate::game::ServerGame<'_> {
             to.stack.count = (i64::from(to.stack.count) + moved) as u32;
             from.stack.count = (i64::from(from.stack.count) - moved) as u32;
             to.pickup_delay = to.pickup_delay.max(delay);
-            to.age = to_age.min(from_age).wrapping_add(i32::from(this_is_to));
+            to.age = to_age
+                .min(from_age)
+                .wrapping_add(i32::from(this_is_to && age_is_ticked));
             let emptied = from.stack.count == 0;
             self.sync_item_slots(lp, to_key, true);
             if emptied {

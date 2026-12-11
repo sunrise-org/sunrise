@@ -2,6 +2,7 @@
 
 use super::Result;
 use super::actors::{ActorRef, Actors as _, Located};
+use super::natural_spawning::NearestPlayers;
 use mod_api::EntityTypeKey;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::commands_common::target_id;
@@ -89,19 +90,30 @@ impl crate::game::ServerGame<'_> {
         }
         let mut hooks = self.native_tick_round(lp);
         let ticking = self.entity_ticking_area(lp);
+        if running {
+            self.tick_lead_sweeps(lp);
+        }
         let mut walk = lp.common.lv.store.begin_tick_walk();
         self.server
             .ordered
             .begin(TickRound::new(walk.pass(), running), hooks.told);
+        let mut players = self.server.level_players_scratch.take();
+        if running {
+            self.fill_level_players(lp, &mut players);
+        }
+        let nearest = NearestPlayers::new(&players);
         let walked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut first_error = None;
             while let Some(at) = lp.common.lv.store.next_tick_occupant(&mut walk) {
-                if let Err(e) = self.tick_walk_root(lp, at, &ticking, &mut hooks) {
+                if let Err(e) = self.tick_walk_root(lp, at, &ticking, &mut hooks, &nearest) {
                     first_error.get_or_insert(e);
                 }
             }
             first_error
         }));
+        drop(nearest);
+        players.clear();
+        self.server.level_players_scratch.set(players);
         lp.common.lv.store.end_tick_walk(walk);
         let first_error = match walked {
             Ok(first_error) => first_error,
@@ -118,6 +130,7 @@ impl crate::game::ServerGame<'_> {
         at: ServerOccupant,
         ticking: &impl Fn(i32, i32) -> bool,
         hooks: &mut HookRound,
+        nearest: &NearestPlayers<'_>,
     ) -> Result<()> {
         let is_player = matches!(at, ServerOccupant::Player(_));
         if occupant_removed(lp, at) || (!self.server.ordered.round.running && !is_player) {
@@ -128,7 +141,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(());
             };
             if family_of(base.kind) == Family::Mob {
-                self.mob_check_despawn(lp, key);
+                self.mob_check_despawn(lp, key, nearest);
             }
             let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
                 return Ok(());
@@ -331,8 +344,8 @@ impl crate::game::ServerGame<'_> {
             Family::OminousSpawner => self.tick_ominous_spawner_body(lp, key),
             Family::Cloud => self.tick_cloud_body(lp, key),
             Family::Dragon => self.tick_dragon_body(lp, key),
-            // Display, marker and mod-registered rows have no tick of their own beyond the hooks told in the turn.
-            Family::Other => Ok(()),
+            // Display, marker and mod-registered rows tick only as an explicit leash knot; the hooks told in the turn are theirs.
+            Family::Other => self.tick_explicit_knot_body(lp, key),
             Family::General => self.tick_general_body(lp, key),
         }
     }
