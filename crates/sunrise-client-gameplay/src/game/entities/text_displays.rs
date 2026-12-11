@@ -876,22 +876,64 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
     ) {
         self.client_position_riders(lp);
-        if let Some(id) = self.local_vehicle() {
-            // LOOKUP
-            let index = sunrise_level::fast_hash::FxHashMap::default();
-            if let Some(at) = self.client_passenger_riding_position(lp, id, None, None, &index)
-                && let Some(p) = lp.common.pl.player.as_mut()
-            {
+        if let Some(id) = self.local_vehicle()
+            && let Some(seat) = self.seat_local_on_vehicle(lp, id, None, true)
+            && let Some(rider) = lp.common.pl.player.as_ref().map(|p| p.entity_id as u32)
+        {
+            self.pick_section_move(rider, seat.components());
+        }
+    }
+
+    /// Seats the local player on `vehicle`'s passenger point (`Entity.positionRider`): `lag` is how far that point trailed last tick, and a `teleport` leaves no previous seat.
+    pub(in crate::game) fn seat_local_on_vehicle(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        vehicle: u32,
+        lag: Option<glam::DVec3>,
+        teleport: bool,
+    ) -> Option<Vec3> {
+        // LOOKUP
+        let index = sunrise_level::fast_hash::FxHashMap::default();
+        let at = self.client_passenger_riding_position(lp, vehicle, None, None, &index)?;
+        let rider = lp.common.pl.player.as_ref()?.entity_id as u32;
+        let (seat, previous) = match self.remote_rider_position_override(lp, vehicle, rider) {
+            Some(seat) => (seat, None),
+            None => {
+                let p = lp.common.pl.player.as_ref()?;
                 let scale =
                     p.dimensions.width / sunrise_sim::pose::Pose::Standing.dimensions(1.0).width;
-                let (seat, _) = super::remote_vehicles::generic_player_seat(at, at, scale);
-                p.position = seat;
-                self.common.previous_position = seat;
-                // The rider's section follows its seat before the snap returns.
-                let rider = p.entity_id as u32;
-                self.pick_section_move(rider, seat.components());
+                let before = at + lag.unwrap_or_default();
+                let (seat, previous) =
+                    super::remote_vehicles::generic_player_seat(at, before, scale);
+                (seat, lag.map(|_| previous))
             }
-        }
+        };
+        self.place_local_rider(lp, vehicle, seat, previous, teleport);
+        Some(seat)
+    }
+
+    /// Puts the local player on `seat`, its previous position a teleport onto it on the first tick aboard or when `teleport`, else `previous` or where it stood.
+    pub(in crate::game) fn place_local_rider(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        vehicle: u32,
+        seat: Vec3,
+        previous: Option<Vec3>,
+        teleport: bool,
+    ) {
+        let Some(p) = lp.common.pl.player.as_mut() else {
+            return;
+        };
+        let first = teleport || self.common.posed_rider != Some(vehicle);
+        self.common.previous_position = if first {
+            seat
+        } else {
+            previous.unwrap_or(p.position)
+        };
+        self.common.posed_rider = Some(vehicle);
+        p.position = seat;
+        p.velocity = Vec3::ZERO;
+        p.fall_distance = 0.0;
     }
 
     /// `ClientLevel.isTickingEntity`: loaded chunk column membership on a remote client.

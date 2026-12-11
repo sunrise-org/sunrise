@@ -2310,6 +2310,7 @@ sunrise-client cut_layout::game::server_side::tnt::entity_collision_tests::tnt_s
 sunrise-client cut_layout::game::server_side::tnt::tests::live_data_commands_adopt_into_the_existing_tnt lib daily resources
 sunrise-client cut_layout::game::server_side::tnt::tests::portal_blast_sulfur_cube_uses_only_positive_cooldown lib daily resources
 sunrise-client cut_layout::game::server_side::tnt::tests::portal_transfer_ordinary_nbt_cannot_supply_runtime_immunity lib daily resources
+sunrise-client cut_layout::game::server_side::tnt::tests::portal_transfer_pending_arrival_does_not_save_transient_tnt_immunity lib daily resources
 sunrise-client cut_layout::game::server_side::tnt::tests::portal_transfer_tnt_state_follows_memory_but_not_saved_nbt lib daily resources
 sunrise-client cut_layout::game::client_side::trading_client::select_on_a_server_tests::picking_a_trade_on_a_server_moves_the_payment_here_too lib daily resources
 sunrise-client cut_layout::game::transactions::decision::engine::tests::actual_menu_cursor_aba_is_stale_and_undoes_a_nested_commit lib daily resources

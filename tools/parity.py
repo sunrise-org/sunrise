@@ -758,9 +758,20 @@ def java_sources(arguments):
     return sources
 
 
+def java_first_path():
+    """PATH with $JAVA_HOME/bin in front when JAVA_HOME has a java there, so `java` is the JDK JAVA_HOME names."""
+    path = os.environ.get("PATH", "")
+    home = os.environ.get("JAVA_HOME")
+    folder = os.path.join(home, "bin") if home else None
+    if not folder or not shutil.which("java", path=folder):
+        return path
+    return os.pathsep.join(entry for entry in (folder, path) if entry)
+
+
 def run_environment(reuse_oracles=False):
     environment = dict(os.environ, CARGO_TARGET_DIR=str(TARGET), PYTHONDONTWRITEBYTECODE="1", SUNRISE_NO_AUDIO="1", **PROFILE)
     environment.pop("CARGO_BUILD_JOBS", None)
+    environment["PATH"] = java_first_path()
     # tools/parity_shim.py stands in for java and javac and replays unchanged oracle runs. Not on Windows: a
     # program started without a shell is found there only as an .exe, and the shim's execv returns before the program.
     if reuse_oracles and os.name != "nt":
@@ -769,8 +780,8 @@ def run_environment(reuse_oracles=False):
             link = SHIM / name
             if not link.is_symlink():
                 link.symlink_to(ROOT / "tools" / "parity_shim.py")
-        environment.update(PARITY_SHIM_REAL_PATH=os.environ.get("PATH", ""), PARITY_SHIM_CACHE=str(STATE_DIR / "oracle-cache"),
-                           PATH=f"{SHIM}{os.pathsep}{os.environ.get('PATH', '')}")
+        environment.update(PARITY_SHIM_REAL_PATH=environment["PATH"], PARITY_SHIM_CACHE=str(STATE_DIR / "oracle-cache"),
+                           PATH=f"{SHIM}{os.pathsep}{environment['PATH']}")
     if reuse_oracles:
         environment["PARITY_WORLD_CACHE"] = str(SHARED / "worlds")
         environment.pop("PARITY_FRESH", None)

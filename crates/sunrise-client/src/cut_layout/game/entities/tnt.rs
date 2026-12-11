@@ -99,6 +99,28 @@ pub(crate) mod tests {
         Some(game)
     }
 
+    /// Stage the world's content tables, which a hit's damage tags read, as a world open does.
+    fn stage_fixture_world_tables(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut ServerTurn,
+    ) {
+        let resources = game.options.resources.clone();
+        let stack = sunrise_gameplay::game::functions::pack_stack(
+            &game.server.session.fixture_root_path(),
+            &resources,
+            &sunrise_assets::resource_source::ResourceSource::directory(resources.clone()),
+            &Default::default(),
+            false,
+            &[],
+            &[],
+        );
+        let staged = game
+            .stage_world_tables(lp, &stack, false, &resources)
+            .expect("stage test world tables");
+        game.server.world_tables.0 = staged.tables;
+        game.common.health_resources = staged.health;
+    }
+
     /// The live entity `id` names in this level.
     fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
         lp.common
@@ -235,6 +257,52 @@ pub(crate) mod tests {
     }
     #[test]
     #[ignore = "daily"]
+    fn portal_transfer_pending_arrival_does_not_save_transient_tnt_immunity() {
+        run_portal_transfer_pending_arrival_does_not_save_transient_tnt_immunity();
+    }
+    pub(crate) fn run_portal_transfer_pending_arrival_does_not_save_transient_tnt_immunity() {
+        sunrise_gameplay::game::native_entity_refs::tests::with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let entry = BlockPos::new(4, 64, 4);
+                game.add_primed_tnt(lp, entry, 0.0, 80, None, None);
+                let key = sole_tnt(lp);
+                let id = tnt_id(lp, key);
+                lp.common.lv.bodies.tnts.get_mut(key).unwrap().used_portal = true;
+                game.send_through_portal(lp, id, entry);
+                assert_eq!(game.server.portals.pending.len(), 1);
+                let records = game.entity_chunks(lp, &[(0, 0)].into(), false);
+                let saved = records
+                    .into_iter()
+                    .flat_map(|(_, tags)| tags)
+                    .find(|tag| {
+                        sunrise_sim::entity_nbt::kind(tag).as_deref() == Some("minecraft:tnt")
+                    })
+                    .expect("the waiting TNT is still a live saved entity");
+                for marker in [
+                    "sunrise:tnt_used_portal",
+                    "usedPortal",
+                    "used_portal",
+                    "UsedPortal",
+                ] {
+                    assert!(saved.get(marker).is_none(), "saved marker {marker}");
+                }
+                assert!(lp.common.lv.bodies.tnts.get(key).unwrap().used_portal);
+                game.load_tnt(lp, saved, None);
+                let reloaded = lp
+                    .common
+                    .lv
+                    .bodies
+                    .tnts
+                    .iter()
+                    .map(|(other, _)| other)
+                    .find(|other| *other != key)
+                    .expect("the saved TNT loads as a second entity");
+                assert!(!lp.common.lv.bodies.tnts.get(reloaded).unwrap().used_portal);
+            });
+        });
+    }
+    #[test]
+    #[ignore = "daily"]
     fn portal_blast_sulfur_cube_uses_only_positive_cooldown() {
         run_portal_blast_sulfur_cube_uses_only_positive_cooldown();
     }
@@ -268,6 +336,7 @@ pub(crate) mod tests {
         let mut resources = None;
         let mut game = server_game(&mut resources).expect("set SUNRISE_TEST_RESOURCES");
         game.with_turn(|game, lp| {
+            stage_fixture_world_tables(game, lp);
             game.start_audio_capture();
             let portal = game
                 .pack

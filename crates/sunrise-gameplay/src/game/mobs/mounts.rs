@@ -171,21 +171,6 @@ impl ServerGame<'_> {
         })
     }
 
-    /// The acting player starts riding the entity `id`; false when it refused.
-    pub(in crate::game) fn board_acting(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        id: u32,
-        cause: RideCause,
-    ) -> bool {
-        let (Some(rider), Some(vehicle)) = (self.acting_player_actor(lp), self.level_actor(lp, id))
-        else {
-            return false;
-        };
-        self.start_riding_actor(lp, rider, vehicle, false, cause)
-            .is_ok()
-    }
-
     /// The acting player stops riding its vehicle; true when it left.
     pub(in crate::game) fn leave_acting(
         &mut self,
@@ -526,7 +511,7 @@ impl ServerGame<'_> {
         lp.common.pl.yaw = m.yaw;
         lp.common.pl.mount.jump_ticks = 0;
         lp.common.pl.mount.jump_scale = 0.0;
-        self.board_acting(lp, id, RideCause::Interact);
+        self.start_riding(lp, id);
         true
     }
     /// `Pig.mobInteract` / `Strider.mobInteract`: saddle an adult, or ride a saddled mount with no passenger.
@@ -578,7 +563,7 @@ impl ServerGame<'_> {
         if m.species() == Species::Strider && m.fluids.eye_in_lava {
             return true;
         }
-        self.board_acting(lp, id, RideCause::Interact);
+        self.start_riding(lp, id);
         true
     }
     /// `Entity.interact` / `Mob.canShearEquipment` / `Mob.attemptToShearEquipment` / `Mob.shearItem`: the saddle of a `#can_equip_saddle` mob comes off before its mobInteract can ride it, with the saddle's shearing sound.

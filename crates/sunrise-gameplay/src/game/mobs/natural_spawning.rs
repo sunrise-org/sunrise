@@ -180,7 +180,7 @@ impl NewMob {
     }
 }
 
-/// A natural candidate taken out of its level by a veto or a transfer, kept whole for the pass.
+/// A natural candidate taken out of its level by a veto or a transfer, or refused for a UUID the level holds, kept whole for the pass.
 #[allow(dead_code)]
 pub(in crate::game) struct DetachedNaturalCandidate {
     base: EntityBase,
@@ -2482,7 +2482,16 @@ impl<'a> crate::game::ServerGame<'a> {
                 if turn == 0 {
                     primary_id = Some(body_id);
                 }
-                if turn == 0 && veto_admission {
+                // PersistentEntitySectionManager.addEntityUuid: a body whose UUID the level already holds is not added, and the pass goes on.
+                let refused = !(turn == 0 && veto_admission)
+                    && lp.common.lv.store.by_uuid(base.uuid_u128()).is_some();
+                if refused {
+                    log::warn!("UUID of added entity already exists: {}", body_id.get());
+                }
+                if refused && turn != 0 {
+                    continue;
+                }
+                if turn == 0 && (veto_admission || refused) {
                     self.server.natural_admission =
                         Some(NaturalAdmission::Detached(DetachedNaturalCandidate {
                             base,

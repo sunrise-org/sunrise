@@ -131,15 +131,12 @@ fn bind_tags(items: &Items) -> sunrise_client::Result<TagGeneration> {
     let entities = items.entity_type_tags.registry_source();
     let mut blocks: Vec<&str> = items.block_items.keys().map(String::as_str).collect();
     blocks.sort_unstable();
-    let mut damage: Vec<&str> = items
-        .damage_type_tag_order
-        .values()
-        .flatten()
-        .chain(items.component_registry.ids("minecraft:damage_type"))
+    let damage: Vec<&str> = items
+        .component_registry
+        .ids("minecraft:damage_type")
+        .iter()
         .map(String::as_str)
         .collect();
-    damage.sort_unstable();
-    damage.dedup();
     let item_ids: Vec<&str> = items.registry_order.iter().map(|id| &**id).collect();
     let sources = TagSources {
         damage_type: registry_source(&damage, items.damage_type_tag_order.iter())?,
@@ -611,13 +608,18 @@ pub fn main() -> sunrise_client::Result<()> {
     let assets = Assets::load(root)?;
     let registry = assets.registry;
     let facts = BlockFacts::load(root, registry)?;
-    let block_items = Items::load(
+    let mut block_items = Items::load(
         root,
         registry,
         &facts,
         &sunrise_world::loot::PackOverlay::NONE,
         &defaults,
     )?;
+    // The world's frozen damage registry, as world entry binds it after Items::load.
+    let damage =
+        sunrise_world::damage_source::Catalog::load(root, &sunrise_world::loot::PackOverlay::NONE)?;
+    Arc::make_mut(&mut block_items.enchantments).bind_damage_catalog(&damage);
+    block_items.bind_component_damage_catalog(&damage);
     let tags = bind_tags(&block_items)?;
     let registries = ItemRegistries::bind(&tags);
     let layout = ClockLayout::builtin();

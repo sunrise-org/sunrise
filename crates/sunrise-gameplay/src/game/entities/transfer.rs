@@ -3,6 +3,7 @@ use super::actors::ActorRef;
 use super::nether_portal::{ArrivalMotion, PortalLevelState, rotate_y};
 use super::server_travel::TravelCause;
 use crate::game::ServerGame;
+use crate::game::entity_initialization::TransferredEntityState;
 use crate::game::server_side::ServerTurn;
 use crate::game::server_side::levels::{LevelId, Levels};
 use mod_api::{__private::entity_types as vt, EntityId};
@@ -15,7 +16,8 @@ use sunrise_core::{
     nbt::{Compound, JavaString, Tag},
 };
 use sunrise_gameplay::teleport_transition::{Pose, Transition, absolute_pitch};
-use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
+use sunrise_gameplay_common::game::entity_initialization_common::EntityInitializationCommonGameExt1 as _;
+use sunrise_gameplay_common::game::native_entity_refs_common::{store_family, store_kind_id};
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::{
     lan::{PlayerKey, player_record::PlayerBody, track::ConnIncarnation},
@@ -2105,13 +2107,13 @@ impl GameTransferSteps<'_, '_> {
         }
     }
 
-    /// Callback-free settlement of what lives beside the store: family bodies, portal cooldowns and the root's arrival motion.
-    fn settle(&mut self, committed: &CommittedTransfer) {
+    /// Callback-free settlement of what lives beside the store: family bodies, portal cooldowns and the root's arrival motion; returns each arrival's taken runtime state by its new id.
+    fn settle(&mut self, committed: &CommittedTransfer) -> Vec<(u32, TransferredEntityState)> {
         let (from, to) = (committed.from(), committed.to());
         let mut moves: Vec<(EntityKey, EntityKey, u32, Option<u32>, Family, u16)> = Vec::new();
         {
             let Some(dest) = level_side(&mut self.game.server.levels.0, self.lp, to) else {
-                return;
+                return Vec::new();
             };
             for node in committed.nodes() {
                 let (
@@ -2168,7 +2170,7 @@ impl GameTransferSteps<'_, '_> {
             }
         } else {
             log::error!("transfer source {from:?} closed before its bodies settled");
-            return;
+            return Vec::new();
         }
         let root = committed
             .nodes()
@@ -2180,7 +2182,7 @@ impl GameTransferSteps<'_, '_> {
         {
             let Some(dest) = level_side(&mut self.game.server.levels.0, self.lp, to) else {
                 log::error!("transfer destination {to:?} closed before its bodies settled");
-                return;
+                return Vec::new();
             };
             for (&(_, dst, _, new, family, plan_index), (body, cooldown)) in
                 moves.iter().zip(lifted)
@@ -2215,22 +2217,16 @@ impl GameTransferSteps<'_, '_> {
                 }
             }
         }
-        if !taken.is_empty()
-            && let Some(dim) = dim_of(&self.game.server.levels.0, self.lp, to)
-        {
-            in_level(self.game, self.lp, dim, |g, lp| {
-                for (&(_, _, _, new, ..), state) in moves.iter().zip(taken) {
-                    if let Some(new) = new {
-                        g.adopt_transferred_entity_state(lp, new, state);
-                    }
-                }
-            });
-        }
+        let arrivals: Vec<(u32, TransferredEntityState)> = moves
+            .iter()
+            .zip(taken)
+            .filter_map(|(&(_, _, _, new, ..), state)| Some((new?, state)))
+            .collect();
         let (Some(arrival), Some(dst), Some(pin)) = (arrival, root_dest, committed.to_pin()) else {
-            return;
+            return arrivals;
         };
         if matches!(arrival.motion, ArrivalMotion::Keep) {
-            return;
+            return arrivals;
         }
         let pin = pin.clone();
         let state = &mut self.game.server;
@@ -2239,7 +2235,7 @@ impl GameTransferSteps<'_, '_> {
             .0
             .commit_parts(&mut self.lp.common.lv.store, from, to)
         else {
-            return;
+            return arrivals;
         };
         let mut edit = parts.dest.edit_server_direct(parts.directory, pin);
         if let Some((mut actor, _)) = edit.turn_view(dst) {
@@ -2250,6 +2246,7 @@ impl GameTransferSteps<'_, '_> {
                 ArrivalMotion::Set(motion) => motion,
             });
         }
+        arrivals
     }
 }
 
@@ -2403,7 +2400,7 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
     }
 
     fn publish(&mut self, committed: &mut CommittedTransfer, queue: &mut PublishQueue<'_>) {
-        self.settle(committed);
+        let arrivals = self.settle(committed);
         let levels = &self.game.server.levels.0;
         let (from, to) = (committed.from(), committed.to());
         let (from_dim, to_dim) = (dim_of(levels, self.lp, from), dim_of(levels, self.lp, to));
@@ -2414,6 +2411,7 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
             to,
             from_dim,
             to_dim,
+            arrivals,
         });
         self.forward_raised(queue);
     }
@@ -2434,6 +2432,8 @@ struct GamePublisher<'s, 'g> {
     to: LevelLifetime,
     from_dim: Option<Dim>,
     to_dim: Option<Dim>,
+    /// Each arrival's runtime state taken at settlement, by its new id, installed once its fresh copy is constructed.
+    arrivals: Vec<(u32, TransferredEntityState)>,
 }
 
 impl TransferPublisher for GamePublisher<'_, '_> {
@@ -2489,6 +2489,7 @@ impl TransferPublisher for GamePublisher<'_, '_> {
             return;
         };
         for node in committed {
+            self.arrive(dim, node);
             self.remount_root(dim, node);
             // ItemEntity.teleport: the arrived item merges with its new neighbours before it ticks there.
             if let ServerOccupant::Entity(key) = node.dest_occupant {
@@ -2503,6 +2504,51 @@ impl TransferPublisher for GamePublisher<'_, '_> {
 }
 
 impl GamePublisher<'_, '_> {
+    /// Cross-dimension arrival for one entity: construct the copy, restore the traveller's state, and join the destination level.
+    fn arrive(&mut self, dim: Dim, node: &CommittedNode) {
+        let (ServerOccupant::Entity(key), Some(new)) = (node.dest_occupant, node.dest_id) else {
+            return;
+        };
+        let new = new.get();
+        let state = self
+            .arrivals
+            .iter()
+            .position(|&(id, _)| id == new)
+            .map(|index| self.arrivals.swap_remove(index).1);
+        in_level(self.game, self.lp, dim, |g, lp| {
+            let Some((kind, family)) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .and_then(|base| Some((store_kind_id(base.kind)?, store_family(base.kind)?)))
+            else {
+                return;
+            };
+            // Not in the level until it joins: a spawn inside its construction must not announce it first.
+            g.common.native_lifecycle.admitting_joins.push(new);
+            let constructed = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                g.initialize_entity(lp, mod_api::Holder::Entity(new), kind);
+            }));
+            if let Some(state) = state {
+                if let Some(mut built) = g.common.entity_attachments.remove(&new)
+                    && built.has_index_binding()
+                {
+                    built.unbind_index();
+                    if let Some(slot) = lp.common.lv.bodies.attachment_lifetime_mut(family, key) {
+                        *slot = Default::default();
+                    }
+                }
+                g.adopt_transferred_entity_state(lp, new, state);
+            }
+            g.common.native_lifecycle.admitting_joins.pop();
+            if let Err(payload) = constructed {
+                std::panic::resume_unwind(payload);
+            }
+            g.announce_fresh_join(lp, key, new);
+        });
+    }
+
     /// Re-seats the root's server-player riders onto its newly arrived body.
     fn remount_root(&mut self, dim: Dim, node: &CommittedNode) {
         if node.plan_index != 0 {

@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -1324,6 +1325,27 @@ class RunnerSetupTests(unittest.TestCase):
         self.assertEqual((fresh["PARITY_FRESH"], fresh["PARITY_JAVA_CACHE"]), ("1", "0"))
         self.assertNotIn("PARITY_WORLD_CACHE", fresh)
         self.assertNotIn("PARITY_SHIM_CACHE", fresh)
+
+    def test_java_home_decides_which_java_a_harness_and_the_shim_run(self):
+        with tempfile.TemporaryDirectory() as temp:
+            jdk, system = Path(temp, "jdk"), Path(temp, "system")
+            for home in (jdk, system):
+                (home / "bin").mkdir(parents=True)
+                (home / "bin" / "java").write_text("#!/bin/sh\n", encoding="utf-8")
+                (home / "bin" / "java").chmod(0o755)
+            parity_state = dict(STATE_DIR=Path(temp, "state"), SHIM=Path(temp, "state", "shim"), SHARED=Path(temp, "shared"))
+            setup = {"JAVA_HOME": str(jdk), "PATH": f"{system / 'bin'}{os.pathsep}/usr/local/bin"}
+            with mock.patch.dict(os.environ, setup), mock.patch.multiple(parity, **parity_state):
+                reuse, fresh = parity.run_environment(True), parity.run_environment(False)
+            real = f"{jdk / 'bin'}{os.pathsep}{system / 'bin'}{os.pathsep}/usr/local/bin"
+            self.assertEqual(reuse["PARITY_SHIM_REAL_PATH"], real)
+            self.assertEqual(reuse["PATH"], f"{Path(temp, 'state', 'shim')}{os.pathsep}{real}")
+            self.assertEqual(fresh["PATH"], real)
+            self.assertEqual(shutil.which("java", path=fresh["PATH"]), str(jdk / "bin" / "java"))
+            with mock.patch.dict(os.environ, {**setup, "JAVA_HOME": str(Path(temp, "missing"))}):
+                self.assertEqual(parity.java_first_path(), setup["PATH"])
+            with mock.patch.dict(os.environ, {**setup, "JAVA_HOME": ""}):
+                self.assertEqual(parity.java_first_path(), setup["PATH"])
 
 
 class SoloTests(unittest.TestCase):

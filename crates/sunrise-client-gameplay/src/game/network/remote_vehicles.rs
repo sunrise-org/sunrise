@@ -15,7 +15,7 @@ use sunrise_gameplay_common::game::{
     boats_common::{BoatStatusGameExt as _, BoatsCommonGameExt1 as _},
     creatures::ModGameExt1 as _,
     entity_sections::EntitySectionsGameExt1 as _,
-    minecarts::MinecartRailGameExt as _,
+    minecarts::{CartKind, MinecartRailGameExt as _, player_cart_seat},
     mounts_common::charge_mount_jump_state,
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
     native_hooks::can_start_swimming::SprintGameExt as _,
@@ -519,15 +519,74 @@ impl crate::game::ClientGame<'_> {
         let Some(vehicle) = self.local_vehicle_key() else {
             return false;
         };
+        // Settle an invisible seat riding a moving avatar before reading it.
+        self.client_position_riders(lp);
         let jump = self.charge_jump(lp, keys);
-        if lp.common.lv.bodies.mobs.contains(vehicle) {
-            if self.controls_vehicle(vehicle) {
+        let drives = if lp.common.lv.bodies.mobs.contains(vehicle) {
+            let drives = self.controls_vehicle(vehicle);
+            if drives {
                 self.drive_mount(lp, vehicle, keys, jump);
             }
+            drives
         } else if lp.common.lv.bodies.boats.contains(vehicle) {
             self.ride_boat(lp, vehicle, keys);
+            true
+        } else {
+            false
+        };
+        if !drives {
+            self.seat_local_rider(lp, vehicle);
         }
         true
+    }
+
+    /// Seat the local player on a vehicle this client does not move: a minecart's seat, else the vehicle's passenger point.
+    fn seat_local_rider(&mut self, lp: &mut crate::game::ClientTurn, vehicle: EntityKey) {
+        let Some(wire) = self.client.replicas.wire_of_key(vehicle).map(EntityId::get) else {
+            return;
+        };
+        if lp.common.lv.bodies.carts.contains(vehicle) {
+            let rotate = self.minecart_improvements()
+                && self.client.settings.file.bool("rotateWithMinecart");
+            if let Some(cart) = lp.common.lv.bodies.carts.get_mut(vehicle) {
+                cart.passenger_yaw_delta = 0.0;
+                if rotate && cart.kind == CartKind::Rideable {
+                    crate::game::client_side::minecarts_client::rotate_passenger(
+                        cart,
+                        &mut lp.common.pl.yaw,
+                    );
+                }
+            }
+            if let Some(at) = self
+                .client
+                .replica_store
+                .view()
+                .base(vehicle)
+                .map(EntityBase::position)
+            {
+                self.place_local_rider(lp, wire, player_cart_seat(at), None, false);
+            }
+            return;
+        }
+        let lag = self.vehicle_seat_lag(lp, vehicle, wire);
+        self.seat_local_on_vehicle(lp, wire, lag, false);
+    }
+
+    /// How far a display's or armor stand's passenger point trailed last tick: where it sat then, less where it sits now.
+    fn vehicle_seat_lag(
+        &self,
+        lp: &crate::game::ClientTurn,
+        vehicle: EntityKey,
+        wire: u32,
+    ) -> Option<glam::DVec3> {
+        if let Some(display) = self.display(wire as i32) {
+            return Some(display.previous_position() - display.position());
+        }
+        lp.common.lv.bodies.armor_stands.get(vehicle)?;
+        let old = self.client.replicas.live_pose(vehicle)?.old_pos;
+        let now = self.client.replica_store.view().base(vehicle)?.position();
+        let delta = old.subtract(now);
+        Some(glam::DVec3::new(delta.x, delta.y, delta.z))
     }
 
     fn ride_boat(&mut self, lp: &mut crate::game::ClientTurn, vehicle: EntityKey, keys: Keys) {
@@ -760,7 +819,7 @@ impl crate::game::ClientGame<'_> {
             if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
                 b.tick_bubble_wobble();
             }
-            if !driven && let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
+            if let Some(b) = lp.common.lv.bodies.boats.get_mut(key) {
                 let random = self
                     .client
                     .replica_store

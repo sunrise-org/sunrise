@@ -144,6 +144,21 @@ pub(crate) fn run_continuing_wind_charge_keeps_tick_order_and_skips_relaunch_in_
                 game.build_registries();
                 game.set_allow_commands(true);
                 assert!(game.run_command(lp, "forceload add 0 0 15 47"));
+                let state = |name: &str| game.pack.assets.registry.default_state(name).unwrap();
+                // The witness's default flat world: the boats rest on its grass, as the walk ticks them.
+                let flat = [
+                    (-64, state("minecraft:bedrock")),
+                    (-63, state("minecraft:dirt")),
+                    (-62, state("minecraft:dirt")),
+                    (-61, state("minecraft:grass_block")),
+                ];
+                for (y, block) in flat {
+                    for x in 0..=15 {
+                        for z in 0..=47 {
+                            lp.common.lv.world.set(x, y, z, block).unwrap();
+                        }
+                    }
+                }
                 game.server.next_entity = 100;
                 let (z, breakers, boat_tag, w6_tag, a2_tag) = match case.as_str() {
                     "ctrl4" => (24.5, 4_u32, "boat_ctrl4", "w6_ctrl4", None),
@@ -201,8 +216,7 @@ pub(crate) fn run_continuing_wind_charge_keeps_tick_order_and_skips_relaunch_in_
                 }
                 game.native_joins_skip(lp);
                 assert_boat_matches_witness(&witness, game, lp, 0, boat_tag);
-                game.server.ticked_entities_through = u32::MAX;
-                game.tick_projectiles(lp).unwrap();
+                game.tick_entities_walk(lp, true).unwrap();
                 if case != "reversed" {
                     assert!(
                         observed.alone_ticks.lock().unwrap().contains(&85),
@@ -214,8 +228,7 @@ pub(crate) fn run_continuing_wind_charge_keeps_tick_order_and_skips_relaunch_in_
                     assert!(lp.common.lv.bodies.projectiles.iter().len() == 0);
                     assert_boat_matches_witness(&witness, game, lp, 1, boat_tag);
                     for tick in 2..=4 {
-                        game.server.ticked_entities_through = u32::MAX;
-                        game.tick_projectiles(lp).unwrap();
+                        game.tick_entities_walk(lp, true).unwrap();
                         assert!(wind_continuation_witness_26_3(&witness, tick, w6_tag).is_none());
                         assert!(lp.common.lv.bodies.projectiles.iter().len() == 0);
                         assert_boat_matches_witness(&witness, game, lp, tick, boat_tag);
@@ -281,8 +294,7 @@ pub(crate) fn run_continuing_wind_charge_keeps_tick_order_and_skips_relaunch_in_
                 };
                 check_tick(game, lp, 1);
                 for tick in 2..=4 {
-                    game.server.ticked_entities_through = u32::MAX;
-                    game.tick_projectiles(lp).unwrap();
+                    game.tick_entities_walk(lp, true).unwrap();
                     check_tick(game, lp, tick);
                 }
                 assert_eq!(*observed.launches.lock().unwrap(), expected_launches);

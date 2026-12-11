@@ -379,7 +379,8 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         age_is_ticked: bool,
     ) {
-        if !body_live(lp, key) {
+        // ItemEntity.isMergable asks isAlive: a stack a handle discarded is gone before the removal sweep.
+        if crate::game::ordered_tick::entity_removed(lp, key) {
             return;
         }
         let (Some(base), Some(me)) = (
@@ -421,10 +422,10 @@ impl crate::game::ServerGame<'_> {
             },
         );
         for other in near {
-            if !body_live(lp, key) {
+            if crate::game::ordered_tick::entity_removed(lp, key) {
                 break;
             }
-            if !body_live(lp, other) {
+            if crate::game::ordered_tick::entity_removed(lp, other) {
                 continue;
             }
             let Some(other_pos) = lp.common.lv.store.base(other).map(|b| b.position()) else {

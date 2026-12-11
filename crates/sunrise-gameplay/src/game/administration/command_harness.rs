@@ -266,6 +266,39 @@ impl ServerGame<'_> {
             std::thread::sleep(Duration::from_millis(2));
         }
     }
+    /// Stream until idle and every block-ticking spawn candidate is a ticking chunk.
+    #[cfg(feature = "state-digest")]
+    fn harness_settle_ticking(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        deadline: Instant,
+    ) -> Result<()> {
+        loop {
+            self.lan_update_streaming(lp);
+            self.server_update_world(lp);
+            self.update_chunk_tickets(lp);
+            let level = &mut *lp.lv;
+            let world = &lp.common.lv.world;
+            let tickets = &mut level.chunk_ticking.tickets;
+            let levels = tickets.levels();
+            let waiting = tickets
+                .spawn_candidates()
+                .filter(|c| {
+                    levels.loaded_ticking(c.x, c.z) && !super::ticking_chunk(world, c.x, c.z)
+                })
+                .count();
+            if waiting == 0 && !lp.lv.streaming.busy() {
+                return Ok(());
+            }
+            if Instant::now() > deadline {
+                return Err(format!(
+                    "command harness: {waiting} block-ticking spawn candidates are not ticking chunks"
+                )
+                .into());
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
     pub(in crate::game::server_side) fn run_command_harness(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -328,6 +361,7 @@ impl ServerGame<'_> {
                         .as_bool()
                         .ok_or("state_transcript: missing boolean `on`")?;
                     if enabled && transcript.is_none() {
+                        self.harness_owner(lp, |g, lp| g.harness_settle_ticking(lp, deadline))?;
                         transcript = Some(super::state_transcript::TranscriptWriter::open(
                             self,
                             script_text.as_bytes(),
