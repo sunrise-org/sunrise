@@ -1303,6 +1303,7 @@ impl LevelAccess for GameLevel<'_> {
             && let Some(log) = &mut self.world.block_log
         {
             log.push((pos.x, pos.y, pos.z));
+            self.world.pend_block_change((pos.x, pos.y, pos.z));
         }
         // Vanilla's full chunk status, not the stricter simulation-ticket gate
         // used by the existing network log above. Independent of log presence.

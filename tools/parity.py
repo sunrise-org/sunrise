@@ -33,14 +33,16 @@ harness that passed only fresh is remembered there for FRESH_ONLY_DAYS.
 Such a rerun prints its outcome on its own line and in a RETRIED line; the daily
 keeps both runs' logs in its private runner log. No rerun turns a failure into a pass.
 
-Harness probes build into .local/parity-target with release optimisations but
-without LTO and with 16 codegen units (`PROFILE` below), which builds in
-seconds instead of minutes. Rust does not let those settings change results:
-there is no fast-math, and overflow checks stay as in release. Probes built in
-the dev profile are optimised too, keeping their overflow checks. The probes the
-selected harnesses built last time are built before they start, so parallel
-harnesses don't queue on Cargo's lock, with each harness's own package and
-feature flags so that its Cargo run then finds them fresh. On Windows, two
+Harness probes build into .local/parity-target and share the `fast` and `dev`
+profiles, built without debuginfo (`PROFILE` below); any remaining `--release`
+build gets release optimisations without LTO and with 16 codegen units. Rust
+does not let those settings change results: there is no fast-math, and overflow
+checks stay as in release. Probes built in the dev profile are optimised too,
+keeping their overflow checks. The probes the selected harnesses built last
+time, and those their scripts name (tools/ci/check_parity_harness_builds.py),
+are built before they start, so parallel harnesses don't queue on Cargo's lock,
+with each harness's own package and feature flags so that its Cargo run then
+finds them fresh. On Windows, two
 harnesses that build one program with different flags don't run at once:
 the second build would replace the program the first is running.
 """
@@ -79,15 +81,23 @@ PROFILE = {
     # debuginfo. Parity needs no debuginfo; .github/workflows/parity.yml's warm-up sets the same, so these builds
     # reuse it.
     "CARGO_PROFILE_TEST_DEBUG": "false",
+    "CARGO_PROFILE_DEV_DEBUG": "false",
 }
 SHIM = STATE_DIR / "shim"
 ORACLE_KEEP = Path(os.environ["PARITY_ORACLE_KEEP"]) if os.environ.get("PARITY_ORACLE_KEEP") else None
 # The CI keep holds 20 GiB and is emptied whole when over: kept oracle runs stay well under it.
 ORACLE_KEEP_BUDGET, ORACLE_KEEP_DAYS, FRESH_ONLY_DAYS = 12 << 30, 14, 30
-# Results shared by every worktree using the same vanilla data (.local/minecraft
-# links to a shared directory in parallel worktrees): passes keyed by content,
-# so a harness whose inputs match one that passed elsewhere doesn't run again.
-SHARED = Path(os.environ.get("PARITY_SHARED") or (LOCAL / "minecraft").resolve().parent / "parity-shared")
+
+
+def default_shared_dir():
+    """Results every worktree of this user shares (PARITY_SHARED overrides): passes keyed by content, so a harness
+    whose inputs match one that passed elsewhere doesn't run again, plus shared templates and cached worlds."""
+    if os.environ.get("PARITY_SHARED"):
+        return Path(os.environ["PARITY_SHARED"])
+    return Path(os.environ.get("XDG_CACHE_HOME") or (Path.home() / ".cache")) / "sunrise-parity" / "shared"
+
+
+SHARED = default_shared_dir()
 MACHINE_JOBS = int(os.environ.get("PARITY_MACHINE_JOBS") or max(1, (os.cpu_count() or 4) // 2))
 HOST = socket.gethostname().split(".")[0]
 DEFAULT_MEMORY = 3 << 30  # assumed peak for a harness that never ran here
@@ -761,6 +771,15 @@ def run_environment(reuse_oracles=False):
                 link.symlink_to(ROOT / "tools" / "parity_shim.py")
         environment.update(PARITY_SHIM_REAL_PATH=os.environ.get("PATH", ""), PARITY_SHIM_CACHE=str(STATE_DIR / "oracle-cache"),
                            PATH=f"{SHIM}{os.pathsep}{os.environ.get('PATH', '')}")
+    if reuse_oracles:
+        environment["PARITY_WORLD_CACHE"] = str(SHARED / "worlds")
+        environment.pop("PARITY_FRESH", None)
+        if ORACLE_KEEP is not None:
+            environment["PARITY_ORACLE_KEEP"] = str(ORACLE_KEEP)
+    else:
+        environment.update(PARITY_FRESH="1", PARITY_JAVA_CACHE="0")
+        environment.pop("PARITY_WORLD_CACHE", None)
+        environment.pop("PARITY_SHIM_CACHE", None)
     return environment
 
 
@@ -782,6 +801,37 @@ def target_packages():
         return {}
     return {(kind, target["name"]): package["name"] for package in json.loads(result.stdout)["packages"]
             for target in package["targets"] for kind in target["kind"] if kind in ("example", "bin")}
+
+
+def static_artifacts(script):
+    """The artifacts of every Cargo build a harness script names (tools/ci/check_parity_harness_builds.py), read
+    without running it: a harness with no record yet still gets its probes prebuilt."""
+    from tools.ci.check_parity_harness_builds import harness_builds
+    builds, _unresolved = harness_builds(script, root=ROOT)
+    artifacts = []
+    for argv in builds:
+        for artifact in artifacts_of(argv):
+            if artifact not in artifacts:
+                artifacts.append(artifact)
+    return artifacts
+
+
+def probe_artifacts(selected, records):
+    """(artifacts, {harness: artifacts}): what the selected harnesses built last time, here or (for those that never
+    ran here) in another worktree, together with the builds their scripts name, each row once."""
+    artifacts, built_by = [], {}
+    for name, script in selected.items():
+        record = records.get(name)
+        if not record or "artifacts" not in record:
+            template = SHARED / "dependencies" / f"{name}.json"
+            record = json.loads(template.read_text(encoding="utf-8")) if template.exists() else {}
+        built_by[name] = []
+        for artifact in [*recorded_artifacts(record), *static_artifacts(script)]:
+            if artifact not in built_by[name]:
+                built_by[name].append(artifact)
+            if artifact not in artifacts:
+                artifacts.append(artifact)
+    return artifacts, built_by
 
 
 def prebuild_commands(artifacts, packages=None):
@@ -888,6 +938,15 @@ def outputs_listing(name, fresh=False):
     return path
 
 
+def replays_listing(name, fresh=False):
+    """The oracle runs tools/parity_shim.py replayed for a harness's run, one per line (PARITY_SHIM_REPLAYS)."""
+    path = STATE_DIR / "oracle-outputs" / f"{name}.replays"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if fresh:
+        path.write_text("")
+    return path
+
+
 def clear_large_outputs(name, trace):
     """After a pass, delete the large files a harness regenerates on every run.
 
@@ -970,11 +1029,11 @@ MEMORY_RESERVE = 2 << 30  # what admission leaves free here, for the person at t
 
 
 def default_local_jobs(remote=False):
-    """Harnesses at once on this machine: PARITY_LOCAL_JOBS, else a third of its threads (3 when other machines
+    """Harnesses at once on this machine: PARITY_LOCAL_JOBS, else half of its threads (3 when other machines
     help), within the fleet's budget ($FLEET_LOAD_JOBS)."""
     if os.environ.get("PARITY_LOCAL_JOBS"):
         return int(os.environ["PARITY_LOCAL_JOBS"])
-    jobs = REMOTE_LOCAL_JOBS if remote else max(1, (os.cpu_count() or 4) // 3)
+    jobs = REMOTE_LOCAL_JOBS if remote else max(1, (os.cpu_count() or 4) // 2)
     if os.environ.get("FLEET_LOAD_JOBS", "").isdigit():
         jobs = min(jobs, max(1, int(os.environ["FLEET_LOAD_JOBS"])))
     return jobs
@@ -1009,6 +1068,9 @@ def outcome(name, script, passed, elapsed, trace_path, hasher=None):
             record["hashes"] = {path: hasher(ROOT / path) for path in record["dependencies"]}
     else:
         record["dependencies"], record["artifacts"] = [], []
+    replays = replays_listing(name)
+    if replays.is_file():
+        record["replayed"] = sum(1 for line in replays.read_text(encoding="utf-8").splitlines() if line.strip())
     return record
 
 
@@ -1073,6 +1135,7 @@ class LocalExecutor:
         game_home.mkdir(parents=True)
         environment.setdefault("SUNRISE_HOME", str(game_home))
         environment["PARITY_SHIM_OUTPUTS"] = str(outputs_listing(name, fresh=True))
+        environment["PARITY_SHIM_REPLAYS"] = str(replays_listing(name, fresh=True))
         environment.pop("PARITY_SHARD", None)
         if shard:
             environment["PARITY_SHARD"] = shard
@@ -1386,7 +1449,8 @@ def run(selected, state, hasher, environment_digest, executors, reuse_oracles, r
                 continue
             passed = record["status"] == "pass"
             where = "" if executor is local else f" on {executor.name}"
-            if not passed and reused and label == name and records.get(name, {}).get("status") != "fail":
+            if not passed and reused and label == name and records.get(name, {}).get("status") != "fail" \
+                    and record.get("replayed", 1):
                 # A new failure might come from a reused oracle result: run it once more from scratch. This round's
                 # failure is its outcome whatever that run says. Later rounds reuse what the first just validated, so
                 # their failures count (a flaky harness).
@@ -1398,6 +1462,7 @@ def run(selected, state, hasher, environment_digest, executors, reuse_oracles, r
                 continue
             fresh_rerun = label in retried and not reused
             hashes = record.pop("hashes", None)
+            record.pop("replayed", None)
             if record["dependencies"]:
                 record["key"] = key_from(record, hashes, environment_digest) if hashes is not None else \
                     key(record, hasher, environment_digest)
@@ -1445,14 +1510,11 @@ def worker_main(shared_local):
     """`parity.py --worker SHARED_LOCAL`: run harnesses sent as JSON lines on stdin, answer on stdout."""
     import queue as queues
     import threading
-    global SHARED
     LOCAL.mkdir(exist_ok=True)
     shared_local = Path.home() / Path(shared_local).expanduser()  # relative paths are from the home directory
     for entry in sorted(shared_local.iterdir()) if shared_local.is_dir() else []:
         if entry.is_dir() and entry.name not in {"parity-shared", "datafix"} and not (LOCAL / entry.name).exists():
             (LOCAL / entry.name).symlink_to(entry)
-    if not os.environ.get("PARITY_SHARED"):
-        SHARED = (LOCAL / "minecraft").resolve().parent / "parity-shared"
     inbox = queues.Queue()
 
     def read():
@@ -1906,7 +1968,7 @@ def main():
     parser.add_argument("--selection-file", type=Path, help="write selected harness and shard names as JSON before running")
     parser.add_argument("-j", "--jobs", type=int,
                         help="harnesses at once on this machine (default: PARITY_LOCAL_JOBS, else 3 with other hosts or a "
-                             "third of its threads, within $FLEET_LOAD_JOBS); runners here share PARITY_MACHINE_JOBS slots")
+                             "half of its threads, within $FLEET_LOAD_JOBS); runners here share PARITY_MACHINE_JOBS slots")
     parser.add_argument("--hosts", default=os.environ.get("PARITY_HOSTS"),
                         help="comma-separated machines from tools/parity_hosts.json to run harnesses on as well "
                              "(default: PARITY_HOSTS, else the file's default; '' for this machine only)")
@@ -1926,6 +1988,9 @@ def main():
     parser.add_argument("--changed-files", metavar="FILE", help="like --changed, for the changed paths listed in FILE, "
                         "one per line: for a copy without Git history (tools/pr_ready.py on another machine)")
     args = parser.parse_args()
+    if LOCAL.is_symlink() and not LOCAL.exists():
+        sys.exit(f"{LOCAL} points to a missing tmpfs directory ({os.readlink(LOCAL)}): run "
+                 "`bash tools/ci/parity-tmpfs.sh on` to recreate it or `bash tools/ci/parity-tmpfs.sh off` to restore .local.")
 
     found = harnesses()
     state = load_state()
@@ -2014,18 +2079,7 @@ def main():
             finished_run([])
         return 0
 
-    # The probes the selected harnesses built last time, here or (for those that never ran here) in another
-    # worktree. A harness with no record builds its own: building every probe for it would be ~275 binaries.
-    artifacts, built_by = [], {}
-    for name in selected:
-        record = records.get(name)
-        if not record or "artifacts" not in record:
-            template = SHARED / "dependencies" / f"{name}.json"
-            record = json.loads(template.read_text(encoding="utf-8")) if template.exists() else {}
-        built_by[name] = recorded_artifacts(record)
-        for artifact in built_by[name]:
-            if artifact not in artifacts:
-                artifacts.append(artifact)
+    artifacts, built_by = probe_artifacts(selected, records)
     config = host_config()
     hosts = [host for host in (config.get("default", []) if args.hosts is None else args.hosts.split(","))
              if host and host != HOST]
