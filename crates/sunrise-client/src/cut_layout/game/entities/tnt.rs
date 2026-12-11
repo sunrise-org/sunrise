@@ -25,6 +25,7 @@ pub(crate) mod tests {
 
     use sunrise_gameplay::game::server_side::{ServerAt, ServerTurn};
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+    use sunrise_sim::mobs::MobSyncedWork;
     use sunrise_sim::store::key::EntityKey;
 
     use super::*;
@@ -288,7 +289,8 @@ pub(crate) mod tests {
                     .unwrap()
                     .clone();
                 let mut cube = Mob::new(kind, 0.0);
-                cube.silent = silent;
+                let mut synced = MobSyncedWork::for_mob(&cube, None);
+                synced.set_silent(silent);
                 cube.extra.set_body(Some("minecraft:tnt".into()));
                 // Fuse 1: explodes on this tick.
                 cube.extra.sulfur_fuse = sunrise_sim::mobs::sulfur_cube::Fuse::set(1);
@@ -299,7 +301,7 @@ pub(crate) mod tests {
                     Vec3::new(8.5, 64.0, 8.5),
                     DEFAULT_MAX_AIR,
                 );
-                game.admit_new_mob(lp, base, ColdBase::new(), cube);
+                game.admit_new_mob_with_synced(lp, base, ColdBase::new(), cube, &synced);
                 lp.lv.portal_states.entities.insert(
                     9123,
                     PortalState {
@@ -708,13 +710,15 @@ pub(crate) mod tests {
                         )
                         .unwrap();
                     let key = entity_key(lp, id).unwrap();
+                    game.with_mob_synced(lp, key, |w| w.set_silent(silent));
                     let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-                    mob.silent = silent;
                     mob.swell = mob.max_swell;
                     mob.extra.flag = true;
                     let mut events = Vec::new();
                     let base = lp.common.lv.store.base(key).unwrap();
-                    sunrise_sim::mobs::hostile::creeper_tick(mob, base, &mut events);
+                    let synced =
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+                    sunrise_sim::mobs::hostile::creeper_tick(mob, base, synced, &mut events);
                     assert!(mob.removed);
                     discard_ids(game, lp, vec![id]);
                     game.server.pending_sounds.clear();

@@ -1,9 +1,10 @@
-#![cfg(test)]
+#![cfg(any(test, feature = "parity-fixtures"))]
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::server_side::ServerTurn;
+use sunrise_sim::store::key::EntityKey;
+#[cfg(test)]
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
-    key::EntityKey,
     occupant::ServerOccupant,
 };
 
@@ -22,6 +23,7 @@ pub(crate) mod minecart_tnt_tests;
 #[path = "minecarts/tests.rs"]
 pub(crate) mod tests;
 
+#[cfg(test)]
 fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
     lp.common
         .lv
@@ -30,6 +32,7 @@ fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
         .entity_key()
 }
 
+#[cfg(test)]
 fn mounted_on(lp: &ServerTurn, rider: EntityKey) -> Option<EntityKey> {
     lp.common
         .lv
@@ -39,6 +42,7 @@ fn mounted_on(lp: &ServerTurn, rider: EntityKey) -> Option<EntityKey> {
         .entity_key()
 }
 
+#[cfg(test)]
 fn position_of(lp: &ServerTurn, id: u32) -> Vec3 {
     lp.common
         .lv
@@ -48,6 +52,7 @@ fn position_of(lp: &ServerTurn, id: u32) -> Vec3 {
         .position()
 }
 
+#[cfg(test)]
 fn base_at(id: u32, kind: mod_api::EntityTypeKey, at: Vec3, velocity: Vec3) -> EntityBase {
     let mut base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
@@ -60,6 +65,7 @@ fn base_at(id: u32, kind: mod_api::EntityTypeKey, at: Vec3, velocity: Vec3) -> E
     base
 }
 
+#[cfg(test)]
 pub(crate) fn tick_all_carts(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut ServerTurn,

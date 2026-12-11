@@ -7,7 +7,7 @@ pub use crate::mobs::{
 
 use crate::fast_hash::FxHashMap;
 use crate::mesher::Vertex;
-use crate::mobs::{Mob, anim};
+use crate::mobs::{Mob, MobSyncedRef, anim};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 use std::f32::consts::PI;
@@ -234,6 +234,7 @@ impl render::RenderDataSource for ClientMobRender<'_> {
 pub fn render_single_mob(
     mob: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     riding: render::Riding,
     models: &ClientMobModels,
     alpha: f32,
@@ -242,7 +243,9 @@ pub fn render_single_mob(
     light: u32,
     out: &mut Vec<Vertex>,
 ) {
-    render::render_single(mob, base, riding, models, alpha, camera, uv, light, out);
+    render::render_single(
+        mob, base, synced, riding, models, alpha, camera, uv, light, out,
+    );
 }
 
 /// A parsed `entity-models.json` document, shared while loading model batches.
@@ -631,11 +634,11 @@ mod model_document_sharing_tests {
                 "{{id:\"minecraft:rabbit\",Pos:[0.0d,0.0d,0.0d],Age:{age}}}"
             ))
             .unwrap();
-            let (_, m) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+            let (_, m, synced) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
             assert_eq!(m.extra.age, age);
             assert_eq!(m.is_baby(), baby);
             assert_eq!(
-                render::body(&m, &visuals),
+                render::body(&m, synced.read(), &visuals),
                 if baby {
                     (
                         "rabbit_baby#main".into(),

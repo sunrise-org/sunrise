@@ -9,7 +9,7 @@ use crate::{
     items::Items,
     lan::data::{PackRegistryDefinitions, RegistryRef, SyncData},
     mobs::{
-        Mob, MobType, Species,
+        Mob, MobSyncedWork, MobType, Species,
         finalize::{self, Ctx, FinalizeLevel, SpawnData},
         nautilus,
         spawn_rules::Reason,
@@ -104,7 +104,7 @@ impl FinalizeLevel for TestLevel<'_> {
     fn halloween(&self) -> bool {
         false
     }
-    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
+    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
         None
     }
     fn spawn_data(&self) -> SpawnData<'_> {
@@ -184,11 +184,17 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
             &mut mob.base,
             &mut ColdBase::new(),
             &mut mob.mob,
+            &mut mob.synced,
             Reason::Natural,
             None,
         );
     }
-    assert_eq!(mob.extra.zombie_nautilus_variant, Some(abyssal));
+    assert_eq!(
+        mob.synced
+            .species()
+            .and_then(|s| s.zombie_nautilus_variant()),
+        Some(abyssal)
+    );
     assert_eq!(variants.zombie_nautilus.id(abyssal), Some("test:abyssal"));
 
     // Condition does not apply -> selects fallback `minecraft:temperate`.
@@ -209,17 +215,25 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
             &mut fallback_mob.base,
             &mut ColdBase::new(),
             &mut fallback_mob.mob,
+            &mut fallback_mob.synced,
             Reason::Natural,
             None,
         );
     }
-    assert_eq!(fallback_mob.extra.zombie_nautilus_variant, Some(temperate));
+    assert_eq!(
+        fallback_mob
+            .synced
+            .species()
+            .and_then(|s| s.zombie_nautilus_variant()),
+        Some(temperate)
+    );
 
     // Save round trip keeps `"test:abyssal"`.
     let mut writer = EntityTagWriter::from_saved(Tag::compound(Vec::<(&str, Tag)>::new()));
     entity_nbt::write_mob(
-        &mob,
+        &mob.mob,
         &mob.base,
+        mob.synced.read(),
         &mut writer,
         None,
         |_| None,
@@ -237,19 +251,26 @@ fn pack_zombie_nautilus_variant_spawns_where_condition_applies_and_round_trips_s
 
     let mut types = HashMap::new();
     types.insert("minecraft:zombie_nautilus".to_owned(), kind);
-    let (_, loaded) =
+    let (_, _, loaded_synced) =
         entity_nbt::mob_from_nbt_with_variants(&saved, &types, 3, None, &variants).unwrap();
-    assert_eq!(loaded.extra.zombie_nautilus_variant, Some(abyssal));
+    assert_eq!(
+        loaded_synced
+            .species()
+            .and_then(|s| s.zombie_nautilus_variant()),
+        Some(abyssal)
+    );
 
     // Unknown id in save behaves as vanilla's `VariantUtils.readVariant`: keeps default (`temperate`).
     let mut unknown = saved;
     if let Tag::Compound(map) = &mut unknown {
         map.insert("variant".into(), Tag::String(JavaString::from("test:gone")));
     }
-    let (_, unknown_loaded) =
+    let (_, _, unknown_synced) =
         entity_nbt::mob_from_nbt_with_variants(&unknown, &types, 4, None, &variants).unwrap();
     assert_eq!(
-        unknown_loaded.extra.zombie_nautilus_variant,
+        unknown_synced
+            .species()
+            .and_then(|s| s.zombie_nautilus_variant()),
         Some(temperate)
     );
 }
@@ -305,29 +326,66 @@ fn synced_zombie_nautilus_variant_network_id_resolves_texture_and_model_on_clien
     let client_variants = VariantTables::from_synced(&dynamic, &VariantTables::default()).unwrap();
 
     let mut client_mob = TestMob::new(1, zombie_nautilus_type(), Vec3::ZERO, 0.0);
-    client_mob.extra.zombie_nautilus_variant = Some(RegistryRef::new(abyssal.network_id()));
+    client_mob
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_zombie_nautilus_variant(RegistryRef::new(abyssal.network_id()));
     assert_eq!(
-        nautilus::texture(&client_mob, Some(&client_variants)),
+        nautilus::texture(
+            &client_mob,
+            client_mob.synced.read(),
+            Some(&client_variants)
+        ),
         "test:entity/nautilus/abyssal"
     );
     assert_eq!(
-        nautilus::model(&client_mob, Some(&client_variants), false),
+        nautilus::model(
+            &client_mob,
+            client_mob.synced.read(),
+            Some(&client_variants),
+            false
+        ),
         "zombie_nautilus_coral#main"
     );
 
-    client_mob.extra.zombie_nautilus_variant = Some(RegistryRef::new(temperate.network_id()));
+    client_mob
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_zombie_nautilus_variant(RegistryRef::new(temperate.network_id()));
     assert_eq!(
-        nautilus::texture(&client_mob, Some(&client_variants)),
+        nautilus::texture(
+            &client_mob,
+            client_mob.synced.read(),
+            Some(&client_variants)
+        ),
         "entity/nautilus/zombie_nautilus"
     );
     assert_eq!(
-        nautilus::model(&client_mob, Some(&client_variants), false),
+        nautilus::model(
+            &client_mob,
+            client_mob.synced.read(),
+            Some(&client_variants),
+            false
+        ),
         "zombie_nautilus#main"
     );
 
     // Out-of-range id never falls back to a built-in texture.
-    client_mob.extra.zombie_nautilus_variant = Some(RegistryRef::new(99));
-    assert_eq!(nautilus::texture(&client_mob, Some(&client_variants)), "");
+    client_mob
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_zombie_nautilus_variant(RegistryRef::new(99));
+    assert_eq!(
+        nautilus::texture(
+            &client_mob,
+            client_mob.synced.read(),
+            Some(&client_variants)
+        ),
+        ""
+    );
 }
 
 /// `ZombieNautilusVariant.DIRECT_CODEC` validates `model`, `asset_id` and `spawn_conditions`.

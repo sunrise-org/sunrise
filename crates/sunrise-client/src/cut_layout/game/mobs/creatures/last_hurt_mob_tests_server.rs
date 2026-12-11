@@ -100,10 +100,14 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         .get_mut(pig_key)
                         .unwrap()
                         .invulnerable_flag = true;
-                    let health = lp.common.lv.bodies.mobs.get(pig_key).unwrap().health;
+                    let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                        .unwrap()
+                        .health();
                     shoot(game, lp, Who::Player, arrow());
                     assert_eq!(
-                        lp.common.lv.bodies.mobs.get(pig_key).unwrap().health,
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                            .unwrap()
+                            .health(),
                         health,
                         "the pig refused damage"
                     );
@@ -124,7 +128,8 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         Some((pig, PLAYER_AGE)),
                         "no expiry"
                     );
-                    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = 0.0;
+                    game.with_mob_synced(lp, pig_key, |w| w.set_health(0.0))
+                        .unwrap();
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -134,7 +139,8 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         "dead targets read as absent immediately"
                     );
                     game.tick_mob_effects(lp);
-                    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = health;
+                    game.with_mob_synced(lp, pig_key, |w| w.set_health(health))
+                        .unwrap();
                     assert_eq!(
                         player.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -167,11 +173,15 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         .get_mut(pig_key)
                         .unwrap()
                         .invulnerable_flag = true;
-                    let health = lp.common.lv.bodies.mobs.get(pig_key).unwrap().health;
+                    let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                        .unwrap()
+                        .health();
                     shoot(game, lp, Who::Mob(MOB), ProjectileKind::BreezeWindCharge);
                     let breeze = living(game, lp, MOB);
                     assert_eq!(
-                        lp.common.lv.bodies.mobs.get(pig_key).unwrap().health,
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                            .unwrap()
+                            .health(),
                         health,
                         "the pig refused damage"
                     );
@@ -196,7 +206,8 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                         None,
                         "the shooter was the breeze"
                     );
-                    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = 0.0;
+                    game.with_mob_synced(lp, pig_key, |w| w.set_health(0.0))
+                        .unwrap();
                     assert_eq!(
                         breeze.last_hurt_mob(&sunrise_gameplay::game::server_side::ServerAtRef {
                             g: game,
@@ -376,10 +387,12 @@ fn last_hurt_mob_follows_the_attacking_entity() {
                     add_mob(game, lp, WOLF, "minecraft:wolf", 1.5);
                     let owner = game.acting_uuid(lp);
                     let wolf_key = entity_key(lp, WOLF).unwrap();
-                    let wolf = lp.common.lv.bodies.mobs.get_mut(wolf_key).unwrap();
-                    sunrise_sim::mobs::tame::set_tame(wolf, true);
-                    wolf.extra.owner = Some(owner);
-                    wolf.no_ai = false;
+                    game.with_mob_turn(lp, wolf_key, |t| {
+                        sunrise_sim::mobs::tame::set_tame(t.mob, t.synced, true);
+                        t.mob.extra.owner = Some(owner);
+                        t.synced.set_no_ai(false);
+                    })
+                    .unwrap();
                     game.tick_creature_entities(lp).unwrap();
                     assert!(
                         lp.common

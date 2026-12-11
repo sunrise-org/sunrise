@@ -425,14 +425,13 @@ fn an_enderman_does_not_take_a_changed_block() {
                 std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
             );
             lp.common.lv.world.set(0, 64, 0, dirt).unwrap();
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(entity_key(lp, id).unwrap())
-                .unwrap()
-                .extra
-                .carried = Some(stone);
+            let key = entity_key(lp, id).unwrap();
+            game.with_mob_synced(lp, key, |w| {
+                w.species_mut().unwrap().set_carried(Some(
+                    sunrise_sim::store::synced::types::SlotBlockState(stone.0 as i32),
+                ))
+            })
+            .unwrap();
             game.handle_mob_events(
                 lp,
                 vec![MobEvent::TakeBlock {
@@ -444,14 +443,11 @@ fn an_enderman_does_not_take_a_changed_block() {
             .unwrap();
             assert_eq!(lp.common.lv.world.block(0, 64, 0), dirt);
             assert!(
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(entity_key(lp, id).unwrap())
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap())
                     .unwrap()
-                    .extra
-                    .carried
+                    .species()
+                    .and_then(|s| s.carried())
+                    .flatten()
                     .is_none()
             );
         });

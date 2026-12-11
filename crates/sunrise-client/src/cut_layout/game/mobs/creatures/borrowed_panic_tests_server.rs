@@ -36,8 +36,8 @@ use sunrise_gameplay_common::game::creatures::NormalMobActions;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::chunk::Chunk;
 use sunrise_mod_runtime::attachments::Holder;
-use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::MobEvent;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -84,8 +84,6 @@ pub(crate) fn breathing_tick(meddle: bool) -> (Vec<i32>, i32, i32) {
                         .unwrap()
                         .clone();
                     let mut mob = Mob::new(kind, 0.0);
-                    mob.no_ai = true;
-                    mob.air = 100;
                     mob.extra
                         .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(
                             "minecraft:iron_sword",
@@ -98,10 +96,22 @@ pub(crate) fn breathing_tick(meddle: bool) -> (Vec<i32>, i32, i32) {
                         Vec3::new(2.0, 80.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
-                    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    let mut synced = MobSyncedWork::for_mob(&mob, None);
+                    synced.set_no_ai(true);
+                    synced.set_air(100);
+                    let key =
+                        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                     game.tick_creature_entities(lp).unwrap();
-                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
-                    left = (mob.air, mob.extra.main_hand_stack().unwrap().damage);
+                    let mob = sunrise_sim::mobs::mob_read(
+                        &lp.common.lv.bodies.mobs,
+                        &lp.common.lv.store,
+                        key,
+                    )
+                    .unwrap();
+                    left = (
+                        mob.synced.air(),
+                        mob.mob.extra.main_hand_stack().unwrap().damage,
+                    );
                 });
             });
         },
@@ -143,8 +153,6 @@ fn retained_breathing_tail() {
                         .unwrap()
                         .clone();
                     let mut mob = Mob::new(kind, 0.0);
-                    mob.no_ai = true;
-                    mob.air = 100;
                     mob.extra
                         .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(
                             "minecraft:iron_sword",
@@ -157,12 +165,21 @@ fn retained_breathing_tail() {
                         Vec3::new(2.0, 80.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
-                    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    let mut synced = MobSyncedWork::for_mob(&mob, None);
+                    synced.set_no_ai(true);
+                    synced.set_air(100);
+                    let key =
+                        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                     game.tick_creature_entities(lp).unwrap();
                     assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
-                    assert_eq!(mob.air, 100);
-                    assert_eq!(mob.extra.main_hand_stack().unwrap().damage, 0);
+                    let mob = sunrise_sim::mobs::mob_read(
+                        &lp.common.lv.bodies.mobs,
+                        &lp.common.lv.store,
+                        key,
+                    )
+                    .unwrap();
+                    assert_eq!(mob.synced.air(), 100);
+                    assert_eq!(mob.mob.extra.main_hand_stack().unwrap().damage, 0);
                     assert_eq!(
                         mod_api::__private::take_hook_panics(),
                         [mod_api::__private::HookPanicReport {
@@ -173,9 +190,14 @@ fn retained_breathing_tail() {
                     // Next tick skips the poisoned listener and applies vanilla breathing (+4 air).
                     game.tick_creature_entities(lp).unwrap();
                     assert_eq!(calls.load(Ordering::SeqCst), 1);
-                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
-                    assert_eq!(mob.air, 104);
-                    assert_eq!(mob.extra.main_hand_stack().unwrap().damage, 0);
+                    let mob = sunrise_sim::mobs::mob_read(
+                        &lp.common.lv.bodies.mobs,
+                        &lp.common.lv.store,
+                        key,
+                    )
+                    .unwrap();
+                    assert_eq!(mob.synced.air(), 104);
+                    assert_eq!(mob.mob.extra.main_hand_stack().unwrap().damage, 0);
                 });
             });
         },
@@ -205,8 +227,7 @@ fn retained_stale_push_target() {
                 .push(999, Vec3::new(0.25, 0.0, 0.0));
             game.tick_creature_entities(lp).unwrap();
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut mob = Mob::new(kind, 0.0);
-            mob.no_ai = true;
+            let mob = Mob::new(kind, 0.0);
             let base = EntityBase::new(
                 mod_api::EntityId::new(999).unwrap(),
                 mob.kind.type_key,
@@ -214,7 +235,9 @@ fn retained_stale_push_target() {
                 Vec3::new(1.0, 80.0, 0.5),
                 DEFAULT_MAX_AIR,
             );
-            let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
+            synced.set_no_ai(true);
+            let key = game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(
                 lp.common.lv.store.base(key).unwrap().velocity.x,
@@ -388,7 +411,10 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                 let guest_before = guests.then(|| guest_health(game));
                 let push_before = lp.common.lv.store.base(keys[0]).unwrap().velocity.x;
                 let target = ids.iter().position(|&id| id == 72).unwrap();
-                let health_before = lp.common.lv.bodies.mobs.get(keys[target]).unwrap().health;
+                let health_before =
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, keys[target])
+                        .unwrap()
+                        .health();
 
                 let unwind = if family.is_goal() {
                     // Registered goals keep their own unwind contract; this is not hook dispatch.
@@ -450,14 +476,25 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                     match family {
                         Family::Damage | Family::Shield | Family::Landing => {
                             assert!(
-                                lp.common.lv.bodies.mobs.get(keys[target]).unwrap().health
+                                sunrise_sim::mobs::mob_synced_ref(
+                                    &lp.common.lv.store,
+                                    keys[target],
+                                )
+                                .unwrap()
+                                .health()
                                     < health_before,
                                 "failed proposal stopped vanilla damage"
                             );
                         }
                         Family::Totem => {
                             assert!(
-                                lp.common.lv.bodies.mobs.get(keys[target]).unwrap().health > 0.0,
+                                sunrise_sim::mobs::mob_synced_ref(
+                                    &lp.common.lv.store,
+                                    keys[target],
+                                )
+                                .unwrap()
+                                .health()
+                                    > 0.0,
                                 "failed proposal vetoed the totem"
                             );
                             assert!(
@@ -633,7 +670,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                         "guest 12 did not take the hit on the returning tick"
                     );
                     assert_eq!(after13, before13, "the hit reached the wrong guest");
-                    lp.common.lv.bodies.mobs.get_mut(keys[0]).unwrap().no_ai = true;
+                    game.with_mob_synced(lp, keys[0], |w| w.set_no_ai(true));
                     game.as_player(lp, 12, |_g, lp| {
                         lp.common
                             .pl
@@ -651,7 +688,7 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                         lp.common.lv.store.base(keys[0]).unwrap().velocity.x > push_before,
                         "completed push was lost"
                     );
-                    lp.common.lv.bodies.mobs.get_mut(keys[1]).unwrap().no_ai = true;
+                    game.with_mob_synced(lp, keys[1], |w| w.set_no_ai(true));
                     let p = lp.common.lv.store.base(keys[1]).unwrap().position();
                     game.entity(lp, ids[1])
                         .unwrap()
@@ -679,10 +716,8 @@ pub(crate) fn run_fixture(family: Family, output: Output, dim: Dim) {
                         .unwrap();
                 }
 
-                prime_hook(
-                    lp.common.lv.bodies.mobs.get_mut(keys[target]).unwrap(),
-                    family,
-                );
+                game.with_mob_turn(lp, keys[target], |t| prime_hook(t.mob, t.synced, family))
+                    .unwrap();
                 tick_in_level(game, lp).unwrap();
                 assert_eq!(
                     probe.calls.load(Ordering::SeqCst),

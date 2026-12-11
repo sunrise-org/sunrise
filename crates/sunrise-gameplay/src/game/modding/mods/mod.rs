@@ -2076,9 +2076,11 @@ pub mod tests {
                 Species::Parrot => pet.extra.variant = 2,
                 _ => pet.extra.color = if species == Species::Wolf { 14 } else { 3 },
             }
+            let pet_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&pet, None);
             let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                 &pet,
                 &pet_base,
+                pet_synced.read(),
                 None,
                 None,
                 |_| None,
@@ -2101,7 +2103,7 @@ pub mod tests {
                 "{id}"
             );
             assert_eq!(get(own.0), Some(own.1), "{id}");
-            let (_, loaded) = sunrise_sim::entity_nbt::mob_from_nbt(&tag, &types, 2, None)
+            let (_, loaded, _) = sunrise_sim::entity_nbt::mob_from_nbt(&tag, &types, 2, None)
                 .expect("it loads back");
             assert_eq!(
                 (
@@ -2184,7 +2186,11 @@ pub mod tests {
             &Arc::new(merged.clone()),
         );
         let ghoul = Mob::new(types["ruby:ghoul"].clone(), 0.0);
-        assert_eq!(ghoul.health, 55.0, "the spawn's health");
+        assert_eq!(
+            sunrise_sim::mobs::MobSyncedWork::for_mob(&ghoul, None).health(),
+            55.0,
+            "the spawn's health"
+        );
         assert_eq!(ghoul.attrs.max_health, 55.0);
         assert_eq!(ghoul.attrs.speed, 0.4);
         assert_eq!(
@@ -2372,7 +2378,8 @@ pub mod tests {
         );
         let ghoul = Mob::new(types["ruby:ghoul"].clone(), 0.0);
         assert_eq!(
-            ghoul.health, 20.0,
+            sunrise_sim::mobs::MobSyncedWork::for_mob(&ghoul, None).health(),
+            20.0,
             "the template's health through the merged row"
         );
         assert_eq!(ghoul.attrs.max_health, 20.0);
@@ -2482,7 +2489,11 @@ pub mod tests {
             "the finalize defaults"
         );
         assert_eq!(read(&added, "minecraft:max_health"), Some(20.0));
-        assert_eq!(zombie.health, 20.0, "the spawn's health");
+        assert_eq!(
+            sunrise_sim::mobs::MobSyncedWork::for_mob(&zombie, None).health(),
+            20.0,
+            "the spawn's health"
+        );
         assert_eq!(zombie.attrs.speed, 0.23000000417232513);
         // Types nobody modified keep their rows.
         assert_eq!(
@@ -2585,7 +2596,16 @@ pub mod tests {
         assert!(merchant.ai.goals.has("Float") && trader.ai.goals.has("Float"));
         let saved = |m: &Mob| {
             let base = mob_base(m, 2, at);
-            sunrise_sim::entity_nbt::mob_to_nbt(m, &base, None, None, |_| None, &Default::default())
+            let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(m, None);
+            sunrise_sim::entity_nbt::mob_to_nbt(
+                m,
+                &base,
+                synced.read(),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            )
         };
         let keys = |tag: &Tag| -> Vec<String> {
             let Tag::Compound(map) = tag else {
@@ -2599,7 +2619,7 @@ pub mod tests {
             keys(&saved(&trader)),
             "it saves what a trader saves"
         );
-        let (_, loaded) =
+        let (_, loaded, _) =
             sunrise_sim::entity_nbt::mob_from_nbt(&tag, &types, 3, None).expect("it loads back");
         assert_eq!(
             (loaded.kind.id.as_str(), loaded.species()),

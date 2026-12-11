@@ -8,11 +8,14 @@ use mod_api::__private::entity_types as vt;
 #[cfg(feature = "client")]
 use sunrise_items::equipment::{BODY, MAINHAND, OFFHAND, SADDLE};
 #[cfg(feature = "client")]
+use sunrise_sim::mobs::mob_synced_ref;
+#[cfg(feature = "client")]
 use sunrise_sim::store::{
     classes_generated::{
-        AvatarC, ClassId, CreeperC, EntityC, ExperienceOrbC, LivingEntityC, MobC, PlayerC,
-        SlotSpec, StriderC, kind_spec,
+        ClassId, CreeperC, EntityC, ExperienceOrbC, LivingEntityC, MobC, PlayerC, SlotSpec,
+        StriderC, kind_spec,
     },
+    entity_store::EntityStore,
     key::EntityKey,
     occupant::ClientOccupant,
     synced::receive::{ReceiveCallbacks, ReceiveError, WireSyncedEntry, apply_entity_data},
@@ -58,6 +61,25 @@ impl ReceiveCallbacks<ReplicaReceiveTarget<'_>> for AssignedSlots {
     }
 
     fn on_batch_end(&mut self, _target: &mut ReplicaReceiveTarget<'_>) {}
+}
+
+/// `SynchedEntityData.assignValues` of one wire entry into replica `key`: the slots it landed in, whose effects run next.
+#[cfg(feature = "client")]
+pub(in crate::game) fn assign_replica_entry(
+    store: &mut EntityStore<ClientOccupant>,
+    key: EntityKey,
+    kind: mod_api::EntityTypeKey,
+    (index, serializer, value): &(u8, i32, Value),
+) -> std::result::Result<Vec<Option<&'static SlotSpec>>, ReceiveError> {
+    let mut assigned = AssignedSlots::default();
+    let entry = WireSyncedEntry {
+        index: *index,
+        serializer: *serializer,
+        value: value.clone(),
+    };
+    let mut target = ReplicaReceiveTarget::new(store, key, kind);
+    apply_entity_data(&mut target, [entry], &mut assigned)?;
+    Ok(assigned.0)
 }
 
 /// The client bodies of `onSyncedDataUpdated` for the entry just assigned to one replica.
@@ -250,14 +272,6 @@ impl ClientEntityEffects<'_, '_> {
     }
 
     fn mirror_mob_entry(&mut self, index: u8, value: &Value) {
-        let other = self.is_other_player_or_mannequin();
-        let player_or_mannequin = other
-            || self
-                .game
-                .client
-                .remote
-                .as_ref()
-                .is_some_and(|r| r.level_players.contains_key(&self.wire));
         let Some(m) = mob_in_mut(&self.game.client.replicas, self.lp, self.wire) else {
             return;
         };
@@ -286,20 +300,6 @@ impl ClientEntityEffects<'_, '_> {
                     && index == StriderC::DATA_SUFFOCATING.index() =>
             {
                 m.extra.flag = *cold;
-            }
-            Value::Id(arm) if other && index == AvatarC::DATA_PLAYER_MAIN_HAND.index() => {
-                m.extra.main_hand_left = *arm == 0;
-            }
-            Value::Byte(bits)
-                if other && index == AvatarC::DATA_PLAYER_MODE_CUSTOMISATION.index() =>
-            {
-                m.extra.hidden_model_parts = !(*bits as u8) & 0x7F;
-            }
-            Value::Byte(flags)
-                if player_or_mannequin && index == EntityC::DATA_SHARED_FLAGS_ID.index() =>
-            {
-                m.extra.crouching = flags & 2 != 0;
-                m.extra.sprinting = flags & 8 != 0;
             }
             _ => {}
         }
@@ -469,6 +469,26 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
         self.game.remote_dragon_sync_phase(self.lp, self.key);
     }
 
+    fn enderman_play_stare_sound(&mut self, _at: ClientOccupant) {
+        self.forward();
+        let store = &self.game.client.replica_store;
+        let at = match (
+            self.lp.common.lv.bodies.mobs.get_mut(self.key),
+            store.base(self.key).copied(),
+            mob_synced_ref(store, self.key),
+        ) {
+            (Some(m), Some(base), Some(synced)) => {
+                crate::game::client_side::remote_mob_data::stare_on_creepy(m, &base, synced)
+            }
+            _ => None,
+        };
+        if let Some(at) = at {
+            let sound = "minecraft:entity.enderman.stare";
+            self.game
+                .play_audio_unshared(self.lp, sound, Some(at), 2.5, 1.0);
+        }
+    }
+
     forwarded_effects!(
         mannequin_update_skin,
         display_update_culling,
@@ -481,7 +501,6 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
         hanging_set_direction,
         item_frame_on_item_changed,
         hanging_recalculate_bounding_box,
-        enderman_play_stare_sound,
         guardian_reset_attack_target,
         shulker_rebuild_bounding_box,
         breeze_pose_animations,
@@ -834,8 +853,17 @@ impl crate::game::ClientGame<'_> {
                     true
                 }
                 3 => {
-                    if let Some(m) = mob_in_mut(&self.client.replicas, lp, p.id) {
-                        m.health = 0.0;
+                    if let Some(key) = self.client.replicas.key_by_wire_i32(p.id)
+                        && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+                    {
+                        // LivingEntity.handleEntityEvent(3): setHealth(0) on the client's own data.
+                        let mut edit = self.client.replica_store.edit();
+                        if let Some(mut synced) = edit.synced(ClientOccupant(key))
+                            && let Some(mut living) = synced.view::<LivingEntityC>()
+                        {
+                            let _ = living.set(LivingEntityC::DATA_HEALTH_ID, 0.0);
+                        }
+                        edit.commit();
                         if m.species() == sunrise_sim::mobs::Species::Wolf {
                             sunrise_sim::mobs::tame::die(m);
                         }
@@ -1018,23 +1046,17 @@ impl crate::game::ClientGame<'_> {
         (wire, key, kind): (i32, EntityKey, mod_api::EntityTypeKey),
         entry: &(u8, i32, Value),
     ) -> Result<()> {
-        let (index, serializer, value) = entry;
+        let value = &entry.2;
         let size_before = self.synched_size_key(lp, wire as u32);
-        let mut assigned = AssignedSlots::default();
-        let wire_entry = WireSyncedEntry {
-            index: *index,
-            serializer: *serializer,
-            value: value.clone(),
-        };
-        let mut target = ReplicaReceiveTarget::new(&mut self.client.replica_store, key, kind);
-        apply_entity_data(&mut target, [wire_entry], &mut assigned).map_err(|error| {
-            raw_ingress::PacketError(match error {
-                ReceiveError::UnknownSlot(_) => "Entity data accessor index out of range.",
-                ReceiveError::SerializerMismatch { .. } | ReceiveError::ValueMismatch(_) => {
-                    "Invalid entity data item type for field."
-                }
-            })
-        })?;
+        let assigned = assign_replica_entry(&mut self.client.replica_store, key, kind, entry)
+            .map_err(|error| {
+                raw_ingress::PacketError(match error {
+                    ReceiveError::UnknownSlot(_) => "Entity data accessor index out of range.",
+                    ReceiveError::SerializerMismatch { .. } | ReceiveError::ValueMismatch(_) => {
+                        "Invalid entity data item type for field."
+                    }
+                })
+            })?;
         let mut host = ClientEntityEffects {
             game: self,
             lp,
@@ -1044,12 +1066,12 @@ impl crate::game::ClientGame<'_> {
             size_before,
             forwarded: false,
         };
-        for slot in assigned.0.iter().flatten() {
+        for slot in assigned.iter().flatten() {
             run_on_assign(&mut ClientEffects(&mut host), ClientOccupant(key), slot);
         }
         host.forward();
-        host.mirror_entry(assigned.0.first().copied().flatten());
-        if let Some(slot) = assigned.0.first().copied().flatten()
+        host.mirror_entry(assigned.first().copied().flatten());
+        if let Some(slot) = assigned.first().copied().flatten()
             && slot.declaring == ClassId::ItemEntity
             && let Value::Item(stack) = value
         {
@@ -1247,15 +1269,24 @@ mod inherited_data_tests {
 
     #[test]
     fn mob_metadata_saves_inherited_values_but_not_render_flags() {
-        let mut mob = remote_mob_data::tests::fixture_mob("minecraft:zombie");
+        let zombie = remote_mob_data::tests::fixture_mob("minecraft:zombie");
+        let mut replica = remote_mob_data::tests::Replica::new(zombie);
         let mut values = Vec::from(inherited_values(120));
         values.extend([
             (4, s::BOOLEAN, Value::Bool(true)),
             (7, s::INT, Value::Int(25)),
         ]);
-        let base = remote_mob_data::tests::fixture_base(&mob);
-        remote_mob_data::apply(&mut mob, &base, &values, &Builtin::default(), 99);
-        let saved = entity_nbt::mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default());
+        let _ = replica.receive(&values, &Builtin::default(), 99);
+        let (mob, base) = (&replica.mob, replica.base());
+        let saved = entity_nbt::mob_to_nbt(
+            mob,
+            &base,
+            replica.synced(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert_eq!(saved.get("Air"), Some(&Tag::Short(120)));
         assert_eq!(
             entity_nbt::name_text(saved.get("CustomName").unwrap()).plain(),

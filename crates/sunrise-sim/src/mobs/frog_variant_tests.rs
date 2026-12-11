@@ -10,7 +10,7 @@ use crate::{
     items::Items,
     lan::data::{PackRegistryDefinitions, RegistryRef, SyncData},
     mobs::{
-        Mob, MobType, Species,
+        Mob, MobSyncedRef, MobSyncedWork, MobType, Species,
         finalize::{self, Ctx, FinalizeLevel, SpawnData},
         spawn_rules::Reason,
         spawning::LocalDifficulty,
@@ -99,7 +99,7 @@ impl FinalizeLevel for TestLevel<'_> {
     fn halloween(&self) -> bool {
         false
     }
-    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
+    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
         None
     }
     fn spawn_data(&self) -> SpawnData<'_> {
@@ -163,10 +163,14 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
         &mut frog.base,
         &mut ColdBase::new(),
         &mut frog.mob,
+        &mut frog.synced,
         Reason::Natural,
         None,
     );
-    assert_eq!(frog.extra.frog_variant, Some(glow));
+    assert_eq!(
+        frog.synced.species().and_then(|s| s.frog_variant()),
+        Some(glow)
+    );
     assert_eq!(variants.frog.id(glow), Some("test:glow"));
 
     // Tadpole growth (`Tadpole.ageUp` -> `Frog.finalizeSpawn` with `Conversion`)
@@ -177,10 +181,14 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
         &mut grown.base,
         &mut ColdBase::new(),
         &mut grown.mob,
+        &mut grown.synced,
         Reason::Conversion,
         None,
     );
-    assert_eq!(grown.extra.frog_variant, Some(glow));
+    assert_eq!(
+        grown.synced.species().and_then(|s| s.frog_variant()),
+        Some(glow)
+    );
 
     // Outside lush_caves, fallback priority 0 picks `minecraft:temperate`.
     let mut plains = test_level("minecraft:plains", &variants);
@@ -198,10 +206,14 @@ fn pack_frog_variant_spawns_and_tadpole_growth_becomes_it() {
         &mut plain_frog.base,
         &mut ColdBase::new(),
         &mut plain_frog.mob,
+        &mut plain_frog.synced,
         Reason::Conversion,
         None,
     );
-    assert_eq!(plain_frog.extra.frog_variant, Some(temperate));
+    assert_eq!(
+        plain_frog.synced.species().and_then(|s| s.frog_variant()),
+        Some(temperate)
+    );
 }
 
 /// (2) Save round trip keeps `"test:glow"`, and loading an unknown variant id
@@ -232,12 +244,13 @@ fn frog_variant_save_round_trip_keeps_pack_id_and_unknown_falls_back_to_default(
     let mut types = HashMap::new();
     types.insert("minecraft:frog".to_owned(), kind.clone());
     let mut frog = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-    frog.extra.frog_variant = Some(glow);
+    frog.synced.species_mut().unwrap().set_frog_variant(glow);
 
     let mut writer = EntityTagWriter::from_saved(Tag::compound(Vec::<(&str, Tag)>::new()));
     entity_nbt::write_mob(
         &frog.mob,
         &frog.base,
+        frog.synced.read(),
         &mut writer,
         None,
         |_| None,
@@ -253,17 +266,20 @@ fn frog_variant_save_round_trip_keeps_pack_id_and_unknown_falls_back_to_default(
         Some(&Tag::String(JavaString::from("test:glow")))
     );
 
-    let (_, loaded) =
+    let (_, _, loaded) =
         entity_nbt::mob_from_nbt_with_variants(&saved, &types, 2, None, &variants).unwrap();
-    assert_eq!(loaded.extra.frog_variant, Some(glow));
+    assert_eq!(loaded.species().and_then(|s| s.frog_variant()), Some(glow));
 
     let mut unknown = saved;
     if let Tag::Compound(map) = &mut unknown {
         map.insert("variant".into(), Tag::String(JavaString::from("test:gone")));
     }
-    let (_, fallback) =
+    let (_, _, fallback) =
         entity_nbt::mob_from_nbt_with_variants(&unknown, &types, 3, None, &variants).unwrap();
-    assert_eq!(fallback.extra.frog_variant, Some(temperate));
+    assert_eq!(
+        fallback.species().and_then(|s| s.frog_variant()),
+        Some(temperate)
+    );
 }
 
 /// (3) Entity data carries the network id and a client given the synced entries
@@ -309,21 +325,38 @@ fn synced_frog_variant_network_id_resolves_to_pack_asset_id_on_client() {
     let client_variants = VariantTables::from_synced(&dynamic, &VariantTables::default()).unwrap();
 
     let mut client_frog = TestMob::new(1, frog_type(), Vec3::ZERO, 0.0);
-    let resolve = |mob: &Mob| {
-        mob.frog_variant(&client_variants.frog)
+    let resolve = |synced: MobSyncedRef<'_>| {
+        synced
+            .species()
+            .and_then(|s| s.frog_variant())
             .and_then(|r| client_variants.frog.get(r))
             .map(FrogVariant::texture)
             .unwrap_or("")
     };
-    client_frog.extra.frog_variant = Some(RegistryRef::new(glow.network_id()));
-    assert_eq!(resolve(&client_frog.mob), "test:entity/frog/glow");
+    client_frog
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_frog_variant(RegistryRef::new(glow.network_id()));
+    assert_eq!(resolve(client_frog.synced.read()), "test:entity/frog/glow");
 
-    client_frog.extra.frog_variant = Some(RegistryRef::new(temperate.network_id()));
-    assert_eq!(resolve(&client_frog.mob), "entity/frog/frog_temperate");
+    client_frog
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_frog_variant(RegistryRef::new(temperate.network_id()));
+    assert_eq!(
+        resolve(client_frog.synced.read()),
+        "entity/frog/frog_temperate"
+    );
 
     // Out-of-range id never falls back to a built-in frog texture.
-    client_frog.extra.frog_variant = Some(RegistryRef::new(99));
-    assert_eq!(resolve(&client_frog.mob), "");
+    client_frog
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_frog_variant(RegistryRef::new(99));
+    assert_eq!(resolve(client_frog.synced.read()), "");
 }
 
 /// (4) The mob's resolved frog variant is the pack variant's id, or the default id when unset.
@@ -350,18 +383,23 @@ fn resolved_frog_variant_is_pack_id_or_temperate_default() {
     let glow = variants.frog.lookup("test:glow").unwrap();
 
     let mut frog = TestMob::new(1, frog_type(), Vec3::ZERO, 0.0);
-    frog.extra.frog_variant = Some(glow);
+    frog.synced.species_mut().unwrap().set_frog_variant(glow);
     assert_eq!(
-        frog.frog_variant(&variants.frog)
+        frog.synced
+            .species()
+            .and_then(|s| s.frog_variant())
             .and_then(|r| variants.frog.id(r)),
         Some("test:glow")
     );
 
     // Unset frog variant resolves to `minecraft:temperate`.
-    let default_frog = TestMob::new(2, frog_type(), Vec3::ZERO, 0.0);
+    let mut default_frog = TestMob::new(2, frog_type(), Vec3::ZERO, 0.0);
+    default_frog.synced = MobSyncedWork::for_mob(&default_frog.mob, Some(&variants));
     assert_eq!(
         default_frog
-            .frog_variant(&variants.frog)
+            .synced
+            .species()
+            .and_then(|s| s.frog_variant())
             .and_then(|r| variants.frog.id(r)),
         Some("minecraft:temperate")
     );

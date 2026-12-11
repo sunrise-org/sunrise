@@ -3,7 +3,7 @@
 //! attackers while still, flopping on land, the swimming move control, and
 //! the elder's mining fatigue curse every minute.
 use super::{
-    Damage, DamageKind, Mob, MobEvent, MobWorld, Species, Who,
+    Damage, DamageKind, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     anim::{Poses, State},
     control::{MoveKind, Operation, rotlerp},
     goals::{
@@ -110,7 +110,7 @@ impl Goal for GuardianAttack {
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         m.extra.flag = false;
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -120,7 +120,7 @@ impl Goal for GuardianAttack {
         m.ai.nav.stop();
         m.look_at_speed([t.position.x, t.eye_y, t.position.z], 90.0, 90.0);
         if !m.sees(cx.base, cx.w, who) {
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
             return;
         }
         self.attack_time += 1;
@@ -128,7 +128,7 @@ impl Goal for GuardianAttack {
             m.extra.flag = true;
             m.extra.counter2 = 0;
             // Entity event 21: the attack sound loop starts on the clients.
-            if !m.silent {
+            if !cx.synced.read().silent() {
                 let p = cx.base.position();
                 cx.events.push(MobEvent::EntityEvent {
                     mob: cx.base.id.get(),
@@ -167,13 +167,13 @@ impl Goal for GuardianAttack {
                 }),
             }
             super::ai::do_hurt_target(m, who, cx);
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         }
     }
 }
 /// `GuardianMoveControl`: swim straight at the wanted point with a wobble,
 /// looking ahead.
-pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
+pub fn move_control(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>) {
     let moving = m.ai.mov.operation == Operation::MoveTo && !m.ai.nav.is_done();
     if !moving {
         m.set_speed(0.0);
@@ -188,7 +188,7 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
     let y_rot = trig::atan2_degrees(d.z, d.x) - 90.0;
     m.yaw = rotlerp(m.yaw, y_rot, 90.0);
     m.body_yaw = m.yaw;
-    let target = (m.ai.mov.speed_modifier * m.movement_speed()) as f32;
+    let target = (m.ai.mov.speed_modifier * m.movement_speed(synced)) as f32;
     let speed = m.ai.speed + (target - m.ai.speed) * 0.125;
     m.set_speed(speed);
     let t = f64::from(m.age as i32 + base.id.get() as i32);
@@ -223,6 +223,7 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
 pub(super) fn travel(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     input: Vec3,
@@ -232,12 +233,13 @@ pub(super) fn travel(
     m.move_relative(base, 0.1, input);
     m.travel_move(
         base,
+        synced,
         w,
         level,
         events,
         pause,
         sunrise_world::travel::TravelMode::Water,
-        |m, base, _, _, _| {
+        |m, base, _, _, _, _| {
             let slowed = base.velocity.scale(0.9);
             m.set_velocity(base, slowed);
             if !m.extra.flag2 && m.ai.target.is_none() {
@@ -276,21 +278,27 @@ pub fn tail_and_spikes(m: &mut Mob) {
 }
 /// `Guardian.aiStep`: air, flopping on land and the beam's clock. The
 /// client alone draws random spike animation; defensive spikes are in [`hurt_server`].
-pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if !m.alive() {
+pub fn ai_step(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    if !synced.read().alive() {
         return;
     }
     let in_water = m.fluids.in_water;
     client_tick(m);
     if in_water {
-        m.air = 300;
+        synced.set_air(300);
     } else if m.ground.on_ground {
         let r = &mut m.random;
         let (x, z) = (r.next_float(), r.next_float());
         base.velocity = base.velocity.add_vector(flop_kick(x, z));
         m.yaw = m.random.next_float() * 360.0;
         m.ground.on_ground = false;
-        if !m.silent {
+        if !synced.read().silent() {
             let flop = if is_elder(m) {
                 "entity.elder_guardian.flop"
             } else {
@@ -390,7 +398,7 @@ pub fn elder_server_ai_step(m: &mut Mob, cx: &mut Cx) {
     if (m.age as i64 + i64::from(cx.base.id.get())) % 1200 == 0 {
         cx.events.push(MobEvent::ElderCurse {
             at: [p.x, p.y, p.z],
-            silent: m.silent,
+            silent: cx.synced.read().silent(),
         });
     }
     if m.ai.home.is_none() {
@@ -423,6 +431,7 @@ mod elder_home_tests {
                     &mut m.mob,
                     &mut Cx {
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         w,
                         level: &mut level,
                         events: &mut events,
@@ -438,6 +447,7 @@ mod elder_home_tests {
                     &mut kept.mob,
                     &mut Cx {
                         base: &mut kept.base,
+                        synced: &mut kept.synced,
                         w,
                         level: &mut level,
                         events: &mut events,
@@ -463,11 +473,12 @@ mod elder_home_tests {
                 for silent in [false, true] {
                     let mut events = Vec::new();
                     let mut m = TestMob::new(1200, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
-                    m.silent = silent;
+                    m.synced.set_silent(silent);
                     elder_server_ai_step(
                         &mut m.mob,
                         &mut Cx {
                             base: &mut m.base,
+                            synced: &mut m.synced,
                             w,
                             level: &mut level,
                             events: &mut events,
@@ -585,8 +596,14 @@ mod tests {
                 mob.random.set_seed(42);
                 mob.ground.on_ground = true;
                 mob.fluids.in_water = false;
-                mob.silent = true;
-                ai_step(&mut mob.mob, &mut mob.base, w, &mut Vec::new());
+                mob.synced.set_silent(true);
+                ai_step(
+                    &mut mob.mob,
+                    &mut mob.base,
+                    &mut mob.synced,
+                    w,
+                    &mut Vec::new(),
+                );
                 assert_eq!(
                     [
                         mob.base.velocity.x,
@@ -619,9 +636,9 @@ mod tests {
             register(&mut mob);
             mob.ground.on_ground = true;
             mob.fluids.in_water = false;
-            mob.silent = silent;
+            mob.synced.set_silent(silent);
             let mut events = Vec::new();
-            ai_step(&mut mob.mob, &mut mob.base, w, &mut events);
+            ai_step(&mut mob.mob, &mut mob.base, &mut mob.synced, w, &mut events);
             result = Some((mob, events));
         });
         if !ran {

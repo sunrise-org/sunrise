@@ -1,4 +1,5 @@
 use super::*;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 
 impl crate::game::ServerGame<'_> {
     pub fn projectile_attack(
@@ -102,9 +103,13 @@ impl crate::game::ServerGame<'_> {
         amount: i32,
     ) -> i32 {
         let killer = self.mob_damage_source(lp, id, killed).1;
+        let fall_flying = self
+            .mob_key_by_id(lp, id)
+            .and_then(|key| sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key))
+            .is_some_and(|synced| synced.fall_flying());
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some(&killed.kind.id),
-            this_motion: Some((killed.fall_distance, killed.extra.fall_flying)),
+            this_motion: Some((killed.fall_distance, fall_flying)),
             ..Default::default()
         };
         self.kill_experience(lp, killer, ctx, &mut killed.random, amount)
@@ -258,6 +263,9 @@ impl crate::game::ServerGame<'_> {
         let Some(mut base) = lp.common.lv.store.base(key).copied() else {
             return false;
         };
+        let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+            return false;
+        };
         let plan =
             self.prepare_knockback_credit(lp, id as i32, source.attacker, lp.pl.combat.0.attack());
         // The projectile's shooter, the hit's causing entity.
@@ -270,6 +278,7 @@ impl crate::game::ServerGame<'_> {
         );
         let hurt = victim.damage_projectile(
             &mut base,
+            &mut synced,
             crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                 self,
                 lp.pl.combat.0.attack(),
@@ -282,6 +291,7 @@ impl crate::game::ServerGame<'_> {
             [velocity.x, velocity.z],
         );
         self.commit_base(lp, key, &base);
+        self.write_back_mob(lp, key, Some(&synced));
         let Some((key, hurt)) = self.complete_mob_hurt(lp, key, hurt) else {
             return false;
         };
@@ -333,6 +343,10 @@ impl crate::game::ServerGame<'_> {
             return None;
         };
         let (id, origin) = (base.id.get(), base.position().components());
+        let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+            log::error!("death loot of {key:?}: the mob has no synced slots");
+            return None;
+        };
         let accepted = m
             .accepted_hit
             .take()
@@ -469,6 +483,7 @@ impl crate::game::ServerGame<'_> {
             };
             drops::finish_death(
                 m,
+                &mut synced,
                 prelude,
                 out,
                 table.is_some(),
@@ -477,6 +492,7 @@ impl crate::game::ServerGame<'_> {
                 &mut equipment,
             )
         };
+        self.write_back_mob(lp, key, Some(&synced));
         if skulls && let Some(Who::Mob(creeper)) = damage.and_then(|d| d.attacker) {
             // Creeper.droppedSkulls: one head per charged explosion.
             lp.pl.combat.0.charged_exploders.retain(|c| *c != creeper);

@@ -506,7 +506,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|key| Some((key, lv.store.base(key)?)));
         if let Some((key, base)) = body {
             if let Some(m) = lv.bodies.mobs.get(key) {
-                return Some(entity::Entity::bounds(m, base));
+                return Some(m.bounds(base));
             }
             if let Some(b) = lv.bodies.boats.get(key) {
                 return Some(entity::Entity::bounds(b, base));

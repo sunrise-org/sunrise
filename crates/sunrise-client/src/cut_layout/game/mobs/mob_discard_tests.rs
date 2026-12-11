@@ -117,8 +117,8 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     let k43 = admit_mob(game, lp, 43, Vec3::new(1.5, 64.0, 2.5), Mob::new(kind, 0.0));
     // The survivor is dying, but not removed. Keep existing selection semantics:
     // generic entity lookup/UUID still finds it; @e keeps its death_time filter.
+    game.with_mob_synced(lp, k43, |w| w.set_health(0.0));
     let dying = lp.common.lv.bodies.mobs.get_mut(k43).unwrap();
-    dying.health = 0.0;
     dying.death_time = 1;
     let removed_uuid = game.uuid_for(lp, 42);
     let dying_uuid = game.uuid_for(lp, 43);
@@ -145,7 +145,7 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     // completes. Both roots are savable before the explicit discard.
     assert_eq!(saved.iter().map(|(_, tags)| tags.len()).sum::<usize>(), 2);
     let before_save = saved.iter().any(|(_, tags)| !tags.is_empty());
-    let health = lp.common.lv.bodies.mobs.get(k42).unwrap().health;
+    let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, k42).unwrap().health();
     let world_time = game.level_data.game_time;
     assert!(!game.entity_discard(
         lp,
@@ -161,7 +161,7 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     ));
     assert_eq!(game.level_data.game_time, world_time);
     assert_eq!(
-        lp.common.lv.bodies.mobs.get(k42).unwrap().health, health,
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, k42).unwrap().health(), health,
         "discard is not lethal damage"
     );
     assert_eq!(lp.common.lv.bodies.mobs.get(k42).unwrap().death_time, 0);
@@ -247,9 +247,8 @@ pub(crate) fn run_discarded_mob_leaves_selectors_and_saves_while_frozen() {
     // no health is skipped before its death timer starts (a /kill in the
     // same tick), though its UUID still resolves.
     let kind = game.res.mob_types().get("minecraft:blaze").unwrap().clone();
-    let mut killed = Mob::new(kind, 0.0);
-    killed.health = 0.0;
-    admit_mob(game, lp, 46, Vec3::new(0.5, 64.0, 1.5), killed);
+    let killed = admit_mob(game, lp, 46, Vec3::new(0.5, 64.0, 1.5), Mob::new(kind, 0.0));
+    game.with_mob_synced(lp, killed, |w| w.set_health(0.0));
     let killed_uuid = game.uuid_for(lp, 46);
     assert_eq!(game.select(lp, &all), [commands::Target::Mob(44)]);
     let nearest = selector(game, "@n[type=minecraft:blaze]");

@@ -10,7 +10,7 @@
 //! `RunOne` shuffles with a random of its own (`ShufflingList.random`),
 //! seeded when the brain is built.
 use super::{
-    Mob, MobEvent, MobWorld, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     brain::{Timed, living_near},
     goals::Cx,
     path::Path,
@@ -202,6 +202,7 @@ pub fn ensure_brain(m: &mut Mob, base: &EntityBase) {
 /// What behaviours read and emit during a brain tick.
 struct Bx<'a, 'w, 'l> {
     base: &'a mut EntityBase,
+    pub synced: &'a mut MobSyncedWork,
     w: &'a MobWorld<'w>,
     level: &'a mut DamageLevel<'l>,
     events: &'a mut Vec<MobEvent>,
@@ -213,6 +214,7 @@ struct Bx<'a, 'w, 'l> {
 pub fn tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -221,10 +223,11 @@ pub fn tick(
         init(m, i64::from(base.id.get()));
     }
     mem(m).tick();
-    tick_sensors(m, base, w);
+    tick_sensors(m, base, synced.read(), w);
     let mut list = std::mem::take(&mut brain_mut(m).list);
     let mut cx = Bx {
         base,
+        synced,
         w,
         level,
         events,
@@ -299,7 +302,7 @@ fn hurt_by_entity(m: &Mob, w: &MobWorld) -> Option<Who> {
 
 // ---- Sensors ------------------------------------------------------------
 
-fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn tick_sensors(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     for i in 0..brain_mut(m).sensors.len() {
         let (kind, fire) = {
             let s = &mut brain_mut(m).sensors[i];
@@ -317,10 +320,10 @@ fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
         match kind {
             Sensor::NearestLiving => sense_living(m, base, w),
             Sensor::HurtBy => sense_hurt(m, w),
-            Sensor::NearestPlayers => sense_players(m, base, w),
+            Sensor::NearestPlayers => sense_players(m, base, synced, w),
             Sensor::BreezeAttack => {
                 sense_living(m, base, w);
-                sense_breeze_attack(m, base, w);
+                sense_breeze_attack(m, base, synced, w);
             }
         }
     }
@@ -388,7 +391,13 @@ fn can_attack(m: &Mob, w: &MobWorld, who: Who) -> bool {
 }
 /// `Sensor.isEntityAttackable`: `TargetingConditions.forCombat()` within the
 /// follow range, in sight.
-fn attackable(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
+fn attackable(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    who: Who,
+) -> bool {
     // The current ATTACK_TARGET is tested with ignoreInvisibilityTesting.
     let current = mem_ref(m).attack_target.value() == Some(who);
     let range = m.attrs.follow_range;
@@ -396,8 +405,8 @@ fn attackable(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
         return false;
     }
     match who {
-        Who::Player if current => m.can_keep_target_player(base, w, range),
-        Who::Player => m.can_target_player(base, w, range, true),
+        Who::Player if current => m.can_keep_target_player(base, synced, w, range),
+        Who::Player => m.can_target_player(base, synced, w, range, true),
         Who::Mob(id) => {
             let Some(s) = w.seen(id) else { return false };
             m.distance_sqr(base, s.position) <= range * range && m.sees(base, w, who)
@@ -440,7 +449,7 @@ fn visible_contains(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> b
     listed && visible_test(m, base, w, who)
 }
 /// `PlayerSensor`.
-fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn sense_players(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
         .selected_player()
@@ -454,7 +463,7 @@ fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     let attackable: Vec<Who> = visible
         .iter()
         .copied()
-        .filter(|&p| attackable(m, base, w, p))
+        .filter(|&p| attackable(m, base, synced, w, p))
         .collect();
     let mm = mem(m);
     mm.nearest_players.set_list(players);
@@ -466,7 +475,7 @@ fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
 }
 /// `BreezeAttackEntitySensor`: the nearest living entity (not a creative or
 /// spectator player) it may attack.
-fn sense_breeze_attack(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn sense_breeze_attack(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     let list = mem_ref(m).mobs.value().unwrap_or_default();
     let found = list.into_iter().find(|&who| {
         let shown = match who {
@@ -475,7 +484,7 @@ fn sense_breeze_attack(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
                 .is_some_and(|p| !p.creative && !p.spectator),
             Who::Mob(_) => true,
         };
-        shown && attackable(m, base, w, who)
+        shown && attackable(m, base, synced, w, who)
     });
     mem(m).nearest_attackable.set_opt(found);
 }
@@ -611,7 +620,7 @@ impl B {
                 let Ok(random) = cx.level.random() else {
                     return false;
                 };
-                e.try_start(m, cx.base, cx.w, random, cx.now)
+                e.try_start(m, cx.base, cx.synced.read(), cx.w, random, cx.now)
             }
             B::Swim { t, creaking } => {
                 if *creaking && !super::creaking::can_move(m) || !swim_condition(m) {
@@ -653,7 +662,17 @@ impl B {
                 let walk = mm.walk_target.value().unwrap();
                 let reached = reached(m, cx.base, cx.w, &walk);
                 if !reached
-                    && compute_path(m, cx.base, cx.w, cx.now, &walk, path, speed, cant_reach)
+                    && compute_path(
+                        m,
+                        cx.base,
+                        cx.synced.read(),
+                        cx.w,
+                        cx.now,
+                        &walk,
+                        path,
+                        speed,
+                        cant_reach,
+                    )
                 {
                     *last_target = walk.target.block(cx.w);
                     let Ok(random) = cx.level.random() else {
@@ -698,7 +717,7 @@ impl B {
                     return false;
                 }
                 let super::TargetChange::Set(Some(target)) =
-                    cx.w.change_target(m, cx.base, true, Some(target))
+                    cx.w.change_target(m, cx.base, cx.synced.read(), true, Some(target))
                 else {
                     return false;
                 };
@@ -722,7 +741,7 @@ impl B {
                     .is_some_and(|since| cx.now - since > 200);
                 let stop_when = if *breeze {
                     // Sensor.wasEntityAttackableLastNTicks(100).negate()
-                    if attackable(m, cx.base, cx.w, target) {
+                    if attackable(m, cx.base, cx.synced.read(), cx.w, target) {
                         *positives_left = 100;
                         false
                     } else {
@@ -740,7 +759,7 @@ impl B {
                 };
                 if (!can_attack(m, cx.w, target) || tired || !alive || stop_when)
                     && let super::TargetChange::Set(target) =
-                        cx.w.change_target(m, cx.base, true, None)
+                        cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
                 {
                     set_attack_target(m, cx.base, target);
                 }
@@ -819,7 +838,7 @@ impl B {
                 let w = cx.w;
                 let seen =
                     mem_ref(m).visible_mobs.present() && visible_contains(m, cx.base, w, target);
-                if seen && within_attack_range(m, cx.base, w, target) {
+                if seen && within_attack_range(m, cx.base, cx.synced.read(), w, target) {
                     mem(m).walk_target.clear();
                 } else {
                     let mm = mem(m);
@@ -844,7 +863,7 @@ impl B {
                 let w = cx.w;
                 let in_reach = w
                     .target_info(target)
-                    .is_some_and(|t| m.within_melee_range(cx.base, w, &t));
+                    .is_some_and(|t| m.within_melee_range(cx.base, cx.synced.read(), w, &t));
                 if !super::creaking::can_move(m)
                     || !in_reach
                     || !visible_contains(m, cx.base, w, target)
@@ -855,6 +874,7 @@ impl B {
                 m.swing();
                 let mut gcx = Cx {
                     base: cx.base,
+                    synced: &mut *cx.synced,
                     w,
                     level: cx.level,
                     events: cx.events,
@@ -996,7 +1016,7 @@ impl B {
         let now = cx.now;
         match self {
             B::RunOne(g) => g.tick_or_stop(m, cx),
-            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.w, cx.now),
+            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.synced.read(), cx.w, cx.now),
             // OneShots stop in the tick they started.
             B::StartAttacking(r, _)
             | B::StopAttacking { running: r, .. }
@@ -1051,7 +1071,17 @@ impl B {
                 {
                     let d = manhattan_sq(now_target, last);
                     if d > 4
-                        && compute_path(m, cx.base, cx.w, cx.now, &walk, path, speed, cant_reach)
+                        && compute_path(
+                            m,
+                            cx.base,
+                            cx.synced.read(),
+                            cx.w,
+                            cx.now,
+                            &walk,
+                            path,
+                            speed,
+                            cant_reach,
+                        )
                     {
                         *last_target = Some(now_target);
                         mem(m).path.set_opt(path.clone());
@@ -1089,7 +1119,7 @@ impl B {
     fn do_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
         match self {
             B::RunOne(g) => g.do_stop(m, cx),
-            B::Mod(e) => e.do_stop(m, cx.base, cx.w),
+            B::Mod(e) => e.do_stop(m, cx.base, cx.synced.read(), cx.w),
             B::StartAttacking(r, _)
             | B::StopAttacking { running: r, .. }
             | B::RandomStroll(r, _)
@@ -1189,9 +1219,15 @@ fn tracker_visible(m: &mut Mob, base: &EntityBase, w: &MobWorld, t: Tracker) -> 
 }
 /// `BehaviorUtils.isWithinAttackRange(body, target, 1)` for a mob without a
 /// ranged weapon: `Mob.isWithinMeleeAttackRange`.
-fn within_attack_range(m: &Mob, base: &EntityBase, w: &MobWorld, target: Who) -> bool {
+fn within_attack_range(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    target: Who,
+) -> bool {
     w.target_info(target)
-        .is_some_and(|t| m.within_melee_range(base, w, &t))
+        .is_some_and(|t| m.within_melee_range(base, synced, w, &t))
 }
 
 // ---- The breeze's behaviours --------------------------------------------
@@ -1376,7 +1412,9 @@ fn long_jump_can_run(m: &mut Mob, cx: &mut Bx) -> bool {
     let follow = m.attrs.follow_range;
     let at = cx.base.position();
     if q.position.distance_squared(at) >= follow * follow {
-        if let super::TargetChange::Set(target) = cx.w.change_target(m, cx.base, true, None) {
+        if let super::TargetChange::Set(target) =
+            cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
+        {
             set_attack_target(m, cx.base, target);
         }
         return false;
@@ -1430,6 +1468,7 @@ fn long_jump_tick(m: &mut Mob, cx: &mut Bx) {
             super::breeze::optimal_jump_vector(
                 m,
                 cx.base,
+                cx.synced.read(),
                 Vec3::new(
                     f64::from(t[0]) + 0.5,
                     f64::from(t[1]),

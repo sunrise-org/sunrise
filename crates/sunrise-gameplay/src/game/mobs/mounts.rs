@@ -1,6 +1,7 @@
 //! Riding horses, donkeys and mules: feeding (`handleEating`), saddles, armour and chests, mounting, the rider's control and jump bar (`LocalPlayer.aiStep`'s riding jump), positioning, dismounting, and the mount's health and jump bar on the HUD.
 use crate::game::ServerGame;
 use crate::game::server_side::actors::{ActorRef, Actors};
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use crate::game::server_side::ride_transitions::RideCause;
 use crate::game::server_side::server_facts::ServerFacts;
 use crate::game::server_side::trading::mob_body;
@@ -19,8 +20,9 @@ use {
     sunrise_items::blocks::Fluid, sunrise_items::items::EntityTypeTags,
     sunrise_items::items::ItemStack, sunrise_sim::first_person_sim::Hand, sunrise_sim::mobs::Mob,
     sunrise_sim::mobs::MobEvent, sunrise_sim::mobs::Species, sunrise_sim::mobs::Who,
-    sunrise_sim::mobs::equine, sunrise_sim::motion::MotionWorld, sunrise_sim::motion::PlayerMotion,
-    sunrise_sim::pose::Dimensions, sunrise_sim::pose::Pose, sunrise_sim::sprint::Keys,
+    sunrise_sim::mobs::equine, sunrise_sim::mobs::mob_synced_ref, sunrise_sim::motion::MotionWorld,
+    sunrise_sim::motion::PlayerMotion, sunrise_sim::pose::Dimensions, sunrise_sim::pose::Pose,
+    sunrise_sim::sprint::Keys,
 };
 
 /// `AbstractHorse.isFood` and `handleEating`: what a mount eats, and what that mouthful does — `(heal, age up seconds, temper, falls in love)`.
@@ -372,7 +374,10 @@ impl ServerGame<'_> {
         if sunrise_sim::mobs::nautilus::is_nautilus(species) {
             return self.interact_nautilus(lp, key, item);
         }
-        if !equine::is_equine(species) || !m.alive() || self.acting_rides(lp, id) {
+        if !equine::is_equine(species)
+            || !mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
+            || self.acting_rides(lp, id)
+        {
             return false;
         }
         // AbstractHorse.mobInteract: a horse a mob rides has no seat, inventory or feeding; camels check their own.
@@ -392,10 +397,14 @@ impl ServerGame<'_> {
             .any(|s| &*s.item == "minecraft:golden_dandelion");
         let mut events = Vec::new();
         let lv = &mut lp.common.lv;
-        let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) else {
+        let (Some(m), Some(base), Some(synced)) = (
+            lv.bodies.mobs.get_mut(key),
+            lv.store.base(key),
+            mob_synced_ref(&lv.store, key),
+        ) else {
             return false;
         };
-        match equine::held_item(m, base, item, sneaking, dandelion, &mut events) {
+        match equine::held_item(m, base, synced, item, sneaking, dandelion, &mut events) {
             Some(equine::HeldItem::Feed) => return self.feed_mount(lp, key, item),
             Some(equine::HeldItem::Refused) => {
                 let _ = self.handle_mob_events(lp, events);
@@ -423,7 +432,11 @@ impl ServerGame<'_> {
             )
         });
         let lv = &mut lp.common.lv;
-        let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) else {
+        let (Some(m), Some(base), Some(synced)) = (
+            lv.bodies.mobs.get_mut(key),
+            lv.store.base(key),
+            mob_synced_ref(&lv.store, key),
+        ) else {
             return false;
         };
         if m.is_baby() {
@@ -432,6 +445,12 @@ impl ServerGame<'_> {
         let at = m.center(base).components();
         let feet = base.position().components();
         let tamed = m.extra.tame;
+        let chested = synced
+            .species()
+            .and_then(|species| species.chested())
+            .unwrap_or(false);
+        let silent = synced.silent();
+        let mut chest_placed = false;
         let sound = if item == "minecraft:saddle" && tamed && !m.extra.saddled() {
             m.set_saddle(held.map(|s| ItemStack { count: 1, ..s }));
             // Camel.getSaddleSound (the equip sound of a camel's saddle).
@@ -447,9 +466,9 @@ impl ServerGame<'_> {
         } else if item == "minecraft:chest"
             && matches!(species, Species::Donkey | Species::Mule)
             && tamed
-            && !m.extra.chested
+            && !chested
         {
-            m.extra.chested = true;
+            chest_placed = true;
             // AbstractChestedHorse.playChestEquipsSound, which Mule overrides with its own chest sound.
             Some(match species {
                 Species::Mule => "minecraft:entity.mule.chest",
@@ -458,12 +477,18 @@ impl ServerGame<'_> {
         } else {
             None
         };
+        if chest_placed {
+            self.with_mob_synced(lp, key, |w| {
+                if let Some(species) = w.species_mut() {
+                    species.set_chested(true);
+                }
+            });
+        }
         if let Some(sound) = sound {
             let chest = item == "minecraft:chest";
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 return false;
             };
-            let silent = m.silent;
             // `LivingEntity.onEquipItem`: a saddle's or armour's equip sound plays at the mount's feet at pitch `1.0F`, seeded with the mount's own random's `nextLong`.
             let pitch = if chest {
                 (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0
@@ -517,7 +542,10 @@ impl ServerGame<'_> {
             return false;
         };
         let id = base.id.get();
-        if m.is_baby() || !m.alive() || self.acting_rides(lp, id) {
+        if m.is_baby()
+            || !mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
+            || self.acting_rides(lp, id)
+        {
             return false;
         }
         let at = m.center(base).components();
@@ -560,6 +588,7 @@ impl ServerGame<'_> {
         key: EntityKey,
     ) -> Option<bool> {
         let (m, base) = mob_body(lp, key)?;
+        let synced = mob_synced_ref(&lp.common.lv.store, key)?;
         // tag: minecraft:can_equip_saddle
         let saddleable = matches!(
             m.species(),
@@ -578,7 +607,7 @@ impl ServerGame<'_> {
         if !self.held_shears(lp, ability::SHEARS_REMOVE_ARMOR)
             || !saddleable
             || m.is_baby()
-            || !m.alive()
+            || !synced.alive()
         {
             return None;
         }
@@ -605,7 +634,7 @@ impl ServerGame<'_> {
         if &*saddle.item != "minecraft:saddle" {
             return None;
         }
-        let silent = m.silent;
+        let silent = synced.silent();
         let at = base.position();
         let offset = sunrise_sim::mobs::riders::passenger_attachment(m)[1];
         self.damage_held_tool(lp);
@@ -614,8 +643,8 @@ impl ServerGame<'_> {
         self.post_game_event(lp, "minecraft:shear", [at.x, at.y, at.z], context);
         self.mob_equip_event(lp, id, [at.x, at.y, at.z], false);
         self.spawn_at_location(lp, at, offset, saddle.clone());
-        let (m, base) = mob_body(lp, key)?;
-        let target = self.mob_entity(lp, m, base);
+        let r = sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)?;
+        let target = self.mob_entity(lp, r.mob, r.base, r.synced);
         self.trigger_item_entity(lp, "minecraft:player_sheared_equipment", &saddle, &target);
         // attemptToShearEquipment: playSound(equippable.shearingSound()).
         if !silent {
@@ -641,6 +670,9 @@ impl ServerGame<'_> {
         let Some((heal, age_up, temper, love)) = eating(species, item) else {
             return false;
         };
+        let Some(mut work) = lend_mob_synced(&lp.common.lv.store, key) else {
+            return false;
+        };
         let lv = &mut lp.common.lv;
         let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) else {
             return false;
@@ -654,16 +686,17 @@ impl ServerGame<'_> {
             used = true;
             loved = true;
         }
-        if m.health < m.attrs.max_health && heal > 0.0 {
+        if work.health() < m.attrs.max_health && heal > 0.0 {
             m.heal(
                 base,
+                &mut work,
                 &self.common.loop_context,
                 &|| crate::game::entity_server::hit_reads_of!(lp; self),
                 heal,
             );
             used = true;
         }
-        if m.is_baby() && age_up > 0 && !m.extra.age_locked {
+        if m.is_baby() && age_up > 0 && !work.age_locked() {
             // AbstractHorse.handleEating (Camel's too): the HAPPY_VILLAGER's `getRandomX(1.0)`, `getRandomY() + 0.5` and `getRandomZ(1.0)` each draw a double from the mount's own random before it ages up.
             let (width, height) = (f64::from(m.width()), f64::from(m.height()));
             sunrise_level::particle_options::around_self(
@@ -686,7 +719,7 @@ impl ServerGame<'_> {
         }
         // eating(): the mouth opens and, unless the mount is silent, it eats at its feet, its own random drawing `1.0F + (nextFloat() - nextFloat()) * 0.2F` for the pitch.
         m.anim.v[2] = 1.0;
-        if !m.silent {
+        if !work.silent() {
             let sound = match m.species() {
                 Species::Camel => "minecraft:entity.camel.eat",
                 Species::CamelHusk => "minecraft:entity.camel_husk.eat",
@@ -700,6 +733,7 @@ impl ServerGame<'_> {
             let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
             self.server_play_sound(sound, at, 1.0, pitch);
         }
+        self.write_back_mob(lp, key, Some(&work));
         // gameEvent(GameEvent.EAT): at the mount, from the mount.
         let ctx = self.who_context(lp, Some(Who::Mob(id)), None);
         self.post_game_event(lp, "minecraft:eat", at, ctx);
@@ -755,7 +789,7 @@ impl ServerGame<'_> {
             return false;
         };
         let mount_alive = |lp: &crate::game::server_side::ServerTurn| {
-            lp.common.lv.bodies.mobs.get(key).is_some_and(|m| m.alive())
+            mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
         };
         // `Player.rideTick` lets a sneaking rider off, `LivingEntity.baseTick` one whose eyes are in water on a `dismounts_underwater` mount.
         if keys.shift
@@ -811,11 +845,12 @@ impl ServerGame<'_> {
                 let vehicle = store.riding().vehicle_of(ServerOccupant::Entity(key))?;
                 let rider = store.base(key)?.id;
                 let r = lv.bodies.mobs.get(key)?;
+                let rider_alive = mob_synced_ref(store, key)?.alive();
                 let under_key = vehicle
                     .entity_key()
                     .filter(|&k| store.base(k).is_some_and(|b| !b.is_removed()))?;
                 let under = lv.bodies.mobs.get(under_key)?;
-                (r.alive() && r.fluids.eye_in_water && dismounts_underwater(tags, under))
+                (rider_alive && r.fluids.eye_in_water && dismounts_underwater(tags, under))
                     .then_some(ActorRef::Entity(rider))
             })
             .collect();
@@ -955,8 +990,12 @@ impl ServerGame<'_> {
             if self.animal_tame_cancelled(lp, key, tamer, tamer_entity_id) {
                 let mut events = Vec::new();
                 let lv = &mut lp.common.lv;
-                if let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) {
-                    sunrise_sim::mobs::equine::refuse_rider(m, base, &mut events);
+                if let (Some(m), Some(base), Some(synced)) = (
+                    lv.bodies.mobs.get_mut(key),
+                    lv.store.base(key),
+                    mob_synced_ref(&lv.store, key),
+                ) {
+                    sunrise_sim::mobs::equine::refuse_rider(m, base, synced, &mut events);
                 }
                 if let Err(e) = self.handle_mob_events(lp, events) {
                     log::warn!("failed horse taming: {e}");
@@ -975,8 +1014,10 @@ impl ServerGame<'_> {
             // AbstractHorse.tameWithName: entity event 7, spawnTamingParticles(true).
             self.mob_event_particles(lp, mob, 7);
         }
-        if let Some((m, base)) = key.and_then(|key| mob_body(lp, key)) {
-            let view = self.mob_entity(lp, m, base);
+        if let Some(r) = key.and_then(|key| {
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+        }) {
+            let view = self.mob_entity(lp, r.mob, r.base, r.synced);
             self.trigger_entity(lp, "minecraft:tame_animal", "entity", &view);
         }
         if let Some(kind) = key
@@ -1211,6 +1252,9 @@ impl ServerGame<'_> {
             let mut events = Vec::new();
             let hit_dim = lp.common.lv.dim();
             while let Some(mut base) = lp.common.lv.store.base(key).copied() {
+                let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                    break;
+                };
                 let seated = resume.is_some()
                     || self
                         .level_occupant(lp, id)
@@ -1231,16 +1275,22 @@ impl ServerGame<'_> {
                 let pause = match resume.take() {
                     None => rider.passenger_fall_until_pause(
                         &mut base,
+                        &mut synced,
                         &self.common.loop_context,
                         level,
                         &mut events,
                         fall,
                     ),
-                    Some(pause) => {
-                        rider.resume_passenger_fall(&mut base, level, &mut events, pause)
-                    }
+                    Some(pause) => rider.resume_passenger_fall(
+                        &mut base,
+                        &mut synced,
+                        level,
+                        &mut events,
+                        pause,
+                    ),
                 };
                 self.commit_base(lp, key, &base);
+                self.write_back_mob(lp, key, Some(&synced));
                 let Some(pause) = pause else {
                     break;
                 };
@@ -1932,7 +1982,6 @@ pub mod tests {
         );
         let mut m = sunrise_sim::mobs::Mob::new(kind, 0.0);
         m.extra.tame = true;
-        m.health = m.attrs.max_health;
         sunrise_core::random::RandomSource::set_seed(&mut m.random, seed);
         game.admit_new_mob(lp, base, ColdBase::new(), m);
     }

@@ -1,6 +1,6 @@
 //! Rabbit hopping controls and the clocks consumed by `RabbitModel`.
 use super::{
-    EntityBase, Mob, MobEvent, MobWorld, Species,
+    EntityBase, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species,
     control::Operation,
     goals::{
         Avoid, AvoidEntity, Breed, ClimbOnTopOfPowderSnow, Cx, Float, Goal, HurtByTarget, JUMP,
@@ -8,6 +8,7 @@ use super::{
         goal_clone, reduced,
     },
 };
+use crate::store::synced::types::SlotComponent;
 use sunrise_core::{
     geometry::{Vec3, trig},
     random::RandomSource,
@@ -149,7 +150,7 @@ impl Goal for RaidGarden {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.block.start(m, cx.base, cx.w);
+        self.block.start(m, cx.base, cx.synced.read(), cx.w);
     }
     #[inline]
     fn every_tick(&self) -> bool {
@@ -157,7 +158,7 @@ impl Goal for RaidGarden {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.block.tick(m, cx.base, cx.w);
+        self.block.tick(m, cx.base, cx.synced.read(), cx.w);
         let b = self.block.block;
         m.ai.look.set_look_at(
             [
@@ -248,10 +249,10 @@ impl Goal for RabbitAvoid {
 }
 
 /// Rabbit.baseTick: the idle timeout branch precedes the hop clock branch.
-pub fn base_tick(m: &mut Mob, _base: &EntityBase) {
+pub fn base_tick(m: &mut Mob, _base: &EntityBase, synced: MobSyncedRef<'_>) {
     let age = m.age as f32;
     let leashed = m.extra.leash.is_some();
-    if m.extra.ints[IDLE_TIMEOUT] <= 0 && !leashed && !m.no_ai {
+    if m.extra.ints[IDLE_TIMEOUT] <= 0 && !leashed && !synced.no_ai() {
         m.extra.ints[IDLE_TIMEOUT] = m.random.next_int_bound(40).unwrap_or(0) + 180;
         m.anim.states[1].start(age);
     } else if m.extra.ints[CLIENT_JUMP_TICKS] > 0 {
@@ -275,7 +276,7 @@ fn face_point(m: &mut Mob, base: &EntityBase, x: f64, z: f64) {
 /// `Rabbit.setVariant(EVIL)`, run the first time a killer bunny ticks (its
 /// variant comes from `/summon`, a save or a spawn): armor 8, the bite and
 /// target goals, attack damage plus 5 and the "Killer Bunny" name.
-fn set_evil(m: &mut Mob) {
+fn set_evil(m: &mut Mob, synced: &mut MobSyncedWork) {
     use super::finalize::{Attr, Op, add_modifier, set_base};
     if m.ai.goals.has("MeleeAttack") {
         return;
@@ -287,19 +288,19 @@ fn set_evil(m: &mut Mob) {
     m.ai.targets
         .add(2, NearestTarget::species(&[Species::Wolf], true));
     add_modifier(m, Attr::AttackDamage, "minecraft:evil", 5.0, Op::AddValue);
-    if m.custom_name.is_none() && m.custom_name_text.is_none() {
-        let name = crate::text::Text::translate("entity.minecraft.killer_bunny", &[]);
-        m.custom_name = Some(name.plain());
-        m.custom_name_text = Some(name);
+    if synced.custom_name().is_none() {
+        let translate = sunrise_core::nbt::Tag::String("entity.minecraft.killer_bunny".into());
+        let name = sunrise_core::nbt::Tag::compound([("translate", translate)]);
+        synced.set_custom_name(Some(SlotComponent(name)));
     }
 }
 
-fn start_jumping(m: &mut Mob, base: &EntityBase) {
+fn start_jumping(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>) {
     m.ai.jumping = true;
     m.extra.ints[JUMP_DURATION] = 15;
     m.extra.ints[JUMP_TICKS] = 0;
     let pitch = ((m.random.next_float() - m.random.next_float()) * 0.2 + 1.0) * 0.8;
-    if !m.silent {
+    if !synced.silent() {
         m.outbox.push(MobEvent::Sound(
             "entity.rabbit.jump",
             base.position().components(),
@@ -312,12 +313,17 @@ fn start_jumping(m: &mut Mob, base: &EntityBase) {
 /// `Rabbit.playAttackSound`: only the killer bunny bites with a sound, at
 /// volume 1 and a pitch drawn from its own random. The pitch is an argument of
 /// `playSound`, so its two draws are made even for a silent rabbit.
-pub fn attack_sound(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn attack_sound(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     if m.extra.variant != EVIL {
         return;
     }
     let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
-    if m.silent {
+    if synced.silent() {
         return;
     }
     events.push(MobEvent::Sound(
@@ -330,9 +336,14 @@ pub fn attack_sound(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) 
 
 /// Rabbit.customServerAiStep: start a hop toward the current path waypoint;
 /// `target` is where the rabbit's target stands, if it has one.
-pub fn server_ai_step(m: &mut Mob, base: &EntityBase, target: Option<Vec3>) {
+pub fn server_ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: &mut MobSyncedWork,
+    target: Option<Vec3>,
+) {
     if m.extra.variant == EVIL {
-        set_evil(m);
+        set_evil(m, synced);
     }
     // RabbitMoveControl.setWantedPosition applies the water override before landing checks.
     if m.fluids.in_water && m.ai.mov.speed_modifier > 0.0 {
@@ -360,7 +371,7 @@ pub fn server_ai_step(m: &mut Mob, base: &EntityBase, target: Option<Vec3>) {
             face_point(m, base, t.x, t.z);
             let speed = m.ai.mov.speed_modifier;
             m.ai.mov.set_wanted(t.x, t.y, t.z, speed);
-            start_jumping(m, base);
+            start_jumping(m, base, synced.read());
         }
         if !m.ai.jump && m.ai.mov.has_wanted() && m.extra.ints[MOVE_DELAY] == 0 {
             let mut at = m.ai.mov.wanted;
@@ -369,16 +380,16 @@ pub fn server_ai_step(m: &mut Mob, base: &EntityBase, target: Option<Vec3>) {
                 at = [p.x, p.y, p.z];
             }
             face_point(m, base, at[0], at[2]);
-            start_jumping(m, base);
+            start_jumping(m, base, synced.read());
         }
     }
     m.extra.flag = m.ground.on_ground;
 }
 
 /// RabbitMoveControl.tick: wait on the ground and restore the last wanted speed in flight.
-pub fn move_control(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+pub fn move_control(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     prepare_move(m);
-    m.ground_move_tick(base, w, m.movement_speed());
+    m.ground_move_tick(base, w, m.movement_speed(synced));
 }
 fn prepare_move(m: &mut Mob) {
     if m.ai.mov.speed_modifier > 0.0 {
@@ -401,9 +412,9 @@ fn prepare_move(m: &mut Mob) {
 }
 
 /// RabbitJumpControl.tick: explicit jump requests do not wait for the landing cooldown.
-pub fn jump_control(m: &mut Mob, base: &EntityBase) {
+pub fn jump_control(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>) {
     if m.ai.jump {
-        start_jumping(m, base);
+        start_jumping(m, base, synced);
         m.ai.jump = false;
     }
 }
@@ -447,8 +458,8 @@ fn jump_scale(m: &Mob, base: &EntityBase) -> f32 {
 }
 
 /// Rabbit.jumpFromGround: ordinary small hops, larger hops toward raised terrain.
-pub fn jump(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
-    let power = m.jump_power_with(base, w, jump_scale(m, base));
+pub fn jump(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
+    let power = m.jump_power_with(base, synced, w, jump_scale(m, base));
     apply_jump(m, base, w.loop_context, power);
 }
 
@@ -578,11 +589,18 @@ mod tests {
         // Animal.addAdditionalSaveData / readAdditionalSaveData: "InLove" (#1396).
         let mut m = rabbit();
         m.extra.in_love = 570;
-        let tag =
-            crate::entity_nbt::mob_to_nbt(&m, &m.base, None, None, |_| None, &Default::default());
+        let tag = crate::entity_nbt::mob_to_nbt(
+            &m,
+            &m.base,
+            m.synced.read(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert_eq!(tag.get("InLove"), Some(&sunrise_core::nbt::Tag::Int(570)));
         let types = HashMap::from([(m.kind.id.clone(), m.kind.clone())]);
-        let (_, back) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+        let (_, back, _) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
         assert_eq!(back.extra.in_love, 570);
     }
 
@@ -591,27 +609,27 @@ mod tests {
         let mut m = rabbit();
         m.ground.on_ground = true;
         m.ai.mov.set_wanted(0.0, 0.0, 5.0, 0.6);
-        server_ai_step(&mut m.mob, &m.base, None);
+        server_ai_step(&mut m.mob, &m.base, &mut m.synced, None);
         assert_eq!(m.extra.ints[MOVE_DELAY], 10);
         assert!(!m.ai.jumping);
         for _ in 0..9 {
-            server_ai_step(&mut m.mob, &m.base, None);
+            server_ai_step(&mut m.mob, &m.base, &mut m.synced, None);
         }
         assert!(!m.ai.jumping);
-        server_ai_step(&mut m.mob, &m.base, None);
+        server_ai_step(&mut m.mob, &m.base, &mut m.synced, None);
         assert!(m.ai.jumping);
         assert_eq!(m.extra.ints[JUMP_DURATION], 15);
         assert_eq!(m.anim.states[0].started, None);
         apply_jump(&mut m.mob, &mut m.base, &client_context(), 0.2);
         post_tick(&mut m);
         m.age = 1;
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert_eq!(m.anim.states[0].started, Some(1.0));
         let curve = Animation::parse(&json!({"length": 0.75, "looping": true,
             "bones": {"left_hind_foot": [{"target": "rotation", "keyframes": [[0,[0,0,0],[0,0,0],"linear"],[0.75,[1,0,0],[1,0,0],"linear"]]}]}}));
         let animations = HashMap::from([("RabbitAnimation.HOP".into(), curve)]);
         let mut poses = Poses::from_names(["root", "head", "left_hind_foot"]);
-        let state = anim::state(&m, None, false, 0.5);
+        let state = anim::state(&m, m.synced.read(), None, false, 0.5);
         body_anim::rabbit(
             &mut poses,
             &state,
@@ -626,7 +644,7 @@ mod tests {
         assert_eq!(m.extra.ints[JUMP_TICKS], 15);
         assert!(m.ai.jumping);
         post_tick(&mut m);
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert!(!m.ai.jumping);
         assert_eq!(m.anim.states[0].started, None);
     }
@@ -636,14 +654,14 @@ mod tests {
         let mut m = rabbit();
         m.ground.on_ground = true;
         m.ai.mov.set_wanted(0.0, 0.0, 5.0, 2.2);
-        server_ai_step(&mut m.mob, &m.base, None);
+        server_ai_step(&mut m.mob, &m.base, &mut m.synced, None);
         assert_eq!(m.extra.ints[MOVE_DELAY], 3);
         m.ai.jump = true;
-        m.mob.jump_control_tick(&m.base);
+        m.mob.jump_control_tick(&m.base, m.synced.read());
         assert!(m.ai.jumping);
         assert!(!m.ai.jump);
         assert_eq!(m.extra.ints[MOVE_DELAY], 3);
-        m.mob.jump_control_tick(&m.base);
+        m.mob.jump_control_tick(&m.base, m.synced.read());
         assert!(m.ai.jumping);
     }
 
@@ -658,7 +676,7 @@ mod tests {
         assert_eq!(m.extra.ints[CLIENT_JUMP_DURATION], 15);
         post_tick(&mut m);
         m.age = 12;
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert_eq!(m.anim.states[0].started, Some(4.0));
         assert!(m.outbox.is_empty());
     }
@@ -669,11 +687,11 @@ mod tests {
         m.fluids.in_water = true;
         m.fluids.water = 1.0;
         m.ai.jump = true;
-        jump_control(&mut m.mob, &m.base);
+        jump_control(&mut m.mob, &m.base, m.synced.read());
         assert!(m.ai.jumping);
         assert_eq!(m.extra.ints[JUMP_DURATION], 15);
         post_tick(&mut m);
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert_eq!(m.extra.ints[JUMP_TICKS], 1);
         assert_eq!(m.extra.ints[CLIENT_JUMP_DURATION], 0);
         assert!(m.anim.states[0].started.is_none());
@@ -684,7 +702,7 @@ mod tests {
         );
         hop_event(&mut m);
         post_tick(&mut m);
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert!(m.anim.states[0].started.is_some());
     }
 
@@ -706,7 +724,7 @@ mod tests {
         assert!(m.ai.nav.can_float);
         m.extra.flag = false;
         m.ai.mov.set_wanted(0.0, 0.0, 5.0, 2.2);
-        server_ai_step(&mut m.mob, &m.base, None);
+        server_ai_step(&mut m.mob, &m.base, &mut m.synced, None);
         assert_eq!(m.ai.mov.speed_modifier, 1.5);
         assert_eq!(m.extra.ints[MOVE_DELAY], 10);
     }
@@ -744,23 +762,23 @@ mod tests {
         m.age = 7;
         m.extra.ints[IDLE_TIMEOUT] = 0;
         m.extra.ints[CLIENT_JUMP_TICKS] = 2;
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert_eq!(m.anim.states[1].started, Some(7.0));
         assert!(m.anim.states[0].started.is_none());
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert_eq!(m.anim.states[0].started, Some(7.0));
         assert!(m.anim.states[1].started.is_none());
         m.extra.ints[CLIENT_JUMP_TICKS] = 0;
         m.extra.ints[IDLE_TIMEOUT] = 0;
-        m.no_ai = true;
-        base_tick(&mut m.mob, &m.base);
+        m.synced.set_no_ai(true);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert_eq!(m.extra.ints[IDLE_TIMEOUT], -1);
         assert!(m.anim.states[1].started.is_none());
-        m.no_ai = false;
-        base_tick(&mut m.mob, &m.base);
+        m.synced.set_no_ai(false);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert!(m.anim.states[1].started.is_some());
         m.extra.leash = Some(super::super::leash::Holder::Knot([0, 0, 0]));
-        base_tick(&mut m.mob, &m.base);
+        base_tick(&mut m.mob, &m.base, m.synced.read());
         assert!(m.anim.states[1].started.is_none());
     }
 }
@@ -786,7 +804,7 @@ mod attack_sound_tests {
         let mut m = rabbit(EVIL);
         let mut probe = m.random.clone();
         let mut events = Vec::new();
-        attack_sound(&mut m.mob, &m.base, &mut events);
+        attack_sound(&mut m.mob, &m.base, m.synced.read(), &mut events);
         let want = (probe.next_float() - probe.next_float()) * 0.2 + 1.0;
         assert!(
             matches!(
@@ -797,11 +815,16 @@ mod attack_sound_tests {
         );
         // A silent killer bunny still pays the pitch's two draws, then says nothing.
         let mut quiet = rabbit(EVIL);
-        quiet.silent = true;
+        quiet.synced.set_silent(true);
         let mut probe = quiet.random.clone();
         let _ = (probe.next_float(), probe.next_float());
         let mut events = Vec::new();
-        attack_sound(&mut quiet.mob, &quiet.base, &mut events);
+        attack_sound(
+            &mut quiet.mob,
+            &quiet.base,
+            quiet.synced.read(),
+            &mut events,
+        );
         assert!(events.is_empty(), "{events:?}");
         assert_eq!(
             quiet.random.next_int_bound(1000).unwrap_or(0),
@@ -814,7 +837,7 @@ mod attack_sound_tests {
         baby.extra.age = -24_000;
         let mut probe = baby.random.clone();
         let mut events = Vec::new();
-        attack_sound(&mut baby.mob, &baby.base, &mut events);
+        attack_sound(&mut baby.mob, &baby.base, baby.synced.read(), &mut events);
         let want = (probe.next_float() - probe.next_float()) * 0.2 + 1.0;
         assert!(
             matches!(events.as_slice(), [MobEvent::Sound(_, _, 1.0, p)] if *p == want),
@@ -824,7 +847,12 @@ mod attack_sound_tests {
         let mut plain = rabbit(0);
         let mut probe = plain.random.clone();
         let mut events = Vec::new();
-        attack_sound(&mut plain.mob, &plain.base, &mut events);
+        attack_sound(
+            &mut plain.mob,
+            &plain.base,
+            plain.synced.read(),
+            &mut events,
+        );
         assert!(events.is_empty(), "{events:?}");
         assert_eq!(
             plain.random.next_int_bound(1000).unwrap_or(0),

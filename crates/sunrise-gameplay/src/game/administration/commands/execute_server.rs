@@ -3,7 +3,7 @@ pub(in crate::game::server_side) use crate::game::commands::execute::Source;
 use crate::game::commands::execute::StoreEntry;
 use crate::game::commands::execute::StoreTarget;
 use crate::game::commands::execute::fork_limit_reached;
-use crate::game::server_side::native_mob_refs::mob_row;
+use crate::game::server_side::native_mob_refs::{mob_read_row, mob_row};
 use sunrise_command::CommandError;
 use sunrise_game_data::{nbt_path::NbtPath, text::Text};
 use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
@@ -304,12 +304,8 @@ impl crate::game::ServerGame<'_> {
                             .iter()
                             .filter_map(|rider| rider.entity_key())
                             .filter(|&key| {
-                                lp.common
-                                    .lv
-                                    .bodies
-                                    .mobs
-                                    .get(key)
-                                    .is_some_and(|m| m.alive() && !m.removed)
+                                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, store, key)
+                                    .is_some_and(|r| r.synced.alive() && !r.mob.removed)
                             })
                             .filter_map(|key| entity_id_of(store, key))
                             .map(Target::Mob),
@@ -350,8 +346,8 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|(m, base)| {
                             use sunrise_sim::mobs::{Species, Who, ai::brain_target};
                             if !attacker && m.species() == Species::Warden {
-                                return self
-                                    .warden_attack_target(lp, m, base, None)
+                                return mob_read_row(lp, id)
+                                    .and_then(|read| self.warden_attack_target(lp, read, None))
                                     .map(|(_, target)| target);
                             }
                             let who = if attacker {

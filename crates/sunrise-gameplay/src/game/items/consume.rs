@@ -1,6 +1,7 @@
 //! Finishing a consumable, its particles and sounds, and chorus-fruit teleports, drawing the consumer's own random.
 use super::Dim;
 use crate::game::server_side::acting_state::{entity_key_of, mob_key_of};
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use std::convert::Infallible;
 use sunrise_core::{
     geometry::Vec3,
@@ -11,7 +12,7 @@ use sunrise_gameplay_common::game::api_values::TryIntoApi;
 use sunrise_gameplay_common::game::collision_source::Mover;
 use sunrise_gameplay_common::game::item_use_common::{ItemConsumable, USE_ITEM_COMPLETE_EVENT};
 use sunrise_items::items::{ConsumeEffect, ItemInfo, ItemStack};
-use sunrise_sim::mobs::Who;
+use sunrise_sim::mobs::{MobRead, MobSyncedRef, Who, mob_read, mob_synced_ref};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 use {
     sunrise_core::use_animation::UseAnimation,
@@ -141,7 +142,7 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = mob_key_of(lp, decision.mob) else {
             return false;
         };
-        if !mob_row(lp, key).is_some_and(|(m, base)| decision.still_valid(m, base)) {
+        if !mob_row(lp, key).is_some_and(|r| decision.still_valid(r.mob, r.base, r.synced)) {
             return false;
         }
         let Some(consumer) = self
@@ -162,6 +163,10 @@ impl crate::game::ServerGame<'_> {
                 let Some(mut mob) = lp.common.lv.bodies.mobs.remove(key) else {
                     return Ok(false);
                 };
+                let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) else {
+                    lp.common.lv.bodies.mobs.insert(key, mob);
+                    return Ok(false);
+                };
                 let mut events = Vec::new();
                 sunrise_sim::mobs::fox::consumed_before_effects(
                     &crate::game::server_side::ServerAtRef {
@@ -171,6 +176,7 @@ impl crate::game::ServerGame<'_> {
                     .mob_world_base(&[]),
                     &mut mob,
                     &base,
+                    synced,
                     &mut events,
                     &decision.stack,
                 );
@@ -196,7 +202,10 @@ impl crate::game::ServerGame<'_> {
                 if !can_finish {
                     return Ok(false);
                 }
-                if let Some((_, base)) = mob_row(lp, key).filter(|(m, _)| m.alive() && !m.removed) {
+                if let Some(base) = mob_row(lp, key)
+                    .filter(|r| r.synced.alive() && !r.mob.removed)
+                    .map(|r| r.base)
+                {
                     let event = sunrise_sim::mobs::MobEvent::GameEvent {
                         event: if consumable.animation == UseAnimation::Drink {
                             "minecraft:drink"
@@ -220,11 +229,15 @@ impl crate::game::ServerGame<'_> {
                 return Err(());
             }
             let lv = &mut lp.common.lv;
-            let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) else {
+            let (Some(m), Some(base), Some(synced)) = (
+                lv.bodies.mobs.get_mut(key),
+                lv.store.base(key),
+                mob_synced_ref(&lv.store, key),
+            ) else {
                 return Ok(false);
             };
             let info = game.common.res.items().get(&decision.stack.item);
-            Ok(decision.finish(m, base, base.position(), info))
+            Ok(decision.finish(m, base, synced, base.position(), info))
         });
         result.unwrap_or(false)
     }
@@ -283,7 +296,7 @@ impl crate::game::ServerGame<'_> {
                 | ConsumeEffect::RemoveEffects(_) => {
                     if mob_key_of(lp, id)
                         .and_then(|key| mob_row(lp, key))
-                        .is_some_and(|(m, _)| m.alive() && !m.removed)
+                        .is_some_and(|r| r.synced.alive() && !r.mob.removed)
                     {
                         can_finish &= self
                             .apply_consume_effect(
@@ -349,7 +362,7 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         if !mob_row(lp, key)
-            .is_some_and(|(mob, base)| usage.still_valid(mob, base, base.position()))
+            .is_some_and(|r| usage.still_valid(r.mob, r.base, r.synced, r.base.position()))
         {
             return;
         }
@@ -364,16 +377,23 @@ impl crate::game::ServerGame<'_> {
         let result: Result<(), ()> = self.storage_transaction(lp, |game, lp, _| {
             if stack.potion().unwrap_or(&stack.item) == "minecraft:healing" {
                 let lv = &mut lp.common.lv;
-                if let (Some(mob), Some(base)) = (
+                let mut healed = None;
+                if let (Some(mob), Some(base), Some(mut synced)) = (
                     lv.bodies.mobs.get_mut(key).filter(|m| !m.removed),
                     lv.store.base(key),
+                    lend_mob_synced(&lv.store, key),
                 ) {
                     mob.heal(
                         base,
+                        &mut synced,
                         &game.common.loop_context,
                         &|| crate::game::entity_server::hit_reads_of!(lp; game),
                         4.0,
                     );
+                    healed = Some(synced);
+                }
+                if let Some(synced) = healed {
+                    game.write_back_mob(lp, key, Some(&synced));
                 }
             } else if let Some(effect) = sunrise_sim::mobs::ai::drink_potion_effect(stack) {
                 game.add_mob_effect(lp, id, effect, None);
@@ -396,7 +416,7 @@ impl crate::game::ServerGame<'_> {
                 return Err(());
             }
             if mob_row(lp, key)
-                .is_some_and(|(mob, base)| usage.still_valid(mob, base, base.position()))
+                .is_some_and(|r| usage.still_valid(r.mob, r.base, r.synced, r.base.position()))
                 && let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key)
             {
                 mob.extra.set_main_hand_stack(None);
@@ -866,28 +886,26 @@ impl MobConsumption<'_> {
         self,
         mob: &sunrise_sim::mobs::Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         from: Vec3,
     ) -> bool {
         match self {
-            Self::Fox(decision) => decision.still_valid_at(mob, base, from),
+            Self::Fox(decision) => decision.still_valid_at(mob, base, synced, from),
             Self::Drink(stack) => {
-                mob.alive()
+                synced.alive()
                     && !mob.removed
                     && base.position() == from
                     && mob.extra.main_hand_stack() == Some(stack)
             }
-            Self::DeathProtection => mob.alive() && !mob.removed && base.position() == from,
+            Self::DeathProtection => synced.alive() && !mob.removed && base.position() == from,
         }
     }
 }
 
-/// The mob body and its base row that `key` names in the installed level.
-fn mob_row(
-    lp: &crate::game::server_side::ServerTurn,
-    key: EntityKey,
-) -> Option<(&sunrise_sim::mobs::Mob, &EntityBase)> {
+/// The mob body, its base row and its synced slots that `key` names in the installed level.
+fn mob_row(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> Option<MobRead<'_>> {
     let lv = &lp.common.lv;
-    Some((lv.bodies.mobs.get(key)?, lv.store.base(key)?))
+    mob_read(&lv.bodies.mobs, &lv.store, key)
 }
 
 /// A paused mob as the same `TeleportRandomlyConsumeEffect` user as a player.
@@ -907,8 +925,8 @@ impl MobTeleporter<'_, '_> {
     ) -> Result<Vec3, ()> {
         mob_key_of(lp, self.id)
             .and_then(|key| mob_row(lp, key))
-            .filter(|(m, _)| m.alive() && !m.removed)
-            .map(|(_, base)| base.position())
+            .filter(|r| r.synced.alive() && !r.mob.removed)
+            .map(|r| r.base.position())
             .ok_or(())
     }
 }
@@ -977,7 +995,7 @@ impl TeleportConsumeWorld for MobTeleporter<'_, '_> {
                 Some(super::commands_common::Target::Mob(id)) if id == self.id)
             || !mob_key_of(self.lp, self.id)
                 .and_then(|key| mob_row(self.lp, key))
-                .is_some_and(|(m, base)| self.usage.still_valid(m, base, from))
+                .is_some_and(|r| self.usage.still_valid(r.mob, r.base, r.synced, from))
         {
             return Err(());
         }

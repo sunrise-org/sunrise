@@ -1,4 +1,5 @@
 use crate::game::server_side::acting_state::mob_key_of;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use mod_api::{
     ActiveEffect, EffectApplicable, EffectTickChange, EntityId, EntityRef, Incarnation, LivingRef,
     PlayerFood,
@@ -31,7 +32,8 @@ use {
     sunrise_level::effects::PlayerEffects, sunrise_level::effects::TickingEffect,
     sunrise_level::particle_options::ParticleType, sunrise_sim::mobs::Damage,
     sunrise_sim::mobs::DamageKind, sunrise_sim::mobs::Mob, sunrise_sim::mobs::MobEffectAction,
-    sunrise_sim::mobs::ModEffectTick, sunrise_sim::mobs::NamedDamage, sunrise_sim::mobs::Who,
+    sunrise_sim::mobs::MobSyncedRef, sunrise_sim::mobs::ModEffectTick,
+    sunrise_sim::mobs::NamedDamage, sunrise_sim::mobs::Who, sunrise_sim::mobs::mob_synced_ref,
     sunrise_sim::projectiles::Projectile, sunrise_sim::projectiles::ProjectileKind,
 };
 
@@ -435,9 +437,9 @@ impl crate::game::ServerGame<'_> {
             );
             self.native_mob_effect_added(lp, living, old.as_ref(), &incoming, source);
         }
-        let Some((new, changed)) = self.mutate_mob_effects(lp, id, Some(name), |mob| {
+        let Some((new, changed)) = self.mutate_mob_effects(lp, id, Some(name), |mob, synced| {
             let new = !mob.has_effect(name);
-            let changed = mob.add_effect_instance(name, instance);
+            let changed = mob.add_effect_instance(synced, name, instance);
             (new, changed)
         }) else {
             return false;
@@ -948,7 +950,7 @@ impl crate::game::ServerGame<'_> {
             }
             Who::Mob(id) => {
                 let Some(slot) = live_mob(lp, id)
-                    .filter(|m| m.alive())
+                    .filter(|_| mob_alive(lp, id))
                     .map(|m| m.kind.flags.entity_tag_slot)
                 else {
                     return;
@@ -966,6 +968,9 @@ impl crate::game::ServerGame<'_> {
                     let Some(mut base) = lp.common.lv.store.base(key).copied() else {
                         return;
                     };
+                    let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                        return;
+                    };
                     let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                         return;
                     };
@@ -976,6 +981,7 @@ impl crate::game::ServerGame<'_> {
                             if (effect == "instant_damage") != inverted {
                                 m.damage(
                                     &mut base,
+                                    &mut synced,
                                     crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                         self,
                                         lp.pl.combat.0.attack(),
@@ -986,16 +992,19 @@ impl crate::game::ServerGame<'_> {
                                     Damage::of(DamageKind::Magic),
                                 );
                                 self.commit_base(lp, key, &base);
+                                self.write_back_mob(lp, key, Some(&synced));
                                 self.finish_mob_damage_at(lp, key);
                             } else {
                                 m.heal(
                                     &base,
+                                    &mut synced,
                                     &self.common.loop_context,
                                     &|| {
                                         crate::game::server_side::entity_server::hit_reads_of!(lp; self)
                                     },
                                     (4 << amp.min(30)) as f32,
                                 );
+                                self.write_back_mob(lp, key, Some(&synced));
                             }
                         }
                         _ => {
@@ -1138,9 +1147,6 @@ impl crate::game::ServerGame<'_> {
                     let Some(key) = mob_key_of(lp, mob) else {
                         return;
                     };
-                    let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
-                        return;
-                    };
                     let short = effect.id.strip_prefix("minecraft:").unwrap_or(effect.id);
                     match short {
                         "instant_damage" | "instant_health" => {
@@ -1173,11 +1179,16 @@ impl crate::game::ServerGame<'_> {
                                 let Some(mut base) = lp.common.lv.store.base(key).copied() else {
                                     return;
                                 };
+                                let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
+                                else {
+                                    return;
+                                };
                                 let Some(victim) = lp.common.lv.bodies.mobs.get_mut(key) else {
                                     return;
                                 };
                                 victim.damage_by(
                                     &mut base,
+                                    &mut synced,
                                     crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                         self,
                                         &attack,
@@ -1189,19 +1200,29 @@ impl crate::game::ServerGame<'_> {
                                     "minecraft:area_effect_cloud",
                                 );
                                 self.commit_base(lp, key, &base);
+                                self.write_back_mob(lp, key, Some(&synced));
                                 self.finish_mob_damage_at(lp, key);
                             } else {
                                 let Some(base) = lp.common.lv.store.base(key).copied() else {
                                     return;
                                 };
+                                let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
+                                else {
+                                    return;
+                                };
+                                let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                                    return;
+                                };
                                 m.heal(
                                     &base,
+                                    &mut synced,
                                     &self.common.loop_context,
                                     &|| {
                                         crate::game::server_side::entity_server::hit_reads_of!(lp; self)
                                     },
                                     amount(4),
                                 );
+                                self.write_back_mob(lp, key, Some(&synced));
                             }
                         }
                         _ => {
@@ -1306,10 +1327,11 @@ impl crate::game::ServerGame<'_> {
                     [feet.x, feet.y + 0.5, feet.z],
                     false,
                     sunrise_gameplay_common::game::creatures::SpawnSite::Plain,
-                ) && let Some(m) =
-                    mob_key_of(lp, id).and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
+                ) && let Some(key) = mob_key_of(lp, id)
                 {
-                    sunrise_sim::mobs::cube::set_size(m, 2);
+                    self.with_mob_turn(lp, key, |t| {
+                        sunrise_sim::mobs::cube::set_size(t.mob, t.synced, 2);
+                    });
                 }
             }
         }
@@ -1718,7 +1740,7 @@ impl crate::game::ServerGame<'_> {
                 if let QueryHit::Occupant(ServerOccupant::Entity(key)) = hit
                     && let Some(m) = lp.common.lv.bodies.mobs.get(key)
                     && let Some(base) = store.base(key)
-                    && m.alive()
+                    && mob_synced_ref(store, key).is_some_and(MobSyncedRef::alive)
                     && let Some(d2) = splash_distance_sqr(at, age, m.bounds(base))
                 {
                     let inverted = undead.has_bit(
@@ -1753,6 +1775,8 @@ impl crate::game::ServerGame<'_> {
                 let Some(key) = mob_key_of(lp, mob_id) else {
                     break;
                 };
+                let alive =
+                    mob_synced_ref(&lp.common.lv.store, key).is_some_and(MobSyncedRef::alive);
                 let Some(m) = lp.common.lv.bodies.mobs.get_mut(key).filter(|m| !m.removed) else {
                     break;
                 };
@@ -1760,7 +1784,7 @@ impl crate::game::ServerGame<'_> {
                     // `Enderman.hurtServer` for a thrown potion: only water hurts
                     // (`hurtWithCleanWater`), then `repeatedlyTryToTeleport`, which
                     // the AI step runs and which does nothing while it rides.
-                    if m.alive() && !m.extra.passenger {
+                    if alive && !m.extra.passenger {
                         m.extra.counter2 = 64;
                     }
                 } else if harm {
@@ -1792,11 +1816,15 @@ impl crate::game::ServerGame<'_> {
                     let Some(mut base) = lp.common.lv.store.base(key).copied() else {
                         break;
                     };
+                    let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                        break;
+                    };
                     let Some(victim) = lp.common.lv.bodies.mobs.get_mut(key) else {
                         break;
                     };
                     victim.damage_by(
                         &mut base,
+                        &mut synced,
                         crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &attack,
@@ -1808,17 +1836,23 @@ impl crate::game::ServerGame<'_> {
                         "minecraft:splash_potion",
                     );
                     self.commit_base(lp, key, &base);
+                    self.write_back_mob(lp, key, Some(&synced));
                     self.finish_mob_damage_at(lp, key);
                 } else {
                     let Some(base) = lp.common.lv.store.base(key).copied() else {
                         break;
                     };
+                    let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                        break;
+                    };
                     m.heal(
                         &base,
+                        &mut synced,
                         &self.common.loop_context,
                         &|| crate::game::server_side::entity_server::hit_reads_of!(lp; self),
                         (intensity * f64::from(4 << amp) + 0.5) as i32 as f32,
                     );
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
             }
         }
@@ -2031,7 +2065,7 @@ impl crate::game::ServerGame<'_> {
                     if potion.victims.iter().any(|(v, _)| *v == victim) {
                         continue;
                     }
-                    if !mob_ref(lp, mob_id).is_some_and(Mob::alive) {
+                    if !mob_alive(lp, mob_id) {
                         continue;
                     }
                     let ok = effects.iter().any(|effect| {
@@ -2109,7 +2143,7 @@ impl crate::game::ServerGame<'_> {
             return None;
         };
         let at = base.position();
-        (m.alive() && !m.removed)
+        (mob_synced_ref(&lp.common.lv.store, key).is_some_and(MobSyncedRef::alive) && !m.removed)
             .then(|| CloudTarget::Mob(base.id.get(), m.kind.id.clone(), at.x, at.z))
     }
     /// Cloud-wide player applicability gate, swapping to a guest turn only when hooks listen.
@@ -2511,6 +2545,7 @@ impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAtRef
         effect: usize,
         mob: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         tick_count: i32,
         amplifier: i32,
     ) -> ModEffectTick {
@@ -2529,7 +2564,7 @@ impl sunrise_sim::mobs::ModEffectTicks for crate::game::server_side::ServerAtRef
             tick_count,
             amplifier,
             holder,
-            mob.health,
+            synced.health(),
             mob.attrs.max_health,
             None,
             mob.extra
@@ -2753,6 +2788,13 @@ fn live_mob(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<&Mob> 
 /// The mob of wire id `id`, removed or not.
 fn mob_ref(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<&Mob> {
     lp.common.lv.bodies.mobs.get(mob_key_of(lp, id)?)
+}
+
+/// Whether the mob of wire id `id` is alive by its synced health.
+fn mob_alive(lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
+    mob_key_of(lp, id)
+        .and_then(|key| mob_synced_ref(&lp.common.lv.store, key))
+        .is_some_and(MobSyncedRef::alive)
 }
 
 /// `MobEffect.withSoundOnAdded`: the sound `onEffectAdded` plays when the

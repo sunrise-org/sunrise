@@ -86,8 +86,10 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
                     Vec3::new(2.0, 64.0, 0.0),
                     DEFAULT_MAX_AIR,
                 );
+                let target_synced = mobs::MobSyncedWork::for_mob(&target, None);
                 let seen = [target.seen(
                     &target_base,
+                    target_synced.read(),
                     &sunrise_sim::mobs::EmptyRides,
                     None,
                     game.items(),
@@ -123,12 +125,13 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
                         DEFAULT_MAX_AIR,
                     );
                     actor.age = 321;
-                    actor.set_target(&actor_base, Some(Who::Mob(target_id)));
+                    let actor_synced = mobs::MobSyncedWork::for_mob(&actor, None);
+                    actor.set_target(&actor_base, actor_synced.read(), Some(Who::Mob(target_id)));
                     let flag_before = actor.extra.flag;
                     let counter_before = actor.extra.counter;
                     *decision.lock().unwrap() = Decision::Cancel;
                     assert_eq!(
-                        actor.set_ai_target(&mut actor_base, &world, None),
+                        actor.set_ai_target(&mut actor_base, actor_synced.read(), &world, None),
                         mobs::TargetChange::Keep
                     );
                     assert_eq!(actor.ai.target, Some(Who::Mob(target_id)));
@@ -141,7 +144,7 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
                         EntityRef::new(epoch, EntityId::new(99999).unwrap(), Incarnation::ENTITY),
                     )));
                     assert_eq!(
-                        actor.set_ai_target(&mut actor_base, &world, None),
+                        actor.set_ai_target(&mut actor_base, actor_synced.read(), &world, None),
                         mobs::TargetChange::Keep
                     );
                     assert_eq!(actor.ai.target, Some(Who::Mob(target_id)));
@@ -152,7 +155,12 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
 
                     *decision.lock().unwrap() = Decision::Replace(None);
                     assert_eq!(
-                        actor.set_ai_target(&mut actor_base, &world, Some(Who::Mob(target_id))),
+                        actor.set_ai_target(
+                            &mut actor_base,
+                            actor_synced.read(),
+                            &world,
+                            Some(Who::Mob(target_id))
+                        ),
                         mobs::TargetChange::Set(None)
                     );
                     assert_eq!(actor.ai.target, None);
@@ -163,7 +171,7 @@ fn installed_native_listener_intercepts_ai_setter_and_preserves_species_effects(
 
                     *decision.lock().unwrap() = Decision::Replace(Some(replacement));
                     assert_eq!(
-                        actor.set_ai_target(&mut actor_base, &world, None),
+                        actor.set_ai_target(&mut actor_base, actor_synced.read(), &world, None),
                         mobs::TargetChange::Set(Some(Who::Mob(target_id)))
                     );
                     assert_eq!(actor.ai.target, Some(Who::Mob(target_id)));

@@ -7,7 +7,7 @@ fn villager(id: u32, x: f64, z: f64, invisible: bool) -> crate::mobs::TestMob {
     k.id = "minecraft:villager".into();
     k.species = Species::Villager;
     let mut m = crate::mobs::TestMob::new(id, kind, Vec3::new(x, 1.0, z), 0.0);
-    m.invisible = invisible;
+    m.synced.set_invisible(invisible);
     m
 }
 #[test]
@@ -83,8 +83,8 @@ fn witnesses_use_sensor_candidates_radius_invisibility_and_cached_results() {
             );
         },
     ));
-    candidates[0].invisible = true;
-    candidates[1].invisible = false;
+    candidates[0].synced.set_invisible(true);
+    candidates[1].synced.set_invisible(false);
     let seen: Vec<_> = candidates
         .iter()
         .map(|m| {

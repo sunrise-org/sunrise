@@ -143,7 +143,9 @@ mod tests {
         id: u32,
     ) -> f32 {
         let key = entity_key(lp, id).unwrap();
-        lp.common.lv.bodies.mobs.get(key).unwrap().health
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+            .unwrap()
+            .health()
     }
 
     #[test]
@@ -680,10 +682,18 @@ mod tests {
                             ![970, 971, 972]
                                 .contains(&lp.common.lv.store.base(key).unwrap().id.get())
                         }));
-                        if let Some(zombie) =
-                            entity_key(lp, 971).and_then(|key| lp.common.lv.bodies.mobs.get(key))
-                        {
-                            assert_eq!(zombie.health, 20.0, "the discarded zombie is not hurt");
+                        if let Some(zombie) = entity_key(lp, 971).and_then(|key| {
+                            sunrise_sim::mobs::mob_read(
+                                &lp.common.lv.bodies.mobs,
+                                &lp.common.lv.store,
+                                key,
+                            )
+                        }) {
+                            assert_eq!(
+                                zombie.synced.health(),
+                                20.0,
+                                "the discarded zombie is not hurt"
+                            );
                         }
                     })
                 })

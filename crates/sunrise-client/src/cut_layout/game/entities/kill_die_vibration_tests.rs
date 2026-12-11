@@ -172,13 +172,12 @@ fn a_killed_mob_posts_its_death_before_the_command_returns() {
                 "one death, by the pig"
             );
             assert_eq!(
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(entity_key(lp, pig).unwrap())
-                    .unwrap()
-                    .health,
+                sunrise_sim::mobs::mob_synced_ref(
+                    &lp.common.lv.store,
+                    entity_key(lp, pig).unwrap()
+                )
+                .unwrap()
+                .health(),
                 0.0
             );
             // The sensor's listener holds it at the pig, before any tick.

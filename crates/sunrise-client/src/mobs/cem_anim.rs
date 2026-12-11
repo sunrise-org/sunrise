@@ -9,7 +9,7 @@
 //! entity's `var.*` / `varb.*`, which persist from frame to frame, the `global_var.*` /
 //! `global_varb.*` every entity shares, and `render.*`, which nothing reads back yet.
 
-use super::{Mob, Part, anim::Poses, anim::State};
+use super::{Mob, MobSyncedRef, Part, anim::Poses, anim::State};
 use crate::fast_hash::{FxHashMap, FxHashSet};
 use std::{
     cell::{Cell, RefCell},
@@ -442,11 +442,12 @@ impl Animation {
         &self,
         m: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         s: &State,
         poses: &mut Poses,
-        synced: SyncedFlags,
+        flags: SyncedFlags,
     ) {
-        self.run_in(&frame(), m, base, s, poses, synced);
+        self.run_in(&frame(), m, base, synced, s, poses, flags);
     }
 
     /// `run` in `frame`.
@@ -455,16 +456,17 @@ impl Animation {
         frame: &Frame,
         m: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         s: &State,
         poses: &mut Poses,
-        synced: SyncedFlags,
+        flags: SyncedFlags,
     ) {
         // The matching random-model rule's number: a grazing cow reads 2.
-        let rule_index = super::cem::rule_index(&self.rules, m);
+        let rule_index = super::cem::rule_index(&self.rules, m, synced);
         self.run_with(
             base.id.get(),
             frame.frame_counter,
-            |slots| params(m, base, s, frame, rule_index, slots, synced),
+            |slots| params(m, base, synced, s, frame, rule_index, slots, flags),
             poses,
         );
     }
@@ -594,14 +596,16 @@ impl Saved {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn params(
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     s: &State,
     frame: &Frame,
     rule_index: f32,
     slots: &mut [f32],
-    synced: SyncedFlags,
+    flags: SyncedFlags,
 ) {
     let max_health = super::finalize::max_health(m);
     let (dx, dy, dz) = (
@@ -632,9 +636,9 @@ fn params(
     };
     // The arm the current swing moves: the main arm unless the swing named its hand.
     let swinging = m.ai.swinging || m.extra.swing_right_arm.is_some();
-    let swing_right = m.extra.swing_right_arm.unwrap_or(!m.main_arm_left());
+    let swing_right = m.extra.swing_right_arm.unwrap_or(!synced.main_arm_left());
     // `HumanoidArm`'s items: the main hand is on the main arm.
-    let (right_hand, left_hand) = if m.main_arm_left() {
+    let (right_hand, left_hand) = if synced.main_arm_left() {
         (m.extra.off_hand_id(), m.extra.main_hand_id())
     } else {
         (m.extra.main_hand_id(), m.extra.off_hand_id())
@@ -648,7 +652,7 @@ fn params(
             HeadYaw => s.y_rot,
             HeadPitch => s.x_rot,
             SwingProgress => s.swing,
-            Health => m.health,
+            Health => synced.health(),
             MaxHealth => max_health,
             // Whole ticks, as vanilla's `hurtTime` and `deathTime` are ints and EMF reads
             // them so: an expression comparing exact values stays exact.
@@ -695,18 +699,18 @@ fn params(
             // above), which the draw doesn't have: 0 for now.
             HeightAboveGround | FluidDepthUp => 0.0,
             // The synced `Mob.isAggressive`, which a client's mobs have too.
-            Aggressive => flag(m.ai.aggressive),
-            Alive => flag(m.alive()),
-            Burning => flag(m.is_on_fire_with_synced(synced.on_fire)),
+            Aggressive => flag(synced.aggressive()),
+            Alive => flag(synced.alive()),
+            Burning => flag(m.is_on_fire_with_synced(flags.on_fire)),
             Child => flag(s.baby),
-            Glowing => flag(synced.glowing.unwrap_or_else(|| m.is_currently_glowing())),
+            Glowing => flag(flags.glowing.unwrap_or_else(|| m.is_currently_glowing())),
             Hurt => flag(m.hurt_time > 0),
             InWater => flag(m.fluids.in_water),
             InLava => flag(m.fluids.in_lava),
             // `isInWaterOrRain` without the rain: whether rain reaches the mob needs the
             // weather and the sky above it, which the draw doesn't have.
             Wet => flag(m.fluids.in_water),
-            Invisible => flag(m.invisible),
+            Invisible => flag(synced.invisible()),
             OnGround => flag(m.ground.on_ground),
             Riding => flag(m.extra.passenger),
             // `Entity.isVehicle`: the replica riding graph, or a player SetPassengers names.
@@ -718,12 +722,12 @@ fn params(
             FirstPerson => flag(frame.first_person),
             ThirdPerson => flag(!frame.first_person && !frame.third_person_reversed),
             ThirdPersonReversed => flag(frame.third_person_reversed),
-            RightHanded => flag(!m.main_arm_left()),
+            RightHanded => flag(!synced.main_arm_left()),
             // The tamed animals' DATA_FLAGS_ID, and the species that keep their own.
             Sitting => flag(m.sitting().unwrap_or(m.extra.sitting_pose)),
             Tamed => flag(m.extra.tame),
-            Sprinting => flag(m.extra.sprinting),
-            Sneaking => flag(m.extra.crouching),
+            Sprinting => flag(synced.sprinting()),
+            Sneaking => flag(synced.crouching()),
             // A player's `isBlocking`: the item in use blocks attacks.
             Blocking => flag(m.extra.use_animation == UseAnimation::Block),
             // `isVisuallyCrawling`: the swimming pose out of water.
@@ -873,6 +877,7 @@ mod tests {
             &Frame::default(),
             &m,
             &base_of(&m),
+            synced_of(&m).read(),
             &still(),
             &mut poses,
             SyncedFlags::default(),
@@ -885,6 +890,7 @@ mod tests {
             &Frame::default(),
             &m,
             &base_of(&m),
+            synced_of(&m).read(),
             &still(),
             &mut poses,
             SyncedFlags::default(),
@@ -1007,7 +1013,15 @@ mod tests {
             ..Frame::default()
         };
         let mut poses = Poses::new(&model);
-        animation.run_in(&frame, &m, &base, &s, &mut poses, SyncedFlags::default());
+        animation.run_in(
+            &frame,
+            &m,
+            &base,
+            synced_of(&m).read(),
+            &s,
+            &mut poses,
+            SyncedFlags::default(),
+        );
         // `hurt_time` reads the whole 5 ticks, not the partial-tick 4.75: vanilla's
         // `hurtTime` is an int and EMF reads it so.
         assert_eq!(poses.get("root")[..6], [5.0, 1.5, 30.0, 7.0, 5.0, 2.0]);
@@ -1028,6 +1042,7 @@ mod tests {
                 &frame,
                 &m,
                 &base_of(&m),
+                synced_of(&m).read(),
                 &still(),
                 &mut poses,
                 SyncedFlags {
@@ -1055,6 +1070,7 @@ mod tests {
                 &Frame::default(),
                 &m,
                 &base_of(&m),
+                synced_of(&m).read(),
                 &still(),
                 &mut poses,
                 SyncedFlags {
@@ -1079,6 +1095,7 @@ mod tests {
                 &Frame::default(),
                 &m,
                 &base_of(&m),
+                synced_of(&m).read(),
                 &still(),
                 &mut poses,
                 SyncedFlags {
@@ -1110,6 +1127,11 @@ mod tests {
         base_at(m, sunrise_core::geometry::Vec3::ZERO)
     }
 
+    /// The synced state of `m` as a fresh mob has it.
+    fn synced_of(m: &Mob) -> crate::mobs::MobSyncedWork {
+        crate::mobs::MobSyncedWork::for_mob(m, None)
+    }
+
     /// A state with every value at rest.
     fn still() -> State<'static> {
         State {
@@ -1131,13 +1153,14 @@ mod tests {
     #[test]
     fn the_flags_come_from_the_synced_mob_fields() {
         let mut m = mob();
-        m.ai.aggressive = true;
+        let mut work = synced_of(&m);
+        work.set_aggressive(true);
+        work.set_sprinting(true);
+        work.set_crouching(true);
+        // A left-handed mob: its main arm is the left.
+        work.set_left_handed(true);
         m.extra.sitting_pose = true;
         m.extra.tame = true;
-        m.extra.sprinting = true;
-        m.extra.crouching = true;
-        // The player's main hand option set to left.
-        m.extra.main_hand_left = true;
         m.extra.use_animation = UseAnimation::Block;
         // The swimming pose out of water: crawling.
         m.extra.pose = 3;
@@ -1164,6 +1187,7 @@ mod tests {
             &Frame::default(),
             &m,
             &base_of(&m),
+            work.read(),
             &State {
                 ridden: true,
                 ..still()
@@ -1193,6 +1217,7 @@ mod tests {
             &Frame::default(),
             &m,
             &base_of(&m),
+            synced_of(&m).read(),
             &s,
             &mut poses,
             SyncedFlags::default(),
@@ -1215,6 +1240,7 @@ mod tests {
                 &Frame::default(),
                 &m,
                 &base_of(&m),
+                synced_of(&m).read(),
                 &still(),
                 &mut poses,
                 SyncedFlags::default(),
@@ -1241,6 +1267,7 @@ mod tests {
                 &Frame::default(),
                 &m,
                 &base_of(&m),
+                synced_of(&m).read(),
                 &still(),
                 &mut poses,
                 SyncedFlags::default(),
@@ -1279,6 +1306,7 @@ mod tests {
                 &frame,
                 &m,
                 &base_of(&m),
+                synced_of(&m).read(),
                 &s,
                 &mut poses,
                 SyncedFlags::default(),
@@ -1429,7 +1457,14 @@ mod tests {
         let animation = animate(&model, &[("root.tx", "is_in_gui"), ("root.ty", "time")]);
         let run = || {
             let mut poses = Poses::new(&model);
-            animation.run(&m, &base_of(&m), &s, &mut poses, SyncedFlags::default());
+            animation.run(
+                &m,
+                &base_of(&m),
+                synced_of(&m).read(),
+                &s,
+                &mut poses,
+                SyncedFlags::default(),
+            );
             let p = *poses.get("root");
             [p[0], p[1]]
         };

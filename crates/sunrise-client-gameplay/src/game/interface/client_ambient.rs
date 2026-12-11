@@ -39,10 +39,13 @@ impl ClientGame<'_> {
             if base.is_removed() {
                 continue;
             }
-            ambient::client_ai_step(m, base, &mut events);
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(store, key) else {
+                continue;
+            };
+            ambient::client_ai_step(m, base, synced, &mut events);
             ambient::client_particles(m, base, random, &mut events);
             if following && m.species() == sunrise_sim::mobs::Species::Wither {
-                sunrise_sim::mobs::wither::head_particles(m, base, random, &mut events);
+                sunrise_sim::mobs::wither::head_particles(m, base, synced, random, &mut events);
             }
         }
         for event in events {
@@ -146,9 +149,12 @@ impl ClientGame<'_> {
                 continue;
             }
             let movement = position.subtract(pose.old_pos);
-            if m.extra.sprinting
-                && !m.extra.crouching
-                && m.alive()
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(store, key) else {
+                continue;
+            };
+            if synced.sprinting()
+                && !synced.crouching()
+                && synced.alive()
                 && &*m.kind.id == "minecraft:player"
                 && self
                     .common
@@ -334,7 +340,13 @@ impl ClientGame<'_> {
             // A mob with no effects swirls nothing: skipped before its size
             // is worked out, which every mob in a crowded world would pay
             // for (#14053).
-            if !m.alive() || (m.extra.effect_particles.is_empty() && m.extra.effects.is_empty()) {
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+            else {
+                continue;
+            };
+            if !synced.alive()
+                || (m.extra.effect_particles.is_empty() && m.extra.effects.is_empty())
+            {
                 continue;
             }
             let Some(base) = self.client.replica_store.base(key) else {
@@ -342,7 +354,7 @@ impl ClientGame<'_> {
             };
             let feet = base.position();
             let size = (f64::from(m.width()), f64::from(m.height()));
-            let invisible = m.is_invisible();
+            let invisible = synced.invisible();
             if m.extra.effect_particles.is_empty() {
                 // A mob of this game: its own effects, visible and not ambient.
                 let list: Vec<_> = m

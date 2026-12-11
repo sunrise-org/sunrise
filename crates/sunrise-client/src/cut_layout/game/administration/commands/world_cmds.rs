@@ -48,13 +48,12 @@ pub(crate) mod datapack_damage_tests {
                 pig(game, lp, 1, Vec3::new(0.5, 64.0, 0.5));
                 assert!(game.hurt_target(lp, Target::Mob(1), 1.0, "dmgtest:zap", None, None, None));
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 1).unwrap())
-                        .unwrap()
-                        .health,
+                    sunrise_sim::mobs::mob_synced_ref(
+                        &lp.common.lv.store,
+                        entity_key(lp, 1).unwrap()
+                    )
+                    .unwrap()
+                    .health(),
                     9.0
                 );
                 // A type neither registry holds is still refused.
@@ -68,13 +67,12 @@ pub(crate) mod datapack_damage_tests {
                     None
                 ));
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 1).unwrap())
-                        .unwrap()
-                        .health,
+                    sunrise_sim::mobs::mob_synced_ref(
+                        &lp.common.lv.store,
+                        entity_key(lp, 1).unwrap()
+                    )
+                    .unwrap()
+                    .health(),
                     9.0
                 );
             });
@@ -106,13 +104,12 @@ pub(crate) mod datapack_damage_tests {
                     None
                 ));
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 1).unwrap())
-                        .unwrap()
-                        .health,
+                    sunrise_sim::mobs::mob_synced_ref(
+                        &lp.common.lv.store,
+                        entity_key(lp, 1).unwrap()
+                    )
+                    .unwrap()
+                    .health(),
                     9.0
                 );
                 assert!(game.hurt_target(
@@ -125,13 +122,12 @@ pub(crate) mod datapack_damage_tests {
                     None
                 ));
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 1).unwrap())
-                        .unwrap()
-                        .health,
+                    sunrise_sim::mobs::mob_synced_ref(
+                        &lp.common.lv.store,
+                        entity_key(lp, 1).unwrap()
+                    )
+                    .unwrap()
+                    .health(),
                     8.0
                 );
                 // A mob's hit names its attacker, unless the type is in `#no_anger`.

@@ -97,7 +97,7 @@ pub(super) fn from_memory<'a>(
     pushed: &Hurting<'_>,
     attack: &'a Attack,
 ) -> (i32, Option<&'a ItemStack>) {
-    let Hurting::Mob(mob, _, _) = pushed else {
+    let Hurting::Mob(mob, _, _, _) = pushed else {
         return (0, None);
     };
     let credited = match mob.recent_hurt_by() {

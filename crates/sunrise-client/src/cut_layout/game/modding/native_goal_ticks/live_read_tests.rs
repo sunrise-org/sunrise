@@ -8,19 +8,19 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::{fixture_resident_column, with_game};
 use sunrise_gameplay::game::native_goal_ticks::GoalCx;
 use sunrise_sim::mobs;
-use sunrise_sim::mobs::{Mob, MobType};
+use sunrise_sim::mobs::{Mob, MobRead, MobSyncedWork, MobType};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
 use sunrise_sim::store::key::EntityKey;
 
-struct OneMob<'a>(&'a Mob, &'a EntityBase);
+struct OneMob<'a>(MobRead<'a>);
 impl mobs::LiveMobs for OneMob<'_> {
-    fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
-        (self.1.id.get() == id).then_some((self.0, self.1))
+    fn find(&self, id: u32) -> Option<MobRead<'_>> {
+        (self.0.base.id.get() == id).then_some(self.0)
     }
 
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
-        visitor(self.0, self.1);
+    fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
+        visitor(self.0);
     }
 }
 
@@ -66,8 +66,7 @@ pub(crate) fn read_borrowed_target(
     let mut actor = lp.common.lv.bodies.mobs.remove(actor_key).unwrap();
     let result = {
         let live = OneMob(
-            lp.common.lv.bodies.mobs.get(other_key).unwrap(),
-            lp.common.lv.store.base(other_key).unwrap(),
+            mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, other_key).unwrap(),
         );
         let at = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
@@ -81,6 +80,7 @@ pub(crate) fn read_borrowed_target(
         warden.target(&GoalCx {
             m: &mut actor,
             base: &mut actor_base,
+            synced: mobs::mob_synced_ref(&lp.common.lv.store, actor_key).unwrap(),
             w: &world,
             host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
         })
@@ -101,12 +101,16 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                 .unwrap()
                 .clone();
             let (mut actor, mut actor_base) = loose_mob(kind.clone(), 9001, Vec3::ZERO, 0.0);
+            let actor_synced = MobSyncedWork::for_mob(&actor, None);
             let (mut other, other_base) = loose_mob(kind.clone(), 9002, Vec3::ZERO, 0.0);
+            let mut other_synced = MobSyncedWork::for_mob(&other, None);
             let (stale, stale_base) = loose_mob(kind, 9003, Vec3::ZERO, 0.0);
+            let stale_synced = MobSyncedWork::for_mob(&stale, None);
             let snapshot = [
                 sunrise_gameplay_common::game::creatures::seen(
                     &other,
                     &other_base,
+                    other_synced.read(),
                     &sunrise_sim::mobs::EmptyRides,
                     game.level.player_uuid,
                     game.items(),
@@ -114,6 +118,7 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                 sunrise_gameplay_common::game::creatures::seen(
                     &stale,
                     &stale_base,
+                    stale_synced.read(),
                     &sunrise_sim::mobs::EmptyRides,
                     game.level.player_uuid,
                     game.items(),
@@ -122,7 +127,7 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
             other.yaw = 37.0;
             other.head_pitch = -12.0;
             other.attrs.max_health = 73.0;
-            other.add_effect("minecraft:night_vision", 80, 1);
+            other.add_effect(&mut other_synced, "minecraft:night_vision", 80, 1);
             sunrise_sim::mobs::finalize::add_modifier(
                 &mut other,
                 sunrise_sim::mobs::finalize::Attr::MovementSpeed,
@@ -130,7 +135,11 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
                 0.25,
                 sunrise_sim::mobs::finalize::Op::AddMultipliedTotal,
             );
-            let live = OneMob(&other, &other_base);
+            let live = OneMob(MobRead {
+                mob: &other,
+                base: &other_base,
+                synced: other_synced.read(),
+            });
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -144,6 +153,7 @@ fn scoped_host_reads_live_other_mob_before_stale_snapshot() {
             let context = GoalCx {
                 m: &mut actor,
                 base: &mut actor_base,
+                synced: actor_synced.read(),
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
@@ -291,8 +301,14 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
                 .unwrap()
                 .clone();
             let (mut actor, mut actor_base) = loose_mob(kind.clone(), 9001, Vec3::ZERO, 0.0);
+            let actor_synced = MobSyncedWork::for_mob(&actor, None);
             let (vehicle, vehicle_base) = loose_mob(kind.clone(), 9002, Vec3::ZERO, 0.0);
-            let live = OneMob(&vehicle, &vehicle_base);
+            let vehicle_synced = MobSyncedWork::for_mob(&vehicle, None);
+            let live = OneMob(MobRead {
+                mob: &vehicle,
+                base: &vehicle_base,
+                synced: vehicle_synced.read(),
+            });
             // The player's child remains in Game, so backtracking must cross from Game
             // to the player and then the loaned vehicle before visiting the actor.
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
@@ -335,6 +351,7 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
             let context = GoalCx {
                 m: &mut actor,
                 base: &mut actor_base,
+                synced: actor_synced.read(),
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
@@ -409,6 +426,7 @@ fn scoped_host_resolves_other_real_players_from_the_game() {
             let context = GoalCx {
                 m: &mut actor,
                 base: &mut actor_base,
+                synced: actor_synced.read(),
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
@@ -867,6 +885,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
                 .get(other_key)
                 .expect("the mob row");
             let other_base = lp.common.lv.store.base(other_key).unwrap();
+            let other_synced = mobs::mob_synced_ref(&lp.common.lv.store, other_key).unwrap();
             let rides = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -874,13 +893,19 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
             let snapshot = [sunrise_gameplay_common::game::creatures::seen(
                 other,
                 other_base,
+                other_synced,
                 &rides,
                 game.level.player_uuid,
                 game.items(),
             )];
-            let live = OneMob(other, other_base);
+            let live = OneMob(MobRead {
+                mob: other,
+                base: other_base,
+                synced: other_synced,
+            });
             let (mut actor, mut actor_base) = loose_mob(kind, 9001, Vec3::ZERO, 0.0);
             actor.body_yaw = 815.25;
+            let actor_synced = MobSyncedWork::for_mob(&actor, None);
             let own = EntityRef::new(entity.epoch(), actor_base.id, Incarnation::ENTITY);
             let at = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
@@ -892,6 +917,7 @@ fn body_yaw_targets_live_living_owners_and_respects_overrides() {
             let context = GoalCx {
                 m: &mut actor,
                 base: &mut actor_base,
+                synced: actor_synced.read(),
                 w: &world,
                 host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
             };
@@ -1019,6 +1045,7 @@ fn a_players_last_hurt_mob_resolves_the_mob_lent_to_its_tick() {
                 let context = GoalCx {
                     m: &mut actor,
                     base: &mut actor_base,
+                    synced: mobs::mob_synced_ref(&lp.common.lv.store, zombie_key).unwrap(),
                     w: &world,
                     host: &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },
                 };

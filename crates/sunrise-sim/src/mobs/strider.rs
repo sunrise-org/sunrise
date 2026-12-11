@@ -3,7 +3,7 @@
 //! (`setSuffocating`) and heading back to lava (`StriderGoToLavaGoal`).
 //! `extra.flag` is the synced `DATA_SUFFOCATING`.
 use super::{
-    Mob, MobEvent, MobWorld, Species,
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species,
     data::PathComputationType,
     goals::{
         Breed, Cx, FollowParent, Goal, JUMP, LookAtPlayer, MOVE, MoveToBlock, Panic,
@@ -46,13 +46,19 @@ pub fn suffocating_modifier(m: &Mob) -> Option<(f64, super::finalize::Op)> {
 }
 /// `Strider.tick` before `super.tick()`: the tempted and retreating sounds,
 /// then cold unless in or on a warm block or riding a warm strider.
-pub fn pre_tick(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn pre_tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if m.ai.goals.is_running("Tempt") && m.random.next_int_bound(140).unwrap_or(1) == 0 {
-        m.voice(base, "entity.strider.happy", events);
+        m.voice(base, synced, "entity.strider.happy", events);
     } else if m.ai.panicking && m.random.next_int_bound(60).unwrap_or(1) == 0 {
-        m.voice(base, "entity.strider.retreat", events);
+        m.voice(base, synced, "entity.strider.retreat", events);
     }
-    if m.no_ai {
+    if synced.no_ai() {
         return;
     }
     let warm = |p: [i32; 3]| {
@@ -151,7 +157,7 @@ impl Goal for GoToLava {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.start(m, cx.base, cx.w);
+        self.0.start(m, cx.base, cx.synced.read(), cx.w);
     }
     /// `MoveToBlockGoal.tick` towards `getMoveToTarget()` (the lava block),
     /// recomputing the path every 20 ticks (`shouldRecalculatePath`).
@@ -174,6 +180,7 @@ impl Goal for GoToLava {
                 let speed = self.0.speed;
                 m.nav_move_to(
                     cx.base,
+                    cx.synced.read(),
                     cx.w,
                     [center[0], f64::from(b[1]), center[2]],
                     speed,

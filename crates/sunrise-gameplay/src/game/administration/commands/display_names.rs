@@ -21,8 +21,10 @@ impl ServerGame<'_> {
                 .command_guest(conn)
                 .map_or_else(String::new, |g| g.name.clone()),
             Target::Mob(id) => mob_key_of(lp, id)
-                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-                .map_or_else(String::new, |m| m.command_name().plain()),
+                .and_then(|key| {
+                    sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                })
+                .map_or_else(String::new, |r| r.mob.command_name(r.synced).plain()),
             other => self.target_base_name(lp, other).plain(),
         }
     }

@@ -335,7 +335,7 @@ impl B {
                 let Ok(random) = cx.level.random() else {
                     return false;
                 };
-                e.try_start(m, cx.base, cx.w, random, cx.now)
+                e.try_start(m, cx.base, cx.synced.read(), cx.w, random, cx.now)
             }
             // -- Behaviours with a duration.
             B::Swim(t) => {
@@ -396,7 +396,17 @@ impl B {
                 let walk = mm.walk_target.value().unwrap();
                 let reached = reached(m, cx.base, cx.w, &walk);
                 if !reached
-                    && compute_path(m, cx.base, cx.w, cx.now, &walk, path, speed, cant_reach)
+                    && compute_path(
+                        m,
+                        cx.base,
+                        cx.synced.read(),
+                        cx.w,
+                        cx.now,
+                        &walk,
+                        path,
+                        speed,
+                        cant_reach,
+                    )
                 {
                     *last_target = walk.target.block(cx.w);
                     let Ok(random) = cx.level.random() else {
@@ -416,7 +426,7 @@ impl B {
                 false
             }
             B::FollowTradingPlayer(t) => {
-                if !follow_trading_condition(m, cx.base, cx.w) {
+                if !follow_trading_condition(m, cx.base, cx.synced.read(), cx.w) {
                     return false;
                 }
                 let Ok(random) = cx.level.random() else {
@@ -506,7 +516,8 @@ impl B {
                 index,
                 ..
             } => {
-                if !mem(m).interaction_target.present() || !show_trades_condition(m, cx.base, cx.w)
+                if !mem(m).interaction_target.present()
+                    || !show_trades_condition(m, cx.base, cx.synced.read(), cx.w)
                 {
                     return false;
                 }
@@ -859,7 +870,7 @@ impl B {
                         .unwrap_or(1)
                         .max(1);
                     let targets: Vec<[i32; 3]> = found.iter().map(|(_, p)| *p).collect();
-                    m.create_path_to_any(cx.base, w, &targets, range)
+                    m.create_path_to_any(cx.base, cx.synced.read(), w, &targets, range)
                 };
                 if let Some(path) = path.filter(|p| p.reached) {
                     let target = path.target;
@@ -1199,7 +1210,7 @@ impl B {
                 let path = if targets.is_empty() {
                     None
                 } else {
-                    m.create_path_to_any(cx.base, w, &targets, 1)
+                    m.create_path_to_any(cx.base, cx.synced.read(), w, &targets, 1)
                 };
                 if let Some(path) = path.filter(|p| p.reached) {
                     mem(m)
@@ -1627,7 +1638,7 @@ impl B {
         let now = cx.now;
         match self {
             B::Gate(g) => g.tick_or_stop(m, cx),
-            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.w, cx.now),
+            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.synced.read(), cx.w, cx.now),
             B::Swim(t) => {
                 if now > t.end || !swim_condition(m) {
                     self.do_stop(m, cx);
@@ -1685,7 +1696,17 @@ impl B {
                 {
                     let d = manhattan_sq(now_target, last);
                     if d > 4
-                        && compute_path(m, cx.base, cx.w, cx.now, &walk, path, speed, cant_reach)
+                        && compute_path(
+                            m,
+                            cx.base,
+                            cx.synced.read(),
+                            cx.w,
+                            cx.now,
+                            &walk,
+                            path,
+                            speed,
+                            cant_reach,
+                        )
                     {
                         *last_target = Some(now_target);
                         mem(m).path.set_opt(path.clone());
@@ -1694,7 +1715,7 @@ impl B {
                 }
             }
             B::FollowTradingPlayer(_) => {
-                if !follow_trading_condition(m, cx.base, cx.w) {
+                if !follow_trading_condition(m, cx.base, cx.synced.read(), cx.w) {
                     self.do_stop(m, cx);
                 } else {
                     follow_trading_player(m);
@@ -1792,7 +1813,7 @@ impl B {
                 cycle,
                 index,
             } => {
-                let still = show_trades_condition(m, cx.base, cx.w)
+                let still = show_trades_condition(m, cx.base, cx.synced.read(), cx.w)
                     && *look_time > 0
                     && mem(m).interaction_target.present();
                 if now > t.end || !still {
@@ -1905,20 +1926,20 @@ impl B {
                         // The parent's half happens in its own tick: it eats,
                         // takes a bed for the child, picks its type and rests.
                         super::villager::eat_and_digest_in(m, cx.w);
-                        let child = take_bed_for_child(m, cx.base, cx.w).map(|bed| {
-                            // Villager.getBreedOffspring: half the biome's type,
-                            // a quarter each parent's.
-                            let roll = m.random.next_double();
-                            let variant = if roll < 0.5 {
-                                None
-                            } else if roll < 0.75 {
-                                Some(m.extra.variant)
-                            } else {
-                                Some(cx.w.seen(partner).map_or(m.extra.variant, |s| s.variant))
-                            };
-                            m.extra.age = 6000;
-                            (bed, variant)
-                        });
+                        let child =
+                            take_bed_for_child(m, cx.base, cx.synced.read(), cx.w).map(|bed| {
+                                // Villager.getBreedOffspring: half the biome's type, a quarter each parent's.
+                                let roll = m.random.next_double();
+                                let variant = if roll < 0.5 {
+                                    None
+                                } else if roll < 0.75 {
+                                    Some(m.extra.variant)
+                                } else {
+                                    Some(cx.w.seen(partner).map_or(m.extra.variant, |s| s.variant))
+                                };
+                                m.extra.age = 6000;
+                                (bed, variant)
+                            });
                         cx.events.push(MobEvent::VillagerBirth {
                             parent: cx.base.id.get(),
                             partner,
@@ -1993,7 +2014,12 @@ impl B {
                     return;
                 }
                 if m.random.next_int_bound(100).unwrap_or(1) == 0 {
-                    m.voice(cx.base, "entity.villager.celebrate", cx.events);
+                    m.voice(
+                        cx.base,
+                        cx.synced.read(),
+                        "entity.villager.celebrate",
+                        cx.events,
+                    );
                 }
                 if m.random.next_int_bound(200).unwrap_or(1) == 0
                     && no_blocks_above(cx.base, cx.w, block_of(cx.base.position()))
@@ -2051,7 +2077,7 @@ impl B {
         let now = cx.now;
         match self {
             B::Gate(g) => g.do_stop(m, cx),
-            B::Mod(e) => e.do_stop(m, cx.base, cx.w),
+            B::Mod(e) => e.do_stop(m, cx.base, cx.synced.read(), cx.w),
             B::Swim(t) | B::PanicTrigger(t) | B::DoNothing(t) => t.running = false,
             B::JumpOnBed {
                 t,
@@ -2200,6 +2226,7 @@ pub(super) fn reached(_m: &Mob, base: &EntityBase, w: &MobWorld, walk: &WalkTarg
 pub(super) fn compute_path(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     now: i64,
     walk: &WalkTarget,
@@ -2210,7 +2237,7 @@ pub(super) fn compute_path(
     let Some(target) = walk.target.block(w) else {
         return false;
     };
-    *path = m.create_path_to(base, w, target, 0);
+    *path = m.create_path_to(base, synced, w, target, 0);
     *speed = walk.speed;
     if reached(m, base, w, walk) {
         cant_reach(m).clear();
@@ -2238,16 +2265,21 @@ pub(super) fn compute_path(
                 step[1].floor() as i32,
                 step[2].floor() as i32,
             ];
-            *path = m.create_path_to(base, w, p, 0);
+            *path = m.create_path_to(base, synced, w, p, 0);
             return path.is_some();
         }
     }
     false
 }
 /// `LookAndFollowTradingPlayerSink.checkExtraStartConditions`.
-fn follow_trading_condition(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+fn follow_trading_condition(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> bool {
     m.extra.flag2
-        && m.alive()
+        && synced.alive()
         && !m.fluids.in_water
         && m.hurt_time <= 0
         && w.selected_player()
@@ -2268,12 +2300,17 @@ fn hero_visible(m: &Mob, w: &MobWorld) -> bool {
         && w.selected_player().is_some_and(|p| p.hero)
 }
 /// `ShowTradesToPlayer.checkExtraStartConditions`.
-fn show_trades_condition(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
+fn show_trades_condition(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> bool {
     let Some(target) = mem_ref(m).and_then(|mm| mm.interaction_target.value()) else {
         return false;
     };
     target == Who::Player
-        && m.alive()
+        && synced.alive()
         && !m.is_baby()
         && w.target_info(target)
             .is_some_and(|t| t.alive && m.distance_sqr(base, t.position) <= 17.0)
@@ -2299,11 +2336,11 @@ fn play_work_sound(m: &mut Mob, cx: &mut Bx) {
     };
     if index < 15 {
         if let Some(sound) = super::villager::work_sound(index as u8) {
-            m.voice(cx.base, sound, cx.events);
+            m.voice(cx.base, cx.synced.read(), sound, cx.events);
         }
     } else if let Some(sound) = cx.w.professions.entry(index).and_then(|p| p.sound.clone()) {
         let pitch = m.voice_pitch();
-        if !m.silent {
+        if !cx.synced.silent() {
             cx.events.push(MobEvent::ProfessionWorkSound(
                 sound,
                 cx.base.position().components(),

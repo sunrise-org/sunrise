@@ -407,13 +407,18 @@ mod tests {
                         DEFAULT_MAX_AIR,
                     );
                     let bystander = game.admit_new_mob(lp, base, ColdBase::new(), mob);
-                    let bystander_health = lp.common.lv.bodies.mobs.get(bystander).unwrap().health;
+                    let bystander_health =
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, bystander)
+                            .unwrap()
+                            .health();
                     assert!(game.pvp_land(lp, Victim::Guest(13), &strike).is_some());
                     // CombatRules.getDamageAfterAbsorb: full diamond blocks 0.75 of a 5-point
                     // hit; Breach IV subtracts 0.60 from that fraction, leaving 4.25 damage.
                     assert_eq!(guest_health(game, 13), 15.75);
                     assert_eq!(
-                        lp.common.lv.bodies.mobs.get(bystander).unwrap().health,
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, bystander)
+                            .unwrap()
+                            .health(),
                         bystander_health
                     );
                 });

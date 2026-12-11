@@ -69,7 +69,7 @@ impl MeleeAttack {
     /// cancels or delays it (#4678).
     #[sunrise_mod_api_macros::replaceable]
     pub fn check_and_perform_attack(&mut self, m: &mut Mob, who: Who, t: &TargetInfo, cx: &mut Cx) {
-        if self.can_perform_attack(m, cx.base, who, t, cx.w) {
+        if self.can_perform_attack(m, cx.base, cx.synced.read(), who, t, cx.w) {
             self.reset_attack_cooldown(m);
             m.swing();
             super::ai::do_hurt_target(m, who, cx);
@@ -86,7 +86,7 @@ impl MeleeAttack {
         t: &TargetInfo,
         cx: &mut Cx,
     ) {
-        if self.can_perform_attack(m, cx.base, who, t, cx.w) {
+        if self.can_perform_attack(m, cx.base, cx.synced.read(), who, t, cx.w) {
             self.reset_attack_cooldown(m);
             super::ai::do_hurt_target(m, who, cx);
             let at = cx.base.position();
@@ -100,11 +100,12 @@ impl MeleeAttack {
         &self,
         m: &mut Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         who: Who,
         t: &TargetInfo,
         w: &MobWorld,
     ) -> bool {
-        self.until_attack <= 0 && m.within_melee_range(base, w, t) && m.sees(base, w, who)
+        self.until_attack <= 0 && m.within_melee_range(base, synced, w, t) && m.sees(base, w, who)
     }
     /// `MeleeAttackGoal.resetAttackCooldown`: the adult's interval, or the baby's when it
     /// has one.
@@ -134,9 +135,14 @@ impl Goal for MeleeAttack {
         if !t.alive {
             return false;
         }
-        let path =
-            m.create_path_to_entity(cx.base, cx.w, [t.position.x, t.position.y, t.position.z], 0);
-        let ok = path.is_some() || m.within_melee_range(cx.base, cx.w, &t);
+        let path = m.create_path_to_entity(
+            cx.base,
+            cx.synced.read(),
+            cx.w,
+            [t.position.x, t.position.y, t.position.z],
+            0,
+        );
+        let ok = path.is_some() || m.within_melee_range(cx.base, cx.synced.read(), cx.w, &t);
         m.ai.pending_path = path;
         ok
     }
@@ -167,7 +173,7 @@ impl Goal for MeleeAttack {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         let path = m.ai.pending_path.take();
         m.nav_move_to_path(cx.base, cx.w, path, self.speed);
-        m.ai.aggressive = true;
+        cx.synced.set_aggressive(true);
         self.recalc = 0;
         self.until_attack = 0;
         self.raise_arm = 0;
@@ -178,9 +184,9 @@ impl Goal for MeleeAttack {
             && t.is_player
             && t.creative
         {
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         }
-        m.ai.aggressive = false;
+        cx.synced.set_aggressive(false);
         m.nav_stop();
         if self.polar_bear {
             super::polar_bear::set_standing(m, false);
@@ -217,7 +223,14 @@ impl Goal for MeleeAttack {
             } else if d > 256.0 {
                 self.recalc += 5;
             }
-            if !m.nav_move_to_entity(cx.base, cx.w, self.path_target, 0, self.speed) {
+            if !m.nav_move_to_entity(
+                cx.base,
+                cx.synced.read(),
+                cx.w,
+                self.path_target,
+                0,
+                self.speed,
+            ) {
                 self.recalc += 15;
             }
             self.recalc = adjusted(true, self.recalc);
@@ -240,7 +253,8 @@ impl Goal for MeleeAttack {
         }
         if self.zombie {
             self.raise_arm += 1;
-            m.ai.aggressive = self.raise_arm >= 5 && self.until_attack < adjusted(true, 20) / 2;
+            cx.synced
+                .set_aggressive(self.raise_arm >= 5 && self.until_attack < adjusted(true, 20) / 2);
         }
     }
 }

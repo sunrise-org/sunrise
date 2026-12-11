@@ -77,6 +77,12 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
                 // The mob out of the level while its own blow runs, as in its tick.
                 let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
                 let mut mob_base = *lp.common.lv.store.base(key).unwrap();
+                let mut synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                    &mob_base,
+                    lp.common.lv.store.cold(key).unwrap(),
+                    lp.common.lv.store.body(key).unwrap(),
+                )
+                .unwrap();
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
@@ -85,6 +91,7 @@ fn blows(cases: &[Case]) -> Vec<(i32, f32)> {
                     let w = at.mob_world_base(&[]);
                     let mut cx = Cx {
                         base: &mut mob_base,
+                        synced: &mut synced,
                         w: &w,
                         level: &mut level,
                         events: &mut events,

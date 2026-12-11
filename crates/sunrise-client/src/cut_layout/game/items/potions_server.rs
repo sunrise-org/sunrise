@@ -395,86 +395,60 @@ pub(crate) mod tests {
                             std::sync::Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)),
                         );
                         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                        let mut mob = Mob::new(kind, 0.0);
-                        mob.no_ai = true;
-                        mob.health = 5.0;
-                        mob.add_effect("test:comfort", 80, 0);
-                        mob.add_effect("test:nourishment", 20, 0);
+                        let mob = Mob::new(kind, 0.0);
                         let key = admit_mob(game, lp, 12, mob, Vec3::new(0.5, 64.0, 0.5));
+                        game.with_mob_turn(lp, key, |t| {
+                            t.synced.set_no_ai(true);
+                            t.synced.set_health(5.0);
+                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                            t.mob.add_effect(t.synced, "test:nourishment", 20, 0);
+                        });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                             6.0,
                             "comfort heals a mob; nourishment has no food to change"
                         );
-                        lp.common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get_mut(key)
-                            .unwrap()
-                            .retain_effects(|_| false);
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "minecraft:regeneration",
-                            99,
-                            0,
-                        );
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "test:comfort",
-                            80,
-                            0,
-                        );
+                        game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
+                        game.with_mob_turn(lp, key, |t| {
+                            t.mob.add_effect(t.synced, "minecraft:regeneration", 99, 0);
+                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                        });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                             6.0,
                             "active regeneration suppresses comfort on a mob"
                         );
-                        lp.common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get_mut(key)
-                            .unwrap()
-                            .retain_effects(|_| false);
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "minecraft:regeneration",
-                            1,
-                            0,
-                        );
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "test:comfort",
-                            80,
-                            0,
-                        );
+                        game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
+                        game.with_mob_turn(lp, key, |t| {
+                            t.mob.add_effect(t.synced, "minecraft:regeneration", 1, 0);
+                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                        });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                             7.0,
                             "earlier mob expiry is visible to comfort"
                         );
 
-                        lp.common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get_mut(key)
-                            .unwrap()
-                            .retain_effects(|_| false);
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "minecraft:regeneration",
-                            1,
-                            0,
-                        );
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "test:comfort",
-                            80,
-                            0,
-                        );
+                        game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
+                        game.with_mob_turn(lp, key, |t| {
+                            t.mob.add_effect(t.synced, "minecraft:regeneration", 1, 0);
+                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                        });
                         cancel_expiry.store(true, std::sync::atomic::Ordering::SeqCst);
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                             7.0,
                             "cancelled expiry still suppresses comfort at duration zero"
                         );
@@ -488,43 +462,29 @@ pub(crate) mod tests {
                                 .has_effect("minecraft:regeneration")
                         );
                         cancel_expiry.store(false, std::sync::atomic::Ordering::SeqCst);
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "test:comfort",
-                            80,
-                            0,
-                        );
+                        game.with_mob_turn(lp, key, |t| {
+                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                        });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                             8.0,
                             "a previously cancelled expiry is asked again before comfort"
                         );
 
-                        lp.common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get_mut(key)
-                            .unwrap()
-                            .retain_effects(|_| false);
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "minecraft:regeneration",
-                            200,
-                            0,
-                        );
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "minecraft:regeneration",
-                            1,
-                            1,
-                        );
-                        lp.common.lv.bodies.mobs.get_mut(key).unwrap().add_effect(
-                            "test:comfort",
-                            80,
-                            0,
-                        );
+                        game.with_mob_turn(lp, key, |t| t.mob.retain_effects(t.synced, |_| false));
+                        game.with_mob_turn(lp, key, |t| {
+                            t.mob.add_effect(t.synced, "minecraft:regeneration", 200, 0);
+                            t.mob.add_effect(t.synced, "minecraft:regeneration", 1, 1);
+                            t.mob.add_effect(t.synced, "test:comfort", 80, 0);
+                        });
                         game.tick_creature_entities(lp).unwrap();
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                             8.0,
                             "a promoted hidden regeneration still suppresses comfort"
                         );
@@ -646,10 +606,15 @@ pub(crate) mod tests {
                 mob.extra
                     .set_main_hand(Some(Arc::from("minecraft:iron_sword")));
                 mob.extra.drop_chances = Some(Box::new([2.0; 8]));
-                mob.add_effect(brewing::effect("test:effect").unwrap().id, 10, 2);
                 let key = admit_mob(game, lp, 12, mob, Vec3::new(1.0, 64.0, 1.0));
+                game.with_mob_turn(lp, key, |t| {
+                    t.mob
+                        .add_effect(t.synced, brewing::effect("test:effect").unwrap().id, 10, 2);
+                });
                 game.tick_creature_entities(lp).unwrap();
-                assert!(!lp.common.lv.bodies.mobs.get(key).unwrap().alive());
+                assert!(!sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .unwrap()
+                    .alive());
                 assert!(
                     lp.common
                         .lv
@@ -1404,13 +1369,9 @@ pub(crate) mod mob_health_boost_tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> f32 {
-        lp.common
-            .lv
-            .bodies
-            .mobs
-            .get(pig(game, lp, n))
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig(game, lp, n))
             .unwrap()
-            .health
+            .health()
     }
     fn boost(
         game: &sunrise_gameplay::game::ServerGame<'_>,
@@ -1563,7 +1524,9 @@ pub(crate) mod mob_health_boost_tests {
                 )));
                 let i = pig(game, lp, n);
                 if tag.starts_with("h205_wolf") {
-                    sunrise_sim::mobs::tame::set_tame(lp.common.lv.bodies.mobs.get_mut(i).unwrap(), true);
+                    game.with_mob_turn(lp, i, |t| {
+                        sunrise_sim::mobs::tame::set_tame(t.mob, t.synced, true);
+                    });
                 }
                 ids.push(i);
             }
@@ -1572,7 +1535,9 @@ pub(crate) mod mob_health_boost_tests {
                     .map(|&i| {
                         (
                             lp.common.lv.bodies.mobs.get(i).unwrap().attrs.max_health,
-                            lp.common.lv.bodies.mobs.get(i).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, i)
+                                .unwrap()
+                                .health(),
                         )
                     })
                     .collect()
@@ -1785,7 +1750,13 @@ pub(crate) mod depleted_absorption_tests {
                 };
                 assert_eq!(m.absorption, amount, "{name}: absorption after the hit");
                 let health = if !effect && hit.is_some() { 6.0 } else { 10.0 };
-                assert_eq!(m.health, health, "{name}: health after the hit");
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, i)
+                        .unwrap()
+                        .health(),
+                    health,
+                    "{name}: health after the hit"
+                );
                 assert_eq!(
                     absorption(game, lp, i),
                     effect.then_some(2000),
@@ -1831,7 +1802,10 @@ pub(crate) mod depleted_absorption_tests {
             for (name, n, _, _, _) in [cases[0], cases[5]] {
                 let i = pig(game, lp, n);
                 if lp.common.lv.bodies.mobs.get(i).unwrap().absorption != 0.0
-                    || lp.common.lv.bodies.mobs.get(i).unwrap().health != 10.0
+                    || sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, i)
+                        .unwrap()
+                        .health()
+                        != 10.0
                 {
                     failures.push(format!("{name}: amount/health changed by the removal"));
                 }
@@ -1892,7 +1866,9 @@ pub(crate) mod depleted_absorption_tests {
                     "{name}: amount"
                 );
                 assert_eq!(
-                    lp.common.lv.bodies.mobs.get(i).unwrap().health,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, i)
+                        .unwrap()
+                        .health(),
                     if hit && !has { 6.0 } else { 10.0 },
                     "{name}: health"
                 );
@@ -2170,9 +2146,9 @@ pub(crate) mod tick_effects_tests {
                         .unwrap()
                         .clone();
                     let mut villager = Mob::new(kind, 0.0);
-                    villager.no_ai = true;
                     villager.extra.bed = Some([2, 64, 1]);
-                    admit_mob(game, lp, 162, villager, Vec3::new(3.5, 64.0, 2.5));
+                    let key = admit_mob(game, lp, 162, villager, Vec3::new(3.5, 64.0, 2.5));
+                    game.with_mob_turn(lp, key, |t| t.synced.set_no_ai(true));
                     game.hold_console_body(
                         lp,
                         Box::new(sunrise_sim::motion::PlayerMotion::new(

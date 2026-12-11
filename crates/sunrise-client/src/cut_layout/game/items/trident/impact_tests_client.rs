@@ -104,7 +104,10 @@ fn a_discarded_trident_does_not_apply_its_captured_impact() {
                     .unwrap()
                     .entity_key()
                     .unwrap();
-                assert_eq!(lp.common.lv.bodies.mobs.get(pig_key).unwrap().health, 10.0);
+                let pig_health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                    .unwrap()
+                    .health();
+                assert_eq!(pig_health, 10.0);
             } else {
                 assert_eq!(hits[0].block, [2, 64, 0]);
             }

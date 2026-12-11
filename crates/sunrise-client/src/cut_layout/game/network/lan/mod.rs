@@ -603,20 +603,22 @@ pub(crate) mod mob_swing_sync_tests {
                 lp.common.lv.store.base(keys[1]).unwrap().id.get(),
             );
             let rx = guest_at(game, lp, [8.5, 80.0, 8.5]);
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, keys[0]).unwrap();
             lp.common
                 .lv
                 .bodies
                 .mobs
                 .get_mut(keys[0])
                 .unwrap()
-                .swing_hand_modified(true, SwingAnimation::DEFAULT);
+                .swing_hand_modified(synced, true, SwingAnimation::DEFAULT);
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, keys[1]).unwrap();
             lp.common
                 .lv
                 .bodies
                 .mobs
                 .get_mut(keys[1])
                 .unwrap()
-                .swing_hand_modified(false, SwingAnimation::DEFAULT);
+                .swing_hand_modified(synced, false, SwingAnimation::DEFAULT);
             let host = game.server.lan.take().expect("the hub");
             game.server.lan = Some(host);
             game.lan_flush_effects(lp);

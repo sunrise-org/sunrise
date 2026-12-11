@@ -1894,6 +1894,8 @@ pub struct ClientState {
     pub requested_camera_type: std::cell::Cell<Option<sunrise_level::camera_math::CameraType>>,
     /// The local player as a model (third person, the inventory).
     pub player_model: Option<Mob>,
+    /// Synced slots paired with `player_model` (not in `replica_store`).
+    pub player_model_synced: Option<sunrise_sim::mobs::MobSyncedWork>,
 
     pub pending_entry: ClientOnly<Option<PendingWorldEntry>>,
     /// A pack reload staged on a worker until `drive_pack_reload` applies it.
@@ -2528,6 +2530,7 @@ impl ClientState {
             requested_camera_type: Default::default(),
             darkness_blend: (0.0, 0.0),
             player_model: None,
+            player_model_synced: None,
             pending_entry: wc.pending_entry,
             pack_reload: wc.pack_reload,
             server_packs: wc.server_packs,

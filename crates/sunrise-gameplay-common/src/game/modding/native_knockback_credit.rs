@@ -108,7 +108,7 @@ impl KnockbackCredit for CreditLoan<'_> {
 
     fn snapshot<'a>(&'a self, pushed: &Hurting<'_>, _: &'a Attack) -> (i32, Option<&'a ItemStack>) {
         let selected = match pushed {
-            Hurting::Mob(mob, base, _) => {
+            Hurting::Mob(mob, base, _, _) => {
                 assert_eq!(base.id.get(), self.plan.victim as u32);
                 if self.players.contains_key(&base.id.get()) {
                     // An unresolved remembered player still takes precedence over a mob.

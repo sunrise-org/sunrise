@@ -65,6 +65,7 @@ fn powder_snow_move_standing_and_sinking() {
             for _ in 0..20 {
                 mob.mob.travel(
                     &mut mob.base,
+                    &mut mob.synced,
                     w,
                     &mut test_level.level(),
                     Vec3::ZERO,
@@ -94,6 +95,7 @@ fn powder_snow_move_landing() {
         for _ in 0..40 {
             mob.mob.travel(
                 &mut mob.base,
+                &mut mob.synced,
                 w,
                 &mut test_level.level(),
                 Vec3::ZERO,
@@ -121,6 +123,7 @@ fn powder_snow_move_main_hand_scaffolding() {
         for _ in 0..20 {
             mob.mob.travel(
                 &mut mob.base,
+                &mut mob.synced,
                 w,
                 &mut test_level.level(),
                 Vec3::ZERO,

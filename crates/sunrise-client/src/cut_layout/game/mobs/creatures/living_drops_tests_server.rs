@@ -2,7 +2,7 @@ use mod_api::ServerHost;
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
 
@@ -65,7 +65,8 @@ fn the_golems_preserved_equipment_and_a_broken_stand_reach_living_drops() {
                         &mut golem,
                         Some(ItemStack::new("minecraft:diamond", 1)),
                     );
-                    golem.health = 0.0;
+                    let mut synced = MobSyncedWork::for_mob(&golem, None);
+                    synced.set_health(0.0);
                     let base = EntityBase::new(
                         mod_api::EntityId::new(id).unwrap(),
                         golem.kind.type_key,
@@ -73,11 +74,11 @@ fn the_golems_preserved_equipment_and_a_broken_stand_reach_living_drops() {
                         Vec3::new(0.5, 64.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
-                    (golem, base)
+                    (golem, synced, base)
                 };
-                let (golem, base) = spawn_golem(game);
-                game.admit_new_mob(lp, base, ColdBase::new(), golem.clone());
-                game.mob_die(lp, &golem, &base);
+                let (golem, synced, base) = spawn_golem(game);
+                game.admit_new_mob_with_synced(lp, base, ColdBase::new(), golem.clone(), &synced);
+                game.mob_die(lp, &golem, &base, synced.read());
                 // The preserved stack comes last in the list the mods hear.
                 assert!(
                     seen.lock().unwrap()[0].starts_with("minecraft:copper_golem [")
@@ -88,8 +89,8 @@ fn the_golems_preserved_equipment_and_a_broken_stand_reach_living_drops() {
                 assert!(dropped >= 1);
                 // A canceled list drops nothing, the preserved stack included.
                 cancel.store(true, Ordering::SeqCst);
-                let (golem, base) = spawn_golem(game);
-                game.mob_die(lp, &golem, &base);
+                let (golem, synced, base) = spawn_golem(game);
+                game.mob_die(lp, &golem, &base, synced.read());
                 assert_eq!(lp.common.lv.bodies.items.iter().len(), dropped);
                 // An armor stand that breaks fires it with nothing in the list.
                 let stand_pos = Vec3::new(4.5, 64.0, 4.5);

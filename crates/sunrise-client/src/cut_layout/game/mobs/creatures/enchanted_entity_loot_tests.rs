@@ -82,9 +82,9 @@ fn a_death_with_no_attacker_is_asked_at_level_0() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 game.load_server_loot();
-                let (key, victim) = zombie(game, lp, Damage::fall());
+                let (key, victim, synced) = zombie(game, lp, Damage::fall());
                 let base = *lp.common.lv.store.base(key).unwrap();
-                game.mob_die(lp, &victim, &base);
+                game.mob_die(lp, &victim, &base, synced.read());
                 assert_eq!(
                     *seen.lock().unwrap(),
                     [Heard {
@@ -110,9 +110,9 @@ fn an_answer_of_the_same_level_leaves_the_drops_alone() {
                 game.with_turn(|game, lp| {
                     game.load_server_loot();
                     for _ in 0..8 {
-                        let (key, victim) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                        let (key, victim, synced) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
                         let base = *lp.common.lv.store.base(key).unwrap();
-                        game.mob_die(lp, &victim, &base);
+                        game.mob_die(lp, &victim, &base, synced.read());
                         counts.push(dropped(game, lp, "minecraft:rotten_flesh"));
                     }
                 })

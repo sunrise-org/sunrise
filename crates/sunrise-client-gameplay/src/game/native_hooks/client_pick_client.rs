@@ -263,8 +263,9 @@ impl crate::game::ClientGame<'_> {
             Target::Mob(id) => {
                 let (key, mob) = self.client_pick_body(&bodies.mobs, id)?;
                 let base = self.client.replica_store.base(key)?;
+                let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
                 sunrise_gameplay_common::game::native_living_body::body_kind_name(
-                    sunrise_sim::health::LivingBody::Mob(mob, base),
+                    sunrise_sim::health::LivingBody::Mob(mob, base, synced),
                 )
             }
             Target::Item(_) => "minecraft:item",

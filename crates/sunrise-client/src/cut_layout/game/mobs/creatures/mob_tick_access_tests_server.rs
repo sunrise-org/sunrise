@@ -15,7 +15,7 @@ use sunrise_gameplay_common::game::Dim;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, mob_synced_ref};
 use sunrise_sim::store::cold::ColdBase;
 
 /// As on NeoForge, where each projectile ticks in turn: a mod that moves a mob in one arrow's
@@ -55,16 +55,20 @@ fn a_mob_moved_in_one_arrows_post_is_hit_by_the_next_arrow() {
                     .unwrap();
                 first.store(first_arrow, Ordering::Relaxed);
                 let pig_key = entity_key(lp, 72).unwrap();
-                let health = lp.common.lv.bodies.mobs.get(pig_key).unwrap().health;
+                let health = mob_synced_ref(&lp.common.lv.store, pig_key)
+                    .unwrap()
+                    .health();
                 game.server.ticked_entities_through = u32::MAX;
                 game.tick_projectiles(lp).unwrap();
-                let pig = lp.common.lv.bodies.mobs.get(pig_key).unwrap();
+                let pig_health = mob_synced_ref(&lp.common.lv.store, pig_key)
+                    .unwrap()
+                    .health();
                 let pig_z = lp.common.lv.store.base(pig_key).unwrap().position().z;
                 assert_eq!(pig_z, 5.5, "the first arrow's Post moved the pig");
                 assert!(
-                    pig.health < health,
+                    pig_health < health,
                     "the second arrow hit the pig where the Post moved it: {} of {health}",
-                    pig.health
+                    pig_health
                 );
             });
         });
@@ -280,11 +284,13 @@ pub(crate) fn with_two_pigs(test: impl FnOnce(&mut sunrise_gameplay::game::Serve
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
             for (id, x) in [(71u32, 1.0f64), (72u32, 2.0f64)] {
                 let mut mob = Mob::new(kind.clone(), 0.0);
-                mob.no_ai = true;
-                mob.no_gravity = true;
                 mob.ground.on_ground = true;
                 let base = mob_base(id, &mob, Vec3::new(x, 80.0, 0.5));
-                game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                game.with_mob_synced(lp, key, |w| {
+                    w.set_no_ai(true);
+                    w.set_no_gravity(true);
+                });
             }
         });
         test(game);

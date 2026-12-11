@@ -3,7 +3,7 @@
 //! and `BatModel`'s flying and resting keyframe animations. `extra.flag` is
 //! `isResting`, `extra.positions[0]` the `targetPosition`; animation states:
 //! flying, resting.
-use super::{Mob, MobEvent, MobWorld, data::REDSTONE_CONDUCTOR, living::wrap};
+use super::{Mob, MobEvent, MobSyncedRef, MobWorld, data::REDSTONE_CONDUCTOR, living::wrap};
 use crate::store::base::EntityBase;
 use sunrise_core::{
     geometry::{Vec3, trig},
@@ -26,8 +26,8 @@ pub fn hurt(m: &mut Mob) {
     set_resting(m, false);
 }
 /// `levelEvent(1025)`: the take-off flutter, unless silent.
-fn take_off(m: &Mob, p: [i32; 3], events: &mut Vec<MobEvent>) {
-    if !m.silent {
+fn take_off(_m: &Mob, synced: MobSyncedRef<'_>, p: [i32; 3], events: &mut Vec<MobEvent>) {
+    if !synced.silent() {
         events.push(MobEvent::LevelEventSound {
             sound: "entity.bat.takeoff",
             at: [
@@ -44,6 +44,7 @@ fn take_off(m: &Mob, p: [i32; 3], events: &mut Vec<MobEvent>) {
 pub fn server_ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
@@ -60,11 +61,11 @@ pub fn server_ai_step(
             // getNearestPlayer(forNonCombat().range(4.0)).
             if m.can_see_player(base, w, 4.0) {
                 set_resting(m, false);
-                take_off(m, pos, events);
+                take_off(m, synced, pos, events);
             }
         } else {
             set_resting(m, false);
-            take_off(m, pos, events);
+            take_off(m, synced, pos, events);
         }
         return;
     }

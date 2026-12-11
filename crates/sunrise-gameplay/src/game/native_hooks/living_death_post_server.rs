@@ -5,7 +5,7 @@ use super::*;
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     use sunrise_core::geometry::Vec3;
-    use sunrise_sim::mobs::{Damage, Mob};
+    use sunrise_sim::mobs::{Damage, Mob, MobSyncedWork};
     use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
     use sunrise_sim::store::cold::ColdBase;
     use sunrise_sim::store::key::EntityKey;
@@ -18,8 +18,9 @@ pub mod tests {
     ) -> EntityKey {
         let kind = game.res.mob_types().get("minecraft:sheep").unwrap().clone();
         let mut mob = Mob::new(kind, 0.0);
-        mob.health = 0.0;
         mob.last_damage = Some((damage, 0));
+        let mut synced = MobSyncedWork::for_mob(&mob, None);
+        synced.set_health(0.0);
         let id = game.take_entity_id();
         let base = EntityBase::new(
             mod_api::EntityId::new(id).unwrap(),
@@ -28,6 +29,6 @@ pub mod tests {
             Vec3::new(0.5, 64.0, 0.5),
             DEFAULT_MAX_AIR,
         );
-        game.admit_new_mob(lp, base, ColdBase::new(), mob)
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced)
     }
 }

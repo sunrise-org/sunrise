@@ -8,7 +8,7 @@ use std::{
 };
 use sunrise_client::{
     Result,
-    mobs::{Anim, Brain, Flags, Mob, MobEvent, MobType, Species, zombie_villager},
+    mobs::{Anim, Brain, Flags, Mob, MobEvent, MobSyncedWork, MobType, Species, zombie_villager},
 };
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
@@ -74,9 +74,10 @@ pub fn main() -> Result<()> {
         );
         let mut m = Mob::new(mob_kind, 0.0);
         m.random.set_seed(p[0].parse()?);
-        m.silent = p[1] == "1";
+        let mut synced = MobSyncedWork::for_mob(&m, None);
+        synced.set_silent(p[1] == "1");
         if let Some(MobEvent::Sound(name, at, volume, pitch)) =
-            zombie_villager::cure_sound(&mut m, &base)
+            zombie_villager::cure_sound(&mut m, &base, synced.read())
         {
             write!(
                 out,

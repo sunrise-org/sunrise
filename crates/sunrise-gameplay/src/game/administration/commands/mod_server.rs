@@ -29,6 +29,7 @@ use sunrise_gameplay_common::game::transactions::entities::EntityRemovalGameExt 
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::PlayerKey;
+use sunrise_sim::mobs::{MobEntityMut, MobSyncedRef, mob_read, mob_synced_ref};
 use sunrise_world::registry::BlockStateId;
 
 #[path = "compute_server.rs"]
@@ -1506,8 +1507,9 @@ impl crate::game::ServerGame<'_> {
             Target::Guest(conn) => self
                 .command_guest_read(lp, conn)
                 .is_some_and(|g| !g.body.death.dead),
-            Target::Mob(id) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
-                .is_some_and(|m| !m.removed && m.alive()),
+            Target::Mob(id) => entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key))
+                .is_some_and(|r| !r.mob.removed && r.synced.alive()),
             _ => self.target_position(lp, t).is_some(),
         }
     }
@@ -1594,22 +1596,23 @@ impl crate::game::ServerGame<'_> {
                 lp.common.pl.death_cause = Some("death.attack.genericKill".into());
             }
             Target::Mob(id) => {
-                let mut killed = None;
-                let lv = &mut lp.common.lv;
-                if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
-                    // LivingEntity.kill: a generic_kill hit of Float.MAX_VALUE,
-                    // which its death message tells.
-                    let alive = m.alive();
-                    if alive {
-                        let source = sunrise_sim::mobs::Damage::of(
-                            sunrise_sim::mobs::DamageKind::GenericKill,
-                        );
-                        m.record_damage(source, f32::MAX);
-                        m.last_damage = Some((source, i64::from(m.age)));
-                    }
-                    m.health = 0.0;
-                    killed = alive.then(|| m.clone());
-                }
+                let killed = entity_key_of(&lp.common.lv.store, id)
+                    .and_then(|key| {
+                        self.with_mob_turn(lp, key, |t| {
+                            // LivingEntity.kill: a generic_kill hit of Float.MAX_VALUE, told by its death message.
+                            let alive = t.synced.alive();
+                            if alive {
+                                let source = sunrise_sim::mobs::Damage::of(
+                                    sunrise_sim::mobs::DamageKind::GenericKill,
+                                );
+                                t.mob.record_damage(source, f32::MAX);
+                                t.mob.last_damage = Some((source, i64::from(t.mob.age)));
+                            }
+                            t.synced.set_health(0.0);
+                            alive.then(|| t.mob.clone())
+                        })
+                    })
+                    .flatten();
                 // The hit runs LivingEntity.die before the command returns:
                 // its ENTITY_DIE, loot and experience come now, not in the
                 // next tick's deaths, which skip it (as a frog's bite does).
@@ -1619,9 +1622,15 @@ impl crate::game::ServerGame<'_> {
                 let Some(base) = mob_row(lp, id).map(|(_, base)| *base) else {
                     return false;
                 };
-                self.mob_die(lp, &m, &base);
-                if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
-                    .is_some_and(|m| !m.removed && (m.alive() || m.death_canceled))
+                let Some(synced) = entity_key_of(&lp.common.lv.store, id)
+                    .and_then(|key| lend_mob_synced(&lp.common.lv.store, key))
+                else {
+                    return false;
+                };
+                self.mob_die(lp, &m, &base, synced.read());
+                if entity_key_of(&lp.common.lv.store, id)
+                    .and_then(|key| mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key))
+                    .is_some_and(|r| !r.mob.removed && (r.synced.alive() || r.mob.death_canceled))
                 {
                     return false;
                 }
@@ -1836,13 +1845,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Vec<Target> {
         let (store, bodies) = (&lp.common.lv.store, &lp.common.lv.bodies);
         let mut candidates = Vec::new();
-        selectable_ids(
-            &mut candidates,
-            store,
-            &bodies.mobs,
-            alive_only,
-            Target::Mob,
-        );
+        selectable_mobs(&mut candidates, store, &bodies.mobs, alive_only);
         selectable_ids(
             &mut candidates,
             store,
@@ -2556,10 +2559,12 @@ impl crate::game::ServerGame<'_> {
         let _ = self.in_target_level(lp, t, |g, lp| {
             let lv = &mut lp.common.lv;
             if let Target::Mob(id) = t
-                && let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id)
+                && let Some(key) = entity_key_of(&lv.store, id)
+                && let Some(synced) = mob_synced_ref(&lv.store, key)
+                && let Some(m) = lv.bodies.mobs.get_mut(key)
             {
                 m.nav_stop();
-                if m.extra.fall_flying {
+                if synced.fall_flying() {
                     return;
                 }
             }
@@ -2589,7 +2594,16 @@ impl crate::game::ServerGame<'_> {
             let world = &lv.world;
             let bodies = &mut lv.bodies;
             let landed = match family {
-                Family::Mob => landing(bodies.mobs.get_mut(key), &base, world, binding, tags),
+                Family::Mob => landing(
+                    mob_synced_ref(&lv.store, key)
+                        .zip(bodies.mobs.get_mut(key))
+                        .map(|(synced, mob)| MobEntityMut { mob, synced })
+                        .as_mut(),
+                    &base,
+                    world,
+                    binding,
+                    tags,
+                ),
                 Family::Item => landing(bodies.items.get_mut(key), &base, world, binding, tags),
                 Family::Orb => landing(bodies.orbs.get_mut(key), &base, world, binding, tags),
                 Family::Projectile => {
@@ -2722,6 +2736,7 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 
 use crate::game::commands::{body_by_id, body_by_id_mut, entity_id_of, entity_key_of, target_id};
 use crate::game::server_side::ServerState;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use crate::game::server_side::native_mob_refs::mob_row;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_gameplay_common::game::side_ops::world::SideOps as _;
@@ -2761,6 +2776,26 @@ fn selectable_ids<T: super::entity::Entity>(
             })
             .filter_map(|(key, _)| entity_id_of(store, key))
             .map(make),
+    );
+}
+
+/// The mobs a selector finds, with `MobEntityMut`'s `selector_target` and `is_alive` read from the stored slots.
+fn selectable_mobs(
+    out: &mut Vec<Target>,
+    store: &LevelStore,
+    mobs: &sunrise_sim::store::column::SlotColumn<sunrise_sim::mobs::Mob>,
+    alive_only: bool,
+) {
+    out.extend(
+        mobs.iter()
+            .filter(|(key, m)| {
+                !m.removed
+                    && m.death_time == 0
+                    && (!alive_only || mob_synced_ref(store, *key).is_some_and(MobSyncedRef::alive))
+                    && store.base(*key).is_some()
+            })
+            .filter_map(|(key, _)| entity_id_of(store, key))
+            .map(Target::Mob),
     );
 }
 

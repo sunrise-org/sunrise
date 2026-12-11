@@ -15,7 +15,10 @@ use sunrise_client::{
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::{scoreboard as sb, text::Text};
 use sunrise_sim::store::key::EntityKey;
-use sunrise_sim::{mobs::Mob, save::uuid_text};
+use sunrise_sim::{
+    mobs::{Mob, MobSyncedWork},
+    save::uuid_text,
+};
 
 /// The world size of one text pixel in a name tag: `Matrix4f.scale(0.025F, -0.025F, 0.025F)`.
 pub(in crate::game) const NAME_TAG_UNIT: f32 = 0.025;
@@ -137,19 +140,29 @@ impl crate::game::ClientGame<'_> {
         Some((wire, old, now))
     }
     /// A mob's name-tag view of its replica.
-    fn tag_mob<'a>(&self, key: EntityKey, m: &'a Mob) -> Option<TagMob<'a>> {
+    fn tag_mob<'a>(&'a self, key: EntityKey, m: &'a Mob) -> Option<TagMob<'a>> {
+        let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
+        self.tag_mob_with(key, m, synced)
+    }
+    fn tag_mob_with<'a>(
+        &'a self,
+        key: EntityKey,
+        m: &'a Mob,
+        synced: sunrise_sim::mobs::MobSyncedRef<'a>,
+    ) -> Option<TagMob<'a>> {
         let (wire, old, now) = self.replica_site(key)?;
         Some(TagMob {
             key,
             wire,
             m,
+            synced,
             old,
             now,
         })
     }
     /// The other players' models and names: the players a server sends.
     pub(in crate::game::client_side) fn other_players<'a>(
-        &self,
+        &'a self,
         lp: &'a crate::game::ClientTurn,
     ) -> Vec<(TagMob<'a>, String)> {
         let mut out = Vec::new();
@@ -184,7 +197,16 @@ impl crate::game::ClientGame<'_> {
         }
         let m = self.client.player_model.as_ref()?;
         let (key, _) = self.client.replicas.local()?;
-        Some((self.tag_mob(key, m)?, self.own_profile_name(lp)))
+        let synced = self
+            .client
+            .player_model_synced
+            .as_ref()
+            .map(MobSyncedWork::read)
+            .or_else(|| sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key))?;
+        Some((
+            self.tag_mob_with(key, m, synced)?,
+            self.own_profile_name(lp),
+        ))
     }
     /// The names the name tags show this frame (the control socket's status).
     pub fn shown_name_tags(
@@ -241,8 +263,8 @@ impl crate::game::ClientGame<'_> {
                 return None;
             }
             // A mannequin with no name still shows its description.
-            let name = match &m.custom_name {
-                Some(name) => name.clone(),
+            let name = match t.synced.custom_name() {
+                Some(tag) => sunrise_sim::entity_nbt::name_text(tag).plain(),
                 None if hooks || m.species() == sunrise_sim::mobs::Species::Mannequin => {
                     String::new()
                 }
@@ -270,10 +292,11 @@ impl crate::game::ClientGame<'_> {
                 key,
                 wire,
                 m,
+                synced,
                 old,
                 now,
             } = t;
-            if !m.alive() {
+            if !synced.alive() {
                 continue;
             }
             // EntityAttachment.NAME_TAG: 0.5 above the box of the current pose.
@@ -319,10 +342,10 @@ impl crate::game::ClientGame<'_> {
                 team,
                 viewer,
                 self.own_player_is_spectator(lp),
-                m.is_invisible(),
+                synced.invisible(),
             );
             // Entity.isDiscrete: a crouching player.
-            let discrete = player && m.extra.crouching;
+            let discrete = player && synced.crouching();
             let view = sb::NameView {
                 discrete,
                 distance_sqr,
@@ -338,14 +361,14 @@ impl crate::game::ClientGame<'_> {
             // shows or not.
             let description = (m.species() == sunrise_sim::mobs::Species::Mannequin
                 && distance_sqr < m.below_name_distance().powi(2))
-            .then(|| m.extra.description.component())
+            .then(|| synced.description().and_then(|d| d.component()))
             .flatten()
             .map(|tag| sunrise_sim::entity_nbt::name_text(&tag).resolve_legacy());
             let is_own = own_key == Some(key);
             let name_shown = sb::name_shown(team, viewer, view)
                 && (!is_own || !view.is_vehicle)
-                && (player || m.name_visible || Some(wire) == target)
-                && (player || m.custom_name.is_some());
+                && (player || synced.name_visible() || Some(wire) == target)
+                && (player || synced.custom_name().is_some());
             let mut visible = name_shown;
             let mut text = None;
             if hooks {
@@ -386,8 +409,9 @@ impl crate::game::ClientGame<'_> {
             let member = if player {
                 Text::untrusted(&name)
             } else {
-                m.custom_name_text
-                    .clone()
+                synced
+                    .custom_name()
+                    .map(sunrise_sim::entity_nbt::name_text)
                     .unwrap_or_else(|| Text::untrusted(&name))
             };
             // StringDecomposer.iterateFormatted: `§` codes a server leaves
@@ -1025,6 +1049,7 @@ pub(in crate::game::client_side) struct TagMob<'a> {
     key: EntityKey,
     wire: u32,
     m: &'a Mob,
+    synced: sunrise_sim::mobs::MobSyncedRef<'a>,
     old: Vec3,
     now: Vec3,
 }
@@ -1070,8 +1095,9 @@ pub(in crate::game) mod tests {
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay_common::game::name_component::name_component;
-    use sunrise_sim::mobs::{Anim, Brain, MobType, Species};
+    use sunrise_sim::mobs::{Anim, Brain, MobSyncedWork, MobType, Species};
     use sunrise_sim::pose::Pose;
+    use sunrise_sim::store::synced::types::SlotComponent;
 
     #[test]
     fn a_mobs_name_is_sent_with_its_style() {
@@ -1082,16 +1108,17 @@ pub(in crate::game) mod tests {
             return;
         };
         let cow = Arc::new(types.types["minecraft:cow"].clone());
-        let mut m = Mob::new(cow, 0.0);
-        m.custom_name = Some("RED NAME".into());
+        let m = Mob::new(cow, 0.0);
+        let mut synced = MobSyncedWork::for_mob(&m, None);
         let plain = sunrise_protocol::text::literal("RED NAME");
-        assert_eq!(name_component(&m, "RED NAME"), plain);
+        synced.set_custom_name(Some(SlotComponent(plain.clone())));
+        assert_eq!(name_component(synced.read(), "RED NAME"), plain);
         let styled = sunrise_core::nbt::Tag::compound([
             ("text", sunrise_core::nbt::Tag::String("RED NAME".into())),
             ("color", sunrise_core::nbt::Tag::String("red".into())),
         ]);
-        m.custom_name_text = Some(sunrise_sim::entity_nbt::name_text(&styled));
-        let sent = sunrise_sim::entity_nbt::name_text(&name_component(&m, "RED NAME"));
+        synced.set_custom_name(Some(SlotComponent(styled.clone())));
+        let sent = sunrise_sim::entity_nbt::name_text(&name_component(synced.read(), "RED NAME"));
         assert_eq!(sent, sunrise_sim::entity_nbt::name_text(&styled));
         assert_ne!(sent, sunrise_sim::entity_nbt::name_text(&plain));
     }
@@ -1346,8 +1373,11 @@ pub(in crate::game) mod tests {
     /// shopkeeper NPC spawned as a player entity is named at all.
     #[test]
     fn a_listed_player_is_named_once_whatever_custom_name_a_server_sets() {
-        let mut listed = player_mob();
-        listed.custom_name = Some("[MVP+] Steve".to_owned());
+        let listed = player_mob();
+        let mut listed_synced = MobSyncedWork::for_mob(&listed, None);
+        listed_synced.set_custom_name(Some(SlotComponent(sunrise_core::nbt::Tag::String(
+            "[MVP+] Steve".into(),
+        ))));
         let listed_key = EntityKey::from_parts(7, 0);
         let unlisted_key = EntityKey::from_parts(9, 0);
         // The player list names 7 and knows nothing of 9.
@@ -1356,6 +1386,7 @@ pub(in crate::game) mod tests {
                 key: listed_key,
                 wire: 7,
                 m: &listed,
+                synced: listed_synced.read(),
                 old: Vec3::ZERO,
                 now: Vec3::ZERO,
             },
@@ -1379,15 +1410,16 @@ pub(in crate::game) mod tests {
     #[test]
     fn a_name_tag_hangs_from_the_pose_box_not_the_sneak_flag() {
         let mut m = player_mob();
+        let mut synced = MobSyncedWork::for_mob(&m, None);
         let at_y = |m: &Mob| name_tag_at(m, Vec3::ZERO, Vec3::ZERO, 1.0).y;
-        m.extra.crouching = true;
+        synced.set_crouching(true);
         m.extra.avatar_pose = Pose::Swimming;
         assert!((at_y(&m) - 1.1).abs() < 1e-6, "0.6 + 0.5, not 2.0");
         // A crouching player's tag keeps the height it had: 1.5 + 0.5.
         m.extra.avatar_pose = Pose::Crouching;
         assert!((at_y(&m) - 2.0).abs() < 1e-6, "1.5 + 0.5, as before");
         m.extra.avatar_pose = Pose::Standing;
-        m.extra.crouching = false;
+        synced.set_crouching(false);
         assert!((at_y(&m) - 2.3).abs() < 1e-6, "1.8 + 0.5");
     }
 

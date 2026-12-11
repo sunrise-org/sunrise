@@ -3,7 +3,9 @@
 //! and what `Parrot.aiStep` adds: imitating the mobs around it
 //! (`imitateNearbyMobs`, the ambient sound of `getAmbient`) and dancing near
 //! a playing jukebox.
-use super::{Mob, MobEvent, MobWorld, Species, control::MoveKind, nav::NavKind, path::PathType};
+use super::{
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species, control::MoveKind, nav::NavKind, path::PathType,
+};
 use crate::store::base::EntityBase;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
@@ -81,6 +83,7 @@ fn pitch(random: &mut impl RandomSource) -> f32 {
 pub fn ai_step(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     level_random: &mut impl RandomSource,
     events: &mut Vec<MobEvent>,
@@ -95,7 +98,7 @@ pub fn ai_step(
         }
     }
     if level_random.next_int_bound(400).unwrap_or(1) == 0 {
-        imitate_nearby_mobs(m, base, w, level_random, events);
+        imitate_nearby_mobs(m, base, synced, w, level_random, events);
     }
 }
 
@@ -104,11 +107,12 @@ pub fn ai_step(
 fn imitate_nearby_mobs(
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     random: &mut impl RandomSource,
     events: &mut Vec<MobEvent>,
 ) {
-    if !m.alive() || m.silent || random.next_int_bound(2).unwrap_or(1) != 0 {
+    if !synced.alive() || synced.silent() || random.next_int_bound(2).unwrap_or(1) != 0 {
         return;
     }
     let area = m.bounds(base).inflate(Vec3::new(20.0, 20.0, 20.0));
@@ -245,9 +249,14 @@ pub fn calculate_flapping(m: &mut Mob, base: &mut EntityBase, passenger: bool) {
 
 /// `Parrot.isFlapping` and `Parrot.onFlap`: a wing beat each half
 /// `flapSpeed` flown. The caller emits the movement game event on a flap.
-pub fn process_flapping(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) -> bool {
+pub fn process_flapping(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) -> bool {
     if m.ai.steps.fly_dist > m.ai.steps.next_flap {
-        if !m.silent {
+        if !synced.silent() {
             let p = base.position();
             let at = [p.x, p.y, p.z];
             events.push(MobEvent::Sound("entity.parrot.fly", at, 0.15, 1.0));
@@ -376,7 +385,7 @@ mod tests {
     #[test]
     fn a_falling_parrot_flaps_and_glides() {
         let mut t = parrot();
-        let TestMob { mob: m, base } = &mut t;
+        let TestMob { mob: m, base, .. } = &mut t;
         m.ground.on_ground = false;
         base.velocity = Vec3::new(0.1, -0.5, 0.0);
         calculate_flapping(m, base, false);
@@ -405,16 +414,23 @@ mod tests {
     #[test]
     fn it_beats_its_wings_as_it_flies() {
         let mut t = parrot();
-        let TestMob { mob: m, base } = &mut t;
+        let TestMob {
+            mob: m,
+            base,
+            synced,
+        } = &mut t;
         m.anim.flap_speed = 1.0;
         let mut events = Vec::new();
         m.ai.steps.fly_dist = 0.5;
-        assert!(!process_flapping(m, base, &mut events));
+        assert!(!process_flapping(m, base, synced.read(), &mut events));
         assert!(events.is_empty(), "nextFlap starts at 1");
         m.ai.steps.fly_dist = 1.0;
-        assert!(!process_flapping(m, base, &mut events), "strict threshold");
+        assert!(
+            !process_flapping(m, base, synced.read(), &mut events),
+            "strict threshold"
+        );
         m.ai.steps.fly_dist = 1.2;
-        assert!(process_flapping(m, base, &mut events));
+        assert!(process_flapping(m, base, synced.read(), &mut events));
         assert!(matches!(
             events.as_slice(),
             [MobEvent::Sound("entity.parrot.fly", _, v, _)] if *v == 0.15
@@ -422,12 +438,15 @@ mod tests {
         assert!((m.ai.steps.next_flap - 1.7).abs() < 1.0e-6);
         events.clear();
         assert!(
-            !process_flapping(m, base, &mut events),
+            !process_flapping(m, base, synced.read(), &mut events),
             "no second flap without moving"
         );
-        m.silent = true;
+        synced.set_silent(true);
         m.ai.steps.fly_dist = 1.8;
-        assert!(process_flapping(m, base, &mut events), "silent still flaps");
+        assert!(
+            process_flapping(m, base, synced.read(), &mut events),
+            "silent still flaps"
+        );
         assert!(events.is_empty());
         assert!((m.ai.steps.next_flap - 2.3).abs() < 1.0e-6);
     }

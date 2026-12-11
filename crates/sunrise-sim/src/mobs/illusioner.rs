@@ -1,7 +1,7 @@
 //! The illusioner (`Illusioner`): a bow-wielding spellcaster that turns
 //! invisible behind four mirror images and blinds its target.
 use super::{
-    Mob, MobEvent, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, Species, Who,
     goals::{
         Avoid, AvoidEntity, Cx, Float, Goal, HurtByTarget, LookAtPlayer, NearestTarget, Stroll,
         goal_clone, reduced,
@@ -149,7 +149,7 @@ impl Goal for Spell {
             return;
         }
         if self.spell == MIRROR {
-            m.add_effect(INVISIBILITY, 1200, 0);
+            m.add_effect(cx.synced, INVISIBILITY, 1200, 0);
         } else {
             // `performSpellCasting` blinds the target whatever it is: a
             // villager or an iron golem as well as the player.
@@ -184,10 +184,10 @@ impl Goal for Spell {
 
 /// `Entity.isInvisible` of an illusioner on a client: the shared flag stands
 /// in for the effect the server holds, which draws the mirror images.
-pub fn set_invisible(m: &mut Mob, on: bool) {
-    m.retain_effects(|e| e.id != INVISIBILITY);
+pub fn set_invisible(m: &mut Mob, synced: &mut MobSyncedWork, on: bool) {
+    m.retain_effects(synced, |e| e.id != INVISIBILITY);
     if on {
-        m.add_effect(INVISIBILITY, i32::MAX, 0);
+        m.add_effect(synced, INVISIBILITY, i32::MAX, 0);
     }
 }
 
@@ -217,8 +217,13 @@ pub fn tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
 /// `Illusioner.aiStep` on a client of a server: invisible is the synched
 /// shared flag. The puff is drawn here exactly (sixteen `addParticle`s); the
 /// sound comes from the server.
-pub fn client_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
-    if !m.invisible || !step(m) {
+pub fn client_tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
+    if !synced.invisible() || !step(m) {
         return;
     }
     let (w, h) = (f64::from(m.width()), f64::from(m.height()));
@@ -448,7 +453,7 @@ mod tests {
             let mut level = fixture.level();
             let mut events = Vec::new();
             for _ in 0..5 {
-                crate::mobs::ai::tick(&mut m.mob, &mut m.base, w, &mut level, &mut events);
+                crate::mobs::ai::tick(&mut m.turn(), w, &mut level, &mut events);
             }
             left = Some(m.extra.counter);
         });
@@ -487,6 +492,7 @@ mod tests {
                     &mut m.mob,
                     &mut Cx {
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         w,
                         level: &mut level,
                         events: &mut events,

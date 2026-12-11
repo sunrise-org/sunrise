@@ -80,9 +80,18 @@ fn board_with(members: &[&str]) -> Scoreboard {
 fn only_a_persistent_or_leashed_warden_keeps_its_dig_cooldown() {
     let ran = with_test_world(&[], |w, types| {
         // What a warden holds a few ticks into its dig cooldown.
-        let cases: [(&str, fn(&mut Mob), i64); 4] = [
+        let cases: [(&str, fn(&mut TestMob), i64); 4] = [
             ("plain", |_| {}, 3),
-            ("named", |m| m.custom_name = Some("Bob".into()), 3),
+            (
+                "named",
+                |m| {
+                    m.synced
+                        .set_custom_name(Some(crate::store::synced::types::SlotComponent(
+                            sunrise_core::nbt::Tag::String("Bob".into()),
+                        )))
+                },
+                3,
+            ),
             ("persistent", |m| m.persistent = true, DIGGING_COOLDOWN),
             (
                 "leashed",
@@ -94,7 +103,7 @@ fn only_a_persistent_or_leashed_warden_keeps_its_dig_cooldown() {
             let mut m = warden_mob(types, 1);
             set(&mut m);
             warden_brain::mem(&mut m).dig_cooldown.set_ttl((), 3);
-            pre_tick(&mut m.mob, &mut m.base, w, &mut Vec::new());
+            pre_tick(&mut m.mob, &mut m.base, m.synced.read(), w, &mut Vec::new());
             assert_eq!(dig_cooldown(&mut m), ttl, "{what} warden");
         }
     });
@@ -158,17 +167,20 @@ fn an_allied_vibration_is_not_heard() {
         };
         let ally = heard_by(ctx, teams, id);
         assert!(!ally.targetable, "the team mate is not one it may target");
-        assert!(!can_receive_vibration(&m, 0, &ally), "an ally is unheard");
+        assert!(
+            !can_receive_vibration(&m, m.synced.read(), 0, &ally),
+            "an ally is unheard"
+        );
         let stranger = heard_by(ctx, w.teams, id);
         assert!(stranger.targetable);
         assert!(
-            can_receive_vibration(&m, 0, &stranger),
+            can_receive_vibration(&m, m.synced.read(), 0, &stranger),
             "a stranger is heard"
         );
         // A source on no team at all: `teams_allied` needs both sides.
         let empty = Scoreboard::default();
         let none = heard_by(ctx, TeamsView::new(&empty, &NoActors), id);
-        assert!(can_receive_vibration(&m, 0, &none));
+        assert!(can_receive_vibration(&m, m.synced.read(), 0, &none));
     });
     assert!(ran, "vanilla data is missing");
 }
@@ -186,8 +198,19 @@ fn a_player_angers_the_warden_under_its_own_uuid() {
             w.player = Some(test_player(Vec3::new(0.5, 64.0, 2.5)));
             w.player_identity = identity;
             let mut m = warden_mob(types, 1);
-            let TestMob { mob, base } = &mut m;
-            increase_anger(mob, base, &w, Some(Who::Player), 35, false, &mut Vec::new());
+            let TestMob {
+                mob, base, synced, ..
+            } = &mut m;
+            increase_anger(
+                mob,
+                base,
+                synced.read(),
+                &w,
+                Some(Who::Player),
+                35,
+                false,
+                &mut Vec::new(),
+            );
             let anger = &m.extra.warden.as_ref().unwrap().anger;
             assert_eq!(anger.anger_of(Who::Player), 35);
             assert_eq!(anger.player_uuid(), expected);
@@ -229,8 +252,8 @@ fn empty_teams_view_matches_a_fresh_empty_view() {
         let world_heard = heard_by(ctx, with_world.teams, id);
         assert_eq!(world_heard.targetable, fresh_heard.targetable);
         assert_eq!(
-            can_receive_vibration(&warden, 0, &world_heard),
-            can_receive_vibration(&warden, 0, &fresh_heard)
+            can_receive_vibration(&warden, warden.synced.read(), 0, &world_heard),
+            can_receive_vibration(&warden, warden.synced.read(), 0, &fresh_heard)
         );
     });
     assert!(ran, "vanilla data is missing");

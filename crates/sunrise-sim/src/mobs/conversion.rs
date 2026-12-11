@@ -1,8 +1,9 @@
 //! `Mob.convertTo` with `ConversionType.SINGLE`: one mob turns into another
 //! of a different type in its place, keeping what the old one had. [`common`]
 //! is also what a cube mob's split children get (`SPLIT_ON_DEATH`).
-use super::Mob;
+use super::{Mob, MobSyncedRef, MobSyncedWork};
 use crate::store::base::EntityBase;
+use crate::store::synced::types::SlotComponent;
 use sunrise_core::random::RandomSource;
 
 /// `ConversionParams` of a `SINGLE` conversion.
@@ -75,7 +76,14 @@ pub fn pig_thunder_hit(from: &mut Mob, to: &mut Mob) {
 /// The state [`single`] reads that the rest of a mob's tick changes after a conversion it made
 /// inside its AI step (`Mob.convertTo` runs then, before `travel`): `source` takes its
 /// position, rotation and motion from `at`, the mob as it was when it converted.
-pub fn motion_at(source: &mut Mob, source_base: &mut EntityBase, at: &Mob, at_base: &EntityBase) {
+pub fn motion_at(
+    source: &mut Mob,
+    source_base: &mut EntityBase,
+    source_synced: &mut MobSyncedWork,
+    at: &Mob,
+    at_base: &EntityBase,
+    at_synced: MobSyncedRef<'_>,
+) {
     super::set_base_position(source_base, at_base.position());
     source.yaw = at.yaw;
     source.head_yaw = at.head_yaw;
@@ -83,7 +91,7 @@ pub fn motion_at(source: &mut Mob, source_base: &mut EntityBase, at: &Mob, at_ba
     source.body_yaw = at.body_yaw;
     source_base.velocity = at_base.velocity;
     source.fall_distance = at.fall_distance;
-    source.extra.fall_flying = at.extra.fall_flying;
+    source_synced.set_fall_flying(at_synced.fall_flying());
     source.ground.on_ground = at.ground.on_ground;
 }
 
@@ -94,8 +102,10 @@ pub fn motion_at(source: &mut Mob, source_base: &mut EntityBase, at: &Mob, at_ba
 pub fn single(
     from: &Mob,
     from_base: &EntityBase,
+    from_synced: MobSyncedRef<'_>,
     to: &mut Mob,
     to_base: &mut EntityBase,
+    to_synced: &mut MobSyncedWork,
     params: Params,
 ) {
     // copyPosition and setDeltaMovement; the host moves the ride (`convert_riding`).
@@ -119,7 +129,7 @@ pub fn single(
         to.extra.drop_chances = from.extra.drop_chances.clone();
     }
     to.fall_distance = from.fall_distance;
-    to.extra.fall_flying = from.extra.fall_flying;
+    to_synced.set_fall_flying(from_synced.fall_flying());
     to.ai.last_hurt_by_player = from.ai.last_hurt_by_player;
     to.hurt_time = from.hurt_time;
     to.body_yaw = from.body_yaw;
@@ -128,7 +138,14 @@ pub fn single(
     to.extra.leash = from.extra.leash;
     to.extra.leash_pending = from.extra.leash_pending;
     to.extra.leash_player = from.extra.leash_player;
-    common(from, to, to_base, params.preserve_can_pick_up_loot);
+    common(
+        from,
+        from_synced,
+        to,
+        to_base,
+        to_synced,
+        params.preserve_can_pick_up_loot,
+    );
     // A zombie that turns into another zombie keeps canBreakDoors.
     if super::doors::is_zombie(from.species()) && super::doors::is_zombie(to.species()) {
         super::doors::set_can_break_doors(to, from.extra.can_break_doors);
@@ -138,7 +155,14 @@ pub fn single(
 /// `ConversionType.convertCommon`, what every conversion carries over (`SINGLE` and `SPLIT_ON_DEATH`):
 /// absorption, effects, babyhood and age, the flags, the custom name. `preserve_can_pick_up_loot`
 /// is the params' `preserveCanPickUpLoot`.
-pub fn common(from: &Mob, to: &mut Mob, to_base: &mut EntityBase, preserve_can_pick_up_loot: bool) {
+pub fn common(
+    from: &Mob,
+    from_synced: MobSyncedRef<'_>,
+    to: &mut Mob,
+    to_base: &mut EntityBase,
+    to_synced: &mut MobSyncedWork,
+    preserve_can_pick_up_loot: bool,
+) {
     // convertCommon, in its order: the absorption first, then the effects. setAbsorptionAmount clamps to
     // the fresh mob's max_absorption.
     let maximum = *to
@@ -150,7 +174,7 @@ pub fn common(from: &Mob, to: &mut Mob, to_base: &mut EntityBase, preserve_can_p
     // addEffect for each: Absorption's onEffectStarted raises it again, and
     // onEffectAdded stores each effect's attribute modifiers on the new mob.
     for effect in &from.extra.effects {
-        to.add_effect(effect.id, effect.duration, effect.amplifier);
+        to.add_effect(to_synced, effect.id, effect.duration, effect.amplifier);
         // `new MobEffectInstance(effect)` copies its icon flag too.
         if let Some(copy) = to.extra.effects.iter_mut().find(|e| e.id == effect.id) {
             copy.show_icon = effect.show_icon;
@@ -160,29 +184,28 @@ pub fn common(from: &Mob, to: &mut Mob, to_base: &mut EntityBase, preserve_can_p
     to.extra.effect_chains = from.extra.effect_chains.clone();
     to.extra.ambient_effects = from.extra.ambient_effects.clone();
     if from.is_baby() {
-        super::finalize::set_baby(to, to_base, true);
+        super::finalize::set_baby(to, to_base, to_synced, true);
     }
     // An ageable pair keeps the exact age, an adult's breeding cooldown too.
     if super::finalize::ageable(from.species()) && super::finalize::ageable(to.species()) {
-        super::finalize::set_age(to, to_base, from.extra.age, None);
+        super::finalize::set_age(to, to_base, to_synced, from.extra.age, None);
         to.extra.forced_age = from.extra.forced_age;
         to.extra.forced_age_timer = from.extra.forced_age_timer;
     }
     if preserve_can_pick_up_loot {
         to.extra.pick_up_loot = from.extra.pick_up_loot;
     }
-    to.extra.left_handed = from.extra.left_handed;
-    to.no_ai = from.no_ai;
+    to_synced.set_left_handed(from_synced.left_handed());
+    to_synced.set_no_ai(from_synced.no_ai());
     to.persistent |= from.persistent;
-    to.name_visible = from.name_visible;
+    to_synced.set_name_visible(from_synced.name_visible());
     to.invulnerable_flag = from.invulnerable_flag;
     // setInvulnerableTime(getInvulnerableTime()); the hurt cooldown is not copied.
     to.invulnerable_time = from.invulnerable_time;
-    to.no_gravity = from.no_gravity;
-    to.silent = from.silent;
+    to_synced.set_no_gravity(from_synced.no_gravity());
+    to_synced.set_silent(from_synced.silent());
     // COMPONENTS_TO_COPY: the custom name.
-    to.custom_name = from.custom_name.clone();
-    to.custom_name_text = from.custom_name_text.clone();
+    to_synced.set_custom_name(from_synced.custom_name().cloned().map(SlotComponent));
 }
 
 #[cfg(test)]
@@ -194,6 +217,7 @@ mod tests {
     };
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
+    use sunrise_core::nbt::Tag;
 
     #[test]
     #[ignore = "daily"]
@@ -209,8 +233,10 @@ mod tests {
                 single(
                     &s.mob,
                     &s.base,
+                    s.synced.read(),
                     &mut plain.mob,
                     &mut plain.base,
+                    &mut plain.synced,
                     Params::KEEP_ALL,
                 );
                 assert_eq!(plain.absorption, 0.0);
@@ -224,8 +250,10 @@ mod tests {
                 single(
                     &s.mob,
                     &s.base,
+                    s.synced.read(),
                     &mut boosted.mob,
                     &mut boosted.base,
+                    &mut boosted.synced,
                     Params::KEEP_ALL,
                 );
                 assert_eq!(boosted.absorption, 8.0);
@@ -256,8 +284,9 @@ mod tests {
                 };
                 let mut s = mob(1, "minecraft:skeleton");
                 s.yaw = 90.0;
-                s.custom_name = Some("Frosty".into());
-                s.no_ai = true;
+                s.synced
+                    .set_custom_name(Some(SlotComponent(Tag::String("Frosty".into()))));
+                s.synced.set_no_ai(true);
                 s.absorption = 3.5;
                 s.extra
                     .set_main_hand_stack(Some(ItemStack::new("minecraft:bow", 1)));
@@ -279,9 +308,17 @@ mod tests {
                 s.extra.leash = Some(crate::mobs::leash::Holder::Knot([3, 71, -3]));
                 s.extra.passenger = true;
                 let mut st = mob(2, "minecraft:stray");
-                single(&s.mob, &s.base, &mut st.mob, &mut st.base, Params::KEEP_ALL);
-                assert_eq!(st.custom_name.as_deref(), Some("Frosty"));
-                assert!(st.no_ai);
+                single(
+                    &s.mob,
+                    &s.base,
+                    s.synced.read(),
+                    &mut st.mob,
+                    &mut st.base,
+                    &mut st.synced,
+                    Params::KEEP_ALL,
+                );
+                assert_eq!(st.synced.custom_name(), Some(&Tag::String("Frosty".into())));
+                assert!(st.synced.no_ai());
                 assert_eq!(st.absorption, 0.0);
                 assert_eq!(st.yaw, 90.0);
                 assert_eq!(
@@ -302,14 +339,19 @@ mod tests {
                 assert_eq!(st.equipment_stacks()[1], Some(offhand));
                 assert_eq!(st.extra.body_stack(), s.extra.body_stack());
                 // Health is the new type's own, not copied.
-                assert_eq!(st.health, mob(3, "minecraft:stray").health);
+                assert_eq!(
+                    st.synced.health(),
+                    mob(3, "minecraft:stray").synced.health()
+                );
                 // Without keepEquipment the gear stays behind.
                 let mut bare = mob(4, "minecraft:stray");
                 single(
                     &s.mob,
                     &s.base,
+                    s.synced.read(),
                     &mut bare.mob,
                     &mut bare.base,
+                    &mut bare.synced,
                     Params {
                         keep_equipment: false,
                         preserve_can_pick_up_loot: false,
@@ -323,7 +365,10 @@ mod tests {
                             .is_none()
                         && bare.extra.body_id().is_none()
                 );
-                assert_eq!(bare.custom_name.as_deref(), Some("Frosty"));
+                assert_eq!(
+                    bare.synced.custom_name(),
+                    Some(&Tag::String("Frosty".into()))
+                );
             }),
             "vanilla data is missing"
         );
@@ -350,7 +395,15 @@ mod tests {
                 // before effects are copied. An unmodified drowned has maximum 0.
                 Arc::make_mut(&mut Arc::make_mut(&mut d.kind).attributes)
                     .insert("minecraft:max_absorption".into(), 3.0);
-                single(&z.mob, &z.base, &mut d.mob, &mut d.base, Params::KEEP_ALL);
+                single(
+                    &z.mob,
+                    &z.base,
+                    z.synced.read(),
+                    &mut d.mob,
+                    &mut d.base,
+                    &mut d.synced,
+                    Params::KEEP_ALL,
+                );
                 assert_eq!(d.absorption, 3.0, "the absorption crosses the conversion");
             }),
             "vanilla data is missing"

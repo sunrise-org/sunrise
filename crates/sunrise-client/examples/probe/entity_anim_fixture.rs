@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use std::{collections::BTreeMap, fs, path::PathBuf, sync::Arc};
 use sunrise_client::mesher::Vertex;
 use sunrise_client::mobs::{
-    Mob, MobTypes, Part, Species, allay,
+    Mob, MobSyncedWork, MobTypes, Part, Species, allay,
     anim::{self, Poses, State},
     aquatic, bat, body_anim as b_anim, equine, guardian,
     keyframes::AnimationState,
@@ -110,7 +110,13 @@ fn root_transform(case: &Value) -> glam::Mat4 {
 
 /// The entity-side values behind the render-state fields the case sets, for
 /// the species whose Sunrise animation reads them from the `Mob`.
-fn entity_state(mob: &mut Mob, body: &mut EntityBase, species: Species, case: &Value) {
+fn entity_state(
+    mob: &mut Mob,
+    body: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    species: Species,
+    case: &Value,
+) {
     let flag = |k: &str| case[k].as_bool().unwrap_or(false);
     let num = |k: &str| case[k].as_f64().unwrap_or(0.0) as f32;
     match species {
@@ -152,8 +158,8 @@ fn entity_state(mob: &mut Mob, body: &mut EntityBase, species: Species, case: &V
         | Species::Bogged
         | Species::WitherSkeleton
         | Species::Parched => {
-            mob.ai.aggressive = flag("isAggressive");
-            mob.extra.crouching = flag("isCrouching");
+            synced.set_aggressive(flag("isAggressive"));
+            synced.set_crouching(flag("isCrouching"));
             mob.extra.passenger = flag("isPassenger");
             if flag("isHoldingBow") {
                 mob.extra.set_main_hand(Some("minecraft:bow".into()));
@@ -209,7 +215,9 @@ fn entity_state(mob: &mut Mob, body: &mut EntityBase, species: Species, case: &V
                 mob.anim.vo[slot] = num(key);
             }
             mob.fluids.in_water = flag("isInWater");
-            mob.extra.chested = flag("hasChest");
+            synced
+                .species_mut()
+                .map(|s| s.set_chested(flag("hasChest")));
         }
         Species::Camel => {
             for (i, k) in [
@@ -427,8 +435,9 @@ pub fn main() -> sunrise_client::Result<()> {
             vehicle: None,
             ridden: false,
         };
+        let mut synced = MobSyncedWork::for_mob(&mob, None);
         let mut poses = Poses::new(&model);
-        entity_state(&mut mob, &mut body, def.species, case);
+        entity_state(&mut mob, &mut body, &mut synced, def.species, case);
         if let Some(ticks) = case["@walkTicks"].as_array() {
             for speed in ticks {
                 mob.previous_limb_speed = mob.limb_speed;
@@ -436,9 +445,9 @@ pub fn main() -> sunrise_client::Result<()> {
                 mob.limb_position += mob.limb_speed;
             }
             if !case["@alive"].as_bool().unwrap() {
-                mob.health = 0.0;
+                synced.set_health(0.0);
             }
-            let extracted = anim::state(&mob, None, false, f("@partial"));
+            let extracted = anim::state(&mob, synced.read(), None, false, f("@partial"));
             state.pos = extracted.pos;
             state.speed = extracted.speed;
         }
@@ -634,9 +643,9 @@ pub fn main() -> sunrise_client::Result<()> {
                 };
                 mob.extra.passenger = flag("isRiding");
                 mob.extra.using_item = num("ticksUsingItem") as i32;
-                anim_pose(&mob, s, p, pose);
+                anim_pose(&mob, synced.read(), s, p, pose);
             }
-            _ => anim::setup(&mob, &body, s, p, &animations),
+            _ => anim::setup(&mob, &body, synced.read(), s, p, &animations),
         }
         let mut result = emit(&model, &mut poses, case, layer);
         if case["@walkTicks"].is_array() {

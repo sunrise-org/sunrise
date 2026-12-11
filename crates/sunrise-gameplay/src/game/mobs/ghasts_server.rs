@@ -12,11 +12,12 @@ impl ServerGame<'_> {
         item: &str,
     ) -> bool {
         let lv = &lp.common.lv;
-        let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+        let Some(read) = sunrise_sim::mobs::mob_read(&lv.bodies.mobs, &lv.store, key) else {
             return false;
         };
+        let (m, base) = (read.mob, read.base);
         let id = base.id.get();
-        if !m.alive() || Some(id) == self.server_acting_vehicle_id(lp) {
+        if !read.synced.alive() || Some(id) == self.server_acting_vehicle_id(lp) {
             return false;
         }
         if m.is_baby() {

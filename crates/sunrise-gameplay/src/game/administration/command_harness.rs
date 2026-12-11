@@ -462,6 +462,9 @@ impl ServerGame<'_> {
                         .mobs
                         .get_mut(key)
                         .ok_or("mob damage state: missing row")?;
+                    let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .ok_or("mob damage state: missing row")?
+                        .health();
                     if let Some(seed) = op["no_action_time"].as_i64() {
                         mob.ai.no_action_time = i32::try_from(seed)?;
                     }
@@ -469,7 +472,7 @@ impl ServerGame<'_> {
                         "no_action_time": mob.ai.no_action_time,
                         "cooldown": mob.invulnerable,
                         "hurt_time": mob.hurt_time,
-                        "health": format!("{:08x}", mob.health.to_bits()),
+                        "health": format!("{:08x}", health.to_bits()),
                         "sleeping": mob.pose() == mod_api::Pose::Sleeping,
                         "position": position.components().map(|v| format!("{:016x}", v.to_bits())),
                         "rotation": ([mob.yaw, mob.head_pitch].map(|v| format!("{:08x}", v.to_bits()))),
@@ -564,11 +567,13 @@ impl ServerGame<'_> {
                         let key = entity_key_of(&lv.store, id)
                             .filter(|&key| lv.store.base(key).is_some_and(|b| !b.is_removed()))
                             .ok_or("anger state: missing live actor")?;
+                        let alive = sunrise_sim::mobs::mob_synced_ref(&lv.store, key)
+                            .is_some_and(|s| s.alive());
                         let m = lv
                             .bodies
                             .mobs
                             .get(key)
-                            .filter(|m| m.alive())
+                            .filter(|_| alive)
                             .ok_or("anger state: missing live actor")?;
                         if Some(m.kind.id.as_str()) != op["kind"].as_str() {
                             return Err("anger state: wrong actor type".into());

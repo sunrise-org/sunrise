@@ -403,14 +403,17 @@ pub(crate) mod tests {
                             DEFAULT_MAX_AIR,
                         );
                         base.velocity.y = -0.5;
-                        let health = mob.health;
-                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                        let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+                        let health = synced.health();
+                        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                         game.entity_section_joined(lp, LANDING, [1.5, 64.125, 1.5]);
                         health
                     };
                     for (id, x) in [(OTHER, 1.8), (OUTSIDE, 3.5)] {
-                        let mut other = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
-                        other.no_ai = true;
+                        let other = sunrise_sim::mobs::Mob::new(kind.clone(), 0.0);
+                        let mut other_synced =
+                            sunrise_sim::mobs::MobSyncedWork::for_mob(&other, None);
+                        other_synced.set_no_ai(true);
                         let base = EntityBase::new(
                             EntityId::new(id).unwrap(),
                             other.kind.type_key,
@@ -418,7 +421,13 @@ pub(crate) mod tests {
                             Vec3::new(x, LANDING_Y, 1.5),
                             DEFAULT_MAX_AIR,
                         );
-                        game.admit_new_mob(lp, base, ColdBase::new(), other);
+                        game.admit_new_mob_with_synced(
+                            lp,
+                            base,
+                            ColdBase::new(),
+                            other,
+                            &other_synced,
+                        );
                         game.entity_section_joined(lp, id, [x, LANDING_Y, 1.5]);
                     }
                     let drops: Vec<_> = lp.common.lv.bodies.items.iter().map(|(k, _)| k).collect();
@@ -487,7 +496,9 @@ pub(crate) mod tests {
                         let key = entity_key(lp, LANDING).unwrap();
                         (
                             lp.common.lv.store.base(key).unwrap().position().y,
-                            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                         )
                     };
                     let stone = reg.default_state("minecraft:stone").unwrap();
@@ -894,8 +905,9 @@ pub(crate) mod tests {
                                 DEFAULT_MAX_AIR,
                             );
                             base.velocity.y = -0.5;
-                            let initial_health = mob.health;
-                            game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                            let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+                            let initial_health = synced.health();
+                            game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                             game.entity_section_joined(lp, LANDING, [1.5, 64.125, 1.5]);
 
                             game.tick_creature_entities(lp).unwrap();
@@ -931,7 +943,9 @@ pub(crate) mod tests {
                             let landed = entity_key(lp, LANDING).unwrap();
                             assert_eq!(lp.common.lv.store.base(landed).unwrap().position().y, 64.0);
                             assert_eq!(
-                                lp.common.lv.bodies.mobs.get(landed).unwrap().health,
+                                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, landed)
+                                    .unwrap()
+                                    .health(),
                                 initial_health - 3.0
                             );
                         });

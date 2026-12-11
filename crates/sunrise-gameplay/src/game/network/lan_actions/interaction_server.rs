@@ -335,7 +335,9 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some(mob) = target.filter(|&key| {
             let bodies = &lp.common.lv.bodies;
-            bodies.mobs.get(key).is_some_and(|m| m.alive()) && !bodies.dragons.contains(key)
+            sunrise_sim::mobs::mob_read(&bodies.mobs, &lp.common.lv.store, key)
+                .is_some_and(|m| m.synced.alive())
+                && !bodies.dragons.contains(key)
         }) {
             let Some(riding) = self
                 .command_guest_read(lp, conn)

@@ -242,12 +242,13 @@ mod tests {
                 let saved = sunrise_sim::entity_nbt::mob_to_nbt(
                     lp.common.lv.bodies.mobs.get(key).unwrap(),
                     lp.common.lv.store.base(key).unwrap(),
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                     None,
                     None,
                     |_| None,
                     &Default::default(),
                 );
-                let (_, loaded) =
+                let (_, loaded, _) =
                     sunrise_sim::entity_nbt::mob_from_nbt(&saved, game.res.mob_types(), 13, None)
                         .unwrap();
                 assert_eq!(loaded.absorption, 3.0);

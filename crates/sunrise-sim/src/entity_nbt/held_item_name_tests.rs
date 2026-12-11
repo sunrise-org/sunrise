@@ -1,4 +1,5 @@
 use super::*;
+use crate::mobs::MobSyncedWork;
 
 /// The game's answers for a death with no enchantments and no listener.
 struct PlainEquipment;
@@ -48,15 +49,17 @@ fn horse_head_and_body_survive_save_load_and_drop_independently() {
         offhand.clone(),
     );
     let zombie_base = base_of(&zombie, 3);
+    let zombie_synced = MobSyncedWork::for_mob(&zombie, None);
     let saved = mob_to_nbt(
         &zombie,
         &zombie_base,
+        zombie_synced.read(),
         None,
         None,
         |_| None,
         &Default::default(),
     );
-    let (_, zombie) = mob_from_nbt(&saved, &types, 4, None).unwrap();
+    let (_, zombie, _) = mob_from_nbt(&saved, &types, 4, None).unwrap();
     assert_eq!(zombie.saddle_item(), Some(saddle));
     assert_eq!(zombie.equipment_stacks()[1], Some(offhand));
     let mut horse = Mob::new(Arc::clone(&types["minecraft:horse"]), 0.0);
@@ -79,15 +82,17 @@ fn horse_head_and_body_survive_save_load_and_drop_independently() {
     );
     let mut horse_base = base_of(&horse, 1);
     horse_base.uuid = [1, 2, 3, 4];
+    let horse_synced = MobSyncedWork::for_mob(&horse, None);
     let raw = mob_to_nbt(
         &horse,
         &horse_base,
+        horse_synced.read(),
         None,
         None,
         |_| None,
         &Default::default(),
     );
-    let (_, mut horse) = mob_from_nbt(&raw, &types, 2, None).unwrap();
+    let (_, mut horse, mut horse_synced) = mob_from_nbt(&raw, &types, 2, None).unwrap();
     assert_eq!(horse.extra.head_id(), Some("minecraft:iron_helmet"));
     assert_eq!(horse.extra.body_id(), Some("minecraft:diamond_horse_armor"));
     assert_eq!(horse.equipment_stacks()[6], Some(armor.clone()));
@@ -99,6 +104,7 @@ fn horse_head_and_body_survive_save_load_and_drop_independently() {
     let out = std::mem::take(&mut prelude.drops);
     let items = drops::finish_death(
         &mut horse,
+        &mut horse_synced,
         prelude,
         out,
         true,
@@ -145,8 +151,17 @@ fn a_worn_piece_keeps_its_damage_and_name_through_the_save() {
     assert!(mob.set_equipment_stack(0, Some(helmet)));
     let mut mob_base = base_of(&mob, 1);
     mob_base.uuid = [1, 2, 3, 4];
-    let raw = mob_to_nbt(&mob, &mob_base, None, None, |_| None, &Default::default());
-    let (_, loaded) = mob_from_nbt(&raw, &types, 2, None).unwrap();
+    let mob_synced = MobSyncedWork::for_mob(&mob, None);
+    let raw = mob_to_nbt(
+        &mob,
+        &mob_base,
+        mob_synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
+    let (_, loaded, _) = mob_from_nbt(&raw, &types, 2, None).unwrap();
     let worn = crate::mobs::finalize::item_stack(&loaded, crate::mobs::finalize::HEAD).unwrap();
     assert_eq!(worn.damage, 40);
     assert_eq!(worn.custom_name().as_deref(), Some("Hat"));
@@ -191,8 +206,17 @@ fn replacing_a_named_item_does_not_restore_its_old_name_on_save() {
     mob.extra.set_main_hand_stack(Some(sword));
     let mut mob_base = base_of(&mob, 1);
     mob_base.uuid = [1, 2, 3, 4];
-    let raw = mob_to_nbt(&mob, &mob_base, None, None, |_| None, &Default::default());
-    let (loaded_base, mut loaded) = mob_from_nbt(&raw, &types, 2, None).unwrap();
+    let mob_synced = MobSyncedWork::for_mob(&mob, None);
+    let raw = mob_to_nbt(
+        &mob,
+        &mob_base,
+        mob_synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
+    let (loaded_base, mut loaded, loaded_synced) = mob_from_nbt(&raw, &types, 2, None).unwrap();
     assert_eq!(
         loaded
             .extra
@@ -208,12 +232,13 @@ fn replacing_a_named_item_does_not_restore_its_old_name_on_save() {
     let saved = mob_to_nbt(
         &loaded,
         &loaded_base,
+        loaded_synced.read(),
         Some(&raw),
         None,
         |_| None,
         &Default::default(),
     );
-    let (_, restored) = mob_from_nbt(&saved, &types, 3, None).unwrap();
+    let (_, restored, _) = mob_from_nbt(&saved, &types, 3, None).unwrap();
     assert_eq!(
         restored.extra.main_hand_id(),
         Some("minecraft:diamond_sword")

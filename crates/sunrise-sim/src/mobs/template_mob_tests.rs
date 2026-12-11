@@ -277,7 +277,7 @@ fn sunlight_ignition_follows_entity_type_tags() {
                 ("minecraft:husk", false),
             ] {
                 let mut m = mob(types, id, Vec3::new(8.5, 64.0, 8.5));
-                m.no_ai = true;
+                m.synced.set_no_ai(true);
                 m.random = sunrise_core::random::LegacyRandom::new(3);
                 let mut test_level = crate::health::TestLevel::new(0);
                 let level = &mut test_level.level();
@@ -289,12 +289,15 @@ fn sunlight_ignition_follows_entity_type_tags() {
                 assert_eq!(ignited, burns, "daylight ignition of {id}");
 
                 if id == "ruby:untagged" {
-                    let health = m.health;
-                    m.ignite_for_ticks(20);
+                    let health = m.synced.health();
+                    m.mob.ignite_for_ticks(&mut m.synced, 20);
                     assert!(m.fire_ticks > 0);
                     m.tick(&day, level, &mut events);
                     assert!(m.is_on_fire());
-                    assert!(m.health < health, "ordinary fire still damages {id}");
+                    assert!(
+                        m.synced.health() < health,
+                        "ordinary fire still damages {id}"
+                    );
                 }
             }
         },

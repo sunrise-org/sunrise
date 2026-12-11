@@ -2,7 +2,7 @@
 //! food, gossip and the raid state. Their AI is the brain in
 //! `villager_brain`.
 use super::{
-    Mob, MobEvent, MobWorld, Species,
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species,
     anim::{Poses, State},
 };
 use crate::items::{ItemStack, Items};
@@ -325,7 +325,12 @@ pub fn ai_step(m: &mut Mob, w: &MobWorld) {
     }
 }
 /// `Villager.setUnhappy`: shake the head for two seconds and say no.
-pub fn set_unhappy(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn set_unhappy(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     m.extra.ints[0] = 40;
     let sound = if m.species() == Species::WanderingTrader {
         "entity.wandering_trader.no"
@@ -333,7 +338,7 @@ pub fn set_unhappy(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
         "entity.villager.no"
     };
     // Mob.makeSound: the sound volume and the voice pitch (babies ~1.5).
-    m.voice(base, sound, events);
+    m.voice(base, synced, sound, events);
 }
 /// `VillagerModel.setupAnim`.
 pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
@@ -432,6 +437,7 @@ pub fn ext(m: &Mob) -> Option<&Ext> {
 /// The anger and the hitting player's offers are delivered by the owning game.
 pub fn hurt_by(
     m: &mut Mob,
+    synced: MobSyncedRef<'_>,
     source: &super::Damage,
     uuid: [i32; 4],
     tags: &sunrise_game_data::tags::TagGeneration,
@@ -442,7 +448,7 @@ pub fn hurt_by(
     {
         return;
     }
-    let alive = m.alive();
+    let alive = synced.alive();
     let ext = ext_mut(m);
     ext.gossips.add(
         uuid,
@@ -839,13 +845,13 @@ impl Seen {
     }
 }
 /// What other villagers see of `m`, its food counted by `items`.
-pub fn seen(m: &Mob, items: &Items) -> Seen {
+pub fn seen(m: &Mob, synced: MobSyncedRef<'_>, items: &Items) -> Seen {
     let e = ext(m);
     let (interaction_target, path_nodes, golem_detected, last_slept) =
         super::villager_brain::seen_memories(m);
     Seen {
-        invisible: m.is_invisible(),
-        crouching: m.extra.crouching,
+        invisible: synced.invisible(),
+        crouching: synced.crouching(),
         armor: [
             sunrise_items::equipment::FEET,
             sunrise_items::equipment::LEGS,
@@ -881,7 +887,9 @@ pub fn meet(
     items: &Items,
     table: &ResolvedProfessions,
 ) -> Option<Meeting> {
-    let ((a_mob, a_base), (b_mob, b_base)) = mobs.pair_mut(a, b)?;
+    let (a_turn, b_turn) = mobs.pair_mut(a, b)?;
+    let (a_mob, a_base) = (a_turn.mob, a_turn.base);
+    let (b_mob, b_base) = (b_turn.mob, b_turn.base);
     let max_stack = |item: &str| items.get(item).map_or(64, |i| i.max_stack);
     let ready = ext(a_mob).is_none_or(|e| e.can_gossip(now))
         && ext(b_mob).is_none_or(|e| e.can_gossip(now));
@@ -942,7 +950,8 @@ pub fn golem_summoners(
     now: i64,
     needed: usize,
 ) -> Option<Vec<EntityKey>> {
-    let (m, base) = mobs.row(key)?;
+    let row = mobs.row(key)?;
+    let (m, base) = (row.mob, row.base);
     if !ext(m).is_some_and(|e| e.wants_golem(now)) {
         return None;
     }
@@ -951,13 +960,14 @@ pub fn golem_summoners(
         .inflate(sunrise_core::geometry::Vec3::new(10.0, 10.0, 10.0));
     let mut near = Vec::new();
     let mut wanting = 0;
-    mobs.for_each(&mut |other, other_base| {
-        if other.species() == Species::Villager
-            && !other.removed
-            && other.bounds(other_base).intersects(area)
+    mobs.for_each(&mut |other| {
+        let (other_mob, other_base) = (other.mob, other.base);
+        if other_mob.species() == Species::Villager
+            && !other_mob.removed
+            && other_mob.bounds(other_base).intersects(area)
         {
             near.push(other_base.id.get());
-            wanting += usize::from(ext(other).is_some_and(|e| e.wants_golem(now)));
+            wanting += usize::from(ext(other_mob).is_some_and(|e| e.wants_golem(now)));
         }
     });
     (wanting.min(5) >= needed).then(|| near.into_iter().filter_map(|id| mobs.key_of(id)).collect())
@@ -1071,8 +1081,12 @@ pub fn summon_golem<R: RandomSource, T>(
 }
 /// `Mob.finalizeSpawn` for a summoned iron golem, from the level's random:
 /// the follow range spawn bonus and left-handedness.
-pub fn finalize_summoned_golem(m: &mut Mob, random: &mut impl RandomSource) {
-    super::finalize::mob_spawn(m, random);
+pub fn finalize_summoned_golem(
+    m: &mut Mob,
+    synced: &mut crate::mobs::MobSyncedWork,
+    random: &mut impl RandomSource,
+) {
+    super::finalize::mob_spawn(m, synced, random);
 }
 /// `Villager.canBreed`: enough food (by the values of `items`), awake and an
 /// adult.
@@ -1299,11 +1313,12 @@ pub fn read_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
 pub(crate) fn tick_brain(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut super::MobSyncedWork,
     w: &MobWorld,
     level_random: &mut crate::health::DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
-    super::villager_brain::tick(m, base, w, level_random, events);
+    super::villager_brain::tick(m, base, synced, w, level_random, events);
 }
 
 #[cfg(test)]
@@ -1637,7 +1652,15 @@ mod tests {
         m.extra.ints[1] = bed_facing_code(Some("north"));
         ext_mut(&mut m).sleeping_pos = Some([3, 64, -7]);
         let save = |m: &Mob| {
-            crate::entity_nbt::mob_to_nbt(m, &base, None, None, |_| None, &Default::default())
+            crate::entity_nbt::mob_to_nbt(
+                m,
+                &base,
+                crate::mobs::MobSyncedWork::for_mob(m, None).read(),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            )
         };
         let (mut loaded, _) = villager();
         read_nbt(&mut loaded, &save(&m));
@@ -1665,9 +1688,11 @@ mod tests {
                 if stale {
                     map.insert("sleeping_pos".into(), Tag::IntArray(vec![9, 90, 9]));
                 }
+                let synced = crate::mobs::MobSyncedWork::for_mob(&m, None);
                 let saved = crate::entity_nbt::mob_to_nbt(
                     &m,
                     &base,
+                    synced.read(),
                     Some(&Tag::Compound(map)),
                     None,
                     |_| None,
@@ -1767,7 +1792,8 @@ mod tests {
             let (mut m, base) = villager();
             m.extra.age = age;
             let mut events = Vec::new();
-            set_unhappy(&mut m, &base, &mut events);
+            let synced = crate::mobs::MobSyncedWork::for_mob(&m, None);
+            set_unhappy(&mut m, &base, synced.read(), &mut events);
             match events[0] {
                 MobEvent::Sound(_, _, _, pitch) => pitch,
                 _ => panic!("expected a sound"),
@@ -2001,8 +2027,21 @@ mod tests {
         let starved = crate::test_resources::villager_food_items(&[("minecraft:bread", 0)]);
         let (mut m, base) = villager();
         ext_mut(&mut m).inventory.push(stack("minecraft:bread", 3));
-        let fed = m.seen(&base, &crate::mobs::EmptyRides, None, &vanilla);
-        let hungry = m.seen(&base, &crate::mobs::EmptyRides, None, &starved);
+        let synced = crate::mobs::MobSyncedWork::for_mob(&m, None);
+        let fed = m.seen(
+            &base,
+            synced.read(),
+            &crate::mobs::EmptyRides,
+            None,
+            &vanilla,
+        );
+        let hungry = m.seen(
+            &base,
+            synced.read(),
+            &crate::mobs::EmptyRides,
+            None,
+            &starved,
+        );
         assert_eq!(fed.villager.as_ref().map(|v| v.food_points), Some(12));
         assert!(fed.in_love && !fed.villager.unwrap().wants_more_food());
         assert_eq!(hungry.villager.as_ref().map(|v| v.food_points), Some(0));

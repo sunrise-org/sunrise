@@ -12,7 +12,10 @@ use crate::game::server_side::natural_spawning::NewMob;
 use mod_api::{BabyEntitySpawnChild, MobSplitChildren, UnspawnedMob, UnspawnedMobError};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::sync::atomic::{AtomicU64, Ordering};
-use sunrise_sim::{mobs::Mob, store::base::EntityBase};
+use sunrise_sim::{
+    mobs::{Mob, MobSyncedRef},
+    store::base::EntityBase,
+};
 
 static NEXT_CHILD_ACTION: AtomicU64 = AtomicU64::new(1);
 
@@ -51,7 +54,11 @@ impl ServerGame<'_> {
         action: u64,
     ) -> PendingMob {
         let NewMob {
-            base, cold, mob, ..
+            base,
+            cold,
+            mob,
+            synced,
+            ..
         } = new;
         let id = base.id.get();
         let uuid = Some(base.uuid);
@@ -60,6 +67,7 @@ impl ServerGame<'_> {
             mob,
             base,
             cold,
+            synced,
             uuid,
             attachments,
             initialized,
@@ -127,6 +135,7 @@ impl ServerGame<'_> {
     ) -> NewMob {
         let PendingMob {
             mob,
+            synced,
             mut base,
             cold,
             attachments,
@@ -166,6 +175,7 @@ impl ServerGame<'_> {
             base,
             cold,
             mob,
+            synced,
             rides: Vec::new(),
         }
     }
@@ -176,9 +186,9 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         dying: &mut Mob,
         dying_base: &EntityBase,
+        dying_synced: MobSyncedRef<'_>,
         index: u32,
         action: u64,
-        kind: &str,
     ) -> Option<PendingMob> {
         advance_entity_id_counter(&mut self.server.next_entity);
         let id = self.server.next_entity;
@@ -189,12 +199,15 @@ impl ServerGame<'_> {
             dying_base.position(),
             Mob::with_random(dying.kind.clone(), 0.0, random),
         )?;
+        let kind = &dying.kind.id;
         self.initialize_unpublished_mob(lp, id, kind);
         sunrise_sim::mobs::cube::split_child(
             dying,
             dying_base,
+            dying_synced,
             &mut child.mob,
             &mut child.base,
+            &mut child.synced,
             index,
         );
         Some(self.stash_pending_child(lp, child, action))
@@ -207,6 +220,7 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         dying: &mut Mob,
         base: &EntityBase,
+        dying_synced: MobSyncedRef<'_>,
     ) {
         let drawn = sunrise_sim::mobs::cube::split_count(dying);
         let action = NEXT_CHILD_ACTION.fetch_add(1, Ordering::Relaxed);
@@ -216,7 +230,8 @@ impl ServerGame<'_> {
             // AbstractCubeMob.getSplitCount yields 2–4; SulfurCube.getSplitCount yields 0 or 2.
             let mut proposals: [Option<PendingMob>; 4] = std::array::from_fn(|_| None);
             for i in 0..drawn {
-                proposals[i as usize] = self.split_proposal(lp, dying, base, i, action, kind);
+                proposals[i as usize] =
+                    self.split_proposal(lp, dying, base, dying_synced, i, action);
             }
             self.admit_split_children(lp, proposals.into_iter().flatten(), action);
             return;
@@ -226,7 +241,7 @@ impl ServerGame<'_> {
         let attributes = self.common.motion.attributes().clone();
         let (parent, size) = (base.id.get(), dying.extra.size);
         let mut pending = (0..drawn)
-            .filter_map(|i| self.split_proposal(lp, dying, base, i, action, kind))
+            .filter_map(|i| self.split_proposal(lp, dying, base, dying_synced, i, action))
             .collect();
         let mut cancel = false;
         {
@@ -270,10 +285,11 @@ impl ServerGame<'_> {
                 base,
                 cold,
                 mob,
+                synced,
                 rides,
             } = self.issue_pending_child(lp, child, action);
             let id = base.id.get();
-            let key = self.admit_new_mob(lp, base, cold, mob);
+            let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
             self.seat_pending_rides(lp, &rides);
             self.announce_fresh_join(lp, key, id);
         }

@@ -1,4 +1,4 @@
-use crate::game::server_side::trading::mob_ref;
+use crate::game::server_side::trading::mob_key;
 use sunrise_gameplay_common::game::lan_actions::guest_within_entity_range;
 
 impl crate::game::ServerGame<'_> {
@@ -11,10 +11,18 @@ impl crate::game::ServerGame<'_> {
         g: &sunrise_sim::lan::guest::Guest,
         mob: u32,
     ) -> bool {
-        mob_ref(lp, mob).is_some_and(|(m, base)| {
-            !base.is_removed()
-                && m.alive()
-                && guest_within_entity_range(&self.live_guest_view(lp, g), &m.bounds(base), 4.0)
-        })
+        mob_key(lp, mob)
+            .and_then(|key| {
+                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+            })
+            .is_some_and(|r| {
+                !r.base.is_removed()
+                    && r.synced.alive()
+                    && guest_within_entity_range(
+                        &self.live_guest_view(lp, g),
+                        &r.mob.bounds(r.base),
+                        4.0,
+                    )
+            })
     }
 }

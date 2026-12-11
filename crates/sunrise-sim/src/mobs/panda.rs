@@ -6,7 +6,7 @@
 //! (`MAIN_GENE_ID`, `HIDDEN_GENE_ID`); the rest is [`State`], whose `flags`,
 //! `unhappy`, `sneeze` and `eat` are the synched data a server sends.
 use super::{
-    EntityBase, Mob, MobEvent, MobWorld, Species, Who,
+    EntityBase, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     body_anim::Panda as Pose,
     finalize::{self, Attr},
     goals::{
@@ -136,7 +136,7 @@ pub fn set_attributes(m: &mut Mob) {
 }
 /// `Panda.getBreedOffspring`: `setGeneFromParents`, then `setAttributes`, on
 /// a baby the game made (its attributes go back to the type's first).
-pub fn inherit(child: &mut Mob, parent: &Mob, partner: &Mob) {
+pub fn inherit(child: &mut Mob, synced: &mut MobSyncedWork, parent: &Mob, partner: &Mob) {
     let r = &mut child.random;
     let one_of = |p: &Mob, r: &mut LegacyRandom| {
         if r.next_boolean() {
@@ -166,7 +166,7 @@ pub fn inherit(child: &mut Mob, parent: &Mob, partner: &Mob) {
         }
     }
     set_attributes(child);
-    child.health = finalize::max_health(child);
+    synced.set_health(finalize::max_health(child));
 }
 /// `Panda.Gene.CODEC` for `MainGene` and `HiddenGene`.
 pub fn gene_from_name(name: &str) -> u8 {
@@ -309,14 +309,14 @@ pub fn effects(m: &mut Mob) -> (Option<Crumbs>, Option<([f64; 3], [f64; 3])>) {
 
 /// `Entity.playSound`: at the feet, never from a silent mob.
 fn play(
-    m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     sound: &'static str,
     volume: f32,
     pitch: f32,
     events: &mut Vec<MobEvent>,
 ) {
-    if !m.silent {
+    if !synced.silent() {
         let at = base.position().components();
         events.push(MobEvent::Sound(sound, at, volume, pitch));
     }
@@ -374,7 +374,13 @@ fn rnd(m: &mut Mob, bound: i32) -> i32 {
     m.random.next_int_bound(bound).unwrap_or(0)
 }
 /// `Panda.handleEating`: the bite's sound and crumbs, and the end of a meal.
-fn handle_eating(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+fn handle_eating(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     let holds = m.extra.main_hand_id().is_some();
     if !is_eating(m) && is_sitting(m) && !is_scared(m, w.thundering) && holds && rnd(m, 80) == 1 {
         eat(m, true);
@@ -388,7 +394,7 @@ fn handle_eating(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<
     if st(m).eat % 5 == 0 {
         let volume = 0.5 + 0.5 * rnd(m, 2) as f32;
         let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
-        play(m, base, "entity.panda.eat", volume, pitch, events);
+        play(base, synced, "entity.panda.eat", volume, pitch, events);
         if holds {
             let crumbs = crumbs(m, base);
             st(m).crumbs = Some(crumbs);
@@ -450,11 +456,16 @@ fn sneeze_particle(
 }
 /// `Panda.afterSneeze`: the particle, the sound, a start for the grown pandas
 /// about, and a slime ball one sneeze in 700.
-fn after_sneeze(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+fn after_sneeze(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     let at = base.position().components();
     let particle = sneeze_particle(at, m.width(), m.body_yaw, m.eye_y(base), base.velocity);
     st(m).sneezed = Some(particle);
-    play(m, base, "entity.panda.sneeze", 1.0, 1.0, events);
+    play(base, synced, "entity.panda.sneeze", 1.0, 1.0, events);
     events.push(MobEvent::PandaSneezed { mob: base.id.get() });
     events.push(MobEvent::GiftLoot {
         mob: base.id.get(),
@@ -463,7 +474,13 @@ fn after_sneeze(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
     });
 }
 /// `Panda.tick` after `super.tick()`.
-pub fn tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn tick(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     let thundering = w.thundering;
     if is_worried(m) {
         if thundering && !m.fluids.in_water {
@@ -484,7 +501,7 @@ pub fn tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<M
             m.turn_to(base, [t.position.x, t.eye_y, t.position.z], 90.0, 90.0);
         }
         if unhappy == 29 || unhappy == 14 {
-            play(m, base, "entity.panda.cant_breed", 1.0, 1.0, events);
+            play(base, synced, "entity.panda.cant_breed", 1.0, 1.0, events);
         }
         st(m).unhappy -= 1;
     }
@@ -496,9 +513,9 @@ pub fn tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<M
         };
         if count > 20 {
             sneeze(m, false);
-            after_sneeze(m, base, events);
+            after_sneeze(m, base, synced, events);
         } else if count == 1 {
-            play(m, base, "entity.panda.pre_sneeze", 1.0, 1.0, events);
+            play(base, synced, "entity.panda.pre_sneeze", 1.0, 1.0, events);
         }
     }
     if is_rolling(m) {
@@ -511,7 +528,7 @@ pub fn tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<M
     }
     st(m).scared = is_scared(m, thundering);
     update_amounts(m);
-    handle_eating(m, base, w, events);
+    handle_eating(m, base, synced, w, events);
     // updateOnBackAnimation and updateRollAmount ran with the others.
 }
 /// `Panda.tick` for a panda a client only displays: the flags and counters
@@ -821,7 +838,7 @@ impl Goal for PandaHurtBy {
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         let s = st(m);
         if s.got_bamboo || s.did_bite {
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
             false
         } else {
             self.0.can_continue(m, cx)
@@ -884,7 +901,7 @@ impl Goal for PandaSit {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if m.extra.main_hand_id().is_none() {
             if let Some(at) = st(m).food_at {
-                m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
+                m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, f64::from(1.2_f32));
             }
         } else {
             try_to_sit(m);

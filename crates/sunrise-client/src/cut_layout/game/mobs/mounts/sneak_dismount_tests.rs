@@ -126,7 +126,7 @@ fn a_dead_mount_never_receives_input_even_when_dismount_is_cancelled() {
         game.with_turn(|game, lp| {
             assert!(game.start_riding_target(lp, Target::Player, Target::Mob(horse), true));
             let key = entity_key(lp, horse).unwrap();
-            lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 0.0;
+            game.with_mob_synced(lp, key, |w| w.set_health(0.0));
             for cancelled in [true, false] {
                 keep.store(cancelled, Ordering::SeqCst);
                 assert!(game.tick_mount_riding(

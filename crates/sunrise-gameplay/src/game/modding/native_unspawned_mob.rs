@@ -17,9 +17,10 @@ use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEngine};
 use sunrise_items::items::Items;
 use sunrise_sim::mobs::finalize::{Ageable, Group};
-use sunrise_sim::mobs::{Mob, equine, llama};
+use sunrise_sim::mobs::{Mob, MobSyncedRef, MobSyncedWork, equine, llama};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::synced::types::SlotComponent;
 use sunrise_world::attribute_map::ValueKind;
 use sunrise_world::attributes::{Operation, entity::Catalog};
 
@@ -30,14 +31,21 @@ const MAX_TAGS: usize = 1024;
 pub struct BorrowedUnspawnedMob<'a> {
     kind: &'a str,
     position: [f64; 3],
-    mob: Option<&'a Mob>,
+    mob: Option<(&'a Mob, MobSyncedRef<'a>)>,
     attributes: &'a Arc<Catalog>,
+}
+
+impl BorrowedUnspawnedMob<'_> {
+    #[inline]
+    fn lent(&self) -> Result<(&Mob, MobSyncedRef<'_>), UnspawnedMobError> {
+        self.mob.ok_or(UnspawnedMobError::Unsupported)
+    }
 }
 
 impl UnspawnedMobRead for BorrowedUnspawnedMob<'_> {
     fn kind(&self) -> Result<Identifier, UnspawnedMobError> {
         match self.mob {
-            Some(mob) => read_mob_kind(mob),
+            Some((mob, _)) => read_mob_kind(mob),
             None => Identifier::parse(self.kind).map_err(|_| UnspawnedMobError::Unsupported),
         }
     }
@@ -47,48 +55,50 @@ impl UnspawnedMobRead for BorrowedUnspawnedMob<'_> {
     }
 
     fn equipment(&self, slot: EquipmentSlot) -> Result<Option<ItemStack>, UnspawnedMobError> {
-        read_mob_equipment(self.mob.ok_or(UnspawnedMobError::Unsupported)?, slot)
+        read_mob_equipment(self.lent()?.0, slot)
     }
 
     fn attribute_base(&self, attribute: &Identifier) -> Result<f64, UnspawnedMobError> {
-        read_mob_attribute_base(
-            self.mob.ok_or(UnspawnedMobError::Unsupported)?,
-            self.attributes,
-            attribute,
-        )
+        read_mob_attribute_base(self.lent()?.0, self.attributes, attribute)
     }
 
     fn attribute_value(&self, attribute: &Identifier) -> Result<f64, UnspawnedMobError> {
-        read_mob_attribute_value(
-            self.mob.ok_or(UnspawnedMobError::Unsupported)?,
-            self.attributes,
-            attribute,
-        )
+        read_mob_attribute_value(self.lent()?.0, self.attributes, attribute)
     }
 
     fn tags(&self) -> Result<Vec<String>, UnspawnedMobError> {
-        read_mob_tags(self.mob.ok_or(UnspawnedMobError::Unsupported)?)
+        read_mob_tags(self.lent()?.0)
     }
 
     fn custom_name(&self) -> Result<Option<mod_api::Text>, UnspawnedMobError> {
-        read_mob_custom_name(self.mob.ok_or(UnspawnedMobError::Unsupported)?)
+        read_mob_custom_name(self.lent()?.1)
     }
 }
 
-/// Mutable scoped loan of an unspawned mob (or metadata-only when `mob` is `None`).
+/// Mutable scoped loan of an unspawned mob and its synced work (or metadata-only when `mob` is `None`).
 pub struct BorrowedUnspawnedMobMut<'a> {
     kind: &'a str,
     position: [f64; 3],
-    mob: Option<&'a mut Mob>,
+    mob: LentMob<'a>,
     items: &'a Items,
     attributes: &'a Arc<Catalog>,
 }
 
+impl BorrowedUnspawnedMobMut<'_> {
+    #[inline]
+    fn view(&self) -> Result<(&Mob, MobSyncedRef<'_>), UnspawnedMobError> {
+        self.mob
+            .as_ref()
+            .map(|(mob, synced)| (&**mob, synced.read()))
+            .ok_or(UnspawnedMobError::Unsupported)
+    }
+}
+
 impl UnspawnedMobRead for BorrowedUnspawnedMobMut<'_> {
     fn kind(&self) -> Result<Identifier, UnspawnedMobError> {
-        match self.mob.as_deref() {
-            Some(mob) => read_mob_kind(mob),
-            None => Identifier::parse(self.kind).map_err(|_| UnspawnedMobError::Unsupported),
+        match self.view() {
+            Ok((mob, _)) => read_mob_kind(mob),
+            Err(_) => Identifier::parse(self.kind).map_err(|_| UnspawnedMobError::Unsupported),
         }
     }
 
@@ -97,34 +107,23 @@ impl UnspawnedMobRead for BorrowedUnspawnedMobMut<'_> {
     }
 
     fn equipment(&self, slot: EquipmentSlot) -> Result<Option<ItemStack>, UnspawnedMobError> {
-        read_mob_equipment(
-            self.mob.as_deref().ok_or(UnspawnedMobError::Unsupported)?,
-            slot,
-        )
+        read_mob_equipment(self.view()?.0, slot)
     }
 
     fn attribute_base(&self, attribute: &Identifier) -> Result<f64, UnspawnedMobError> {
-        read_mob_attribute_base(
-            self.mob.as_deref().ok_or(UnspawnedMobError::Unsupported)?,
-            self.attributes,
-            attribute,
-        )
+        read_mob_attribute_base(self.view()?.0, self.attributes, attribute)
     }
 
     fn attribute_value(&self, attribute: &Identifier) -> Result<f64, UnspawnedMobError> {
-        read_mob_attribute_value(
-            self.mob.as_deref().ok_or(UnspawnedMobError::Unsupported)?,
-            self.attributes,
-            attribute,
-        )
+        read_mob_attribute_value(self.view()?.0, self.attributes, attribute)
     }
 
     fn tags(&self) -> Result<Vec<String>, UnspawnedMobError> {
-        read_mob_tags(self.mob.as_deref().ok_or(UnspawnedMobError::Unsupported)?)
+        read_mob_tags(self.view()?.0)
     }
 
     fn custom_name(&self) -> Result<Option<mod_api::Text>, UnspawnedMobError> {
-        read_mob_custom_name(self.mob.as_deref().ok_or(UnspawnedMobError::Unsupported)?)
+        read_mob_custom_name(self.view()?.1)
     }
 }
 
@@ -135,9 +134,7 @@ impl UnspawnedMobWrite for BorrowedUnspawnedMobMut<'_> {
         item: Option<ItemStack>,
     ) -> Result<(), UnspawnedMobError> {
         write_mob_equipment(
-            self.mob
-                .as_deref_mut()
-                .ok_or(UnspawnedMobError::Unsupported)?,
+            lent_mob(&mut self.mob)?,
             self.items,
             self.attributes,
             slot,
@@ -150,15 +147,8 @@ impl UnspawnedMobWrite for BorrowedUnspawnedMobMut<'_> {
         attribute: &Identifier,
         base: f64,
     ) -> Result<(), UnspawnedMobError> {
-        write_mob_attribute_base(
-            self.mob
-                .as_deref_mut()
-                .ok_or(UnspawnedMobError::Unsupported)?,
-            self.items,
-            self.attributes,
-            attribute,
-            base,
-        )
+        let (mob, synced) = lent_pair(&mut self.mob)?;
+        write_mob_attribute_base(mob, synced, self.items, self.attributes, attribute, base)
     }
 
     fn add_attribute_modifier(
@@ -166,10 +156,10 @@ impl UnspawnedMobWrite for BorrowedUnspawnedMobMut<'_> {
         attribute: &Identifier,
         modifier: AttributeModifier,
     ) -> Result<(), UnspawnedMobError> {
+        let (mob, synced) = lent_pair(&mut self.mob)?;
         write_mob_add_attribute_modifier(
-            self.mob
-                .as_deref_mut()
-                .ok_or(UnspawnedMobError::Unsupported)?,
+            mob,
+            synced,
             self.items,
             self.attributes,
             attribute,
@@ -182,77 +172,75 @@ impl UnspawnedMobWrite for BorrowedUnspawnedMobMut<'_> {
         attribute: &Identifier,
         id: &Identifier,
     ) -> Result<bool, UnspawnedMobError> {
-        write_mob_remove_attribute_modifier(
-            self.mob
-                .as_deref_mut()
-                .ok_or(UnspawnedMobError::Unsupported)?,
-            self.items,
-            self.attributes,
-            attribute,
-            id,
-        )
+        let (mob, synced) = lent_pair(&mut self.mob)?;
+        write_mob_remove_attribute_modifier(mob, synced, self.items, self.attributes, attribute, id)
     }
 
     fn add_tag(&mut self, tag: &str) -> Result<bool, UnspawnedMobError> {
-        write_mob_add_tag(
-            self.mob
-                .as_deref_mut()
-                .ok_or(UnspawnedMobError::Unsupported)?,
-            tag,
-        )
+        write_mob_add_tag(lent_mob(&mut self.mob)?, tag)
     }
 
     fn remove_tag(&mut self, tag: &str) -> Result<bool, UnspawnedMobError> {
-        write_mob_remove_tag(
-            self.mob
-                .as_deref_mut()
-                .ok_or(UnspawnedMobError::Unsupported)?,
-            tag,
-        )
+        write_mob_remove_tag(lent_mob(&mut self.mob)?, tag)
     }
 
     fn set_custom_name(&mut self, name: Option<mod_api::Text>) -> Result<(), UnspawnedMobError> {
-        write_mob_set_custom_name(
-            self.mob
-                .as_deref_mut()
-                .ok_or(UnspawnedMobError::Unsupported)?,
-            name,
-        )
+        write_mob_set_custom_name(lent_synced(&mut self.mob)?, name)
     }
 
     fn set_no_ai(&mut self, on: bool) -> Result<(), UnspawnedMobError> {
-        write_mob_set_no_ai(self.lent()?, on)
+        write_mob_set_no_ai(lent_synced(&mut self.mob)?, on)
     }
 
     fn set_invulnerable(&mut self, invulnerable: bool) -> Result<(), UnspawnedMobError> {
-        write_mob_set_invulnerable(self.lent()?, invulnerable)
+        write_mob_set_invulnerable(lent_mob(&mut self.mob)?, invulnerable)
     }
 
     fn set_silent(&mut self, on: bool) -> Result<(), UnspawnedMobError> {
-        write_mob_set_silent(self.lent()?, on)
+        write_mob_set_silent(lent_synced(&mut self.mob)?, on)
     }
 
     fn set_baby(&mut self, baby: bool) -> Result<(), UnspawnedMobError> {
-        write_mob_set_baby(self.lent()?, baby, UnspawnedMobError::Unsupported)
+        let (mob, synced) = lent_pair(&mut self.mob)?;
+        write_mob_set_baby(mob, synced, baby, UnspawnedMobError::Unsupported)
     }
 
     fn set_health(&mut self, health: f32) -> Result<(), UnspawnedMobError> {
-        write_mob_set_health(self.lent()?, health)
+        let (mob, synced) = lent_pair(&mut self.mob)?;
+        write_mob_set_health(mob, synced, health)
     }
 
     fn set_fire_ticks(&mut self, ticks: i32) -> Result<(), UnspawnedMobError> {
-        write_mob_set_fire_ticks(self.lent()?, ticks)
+        write_mob_set_fire_ticks(lent_mob(&mut self.mob)?, ticks)
     }
 }
 
-impl BorrowedUnspawnedMobMut<'_> {
-    /// The lent mob, or `Unsupported` where the game keeps none behind the loan.
-    #[inline]
-    fn lent(&mut self) -> Result<&mut Mob, UnspawnedMobError> {
-        self.mob
-            .as_deref_mut()
-            .ok_or(UnspawnedMobError::Unsupported)
-    }
+type LentMob<'a> = Option<(&'a mut Mob, &'a mut MobSyncedWork)>;
+
+/// The lent mob, or `Unsupported` where the game keeps none behind the loan.
+#[inline]
+fn lent_mob<'m>(lent: &'m mut LentMob<'_>) -> Result<&'m mut Mob, UnspawnedMobError> {
+    lent.as_mut()
+        .map(|(mob, _)| &mut **mob)
+        .ok_or(UnspawnedMobError::Unsupported)
+}
+
+/// The lent mob's synced work, or `Unsupported` where the game keeps none behind the loan.
+#[inline]
+fn lent_synced<'m>(lent: &'m mut LentMob<'_>) -> Result<&'m mut MobSyncedWork, UnspawnedMobError> {
+    lent.as_mut()
+        .map(|(_, synced)| &mut **synced)
+        .ok_or(UnspawnedMobError::Unsupported)
+}
+
+/// The lent mob with its synced work, or `Unsupported` where the game keeps none behind the loan.
+#[inline]
+fn lent_pair<'m>(
+    lent: &'m mut LentMob<'_>,
+) -> Result<(&'m mut Mob, &'m mut MobSyncedWork), UnspawnedMobError> {
+    lent.as_mut()
+        .map(|(mob, synced)| (&mut **mob, &mut **synced))
+        .ok_or(UnspawnedMobError::Unsupported)
 }
 
 pub(super) fn read_mob_kind(mob: &Mob) -> Result<Identifier, UnspawnedMobError> {
@@ -311,8 +299,12 @@ pub(super) fn read_mob_tags(mob: &Mob) -> Result<Vec<String>, UnspawnedMobError>
     Ok(mob.extra.spawn_tags.clone())
 }
 
-pub(super) fn read_mob_custom_name(mob: &Mob) -> Result<Option<mod_api::Text>, UnspawnedMobError> {
-    mob.custom_name_text.try_into_api().map_err(Into::into)
+pub(super) fn read_mob_custom_name(
+    synced: MobSyncedRef<'_>,
+) -> Result<Option<mod_api::Text>, UnspawnedMobError> {
+    super::native_entity_data::mob_custom_name(synced)
+        .try_into_api()
+        .map_err(Into::into)
 }
 
 pub(super) fn write_mob_equipment(
@@ -334,6 +326,7 @@ pub(super) fn write_mob_equipment(
 
 pub(super) fn write_mob_attribute_base(
     mob: &mut Mob,
+    synced: &mut MobSyncedWork,
     items: &Items,
     attributes: &Arc<Catalog>,
     attribute: &Identifier,
@@ -344,6 +337,7 @@ pub(super) fn write_mob_attribute_base(
     }
     write_mob_attribute(
         mob,
+        synced,
         items,
         attributes,
         attribute,
@@ -354,6 +348,7 @@ pub(super) fn write_mob_attribute_base(
 
 pub(super) fn write_mob_add_attribute_modifier(
     mob: &mut Mob,
+    synced: &mut MobSyncedWork,
     items: &Items,
     attributes: &Arc<Catalog>,
     attribute: &Identifier,
@@ -376,7 +371,7 @@ pub(super) fn write_mob_add_attribute_modifier(
         false,
     )
     .ok_or(UnspawnedMobError::Invalid)?;
-    match write_mob_attribute(mob, items, attributes, attribute, write)? {
+    match write_mob_attribute(mob, synced, items, attributes, attribute, write)? {
         true => Ok(()),
         false => Err(UnspawnedMobError::Invalid),
     }
@@ -384,6 +379,7 @@ pub(super) fn write_mob_add_attribute_modifier(
 
 pub(super) fn write_mob_remove_attribute_modifier(
     mob: &mut Mob,
+    synced: &mut MobSyncedWork,
     items: &Items,
     attributes: &Arc<Catalog>,
     attribute: &Identifier,
@@ -391,6 +387,7 @@ pub(super) fn write_mob_remove_attribute_modifier(
 ) -> Result<bool, UnspawnedMobError> {
     write_mob_attribute(
         mob,
+        synced,
         items,
         attributes,
         attribute,
@@ -400,6 +397,7 @@ pub(super) fn write_mob_remove_attribute_modifier(
 
 fn write_mob_attribute(
     mob: &mut Mob,
+    synced: &mut MobSyncedWork,
     items: &Items,
     attributes: &Arc<Catalog>,
     attribute: &Identifier,
@@ -415,7 +413,7 @@ fn write_mob_attribute(
         ),
         other => other,
     };
-    write_unspawned_attribute(attributes, items, mob, &name, write)
+    write_unspawned_attribute(attributes, items, mob, synced, &name, write)
         .ok_or(UnspawnedMobError::Unsupported)
 }
 
@@ -439,19 +437,25 @@ pub(super) fn write_mob_remove_tag(mob: &mut Mob, tag: &str) -> Result<bool, Uns
 }
 
 pub(super) fn write_mob_set_custom_name(
-    mob: &mut Mob,
+    synced: &mut MobSyncedWork,
     name: Option<mod_api::Text>,
 ) -> Result<(), UnspawnedMobError> {
-    let name = name.try_into_engine(&())?;
-    mob.custom_name = name.as_ref().map(Text::plain);
-    mob.custom_name_text = name;
+    let name: Option<Text> = name.try_into_engine(&())?;
+    synced.set_custom_name(name.map(|name| {
+        SlotComponent(sunrise_game_data::scoreboard::component_tag(
+            &name.component(),
+        ))
+    }));
     Ok(())
 }
 
 /// `Mob.setNoAi`.
 #[inline]
-pub(super) fn write_mob_set_no_ai(mob: &mut Mob, on: bool) -> Result<(), UnspawnedMobError> {
-    mob.no_ai = on;
+pub(super) fn write_mob_set_no_ai(
+    synced: &mut MobSyncedWork,
+    on: bool,
+) -> Result<(), UnspawnedMobError> {
+    synced.set_no_ai(on);
     Ok(())
 }
 
@@ -467,8 +471,11 @@ pub(super) fn write_mob_set_invulnerable(
 
 /// `Entity.setSilent`.
 #[inline]
-pub(super) fn write_mob_set_silent(mob: &mut Mob, on: bool) -> Result<(), UnspawnedMobError> {
-    mob.silent = on;
+pub(super) fn write_mob_set_silent(
+    synced: &mut MobSyncedWork,
+    on: bool,
+) -> Result<(), UnspawnedMobError> {
+    synced.set_silent(on);
     Ok(())
 }
 
@@ -477,6 +484,7 @@ pub(super) fn write_mob_set_silent(mob: &mut Mob, on: bool) -> Result<(), Unspaw
 #[inline]
 pub(super) fn write_mob_set_baby(
     mob: &mut Mob,
+    synced: &mut MobSyncedWork,
     baby: bool,
     refused: UnspawnedMobError,
 ) -> Result<(), UnspawnedMobError> {
@@ -491,17 +499,21 @@ pub(super) fn write_mob_set_baby(
         Vec3::ZERO,
         DEFAULT_MAX_AIR,
     );
-    sunrise_sim::mobs::finalize::set_baby(mob, &mut base, baby);
+    sunrise_sim::mobs::finalize::set_baby(mob, &mut base, synced, baby);
     Ok(())
 }
 
 /// `LivingEntity.setHealth`: `Mth.clamp(health, 0, getMaxHealth())`.
 #[inline]
-pub(super) fn write_mob_set_health(mob: &mut Mob, health: f32) -> Result<(), UnspawnedMobError> {
+pub(super) fn write_mob_set_health(
+    mob: &Mob,
+    synced: &mut MobSyncedWork,
+    health: f32,
+) -> Result<(), UnspawnedMobError> {
     if !health.is_finite() {
         return Err(UnspawnedMobError::Invalid);
     }
-    mob.health = health.max(0.0).min(mob.attrs.max_health);
+    synced.set_health(health.max(0.0).min(mob.attrs.max_health));
     Ok(())
 }
 
@@ -518,7 +530,7 @@ impl ServerGame<'_> {
         &'a self,
         kind: &'a str,
         position: [f64; 3],
-        mob: Option<&'a Mob>,
+        mob: Option<(&'a Mob, MobSyncedRef<'a>)>,
     ) -> BorrowedUnspawnedMob<'a> {
         BorrowedUnspawnedMob {
             kind,
@@ -533,7 +545,7 @@ impl ServerGame<'_> {
         &'a self,
         kind: &'a str,
         position: [f64; 3],
-        mob: Option<&'a mut Mob>,
+        mob: Option<(&'a mut Mob, &'a mut MobSyncedWork)>,
     ) -> BorrowedUnspawnedMobMut<'a> {
         BorrowedUnspawnedMobMut {
             kind,
@@ -926,23 +938,24 @@ pub mod tests {
     #[test]
     fn flag_and_value_writes_land_on_the_unspawned_mob() {
         let mut mob = cow();
-        assert_eq!(write_mob_set_no_ai(&mut mob, true), Ok(()));
+        let mut synced = MobSyncedWork::for_mob(&mob, None);
+        assert_eq!(write_mob_set_no_ai(&mut synced, true), Ok(()));
         assert_eq!(write_mob_set_invulnerable(&mut mob, true), Ok(()));
-        assert_eq!(write_mob_set_silent(&mut mob, true), Ok(()));
+        assert_eq!(write_mob_set_silent(&mut synced, true), Ok(()));
         assert_eq!(
-            write_mob_set_baby(&mut mob, true, UnspawnedMobError::Unsupported),
+            write_mob_set_baby(&mut mob, &mut synced, true, UnspawnedMobError::Unsupported),
             Ok(())
         );
-        assert_eq!(write_mob_set_health(&mut mob, 4.5), Ok(()));
+        assert_eq!(write_mob_set_health(&mob, &mut synced, 4.5), Ok(()));
         assert_eq!(write_mob_set_fire_ticks(&mut mob, 160), Ok(()));
-        assert!(mob.no_ai && mob.invulnerable_flag && mob.silent && mob.is_baby());
-        assert_eq!(mob.health, 4.5);
+        assert!(synced.no_ai() && mob.invulnerable_flag && synced.silent() && mob.is_baby());
+        assert_eq!(synced.health(), 4.5);
         assert_eq!(mob.fire_ticks, 160);
         assert!(mob.is_on_fire());
         assert_eq!(write_mob_set_invulnerable(&mut mob, false), Ok(()));
         assert!(!mob.invulnerable_flag);
         assert_eq!(
-            write_mob_set_baby(&mut mob, false, UnspawnedMobError::Unsupported),
+            write_mob_set_baby(&mut mob, &mut synced, false, UnspawnedMobError::Unsupported),
             Ok(())
         );
         assert!(!mob.is_baby());
@@ -956,31 +969,43 @@ pub mod tests {
     #[cfg(test)]
     #[test]
     fn health_is_clamped_and_impossible_writes_are_refused() {
-        let mut mob = cow();
+        let mob = cow();
+        let mut synced = MobSyncedWork::for_mob(&mob, None);
         let max = mob.attrs.max_health;
-        assert_eq!(write_mob_set_health(&mut mob, max + 50.0), Ok(()));
-        assert_eq!(mob.health, max);
-        assert_eq!(write_mob_set_health(&mut mob, -3.0), Ok(()));
-        assert_eq!(mob.health, 0.0);
+        assert_eq!(write_mob_set_health(&mob, &mut synced, max + 50.0), Ok(()));
+        assert_eq!(synced.health(), max);
+        assert_eq!(write_mob_set_health(&mob, &mut synced, -3.0), Ok(()));
+        assert_eq!(synced.health(), 0.0);
         assert_eq!(
-            write_mob_set_health(&mut mob, f32::NAN),
+            write_mob_set_health(&mob, &mut synced, f32::NAN),
             Err(UnspawnedMobError::Invalid)
         );
         assert_eq!(
-            write_mob_set_health(&mut mob, f32::INFINITY),
+            write_mob_set_health(&mob, &mut synced, f32::INFINITY),
             Err(UnspawnedMobError::Invalid)
         );
-        assert_eq!(mob.health, 0.0);
+        assert_eq!(synced.health(), 0.0);
         let mut kind = (*sunrise_sim::mobs::sensor_scan_tests::kind()).clone();
         kind.species = sunrise_sim::mobs::Species::Creeper;
         let mut creeper = Mob::new(Arc::new(kind), 0.0);
+        let mut creeper_synced = MobSyncedWork::for_mob(&creeper, None);
         assert_eq!(
-            write_mob_set_baby(&mut creeper, true, UnspawnedMobError::Unsupported),
+            write_mob_set_baby(
+                &mut creeper,
+                &mut creeper_synced,
+                true,
+                UnspawnedMobError::Unsupported
+            ),
             Err(UnspawnedMobError::Unsupported)
         );
         assert!(!creeper.is_baby());
         assert_eq!(
-            write_mob_set_baby(&mut creeper, false, UnspawnedMobError::Unsupported),
+            write_mob_set_baby(
+                &mut creeper,
+                &mut creeper_synced,
+                false,
+                UnspawnedMobError::Unsupported
+            ),
             Ok(())
         );
     }

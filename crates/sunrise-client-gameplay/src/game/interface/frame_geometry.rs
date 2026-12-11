@@ -178,7 +178,11 @@ impl crate::game::ClientGame<'_> {
         } else {
             ("right_sleeve", 3, 0.1)
         };
-        let hide_sleeve = avatar.extra.hidden_model_parts & (1 << bit) != 0;
+        let hide_sleeve = self
+            .client
+            .player_model_synced
+            .as_ref()
+            .is_some_and(|s| s.hidden_model_parts() & (1 << bit) != 0);
         let pose = |p: &sunrise_client::mobs::Part| {
             if hide_sleeve && p.name == sleeve {
                 return None;

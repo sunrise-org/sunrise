@@ -379,9 +379,10 @@ fn mobs_compare_equipment_by_borrow_and_retain_only_changed_slots() {
                 .unwrap()
                 .clone();
             for (id, x) in [(41, 3.0), (42, 6.0)] {
-                let mut mob = Mob::new(zombie.clone(), 0.0);
-                mob.no_ai = true;
-                mob.no_gravity = true;
+                let mob = Mob::new(zombie.clone(), 0.0);
+                let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+                synced.set_no_ai(true);
+                synced.set_no_gravity(true);
                 let base = EntityBase::new(
                     EntityId::new(id).unwrap(),
                     mob.kind.type_key,
@@ -389,7 +390,7 @@ fn mobs_compare_equipment_by_borrow_and_retain_only_changed_slots() {
                     Vec3::new(x, 64.0, 5.0),
                     DEFAULT_MAX_AIR,
                 );
-                game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
             }
 
             // Naked mobs emit nothing and allocate no equipment history.

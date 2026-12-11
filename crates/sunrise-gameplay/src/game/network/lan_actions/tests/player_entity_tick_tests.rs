@@ -8,7 +8,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_level::{chunk::Chunk, containers::BlockEntity};
 use sunrise_sim::{
     lan::{PlayerBodies as _, menu::Slots},
-    mobs::Mob,
+    mobs::{Mob, MobSyncedWork},
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         cold::ColdBase,
@@ -226,9 +226,10 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let at = guest_position(game, 0);
                 let mut pig = Mob::new(kind, 0.0);
-                pig.no_ai = true;
-                pig.no_gravity = true;
                 pig.ground.on_ground = true;
+                let mut synced = MobSyncedWork::for_mob(&pig, Some(world_variants!(game)));
+                synced.set_no_ai(true);
+                synced.set_no_gravity(true);
                 let base = EntityBase::new(
                     mod_api::EntityId::new(90).unwrap(),
                     pig.kind.type_key,
@@ -236,7 +237,8 @@ fn a_player_riding_a_pig_is_told_its_own_tick_as_the_pig_is() {
                     Vec3::new(at[0] + 1.0, at[1], at[2]),
                     DEFAULT_MAX_AIR,
                 );
-                let pig_key = game.admit_new_mob(lp, base, ColdBase::new(), pig);
+                let pig_key =
+                    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), pig, &synced);
                 let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
                 let rider_body = game.server.players.player_body_of(key).unwrap();
                 let pig_actor = game.mint_wire_actor(lp, 90).unwrap();

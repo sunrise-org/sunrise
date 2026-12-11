@@ -274,15 +274,10 @@ fn naming_posts_entity_interact_at_the_named_entity() {
             "the tag names the cow"
         );
         assert_eq!(
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get(cow)
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, cow)
                 .unwrap()
-                .custom_name
-                .as_deref(),
-            Some("Bessie")
+                .custom_name(),
+            Some(&Tag::String("Bessie".into()))
         );
         assert_eq!(
             take_interacts(),
@@ -364,9 +359,23 @@ fn an_armour_stands_name_ignores_f1_and_team_visibility() {
         let cow_uuid = [0, 0, 0, 9];
         game.spawn_entity_with_uuid(lp, 9, cow_uuid, "minecraft:cow", [1.0, 64.0, 4.0], [0.0; 3]);
         let cow = game.client.replicas.key_by_wire_i32(9).unwrap();
-        let cow_body = lp.common.lv.bodies.mobs.get_mut(cow).unwrap();
-        cow_body.custom_name = Some("Moo".into());
-        cow_body.name_visible = true;
+        let store = &game.client.replica_store;
+        let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+            store.base(cow).unwrap(),
+            store.cold(cow).unwrap(),
+            store.body(cow).unwrap(),
+        )
+        .unwrap();
+        work.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+            Tag::String("Moo".into()),
+        )));
+        work.set_name_visible(true);
+        let mut edit = game.client.replica_store.edit();
+        let mut synced = edit
+            .synced(sunrise_sim::store::occupant::ClientOccupant(cow))
+            .unwrap();
+        work.write_back(lp.common.lv.bodies.mobs.get(cow).unwrap(), &mut synced);
+        edit.commit();
         assert!(game.score.board.add_to_team(&uuid_text(cow_uuid), "hidden"));
         assert_eq!(
             game.shown_name_tags(lp, camera),

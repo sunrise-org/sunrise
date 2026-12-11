@@ -9,7 +9,6 @@ use mod_api::{
 use sunrise_gameplay_common::game::CommonLevel;
 use sunrise_sim::{
     lan::playerdata::ints_uuid,
-    mobs::Mob,
     raid::{Raid, Raids, Status},
 };
 
@@ -68,13 +67,16 @@ impl crate::game::ServerGame<'_> {
         &'a self,
         lp: &'a crate::game::server_side::ServerTurn,
         raid: RaidRef,
-    ) -> Result<impl Iterator<Item = (EntityId, &'a Mob)>, RaidReadError> {
+    ) -> Result<impl Iterator<Item = (EntityId, sunrise_sim::mobs::MobRead<'a>)>, RaidReadError>
+    {
         let (_, common) = self.native_raid_collections(lp, raid)?;
         let raid_id = raid.id();
-        Ok(common.bodies.mobs.iter().filter_map(move |(key, m)| {
+        Ok(common.bodies.mobs.iter().filter_map(move |(key, _)| {
             let base = common.store.base(key).filter(|b| !b.is_removed())?;
-            (m.alive()
-                && sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.raid_id == Some(raid_id)))
+            let m = sunrise_sim::mobs::mob_read(&common.bodies.mobs, &common.store, key)?;
+            (m.synced.alive()
+                && sunrise_sim::mobs::raider::state(m.mob)
+                    .is_some_and(|s| s.raid_id == Some(raid_id)))
             .then_some((base.id, m))
         }))
     }
@@ -258,7 +260,7 @@ impl crate::game::ServerGame<'_> {
         Some(
             self.native_raid_members(lp, raid)
                 .ok()?
-                .fold(0.0, |a, (_, m)| a + m.health),
+                .fold(0.0, |a, (_, m)| a + m.synced.health()),
         )
     }
 
@@ -296,7 +298,9 @@ impl crate::game::ServerGame<'_> {
         let epoch = raid.level().epoch();
         Ok(self
             .native_raid_members(lp, raid)?
-            .filter(|(_, m)| sunrise_sim::mobs::raider::state(m).is_some_and(|s| s.wave == wave))
+            .filter(|(_, m)| {
+                sunrise_sim::mobs::raider::state(m.mob).is_some_and(|s| s.wave == wave)
+            })
             .map(|(id, _)| EntityRef::new(epoch, id, Incarnation::ENTITY))
             .try_for_each(visit))
     }

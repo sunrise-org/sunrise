@@ -1,9 +1,10 @@
 //! Exercise the server's attack entry points with real enchantment data.
 #![cfg(feature = "client")]
 use mod_api::EntityId;
+use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::{Arc, ItemStack, Vec3};
 use sunrise_sim::{
-    mobs::{Damage, Mob, MobEvent, Who, finalize as f},
+    mobs::{Damage, Mob, MobEvent, Who, finalize as f, mob_synced_ref},
     projectiles::{Hit, Projectile, ProjectileKind},
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
@@ -19,6 +20,17 @@ pub(crate) fn thorny() -> ItemStack {
     let mut stack = ItemStack::new("minecraft:diamond_chestplate", 1);
     stack.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
     stack
+}
+fn health_of(lp: &ServerTurn, id: u32) -> f32 {
+    let key = lp
+        .common
+        .lv
+        .store
+        .by_id(EntityId::new(id).unwrap())
+        .unwrap()
+        .entity_key()
+        .unwrap();
+    mob_synced_ref(&lp.common.lv.store, key).unwrap().health()
 }
 #[allow(unused_imports)]
 pub(crate) use crate::game::client_side::dragon_client::thorns_tests::check_answer;
@@ -42,7 +54,7 @@ fn mob_thorns_melee_projectiles_and_non_attacks() {
                 )
                 .unwrap();
                 check_answer(g, lp, slot, true);
-                assert_eq!(mob(lp, 41).health, 96.139_27); // Java Random(1), then the husk's 2 armor.
+                assert_eq!(health_of(lp, 41), 96.139_27); // Java Random(1), then the husk's 2 armor.
             }
             for case in 0..5 {
                 let source = pair(g, lp, f::CHEST);

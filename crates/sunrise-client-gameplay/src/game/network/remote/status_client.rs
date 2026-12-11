@@ -74,7 +74,10 @@ impl crate::game::ClientGame<'_> {
             // The other players this client draws dead (lying down, after EntityEvent DEATH).
             "dead_players": lp.common.lv.bodies.mobs
                 .iter()
-                .filter(|(_, m)| !m.alive())
+                .filter(|(key, _)| {
+                    sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, *key)
+                        .is_some_and(|synced| !synced.alive())
+                })
                 .filter_map(|(key, _)| self.client.replicas.wire_of_key(key).map(|w| w.get()))
                 .filter(|&id| r.level_players.contains_key(&(id as i32)))
                 .collect::<Vec<_>>(),
@@ -264,9 +267,14 @@ impl crate::game::ClientGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter(|(_, m)| &*m.kind.id == "minecraft:mannequin" && m.profile.is_some())
-            .map(|(key, m)| {
-                let profile = m.profile.as_ref();
+            .filter(|(key, m)| {
+                &*m.kind.id == "minecraft:mannequin"
+                    && sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, *key)
+                        .is_some_and(|synced| synced.profile().is_some())
+            })
+            .map(|(key, _)| {
+                let profile = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+                    .and_then(|synced| synced.profile());
                 let t = profile.and_then(|p| p.properties.iter().find(|p| p.name == "textures"));
                 let textures = if let Some(t) = t {
                     skins::unpack_insecure(&t.value)

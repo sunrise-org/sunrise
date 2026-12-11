@@ -3,7 +3,11 @@
 //! an entity, faded by camera distance, depth below the entity and the light
 //! at each block.
 use crate::{
-    blocks::BlockFacts, display_render::TextDisplayData, hud::Rect, mesher::Vertex, mobs::Mob,
+    blocks::BlockFacts,
+    display_render::TextDisplayData,
+    hud::Rect,
+    mesher::Vertex,
+    mobs::{Mob, MobSyncedRef},
     world::World,
 };
 use glam::DVec3;
@@ -111,13 +115,13 @@ pub fn mob_shadow_radius(m: &Mob, visual: &crate::mobs_render::ClientMobVisuals)
 /// `EntityRenderer.extractShadow` skips an entity whose
 /// `EntityRenderState.isInvisible` is set (`Entity.isInvisible`).
 pub fn mob_casters<'a>(
-    mobs: impl IntoIterator<Item = (&'a Mob, sunrise_core::geometry::Vec3)>,
+    mobs: impl IntoIterator<Item = (&'a Mob, MobSyncedRef<'a>, sunrise_core::geometry::Vec3)>,
     models: &'a crate::mobs_render::ClientMobModels,
     alpha: f64,
 ) -> impl Iterator<Item = (DVec3, f32, f32)> {
     mobs.into_iter()
-        .filter(|(m, _)| !m.is_invisible())
-        .filter_map(move |(m, q)| {
+        .filter(|(_, synced, _)| !synced.invisible())
+        .filter_map(move |(m, _, q)| {
             let visual = models.get(&m.kind.id)?;
             let p = m.previous;
             let pos = DVec3::new(
@@ -558,14 +562,18 @@ mod tests {
         seen.previous = Vec3::new(0.0, 64.0, 1.0);
         // A server's invisible mob (shared flag 0x20) and one ticked here
         // with the Invisibility effect.
-        let mut flagged = Mob::new(kind.clone(), 0.0);
-        flagged.invisible = true;
+        let seen_synced = crate::mobs::MobSyncedWork::for_mob(&seen, None);
+        let flagged = Mob::new(kind.clone(), 0.0);
+        let mut flagged_synced = crate::mobs::MobSyncedWork::for_mob(&flagged, None);
+        flagged_synced.set_invisible(true);
         let mut potion = Mob::new(kind, 0.0);
         let mut potion_base = base_of(&potion, 3, Vec3::ZERO);
-        potion.add_effect("minecraft:invisibility", 600, 0);
+        let mut potion_synced = crate::mobs::MobSyncedWork::for_mob(&potion, None);
+        potion.add_effect(&mut potion_synced, "minecraft:invisibility", 600, 0);
         crate::mobs::ai::tick_effects(
             &mut potion,
             &mut potion_base,
+            &mut potion_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
@@ -573,9 +581,9 @@ mod tests {
         let mut models = crate::mobs_render::ClientMobModels::default();
         models.insert(seen.kind.id.clone(), test_visual(None));
         let mobs = [
-            (&seen, seen_at),
-            (&flagged, Vec3::ZERO),
-            (&potion, Vec3::ZERO),
+            (&seen, seen_synced.read(), seen_at),
+            (&flagged, flagged_synced.read(), Vec3::ZERO),
+            (&potion, potion_synced.read(), Vec3::ZERO),
         ];
         let casters: Vec<_> = mob_casters(mobs, &models, 0.5).collect();
         assert_eq!(
@@ -707,9 +715,14 @@ mod content_shadow_tests {
         let mut declared_models = crate::mobs_render::ClientMobModels::default();
         declared_models.insert(declared.kind.id.clone(), declared_visual.clone());
         assert_eq!(mob_shadow_params(&declared, &declared_visual), (0.2, 0.6));
+        let declared_synced = crate::mobs::MobSyncedWork::for_mob(&declared, None);
         assert_eq!(
             mob_casters(
-                [(&declared, sunrise_core::geometry::Vec3::ZERO)],
+                [(
+                    &declared,
+                    declared_synced.read(),
+                    sunrise_core::geometry::Vec3::ZERO
+                )],
                 &declared_models,
                 0.0
             )

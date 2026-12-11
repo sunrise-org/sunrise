@@ -4,7 +4,7 @@ use sunrise_client::{
     Result,
     items::ItemStack,
     mobs::{
-        Anim, Brain, Flags, Mob, MobType, Species,
+        Anim, Brain, Flags, Mob, MobSyncedWork, MobType, Species,
         allay::interaction::{Interaction, predict},
     },
 };
@@ -74,6 +74,7 @@ pub fn main() -> Result<()> {
                         for ready in [false, true] {
                             for creative in [false, true] {
                                 let mut mob = Mob::new(kind(), 0.0);
+                                let synced = MobSyncedWork::for_mob(&mob, None);
                                 mob.extra.flag = dancing;
                                 mob.extra.egg_time = i32::from(!ready);
                                 if holding {
@@ -91,6 +92,7 @@ pub fn main() -> Result<()> {
                                     });
                                     let result = predict(
                                         &mut mob,
+                                        synced.read(),
                                         offer.as_ref(),
                                         main,
                                         duplicates,

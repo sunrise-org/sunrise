@@ -11,9 +11,10 @@ use super::*;
 pub(super) fn flower_contact_effects(
     m: &mut Mob,
     base: &crate::store::base::EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
 ) {
-    if !m.alive() {
+    if !synced.alive() {
         return;
     }
     let want_rose = w.difficulty.base != 0 && !m.invulnerable_flag;
@@ -51,7 +52,7 @@ pub(super) fn flower_contact_effects(
             return;
         }
     }
-    let mut flowers = FlowerInside { m, w };
+    let mut flowers = FlowerInside { m, synced, w };
     // The whole path in one pass, as this pass always swept it: no 16-iteration
     // budget, a fresh visited set, nothing queued.
     let _ = crate::block_contact::sweep_inside_blocks(
@@ -75,6 +76,7 @@ impl crate::block_contact::StepCollector for NoEffects {
 /// block the whole block, and the two flowers' `entityInside`.
 struct FlowerInside<'a, 'w> {
     m: &'a mut Mob,
+    synced: &'a mut MobSyncedWork,
     w: &'a MobWorld<'w>,
 }
 
@@ -85,7 +87,7 @@ impl crate::block_contact::InsideWalk for FlowerInside<'_, '_> {
         self.m.bounds_at(at)
     }
     fn is_alive(&self) -> bool {
-        self.m.alive()
+        self.synced.alive()
     }
     fn block(&self, at: sunrise_core::position::BlockPos) -> sunrise_world::registry::BlockStateId {
         self.w.world.block(at.x, at.y, at.z)
@@ -108,7 +110,7 @@ impl crate::block_contact::InsideWalk for FlowerInside<'_, '_> {
         _precise: bool,
         _effects: &mut NoEffects,
     ) -> std::result::Result<(), ()> {
-        let (m, w) = (&mut *self.m, self.w);
+        let (m, synced, w) = (&mut *self.m, &mut *self.synced, self.w);
         match &*w.facts.get(state).name {
             "minecraft:wither_rose" => {
                 // World difficulty, not the regional one, and
@@ -116,7 +118,7 @@ impl crate::block_contact::InsideWalk for FlowerInside<'_, '_> {
                 // timer); a wither and a wither skeleton refuse the effect in
                 // `addEffect`.
                 if w.difficulty.base != 0 && !m.invulnerable_flag {
-                    m.add_effect("minecraft:wither", 40, 0);
+                    m.add_effect(synced, "minecraft:wither", 40, 0);
                 }
             }
             "minecraft:open_eyeblossom"
@@ -124,7 +126,7 @@ impl crate::block_contact::InsideWalk for FlowerInside<'_, '_> {
                     && crate::mobs::bee::attracts_bees(w, [p.x, p.y, p.z])
                     && !m.has_effect("minecraft:poison") =>
             {
-                m.add_effect("minecraft:poison", 25, 0);
+                m.add_effect(synced, "minecraft:poison", 25, 0);
             }
             _ => {}
         }

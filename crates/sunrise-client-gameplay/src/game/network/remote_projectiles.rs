@@ -282,7 +282,10 @@ impl crate::game::ClientGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter(|(_, m)| m.alive())
+            .filter(|(key, _)| {
+                sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, *key)
+                    .is_some_and(|synced| synced.alive())
+            })
             .filter_map(|(key, m)| {
                 let id = self.client.replicas.wire_of_key(key).map(EntityId::get)?;
                 Some((Who::Mob(id), m.bounds_at(view.base(key)?.position())))
@@ -319,11 +322,12 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<(Vec3, Vec3)> {
         let key = self.projectile_key(target)?;
         let m = lp.common.lv.bodies.mobs.get(key)?;
+        let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
         let (at, velocity) = {
             let base = self.client.replica_store.view().base(key)?;
             (base.position(), base.velocity)
         };
-        if !m.extra.fall_flying {
+        if !synced.fall_flying() {
             return Some((at, velocity));
         }
         let look = sunrise_world::view_direction::view_vector(m.head_pitch, m.yaw);
@@ -338,7 +342,7 @@ impl crate::game::ClientGame<'_> {
                 .is_some_and(|s| &*s.item == "minecraft:firework_rocket")
         };
         let offhand_only = is_rocket(OFFHAND) && !is_rocket(MAINHAND);
-        let arm = if offhand_only == m.extra.main_hand_left {
+        let arm = if offhand_only == synced.main_hand_left() {
             80.0
         } else {
             -80.0
@@ -697,10 +701,11 @@ impl crate::game::ClientGame<'_> {
         }
         let key = self.projectile_key(id)?;
         let m = lp.common.lv.bodies.mobs.get(key)?;
+        let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
         let at = self.replica_at(key)?;
         Some(ReturnOwner {
             eye: Vec3::new(at.x, at.y + m.eye_height(), at.z),
-            alive: m.alive(),
+            alive: synced.alive(),
             is_player: false,
             width: m.width(),
         })

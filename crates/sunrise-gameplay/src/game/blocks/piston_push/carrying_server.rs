@@ -40,9 +40,13 @@ thread_local! {
 
 /// Runs `$out` on the body `$key` holds in `$family`'s column, borrowed mutably; None for a family a collider never carries.
 macro_rules! carried_body_mut {
-    ($bodies:expr, $family:expr, $key:expr, $e:ident => $out:expr) => {
+    ($bodies:expr, $store:expr, $family:expr, $key:expr, $e:ident => $out:expr) => {
         match $family {
-            Family::Mob => $bodies.mobs.get_mut($key).map(|$e| $out),
+            Family::Mob => $bodies.mobs.get_mut($key).and_then(|mob| {
+                let synced = sunrise_sim::mobs::mob_synced_ref(&$store, $key)?;
+                let mut $e = sunrise_sim::mobs::MobEntityMut { mob, synced };
+                Some($out)
+            }),
             Family::Item => $bodies.items.get_mut($key).map(|$e| $out),
             Family::Orb => $bodies.orbs.get_mut($key).map(|$e| $out),
             Family::Projectile => $bodies.projectiles.get_mut($key).map(|$e| $out),
@@ -317,7 +321,7 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        carried_body_mut!(lp.common.lv.bodies, family, key, body => {
+        carried_body_mut!(lp.common.lv.bodies, lp.common.lv.store, family, key, body => {
             body.set_piston_on_ground(grounded)
         });
         if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {

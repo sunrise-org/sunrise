@@ -32,6 +32,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         _lp: &crate::game::server_side::ServerTurn,
         m: &Mob,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
         _hub: &Hub,
         _player_entity: Option<i32>,
         speeds: &mut super::super::lan_attributes::SpeedByType,
@@ -41,6 +42,6 @@ impl crate::game::ServerGame<'_> {
         let ghast = m.species() == sunrise_sim::mobs::Species::HappyGhast;
         e.precise = ghast && sunrise_sim::mobs::happy_ghast::on_still_timeout(m);
         e.sync_when_precise = ghast;
-        self.mob_attributes(m, speeds, &mut e.attributes);
+        self.mob_attributes(m, synced, speeds, &mut e.attributes);
     }
 }

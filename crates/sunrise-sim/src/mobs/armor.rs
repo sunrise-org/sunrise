@@ -126,7 +126,7 @@ mod tests {
         let mut mob = TestMob::new(1, kind, Vec3::ZERO, 0.0);
         mob.extra.live = live;
         mob.attrs.max_health = 1000.0;
-        mob.health = 1000.0;
+        mob.synced.set_health(1000.0);
         (mob, catalog)
     }
 
@@ -142,7 +142,7 @@ mod tests {
         ] {
             let (mut mob, _) = pig(armor, toughness);
             assert!(mob.damage(level, 4.0, Damage::of(source)));
-            assert_eq!((f64::from(mob.health) * 1000.0) as i32, expected);
+            assert_eq!((f64::from(mob.synced.health()) * 1000.0) as i32, expected);
         }
     }
 
@@ -256,7 +256,7 @@ mod tests {
         ty.id = "minecraft:magma_cube".into();
         ty.species = Species::MagmaCube;
         let mut mob = TestMob::new(1, kind, Vec3::ZERO, 0.0);
-        crate::mobs::cube::set_size(&mut mob, size);
+        crate::mobs::cube::set_size(&mut mob.mob, &mut mob.synced, size);
         mob
     }
 
@@ -274,15 +274,15 @@ mod tests {
         let mut small = magma_cube(1);
         let mut big = magma_cube(4);
         let hit = Damage::of(DamageKind::Cactus);
-        let small_before = small.health;
-        let big_before = big.health;
+        let small_before = small.synced.health();
+        let big_before = big.synced.health();
         assert!(small.damage(&mut crate::health::TestLevel::new(0).level(), 0.5, hit));
         assert!(big.damage(&mut crate::health::TestLevel::new(0).level(), 0.5, hit));
         assert!(
-            big_before - big.health < small_before - small.health,
+            big_before - big.synced.health() < small_before - small.synced.health(),
             "size 4 lost {} and size 1 lost {}",
-            big_before - big.health,
-            small_before - small.health
+            big_before - big.synced.health(),
+            small_before - small.synced.health()
         );
     }
 }

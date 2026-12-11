@@ -20,7 +20,8 @@
 //! fish base colour), `variant3` the tropical fish pattern colour, and
 //! `sound_variant` the index in the species' sound variant registry.
 use super::{
-    Mob, MobWorld, Species, farm::Climate, gear, spawn_rules::Reason, spawning::LocalDifficulty,
+    Mob, MobSyncedRef, MobSyncedWork, MobWorld, Species, farm::Climate, gear, spawn_rules::Reason,
+    spawning::LocalDifficulty,
 };
 use crate::{
     enchant::Enchantments,
@@ -75,11 +76,21 @@ pub trait FinalizeLevel {
     /// `EntityType.create(level, reason)`: a new mob of a type (an id and an
     /// own random from the caller), or None where it cannot exist (monsters
     /// in peaceful).
-    fn create(&mut self, kind: &str, reason: Reason) -> Option<(EntityBase, ColdBase, Mob)>;
+    fn create(
+        &mut self,
+        kind: &str,
+        reason: Reason,
+    ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)>;
     /// Fires the level's finalizeSpawn event for a mob another mob's
     /// finalizeSpawn creates (`ZombieHorse`'s zombie, a chicken jockey).
     /// The default finalizes: a level without the event keeps vanilla's flow.
-    fn spawn_event(&mut self, _: &mut EntityBase, _: &mut Mob, _: Reason) -> SpawnEvent {
+    fn spawn_event(
+        &mut self,
+        _: &mut EntityBase,
+        _: &mut Mob,
+        _: &mut MobSyncedWork,
+        _: Reason,
+    ) -> SpawnEvent {
         SpawnEvent::default()
     }
     /// What finalizeSpawn needs besides the level: the variant registries,
@@ -174,13 +185,13 @@ pub struct Ctx<'a, L: FinalizeLevel + ?Sized, R: RandomSource> {
     pub random: &'a mut R,
     pub difficulty: LocalDifficulty,
     /// Jockeys and mounts made along the way, finalized.
-    pub created: Vec<(EntityBase, ColdBase, Mob)>,
+    pub created: Vec<(EntityBase, ColdBase, Mob, MobSyncedWork)>,
     /// The rides made along the way, in `startRiding` order, one per rider.
     pub rides: Vec<PendingRide>,
     /// The rider as it was when its new chicken was added to the level, before
     /// its equipment and attributes: what a generated chunk keeps of it
     /// (`ProtoChunk.addEntity` saves the chicken with its passenger then).
-    pub jockey_rider: Option<(EntityBase, Mob)>,
+    pub jockey_rider: Option<(EntityBase, Mob, MobSyncedWork)>,
 }
 
 // ---- attributes -----------------------------------------------------------
@@ -1059,12 +1070,13 @@ impl Mob {
     /// Then `refreshDirtyAttributes` ([`Self::refresh_dirty_attributes`]).
     pub fn set_effect_modifiers(
         &mut self,
+        synced: &mut MobSyncedWork,
         effect: &str,
         def: Option<&sunrise_game_data::potions::EffectDef>,
         amplifier: Option<i32>,
     ) {
         let dirty = self.write_effect_modifiers(effect, def, amplifier);
-        self.refresh_dirty_attributes(dirty);
+        self.refresh_dirty_attributes(synced, dirty);
     }
 
     /// [`Self::set_effect_modifiers`] without `refreshDirtyAttributes`: what
@@ -1108,9 +1120,9 @@ impl Mob {
     /// and never heals; a max absorption change lowers an absorption above
     /// the new maximum (`onAttributeUpdated(MAX_ABSORPTION)`); a scale change
     /// refreshes the dimensions ([`scale_changed`]).
-    pub fn refresh_dirty_attributes(&mut self, dirty: DirtyAttributes) {
+    pub fn refresh_dirty_attributes(&mut self, synced: &mut MobSyncedWork, dirty: DirtyAttributes) {
         if dirty.max_health {
-            health_boost_changed(self);
+            health_boost_changed(self, synced);
         }
         if dirty.max_absorption {
             self.absorption = self.absorption.min(value(self, Attr::MaxAbsorption) as f32);
@@ -1340,7 +1352,7 @@ pub fn remove_modifier(m: &mut Mob, a: Attr, id: &str) {
 /// `Mob.finalizeSpawn`, which every mob's own `finalizeSpawn` reaches
 /// through `super`: the `random_spawn_bonus` follow range modifier (once)
 /// and `setLeftHanded(nextFloat() < 0.05F)`.
-pub(crate) fn mob_spawn(m: &mut Mob, random: &mut impl RandomSource) {
+pub(crate) fn mob_spawn(m: &mut Mob, synced: &mut MobSyncedWork, random: &mut impl RandomSource) {
     if !has_modifier(m, Attr::FollowRange, "minecraft:random_spawn_bonus") {
         let bonus = random.triangle(0.0, 0.114_850_000_000_000_01);
         add_modifier(
@@ -1351,10 +1363,10 @@ pub(crate) fn mob_spawn(m: &mut Mob, random: &mut impl RandomSource) {
             Op::AddMultipliedBase,
         );
     }
-    m.extra.left_handed = random.next_float() < 0.05;
+    synced.set_left_handed(random.next_float() < 0.05);
 }
 /// `Zombie.handleAttributes`, from the zombie's own random.
-pub fn zombie_attributes(m: &mut Mob, special: f32, reason: Reason) {
+pub fn zombie_attributes(m: &mut Mob, synced: &mut MobSyncedWork, special: f32, reason: Reason) {
     let r = &mut m.random;
     let reinforcements = if m.kind.species == Species::ZombifiedPiglin {
         0.0
@@ -1401,7 +1413,7 @@ pub fn zombie_attributes(m: &mut Mob, special: f32, reason: Reason) {
             reason,
             Reason::Conversion | Reason::Load | Reason::DimensionTravel
         ) {
-            m.health = max_health(m);
+            synced.set_health(max_health(m));
         }
         super::doors::set_can_break_doors(m, true);
     }
@@ -1421,13 +1433,13 @@ pub(crate) fn has_base(m: &Mob, a: Attr) -> bool {
 /// above it is lowered (nothing is healed). A wolf with no stored max health
 /// base keeps the cached maximum it was given outside the model; taming
 /// stores the base (`tame::set_tame`), so a tame wolf follows the model.
-pub(crate) fn health_boost_changed(m: &mut Mob) {
+pub(crate) fn health_boost_changed(m: &mut Mob, synced: &mut MobSyncedWork) {
     if m.species() == Species::Wolf && !has_base(m, Attr::MaxHealth) {
         return;
     }
     refresh(m, Attr::MaxHealth);
-    if m.health > m.attrs.max_health {
-        m.health = m.attrs.max_health;
+    if synced.health() > m.attrs.max_health {
+        synced.set_health(m.attrs.max_health);
     }
 }
 
@@ -1522,14 +1534,25 @@ pub const NON_AGEABLE_BABY: i32 = i32::MIN / 2;
 /// ticking world where the age crosses; the spawn and load paths pass none,
 /// and no happy ghast grows up there (a hatch is the baby setup, a spawn was
 /// never a ghastling), so the ghastling's brain stop needs no deferral.
-pub fn set_age(m: &mut Mob, base: &mut EntityBase, age: i32, w: Option<&MobWorld<'_>>) {
+pub fn set_age(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    age: i32,
+    w: Option<&MobWorld<'_>>,
+) {
     let old = m.extra.age;
     m.extra.age = age;
     if (old < 0) != (age < 0) {
-        age_boundary_reached(m, base, w);
+        age_boundary_reached(m, base, synced, w);
     }
 }
-fn age_boundary_reached(m: &mut Mob, base: &mut EntityBase, w: Option<&MobWorld<'_>>) {
+fn age_boundary_reached(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: Option<&MobWorld<'_>>,
+) {
     let baby = m.is_baby();
     match m.species() {
         Species::Goat | Species::Hoglin => {
@@ -1537,12 +1560,12 @@ fn age_boundary_reached(m: &mut Mob, base: &mut EntityBase, w: Option<&MobWorld<
                 set_base(m, Attr::AttackDamage, damage);
             }
         }
-        Species::SulfurCube if !baby => sulfur_size(m, 2),
+        Species::SulfurCube if !baby => sulfur_size(m, synced, 2),
         // HappyGhast.ageBoundaryReached: adultGhastSetup or babyGhastSetup,
         // then Animal's no-op. A hatched ghastling needs it before it is in
         // the level (DriedGhastBlock.spawnGhastling sets the baby age before
         // addFreshEntity), or its first tick flies the adult goals.
-        Species::HappyGhast => super::happy_ghast::ensure_setup(m, base, w),
+        Species::HappyGhast => super::happy_ghast::ensure_setup(m, base, synced.read(), w),
         _ => {}
     }
 }
@@ -1550,16 +1573,36 @@ fn age_boundary_reached(m: &mut Mob, base: &mut EntityBase, w: Option<&MobWorld<
 /// cooldowns (`GoatAi.initMemories`), screaming 2 percent of the time and a
 /// horn lost 10 percent of the time, adults only.
 #[cfg(test)]
-pub(crate) fn goat_spawn(m: &mut Mob, base: &mut EntityBase, r: &mut impl RandomSource) {
+pub(crate) fn goat_spawn(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    r: &mut impl RandomSource,
+) {
     let jump = r.next_int_between_inclusive(600, 1200).unwrap_or(600);
     set_memory(m, "long_jump_cooling_down", i64::from(jump), i64::MAX);
     let ram = r.next_int_between_inclusive(600, 6000).unwrap_or(600);
     set_memory(m, "ram_cooldown_ticks", i64::from(ram), i64::MAX);
-    m.extra.screaming = r.next_double() < 0.02;
-    age_boundary_reached(m, base, None);
+    set_goat_screaming(synced, r.next_double() < 0.02);
+    age_boundary_reached(m, base, synced, None);
     if !m.is_baby() && r.next_float() < 0.1 {
         let left = r.next_boolean();
-        m.extra.lost_horns[usize::from(!left)] = true;
+        lose_goat_horn(synced, left);
+    }
+}
+/// `Goat.setScreamingGoat`.
+fn set_goat_screaming(synced: &mut MobSyncedWork, screaming: bool) {
+    if let Some(species) = synced.species_mut() {
+        species.set_screaming(screaming);
+    }
+}
+/// `Goat.removeHorn`'s slot effect: the left or the right horn is gone.
+fn lose_goat_horn(synced: &mut MobSyncedWork, left: bool) {
+    if let Some(species) = synced.species_mut()
+        && let Some(mut horns) = species.horns()
+    {
+        horns[usize::from(!left)] = false;
+        species.set_horns(horns);
     }
 }
 
@@ -1570,18 +1613,19 @@ pub(crate) fn goat_spawn(m: &mut Mob, base: &mut EntityBase, r: &mut impl Random
 pub fn spawn_egg_offspring(
     child: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     species: Species,
     variant: u8,
     color: u8,
 ) {
-    set_baby(child, base, true);
+    set_baby(child, base, synced, true);
     child.extra.variant = variant;
     if species == Species::Sheep {
         child.extra.color = color;
     }
     // `SulfurCube.getBreedOffspring`: `setSize(1, true)`.
     if species == Species::SulfurCube {
-        sulfur_size(child, 1);
+        sulfur_size(child, synced, 1);
     }
 }
 /// `setBaby`: AgeableMob through its age, zombies, piglins and zoglins.
@@ -1590,10 +1634,16 @@ pub fn supports_baby(species: Species) -> bool {
 }
 
 /// `setBaby`: AgeableMob through its age, zombies, piglins and zoglins.
-pub fn set_baby(m: &mut Mob, base: &mut EntityBase, baby: bool) {
+pub fn set_baby(m: &mut Mob, base: &mut EntityBase, synced: &mut MobSyncedWork, baby: bool) {
     let s = m.species();
     if ageable(s) {
-        set_age(m, base, if baby { baby_start_age(s) } else { 0 }, None);
+        set_age(
+            m,
+            base,
+            synced,
+            if baby { baby_start_age(s) } else { 0 },
+            None,
+        );
         return;
     }
     match s {
@@ -2026,25 +2076,31 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
     // ---- Mob ----------------------------------------------------------
 
     /// `Mob.finalizeSpawn`: the follow range spawn bonus and left-handedness.
-    fn mob(&mut self, m: &mut Mob, g: Option<Group>) -> Option<Group> {
-        mob_spawn(m, self.random);
+    fn mob(&mut self, m: &mut Mob, synced: &mut MobSyncedWork, g: Option<Group>) -> Option<Group> {
+        mob_spawn(m, synced, self.random);
         g
     }
     /// `AgeableMob.finalizeSpawn`.
-    fn ageable(&mut self, m: &mut Mob, base: &mut EntityBase, g: Option<Group>) -> Option<Group> {
+    fn ageable(
+        &mut self,
+        m: &mut Mob,
+        base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
+        g: Option<Group>,
+    ) -> Option<Group> {
         let mut g = g.unwrap_or(Group::Ageable(Ageable::babies(true)));
         if let Some(a) = g.ageable() {
             let (should, size, chance) = (a.should_spawn_baby, a.size, a.baby_chance);
             if should && size > 0 && self.float() <= chance {
                 let start = baby_start_age(m.species());
-                set_age(m, base, start, None);
+                set_age(m, base, synced, start, None);
             }
             if let Some(a) = g.ageable() {
                 // AgeableMobGroupData.increaseGroupSizeByOne increments a Java int.
                 a.size = a.size.wrapping_add(1);
             }
         }
-        self.mob(m, Some(g))
+        self.mob(m, synced, Some(g))
     }
     /// `Mob.populateDefaultEquipmentSlots`: a set of armour from the head
     /// down, of one material.
@@ -2233,8 +2289,8 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         reason: Reason,
         at: &Mob,
         at_base: &EntityBase,
-    ) -> Option<(EntityBase, ColdBase, Mob)> {
-        let (mut base, cold, mut j) = self.level.create(kind, reason)?;
+    ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
+        let (mut base, cold, mut j, synced) = self.level.create(kind, reason)?;
         // snapTo(x, y, z, yRot, 0).
         super::set_base_position(&mut base, at_base.position());
         j.previous = at_base.position();
@@ -2243,21 +2299,21 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         j.body_yaw = at.yaw;
         j.head_yaw = at.yaw;
         j.head_pitch = 0.0;
-        Some((base, cold, j))
+        Some((base, cold, j, synced))
     }
     /// The finalizeSpawn event for a rider one of the classes above created:
     /// `false` drops it, otherwise it is finalized unless the level said the
     /// listener already did (`Mob.finalizeSpawn` fires for riders too).
     fn rider_kept(
         &mut self,
-        j: &mut (EntityBase, ColdBase, Mob),
+        j: &mut (EntityBase, ColdBase, Mob, MobSyncedWork),
         reason: Reason,
         group: Option<Group>,
     ) -> bool {
-        let (base, _, m) = j;
-        let event = self.level.spawn_event(base, m, reason);
+        let (base, _, m, synced) = j;
+        let event = self.level.spawn_event(base, m, synced, reason);
         if !event.skip_initialization {
-            self.finalize(m, base, reason, group);
+            self.finalize(m, base, synced, reason, group);
         }
         !event.veto_admission
     }
@@ -2278,10 +2334,11 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         g: Option<Group>,
         reason: Reason,
     ) -> Option<Group> {
-        let mut g = self.mob(m, g);
+        let mut g = self.mob(m, synced, g);
         let special = self.special();
         if reason != Reason::Conversion {
             m.extra.pick_up_loot = self.float() < 0.55 * special;
@@ -2295,7 +2352,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         }
         if let Some(Group::Zombie { baby, jockey, .. }) = g {
             if baby {
-                set_baby(m, base, true);
+                set_baby(m, base, synced, true);
                 if jockey {
                     if f64::from(self.float()) < 0.05 {
                         let search = m
@@ -2312,7 +2369,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     {
                         chicken.2.extra.jockey = true;
                         self.ride(m, base, chicken.0.id.get());
-                        self.jockey_rider = Some((*base, m.clone()));
+                        self.jockey_rider = Some((*base, m.clone(), synced.clone()));
                         self.created.push(chicken);
                     }
                 }
@@ -2325,17 +2382,18 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             }
         }
         self.halloween(m);
-        zombie_attributes(m, special, reason);
+        zombie_attributes(m, synced, special, reason);
         g
     }
     fn husk(
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         g: Option<Group>,
         reason: Reason,
     ) -> Option<Group> {
-        let mut g = self.zombie(m, base, g, reason);
+        let mut g = self.zombie(m, base, synced, g, reason);
         if reason != Reason::Conversion {
             m.extra.pick_up_loot = self.float() < 0.55 * self.special();
         }
@@ -2400,10 +2458,11 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         g: Option<Group>,
         reason: Reason,
     ) -> Option<Group> {
-        let g = self.zombie(m, base, g, reason);
+        let g = self.zombie(m, base, synced, g, reason);
         if m.extra.off_hand_id().is_none() && self.float() < 0.03 {
             set_item(m, OFFHAND, "minecraft:nautilus_shell");
             set_drop_chance(m, OFFHAND, 2.0);
@@ -2428,8 +2487,13 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         }
         g
     }
-    fn skeleton(&mut self, m: &mut Mob, g: Option<Group>) -> Option<Group> {
-        let g = self.mob(m, g);
+    fn skeleton(
+        &mut self,
+        m: &mut Mob,
+        synced: &mut MobSyncedWork,
+        g: Option<Group>,
+    ) -> Option<Group> {
+        let g = self.mob(m, synced, g);
         self.populate(m);
         self.enchant(m);
         m.extra.pick_up_loot = self.float() < 0.55 * self.special();
@@ -2443,10 +2507,11 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         &mut self,
         m: &mut Mob,
         base: &EntityBase,
+        synced: &mut MobSyncedWork,
         g: Option<Group>,
         reason: Reason,
     ) -> Option<Group> {
-        let mut g = self.mob(m, g);
+        let mut g = self.mob(m, synced, g);
         if self.int(100) == 0
             && let Some(mut skeleton) = self.create("minecraft:skeleton", Reason::Jockey, m, base)
             && self.rider_kept(&mut skeleton, reason, None)
@@ -2462,12 +2527,18 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             g = Some(Group::Spider(effect));
         }
         if let Some(Group::Spider(Some(effect))) = g {
-            m.add_effect(effect, -1, 0);
+            m.add_effect(synced, effect, -1, 0);
         }
         g
     }
     /// `Raider` then `PatrollingMonster.finalizeSpawn`.
-    fn raider(&mut self, m: &mut Mob, g: Option<Group>, reason: Reason) -> Option<Group> {
+    fn raider(
+        &mut self,
+        m: &mut Mob,
+        synced: &mut MobSyncedWork,
+        g: Option<Group>,
+        reason: Reason,
+    ) -> Option<Group> {
         let witch = m.species() == Species::Witch;
         super::raider::state_mut(m).can_join_raid = !witch || reason != Reason::Natural;
         if !matches!(reason, Reason::Patrol | Reason::Event | Reason::Structure)
@@ -2485,18 +2556,19 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         if reason == Reason::Patrol {
             super::raider::state_mut(m).patrolling = true;
         }
-        self.mob(m, g)
+        self.mob(m, synced, g)
     }
     fn piglin(
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         g: Option<Group>,
         reason: Reason,
     ) -> Option<Group> {
         if reason != Reason::Structure {
             if self.float() < 0.2 {
-                set_baby(m, base, true);
+                set_baby(m, base, synced, true);
             } else if !m.is_baby() {
                 // createSpawnWeapon, from the piglin's own random.
                 let r = &mut m.random;
@@ -2515,11 +2587,17 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         set_memory(m, "hunted_recently", 1, i64::from(hunt));
         self.populate(m);
         self.enchant(m);
-        self.mob(m, g)
+        self.mob(m, synced, g)
     }
-    fn strider(&mut self, m: &mut Mob, base: &mut EntityBase, g: Option<Group>) -> Option<Group> {
+    fn strider(
+        &mut self,
+        m: &mut Mob,
+        base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
+        g: Option<Group>,
+    ) -> Option<Group> {
         if m.is_baby() {
-            return self.ageable(m, base, g);
+            return self.ageable(m, base, synced, g);
         }
         let mut g = g;
         if self.int(30) == 0 && self.level.spawning_monsters() {
@@ -2536,7 +2614,12 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                         husk: None,
                     }),
                 ) {
-                    return self.ageable(m, base, Some(Group::Ageable(Ageable::chance(0.0))));
+                    return self.ageable(
+                        m,
+                        base,
+                        synced,
+                        Some(Group::Ageable(Ageable::chance(0.0))),
+                    );
                 }
                 g = Some(self.strider_jockey(m, base, &mut jockey));
                 set_item(
@@ -2550,9 +2633,14 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             }
         } else if self.int(10) == 0 {
             if let Some(mut jockey) = self.create("minecraft:strider", Reason::Jockey, m, base) {
-                set_age(&mut jockey.2, &mut jockey.0, -24000, None);
+                set_age(&mut jockey.2, &mut jockey.0, &mut jockey.3, -24000, None);
                 if !self.rider_kept(&mut jockey, Reason::Jockey, None) {
-                    return self.ageable(m, base, Some(Group::Ageable(Ageable::chance(0.0))));
+                    return self.ageable(
+                        m,
+                        base,
+                        synced,
+                        Some(Group::Ageable(Ageable::chance(0.0))),
+                    );
                 }
                 g = Some(self.strider_jockey(m, base, &mut jockey));
                 self.created.push(jockey);
@@ -2560,14 +2648,14 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         } else {
             g = Some(Group::Ageable(Ageable::chance(0.5)));
         }
-        self.ageable(m, base, g)
+        self.ageable(m, base, synced, g)
     }
     /// `Strider.spawnJockey`.
     fn strider_jockey(
         &mut self,
         m: &mut Mob,
         base: &EntityBase,
-        jockey: &mut (EntityBase, ColdBase, Mob),
+        jockey: &mut (EntityBase, ColdBase, Mob, MobSyncedWork),
     ) -> Group {
         super::set_base_position(&mut jockey.0, base.position());
         jockey.2.yaw = m.yaw;
@@ -2575,7 +2663,13 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         Group::Ageable(Ageable::chance(0.0))
     }
     /// `AbstractHorse.finalizeSpawn` with each `randomizeAttributes`.
-    fn horse(&mut self, m: &mut Mob, base: &mut EntityBase, g: Option<Group>) -> Option<Group> {
+    fn horse(
+        &mut self,
+        m: &mut Mob,
+        base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
+        g: Option<Group>,
+    ) -> Option<Group> {
         let g = g.or(Some(Group::Ageable(Ageable::chance(0.2))));
         use Species as S;
         match m.species() {
@@ -2611,7 +2705,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
             }
             _ => {}
         }
-        self.ageable(m, base, g)
+        self.ageable(m, base, synced, g)
     }
     fn horse_health(&mut self) -> f32 {
         15.0 + self.int(8) as f32 + self.int(9) as f32
@@ -2639,6 +2733,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         reason: Reason,
         g: Option<Group>,
     ) -> Option<Group> {
@@ -2647,138 +2742,166 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
         match s {
             S::Pig => {
                 let at = block(base);
-                if let Some(v) =
+                let variant =
                     self.level
                         .spawn_data()
                         .variants
                         .pig
-                        .select(&*self.level, at, self.random)
-                {
-                    m.extra.pig_variant = Some(v);
-                }
-                m.extra.pig_sound_variant = self
+                        .select(&*self.level, at, self.random);
+                let sound = self
                     .level
                     .spawn_data()
                     .variants
                     .pig_sound
                     .random(self.random);
-                self.ageable(m, base, g)
+                if let Some(species) = synced.species_mut() {
+                    if let Some(v) = variant {
+                        species.set_pig_variant(v);
+                    }
+                    if let Some(v) = sound {
+                        species.set_pig_sound_variant(v);
+                    }
+                }
+                self.ageable(m, base, synced, g)
             }
             S::Cow => {
                 let at = block(base);
-                if let Some(v) =
+                let variant =
                     self.level
                         .spawn_data()
                         .variants
                         .cow
-                        .select(&*self.level, at, self.random)
-                {
-                    m.extra.cow_variant = Some(v);
-                }
-                m.extra.cow_sound_variant = self
+                        .select(&*self.level, at, self.random);
+                let sound = self
                     .level
                     .spawn_data()
                     .variants
                     .cow_sound
                     .random(self.random);
-                self.ageable(m, base, g)
+                if let Some(species) = synced.species_mut() {
+                    if let Some(v) = variant {
+                        species.set_cow_variant(v);
+                    }
+                    if let Some(v) = sound {
+                        species.set_cow_sound_variant(v);
+                    }
+                }
+                self.ageable(m, base, synced, g)
             }
             S::Chicken => {
                 let at = block(base);
-                if let Some(v) =
+                let variant =
                     self.level
                         .spawn_data()
                         .variants
                         .chicken
-                        .select(&*self.level, at, self.random)
-                {
-                    m.extra.chicken_variant = Some(v);
-                }
-                m.extra.chicken_sound_variant = self
+                        .select(&*self.level, at, self.random);
+                let sound = self
                     .level
                     .spawn_data()
                     .variants
                     .chicken_sound
                     .random(self.random);
-                self.ageable(m, base, g)
+                if let Some(species) = synced.species_mut() {
+                    if let Some(v) = variant {
+                        species.set_chicken_variant(v);
+                    }
+                    if let Some(v) = sound {
+                        species.set_chicken_sound_variant(v);
+                    }
+                }
+                self.ageable(m, base, synced, g)
             }
             S::Cat => {
-                let g = self.ageable(m, base, g);
+                let g = self.ageable(m, base, synced, g);
                 let at = block(base);
-                if let Some(v) =
+                let variant =
                     self.level
                         .spawn_data()
                         .variants
                         .cat
-                        .select(&*self.level, at, self.random)
-                {
-                    m.extra.cat_variant = Some(v);
-                }
-                m.extra.cat_sound_variant = self
+                        .select(&*self.level, at, self.random);
+                let sound = self
                     .level
                     .spawn_data()
                     .variants
                     .cat_sound
                     .random(self.random);
+                if let Some(species) = synced.species_mut() {
+                    if let Some(v) = variant {
+                        species.set_cat_variant(v);
+                    }
+                    if let Some(v) = sound {
+                        species.set_cat_sound_variant(v);
+                    }
+                }
                 g
             }
             S::Wolf => {
-                let g = match g {
-                    Some(Group::Wolf(a, v)) => {
-                        m.extra.wolf_variant = Some(v);
-                        Some(Group::Wolf(a, v))
-                    }
+                let (g, variant) = match g {
+                    Some(Group::Wolf(a, v)) => (Some(Group::Wolf(a, v)), Some(v)),
                     other => {
                         let r = &self.level.spawn_data().variants.wolf;
                         let at = block(base);
                         match r.select(&*self.level, at, self.random) {
-                            Some(v) => {
-                                m.extra.wolf_variant = Some(v);
-                                Some(Group::Wolf(Ageable::babies(false), v))
-                            }
-                            None => other,
+                            Some(v) => (Some(Group::Wolf(Ageable::babies(false), v)), Some(v)),
+                            None => (other, None),
                         }
                     }
                 };
-                m.extra.wolf_sound_variant = self
+                let sound = self
                     .level
                     .spawn_data()
                     .variants
                     .wolf_sound
                     .random(self.random);
-                self.ageable(m, base, g)
+                if let Some(species) = synced.species_mut() {
+                    if let Some(v) = variant {
+                        species.set_wolf_variant(v);
+                    }
+                    if let Some(v) = sound {
+                        species.set_wolf_sound_variant(v);
+                    }
+                }
+                self.ageable(m, base, synced, g)
             }
             S::Frog => {
-                if let Some(v) = self.level.spawn_data().variants.frog.select(
+                let variant = self.level.spawn_data().variants.frog.select(
                     &*self.level,
                     block(base),
                     self.random,
-                ) {
-                    m.extra.frog_variant = Some(v);
+                );
+                if let Some(v) = variant
+                    && let Some(species) = synced.species_mut()
+                {
+                    species.set_frog_variant(v);
                 }
                 let jump = self.uniform(100, 140);
                 set_memory(m, "long_jump_cooling_down", i64::from(jump), i64::MAX);
-                self.ageable(m, base, g)
+                self.ageable(m, base, synced, g)
             }
             S::ZombieNautilus => {
                 let at = block(base);
-                if let Some(v) = self.level.spawn_data().variants.zombie_nautilus.select(
+                let variant = self.level.spawn_data().variants.zombie_nautilus.select(
                     &*self.level,
                     at,
                     self.random,
-                ) {
-                    m.extra.zombie_nautilus_variant = Some(v);
+                );
+                if let Some(v) = variant
+                    && let Some(species) = synced.species_mut()
+                {
+                    species.set_zombie_nautilus_variant(v);
                 }
                 let cooldown = self.uniform(2400, 3600);
                 set_memory(m, "attack_target_cooldown", i64::from(cooldown), i64::MAX);
                 m.extra.counter = cooldown;
-                self.ageable(m, base, g)
+                self.ageable(m, base, synced, g)
             }
             S::Nautilus => {
                 let cooldown = self.uniform(2400, 3600);
                 set_memory(m, "attack_target_cooldown", i64::from(cooldown), i64::MAX);
                 m.extra.counter = cooldown;
-                self.ageable(m, base, g)
+                self.ageable(m, base, synced, g)
             }
             S::Sheep => {
                 let climate = if self
@@ -2795,7 +2918,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     Climate::Temperate
                 };
                 m.extra.color = super::farm::sheep_color(climate, self.random);
-                self.ageable(m, base, g)
+                self.ageable(m, base, synced, g)
             }
             S::Rabbit => {
                 let at = block(base);
@@ -2812,7 +2935,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     _ => Group::Rabbit(Ageable::chance(1.0), variant),
                 };
                 m.extra.variant = variant;
-                self.ageable(m, base, Some(g))
+                self.ageable(m, base, synced, Some(g))
             }
             S::Horse => {
                 let (g, variant) = match g {
@@ -2825,13 +2948,13 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                 let markings = self.int(5) as u8;
                 m.extra.variant = variant;
                 m.extra.variant2 = markings;
-                self.horse(m, base, Some(g))
+                self.horse(m, base, synced, Some(g))
             }
             S::Llama | S::TraderLlama => {
                 let mut g = g;
                 if s == S::TraderLlama {
                     if reason == Reason::Event {
-                        set_age(m, base, 0, None);
+                        set_age(m, base, synced, 0, None);
                     }
                     if g.is_none() {
                         g = Some(Group::Ageable(Ageable::babies(false)));
@@ -2850,9 +2973,9 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                         Group::Llama(Ageable::babies(true), v)
                     }
                 };
-                self.horse(m, base, Some(g))
+                self.horse(m, base, synced, Some(g))
             }
-            S::Donkey | S::Mule | S::SkeletonHorse => self.horse(m, base, g),
+            S::Donkey | S::Mule | S::SkeletonHorse => self.horse(m, base, synced, g),
             S::ZombieHorse => {
                 if reason == Reason::Natural
                     && let Some(mut zombie) =
@@ -2863,23 +2986,23 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     self.ride(&mut zombie.2, &zombie.0, base.id.get());
                     self.created.push(zombie);
                 }
-                self.horse(m, base, g)
+                self.horse(m, base, synced, g)
             }
             S::Camel | S::CamelHusk => {
                 let now = self.level.game_time();
                 m.extra.pose_change_tick = (now - 52 - 1).max(0);
                 super::camel::stand_up_instantly(m);
-                self.horse(m, base, g)
+                self.horse(m, base, synced, g)
             }
             S::Goat => {
                 goat_init_memories(m, self.random);
-                m.extra.screaming = self.random.next_double() < 0.02;
-                age_boundary_reached(m, base, None);
+                set_goat_screaming(synced, self.random.next_double() < 0.02);
+                age_boundary_reached(m, base, synced, None);
                 if !m.is_baby() && self.float() < 0.1 {
                     let left = self.random.next_boolean();
-                    m.extra.lost_horns[usize::from(!left)] = true;
+                    lose_goat_horn(synced, left);
                 }
-                self.ageable(m, base, g)
+                self.ageable(m, base, synced, g)
             }
             S::Panda => {
                 let main = panda_gene(self.int(16));
@@ -2887,11 +3010,19 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                 m.extra.variant = main;
                 m.extra.variant2 = hidden;
                 super::panda::set_attributes(m);
-                self.ageable(m, base, g.or(Some(Group::Ageable(Ageable::chance(0.2)))))
+                self.ageable(
+                    m,
+                    base,
+                    synced,
+                    g.or(Some(Group::Ageable(Ageable::chance(0.2)))),
+                )
             }
-            S::PolarBear | S::Ocelot => {
-                self.ageable(m, base, g.or(Some(Group::Ageable(Ageable::chance(1.0)))))
-            }
+            S::PolarBear | S::Ocelot => self.ageable(
+                m,
+                base,
+                synced,
+                g.or(Some(Group::Ageable(Ageable::chance(1.0)))),
+            ),
             S::Fox => {
                 let at = block(base);
                 let mut variant = u8::from(self.level.biome_tag("minecraft:spawns_snow_foxes", at));
@@ -2906,14 +3037,19 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                 };
                 m.extra.variant = variant;
                 if baby {
-                    set_age(m, base, -24000, None);
+                    set_age(m, base, synced, -24000, None);
                 }
                 self.populate(m);
-                self.ageable(m, base, Some(g))
+                self.ageable(m, base, synced, Some(g))
             }
             S::Parrot => {
                 m.extra.variant = self.int(5) as u8;
-                self.ageable(m, base, g.or(Some(Group::Ageable(Ageable::babies(false)))))
+                self.ageable(
+                    m,
+                    base,
+                    synced,
+                    g.or(Some(Group::Ageable(Ageable::babies(false)))),
+                )
             }
             S::Axolotl => {
                 if reason == Reason::Bucket {
@@ -2935,21 +3071,29 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     m.extra.variant = types[self.int(2) as usize];
                 }
                 if baby {
-                    set_age(m, base, -24000, None);
+                    set_age(m, base, synced, -24000, None);
                 }
-                self.ageable(m, base, Some(g))
+                self.ageable(m, base, synced, Some(g))
             }
-            S::Squid | S::GlowSquid => {
-                self.ageable(m, base, g.or(Some(Group::Ageable(Ageable::chance(0.05)))))
-            }
+            S::Squid | S::GlowSquid => self.ageable(
+                m,
+                base,
+                synced,
+                g.or(Some(Group::Ageable(Ageable::chance(0.05)))),
+            ),
             S::Dolphin => {
-                m.air = 4800;
+                synced.set_air(4800);
                 m.head_pitch = 0.0;
-                self.ageable(m, base, g.or(Some(Group::Ageable(Ageable::chance(0.1)))))
+                self.ageable(
+                    m,
+                    base,
+                    synced,
+                    g.or(Some(Group::Ageable(Ageable::chance(0.1)))),
+                )
             }
             S::Turtle => {
                 m.extra.home = Some(block(base));
-                self.ageable(m, base, g)
+                self.ageable(m, base, synced, g)
             }
             S::Villager | S::WanderingTrader => {
                 if s == S::Villager {
@@ -2958,37 +3102,42 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     }
                     self.villager_type(m, base);
                 }
-                self.ageable(m, base, g.or(Some(Group::Ageable(Ageable::babies(false)))))
+                self.ageable(
+                    m,
+                    base,
+                    synced,
+                    g.or(Some(Group::Ageable(Ageable::babies(false)))),
+                )
             }
             S::Hoglin => {
                 if self.float() < 0.2 {
-                    set_baby(m, base, true);
+                    set_baby(m, base, synced, true);
                 }
-                self.ageable(m, base, g)
+                self.ageable(m, base, synced, g)
             }
             S::Zoglin => {
                 if self.float() < 0.2 {
-                    set_baby(m, base, true);
+                    set_baby(m, base, synced, true);
                 }
-                self.mob(m, g)
+                self.mob(m, synced, g)
             }
-            S::Strider => self.strider(m, base, g),
+            S::Strider => self.strider(m, base, synced, g),
             S::Slime | S::MagmaCube | S::SulfurCube => {
                 let g = if s == S::SulfurCube {
                     g
                 } else {
                     g.or(Some(Group::Ageable(Ageable::babies(false))))
                 };
-                let g = self.ageable(m, base, g);
+                let g = self.ageable(m, base, synced, g);
                 if s == S::SulfurCube {
                     let size = if m.is_baby() { 1 } else { 2 };
-                    sulfur_size(m, size);
+                    sulfur_size(m, synced, size);
                 } else {
                     let mut scale = self.int(3);
                     if scale < 2 && self.float() < 0.5 * self.special() {
                         scale += 1;
                     }
-                    cube_size(m, 1 << scale);
+                    cube_size(m, synced, 1 << scale);
                 }
                 g
             }
@@ -3006,7 +3155,7 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                     };
                 }
                 let given = g;
-                self.mob(m, None);
+                self.mob(m, synced, None);
                 let g = match given {
                     None => Group::School(base.id.get(), None),
                     Some(Group::School(leader, v)) => {
@@ -3038,72 +3187,78 @@ impl<L: FinalizeLevel + ?Sized, R: RandomSource> Ctx<'_, L, R> {
                 m.extra.variant3 = c;
                 Some(g)
             }
-            S::Zombie | S::ZombifiedPiglin => self.zombie(m, base, g, reason),
+            S::Zombie | S::ZombifiedPiglin => self.zombie(m, base, synced, g, reason),
             S::ZombieVillager => {
                 // `ZombieVillager.finalizeSpawn` chooses the villager type and
                 // nothing else: the profession came from the constructor.
                 self.villager_type(m, base);
                 // The profession is drawn at construction, not finalizeSpawn.
-                self.zombie(m, base, g, reason)
+                self.zombie(m, base, synced, g, reason)
             }
-            S::Husk => self.husk(m, base, g, reason),
-            S::Drowned => self.drowned(m, base, g, reason),
-            s if skeleton(s) => self.skeleton(m, g),
-            S::Spider => self.spider(m, base, g, reason),
+            S::Husk => self.husk(m, base, synced, g, reason),
+            S::Drowned => self.drowned(m, base, synced, g, reason),
+            s if skeleton(s) => self.skeleton(m, synced, g),
+            S::Spider => self.spider(m, base, synced, g, reason),
             // CaveSpider.finalizeSpawn returns at once.
             S::CaveSpider => g,
             S::Pillager => {
                 self.populate(m);
                 self.enchant(m);
-                self.raider(m, g, reason)
+                self.raider(m, synced, g, reason)
             }
             S::Vindicator => {
-                let g = self.raider(m, g, reason);
+                let g = self.raider(m, synced, g, reason);
                 self.populate(m);
                 self.enchant(m);
                 g
             }
             S::Illusioner => {
                 set_item(m, MAINHAND, "minecraft:bow");
-                self.raider(m, g, reason)
+                self.raider(m, synced, g, reason)
             }
-            s if raider(s) => self.raider(m, g, reason),
-            S::Piglin => self.piglin(m, base, g, reason),
+            s if raider(s) => self.raider(m, synced, g, reason),
+            S::Piglin => self.piglin(m, base, synced, g, reason),
             S::PiglinBrute => {
                 let home = block(base);
                 m.extra.home = Some(home);
                 set_memory(m, "home", 0, i64::MAX);
                 self.populate(m);
-                self.mob(m, g)
+                self.mob(m, synced, g)
             }
             S::Vex => {
                 self.populate(m);
                 self.enchant(m);
-                self.mob(m, g)
+                self.mob(m, synced, g)
             }
             S::Warden => {
-                super::warden::finalize(m, base, reason == Reason::Triggered, &mut Vec::new());
+                super::warden::finalize(
+                    m,
+                    base,
+                    synced.read(),
+                    reason == Reason::Triggered,
+                    &mut Vec::new(),
+                );
                 set_memory(m, "dig_cooldown", 0, 1200);
                 if reason == Reason::Triggered {
                     set_memory(m, "is_emerging", 0, super::warden::EMERGE_DURATION);
                 }
-                self.mob(m, g)
+                self.mob(m, synced, g)
             }
             S::Phantom => {
                 let at = block(base);
                 m.extra.home = Some([at[0], at[1] + 5, at[2]]);
                 m.extra.size = 0;
-                self.mob(m, g)
+                self.mob(m, synced, g)
             }
             S::Shulker => {
                 m.yaw = 0.0;
                 m.head_yaw = 0.0;
                 m.previous_yaw = 0.0;
                 m.previous_head_yaw = 0.0;
-                self.mob(m, g)
+                self.mob(m, synced, g)
             }
-            _ if ageable(s) => self.ageable(m, base, g),
-            _ => self.mob(m, g),
+            _ if ageable(s) => self.ageable(m, base, synced, g),
+            _ => self.mob(m, synced, g),
         }
     }
 }
@@ -3115,10 +3270,11 @@ pub fn finalize<L: FinalizeLevel + ?Sized, R: RandomSource>(
     base: &mut EntityBase,
     _cold: &mut ColdBase,
     m: &mut Mob,
+    synced: &mut MobSyncedWork,
     reason: Reason,
     g: Option<Group>,
 ) -> Option<Group> {
-    cx.finalize(m, base, reason, g)
+    cx.finalize(m, base, synced, reason, g)
 }
 
 fn block(base: &EntityBase) -> [i32; 3] {
@@ -3164,11 +3320,11 @@ pub(crate) fn panda_variant(main: u8, hidden: u8) -> u8 {
 }
 /// `AbstractCubeMob.setSize(size, true)` for slimes and magma cubes.
 /// `SulfurCube.setSize(size, true)`.
-fn sulfur_size(m: &mut Mob, size: i32) {
-    super::sulfur_cube::set_size(m, size, true);
+fn sulfur_size(m: &mut Mob, synced: &mut MobSyncedWork, size: i32) {
+    super::sulfur_cube::set_size(m, synced, size, true);
 }
-fn cube_size(m: &mut Mob, size: i32) {
-    super::cube::set_size(m, size);
+fn cube_size(m: &mut Mob, synced: &mut MobSyncedWork, size: i32) {
+    super::cube::set_size(m, synced, size);
 }
 /// The index the game keeps for an enum variant species (`Mooshroom`, `Fox`,
 /// `Horse`, `Llama`, `TraderLlama`).
@@ -3199,41 +3355,43 @@ pub fn variant_component(m: &Mob) -> Option<(&'static str, String)> {
 /// for species whose variants are registry holders.
 pub fn variant_component_in(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: &super::variants::VariantTables,
 ) -> Option<(&'static str, String)> {
+    let species = synced.species();
     match m.species() {
         Species::Wolf => {
-            let r = m.wolf_variant(&variants.wolf)?;
+            let r = species?.wolf_variant()?;
             let id = variants.wolf.id(r)?;
             Some(("minecraft:wolf/variant", id.to_owned()))
         }
         Species::Cat => {
-            let r = m.cat_variant(&variants.cat)?;
+            let r = species?.cat_variant()?;
             let id = variants.cat.id(r)?;
             Some(("minecraft:cat/variant", id.to_owned()))
         }
         Species::Pig => {
-            let r = m.pig_variant(&variants.pig)?;
+            let r = species?.pig_variant()?;
             let id = variants.pig.id(r)?;
             Some(("minecraft:pig/variant", id.to_owned()))
         }
         Species::Cow => {
-            let r = m.cow_variant(&variants.cow)?;
+            let r = species?.cow_variant()?;
             let id = variants.cow.id(r)?;
             Some(("minecraft:cow/variant", id.to_owned()))
         }
         Species::Chicken => {
-            let r = m.chicken_variant(&variants.chicken)?;
+            let r = species?.chicken_variant()?;
             let id = variants.chicken.id(r)?;
             Some(("minecraft:chicken/variant", id.to_owned()))
         }
         Species::Frog => {
-            let r = m.frog_variant(&variants.frog)?;
+            let r = species?.frog_variant()?;
             let id = variants.frog.id(r)?;
             Some(("minecraft:frog/variant", id.to_owned()))
         }
         Species::ZombieNautilus => {
-            let r = m.zombie_nautilus_variant(&variants.zombie_nautilus)?;
+            let r = species?.zombie_nautilus_variant()?;
             let id = variants.zombie_nautilus.id(r)?;
             Some(("minecraft:zombie_nautilus/variant", id.to_owned()))
         }
@@ -3441,7 +3599,14 @@ mod tests {
             0.0,
         );
         assert!(!child.is_baby());
-        spawn_egg_offspring(&mut child.mob, &mut child.base, Species::Cow, 3, 0);
+        spawn_egg_offspring(
+            &mut child.mob,
+            &mut child.base,
+            &mut child.synced,
+            Species::Cow,
+            3,
+            0,
+        );
         // The offspring is a baby of the mob's kind.
         assert!(child.is_baby());
         // It keeps the parent's variant.
@@ -3684,7 +3849,11 @@ mod tests {
         fn halloween(&self) -> bool {
             false
         }
-        fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
+        fn create(
+            &mut self,
+            _: &str,
+            _: Reason,
+        ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
             None
         }
         fn spawn_data(&self) -> SpawnData<'_> {
@@ -3797,6 +3966,7 @@ mod tests {
                 &mut t.base,
                 &mut cold,
                 &mut t.mob,
+                &mut t.synced,
                 Reason::Natural,
                 None,
             );
@@ -3883,6 +4053,7 @@ mod tests {
                 &mut t.base,
                 &mut cold,
                 &mut t.mob,
+                &mut t.synced,
                 Reason::Natural,
                 None,
             );

@@ -36,11 +36,15 @@ impl ServerGame<'_> {
             .collect();
         for key in keys {
             let lv = &lp.common.lv;
-            let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+            let (Some(m), Some(base), Some(synced)) = (
+                lv.bodies.mobs.get(key),
+                lv.store.base(key),
+                sunrise_sim::mobs::mob_synced_ref(&lv.store, key),
+            ) else {
                 continue;
             };
             if m.species() != Species::Panda
-                || !m.alive()
+                || !synced.alive()
                 || !self.common.creatures.ticked.contains(&base.id.get())
             {
                 continue;
@@ -104,10 +108,13 @@ impl ServerGame<'_> {
         item: &str,
     ) -> bool {
         let creative = lp.common.pl.creative;
-        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
+        let Some(base) = lp.common.lv.store.base(key).copied() else {
             return false;
         };
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return false;
+        };
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
             return false;
         };
         if panda::scared(m) {
@@ -127,16 +134,15 @@ impl ServerGame<'_> {
         let id = base.id.get();
         let mut dropped = None;
         let mut loved = false;
-        let mut aged = false;
+        let mut age_seconds = None;
         if m.is_baby() {
             // Panda.mobInteract: a baby an age lock holds back passes.
-            if !sunrise_sim::mobs::ai::can_age_up(m) {
+            if !sunrise_sim::mobs::ai::can_age_up(m, synced) {
                 return false;
             }
             // ageUp((int) (-getAge() / 20 * 0.1F), true).
             let seconds = ((-m.extra.age / 20) as f32 * 0.1) as i32;
-            sunrise_sim::mobs::ai::age_up(m, &mut base, seconds, true);
-            aged = true;
+            age_seconds = Some(seconds);
         } else if m.extra.age == 0 && m.extra.in_love <= 0 {
             m.extra.in_love = 600;
             m.extra.love_player = true;
@@ -155,8 +161,10 @@ impl ServerGame<'_> {
             }
             panda::hold(m, item, 1, false);
         }
-        if aged {
-            self.commit_base(lp, key, &base);
+        if let Some(seconds) = age_seconds {
+            self.with_mob_turn(lp, key, |t| {
+                sunrise_sim::mobs::ai::age_up(t.mob, t.base, t.synced, seconds, true)
+            });
         }
         if loved {
             self.server
@@ -198,13 +206,14 @@ impl ServerGame<'_> {
                 .iter()
                 .filter_map(|(key, m)| {
                     let base = lv.store.base(key)?;
+                    let synced = sunrise_sim::mobs::mob_synced_ref(&lv.store, key)?;
                     (m.species() == Species::Panda
                         && !m.is_baby()
                         && m.ground.on_ground
                         && !m.fluids.in_water
                         && panda::can_perform_action(m, panda::scared(m))
                         && area.intersects(m.bounds(base)))
-                    .then(|| (key, f64::from(m.jump_power(base, &w))))
+                    .then(|| (key, f64::from(m.jump_power(base, synced, &w))))
                 })
                 .collect()
         };

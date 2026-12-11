@@ -501,16 +501,16 @@ pub(crate) mod tests {
                 let before = index.lock().unwrap().snapshot(&key);
                 game.mob_placed(lp, 71, &ItemStack::new("minecraft:axolotl_bucket", 1))
                     .unwrap();
-                assert!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 71).unwrap())
-                        .unwrap()
-                        .extra
-                        .from_bucket
-                );
+                let mob_view = sunrise_sim::mobs::mob_read(
+                    &lp.common.lv.bodies.mobs,
+                    &lp.common.lv.store,
+                    entity_key(lp, 71).unwrap(),
+                )
+                .unwrap();
+                assert!(sunrise_sim::mobs::aquatic::from_bucket(
+                    mob_view.mob,
+                    mob_view.synced
+                ));
                 assert_eq!(
                     lp.common
                         .lv

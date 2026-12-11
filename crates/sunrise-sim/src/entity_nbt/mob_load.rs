@@ -3,13 +3,13 @@ use super::*;
 use crate::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use mod_api::EntityId;
 
-/// The base and mob a saved compound describes; without a `registry` a block-state field is left out.
+/// The base, mob and synced slots a saved compound describes; without a `registry` a block-state field is left out.
 pub fn mob_from_nbt(
     tag: &Tag,
     types: &HashMap<String, Arc<MobType>>,
     id: u32,
     registry: Option<&BlockRegistry>,
-) -> Option<(EntityBase, Mob)> {
+) -> Option<(EntityBase, Mob, MobSyncedWork)> {
     let kind = types.get(&kind(tag)?)?.clone();
     let position = loaded_mob_position(tag);
     let random = crate::mobs::entity_random(id, position);
@@ -22,7 +22,7 @@ pub fn mob_from_nbt_remote(
     types: &HashMap<String, Arc<MobType>>,
     id: u32,
     registry: Option<&BlockRegistry>,
-) -> Option<(EntityBase, Mob)> {
+) -> Option<(EntityBase, Mob, MobSyncedWork)> {
     let kind = types.get(&kind(tag)?)?.clone();
     let position = loaded_mob_position(tag);
     let random = crate::mobs::entity_random(id, position);
@@ -36,7 +36,7 @@ pub fn mob_from_nbt_deferred(
     base: &mut EntityBase,
     registry: &BlockRegistry,
     random: sunrise_core::random::LegacyRandom,
-) -> Mob {
+) -> (Mob, MobSyncedWork) {
     mob_from_nbt_at(tag, kind, base, Some(registry), random, false)
 }
 
@@ -52,7 +52,7 @@ fn load_with_base(
     registry: Option<&BlockRegistry>,
     random: sunrise_core::random::LegacyRandom,
     authoritative: bool,
-) -> Option<(EntityBase, Mob)> {
+) -> Option<(EntityBase, Mob, MobSyncedWork)> {
     let mut base = EntityBase::new(
         EntityId::new(id)?,
         kind.type_key,
@@ -60,8 +60,8 @@ fn load_with_base(
         loaded_mob_position(tag),
         DEFAULT_MAX_AIR,
     );
-    let mob = mob_from_nbt_at(tag, kind, &mut base, registry, random, authoritative);
-    Some((base, mob))
+    let (mob, synced) = mob_from_nbt_at(tag, kind, &mut base, registry, random, authoritative);
+    Some((base, mob, synced))
 }
 
 /// `mob_from_nbt` for a mob with its own random given (`Mob::with_random`).
@@ -71,7 +71,7 @@ pub fn mob_from_nbt_with_random(
     id: u32,
     registry: Option<&BlockRegistry>,
     random: sunrise_core::random::LegacyRandom,
-) -> Option<(EntityBase, Mob)> {
+) -> Option<(EntityBase, Mob, MobSyncedWork)> {
     let kind = types.get(&kind(tag)?)?.clone();
     load_with_base(tag, kind, id, registry, random, true)
 }

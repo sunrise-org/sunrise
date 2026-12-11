@@ -192,7 +192,8 @@ mod tests {
             .unwrap()
             .clone();
         let mut mob = Mob::new(kind, 0.0);
-        mob.health = health;
+        let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+        synced.set_health(health);
         let state = raider::state_mut(&mut mob);
         state.raid_id = Some(raid);
         state.wave = wave;
@@ -203,7 +204,13 @@ mod tests {
             Vec3::new(5.0, 70.0, 5.0),
             sunrise_sim::store::base::DEFAULT_MAX_AIR,
         );
-        game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
+        game.admit_new_mob_with_synced(
+            lp,
+            base,
+            sunrise_sim::store::cold::ColdBase::new(),
+            mob,
+            &synced,
+        );
     }
 
     #[test]

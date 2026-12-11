@@ -219,11 +219,7 @@ impl crate::game::ServerGame<'_> {
             key = next;
         }
         let mob = lv.bodies.mobs.get(key)?;
-        let moved = lv
-            .store
-            .base(key)?
-            .position()
-            .subtract(mob.previous_position());
+        let moved = lv.store.base(key)?.position().subtract(mob.previous);
         Some(moved.scale(20.0).scale(1.0 / 20.0))
     }
 

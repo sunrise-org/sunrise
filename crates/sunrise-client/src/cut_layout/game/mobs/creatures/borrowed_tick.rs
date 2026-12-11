@@ -89,11 +89,14 @@ pub(crate) mod off_level_tests {
                     DEFAULT_MAX_AIR,
                 );
                 let mut child = Mob::new(pig, 0.0);
-                child.no_ai = true;
                 child.age = 19;
                 child.fire_ticks = 20;
                 game.admit_new_mob(lp, parent_base, ColdBase::new(), parent);
-                game.admit_new_mob(lp, child_base, ColdBase::new(), child);
+                let child_key = game.admit_new_mob(lp, child_base, ColdBase::new(), child);
+                game.with_mob_synced(lp, child_key, |w| {
+                    w.set_no_ai(true);
+                })
+                .unwrap();
                 assert!(game.try_mount_mob(lp, 73, 72));
                 game.tick_creature_entities(lp).unwrap();
                 let child = game.mob_object(lp, 73).unwrap();

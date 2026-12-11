@@ -10,6 +10,7 @@ use {
     sunrise_sim::{
         entity_solids::{Mover as SolidRule, Solids},
         lan::track::settings::settings_for_kind,
+        mobs::MobEntityMut,
         store::{base::EntityBase, key::EntityKey, occupant::ClientOccupant},
     },
     sunrise_world::linear_interpolation::LinearInterpolation,
@@ -208,7 +209,10 @@ impl crate::game::ClientGame<'_> {
             .filter(|&(other, m)| {
                 riding.root_of(ClientOccupant(other)) != stack && solids.takes(m.solid_kind())
             })
-            .filter_map(|(other, m)| Some(m.solid_candidate(view.base(other)?, &rides)))
+            .filter_map(|(other, m)| {
+                let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, other)?;
+                Some(m.solid_candidate(view.base(other)?, synced, &rides))
+            })
             .filter(|candidate| solids.accepts(candidate, || None))
             .map(|candidate| candidate.bounds)
             .collect()
@@ -478,7 +482,16 @@ impl crate::game::ClientGame<'_> {
                             },
                         );
                     }
-                    let _ = m.update_retained_ground(
+                    let Some(synced) =
+                        sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+                    else {
+                        return;
+                    };
+                    let _ = MobEntityMut {
+                        mob: &mut *m,
+                        synced,
+                    }
+                    .update_retained_ground(
                         &moved,
                         &lp.common.lv.world,
                         self.common.collision,
@@ -504,7 +517,16 @@ impl crate::game::ClientGame<'_> {
                 }
                 // ClientPacketListener sets onGround after moving or queuing interpolation.
                 if let Some(now) = self.client.replica_store.view().base(key).copied() {
-                    let _ = m.update_retained_ground(
+                    let Some(synced) =
+                        sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+                    else {
+                        return;
+                    };
+                    let _ = MobEntityMut {
+                        mob: &mut *m,
+                        synced,
+                    }
+                    .update_retained_ground(
                         &now,
                         &lp.common.lv.world,
                         self.common.collision,

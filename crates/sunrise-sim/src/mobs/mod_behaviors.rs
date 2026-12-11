@@ -5,7 +5,7 @@
 //! `Brain.tick`'s own order. A brain with no mod behaviors keeps an empty
 //! list: nothing of this module runs, and the species' random streams stay
 //! exactly as they were.
-use super::{Mob, MobWorld, Species, brain::Timed, part_goals::BehaviorOp};
+use super::{Mob, MobSyncedRef, MobWorld, Species, brain::Timed, part_goals::BehaviorOp};
 use crate::store::base::EntityBase;
 use mod_api::{BehaviorRegistrarBackend, RegisteredBehavior};
 use sunrise_core::random::RandomSource;
@@ -74,13 +74,14 @@ impl ModBehavior {
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld<'_>,
         op: BehaviorOp,
     ) -> Option<bool> {
         let behavior = self.behavior.as_mut()?;
         let host = w.goal_host?;
         let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            host.run_behavior(behavior, m, base, w, op, self.mod_id, self.part)
+            host.run_behavior(behavior, m, base, synced, w, op, self.mod_id, self.part)
         }));
         match answer {
             Ok(answer) => answer,
@@ -99,6 +100,7 @@ impl ModBehavior {
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld<'_>,
         lr: &mut impl RandomSource,
         now: i64,
@@ -107,33 +109,46 @@ impl ModBehavior {
             return false;
         }
         if !self
-            .run(m, base, w, BehaviorOp::CheckExtraStartConditions)
+            .run(m, base, synced, w, BehaviorOp::CheckExtraStartConditions)
             .unwrap_or(false)
         {
             return false;
         }
         self.t.begin(lr, now);
-        self.run(m, base, w, BehaviorOp::Start);
+        self.run(m, base, synced, w, BehaviorOp::Start);
         self.t.running
     }
     /// `BehaviorControl.tickOrStop`: while the duration holds and the mod's
     /// `can_still_use` answers yes, `tick`; else `doStop`.
-    pub fn tick_or_stop(&mut self, m: &mut Mob, base: &mut EntityBase, w: &MobWorld<'_>, now: i64) {
+    pub fn tick_or_stop(
+        &mut self,
+        m: &mut Mob,
+        base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld<'_>,
+        now: i64,
+    ) {
         let still = !self.t.timed_out(now)
             && self
-                .run(m, base, w, BehaviorOp::CanStillUse)
+                .run(m, base, synced, w, BehaviorOp::CanStillUse)
                 .unwrap_or(false);
         if still {
-            self.run(m, base, w, BehaviorOp::Tick);
+            self.run(m, base, synced, w, BehaviorOp::Tick);
         } else {
-            self.do_stop(m, base, w);
+            self.do_stop(m, base, synced, w);
         }
     }
     /// `BehaviorControl.doStop`, and what `Brain.stopAll` reaches a brain's
     /// list with: `stop` unless the behavior is already gone.
-    pub fn do_stop(&mut self, m: &mut Mob, base: &mut EntityBase, w: &MobWorld<'_>) {
+    pub fn do_stop(
+        &mut self,
+        m: &mut Mob,
+        base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld<'_>,
+    ) {
         self.t.running = false;
-        self.run(m, base, w, BehaviorOp::Stop);
+        self.run(m, base, synced, w, BehaviorOp::Stop);
     }
     /// `Brain.resetIfStop`'s shape for a brain the mob grew out of: stopped
     /// without a callback, the behavior dropped.

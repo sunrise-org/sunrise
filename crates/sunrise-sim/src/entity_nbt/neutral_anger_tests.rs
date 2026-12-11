@@ -1,4 +1,5 @@
 use super::*;
+use crate::mobs::MobSyncedWork;
 use crate::store::base::EntityBase;
 
 fn body(m: &Mob, uuid: [i32; 4]) -> EntityBase {
@@ -29,6 +30,7 @@ fn a_neutral_mobs_anger_survives_the_save() {
     let tag = mob_to_nbt(
         &m,
         &body(&m, [1, 2, 3, 4]),
+        MobSyncedWork::for_mob(&m, None).read(),
         None,
         None,
         |_| None,
@@ -36,7 +38,7 @@ fn a_neutral_mobs_anger_survives_the_save() {
     );
     assert_eq!(number(tag.get("anger_end_time")), Some(3000));
     assert!(tag.get("angry_at").is_some());
-    let (_, back) = mob_from_nbt(&tag, &types, 2, None).unwrap();
+    let (_, back, _) = mob_from_nbt(&tag, &types, 2, None).unwrap();
     assert_eq!(back.extra.anger_end, 3000);
     assert_eq!(back.extra.angry_at, Some(crate::mobs::Who::Player));
     // An iron golem angry at a monster: the target's UUID comes back as anger at a mob, and is written back as it was read.
@@ -47,6 +49,7 @@ fn a_neutral_mobs_anger_survives_the_save() {
     let mut raw = mob_to_nbt(
         &golem,
         &golem_base,
+        MobSyncedWork::for_mob(&golem, None).read(),
         None,
         None,
         |_| None,
@@ -55,11 +58,12 @@ fn a_neutral_mobs_anger_survives_the_save() {
     if let Tag::Compound(map) = &mut raw {
         map.insert("angry_at".into(), Tag::IntArray(vec![9, 8, 7, 6]));
     }
-    let (back_base, back) = mob_from_nbt(&raw, &types, 5, None).unwrap();
+    let (back_base, back, back_synced) = mob_from_nbt(&raw, &types, 5, None).unwrap();
     assert_eq!(back.extra.angry_at, Some(crate::mobs::Who::Mob(0)));
     let again = mob_to_nbt(
         &back,
         &back_base,
+        back_synced.read(),
         Some(&raw),
         None,
         |_| None,
@@ -75,6 +79,7 @@ fn a_neutral_mobs_anger_survives_the_save() {
     let again = mob_to_nbt(
         &calm,
         &back_base,
+        back_synced.read(),
         Some(&raw),
         None,
         |_| None,
@@ -86,6 +91,7 @@ fn a_neutral_mobs_anger_survives_the_save() {
     let tag = mob_to_nbt(
         &pig,
         &body(&pig, [1, 2, 3, 5]),
+        MobSyncedWork::for_mob(&pig, None).read(),
         None,
         None,
         |_| None,

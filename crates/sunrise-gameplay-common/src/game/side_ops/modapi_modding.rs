@@ -83,6 +83,15 @@ pub trait ModapiModdingSideGameExt<'__sg>: crate::game::SideGame<'__sg> {
     }
 
     #[inline(always)]
+    fn side_mob_synced<'__side_g>(
+        &'__side_g self,
+        lp: &'__side_g crate::game::Turn<Self::TurnSide>,
+        key: EntityKey,
+    ) -> Option<sunrise_sim::mobs::MobSyncedRef<'__side_g>> {
+        <Self::State as SideOps>::side_mob_synced(lp, self, key)
+    }
+
+    #[inline(always)]
     fn side_entity_key_of_wire(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
@@ -814,6 +823,12 @@ pub trait SideOps: Sized + crate::game::HasTurn {
         game: &'a Self::Game<'_>,
         key: EntityKey,
     ) -> Option<&'a EntityBase>;
+    /// The synced mob slots of `key` in this side's store (server `lv.store`, client replica store).
+    fn side_mob_synced<'a>(
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+        game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<sunrise_sim::mobs::MobSyncedRef<'a>>;
     /// The store key wire id `id` names in this side's store: none for a server player body or a dragon part; a client's player replicas have one.
     fn side_entity_key_of_wire(
         lp: &crate::game::Turn<Self::TurnSide>,

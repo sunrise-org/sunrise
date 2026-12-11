@@ -1227,11 +1227,15 @@ fn server_shield_keeps_zombie_health(
 ) {
     place_server_player(game, lp, [0.5, 64.0, 0.5], 0.0, 0.0);
     let zombie = admit_server_mob(game, lp, 220, "minecraft:zombie", Vec3::new(0.5, 64.5, 2.8));
-    let zombie_hp = lp.common.lv.bodies.mobs.get(zombie).unwrap().health;
+    let zombie_hp = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombie)
+        .unwrap()
+        .health();
     shield(game, lp);
     game.attack(lp);
     assert_eq!(
-        lp.common.lv.bodies.mobs.get(zombie).unwrap().health,
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombie)
+            .unwrap()
+            .health(),
         zombie_hp,
         "{what} in front must shield zombie from melee attack"
     );

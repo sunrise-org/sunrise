@@ -641,9 +641,11 @@ fn a_foxs_later_custom_effect_keeps_the_original_user_and_stack_after_discard() 
                     Vec3::new(8.5, 64.0, 8.5),
                     DEFAULT_MAX_AIR,
                 );
+                let fox_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&fox, None);
                 let decision = sunrise_sim::mobs::fox::decide_consumption(
                     &fox,
                     &base,
+                    fox_synced.read(),
                     &sunrise_gameplay::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,

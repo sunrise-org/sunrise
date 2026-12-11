@@ -395,7 +395,12 @@ impl crate::game::ClientGame<'_> {
             let Some(base) = self.client.replica_store.base(key) else {
                 continue;
             };
-            if !m.alive() || !matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+            else {
+                continue;
+            };
+            if !synced.alive() || !matches!(m.species(), Species::Guardian | Species::ElderGuardian)
+            {
                 continue;
             }
             let p = base.position();

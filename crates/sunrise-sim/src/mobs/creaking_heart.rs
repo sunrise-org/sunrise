@@ -5,7 +5,7 @@
 //! trails and spreads resin over the logs. The game and the mob AI probe
 //! both tick hearts through this module; the host applies the block changes
 //! and plays what it reports.
-use super::{Mob, MobEvent, MobType, MobWorld, creaking};
+use super::{Mob, MobEvent, MobSyncedWork, MobTurn, MobType, MobWorld, creaking};
 use crate::store::base::EntityBase;
 use crate::{collisions::SceneCollisions, containers::CreakingHeart};
 use std::sync::Arc;
@@ -59,15 +59,15 @@ pub enum HeartEvent {
 /// The mobs a heart sees and the creakings it spawns.
 pub trait HeartHost {
     fn mob(&self, id: u32) -> Option<(&Mob, &EntityBase)>;
-    fn mob_mut(&mut self, id: u32) -> Option<(&mut Mob, &mut EntityBase)>;
+    fn mob_mut(&mut self, id: u32) -> Option<MobTurn<'_>>;
     /// The loaded mob with this UUID.
     fn mob_for_uuid(&self, uuid: [i32; 4]) -> Option<u32>;
     /// The creaking's entity type.
     fn creaking_type(&self) -> Option<Arc<MobType>>;
     /// A new mob of the type (the next entity id, its construction-time UUID, its random seeded).
     fn create_mob(&mut self, kind: Arc<MobType>, at: Vec3) -> (u32, [i32; 4], Mob);
-    /// `Level.addFreshEntity`.
-    fn add_mob(&mut self, id: u32, uuid: [i32; 4], at: Vec3, m: Mob);
+    /// `Level.addFreshEntity`, with the mob's synced slots.
+    fn add_mob(&mut self, id: u32, uuid: [i32; 4], at: Vec3, m: Mob, synced: MobSyncedWork);
     /// `ServerLevel.isSpawningMonsters` (rules and difficulty).
     fn spawning_monsters(&self) -> bool;
 }
@@ -188,15 +188,20 @@ pub fn remove_protector(
     let Some(id) = protector(heart, host) else {
         return;
     };
-    if let Some((m, base)) = host.mob_mut(id) {
+    if let Some(t) = host.mob_mut(id) {
         let mut events = Vec::new();
         if by_player {
             // creakingDeathEffects, setTearingDown, setHealth(0).
-            creaking::set_tearing_down(m);
-            m.health = 0.0;
-            m.voice(base, "entity.creaking.twitch", &mut events);
+            creaking::set_tearing_down(t.mob);
+            t.synced.set_health(0.0);
+            t.mob.voice(
+                t.base,
+                t.synced.read(),
+                "entity.creaking.twitch",
+                &mut events,
+            );
         } else {
-            creaking::tear_down(m, base, &mut events);
+            creaking::tear_down(t.mob, t.base, t.synced.read(), &mut events);
         }
         out.extend(events.into_iter().map(HeartEvent::Mob));
     }
@@ -447,6 +452,7 @@ fn spawn_protector(
         m.body_yaw = yaw;
         base.yaw = yaw;
         finalize_spawn(&mut m, lr);
+        let synced = MobSyncedWork::for_mob(&m, None);
         // Mob.checkSpawnRules (always true for a creaking) and
         // checkSpawnObstruction (no liquid in the box).
         if liquid_in(w, m.bounds(&base)) {
@@ -455,7 +461,7 @@ fn spawn_protector(
         // SpawnUtil: addFreshEntityWithPassengers, then playAmbientSound.
         let mut events = Vec::new();
         if !creaking::is_active(&m) {
-            m.voice(&base, "entity.creaking.ambient", &mut events);
+            m.voice(&base, synced.read(), "entity.creaking.ambient", &mut events);
         }
         // spawnProtector: ENTITY_PLACE at the creaking and entity event 60
         // (the poof cloud), then setTransient.
@@ -473,8 +479,8 @@ fn spawn_protector(
         });
         creaking::set_transient(&mut m, pos);
         // spawnProtector's caller: the creaking's spawn sound.
-        m.voice(&base, "entity.creaking.spawn", &mut events);
-        host.add_mob(id, uuid, at, m);
+        m.voice(&base, synced.read(), "entity.creaking.spawn", &mut events);
+        host.add_mob(id, uuid, at, m, synced);
         out.extend(events.into_iter().map(HeartEvent::Mob));
         out.push(HeartEvent::Sound(
             "block.creaking_heart.spawn",
@@ -638,10 +644,10 @@ pub fn server_tick_update(
     } else if let Some(id) = protector(heart, host) {
         let persistent = host.mob(id).is_some_and(|(m, _)| m.persistent);
         // playerIsStuckInYou reads the creaking's NEAREST_PLAYERS.
-        let stuck = host.mob_mut(id).is_some_and(|(m, base)| {
-            let listed = super::monster_brain::nearest_players(m).contains(&super::Who::Player);
+        let stuck = host.mob_mut(id).is_some_and(|t| {
+            let listed = super::monster_brain::nearest_players(t.mob).contains(&super::Who::Player);
             let eye = w.selected_player().filter(|_| listed).map(|p| p.eye);
-            creaking::player_is_stuck(m, base, eye)
+            creaking::player_is_stuck(t.mob, t.base, eye)
         });
         if !active && !persistent || distance_to_creaking(heart, pos, host) > TOO_FAR || stuck {
             remove_protector(heart, host, false, out);

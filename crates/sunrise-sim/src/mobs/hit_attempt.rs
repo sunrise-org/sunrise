@@ -6,13 +6,15 @@ impl Mob {
     pub(super) fn remember_accepted_hit(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         level: &DamageLevel<'_>,
         source: &Damage,
         accepted: bool,
     ) {
         if accepted {
             self.death_canceled = false;
-            self.accepted_hit = level.accepted_hit(crate::health::Hurting::Mob(self, base, source));
+            self.accepted_hit =
+                level.accepted_hit(crate::health::Hurting::Mob(self, base, synced, source));
         }
     }
     /// WitherBoss refuses its friends after asking isInvulnerableTo, not at the caller.
@@ -26,12 +28,15 @@ impl Mob {
     pub(super) fn invulnerable_to_attempt(
         &self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         level: &mut DamageLevel<'_>,
         source: &Damage,
     ) -> (bool, bool) {
         let vanilla = self.base_damage_immune(level, source);
-        let immune =
-            level.invulnerability_check(crate::health::Hurting::Mob(self, base, source), vanilla);
+        let immune = level.invulnerability_check(
+            crate::health::Hurting::Mob(self, base, synced, source),
+            vanilla,
+        );
         (immune, vanilla && !immune)
     }
 

@@ -15,16 +15,16 @@ impl ServerGame<'_> {
         key: EntityKey,
         item: &str,
     ) -> bool {
-        let (Some(m), Some(base)) = (
-            lp.common.lv.bodies.mobs.get(key),
-            lp.common.lv.store.base(key),
-        ) else {
+        let Some(r) =
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+        else {
             return false;
         };
+        let (m, base) = (r.mob, r.base);
         if !self.common.held(&lp.common).is_some_and(|s| {
             self.stack_can_perform(lp, s, ability::BRUSH_BRUSH, item == "minecraft:brush")
         }) || m.species() != Species::Armadillo
-            || !m.alive()
+            || !r.synced.alive()
             || m.is_baby()
         {
             return false;

@@ -183,6 +183,17 @@ pub(crate) mod mob_equipment_command_tests {
         test(&mut game);
     }
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     pub(crate) fn actor(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -197,7 +208,11 @@ pub(crate) mod mob_equipment_command_tests {
         let lines = std::mem::replace(&mut game.server.chat_capture, prev).unwrap_or_default();
         assert!(ok, "{kind}/{n}: {lines:?}");
         let id = game.mob_by_uuid(lp, [25, 0, 0, n]).unwrap();
-        assert!(game.mob_object(lp, id).unwrap().no_ai);
+        assert!(
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap())
+                .unwrap()
+                .no_ai()
+        );
         (uuid, id)
     }
 
@@ -540,6 +555,17 @@ pub(crate) mod mob_equipment_stack_tests {
         test(&mut game);
     }
 
+    fn entity_key(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        lp.common
+            .lv
+            .store
+            .by_id(mod_api::EntityId::new(id)?)?
+            .entity_key()
+    }
+
     fn actor(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -554,7 +580,11 @@ pub(crate) mod mob_equipment_stack_tests {
         let lines = std::mem::replace(&mut game.server.chat_capture, prev).unwrap_or_default();
         assert!(ok, "{kind}/{n}: {lines:?}");
         let id = game.mob_by_uuid(lp, [23, 0, 0, n]).unwrap();
-        assert!(game.mob_object(lp, id).unwrap().no_ai);
+        assert!(
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap())
+                .unwrap()
+                .no_ai()
+        );
         (uuid, id)
     }
 

@@ -1832,9 +1832,11 @@ fn removing_a_vehicle_dismounts_general_and_mob_passengers_immediately_in_order(
                     }
                     "mob death" | "mob death with only a mob rider" => {
                         let key = key_of(lp, vehicle);
-                        let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-                        mob.health = 0.0;
-                        mob.death_time = 19;
+                        game.with_mob_turn(lp, key, |t| {
+                            t.synced.set_health(0.0);
+                            t.mob.death_time = 19;
+                        })
+                        .unwrap();
                         game.server.died.insert(vehicle);
                         game.tick_creature_entities(lp).unwrap();
                     }

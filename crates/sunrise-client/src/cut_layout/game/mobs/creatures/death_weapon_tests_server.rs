@@ -11,6 +11,7 @@ use sunrise_items::items::{ItemStack, Items};
 use sunrise_sim::mobs::Damage;
 use sunrise_sim::mobs::DamageKind;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::MobSyncedWork;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::projectiles::ProjectileKind;
@@ -41,7 +42,8 @@ fn a_player_credited_death_drops_experience_without_a_loot_snapshot() {
                 .unwrap()
                 .clone();
             let mut mob = Mob::new(kind, 0.0);
-            mob.health = 0.0;
+            let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+            mob_synced.set_health(0.0);
             let base = EntityBase::new(
                 EntityId::new(70).unwrap(),
                 mob.kind.type_key,
@@ -49,7 +51,8 @@ fn a_player_credited_death_drops_experience_without_a_loot_snapshot() {
                 Vec3::new(pos[0], pos[1], pos[2]),
                 DEFAULT_MAX_AIR,
             );
-            let key = game.admit_new_mob(lp, base, ColdBase::new(), mob.clone());
+            let key =
+                game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob.clone(), &mob_synced);
             game.drop_death_loot(lp, key, &mut mob, None, true, None, false, pos, None);
             let total: i64 = lp
                 .common
@@ -109,8 +112,9 @@ fn death_weapon_e_fall_has_no_weapon() {
                     .unwrap()
                     .clone();
                 let mut victim = Mob::new(ty, 0.0);
-                victim.health = 0.0;
                 victim.last_damage = Some((Damage::fall(), 0));
+                let mut victim_synced = MobSyncedWork::for_mob(&victim, None);
+                victim_synced.set_health(0.0);
                 let base = EntityBase::new(
                     EntityId::new(70).unwrap(),
                     victim.kind.type_key,
@@ -118,7 +122,7 @@ fn death_weapon_e_fall_has_no_weapon() {
                     Vec3::ZERO,
                     DEFAULT_MAX_AIR,
                 );
-                game.mob_die(lp, &victim, &base);
+                game.mob_die(lp, &victim, &base, victim_synced.read());
             });
             assert_eq!(*seen.lock().unwrap(), 1);
         });
@@ -228,8 +232,9 @@ pub(crate) fn weapon_case(item: &str, enchantment: &str, level: u32, projectile:
                     DamageKind::MobAttack
                 });
                 damage.attacker = Some(Who::Mob(41));
-                victim.health = 0.0;
                 victim.last_damage = Some((damage, 0));
+                let mut victim_synced = MobSyncedWork::for_mob(&victim, None);
+                victim_synced.set_health(0.0);
                 if projectile {
                     let trident = item == "minecraft:trident";
                     lp.common
@@ -241,11 +246,17 @@ pub(crate) fn weapon_case(item: &str, enchantment: &str, level: u32, projectile:
                         .extra
                         .set_main_hand_stack(Some(ItemStack::new("minecraft:stick", 1)));
                     // Commit through the same accepted-damage path as real projectile impacts.
-                    victim.health = if trident { 1.0 } else { 20.0 };
-                    victim.no_ai = trident;
+                    victim_synced.set_health(if trident { 1.0 } else { 20.0 });
+                    victim_synced.set_no_ai(trident);
                     victim.persistent = trident;
                     victim.last_damage = None;
-                    game.admit_new_mob(lp, victim_base, ColdBase::new(), victim.clone());
+                    game.admit_new_mob_with_synced(
+                        lp,
+                        victim_base,
+                        ColdBase::new(),
+                        victim.clone(),
+                        &victim_synced,
+                    );
                     if trident {
                         let at = Vec3::new(0.5, 64.5, 0.0);
                         let mut own = EntityRandom::own(LegacyRandom::new(0));
@@ -281,7 +292,7 @@ pub(crate) fn weapon_case(item: &str, enchantment: &str, level: u32, projectile:
                         ));
                     }
                 } else {
-                    game.mob_die(lp, &victim, &victim_base);
+                    game.mob_die(lp, &victim, &victim_base, victim_synced.read());
                 }
             });
             assert_eq!(*seen.lock().unwrap(), 1);

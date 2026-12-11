@@ -1,6 +1,6 @@
 use sunrise_core::geometry::Vec3;
 use sunrise_protocol::packets::play::Clientbound;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
@@ -48,7 +48,8 @@ pub(crate) fn with_fish(
                 .clone();
             let mut fish = Mob::new(kind, 0.0);
             fish.extra.size = 2;
-            fish.silent = silent;
+            let mut synced = MobSyncedWork::for_mob(&fish, None);
+            synced.set_silent(silent);
             let base = EntityBase::new(
                 mod_api::EntityId::new(9001).unwrap(),
                 fish.kind.type_key,
@@ -56,7 +57,7 @@ pub(crate) fn with_fish(
                 Vec3::new(8.5, 66.0, 8.5),
                 DEFAULT_MAX_AIR,
             );
-            game.admit_new_mob(lp, base, ColdBase::new(), fish);
+            game.admit_new_mob_with_synced(lp, base, ColdBase::new(), fish, &synced);
         });
         test(game);
     });

@@ -356,8 +356,11 @@ impl ServerGame<'_> {
                 continue;
             };
             let id = base.id.get();
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
             if m.species() != Species::Piglin
-                || !m.alive()
+                || !synced.alive()
                 || !self.common.creatures.ticked.contains(&id)
             {
                 continue;
@@ -637,11 +640,14 @@ impl ServerGame<'_> {
         if items.is_empty() {
             return;
         }
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+            return;
+        };
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return;
         };
         // `PiglinAi.throwItemsTowardPos` swings the off hand once before the throws.
-        m.swing_hand_modified(true, SwingAnimation::DEFAULT);
+        m.swing_hand_modified(synced, true, SwingAnimation::DEFAULT);
         let Some(at) = lp.common.lv.store.base(key).map(EntityBase::position) else {
             return;
         };
@@ -792,9 +798,12 @@ impl ServerGame<'_> {
                 continue;
             };
             let pos = base.position();
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
             if m.species() != Species::Piglin
                 || m.is_baby()
-                || !m.alive()
+                || !synced.alive()
                 || !is_idle(m)
                 || (pos.x - at.x).abs() > 16.0
                 || (pos.y - at.y).abs() > 16.0

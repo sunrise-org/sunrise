@@ -132,11 +132,14 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         match mover {
             Mover::Player | Mover::PlayerAt { .. } | Mover::Passive => {
                 for (key, m) in lp.common.lv.bodies.mobs.iter() {
-                    let Some(base) = self.side_entity_base(lp, key) else {
+                    let (Some(base), Some(synced)) = (
+                        self.side_entity_base(lp, key),
+                        self.side_mob_synced(lp, key),
+                    ) else {
                         continue;
                     };
                     if solids.takes(m.solid_kind()) {
-                        let c = m.solid_candidate(base, &rides);
+                        let c = m.solid_candidate(base, synced, &rides);
                         if solids.accepts(&c, || None) {
                             each(&c, Some(key));
                         }

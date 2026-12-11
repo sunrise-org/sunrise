@@ -21,14 +21,23 @@ fn dive_ages(ticks: i32) -> Option<(i32, Vec<i32>)> {
             w.player = Some(test_player(Vec3::new(0.5, 64.0, 0.5)));
             let kind = Arc::new(types.types["minecraft:phantom"].clone());
             let mut t = TestMob::new(1, kind, Vec3::new(0.5, 74.0, 0.5), 0.0);
-            let TestMob { mob: m, base } = &mut t;
+            let TestMob {
+                mob: m,
+                base,
+                synced,
+            } = &mut t;
             register(m);
             m.persistent = true;
             let mut test_level = TestLevel::new(1);
             let mut events = Vec::new();
             let (mut started, mut swoops, mut was) = (None, Vec::new(), false);
             for _ in 0..ticks {
-                crate::mobs::ai::tick(m, base, &w, &mut test_level.level(), &mut events);
+                let mut turn = crate::mobs::MobTurn {
+                    mob: &mut *m,
+                    base: &mut *base,
+                    synced: &mut *synced,
+                };
+                crate::mobs::ai::tick(&mut turn, &w, &mut test_level.level(), &mut events);
                 if started.is_none() && m.ai.goals.is_running("AttackStrategy") {
                     started = Some(m.age as i32);
                 }
@@ -85,7 +94,11 @@ fn a_bite_is_level_event_1039_at_the_phantoms_block_unless_it_is_silent() {
             w.player = Some(test_player(Vec3::new(0.5, 64.0, 0.5)));
             let kind = Arc::new(types.types["minecraft:phantom"].clone());
             let mut t = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-            let TestMob { mob: m, base } = &mut t;
+            let TestMob {
+                mob: m,
+                base,
+                synced,
+            } = &mut t;
             register(m);
             m.ai.target = Some(Who::Player);
             m.extra.flag = true;
@@ -94,21 +107,23 @@ fn a_bite_is_level_event_1039_at_the_phantoms_block_unless_it_is_silent() {
                 scared: false,
                 cat_search: 0,
             };
-            let mut bite = |m: &mut Mob, base: &mut EntityBase| {
-                let mut events = Vec::new();
-                let mut cx = Cx {
-                    w: &w,
-                    base,
-                    level: &mut test_level.level(),
-                    events: &mut events,
+            let mut bite =
+                |m: &mut Mob, base: &mut EntityBase, synced: &mut crate::mobs::MobSyncedWork| {
+                    let mut events = Vec::new();
+                    let mut cx = Cx {
+                        w: &w,
+                        base,
+                        synced,
+                        level: &mut test_level.level(),
+                        events: &mut events,
+                    };
+                    sweep.tick(m, &mut cx);
+                    events
                 };
-                sweep.tick(m, &mut cx);
-                events
-            };
-            let loud = bite(&mut *m, &mut *base);
+            let loud = bite(&mut *m, &mut *base, &mut *synced);
             m.extra.flag = true;
-            m.silent = true;
-            let quiet = bite(&mut *m, &mut *base);
+            synced.set_silent(true);
+            let quiet = bite(&mut *m, &mut *base, &mut *synced);
             let at = base.position();
             let block = [
                 at.x.floor() as i32,

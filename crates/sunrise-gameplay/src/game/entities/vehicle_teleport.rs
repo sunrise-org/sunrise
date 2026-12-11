@@ -149,7 +149,12 @@ impl ServerGame<'_> {
         rider: u32,
     ) -> Option<Vec3> {
         let (_, mount, base) = self.mob_and_base(lp, vehicle)?;
-        self.horse_dismount_mobs(lp, (mount, base), self.mob_object(lp, rider)?)
+        let rider = sunrise_sim::mobs::mob_read(
+            &lp.common.lv.bodies.mobs,
+            &lp.common.lv.store,
+            self.mob_key_by_id(lp, rider)?,
+        )?;
+        self.horse_dismount_mobs(lp, (mount, base), (rider.mob, rider.synced))
     }
 
     /// The horse search for a mount and rider currently lent out of the mob list.
@@ -157,13 +162,17 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         (mount, mount_base): (&sunrise_sim::mobs::Mob, &EntityBase),
-        rider: &sunrise_sim::mobs::Mob,
+        (rider, rider_synced): (&sunrise_sim::mobs::Mob, sunrise_sim::mobs::MobSyncedRef<'_>),
     ) -> Option<Vec3> {
         use sunrise_core::geometry::{Aabb, trig};
         if !is_horse(mount.species()) {
             return None;
         }
-        let turn = if rider.main_arm_left() { -90.0 } else { 90.0 };
+        let turn = if rider_synced.main_arm_left() {
+            -90.0
+        } else {
+            90.0
+        };
         let reach =
             (f64::from(mount.width()) + f64::from(rider.width()) + f64::from(1e-5_f32)) / 2.0;
         let at = mount_base.position();
@@ -519,29 +528,30 @@ impl ServerGame<'_> {
         key: EntityKey,
         transition: Transition,
     ) {
-        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
+        let Some(base) = lp.common.lv.store.base(key).copied() else {
             return;
         };
         let (id, from) = (base.id.get(), base.position());
-        let to = if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+        let moved_mob = self.with_mob_turn(lp, key, |t| {
             sunrise_sim::mobs::living::teleports::snap_to(
-                m,
-                &mut base,
+                t.mob,
+                t.base,
                 transition.position_for(from),
             );
-            base.velocity = transition.velocity_for(base.velocity);
-            if let Some([yaw, pitch]) = transition.rotation_for([m.yaw, m.head_pitch]) {
-                m.yaw = yaw;
-                m.body_yaw = yaw;
-                m.head_yaw = yaw;
-                m.head_pitch = pitch;
-                m.previous_yaw = yaw;
-                m.previous_head_pitch = pitch;
-                base.yaw = yaw;
-                base.pitch = pitch;
+            t.base.velocity = transition.velocity_for(t.base.velocity);
+            if let Some([yaw, pitch]) = transition.rotation_for([t.mob.yaw, t.mob.head_pitch]) {
+                t.mob.yaw = yaw;
+                t.mob.body_yaw = yaw;
+                t.mob.head_yaw = yaw;
+                t.mob.head_pitch = pitch;
+                t.mob.previous_yaw = yaw;
+                t.mob.previous_head_pitch = pitch;
+                t.base.yaw = yaw;
+                t.base.pitch = pitch;
             }
-            let to = base.position();
-            self.commit_base(lp, key, &base);
+            t.base.position()
+        });
+        let to = if let Some(to) = moved_mob {
             to
         } else if let Some(row) = lp.common.lv.bodies.general.get_mut(key) {
             let to = transition.position_for(from);

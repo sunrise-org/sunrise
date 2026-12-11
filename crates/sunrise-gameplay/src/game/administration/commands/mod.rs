@@ -642,9 +642,11 @@ impl crate::game::ServerGame<'_> {
                     && let Some(mut base) = lp.common.lv.store.base(key).copied()
                     && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                 {
+                    let fall_flying = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .is_some_and(|s| s.fall_flying());
                     m.ai.nav.stop();
-                    base.velocity = teleport_velocity(base.velocity, relative, m.extra.fall_flying);
-                    if !m.extra.fall_flying {
+                    base.velocity = teleport_velocity(base.velocity, relative, fall_flying);
+                    if !fall_flying {
                         m.ground.on_ground = true;
                     }
                     sunrise_sim::mobs::living::teleports::snap_to(m, &mut base, v);

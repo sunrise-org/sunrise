@@ -52,7 +52,15 @@ pub(crate) mod peaceful_tests {
                     .mobs
                     .get(entity_key(lp, id).unwrap())
                     .unwrap();
-                assert!(trader.persistent && trader.no_ai);
+                assert!(
+                    trader.persistent
+                        && sunrise_sim::mobs::mob_synced_ref(
+                            &lp.common.lv.store,
+                            entity_key(lp, id).unwrap()
+                        )
+                        .unwrap()
+                        .no_ai()
+                );
                 lp.lv
                     .chunk_ticking
                     .tickets

@@ -3,12 +3,33 @@ use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of};
 use mod_api::{EntityId, EntityRef, Incarnation, LivingRef, MobRef};
 use sunrise_core::geometry::{Aabb, Axis};
 use sunrise_game_data::scoreboard::Team;
-use sunrise_sim::mobs::{self, Mob, MobWorld, Species, Who, ai::brain_target};
-use sunrise_sim::store::{
-    base::EntityBase, classes_generated::MobC, key::EntityKey, occupant::ServerOccupant,
+use sunrise_sim::mobs::{
+    self, Mob, MobRead, MobSyncedRef, MobWorld, Species, Who, ai::brain_target, mob_read,
+    mob_synced_ref,
 };
+use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 type ServerTurn = crate::game::server_side::ServerTurn;
+
+/// The mob of wire id `id` beside its base and stored synced slots, removed or not.
+pub(in crate::game) fn mob_read_row(lp: &ServerTurn, id: u32) -> Option<MobRead<'_>> {
+    let key = entity_key_of(&lp.common.lv.store, id)?;
+    mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+}
+
+/// The mutable mob of wire id `id` beside its base and stored synced slots, removed or not.
+pub(in crate::game) fn mob_row_mut_synced(
+    lp: &mut ServerTurn,
+    id: u32,
+) -> Option<(&mut Mob, &EntityBase, MobSyncedRef<'_>)> {
+    let lv = &mut lp.common.lv;
+    let key = entity_key_of(&lv.store, id)?;
+    Some((
+        lv.bodies.mobs.get_mut(key)?,
+        lv.store.base(key)?,
+        mob_synced_ref(&lv.store, key)?,
+    ))
+}
 
 /// The mob body of wire id `id` beside its base, removed or not.
 pub(in crate::game) fn mob_row(lp: &ServerTurn, id: u32) -> Option<(&Mob, &EntityBase)> {
@@ -46,12 +67,12 @@ pub(in crate::game) fn mob_row_mut(
     Some((lv.bodies.mobs.get_mut(key)?, lv.store.base(key)?))
 }
 
-pub(in crate::game::server_side) fn warden_mob_target_bounds(
-    mob: &Mob,
-    base: &EntityBase,
-) -> Option<Aabb> {
-    (!mob.removed && mob.alive() && !mob.is_invulnerable() && mob.species() != Species::Warden)
-        .then(|| mob.bounds(base))
+pub(in crate::game::server_side) fn warden_mob_target_bounds(m: MobRead<'_>) -> Option<Aabb> {
+    (!m.mob.removed
+        && m.synced.alive()
+        && !m.mob.is_invulnerable()
+        && m.mob.species() != Species::Warden)
+        .then(|| m.mob.bounds(m.base))
 }
 
 /// What decides whether a player can be a mob's target.
@@ -94,8 +115,7 @@ impl crate::game::ServerGame<'_> {
             let Some(kind) = self.native_entity_target(lp, target.entity()) else {
                 return false;
             };
-            mob_row(lp, id)
-                .is_some_and(|(state, base)| self.native_mob_valid_target(lp, state, base, kind))
+            mob_read_row(lp, id).is_some_and(|state| self.native_mob_valid_target(lp, state, kind))
         });
         // Cancellation leaves the newly loaded mob's target unchanged.
         let _ = self.mob_set_target(lp, mob, target);
@@ -164,33 +184,34 @@ impl crate::game::ServerGame<'_> {
     pub fn native_mob_valid_target(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        mob: &Mob,
-        base: &EntityBase,
+        mob: MobRead<'_>,
         target: Target,
     ) -> bool {
-        if mob.species() == Species::Warden {
-            return self.warden_valid_target(lp, self.mob_team_of(lp, mob, base), target);
+        if mob.mob.species() == Species::Warden {
+            return self.warden_valid_target(lp, self.mob_team_of(lp, mob.mob, mob.base), target);
         }
         match target {
             Target::Mob(id) => {
-                let Some((other, other_base)) = mob_row(lp, id).filter(|(m, _)| !m.removed) else {
+                let Some(other) = mob_read_row(lp, id).filter(|m| !m.mob.removed) else {
                     return false;
                 };
                 let rides = self.mob_rides(lp);
-                let seen = [other.seen(
-                    other_base,
+                let seen = [other.mob.seen(
+                    other.base,
+                    other.synced,
                     &rides,
                     self.common.level.player_uuid,
                     self.items(),
                 )];
-                mob.valid_target(
+                mob.mob.valid_target(
+                    mob.synced,
                     &crate::game::server_side::ServerAtRef { g: self, lp }.mob_world_base(&seen),
                     &mobs::goals::TargetFacts::Mob {
                         id,
-                        species: other.species(),
-                        alive: other.alive(),
-                        invulnerable: other.invulnerable_flag,
-                        baby: other.is_baby(),
+                        species: other.mob.species(),
+                        alive: other.synced.alive(),
+                        invulnerable: other.mob.invulnerable_flag,
+                        baby: other.mob.is_baby(),
                     },
                 )
             }
@@ -204,7 +225,8 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return false;
                 };
-                mob.valid_target(
+                mob.mob.valid_target(
+                    mob.synced,
                     &crate::game::server_side::ServerAtRef { g: self, lp }.mob_world_base(&[]),
                     &mobs::goals::TargetFacts::Player {
                         alive,
@@ -225,29 +247,25 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn warden_attack_target(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        mob: &Mob,
-        base: &EntityBase,
-        scope: Option<(&Mob, &EntityBase, &MobWorld<'_>)>,
+        mob: MobRead<'_>,
+        scope: Option<(MobRead<'_>, &MobWorld<'_>)>,
     ) -> Option<(u32, Target)> {
-        let id = mobs::warden::brain_target_id(mob)?;
+        let id = mobs::warden::brain_target_id(mob.mob)?;
         let own_team = scope.map_or_else(
-            || self.mob_team_of(lp, mob, base),
-            |(actor, actor_base, world)| {
-                self.mob_team_scoped(lp, (mob, base), (actor, actor_base), world)
-            },
+            || self.mob_team_of(lp, mob.mob, mob.base),
+            |(actor, world)| self.mob_team_scoped(lp, mob, actor, world),
         );
-        if let Some((actor, actor_base, world)) = scope {
+        if let Some((actor, world)) = scope {
             // The actor and disjoint mob loan are not in the level's bodies
             // during a tick. Players and the dragon remain on the level.
-            let loaned = if id == actor_base.id.get() {
-                Some((actor, actor_base))
+            let loaned = if id == actor.base.id.get() {
+                Some(actor)
             } else {
                 world.live_mobs.and_then(|mobs| mobs.find(id))
             };
-            if let Some((other, other_base)) = loaned {
-                let bounds = warden_mob_target_bounds(other, other_base)?;
-                let team =
-                    self.mob_team_scoped(lp, (other, other_base), (actor, actor_base), world);
+            if let Some(other) = loaned {
+                let bounds = warden_mob_target_bounds(other)?;
+                let team = self.mob_team_scoped(lp, other, actor, world);
                 return self
                     .warden_target_in_bounds(lp, bounds, own_team, team)
                     .then_some((id, Target::Mob(id)));
@@ -269,13 +287,13 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let (bounds, team) = match target {
             Target::Mob(id) => {
-                let Some((other, other_base)) = mob_row(lp, id) else {
+                let Some(other) = mob_read_row(lp, id) else {
                     return false;
                 };
-                let Some(bounds) = warden_mob_target_bounds(other, other_base) else {
+                let Some(bounds) = warden_mob_target_bounds(other) else {
                     return false;
                 };
-                (bounds, self.mob_team_of(lp, other, other_base))
+                (bounds, self.mob_team_of(lp, other.mob, other.base))
             }
             Target::Dragon(id) => {
                 let Some((_, target)) = self
@@ -354,9 +372,10 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return self.native_dragon_target(lp, mob.entity());
         };
-        let (mob, base) = mob_row(lp, id)?;
+        let state = mob_read_row(lp, id)?;
+        let (mob, base) = (state.mob, state.base);
         if mob.species() == Species::Warden {
-            let (id, _) = self.warden_attack_target(lp, mob, base, None)?;
+            let (id, _) = self.warden_attack_target(lp, state, None)?;
             return Some(LivingRef::new(EntityRef::new(
                 self.common.native_lifecycle.epoch()?,
                 EntityId::new(id)?,
@@ -375,7 +394,7 @@ impl crate::game::ServerGame<'_> {
             }
         };
         let entity = self.entity(lp, target_id)?;
-        self.native_mob_valid_target(lp, mob, base, self.native_entity_target(lp, entity)?)
+        self.native_mob_valid_target(lp, state, self.native_entity_target(lp, entity)?)
             .then(|| self.living(lp, entity))?
     }
 
@@ -398,17 +417,17 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return self.native_dragon_set_target(lp, mob.entity(), target);
         };
-        let Some((mob_state, mob_base)) = mob_row(lp, id) else {
+        let Some(mob_state) = mob_read_row(lp, id) else {
             return false;
         };
-        if mob_state.refuses_set_target(mob_base) {
+        if mob_state.mob.refuses_set_target(mob_state.base) {
             return false;
         }
         if let Some(target) = target {
             let Some(target_kind) = self.native_entity_target(lp, target.entity()) else {
                 return false;
             };
-            if !self.native_mob_valid_target(lp, mob_state, mob_base, target_kind) {
+            if !self.native_mob_valid_target(lp, mob_state, target_kind) {
                 return false;
             }
         }
@@ -419,20 +438,20 @@ impl crate::game::ServerGame<'_> {
             let Some(kind) = self.native_entity_target(lp, target.entity()) else {
                 return false;
             };
-            let Some((state, state_base)) = mob_row(lp, id) else {
+            let Some(state) = mob_read_row(lp, id) else {
                 return false;
             };
-            if !self.native_mob_valid_target(lp, state, state_base, kind) {
+            if !self.native_mob_valid_target(lp, state, kind) {
                 return false;
             }
         }
         let Some(who) = self.native_mob_bind_target(lp, id, target) else {
             return false;
         };
-        let Some((mob, base)) = mob_row_mut(lp, id) else {
+        let Some((mob, base, synced)) = mob_row_mut_synced(lp, id) else {
             return false;
         };
-        mob.set_target(base, who);
+        mob.set_target(base, synced, who);
         true
     }
 
@@ -555,10 +574,10 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<bool> {
         match self.native_entity_target(lp, mob.entity())? {
             Target::Mob(id) => {
-                let mob = mob_body(lp, id)?;
+                let mob = mob_read_row(lp, id)?;
                 Some(match flag {
-                    MobFlag::Aggressive => mob.ai.aggressive,
-                    MobFlag::Persistent => mob.persistent,
+                    MobFlag::Aggressive => mob.synced.aggressive(),
+                    MobFlag::Persistent => mob.mob.persistent,
                 })
             }
             Target::Dragon(_) => {
@@ -578,21 +597,34 @@ impl crate::game::ServerGame<'_> {
         flag: MobFlag,
         value: bool,
     ) -> bool {
-        let slot = match self.native_entity_target(lp, mob.entity()) {
-            Some(Target::Mob(id)) => mob_body_mut(lp, id).map(|mob| match flag {
-                MobFlag::Aggressive => &mut mob.ai.aggressive,
-                MobFlag::Persistent => &mut mob.persistent,
-            }),
-            Some(Target::Dragon(_)) => {
-                self.native_dragon_mut(lp, mob.entity())
-                    .map(|d| match flag {
-                        MobFlag::Aggressive => &mut d.aggressive,
-                        MobFlag::Persistent => &mut d.persistent,
-                    })
+        match self.native_entity_target(lp, mob.entity()) {
+            Some(Target::Mob(id)) => {
+                let Some(key) = mob_key(lp, id) else {
+                    return false;
+                };
+                match flag {
+                    MobFlag::Aggressive => self
+                        .with_mob_synced(lp, key, |w| w.set_aggressive(value))
+                        .is_some(),
+                    MobFlag::Persistent => lp
+                        .common
+                        .lv
+                        .bodies
+                        .mobs
+                        .get_mut(key)
+                        .map(|mob| mob.persistent = value)
+                        .is_some(),
+                }
             }
-            _ => None,
-        };
-        slot.map(|slot| *slot = value).is_some()
+            Some(Target::Dragon(_)) => self
+                .native_dragon_mut(lp, mob.entity())
+                .map(|d| match flag {
+                    MobFlag::Aggressive => d.aggressive = value,
+                    MobFlag::Persistent => d.persistent = value,
+                })
+                .is_some(),
+            _ => false,
+        }
     }
 
     /// `Mob.isAggressive`, the synced mob flag (the dragon's reaches its
@@ -686,7 +718,9 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        mob_body(lp, id).map(|m| mobs::ai::requires_custom_persistence(id, m, &self.mob_rides(lp)))
+        mob_read_row(lp, id).map(|m| {
+            mobs::ai::requires_custom_persistence(id, m.mob, m.synced, &self.mob_rides(lp))
+        })
     }
 
     /// `Mob.isNoAi`: the mob stands where it is and its goals do not run,
@@ -719,18 +753,11 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = mob_key(lp, id) else {
             return false;
         };
-        let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
+        if lp.common.lv.bodies.mobs.get(key).is_none_or(|m| m.removed) {
             return false;
-        };
-        mob.no_ai = no_ai;
-        let mut edit = self.edit_server(lp);
-        if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
-            && let Some(mut view) = synced.view::<MobC>()
-        {
-            let flags = view.get(MobC::DATA_MOB_FLAGS_ID);
-            let _ = view.set(MobC::DATA_MOB_FLAGS_ID, (flags & !1) | i8::from(no_ai));
         }
-        true
+        self.with_mob_synced(lp, key, |w| w.set_no_ai(no_ai))
+            .is_some()
     }
 
     /// `LivingEntity.getNoActionTime`: the ticks since the mob last had a
@@ -785,18 +812,14 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = mob_key(lp, id) else {
             return false;
         };
-        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
-            return false;
-        };
-        let Some(mob) = mob_body_mut(lp, id) else {
-            return false;
-        };
-        if !mobs::species::can_be_a_baby(mob.species()) {
-            return false;
-        }
-        mobs::finalize::set_baby(mob, &mut base, baby);
-        self.commit_base(lp, key, &base);
-        true
+        self.with_mob_turn(lp, key, |t| {
+            if !mobs::species::can_be_a_baby(t.mob.species()) {
+                return false;
+            }
+            mobs::finalize::set_baby(t.mob, t.base, t.synced, baby);
+            true
+        })
+        .unwrap_or(false)
     }
 
     /// `LookControl.setLookAt`, by the mob's `lookAt` path: the wanted
@@ -984,7 +1007,12 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, mob.entity())? else {
             return None;
         };
-        Some(mob_body(lp, id).filter(|m| !m.removed)?.extra.left_handed)
+        Some(
+            mob_read_row(lp, id)
+                .filter(|m| !m.mob.removed)?
+                .synced
+                .left_handed(),
+        )
     }
 
     /// `Mob.setLeftHanded`: sets the mob flag the players around get with
@@ -999,9 +1027,13 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        mob_body_mut(lp, id)
-            .filter(|m| !m.removed)
-            .map(|m| m.extra.left_handed = left_handed)
+        let Some(key) = mob_key(lp, id) else {
+            return false;
+        };
+        if lp.common.lv.bodies.mobs.get(key).is_none_or(|m| m.removed) {
+            return false;
+        }
+        self.with_mob_synced(lp, key, |w| w.set_left_handed(left_handed))
             .is_some()
     }
 

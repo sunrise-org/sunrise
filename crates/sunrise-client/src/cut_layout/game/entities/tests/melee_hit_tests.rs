@@ -157,7 +157,13 @@ fn a_hit_that_deals_no_damage_has_no_knockback_anger_or_exhaustion() {
         let key = mob_key(lp);
         let pig = lp.common.lv.bodies.mobs.get(key).unwrap();
         let velocity = lp.common.lv.store.base(key).unwrap().velocity;
-        assert_eq!(pig.health, 10.0, "the pig took no damage");
+        assert_eq!(
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                .unwrap()
+                .health(),
+            10.0,
+            "the pig took no damage"
+        );
         assert_eq!(
             (velocity.x, velocity.z),
             (0.0, 0.0),
@@ -252,7 +258,9 @@ fn a_creative_player_hurts_an_invulnerable_mob() {
         aim_at_mob(game, lp);
         assert!(game.attack(lp), "the attack reached the pig");
         assert_eq!(
-            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                .unwrap()
+                .health(),
             10.0,
             "a survival player's hit on an Invulnerable pig"
         );
@@ -262,7 +270,9 @@ fn a_creative_player_hurts_an_invulnerable_mob() {
         lp.pl.attack_ticks = 20;
         assert!(game.attack(lp), "the second attack reached the pig");
         assert_eq!(
-            lp.common.lv.bodies.mobs.get(key).unwrap().health,
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                .unwrap()
+                .health(),
             9.0,
             "a creative player's hit on an Invulnerable pig"
         );

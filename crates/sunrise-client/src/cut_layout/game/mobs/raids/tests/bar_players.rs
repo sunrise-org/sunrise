@@ -58,8 +58,9 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
             .unwrap()
             .clone();
         let mut villager = sunrise_sim::mobs::Mob::new(kind, 0.0);
-        villager.no_ai = true;
         villager.extra.bed = Some([2, 200, 1]);
+        let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&villager, None);
+        synced.set_no_ai(true);
         let base = EntityBase::new(
             EntityId::new(162).unwrap(),
             villager.kind.type_key,
@@ -67,7 +68,7 @@ fn the_raid_bar_keeps_a_viewer_until_the_next_twenty_tick_beat() {
             Vec3::new(3.5, 200.0, 2.5),
             DEFAULT_MAX_AIR,
         );
-        game.admit_new_mob(lp, base, ColdBase::new(), villager);
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), villager, &synced);
         // The local player, at the raid's centre.
         let ints = [0, 0, 0, 1];
         game.level.player_uuid = Some(ints);

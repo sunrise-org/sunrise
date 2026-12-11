@@ -300,7 +300,11 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let lv = &lp.common.lv;
-        let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+        let (Some(m), Some(base), Some(synced)) = (
+            lv.bodies.mobs.get(key),
+            lv.store.base(key),
+            sunrise_sim::mobs::mob_synced_ref(&lv.store, key),
+        ) else {
             return;
         };
         if !m.extra.effects.is_empty() {
@@ -310,7 +314,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .map(|e| e.id.trim_start_matches("minecraft:"))
                 .collect();
-            let (bounds, silent, mut random) = (m.bounds(base), m.silent, m.random.clone());
+            let (bounds, silent, mut random) = (m.bounds(base), synced.silent(), m.random.clone());
             self.effects_on_death(lp, &names, bounds, silent, Some(id), Some(&mut random));
             if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                 m.random = random;
@@ -1139,7 +1143,11 @@ mod tests {
                 let zombie_key = admit_mob(game, lp, zombie_id, "minecraft:zombie", Vec3::ZERO);
                 let zombie = game.entity(lp, zombie_id).unwrap();
                 assert_eq!(zombie.kill(&mut game.at(lp)), Ok(true));
-                assert!(!lp.common.lv.bodies.mobs.get(zombie_key).unwrap().alive());
+                assert!(
+                    !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombie_key)
+                        .unwrap()
+                        .alive()
+                );
                 assert_eq!(zombie.kill(&mut game.at(lp)), Ok(false));
 
                 // Killing a non-mob entity (experience orb) removes it and makes
@@ -1195,10 +1203,15 @@ mod tests {
                         .levels
                         .0
                         .home(super::super::Dim::Overworld)
-                        .map(|l| &l.common.bodies.mobs)
+                        .and_then(|l| {
+                            sunrise_sim::mobs::mob_read(
+                                &l.common.bodies.mobs,
+                                &l.common.store,
+                                cow_key,
+                            )
+                        })
                         .unwrap()
-                        .get(cow_key)
-                        .unwrap()
+                        .synced
                         .alive()
                 );
                 assert_eq!(cow.kill(&mut game.at(lp)), Ok(false));

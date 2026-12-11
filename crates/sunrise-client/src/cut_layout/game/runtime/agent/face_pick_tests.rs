@@ -364,7 +364,9 @@ fn attack_by_id_hits_the_entity_it_turned_to() {
             );
             assert_eq!(calls(listener), 0, "the command itself picks nothing");
             let mob_key = game.client.replicas.key_by_wire_i32(31).unwrap();
-            let health = lp.common.lv.bodies.mobs.get(mob_key).unwrap().health;
+            let health = sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, mob_key)
+                .unwrap()
+                .health();
             frame(game, lp);
             tick(game, lp);
             assert_eq!(calls(listener), 2, "the frame's and the tick's own picks");

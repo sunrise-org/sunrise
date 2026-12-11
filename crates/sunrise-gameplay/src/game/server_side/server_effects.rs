@@ -1,5 +1,6 @@
 //! Server-owned sound queue, capture lifecycle, and portable effect helpers.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::mob_read;
 use sunrise_game_data::sound_source::ServerSound;
 
 impl ServerGame<'_> {
@@ -198,17 +199,14 @@ impl ServerGame<'_> {
         pitch: f32,
         except_actor: bool,
     ) {
-        let (Some(base), Some(mob)) = (
-            lp.common.lv.store.base(key),
-            lp.common.lv.bodies.mobs.get(key),
-        ) else {
+        let Some(mob) = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key) else {
             return;
         };
-        let position = base.position();
+        let position = mob.base.position();
         let (at, id, silent) = (
             [position.x, position.y, position.z],
-            base.id.get(),
-            mob.silent,
+            mob.base.id.get(),
+            mob.synced.silent(),
         );
         let except = except_actor.then(|| self.native_acting_entity(lp));
         self.server_play_bound_sound(event, source, at, volume, pitch, id, silent, except);

@@ -2,13 +2,14 @@
 //! damage level directly against `ServerGame` (`with_game`).
 use super::native_entity_refs::tests::{bind_local_player, run_fresh_cases, with_game};
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use crate::game::server_side::entity_server::{damage_level_at, damage_level_of};
 use mod_api::{self, Hooks, LevelRandomHost, LivingKnockbackEvent};
 use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::health::NO_ATTACK;
-use sunrise_sim::mobs::{Mob, MobEvent, Who};
+use sunrise_sim::mobs::{Mob, MobEvent, MobSyncedWork, Who};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -189,9 +190,10 @@ fn a_loaded_sulfur_cube_launch_does_not_reach_the_living_listener() {
                 look: [-1.0, 0.0, 0.0],
                 feet: [1.0, 2.0, 0.0],
             };
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
             with_detached_credit(game, lp, 42, |level| {
                 mob.attacker_aim = Some(aim);
-                mob.knockback(&mut base, level, 0.4, 1.0, 0.0, &hit, 4.0);
+                mob.knockback(&mut base, &mut synced, level, 0.4, 1.0, 0.0, &hit, 4.0);
                 assert_eq!(
                     base.velocity.x,
                     -f64::from(expected_speed),
@@ -200,7 +202,17 @@ fn a_loaded_sulfur_cube_launch_does_not_reach_the_living_listener() {
 
                 base.velocity = Vec3::ZERO;
                 mob.attacker_aim = Some(aim);
-                mob.knockback_full(&mut base, level, 1.0, 1.0, 0.0, &hit, 4.0, true);
+                mob.knockback_full(
+                    &mut base,
+                    &mut synced,
+                    level,
+                    1.0,
+                    1.0,
+                    0.0,
+                    &hit,
+                    4.0,
+                    true,
+                );
                 assert_eq!(
                     base.velocity.x,
                     -f64::from(expected_speed) / 4.0,
@@ -216,9 +228,9 @@ fn a_loaded_sulfur_cube_launch_does_not_reach_the_living_listener() {
                 );
 
                 mob.outbox.clear();
-                mob.silent = true;
+                synced.set_silent(true);
                 mob.attacker_aim = Some(aim);
-                mob.knockback(&mut base, level, 0.4, 1.0, 0.0, &hit, 4.0);
+                mob.knockback(&mut base, &mut synced, level, 0.4, 1.0, 0.0, &hit, 4.0);
                 assert!(
                     mob.outbox.is_empty(),
                     "silent cube emitted sound for {body}"
@@ -259,10 +271,12 @@ fn knockback_fires_and_lends_views_when_stacks_have_unprojectable_components_or_
             let hit_dim = lp.common.lv.dim();
             let mut base = *lp.common.lv.store.base(zombie).unwrap();
             base.velocity = Vec3::ZERO;
+            let mut synced = lend_mob_synced(&lp.common.lv.store, zombie).unwrap();
             let mob = lp.common.lv.bodies.mobs.get_mut(zombie).unwrap();
             mob.ground.on_ground = false;
             mob.knockback(
                 &mut base,
+                &mut synced,
                 damage_level_at!(hit_dim; lp; game, &attack, &mut credit, None),
                 0.4,
                 1.0,
@@ -270,6 +284,7 @@ fn knockback_fires_and_lends_views_when_stacks_have_unprojectable_components_or_
                 &by_player,
                 0.0,
             );
+            game.write_back_mob(lp, zombie, Some(&synced));
             base.velocity
         };
 

@@ -24,7 +24,11 @@ impl ClientGame<'_> {
             let Some(base) = self.client.replica_store.base(key) else {
                 continue;
             };
-            if &*m.kind.id == "minecraft:player" && m.alive() && !base.is_removed() {
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+            else {
+                continue;
+            };
+            if &*m.kind.id == "minecraft:player" && synced.alive() && !base.is_removed() {
                 players.push(base.position());
             }
         }
@@ -46,9 +50,13 @@ impl ClientGame<'_> {
             let Some(base) = self.client.replica_store.base(key) else {
                 continue;
             };
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+            else {
+                continue;
+            };
             let position = base.position();
             if m.species() != Species::Sniffer
-                || !m.alive()
+                || !synced.alive()
                 || !players
                     .iter()
                     .any(|&p| position.distance_squared(p) <= 32.0 * 32.0)

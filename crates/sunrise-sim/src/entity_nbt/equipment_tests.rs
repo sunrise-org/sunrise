@@ -71,9 +71,17 @@ fn types(id: &str, species: Species) -> HashMap<String, Arc<MobType>> {
 
 /// Loads `tag` as a mob and saves it back over itself, as a chunk save does.
 fn round_trip(tag: &Tag, id: &str, species: Species) -> Tag {
-    let (mut base, m) = mob_from_nbt(tag, &types(id, species), 1, None).unwrap();
+    let (mut base, m, synced) = mob_from_nbt(tag, &types(id, species), 1, None).unwrap();
     base.uuid = UUID;
-    mob_to_nbt(&m, &base, Some(tag), None, |_| None, &Default::default())
+    mob_to_nbt(
+        &m,
+        &base,
+        synced.read(),
+        Some(tag),
+        None,
+        |_| None,
+        &Default::default(),
+    )
 }
 
 fn bytes(tag: &Tag) -> Vec<u8> {

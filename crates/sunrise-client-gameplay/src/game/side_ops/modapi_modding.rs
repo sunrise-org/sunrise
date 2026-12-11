@@ -73,6 +73,13 @@ impl SideOps for crate::game::client_side::ClientState {
     ) -> Option<&'a EntityBase> {
         game.client.replica_store.base(key)
     }
+    fn side_mob_synced<'a>(
+        _lp: &'a crate::game::ClientTurn,
+        game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<sunrise_sim::mobs::MobSyncedRef<'a>> {
+        sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, key)
+    }
     fn side_entity_key_of_wire(
         lp: &crate::game::ClientTurn,
         game: &Self::Game<'_>,

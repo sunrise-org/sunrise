@@ -341,8 +341,7 @@ impl crate::game::ClientGame<'_> {
                 .bodies
                 .mobs
                 .get_mut(key)
-                .and_then(|e| e.ground_state_mut())
-                .map(record),
+                .map(|mob| record(&mut mob.ground)),
             Some(Family::Item) => lp
                 .common
                 .lv
@@ -605,16 +604,26 @@ impl crate::game::ClientGame<'_> {
                 .base(key)
                 .ok_or(MoveWriteError::Stale)?;
             let retained = match family {
-                Family::Mob => lp.common.lv.bodies.mobs.get_mut(key).map(|e| {
-                    e.update_retained_ground(
-                        base,
-                        world,
-                        binding,
-                        entity_type_tags,
-                        on_ground,
-                        None,
-                    )
-                }),
+                Family::Mob => lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get_mut(key)
+                    .zip(sunrise_sim::mobs::mob_synced_ref(
+                        &self.client.replica_store,
+                        key,
+                    ))
+                    .map(|(mob, synced)| {
+                        sunrise_sim::mobs::MobEntityMut { mob, synced }.update_retained_ground(
+                            base,
+                            world,
+                            binding,
+                            entity_type_tags,
+                            on_ground,
+                            None,
+                        )
+                    }),
                 Family::Item => lp.common.lv.bodies.items.get_mut(key).map(|e| {
                     e.update_retained_ground(
                         base,

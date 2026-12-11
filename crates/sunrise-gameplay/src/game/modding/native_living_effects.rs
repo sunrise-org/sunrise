@@ -116,8 +116,8 @@ impl ServerGame<'_> {
                 return false;
             }
         }
-        self.mutate_mob_effects(lp, id, Some(def.id), |mob| {
-            mob.retain_effects(|e| e.registry_index != Some(def.index))
+        self.mutate_mob_effects(lp, id, Some(def.id), |mob, synced| {
+            mob.retain_effects(synced, |e| e.registry_index != Some(def.index))
         })
         .unwrap_or(false)
     }
@@ -180,8 +180,8 @@ impl ServerGame<'_> {
                     .map(|(name, _)| *name)
                     .collect();
                 // The refused removals keep their effects; the rest go.
-                self.mutate_mob_effects(lp, id, None, |mob| {
-                    mob.retain_effects(|e| {
+                self.mutate_mob_effects(lp, id, None, |mob, synced| {
+                    mob.retain_effects(synced, |e| {
                         e.registry_index.is_some_and(|index| keep.contains(&index))
                     })
                 })

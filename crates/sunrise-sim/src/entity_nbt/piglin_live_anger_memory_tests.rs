@@ -1,4 +1,5 @@
 use super::*;
+use crate::mobs::MobSyncedWork;
 use crate::store::base::EntityBase;
 
 fn mob() -> Mob {
@@ -59,7 +60,15 @@ fn guarded_event_saves_actual_uuid_and_remaining_long_ttl() {
         for remaining in [600, 520] {
             crate::mobs::piglin::set_angry_at(&mut m, remaining);
             for loaded in [None, Some(&raw)] {
-                let saved = mob_to_nbt(&m, &base, loaded, None, |_| None, &Default::default());
+                let saved = mob_to_nbt(
+                    &m,
+                    &base,
+                    MobSyncedWork::for_mob(&m, None).read(),
+                    loaded,
+                    None,
+                    |_| None,
+                    &Default::default(),
+                );
                 assert_eq!(
                     memory(&saved),
                     Some(&Tag::compound([
@@ -103,7 +112,7 @@ fn a_saved_guarded_anger_loads_its_uuid_and_ticks() {
         ("value", uuid.clone()),
         ("ttl", Tag::Long(99)),
     ]));
-    let (_, loaded) = mob_from_nbt(&ticking, &types, 2, None).unwrap();
+    let (_, loaded, _) = mob_from_nbt(&ticking, &types, 2, None).unwrap();
     assert_eq!(crate::mobs::piglin::angry_at(&loaded), Some(99));
     assert_eq!(
         loaded.extra.piglin.guarded_angry_at,
@@ -114,7 +123,7 @@ fn a_saved_guarded_anger_loads_its_uuid_and_ticks() {
         Tag::compound([("value", uuid.clone())]),
         Tag::compound([("value", uuid.clone()), ("ttl", Tag::Long(1 << 40))]),
     ] {
-        let (_, loaded) = mob_from_nbt(&saved(memory), &types, 3, None).unwrap();
+        let (_, loaded, _) = mob_from_nbt(&saved(memory), &types, 3, None).unwrap();
         assert_eq!(loaded.extra.anger, i32::MAX);
         assert_eq!(
             loaded.extra.piglin.guarded_angry_at,
@@ -132,6 +141,7 @@ fn expired_owned_memory_cannot_resurrect_stale_raw_anger() {
     let saved = mob_to_nbt(
         &m,
         &body(&m),
+        MobSyncedWork::for_mob(&m, None).read(),
         Some(&raw()),
         None,
         |_| None,
@@ -148,6 +158,7 @@ fn calm_loaded_and_missing_identity_states_are_distinct() {
         memory(&mob_to_nbt(
             &m,
             &body(&m),
+            MobSyncedWork::for_mob(&m, None).read(),
             None,
             None,
             |_| None,
@@ -160,6 +171,7 @@ fn calm_loaded_and_missing_identity_states_are_distinct() {
     let untouched = mob_to_nbt(
         &m,
         &body(&m),
+        MobSyncedWork::for_mob(&m, None).read(),
         Some(&raw),
         None,
         |_| None,
@@ -172,6 +184,7 @@ fn calm_loaded_and_missing_identity_states_are_distinct() {
     let saved = mob_to_nbt(
         &m,
         &body(&m),
+        MobSyncedWork::for_mob(&m, None).read(),
         Some(&raw),
         None,
         |_| None,

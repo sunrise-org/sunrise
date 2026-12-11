@@ -10,7 +10,8 @@ use sunrise_gameplay::game::{ServerGame, server_side::ServerTurn};
 use sunrise_gameplay_common::game::PlayerMotion;
 use sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS;
 use sunrise_sim::mobs::Who;
-use sunrise_sim::mobs::{Mob, sniffer};
+use sunrise_sim::mobs::{Mob, MobSyncedWork, sniffer};
+use sunrise_sim::store::occupant::ClientOccupant;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -84,6 +85,23 @@ fn digging_sniffer_replica(game: &mut ClientGame<'_>, lp: &mut ClientTurn) -> En
     key
 }
 
+fn silence_replica(game: &mut ClientGame<'_>, lp: &ClientTurn, key: EntityKey) {
+    let store = &game.client.replica_store;
+    let mut work = MobSyncedWork::lend(
+        store.base(key).unwrap(),
+        store.cold(key).unwrap(),
+        store.body(key).unwrap(),
+    )
+    .unwrap();
+    work.set_silent(true);
+    let m = lp.common.lv.bodies.mobs.get(key).unwrap();
+    let mut edit = game.client.replica_store.edit();
+    if let Some(mut synced) = edit.synced(ClientOccupant(key)) {
+        work.write_back(m, &mut synced);
+    }
+    edit.commit();
+}
+
 fn posted() -> Vec<(&'static str, [f64; 3], Option<Who>)> {
     TEST_POSTED_EVENTS.with(|events| events.borrow().clone().unwrap_or_default())
 }
@@ -154,8 +172,8 @@ fn a_silent_sniffer_still_plays_the_local_searching_and_hit_sounds() {
                 .set_live(PlayerMotion::new(game.motion, Vec3::new(8.5, 100.0, 8.5)));
             lp.common.lv.bodies.mobs = Default::default();
             let key = digging_sniffer_replica(game, lp);
+            silence_replica(game, lp, key);
             let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-            m.silent = true;
             m.age = 20;
             sniffer::set_state(m, sniffer::SEARCHING);
             game.client.audio.0.heard.clear();

@@ -17,8 +17,13 @@ impl crate::game::ServerGame<'_> {
             .and_then(|host| host.mob_players.get(&mob).copied());
         let position = |who: Who, current: bool| match who {
             Who::Mob(id) => {
-                let (m, base) = native_mob_refs::mob_row(lp, id)?;
-                m.alive().then(|| base.position())
+                let key = native_mob_refs::mob_key(lp, id)?;
+                let r = sunrise_sim::mobs::mob_read(
+                    &lp.common.lv.bodies.mobs,
+                    &lp.common.lv.store,
+                    key,
+                )?;
+                r.synced.alive().then(|| r.base.position())
             }
             Who::Player => {
                 let connection = if current { current_player } else { player };

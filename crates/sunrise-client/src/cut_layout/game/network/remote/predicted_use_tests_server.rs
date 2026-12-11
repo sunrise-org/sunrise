@@ -98,13 +98,14 @@ pub(crate) fn matrix(mods: mod_api::Mods) {
                             1
                         );
                         assert_eq!(lp.common.lv.world.block(0, 64, 0), target_state);
-                        assert!(lp.common.lv.bodies.mobs.iter().all(|(key, mob)| {
+                        assert!(lp.common.lv.bodies.mobs.iter().all(|(key, _)| {
                             lp.common
                                 .lv
                                 .store
                                 .base(key)
                                 .is_some_and(|base| !base.is_removed())
-                                && mob.alive()
+                                && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                    .is_some_and(|synced| synced.alive())
                         }));
                         assert_eq!(
                             lp.common.pl.swings_started - swings,

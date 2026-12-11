@@ -17,7 +17,7 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
-    mobs::Mob,
+    mobs::{Mob, MobSyncedWork, mob_synced_ref},
     motion::PlayerMotion,
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
@@ -114,7 +114,7 @@ fn rolls_live_death_context_without_dropping() {
                 let mut victim = Mob::new(pig, 0.0);
                 victim.extra.death_loot_table = Some("test:death_preview".into());
                 victim.extra.death_table_seed = 1;
-                let health = victim.health;
+                let health = MobSyncedWork::for_mob(&victim, None).health();
                 let mut killer = Mob::new(zombie.clone(), 0.0);
                 let mut sword = ItemStack::new("minecraft:iron_sword", 1);
                 sword.enchant("minecraft:looting", 3);
@@ -190,7 +190,10 @@ fn rolls_live_death_context_without_dropping() {
                 assert!(game.entity_stop_riding(lp, victim));
                 assert!(lp.common.lv.bodies.items.is_empty());
                 assert!(lp.common.lv.bodies.orbs.is_empty());
-                assert_eq!(lp.common.lv.bodies.mobs.get(victim_key).unwrap().health, health);
+                assert_eq!(
+                    mob_synced_ref(&lp.common.lv.store, victim_key).unwrap().health(),
+                    health
+                );
 
                 game.spawn_item(
                     lp,

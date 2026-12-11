@@ -94,13 +94,10 @@ fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> 
         .and_then(|occupant| occupant.entity_key())
 }
 
-fn live_mob(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
-    lp.common
-        .lv
-        .bodies
-        .mobs
-        .get(entity_key(lp, id).unwrap())
+fn live_health(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> f32 {
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap())
         .unwrap()
+        .health()
 }
 
 pub(crate) fn victim(
@@ -111,13 +108,13 @@ pub(crate) fn victim(
     let kind = game.res.mob_types().get(name).unwrap().clone();
     let mut mob = Mob::new(kind, 0.0);
     mob.persistent = true;
-    mob.no_ai = true;
     mob.ground.on_ground = true;
     mob.extra.counter = 0;
-    if name == "minecraft:wither" {
-        mob.health = mob.attrs.max_health / 2.0;
-    }
-    let health = mob.health;
+    let health = if name == "minecraft:wither" {
+        mob.attrs.max_health / 2.0
+    } else {
+        mob.attrs.max_health
+    };
     let base = EntityBase::new(
         EntityId::new(41).unwrap(),
         mob.kind.type_key,
@@ -125,7 +122,11 @@ pub(crate) fn victim(
         Vec3::new(6.0, 80.0, 4.5),
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    game.with_mob_synced(lp, key, |w| {
+        w.set_no_ai(true);
+        w.set_health(health);
+    });
     health
 }
 pub(crate) fn weapon() -> ItemStack {
@@ -212,7 +213,6 @@ pub(crate) fn throw_mob(
     // cannot hide a missing direct-projectile immunity.
     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
     let mut owner = Mob::new(kind, 0.0);
-    owner.no_ai = true;
     owner.persistent = true;
     let base = EntityBase::new(
         EntityId::new(42).unwrap(),
@@ -221,7 +221,8 @@ pub(crate) fn throw_mob(
         Vec3::new(1.0, 80.0, 1.0),
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), owner);
+    let owner_key = game.admit_new_mob(lp, base, ColdBase::new(), owner);
+    game.with_mob_synced(lp, owner_key, |w| w.set_no_ai(true));
     let stack = weapon();
     let at = Vec3::new(4.5, 80.5, 4.5);
     let mut own = EntityRandom::own(LegacyRandom::new(0));
@@ -262,7 +263,7 @@ fn player_thrown_trident_is_refused_by_powered_wither_and_closed_shulker() {
                         let health = victim(game, lp, kind);
                         let (trident, _) = throw_player(game, lp);
                         step(game, lp);
-                        assert_eq!(live_mob(lp, 41).health, health, "{kind}");
+                        assert_eq!(live_health(lp, 41), health, "{kind}");
                         assert!(
                             lp.common
                                 .lv
@@ -299,7 +300,7 @@ fn mob_thrown_trident_is_refused_by_powered_wither_and_closed_shulker() {
                         let health = victim(game, lp, kind);
                         let (projectile, _) = throw_mob(game, lp);
                         step(game, lp);
-                        assert_eq!(live_mob(lp, 41).health, health, "{kind}");
+                        assert_eq!(live_health(lp, 41), health, "{kind}");
                         assert!(
                             lp.common
                                 .lv
@@ -331,13 +332,9 @@ fn accepted_player_and_mob_tridents_keep_type_entities_position_and_full_weapon(
                 fixture(|game, seen| {
                     game.with_turn(|game, lp| {
                         victim(game, lp, "minecraft:cow");
-                        lp.common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get_mut(entity_key(lp, 41).unwrap())
-                            .unwrap()
-                            .health = 1.0;
+                        game.with_mob_synced(lp, entity_key(lp, 41).unwrap(), |w| {
+                            w.set_health(1.0)
+                        });
                         let (id, stack) = if player {
                             throw_player(game, lp)
                         } else {
@@ -348,7 +345,7 @@ fn accepted_player_and_mob_tridents_keep_type_entities_position_and_full_weapon(
                         lp.common.pl.inventory[selected] =
                             Some(ItemStack::new("minecraft:stick", 1));
                         step(game, lp);
-                        assert!(live_mob(lp, 41).health <= 0.0);
+                        assert!(live_health(lp, 41) <= 0.0);
                         game.tick_creature_entities(lp).unwrap();
                         let seen = seen.lock().unwrap();
                         assert_eq!(seen.incoming.len(), 1);
@@ -384,7 +381,7 @@ fn type_only_damage_trident_and_arrow_are_not_direct_abstract_arrows() {
                                 &format!("damage @e[type={kind},limit=1] 2 {source}")
                             ));
                             assert!(
-                                live_mob(lp, 41).health < health,
+                                live_health(lp, 41) < health,
                                 "{kind} accepts type-only {source}"
                             );
                             let seen = seen.lock().unwrap();
@@ -441,7 +438,7 @@ fn actual_arrows_still_bounce_off_powered_wither_and_closed_shulker() {
                             .unwrap()
                             .previous = Vec3::new(4.5, 80.5, 4.5);
                         game.tick_projectiles(lp).unwrap();
-                        assert_eq!(live_mob(lp, 41).health, health, "{kind}");
+                        assert_eq!(live_health(lp, 41), health, "{kind}");
                         assert!(
                             lp.common
                                 .lv
@@ -530,7 +527,7 @@ fn explicit_damage_by_actual_arrow_family_is_refused_even_with_generic_type() {
                             assert!(!game.run_command(lp, &format!(
                                 "damage @e[type={kind},limit=1] 2 minecraft:generic by @e[type={direct},limit=1] from @p",
                             )));
-                            assert_eq!(live_mob(lp, 41).health, health);
+                            assert_eq!(live_health(lp, 41), health);
                             assert!(seen.lock().unwrap().incoming.is_empty());
                         });
                     });
@@ -549,13 +546,9 @@ fn explicit_damage_by_trident_retains_its_weapon_with_independent_causing_entity
             fixture(|game, seen| {
                 game.with_turn(|game, lp| {
                     victim(game, lp, "minecraft:cow");
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get_mut(entity_key(lp, 41).unwrap())
-                        .unwrap()
-                        .health = 1.0;
+                    game.with_mob_synced(lp, entity_key(lp, 41).unwrap(), |w| {
+                        w.set_health(1.0)
+                    });
                     let (id, stack) = throw_player(game, lp);
                     let expected = stack.try_into_api().unwrap();
                     let selected = lp.common.pl.selected;

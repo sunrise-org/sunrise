@@ -57,12 +57,12 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
             [84, 0, 0, 4],
         );
 
-        let reset_warden = |_game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+        let reset_warden = |game: &mut sunrise_gameplay::game::ServerGame<'_>, lp: &mut sunrise_gameplay::game::server_side::ServerTurn| {
+            game.with_mob_synced(lp, warden_key, |w| w.set_health(500.0));
             let base = lp.common.lv.store.base(warden_key).unwrap();
             let w = lp.common.lv.bodies.mobs.get_mut(warden_key).unwrap();
             w.invulnerable = 0;
             w.last_hurt = 0.0;
-            w.health = 500.0;
             w.extra.warden.as_mut().unwrap().anger = Default::default();
             assert!(ai::set_brain_target(w, base, None, None));
         };
@@ -128,12 +128,12 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         assert!(
             game.run_command(lp, "damage 00000054-0000-0000-0000-000000000001 5 minecraft:generic")
         );
-        let health_after_first = lp.common.lv.bodies.mobs.get(warden_key).unwrap().health;
+        let health_after_first = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, warden_key).unwrap().health();
         assert!(!game.run_command(
             lp, "damage 00000054-0000-0000-0000-000000000001 1 minecraft:generic by 00000054-0000-0000-0000-000000000002"
         ));
         assert_eq!(
-            lp.common.lv.bodies.mobs.get(warden_key).unwrap().health,
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, warden_key).unwrap().health(),
             health_after_first
         );
         let (target, anger) = warden_state(game, lp);
@@ -145,10 +145,10 @@ fn live_damage_and_blast_warden_reactions_follow_source_entities_and_cooldown() 
         assert!(
             game.run_command(lp, "damage 00000054-0000-0000-0000-000000000001 5 minecraft:generic")
         );
-        let health_after_first = lp.common.lv.bodies.mobs.get(warden_key).unwrap().health;
+        let health_after_first = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, warden_key).unwrap().health();
         let from = game.target_position(lp, Target::Player).unwrap();
         assert!(!game.hurt_by_player(lp, warden_key, 1.0, Damage::player(from)).0);
-        assert_eq!(lp.common.lv.bodies.mobs.get(warden_key).unwrap().health, health_after_first);
+        assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, warden_key).unwrap().health(), health_after_first);
         assert_eq!(warden_state(game, lp), (Some(Who::Player), 100));
 
         // Live blasts: direct mob blast at 10 blocks targets the mob; unowned TNT stays sourceless.

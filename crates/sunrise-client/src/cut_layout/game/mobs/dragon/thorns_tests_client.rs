@@ -6,7 +6,7 @@ use sunrise_gameplay_common::game::dragon_common::Dragon;
 use sunrise_gameplay_common::game::{
     Instant, Options, PathBuf, PlayerMotion, Progress, Vec3, World,
 };
-use sunrise_sim::mobs::{Damage, DamageKind, Mob, Who, finalize as f};
+use sunrise_sim::mobs::{Damage, DamageKind, Mob, MobSyncedWork, Who, finalize as f};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -52,13 +52,20 @@ pub(crate) fn mob_base(
         .unwrap()
 }
 
+fn synced_health(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> f32 {
+    let key = entity_key(lp, id).unwrap();
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+        .unwrap()
+        .health()
+}
+
 pub(crate) fn check_answer(
     g: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     slot: usize,
     answers: bool,
 ) {
-    let health = mob(lp, 41).health;
+    let health = synced_health(lp, 41);
     assert_eq!(health < 100.0, answers, "attacker health: {health}");
     assert_eq!(
         f::item_stack(mob(lp, 42), slot).unwrap().damage,
@@ -201,8 +208,9 @@ pub(crate) fn pair(
     g.server.pending_sounds.clear();
     let kind = g.res.mob_types().get("minecraft:husk").unwrap().clone();
     for (id, x) in [(41, 10.5), (42, 0.5)] {
-        let mut m = Mob::new(kind.clone(), 0.0);
-        m.health = 100.0;
+        let m = Mob::new(kind.clone(), 0.0);
+        let mut synced = MobSyncedWork::for_mob(&m, None);
+        synced.set_health(100.0);
         let base = EntityBase::new(
             EntityId::new(id).unwrap(),
             kind.type_key,
@@ -210,7 +218,7 @@ pub(crate) fn pair(
             Vec3::new(x, 64.0, 0.5),
             DEFAULT_MAX_AIR,
         );
-        g.admit_new_mob(lp, base, ColdBase::new(), m);
+        g.admit_new_mob_with_synced(lp, base, ColdBase::new(), m, &synced);
     }
     mob_mut(lp, 41).random.set_seed(1);
     f::set_item_stack(mob_mut(lp, 41), f::MAINHAND, thorny()); // Retaliation must not recurse.

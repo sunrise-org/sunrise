@@ -237,11 +237,8 @@ pub(in crate::game) mod tests {
         )
     }
 
-    fn mob(
-        lp: &crate::game::server_side::ServerTurn,
-        id: u32,
-    ) -> (&sunrise_sim::mobs::Mob, &EntityBase) {
-        crate::game::native_mob_refs::mob_row(lp, id).unwrap()
+    fn mob(lp: &crate::game::server_side::ServerTurn, id: u32) -> sunrise_sim::mobs::MobRead<'_> {
+        crate::game::native_mob_refs::mob_read_row(lp, id).unwrap()
     }
 
     /// A connected player's `attack` on a zombie, holding a Knockback II, Fire Aspect diamond
@@ -286,10 +283,10 @@ pub(in crate::game) mod tests {
                 assert_eq!(player.attack(&mut game.at(lp), target), Ok(true));
                 let damage = 7.0_f32 * 1.5;
                 let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
-                let (zombie, base) = mob(lp, 5000);
-                assert_eq!(zombie.health, 20.0 - damage * (1.0 - armor / 25.0));
-                assert_eq!(zombie.fire_ticks, 80);
-                assert!(base.velocity.z > 0.0 && base.velocity.x == 0.0);
+                let zombie = mob(lp, 5000);
+                assert_eq!(zombie.synced.health(), 20.0 - damage * (1.0 - armor / 25.0));
+                assert_eq!(zombie.mob.fire_ticks, 80);
+                assert!(zombie.base.velocity.z > 0.0 && zombie.base.velocity.x == 0.0);
                 let guest = game.server.lan.as_ref().unwrap().hub.guest(conn).unwrap();
                 let record = game.server.players.get(guest.player).unwrap().view();
                 assert_eq!(
@@ -349,7 +346,7 @@ pub(in crate::game) mod tests {
                 let armor = (2.0_f32 - damage / 2.0).max(2.0 * 0.2);
                 let hurt = 20.0 - damage * (1.0 - armor / 25.0);
                 assert_eq!(
-                    (mob(lp, 5000).0.health, mob(lp, 5001).0.health),
+                    (mob(lp, 5000).synced.health(), mob(lp, 5001).synced.health()),
                     (hurt, hurt)
                 );
             });

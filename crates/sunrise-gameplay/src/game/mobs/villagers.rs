@@ -251,9 +251,10 @@ impl ServerGame<'_> {
             start,
             &mut random,
             |random, at, yaw| {
-                let mut m = Mob::with_random(kind.clone(), yaw, own.clone());
-                villager::finalize_summoned_golem(&mut m, random);
-                Self::unadmitted_mob(id, uuid, at, m)
+                let m = Mob::with_random(kind.clone(), yaw, own.clone());
+                let mut new = Self::unadmitted_mob(id, uuid, at, m)?;
+                villager::finalize_summoned_golem(&mut new.mob, &mut new.synced, random);
+                Some(new)
             },
         );
         *lp.common.lv.world.random.get_mut() = random;
@@ -270,9 +271,10 @@ impl ServerGame<'_> {
             base,
             cold,
             mob,
+            synced,
             rides,
         } = new;
-        let key = self.admit_new_mob(lp, base, cold, mob);
+        let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
         self.seat_pending_rides(lp, &rides);
         self.announce_fresh_join(lp, key, id);
         true
@@ -461,9 +463,12 @@ impl ServerGame<'_> {
             let Some((m, base)) = mob_body(lp, key) else {
                 continue;
             };
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
             let mob_id = base.id.get();
             if m.species() != Species::Villager
-                || !m.alive()
+                || !synced.alive()
                 || !self.common.creatures.ticked.contains(&mob_id)
                 || !self.entity_grief(lp, mob_id, griefing)
             {
@@ -641,7 +646,10 @@ impl ServerGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter_map(|(k, m)| Some(m.seen(lv.store.base(k)?, &rides, None, self.items())))
+            .filter_map(|(k, _)| {
+                let r = sunrise_sim::mobs::mob_read(&lv.bodies.mobs, &lv.store, k)?;
+                Some(r.mob.seen(r.base, r.synced, &rides, None, self.items()))
+            })
             .collect();
         let witnesses = villager_brain::murder_witnesses(
             &mut victim.clone(),
@@ -808,7 +816,10 @@ impl ServerGame<'_> {
         let Some((m, base)) = mob_body(lp, key) else {
             return;
         };
-        if !m.alive() || m.removed {
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+            return;
+        };
+        if !synced.alive() || m.removed {
             return;
         }
         let Some(pos) = villager::ext(m).and_then(|e| e.sleeping_pos) else {

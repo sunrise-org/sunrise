@@ -413,7 +413,7 @@ fn assert_engineer_acquisition(
             ]),
         ),
     ]);
-    let (mut base, mut mob) =
+    let (mut base, mut mob, mut synced) =
         sunrise_sim::entity_nbt::mob_from_nbt(&raw, game.res.mob_types(), 901, Some(registry))
             .unwrap();
     mob.ground.on_ground = true;
@@ -427,7 +427,14 @@ fn assert_engineer_acquisition(
     for time in 0..250 {
         world.game_time = time;
         world.day_time = 2000;
-        mobs::villager_brain::tick(&mut mob, &mut base, &world, &mut level, &mut vec![]);
+        mobs::villager_brain::tick(
+            &mut mob,
+            &mut base,
+            &mut synced,
+            &world,
+            &mut level,
+            &mut vec![],
+        );
         if table.state_index(&mob.extra.profession) == Some(15) {
             break;
         }
@@ -435,7 +442,7 @@ fn assert_engineer_acquisition(
     assert_eq!(mob.extra.profession.id(), "test:engineer");
     assert_eq!(mob.extra.home, Some([1, 64, 0]));
     assert_eq!(mob.extra.profession.index(), None);
-    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    let key = game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
     game.ensure_offers(lp, key);
     let offers = &lp
         .common
@@ -542,6 +549,7 @@ fn villager_game_load_resolves_saved_names_for_both_species_without_reroll() {
                     let saved = sunrise_sim::entity_nbt::mob_to_nbt(
                         lp.common.lv.bodies.mobs.get(key).unwrap(),
                         lp.common.lv.store.base(key).unwrap(),
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                         None,
                         Some(game.pack.assets.registry),
                         |_| None,
@@ -599,7 +607,7 @@ fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched(
                     .clone();
                 if kind == "minecraft:villager" {
                     game.ensure_offers(lp, key);
-                    let (mut base, mut mob) = sunrise_sim::entity_nbt::mob_from_nbt(
+                    let (mut base, mut mob, mut synced) = sunrise_sim::entity_nbt::mob_from_nbt(
                         &saved_engineer(kind),
                         game.res.mob_types(),
                         999,
@@ -619,6 +627,7 @@ fn villager_game_missing_mod_keeps_both_species_unresolved_and_offers_untouched(
                         mobs::villager_brain::tick(
                             &mut mob,
                             &mut base,
+                            &mut synced,
                             &world,
                             &mut level,
                             &mut vec![],

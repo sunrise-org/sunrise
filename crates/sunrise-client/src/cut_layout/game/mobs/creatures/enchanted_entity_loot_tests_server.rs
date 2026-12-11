@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use sunrise_core::geometry::Vec3;
 use sunrise_core::random::{LegacyRandom, RandomSource};
 use sunrise_gameplay_common::game::combat_common::PlayerCredit;
-use sunrise_sim::mobs::{Damage, DamageKind, Mob, Who};
+use sunrise_sim::mobs::{Damage, DamageKind, Mob, MobSyncedWork, Who};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
@@ -79,8 +79,9 @@ fn a_draw_made_during_loot_kill_stays_in_the_level_random() {
                 game.set_allow_commands(true);
                 game.ui.registries.permission = 4;
                 game.server.next_entity = 1000;
-                let (key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
-                lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
+                let (key, _, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                game.with_mob_synced(lp, key, |w| w.set_health(20.0))
+                    .unwrap();
                 lp.common.lv.world.random.get_mut().set_seed(7);
                 let source = game.player_source(lp);
                 game.server.command_source = Some(
@@ -141,13 +142,13 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
                     direct_on_fire: false,
                     attacker_species: None,
                 };
-                let (key, mut victim) = zombie(game, lp, by_player);
+                let (key, mut victim, synced) = zombie(game, lp, by_player);
                 victim.ai.last_hurt_by_player = 100;
                 let base = base_of(lp, key);
                 game.server
                     .last_hurt_by_player
                     .insert(base.id.get(), PlayerCredit(127));
-                game.mob_die(lp, &victim, &base);
+                game.mob_die(lp, &victim, &base, synced.read());
                 let looted = |level| {
                     heard(
                         "minecraft:zombie",
@@ -172,32 +173,26 @@ fn a_kills_loot_uses_the_level_a_mod_answers() {
                 // In the guest's own turn, their record is out of the hub
                 // and the handle still names them.
                 seen.lock().unwrap().clear();
-                let (key, mut victim) = zombie(game, lp, by_player);
+                let (key, mut victim, synced) = zombie(game, lp, by_player);
                 victim.ai.last_hurt_by_player = 100;
                 let base = base_of(lp, key);
                 game.server
                     .last_hurt_by_player
                     .insert(base.id.get(), PlayerCredit(127));
-                game.as_player(lp, 5, |g, lp| g.mob_die(lp, &victim, &base))
+                game.as_player(lp, 5, |g, lp| g.mob_die(lp, &victim, &base, synced.read()))
                     .unwrap();
                 assert_eq!(*seen.lock().unwrap(), [looted(2), looted(2)]);
 
                 // Another mob's blow: no player, so its rare drops read no
                 // kill, and the flesh is still asked, from a level of 0.
                 seen.lock().unwrap().clear();
-                let (skeleton_key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
-                // Keep the admitted row's residency and attachment lifetime.
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get_mut(skeleton_key)
-                    .unwrap()
-                    .health = 20.0;
+                let (skeleton_key, _, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                game.with_mob_synced(lp, skeleton_key, |w| w.set_health(20.0))
+                    .unwrap();
                 let skeleton_id = base_of(lp, skeleton_key).id.get();
-                let (key, victim) = zombie(game, lp, Damage::mob(skeleton_id, [0.0; 3]));
+                let (key, victim, synced) = zombie(game, lp, Damage::mob(skeleton_id, [0.0; 3]));
                 let base = base_of(lp, key);
-                game.mob_die(lp, &victim, &base);
+                game.mob_die(lp, &victim, &base, synced.read());
                 assert_eq!(
                     *seen.lock().unwrap(),
                     [heard(
@@ -227,8 +222,9 @@ fn loot_kill_asks_with_a_non_living_source_and_with_none() {
                 game.set_allow_commands(true);
                 game.ui.registries.permission = 4;
                 game.server.next_entity = 1000;
-                let (key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
-                lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
+                let (key, _, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                game.with_mob_synced(lp, key, |w| w.set_health(20.0))
+                    .unwrap();
                 let kill = "loot spawn 0 64 0 kill @e[type=minecraft:zombie,limit=1]";
 
                 let source = game.player_source(lp);
@@ -297,8 +293,9 @@ fn loot_kill_asks_with_the_commands_source_as_the_attacker() {
                 open_to_lan(game, lp);
                 push_guest(game, guest(5));
                 game.server.next_entity = 1000;
-                let (key, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
-                lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
+                let (key, _, _) = zombie(game, lp, Damage::mob(0, [0.0; 3]));
+                game.with_mob_synced(lp, key, |w| w.set_health(20.0))
+                    .unwrap();
                 let looted = |level| {
                     heard(
                         "minecraft:zombie",
@@ -321,12 +318,8 @@ fn loot_kill_asks_with_the_commands_source_as_the_attacker() {
                 .unwrap();
                 assert_eq!(*seen.lock().unwrap(), [looted(2), looted(2)]);
                 assert!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(key)
-                        .is_some_and(|m| m.health > 0.0)
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .is_some_and(|s| s.health() > 0.0)
                 );
                 assert!(dropped(game, lp, "minecraft:rotten_flesh") > 2);
                 let rare = [
@@ -372,13 +365,13 @@ fn the_hosts_kill_hands_the_host_as_the_attacker() {
                     direct_on_fire: false,
                     attacker_species: None,
                 };
-                let (key, mut victim) = zombie(game, lp, by_player);
+                let (key, mut victim, synced) = zombie(game, lp, by_player);
                 victim.ai.last_hurt_by_player = 100;
                 let base = base_of(lp, key);
                 game.server
                     .last_hurt_by_player
                     .insert(base.id.get(), PlayerCredit(99));
-                game.mob_die(lp, &victim, &base);
+                game.mob_die(lp, &victim, &base, synced.read());
                 let looted = || {
                     heard(
                         "minecraft:zombie",
@@ -401,7 +394,7 @@ pub(crate) fn zombie(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     damage: Damage,
-) -> (EntityKey, Mob) {
+) -> (EntityKey, Mob, MobSyncedWork) {
     game.server.next_entity += 1;
     let id = game.server.next_entity;
     let kind = game
@@ -411,8 +404,9 @@ pub(crate) fn zombie(
         .unwrap()
         .clone();
     let mut mob = Mob::new(kind, 0.0);
-    mob.health = 0.0;
     mob.last_damage = Some((damage, 0));
+    let mut synced = MobSyncedWork::for_mob(&mob, None);
+    synced.set_health(0.0);
     let base = EntityBase::new(
         EntityId::new(id).unwrap(),
         mob.kind.type_key,
@@ -420,6 +414,6 @@ pub(crate) fn zombie(
         Vec3::new(0.5, 64.0, 0.5),
         DEFAULT_MAX_AIR,
     );
-    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob.clone());
-    (key, mob)
+    let key = game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob.clone(), &synced);
+    (key, mob, synced)
 }

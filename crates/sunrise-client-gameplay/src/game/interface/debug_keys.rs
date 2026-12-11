@@ -1335,7 +1335,11 @@ impl crate::game::ClientGame<'_> {
             let Some((base, pose)) = entity(key) else {
                 continue;
             };
-            if base.is_removed() || m.is_invisible() || hide_camera == Some(base.id.get()) {
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+            else {
+                continue;
+            };
+            if base.is_removed() || synced.invisible() || hide_camera == Some(base.id.get()) {
                 continue;
             }
             let now = base.position();

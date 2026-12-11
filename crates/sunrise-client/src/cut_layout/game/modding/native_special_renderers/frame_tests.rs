@@ -267,7 +267,6 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                 .unwrap()
                 .clone();
             let mut mob = sunrise_sim::mobs::Mob::new(kind, 0.0);
-            mob.no_ai = true;
             mob.extra.equipment.set(
                 sunrise_items::equipment::MAINHAND,
                 Some(sunrise_items::items::ItemStack::new(
@@ -275,6 +274,8 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                     COUNT,
                 )),
             );
+            let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+            synced.set_no_ai(true);
             let base = sunrise_sim::store::base::EntityBase::new(
                 mod_api::EntityId::new(ZOMBIE).unwrap(),
                 mob.kind.type_key,
@@ -282,8 +283,13 @@ fn a_special_renderer_is_never_asked_inside_a_lifted_pass_isolated() {
                 sunrise_core::geometry::Vec3::new(0.5, 80.0, 0.5),
                 sunrise_sim::store::base::DEFAULT_MAX_AIR,
             );
-            let zombie_key =
-                game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), mob);
+            let zombie_key = game.admit_new_mob_with_synced(
+                lp,
+                base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                mob,
+                &synced,
+            );
             if !lp.common.lv.world.chunks.contains_key(&(0, 0)) {
                 lp.common
                     .lv

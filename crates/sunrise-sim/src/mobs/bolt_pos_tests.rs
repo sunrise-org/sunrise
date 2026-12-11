@@ -82,6 +82,7 @@ fn a_bucking_horse_bolts_only_where_the_filters_allow() {
             let mut cx = Cx {
                 w,
                 base: &mut m.base,
+                synced: &mut m.synced,
                 level: &mut lr.level(),
                 events: &mut events,
             };

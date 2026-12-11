@@ -244,7 +244,8 @@ fn path_to_exact_goal(
             lp: &*lp,
         };
         let world = at.mob_world_base(&[]);
-        let path = mob.create_path_to(&base, &world, [10, 65, 3], 0);
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+        let path = mob.create_path_to(&base, synced, &world, [10, 65, 3], 0);
         mob.nav_move_to_path(&base, &world, path, 1.0)
     };
     lp.common.lv.bodies.mobs.insert(key, mob);
@@ -340,13 +341,14 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                     {
                         path_to_exact_goal(game, lp, id);
                     }
-                    let before = lp
-                        .common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(key)
-                        .map(|m| (lp.common.lv.store.base(key).unwrap().position(), m.health));
+                    let before = lp.common.lv.bodies.mobs.get(key).map(|_| {
+                        (
+                            lp.common.lv.store.base(key).unwrap().position(),
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
+                        )
+                    });
                     game.tick(lp).unwrap();
                     let at = lp
                         .common
@@ -374,7 +376,9 @@ fn navigation_flags_closed_door_path_reaches_goal_only_when_passable() {
                     lp.common.lv.bodies.mobs.get(key).map(|m| {
                         (
                             lp.common.lv.store.base(key).unwrap().position(),
-                            m.health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
                             m.ai.nav.is_done(),
                         )
                     })

@@ -4,7 +4,8 @@
 //! the rider's goals use), and the saved jockey fields. The game links the
 //! two (`game/entities/passengers.rs`) and spawns the jockeys.
 use super::{
-    LiveMobs, Mob, MobRides, MobRows, MobWorld, Seen, Species,
+    LiveMobs, Mob, MobRead, MobRides, MobRows, MobSyncedRef, MobSyncedWork, MobWorld, Seen,
+    Species,
     goals::{JUMP, LOOK, MOVE, TARGET},
 };
 use crate::store::{base::EntityBase, key::EntityKey};
@@ -420,8 +421,8 @@ fn ranged(s: Species) -> bool {
     RANGED_RIDERS.contains(&s)
 }
 /// `Mob.getControllingPassenger` of the mob `id`: NoAI belongs to the vehicle, not its rider.
-fn controller<'a>(id: u32, m: &Mob, w: &'a MobWorld) -> Option<&'a Seen> {
-    if m.no_ai {
+fn controller<'a>(id: u32, synced: MobSyncedRef<'_>, w: &'a MobWorld) -> Option<&'a Seen> {
+    if synced.no_ai() {
         return None;
     }
     w.rides
@@ -435,8 +436,8 @@ fn controller<'a>(id: u32, m: &Mob, w: &'a MobWorld) -> Option<&'a Seen> {
 /// Vehicle goal flags are independent of whether the rider has a combat target.
 /// Ravager.updateControlFlags permits a rider in `#minecraft:raiders` (the resolved
 /// tag, so a data pack's change applies), unlike Mob.updateControlFlags.
-pub fn drive(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
-    let rider = controller(base.id.get(), m, w);
+pub fn drive(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
+    let rider = controller(base.id.get(), synced, w);
     let disabled = rider.is_some_and(|r| {
         m.species() != Species::Ravager
             || !w.entity_tag_bit(&r.kind, crate::items::EntityTypeTags::RAIDERS)
@@ -467,12 +468,19 @@ pub fn drive(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     if close {
         m.nav_stop();
     } else if m.ai.nav.is_done() || (m.age + base.id.get()).is_multiple_of(10) {
-        m.nav_move_to_entity(base, w, [t.position.x, t.position.y, t.position.z], 0, 1.0);
+        m.nav_move_to_entity(
+            base,
+            synced,
+            w,
+            [t.position.x, t.position.y, t.position.z],
+            0,
+            1.0,
+        );
     }
 }
 /// Whether a passenger steers the mob `id`.
-pub fn mob_controlled(id: u32, m: &Mob, w: &MobWorld) -> bool {
-    controller(id, m, w).is_some()
+pub fn mob_controlled(id: u32, synced: MobSyncedRef<'_>, w: &MobWorld) -> bool {
+    controller(id, synced, w).is_some()
 }
 /// `Mob.getControllingPassenger` is `rider`: the vehicle's first passenger (a
 /// player aboard sits first, `Entity.addPassenger`), the vehicle not NoAI,
@@ -480,13 +488,16 @@ pub fn mob_controlled(id: u32, m: &Mob, w: &MobWorld) -> bool {
 /// `non_controlling_rider`). The overrides in `AbstractHorse`, `Pig`,
 /// `Strider`, `HappyGhast` and `AbstractNautilus` fall back to it for a mob.
 pub fn controls_vehicle(
-    vehicle: &Mob,
+    vehicle: MobSyncedRef<'_>,
     rider: &EntityBase,
     player_aboard: bool,
     non_controlling: bool,
     first_passenger: Option<u32>,
 ) -> bool {
-    !vehicle.no_ai && !player_aboard && !non_controlling && first_passenger == Some(rider.id.get())
+    !vehicle.no_ai()
+        && !player_aboard
+        && !non_controlling
+        && first_passenger == Some(rider.id.get())
 }
 /// Whether a mob rider takes its mob vehicle's `yBodyRot` each tick, as
 /// 26.3 does in `AbstractHorse.positionRider` and `Chicken.positionRider`
@@ -526,9 +537,10 @@ impl<'a> NavigationLoan<'a> {
         rider: &'a mut Mob,
         vehicle: &'a mut Mob,
         vehicle_base: &EntityBase,
+        vehicle_synced: MobSyncedRef<'_>,
         vehicle_passenger: bool,
     ) -> Self {
-        let body = vehicle.path_mob(vehicle_base);
+        let body = vehicle.path_mob(vehicle_base, vehicle_synced);
         std::mem::swap(&mut rider.ai.nav, &mut vehicle.ai.nav);
         rider.ai.navigation_redirect = Some(Box::new(super::nav::Redirect {
             own: std::mem::take(&mut vehicle.ai.nav),
@@ -556,19 +568,19 @@ impl Drop for NavigationLoan<'_> {
 /// The mobs outside the tick loan, plus the vehicle the rider's navigation borrows.
 struct LiveWithVehicle<'a> {
     rest: &'a dyn LiveMobs,
-    vehicle: (&'a Mob, &'a EntityBase),
+    vehicle: MobRead<'a>,
 }
 
 impl LiveMobs for LiveWithVehicle<'_> {
-    fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
+    fn find(&self, id: u32) -> Option<MobRead<'_>> {
         self.rest
             .find(id)
-            .or_else(|| (self.vehicle.1.id.get() == id).then_some(self.vehicle))
+            .or_else(|| (self.vehicle.base.id.get() == id).then_some(self.vehicle))
     }
 
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
+    fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
         self.rest.for_each(visitor);
-        visitor(self.vehicle.0, self.vehicle.1);
+        visitor(self.vehicle);
     }
 }
 
@@ -594,9 +606,16 @@ pub fn tick_until_consumption(
     events: &mut Vec<super::MobEvent>,
     movement: &mut Option<super::ai::MobMovement>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        m.tick_until_consumption(base, w, level, events, movement)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            m.tick_until_consumption(base, synced, w, level, events, movement)
+        },
+    )
 }
 
 /// Resume after flushing staged `register_behaviors` with the current navigation owner.
@@ -612,18 +631,26 @@ pub fn resume_after_register_behaviors(
     if is_gone(mobs, key) {
         return super::ai::TickProgress::Complete(false);
     }
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress = super::ai::resume_after_register_behaviors(
-            m,
-            base,
-            w,
-            level,
-            stage,
-            events,
-            Some(movement),
-        );
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress = super::ai::resume_after_register_behaviors(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                stage,
+                events,
+                Some(movement),
+            );
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume after equipment detection with the current navigation owner.
@@ -638,10 +665,25 @@ pub fn resume_after_equipment(
     if is_gone(mobs, key) {
         return super::ai::TickProgress::Complete(false);
     }
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress = super::ai::resume_after_equipment(m, base, w, level, events, Some(movement));
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress = super::ai::resume_after_equipment(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                events,
+                Some(movement),
+            );
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume the paused living AI step with the current vehicle/navigation owner.
@@ -653,11 +695,25 @@ pub fn resume_after_consumption(
     events: &mut Vec<super::MobEvent>,
     movement: &mut Option<super::ai::MobMovement>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress =
-            super::ai::resume_after_consumption(m, base, w, level, events, Some(movement));
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress = super::ai::resume_after_consumption(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                events,
+                Some(movement),
+            );
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume the tick after the owning level runs the drink's item effects.
@@ -670,11 +726,26 @@ pub fn resume_after_drink(
     events: &mut Vec<super::MobEvent>,
     movement: &mut Option<super::ai::MobMovement>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress =
-            super::ai::resume_after_drink(m, base, w, level, events, resume, Some(movement));
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress = super::ai::resume_after_drink(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                events,
+                resume,
+                Some(movement),
+            );
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume after the owning game settled the tick's stabs ([`super::ai::Pause::Stab`]), unless
@@ -690,10 +761,18 @@ pub fn resume_after_stab(
     if is_gone(mobs, key) {
         return super::ai::TickProgress::Complete(false);
     }
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress = super::ai::resume_after_stab(m, base, w, level, events, Some(movement));
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress =
+                super::ai::resume_after_stab(m, base, synced, w, level, events, Some(movement));
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume the paused tick after `living_breathe` with the current vehicle/navigation owner.
@@ -708,20 +787,28 @@ pub fn resume_after_breathing(
     events: &mut Vec<super::MobEvent>,
     movement: &mut Option<super::ai::MobMovement>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress = super::ai::resume_after_breathing(
-            m,
-            base,
-            w,
-            level,
-            events,
-            air,
-            known_speed,
-            breath,
-            Some(movement),
-        );
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress = super::ai::resume_after_breathing(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                events,
+                air,
+                known_speed,
+                breath,
+                Some(movement),
+            );
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume the breeding goal or brain with the current vehicle/navigation owner.
@@ -734,10 +821,18 @@ pub fn resume_after_birth(
     events: &mut Vec<super::MobEvent>,
     movement: &mut Option<super::ai::MobMovement>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress = super::ai::resume_after_birth(m, base, w, level, events, resume, movement);
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress =
+                super::ai::resume_after_birth(m, base, synced, w, level, events, resume, movement);
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume the tick with its current navigation owner after settling a hit.
@@ -750,11 +845,26 @@ pub fn resume_after_damage(
     events: &mut Vec<super::MobEvent>,
     movement: &mut Option<super::ai::MobMovement>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress =
-            super::ai::resume_after_damage(m, base, w, level, events, resume, Some(movement));
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress = super::ai::resume_after_damage(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                events,
+                resume,
+                Some(movement),
+            );
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// Resume after the level applied (or refused) the paused landing.
@@ -766,10 +876,17 @@ pub fn resume_movement(
     movement: &mut Option<super::ai::MobMovement>,
     events: &mut Vec<super::MobEvent>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress = super::ai::resume_movement(m, base, w, level, movement, events);
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress = super::ai::resume_movement(m, base, synced, w, level, movement, events);
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 pub fn resume_after_inside_effects(
@@ -780,20 +897,33 @@ pub fn resume_after_inside_effects(
     paused: super::ai::InsidePause,
     events: &mut Vec<super::MobEvent>,
 ) -> super::ai::TickProgress {
-    tick_with(mobs, key, w, level, events, |m, base, w, level, events| {
-        let progress = super::ai::resume_after_inside_effects(m, base, w, level, events, paused);
-        settle(m, w, progress)
-    })
+    tick_with(
+        mobs,
+        key,
+        w,
+        level,
+        events,
+        |m, base, synced, w, level, events| {
+            let progress =
+                super::ai::resume_after_inside_effects(m, base, synced, w, level, events, paused);
+            settle(m, synced.read(), w, progress)
+        },
+    )
 }
 
 /// A resume asked for a row the owner has already removed from the level.
 fn is_gone(mobs: &impl MobRows, key: EntityKey) -> bool {
-    mobs.row(key).is_none_or(|(m, _)| m.removed)
+    mobs.row(key).is_none_or(|r| r.mob.removed)
 }
 
-fn settle(m: &mut Mob, w: &MobWorld, progress: super::ai::TickProgress) -> super::ai::TickProgress {
+fn settle(
+    m: &mut Mob,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    progress: super::ai::TickProgress,
+) -> super::ai::TickProgress {
     if matches!(progress, super::ai::TickProgress::Complete(_)) {
-        super::neutral_anger::after_tick(m, w.game_time);
+        super::neutral_anger::after_tick(m, synced, w.game_time);
     }
     progress
 }
@@ -801,16 +931,16 @@ fn settle(m: &mut Mob, w: &MobWorld, progress: super::ai::TickProgress) -> super
 /// The mob whose navigation `key` borrows: the end of the chain of vehicles each steered by the mob below it.
 fn navigation_owner(mobs: &impl MobRows, key: EntityKey, w: &MobWorld) -> EntityKey {
     let mut owner = key;
-    if mobs.row(key).is_none_or(|(m, _)| m.no_ai) {
+    if mobs.row(key).is_none_or(|r| r.synced.no_ai()) {
         return owner;
     }
     // Each hop is steered by the previous owner, so a mount cycle returns to `key` and stops.
-    while let Some((_, rider_base)) = mobs.row(owner)
-        && let Some(vehicle_id) = w.rides.vehicle(rider_base.id.get())
+    while let Some(rider) = mobs.row(owner)
+        && let Some(vehicle_id) = w.rides.vehicle(rider.base.id.get())
         && let Some(vehicle_key) = mobs.key_of(vehicle_id)
         && vehicle_key != key
-        && let Some((vehicle, _)) = mobs.row(vehicle_key)
-        && controller(vehicle_id, vehicle, w).is_some_and(|r| r.id == rider_base.id.get())
+        && let Some(vehicle) = mobs.row(vehicle_key)
+        && controller(vehicle_id, vehicle.synced, w).is_some_and(|r| r.id == rider.base.id.get())
     {
         owner = vehicle_key;
     }
@@ -826,6 +956,7 @@ fn tick_with<R>(
     step: impl FnOnce(
         &mut Mob,
         &mut EntityBase,
+        &mut MobSyncedWork,
         &MobWorld,
         &mut super::DamageLevel<'_>,
         &mut Vec<super::MobEvent>,
@@ -834,41 +965,71 @@ fn tick_with<R>(
     let owner = navigation_owner(mobs, key, w);
     let species = mobs
         .row(key)
-        .map(|(m, _)| m.species())
+        .map(|r| r.mob.species())
         .expect("tick key is present");
     // The fast path has no live mob list, so resumed Creaking cramming would drop every pinned peer.
     if species != Species::Creaking
         && !mod_api::__private::listened(mod_api::HookId::LivingChangeTarget)
     {
         if owner == key {
-            let (mob, base) = mobs.row_mut(key).expect("tick key is present");
-            return step(mob, base, w, level, events);
+            let t = mobs.row_mut(key).expect("tick key is present");
+            return step(t.mob, t.base, t.synced, w, level, events);
         }
-        let ((rider, base), (vehicle, vehicle_base)) = mobs
+        let (rider, vehicle) = mobs
             .pair_mut(key, owner)
             .expect("rider and vehicle are distinct and present");
-        let passenger = w.rides.vehicle(vehicle_base.id.get()).is_some();
-        let loan = NavigationLoan::new(rider, vehicle, vehicle_base, passenger);
-        return step(loan.rider, base, w, level, events);
+        let passenger = w.rides.vehicle(vehicle.base.id.get()).is_some();
+        let loan = NavigationLoan::new(
+            rider.mob,
+            vehicle.mob,
+            vehicle.base,
+            vehicle.synced.read(),
+            passenger,
+        );
+        return step(loan.rider, rider.base, rider.synced, w, level, events);
     }
     mobs.with_rest(
         key,
         (owner != key).then_some(owner),
-        |rider, base, vehicle, live| {
-            let Some((vehicle, vehicle_base)) = vehicle else {
+        |rider, vehicle, live| {
+            let Some(vehicle) = vehicle else {
                 let mut scoped = w.clone();
                 scoped.live_mobs = Some(live);
-                return step(rider, base, &scoped, level, events);
+                return step(
+                    &mut *rider.mob,
+                    &mut *rider.base,
+                    &mut *rider.synced,
+                    &scoped,
+                    level,
+                    events,
+                );
             };
-            let passenger = w.rides.vehicle(vehicle_base.id.get()).is_some();
-            let loan = NavigationLoan::new(rider, vehicle, vehicle_base, passenger);
+            let passenger = w.rides.vehicle(vehicle.base.id.get()).is_some();
+            let loan = NavigationLoan::new(
+                &mut *rider.mob,
+                &mut *vehicle.mob,
+                &*vehicle.base,
+                vehicle.synced.read(),
+                passenger,
+            );
             let live = LiveWithVehicle {
                 rest: live,
-                vehicle: (&*loan.vehicle, &*vehicle_base),
+                vehicle: MobRead {
+                    mob: &*loan.vehicle,
+                    base: &*vehicle.base,
+                    synced: vehicle.synced.read(),
+                },
             };
             let mut scoped = w.clone();
             scoped.live_mobs = Some(&live);
-            step(loan.rider, base, &scoped, level, events)
+            step(
+                loan.rider,
+                &mut *rider.base,
+                &mut *rider.synced,
+                &scoped,
+                level,
+                events,
+            )
         },
     )
     .expect("rider and vehicle are present")
@@ -914,82 +1075,98 @@ pub fn read_nbt(m: &mut Mob, tag: &Tag) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mobs::{EmptyRides, WireRides};
+    use crate::mobs::{EmptyRides, MobTurn, WireRides};
 
-    struct Rows(Vec<(Mob, EntityBase)>);
+    struct Rows(Vec<(Mob, EntityBase, MobSyncedWork)>);
 
-    struct Others<'a>(Vec<(&'a Mob, &'a EntityBase)>);
+    struct Others<'a>(Vec<MobRead<'a>>);
 
     impl LiveMobs for Others<'_> {
-        fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
-            self.0.iter().copied().find(|(_, base)| base.id.get() == id)
+        fn find(&self, id: u32) -> Option<MobRead<'_>> {
+            self.0.iter().copied().find(|r| r.base.id.get() == id)
         }
 
-        fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
-            self.0.iter().for_each(|&(mob, base)| visitor(mob, base));
+        fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
+            self.0.iter().for_each(|&r| visitor(r));
         }
     }
 
     impl MobRows for Rows {
         fn key_of(&self, id: u32) -> Option<EntityKey> {
-            let slot = self.0.iter().position(|(_, base)| base.id.get() == id)?;
+            let slot = self.0.iter().position(|(_, base, _)| base.id.get() == id)?;
             Some(EntityKey::from_parts(slot as u32, 0))
         }
 
-        fn row(&self, key: EntityKey) -> Option<(&Mob, &EntityBase)> {
+        fn row(&self, key: EntityKey) -> Option<MobRead<'_>> {
             self.0
                 .get(key.slot() as usize)
-                .map(|(mob, base)| (mob, base))
+                .map(|(mob, base, synced)| MobRead {
+                    mob,
+                    base,
+                    synced: synced.read(),
+                })
         }
 
-        fn row_mut(&mut self, key: EntityKey) -> Option<(&mut Mob, &mut EntityBase)> {
+        fn row_mut(&mut self, key: EntityKey) -> Option<MobTurn<'_>> {
             self.0
                 .get_mut(key.slot() as usize)
-                .map(|(mob, base)| (mob, base))
+                .map(|(mob, base, synced)| MobTurn { mob, base, synced })
         }
 
-        fn pair_mut(
-            &mut self,
-            a: EntityKey,
-            b: EntityKey,
-        ) -> Option<((&mut Mob, &mut EntityBase), (&mut Mob, &mut EntityBase))> {
+        fn pair_mut(&mut self, a: EntityKey, b: EntityKey) -> Option<(MobTurn<'_>, MobTurn<'_>)> {
             let [x, y] = self
                 .0
                 .get_disjoint_mut([a.slot() as usize, b.slot() as usize])
                 .ok()?;
-            Some(((&mut x.0, &mut x.1), (&mut y.0, &mut y.1)))
+            Some((
+                MobTurn {
+                    mob: &mut x.0,
+                    base: &mut x.1,
+                    synced: &mut x.2,
+                },
+                MobTurn {
+                    mob: &mut y.0,
+                    base: &mut y.1,
+                    synced: &mut y.2,
+                },
+            ))
         }
 
-        fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
-            self.0.iter().for_each(|(mob, base)| visitor(mob, base));
+        fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
+            self.0.iter().for_each(|(mob, base, synced)| {
+                visitor(MobRead {
+                    mob,
+                    base,
+                    synced: synced.read(),
+                })
+            });
         }
 
         fn with_rest<R>(
             &mut self,
             a: EntityKey,
             b: Option<EntityKey>,
-            f: impl FnOnce(
-                &mut Mob,
-                &mut EntityBase,
-                Option<(&mut Mob, &mut EntityBase)>,
-                &dyn LiveMobs,
-            ) -> R,
+            f: impl FnOnce(&mut MobTurn<'_>, Option<&mut MobTurn<'_>>, &dyn LiveMobs) -> R,
         ) -> Option<R> {
             let (mut first, mut second, mut rest) = (None, None, Vec::new());
-            for (slot, (mob, base)) in self.0.iter_mut().enumerate() {
+            for (slot, (mob, base, synced)) in self.0.iter_mut().enumerate() {
                 if slot == a.slot() as usize {
-                    first = Some((mob, base));
+                    first = Some(MobTurn { mob, base, synced });
                 } else if b.is_some_and(|b| slot == b.slot() as usize) {
-                    second = Some((mob, base));
+                    second = Some(MobTurn { mob, base, synced });
                 } else {
-                    rest.push((&*mob, &*base));
+                    rest.push(MobRead {
+                        mob: &*mob,
+                        base: &*base,
+                        synced: synced.read(),
+                    });
                 }
             }
-            let (mob, base) = first?;
+            let mut first = first?;
             if b.is_some() && second.is_none() {
                 return None;
             }
-            Some(f(mob, base, second, &Others(rest)))
+            Some(f(&mut first, second.as_mut(), &Others(rest)))
         }
     }
 
@@ -1043,6 +1220,7 @@ mod tests {
         kind.id = "minecraft:zombie".into();
         let mut rider = Mob::new(Arc::new(kind), 0.0);
         let rider_base = base_of(&rider, 72, Vec3::new(2.0, 80.0, 0.5));
+        let rider_synced = MobSyncedWork::for_mob(&rider, None);
         let rides = WireRides(vec![(72, 71)]);
         rider.ground.on_ground = true;
         rider.ai.nav.speed_modifier = 3.75;
@@ -1055,11 +1233,21 @@ mod tests {
             .ai
             .goals
             .add(0, UnwindGoal(calls.clone(), payload.clone()));
-        let seen = [rider.seen(&rider_base, &rides, None, &crate::items::Items::empty())];
+        let seen = [rider.seen(
+            &rider_base,
+            rider_synced.read(),
+            &rides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         let mut vehicle = Mob::new(crate::mobs::sensor_scan_tests::kind(), 0.0);
         let vehicle_base = base_of(&vehicle, 71, Vec3::ZERO);
+        let vehicle_synced = MobSyncedWork::for_mob(&vehicle, None);
         vehicle.ai.nav.speed_modifier = 9.25;
-        let mut mobs = Rows(vec![(rider, rider_base), (vehicle, vehicle_base)]);
+        let mut mobs = Rows(vec![
+            (rider, rider_base, rider_synced),
+            (vehicle, vehicle_base, vehicle_synced),
+        ]);
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES").expect("prepared resources required");
         assert!(crate::mobs::world::with_resource_test_world(
             std::path::Path::new(&root),
@@ -1072,7 +1260,7 @@ mod tests {
                     rides: &rides,
                     ..w.clone()
                 };
-                assert!(mob_controlled(71, &mobs.0[1].0, w));
+                assert!(mob_controlled(71, mobs.0[1].2.read(), w));
                 let mut health = crate::health::TestLevel::new(0);
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     tick(
@@ -1113,15 +1301,23 @@ mod tests {
     fn retained_controller_disables_goals_without_becoming_a_target() {
         let mut vehicle = of(Species::Spider);
         let vehicle_base = base_of(&vehicle, 71, Vec3::ZERO);
+        let mut vehicle_synced = MobSyncedWork::for_mob(&vehicle, None);
         let mut rider = of(Species::Skeleton);
         let rider_base = base_of(&rider, 72, Vec3::ZERO);
+        let rider_synced = MobSyncedWork::for_mob(&rider, None);
         let rides = WireRides(vec![(rider_base.id.get(), vehicle_base.id.get())]);
         let custom = std::sync::Arc::make_mut(&mut rider.kind);
         custom.id = "test:custom_rider".into();
         // Its place in the one-type registry the tags below bind, as a content type's is set
         // at load; in the resource world's registry that slot is a type outside the tag.
         custom.flags.entity_tag_slot = Some(0);
-        let retained = [rider.seen(&rider_base, &rides, None, &crate::items::Items::empty())];
+        let retained = [rider.seen(
+            &rider_base,
+            rider_synced.read(),
+            &rides,
+            None,
+            &crate::items::Items::empty(),
+        )];
         let root = std::env::var_os("SUNRISE_TEST_RESOURCES").expect("prepared resources required");
         assert!(crate::mobs::world::with_resource_test_world(
             std::path::Path::new(&root),
@@ -1137,7 +1333,7 @@ mod tests {
                     rides: &rides,
                     ..w.clone()
                 };
-                drive(&mut vehicle, &vehicle_base, &w);
+                drive(&mut vehicle, &vehicle_base, vehicle_synced.read(), &w);
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, CONTROLLED);
                 assert!(w.seen(rider_base.id.get()).is_none());
                 assert!(
@@ -1158,6 +1354,7 @@ mod tests {
                 drive(
                     &mut vehicle,
                     &vehicle_base,
+                    vehicle_synced.read(),
                     &MobWorld {
                         items: Some(&items),
                         ..w.clone()
@@ -1168,14 +1365,15 @@ mod tests {
                 drive(
                     &mut vehicle,
                     &vehicle_base,
+                    vehicle_synced.read(),
                     &MobWorld {
                         rides: &EmptyRides,
                         ..w.clone()
                     },
                 );
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
-                vehicle.no_ai = true;
-                drive(&mut vehicle, &vehicle_base, &w);
+                vehicle_synced.set_no_ai(true);
+                drive(&mut vehicle, &vehicle_base, vehicle_synced.read(), &w);
                 assert_eq!(vehicle.ai.goals.disabled & CONTROLLED, 0);
             }
         ));
@@ -1189,7 +1387,9 @@ mod tests {
     fn a_ravagers_goals_follow_the_raiders_tag_of_its_rider() {
         let mut ravager = of(Species::Ravager);
         let ravager_base = base_of(&ravager, 81, Vec3::ZERO);
+        let ravager_synced = MobSyncedWork::for_mob(&ravager, None);
         let mut riders = [of(Species::Pillager), of(Species::Zombie)];
+        let rider_synceds = riders.each_ref().map(|r| MobSyncedWork::for_mob(r, None));
         let rider_bases = [
             base_of(&riders[0], 82, Vec3::ZERO),
             base_of(&riders[1], 83, Vec3::ZERO),
@@ -1225,6 +1425,7 @@ mod tests {
         let retained = [0, 1].map(|i| {
             riders[i].seen(
                 &rider_bases[i],
+                rider_synceds[i].read(),
                 &all_aboard,
                 None,
                 &crate::items::Items::empty(),
@@ -1257,7 +1458,7 @@ mod tests {
                         rides: &first,
                         ..w.clone()
                     };
-                    drive(&mut ravager, &ravager_base, &w);
+                    drive(&mut ravager, &ravager_base, ravager_synced.read(), &w);
                     let off = ravager.ai.goals.disabled & CONTROLLED == CONTROLLED;
                     assert_eq!(!off, steers, "{members:?}, rider {}", ids[rider]);
                 }
@@ -1272,13 +1473,20 @@ mod tests {
             let mut rider = Mob::new(kind.clone(), 0.0);
             let mut vehicle = Mob::new(kind, 0.0);
             let vehicle_base = base_of(&vehicle, 2, Vec3::ZERO);
+            let vehicle_synced = MobSyncedWork::for_mob(&vehicle, None);
             rider.ai.nav.target_pos = Some([1, 2, 3]);
             rider.ai.nav.speed_modifier = 1.25;
             vehicle.ai.nav.target_pos = Some([4, 5, 6]);
             vehicle.ai.nav.speed_modifier = 2.5;
             let payload = std::sync::Arc::new(17);
             let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                let loan = NavigationLoan::new(&mut rider, &mut vehicle, &vehicle_base, false);
+                let loan = NavigationLoan::new(
+                    &mut rider,
+                    &mut vehicle,
+                    &vehicle_base,
+                    vehicle_synced.read(),
+                    false,
+                );
                 assert_eq!(loan.rider.ai.nav.target_pos, Some([4, 5, 6]));
                 loan.rider.ai.nav.target_pos = Some([7, 8, 9]);
                 loan.rider.ai.nav.speed_modifier = 3.75;
@@ -1374,16 +1582,20 @@ mod tests {
     /// can steer.
     #[test]
     fn a_skeleton_steers_its_spider_only_as_its_first_passenger() {
-        let mut spider = of(Species::Spider);
+        let spider = of(Species::Spider);
+        let mut spider_synced = MobSyncedWork::for_mob(&spider, None);
         let skeleton = of(Species::Skeleton);
         let skeleton = base_of(&skeleton, 2, Vec3::ZERO);
-        assert!(controls_vehicle(&spider, &skeleton, false, false, Some(2)));
-        assert!(!controls_vehicle(&spider, &skeleton, true, false, Some(2)));
-        assert!(!controls_vehicle(&spider, &skeleton, false, true, Some(2)));
-        assert!(!controls_vehicle(&spider, &skeleton, false, false, Some(3)));
-        assert!(!controls_vehicle(&spider, &skeleton, false, false, None));
-        spider.no_ai = true;
-        assert!(!controls_vehicle(&spider, &skeleton, false, false, Some(2)));
+        let steers = |synced: &MobSyncedWork, aboard, non_controlling, first| {
+            controls_vehicle(synced.read(), &skeleton, aboard, non_controlling, first)
+        };
+        assert!(steers(&spider_synced, false, false, Some(2)));
+        assert!(!steers(&spider_synced, true, false, Some(2)));
+        assert!(!steers(&spider_synced, false, true, Some(2)));
+        assert!(!steers(&spider_synced, false, false, Some(3)));
+        assert!(!steers(&spider_synced, false, false, None));
+        spider_synced.set_no_ai(true);
+        assert!(!steers(&spider_synced, false, false, Some(2)));
     }
     /// `LivingEntityRenderer.extractRenderState` draws a rider of a living
     /// vehicle from `solveBodyRot` (the vehicle's body, interpolated with
@@ -1401,7 +1613,14 @@ mod tests {
         // body is 85-clamped to 40 and turned a fifth of 60 toward the head.
         assert!(close(super::super::anim::body_rot(&m, Some(7), 0.5), 52.0));
         assert!(close(
-            super::super::anim::state(&m, Some(7), false, 0.5).y_rot,
+            super::super::anim::state(
+                &m,
+                MobSyncedWork::for_mob(&m, None).read(),
+                Some(7),
+                false,
+                0.5
+            )
+            .y_rot,
             48.0
         ));
         // Off that vehicle (or onto a boat), its own body again.

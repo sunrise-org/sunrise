@@ -53,12 +53,15 @@ impl Goal for SwimToTreasure {
         false
     }
     #[inline]
-    fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
-        m.extra.flag && m.air >= 100
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        m.extra.flag && cx.synced.air() >= 100
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        m.extra.home.is_some() && !Self::arrived(m, cx.base) && !self.stuck && m.air >= 100
+        m.extra.home.is_some()
+            && !Self::arrived(m, cx.base)
+            && !self.stuck
+            && cx.synced.air() >= 100
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -118,7 +121,7 @@ impl Goal for SwimToTreasure {
         };
         let (y, x) = (m.kind.max_head_y_rot + 20.0, m.kind.max_head_x_rot);
         m.look_at_speed(next, y, x);
-        m.nav_move_to(cx.base, cx.w, next, 1.3);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, next, 1.3);
         // `adjustedTickDelay(80)`: this goal does not require every tick, so
         // 40, and the draw is the level's random, not the dolphin's.
         let Ok(random) = cx.level.random() else {
@@ -189,6 +192,7 @@ impl Goal for SwimWithPlayer {
         } else {
             m.nav_move_to_entity(
                 cx.base,
+                cx.synced.read(),
                 cx.w,
                 [p.position.x, p.position.y, p.position.z],
                 1,
@@ -289,7 +293,7 @@ impl Goal for Jump {
             ) == Fluid::Water;
         }
         if self.breached && !already {
-            m.sound(cx.base, "entity.dolphin.jump", cx.events);
+            m.sound(cx.base, cx.synced.read(), "entity.dolphin.jump", cx.events);
         }
         let v = cx.base.velocity;
         if v.y * v.y < f64::from(0.03f32) && m.head_pitch != 0.0 {
@@ -440,12 +444,13 @@ impl FollowPlayerRidden {
         m.move_relative(cx.base, speed, input);
         if let ControlFlow::Break(movement) = m.travel_move(
             cx.base,
+            cx.synced,
             cx.w,
             cx.level,
             cx.events,
             pause,
             sunrise_world::travel::TravelMode::Water,
-            |_, _, _, _, _| {},
+            |_, _, _, _, _, _| {},
         ) {
             self.pending_rider = Some((position, yaw));
             return Some(movement);
@@ -477,6 +482,7 @@ impl FollowPlayerRidden {
             let behind = [block[0] - dx, block[1] - 1, block[2] - dz];
             m.nav_move_to(
                 cx.base,
+                cx.synced.read(),
                 cx.w,
                 [
                     f64::from(behind[0]),
@@ -493,6 +499,7 @@ impl FollowPlayerRidden {
             let ahead = [block[0] + dx * 10, block[1] - 1, block[2] + dz * 10];
             m.nav_move_to(
                 cx.base,
+                cx.synced.read(),
                 cx.w,
                 [
                     f64::from(ahead[0]),
@@ -570,16 +577,16 @@ impl Goal for MoveToItem {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(at) = m.extra.point {
-            m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
+            m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, f64::from(1.2_f32));
             // `Entity.playSound(DOLPHIN_PLAY, 1.0, 1.0)` is silent-aware.
-            m.sound(cx.base, "entity.dolphin.play", cx.events);
+            m.sound(cx.base, cx.synced.read(), "entity.dolphin.play", cx.events);
         }
         self.cooldown = 0;
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(at) = m.extra.point {
-            m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
+            m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, f64::from(1.2_f32));
         }
     }
 }
@@ -696,12 +703,14 @@ mod target_tests {
     #[ignore = "daily"]
     fn a_baby_dolphin_spares_whatever_hurt_it() {
         let ran = with_test_world(&[], |w, _| {
+            let baby = dolphin(true);
             assert!(
-                dolphin(true).spares_target(w, Who::Mob(7)),
+                baby.spares_target(baby.synced.read(), w, Who::Mob(7)),
                 "a baby dolphin fights nobody"
             );
+            let adult = dolphin(false);
             assert!(
-                !dolphin(false).spares_target(w, Who::Mob(7)),
+                !adult.spares_target(adult.synced.read(), w, Who::Mob(7)),
                 "an adult dolphin takes its attacker"
             );
         });
@@ -742,6 +751,7 @@ mod treasure_play_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut t.base,
+                    synced: &mut t.synced,
                     w,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -780,11 +790,12 @@ mod treasure_play_tests {
             for silent in [false, true] {
                 let mut t = dolphin();
                 t.extra.point = Some([8.5, 64.0, 0.5]);
-                t.silent = silent;
+                t.synced.set_silent(silent);
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut t.base,
+                    synced: &mut t.synced,
                     w,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -850,6 +861,7 @@ mod jump_turn_tests {
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut t.base,
+                        synced: &mut t.synced,
                         w,
                         level,
                         events: &mut events,

@@ -3,7 +3,7 @@
 //! the ridden movement and jump, offspring stats and `AbstractEquineModel`.
 use super::finalize::{Attr, base_value, set_base};
 use super::{
-    Mob, MobEvent, MobRides, MobWorld, Seen, Species,
+    Mob, MobEvent, MobRides, MobSyncedRef, MobSyncedWork, MobWorld, Seen, Species,
     anim::{Poses, State},
     goals::{
         Breed, Cx, Float, FollowParent, Goal, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll,
@@ -257,7 +257,7 @@ pub fn register(m: &mut Mob) {
 /// the jump, zombie horses a smaller jump and their own speed. The health and
 /// speed are attribute bases (`setBaseValue`), so the server syncs them to
 /// the clients that draw the mount's hearts.
-pub fn finalize(m: &mut Mob, r: &mut impl RandomSource) {
+pub fn finalize(m: &mut Mob, synced: &mut MobSyncedWork, r: &mut impl RandomSource) {
     let species = m.species();
     // Horse.finalizeSpawn picks the coat and markings before it calls
     // AbstractHorse.finalizeSpawn, which randomizes the attributes.
@@ -302,7 +302,7 @@ pub fn finalize(m: &mut Mob, r: &mut impl RandomSource) {
     if JUMP_ROLLERS.contains(&species) {
         set_base(m, Attr::JumpStrength, m.extra.vector[0]);
     }
-    m.health = m.attrs.max_health;
+    synced.set_health(m.attrs.max_health);
 }
 /// `AbstractHorse.createOffspringAttribute`.
 pub fn offspring(a: f64, b: f64, min: f64, max: f64, r: &mut impl RandomSource) -> f64 {
@@ -389,9 +389,9 @@ pub(crate) fn breed_offspring(m: &mut Mob, partner: &Seen) -> Option<Offspring> 
     })
 }
 /// Apply the goal's inheritance without advancing either parent's random.
-pub fn apply_offspring(child: &mut Mob, o: &Offspring) {
+pub fn apply_offspring(child: &mut Mob, synced: &mut MobSyncedWork, o: &Offspring) {
     set_base(child, Attr::MaxHealth, f64::from(o.attributes.max_health));
-    child.health = o.attributes.max_health;
+    synced.set_health(o.attributes.max_health);
     child.extra.vector[0] = o.attributes.jump;
     set_base(child, Attr::JumpStrength, o.attributes.jump);
     set_base(child, Attr::MovementSpeed, o.attributes.speed);
@@ -509,7 +509,7 @@ impl Goal for RunAroundLikeCrazy {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(t) = self.pos {
-            m.nav_move_to(cx.base, cx.w, t, 1.2);
+            m.nav_move_to(cx.base, cx.synced.read(), cx.w, t, 1.2);
         }
     }
     #[inline]
@@ -542,15 +542,20 @@ impl Goal for RunAroundLikeCrazy {
             });
             return;
         }
-        refuse_rider(m, cx.base, cx.events);
+        refuse_rider(m, cx.base, cx.synced.read(), cx.events);
     }
 }
 /// `RunAroundLikeCrazyGoal.tick`'s failed taming: `modifyTemper(5)`, the
 /// rider thrown off (with entity event 6) and `makeMad`.
-pub fn refuse_rider(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn refuse_rider(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     modify_temper(m, 5);
     events.push(MobEvent::Buck { mob: base.id.get() });
-    make_mad(m, base, events);
+    make_mad(m, base, synced, events);
 }
 /// `AbstractHorse.standIfPossible`: `setStanding(20)` (which also stops the
 /// eating) when `canPerformRearing`.
@@ -568,7 +573,12 @@ pub(crate) fn after_hurt_server(m: &mut Mob) {
     }
 }
 /// `AbstractHorse.makeMad`: rear with the angry sound (`makeSound`).
-pub fn make_mad(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn make_mad(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     if m.extra.counter > 0 {
         return;
     }
@@ -583,7 +593,7 @@ pub fn make_mad(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
         _ if m.is_baby() => "entity.baby_horse.angry",
         _ => "entity.horse.angry",
     };
-    m.voice(base, sound, events);
+    m.voice(base, synced, sound, events);
 }
 /// What `Horse`, `AbstractChestedHorse` (donkeys, mules, llamas) and
 /// `ZombieHorse.mobInteract` do with a held item before
@@ -602,6 +612,7 @@ pub enum HeldItem {
 pub fn held_item(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     item: &str,
     sneaking: bool,
     dandelion: bool,
@@ -634,7 +645,7 @@ pub fn held_item(
     if m.extra.tame {
         return None;
     }
-    make_mad(m, base, events);
+    make_mad(m, base, synced, events);
     Some(HeldItem::Refused)
 }
 /// `RandomStandGoal`.
@@ -671,7 +682,7 @@ impl Goal for RandomStand {
         stand_if_possible(m);
         // playStandSound: getAmbientStandSound is the ambient sound, plain
         // playSound(sound) at volume and pitch 1.
-        let sound = super::entity_sounds::voices(m)[0];
+        let sound = super::entity_sounds::voices(m, cx.synced.read())[0];
         let at = [
             cx.base.position().x,
             cx.base.position().y,
@@ -805,7 +816,12 @@ fn is_wood_sound_type(identity: mod_api::BlockSoundTypeIdentity) -> bool {
     matches!(identity, Wood | NetherWood | Stem | CherryWood | BambooWood)
 }
 /// The mount takes its rider's input (`getRiddenInput`, `tickRidden`).
-pub fn ridden_step(m: &mut Mob, base: &mut EntityBase, context: &LoopContext) {
+pub fn ridden_step(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    context: &LoopContext,
+) {
     let Some(r) = m.rider else {
         return;
     };
@@ -815,7 +831,7 @@ pub fn ridden_step(m: &mut Mob, base: &mut EntityBase, context: &LoopContext) {
     }
     // AbstractNautilus.tickRidden turns half way toward the rider.
     if super::nautilus::is_nautilus(m.species()) {
-        return super::nautilus::ridden(m, base);
+        return super::nautilus::ridden(m, base, synced);
     }
     if m.species() == Species::HappyGhast {
         return super::happy_ghast::ridden(m);
@@ -847,7 +863,7 @@ pub fn ridden_step(m: &mut Mob, base: &mut EntityBase, context: &LoopContext) {
         // travelRidden: setSpeed(getRiddenSpeed), then travel(getRiddenInput);
         // the input is set after the speed (Mob.setSpeed also sets zza).
         // getAttributeValue(MOVEMENT_SPEED): with the cold strider's modifier.
-        m.set_speed((m.movement_speed() * factor) as f32 * boost);
+        m.set_speed((m.movement_speed(synced) * factor) as f32 * boost);
         m.ai.xxa = 0.0;
         m.ai.zza = 1.0;
         return;
@@ -874,12 +890,12 @@ pub fn ridden_step(m: &mut Mob, base: &mut EntityBase, context: &LoopContext) {
         } else {
             0.0
         };
-        m.set_speed(m.movement_speed() as f32 + bonus);
+        m.set_speed(m.movement_speed(synced) as f32 + bonus);
         m.ai.xxa = r.strafe * 0.5;
         m.ai.zza = forward;
         if r.jump > 0.0 {
             let mut ev = Vec::new();
-            if super::camel::dash(m, base, context, r.jump, &mut ev)
+            if super::camel::dash(m, base, synced, context, r.jump, &mut ev)
                 && let Some(rider) = m.rider.as_mut()
             {
                 rider.jump = 0.0;
@@ -900,7 +916,7 @@ pub fn ridden_step(m: &mut Mob, base: &mut EntityBase, context: &LoopContext) {
     } else {
         r.forward
     };
-    let speed = m.movement_speed() as f32;
+    let speed = m.movement_speed(synced) as f32;
     m.set_speed(speed);
     m.ai.xxa = r.strafe * 0.5;
     m.ai.zza = forward;
@@ -936,22 +952,28 @@ pub fn tail_tick(m: &mut Mob) {
 }
 /// `AbstractHorse.aiStep` and `tick`: healing, grazing, the rear and the
 /// eating/standing/mouth animations.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if super::camel::is_camel(m.species()) {
         // Camel.aiStep runs AbstractHorse.aiStep first, and its followMommy is
         // the last thing that does.
-        follow_mommy(m, base, w);
+        follow_mommy(m, base, synced.read(), w);
         return super::camel::ai_step(m, base, events);
     }
     if super::llama::is_llama(m.species()) {
-        follow_mommy(m, base, w);
-        return super::llama::ai_step(m, base, w);
+        follow_mommy(m, base, synced.read(), w);
+        return super::llama::ai_step(m, base, synced, w);
     }
-    if m.alive() && m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
-        m.heal(base, w.loop_context, &|| w.side.hit_reads(), 1.0);
+    if synced.alive() && m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
+        m.heal(base, synced, w.loop_context, &|| w.side.hit_reads(), 1.0);
     }
     // Grazing (canEatGrass: horses and donkeys alike).
-    if m.alive() && m.rider.is_none() {
+    if synced.alive() && m.rider.is_none() {
         let below = w.facts.get(w.world.block(
             base.position().x.floor() as i32,
             (base.position().y - 0.5).floor() as i32,
@@ -974,7 +996,7 @@ pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<Mo
     }
     stand_tick(m);
     animate(m);
-    follow_mommy(m, base, w);
+    follow_mommy(m, base, synced.read(), w);
 }
 
 /// `AbstractHorse.aiStep`'s last call, `followMommy`: a bred foal that is not
@@ -983,7 +1005,7 @@ pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<Mo
 /// `this.distanceToSqr(mommy) > 4.0`). `PathNavigation.createPath(entity, 0)`
 /// installs that path and leaves the navigation's speed modifier alone, so the
 /// foal walks it at whatever speed its goals last asked for.
-pub(crate) fn follow_mommy(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+pub(crate) fn follow_mommy(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     if !m.extra.bred || !m.is_baby() || m.extra.flag {
         return;
     }
@@ -1012,7 +1034,7 @@ pub(crate) fn follow_mommy(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
         return;
     }
     let speed = m.ai.nav.speed_modifier;
-    let path = m.create_path_to_entity(base, w, [mommy.x, mommy.y, mommy.z], 0);
+    let path = m.create_path_to_entity(base, synced, w, [mommy.x, mommy.y, mommy.z], 0);
     m.nav_move_to_path(base, w, path, speed);
 }
 /// `AbstractHorse.tick`: the stand counter runs down to `clearStanding`. It is
@@ -1275,11 +1297,13 @@ mod tests {
                 let (mut m, mut base) = horse(Species::Horse);
                 m.extra.equine_temper = 100;
                 m.random = LegacyRandom::new(seed);
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 let mut test_level = crate::health::TestLevel::new(0);
                 let level = &mut test_level.level();
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut base,
+                    synced: &mut synced,
                     w: &world,
                     level,
                     events: &mut events,
@@ -1297,13 +1321,14 @@ mod tests {
     fn a_refused_rider_raises_the_temper_and_is_thrown() {
         let (mut m, base) = horse(Species::Horse);
         m.extra.equine_temper = 20;
+        let synced = MobSyncedWork::for_mob(&m, None);
         let mut events = Vec::new();
-        refuse_rider(&mut m, &base, &mut events);
+        refuse_rider(&mut m, &base, synced.read(), &mut events);
         assert_eq!(m.extra.equine_temper, 25);
         assert!(matches!(events[0], MobEvent::Buck { mob: 1 }));
         assert_eq!(m.extra.counter, 20, "rears");
         m.extra.equine_temper = 98;
-        refuse_rider(&mut m, &base, &mut Vec::new());
+        refuse_rider(&mut m, &base, synced.read(), &mut Vec::new());
         assert_eq!(temper(&m), max_temper(Species::Horse));
     }
 
@@ -1331,7 +1356,7 @@ mod tests {
                         ("Temper", sunrise_core::nbt::Tag::Int(value)),
                         ("Pos", crate::save::doubles(&[0.5, 200.0, 0.5])),
                     ]);
-                    let (mut m_base, mut m) =
+                    let (mut m_base, mut m, mut m_synced) =
                         crate::entity_nbt::mob_from_nbt(&raw, &kinds, 7, None).unwrap();
                     m.rider = Some(Rider::default());
                     let seed = (0..10_000)
@@ -1347,6 +1372,7 @@ mod tests {
                         &mut m,
                         &mut Cx {
                             base: &mut m_base,
+                            synced: &mut m_synced,
                             w,
                             level: &mut test_level.level(),
                             events: &mut events,
@@ -1376,6 +1402,7 @@ mod tests {
                     let saved = crate::entity_nbt::mob_to_nbt(
                         &m,
                         &m_base,
+                        m_synced.read(),
                         None,
                         None,
                         |_| None,
@@ -1433,7 +1460,7 @@ mod tests {
                 ("Temper", sunrise_core::nbt::Tag::Int(1000)),
             ]);
             let kinds = [(name.into(), m.kind.clone())].into();
-            let (_, decoded) = crate::entity_nbt::mob_from_nbt(&raw, &kinds, 7, None).unwrap();
+            let (_, decoded, _) = crate::entity_nbt::mob_from_nbt(&raw, &kinds, 7, None).unwrap();
             assert_eq!(decoded.extra.equine_temper, 1000);
             assert_eq!(temper(&decoded), 1000);
             m.extra.variant3 = 97;
@@ -1450,16 +1477,26 @@ mod tests {
     fn rolled_health_and_speed_are_attribute_bases() {
         for species in [Species::Horse, Species::Donkey, Species::Mule] {
             let (mut m, _) = horse(species);
-            finalize(&mut m, &mut sunrise_core::random::LegacyRandom::new(0));
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            finalize(
+                &mut m,
+                &mut synced,
+                &mut sunrise_core::random::LegacyRandom::new(0),
+            );
             assert!((15.0..=30.0).contains(&m.attrs.max_health));
             assert_eq!(
                 base_value(&m, Attr::MaxHealth),
                 f64::from(m.attrs.max_health)
             );
-            assert_eq!(m.health, m.attrs.max_health);
+            assert_eq!(synced.health(), m.attrs.max_health);
         }
         let (mut m, _) = horse(Species::Horse);
-        finalize(&mut m, &mut sunrise_core::random::LegacyRandom::new(0));
+        let mut synced = MobSyncedWork::for_mob(&m, None);
+        finalize(
+            &mut m,
+            &mut synced,
+            &mut sunrise_core::random::LegacyRandom::new(0),
+        );
         assert_eq!(base_value(&m, Attr::MovementSpeed), m.attrs.speed);
     }
 
@@ -1483,7 +1520,14 @@ mod tests {
         (1..=n)
             .filter(|&id| {
                 let (mut m, mut base) = equine(id, species, name);
-                assert!(m.damage(&mut base, level, 1.0, Damage::player([0.0, 64.0, 0.0])));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
+                assert!(m.damage(
+                    &mut base,
+                    &mut synced,
+                    level,
+                    1.0,
+                    Damage::player([0.0, 64.0, 0.0])
+                ));
                 m.extra.counter == 20
             })
             .count() as u32
@@ -1603,6 +1647,8 @@ mod tests {
         crate::mobs::set_base_position(&mut horse_base, Vec3::new(0.5, 1.0, 0.5));
         horse.ground.on_ground = true;
         let (mut zombie, mut zombie_base) = zombie_horse();
+        let mut horse_synced = MobSyncedWork::for_mob(&horse, None);
+        let mut zombie_synced = MobSyncedWork::for_mob(&zombie, None);
         let rides = crate::mobs::WireRides(vec![(9, horse_base.id.get())]);
         let mut outcomes = Vec::new();
         if !with_built_test_world(
@@ -1638,12 +1684,13 @@ mod tests {
                 let w = &world;
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
-                for (m, base) in [
-                    (&mut horse, &mut horse_base),
-                    (&mut zombie, &mut zombie_base),
+                for (m, base, synced) in [
+                    (&mut horse, &mut horse_base, &mut horse_synced),
+                    (&mut zombie, &mut zombie_base, &mut zombie_synced),
                 ] {
                     let mut cx = Cx {
                         base,
+                        synced,
                         w,
                         level: &mut lr.level(),
                         events: &mut events,
@@ -1745,7 +1792,7 @@ mod follow_mommy_tests {
             },
             |w, _| {
                 let mut events = Vec::new();
-                ai_step(&mut foal.mob, &foal.base, w, &mut events);
+                ai_step(&mut foal.mob, &foal.base, &mut foal.synced, w, &mut events);
                 out = Some(foal.ai.nav.target_pos);
             },
         );

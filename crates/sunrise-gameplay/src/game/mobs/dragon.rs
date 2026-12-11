@@ -23,6 +23,7 @@ pub(in crate::game) mod save_lending;
 #[path = "dragon/walls.rs"]
 pub(in crate::game) mod walls;
 use super::commands::Target;
+use crate::game::server_side::creatures_server::borrowed_tick::{lend_mob_synced, mob_read};
 use crate::game::server_side::lan_entities::{candidate_entity_id, commit_next_entity_id};
 use crate::game::server_side::levels::LevelId;
 use mod_api::{DragonRespawnStage, EntityId};
@@ -3346,6 +3347,9 @@ impl crate::game::ServerGame<'_> {
                         lp.pl.combat.0.attack(),
                     );
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                    let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                        continue;
+                    };
                     let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                         continue;
                     };
@@ -3358,10 +3362,12 @@ impl crate::game::ServerGame<'_> {
                         ),
                         m,
                         &mut base,
+                        &mut synced,
                         &frame,
                         allowed,
                         part,
                     );
+                    self.write_back_mob(lp, key, Some(&synced));
                     if base.velocity != velocity {
                         let mut edit = self.edit_server(lp);
                         if let Some((mut actor, _)) = edit.turn_view(key) {
@@ -3456,18 +3462,12 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter(|p| p.alive)
             .map(|p| (p.bounds, p.position))
-            .chain(
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .iter()
-                    .filter(|(_, m)| m.alive())
-                    .filter_map(|(key, m)| {
-                        let base = lp.common.lv.store.base(key)?;
-                        Some((m.bounds(base), base.position()))
-                    }),
-            )
+            .chain(lp.common.lv.bodies.mobs.iter().filter_map(|(key, _)| {
+                let r = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)?;
+                r.synced
+                    .alive()
+                    .then(|| (r.mob.bounds(r.base), r.base.position()))
+            }))
             .collect();
         let feet = [next.x, next.y - 0.5, next.z];
         let at = fireball_cloud_origin(feet, &snap_targets);
@@ -3740,16 +3740,16 @@ impl crate::game::ServerGame<'_> {
                 .bodies
                 .mobs
                 .iter()
-                .filter_map(|(mob_key, m)| {
-                    let base = lp.common.lv.store.base(mob_key)?;
-                    (m.alive()
+                .filter_map(|(mob_key, _)| {
+                    let r = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, mob_key)?;
+                    (r.synced.alive()
                         && mob_can_be_affected(
                             tags,
-                            &m.kind.id,
-                            m.kind.flags.entity_tag_slot,
+                            &r.mob.kind.id,
+                            r.mob.kind.flags.entity_tag_slot,
                             "instant_damage",
                         ))
-                    .then(|| (base.id.get(), m.bounds(base), base.position()))
+                    .then(|| (r.base.id.get(), r.mob.bounds(r.base), r.base.position()))
                 })
                 .collect();
             let cloud_at = c.at;

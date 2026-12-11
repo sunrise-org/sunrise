@@ -409,7 +409,8 @@ fn pathfinding_stands_on_the_published_collision_top() {
                     sunrise_sim::store::base::DEFAULT_MAX_AIR,
                 );
                 let mut zombie = sunrise_sim::mobs::Mob::new(kind, 0.0);
-                let path_mob = zombie.path_mob(&base);
+                let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&zombie, None);
+                let path_mob = zombie.path_mob(&base, synced.read());
                 let finder = sunrise_sim::mobs::path::Finder::new(
                     &world,
                     &path_mob,
@@ -422,7 +423,7 @@ fn pathfinding_stands_on_the_published_collision_top() {
                 zombie.ai.mov.wanted = [5.5, 64.5, 2.5];
                 zombie.ai.mov.speed_modifier = 1.0;
                 zombie.ai.mov.operation = sunrise_sim::mobs::control::Operation::MoveTo;
-                zombie.move_control_tick(&mut base, &world, &mut Vec::new());
+                zombie.move_control_tick(&mut base, &mut synced, &world, &mut Vec::new());
                 assert!(!zombie.ai.jump, "no jump on the published half");
             }
             assert_eq!(game.block_entity_set_shapes(lp, entity, None), Ok(true));

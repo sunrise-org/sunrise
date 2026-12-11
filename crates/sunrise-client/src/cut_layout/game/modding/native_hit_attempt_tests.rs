@@ -67,7 +67,6 @@ fn base_allow_does_not_override_worn_immunity() {
                     .last()
                     .map(|(k, _)| k)
                     .unwrap();
-                let pig = lp.common.lv.store.base(pig_key).unwrap().id;
                 assert!(!game.run_command(
                     lp,
                     "damage @e[type=pig,limit=1] 2 minecraft:campfire at 5.5 100 4.5"
@@ -77,7 +76,12 @@ fn base_allow_does_not_override_worn_immunity() {
                     &[true],
                     "listener explicitly allows a base refusal"
                 );
-                assert_eq!(game.mob_object(lp, pig.into()).unwrap().health, 10.0);
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                        .unwrap()
+                        .health(),
+                    10.0
+                );
 
                 assert!(game.run_command(
                     lp,
@@ -93,12 +97,22 @@ fn base_allow_does_not_override_worn_immunity() {
                     &[false],
                     "the hook's input excludes equipment"
                 );
-                assert_eq!(game.mob_object(lp, pig.into()).unwrap().health, 10.0);
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                        .unwrap()
+                        .health(),
+                    10.0
+                );
                 assert!(game.run_command(
                     lp,
                     "damage @e[type=pig,limit=1] 2 minecraft:in_fire at 5.5 100 4.5"
                 ));
-                assert_eq!(game.mob_object(lp, pig.into()).unwrap().health, 8.0);
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                        .unwrap()
+                        .health(),
+                    8.0
+                );
             });
         });
     });

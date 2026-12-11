@@ -16,9 +16,9 @@
 //! - run its client side animation in `client_tick`, sharing the function
 //!   with the server's `ai_step` where the server computes the same.
 use super::{
-    Mob, MobEvent, Species, allay, armadillo, axolotl, breeze, camel, copper_golem, creaking,
-    equine, frog, goat, golem, guardian, piglin, ravager, shulker, sniffer, tame, undead, villager,
-    warden,
+    Mob, MobEvent, MobSyncedRef, Species, allay, armadillo, axolotl, breeze, camel, copper_golem,
+    creaking, equine, frog, goat, golem, guardian, piglin, ravager, shulker, sniffer, tame, undead,
+    villager, warden,
 };
 use crate::store::base::EntityBase;
 
@@ -66,21 +66,27 @@ pub fn set_pose(m: &mut Mob, id: u8) {
 /// The per tick animation steps of a client's mobs (after `m.age` moved on),
 /// for the species whose server runs them in `ai_step`. `game_time` is the
 /// client level's.
-pub fn client_tick(m: &mut Mob, base: &EntityBase, game_time: i64, events: &mut Vec<MobEvent>) {
+pub fn client_tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    game_time: i64,
+    events: &mut Vec<MobEvent>,
+) {
     match m.species() {
         // The warden's digging particles are the client's own
         // (`Warden.clientDiggingParticles`), so the events have to leave here.
-        Species::Warden => warden::client_tick(m, base, events),
+        Species::Warden => warden::client_tick(m, base, synced, events),
         Species::Sniffer => sniffer::animate(m),
         // Breeze.tick and Mob.baseTick: the whirl and idle sounds are local
         // sounds, so the client makes its own.
         Species::Breeze => {
             breeze::ai_step(m, base);
-            breeze::client_sounds(m, base, events);
+            breeze::client_sounds(m, base, synced, events);
         }
         Species::Camel | Species::CamelHusk => camel::client_tick(m, game_time),
         Species::Shulker => shulker::client_tick(m),
-        Species::Ravager => ravager::client_tick(m),
+        Species::Ravager => ravager::client_tick(m, synced),
         Species::Hoglin | Species::Zoglin => piglin::client_tick(m),
         Species::IronGolem => golem::client_tick(m),
         Species::Creaking => creaking::animate(m),
@@ -94,7 +100,7 @@ pub fn client_tick(m: &mut Mob, base: &EntityBase, game_time: i64, events: &mut 
             guardian::tail_and_spikes(m);
         }
         // The head spin's sound is the server's.
-        Species::CopperGolem if !m.no_ai => {
+        Species::CopperGolem if !synced.no_ai() => {
             copper_golem::animate(m, base);
         }
         Species::Armadillo => armadillo::tick(m),
@@ -105,7 +111,7 @@ pub fn client_tick(m: &mut Mob, base: &EntityBase, game_time: i64, events: &mut 
         s if equine::grazes(s) => equine::client_tick(m),
         Species::Drowned => undead::drowned_client_tick(m),
         // Wolf.tick (alive only): the begging head tilt follows the synched flag.
-        Species::Wolf if m.alive() => tame::interest_tick(m),
+        Species::Wolf if synced.alive() => tame::interest_tick(m),
         _ => {}
     }
 }

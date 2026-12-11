@@ -5,7 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use mod_api::EntityId;
-use sunrise_client::mobs::{Mob, MobTypes, render};
+use sunrise_client::mobs::{Mob, MobSyncedWork, MobTypes, render};
 use sunrise_core::geometry::Vec3;
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
@@ -28,14 +28,18 @@ pub(super) fn run(args: &[String]) -> sunrise_client::Result<()> {
         );
         mob.extra.age = if *age == "baby" { -24000 } else { 0 };
         mob.extra.model_scale = scale.parse()?;
-        mob.custom_name = Some((*name).into());
         if *species == "magma_cube" {
             mob.extra.size = 3;
         }
+        let mut synced = MobSyncedWork::for_mob(&mob, None);
+        synced.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+            sunrise_core::nbt::Tag::String((*name).into()),
+        )));
 
         let pose = render::base_transform_at(
             &mob,
             &base,
+            synced.read(),
             render::Riding::default(),
             1.0,
             glam::Mat4::IDENTITY,

@@ -27,7 +27,7 @@ use sunrise_core::geometry::Vec3 as Position;
 use sunrise_gameplay_common::game::api_values::TryIntoEngine as _;
 use sunrise_level::particle_options::ParticleOptions;
 use sunrise_level::{chunk::Chunk, world::World};
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::store::base::EntityBase;
 
 /// How many scenes the game keeps: a guide page rarely shows more. The one drawn
@@ -55,7 +55,7 @@ struct Live {
     picks: Vec<[i32; 3]>,
     engine: ParticleEngine,
     /// One per scene entity, in order.
-    mobs: Vec<(EntityBase, Mob)>,
+    mobs: Vec<(EntityBase, Mob, MobSyncedWork)>,
     /// The render pose of each scene entity, in the same order, set each frame.
     poses: Vec<OwnedPose>,
     /// Geometry scratch, kept so a frame allocates none.
@@ -339,7 +339,7 @@ impl crate::game::ClientGame<'_> {
         {
             let Live { mobs, poses, .. } = &mut *l;
             poses.clear();
-            for (index, ((_, mob), e)) in (0u32..).zip(mobs.iter_mut().zip(&scene.entities)) {
+            for (index, ((_, mob, _), e)) in (0u32..).zip(mobs.iter_mut().zip(&scene.entities)) {
                 poses.push(pose(mob, e, clock).ok_or(SceneError::UnknownType { index })?);
             }
         }
@@ -375,7 +375,7 @@ impl crate::game::ClientGame<'_> {
             view,
             Some(scene_clock),
             |quads, render_view| {
-                for (((base, mob), pose), entity) in
+                for (((base, mob, synced), pose), entity) in
                     mobs.iter().zip(poses.iter()).zip(entities.iter())
                 {
                     verts.clear();
@@ -384,6 +384,7 @@ impl crate::game::ClientGame<'_> {
                         lp,
                         mob,
                         base,
+                        synced.read(),
                         scene_wire(entity),
                         pose,
                         partial,
@@ -422,7 +423,7 @@ impl crate::game::ClientGame<'_> {
         owner: &'static str,
         clock: SceneClock,
         key: u64,
-        existing: Vec<(usize, (EntityBase, Mob))>,
+        existing: Vec<(usize, (EntityBase, Mob, MobSyncedWork))>,
     ) -> Result<Live, SceneError> {
         let mut prepared_existing = existing.into_iter().peekable();
         let mut mobs = Vec::with_capacity(scene.entities.len());

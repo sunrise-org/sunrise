@@ -48,16 +48,22 @@ impl ClientGame<'_> {
             (item, at)
         } else {
             let mob = self.client.replicas.key_by_wire_i32(id).and_then(|key| {
-                let m = lp.common.lv.bodies.mobs.get(key)?;
-                let at = self.client.replica_store.view().base(key)?.position();
-                Some((m, at))
+                let row = sunrise_sim::mobs::mob_read(
+                    &lp.common.lv.bodies.mobs,
+                    &self.client.replica_store,
+                    key,
+                )?;
+                Some((row, row.base.position()))
             });
-            let mob = mob.filter(|(m, _)| m.extra.using_item > 0);
-            let item = mob.and_then(|(m, _)| {
-                if m.extra.using_off_hand {
-                    sunrise_sim::mobs::finalize::item(m, sunrise_sim::mobs::finalize::OFFHAND)
+            let mob = mob.filter(|(row, _)| row.mob.extra.using_item > 0);
+            let item = mob.and_then(|(row, _)| {
+                if row.synced.using_off_hand() {
+                    sunrise_sim::mobs::finalize::item(row.mob, sunrise_sim::mobs::finalize::OFFHAND)
                 } else {
-                    sunrise_sim::mobs::finalize::item(m, sunrise_sim::mobs::finalize::MAINHAND)
+                    sunrise_sim::mobs::finalize::item(
+                        row.mob,
+                        sunrise_sim::mobs::finalize::MAINHAND,
+                    )
                 }
             });
             (item, mob.map(|(_, at)| at))

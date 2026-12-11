@@ -4,7 +4,7 @@
 //! ridden swim with its dash, charging at pufferfish and at whoever hurt
 //! them, the zombie's temperate and coral variants, and `NautilusModel`.
 use super::{
-    Mob, MobEvent, MobWorld, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     anim::{Poses, State},
     control::{LookKind, MoveKind, Operation},
     goals::{Breed, Cx, Goal, LOOK, MOVE, Panic, Stroll, Tempt, goal_clone},
@@ -162,6 +162,7 @@ fn sound(m: &Mob, base: &EntityBase, name: &'static str, events: &mut Vec<MobEve
 pub(super) fn travel(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     input: Vec3,
@@ -172,12 +173,13 @@ pub(super) fn travel(
     m.move_relative(base, speed, input);
     m.travel_move(
         base,
+        synced,
         w,
         level,
         events,
         pause,
         sunrise_world::travel::TravelMode::Water,
-        |m, base, _, _, _| {
+        |m, base, _, _, _, _| {
             let v = base.velocity;
             m.set_velocity(base, Vec3::new(v.x * 0.9, v.y * 0.9, v.z * 0.9));
         },
@@ -185,7 +187,7 @@ pub(super) fn travel(
 }
 /// `tickRidden` and `getRiddenInput`: turn half way to the rider, swim along
 /// their look, faster in water (`getRiddenSpeed`), and dash on the jump.
-pub fn ridden(m: &mut Mob, base: &mut EntityBase) {
+pub fn ridden(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>) {
     let Some(r) = m.rider else { return };
     let diff = super::living::wrap(r.yaw - m.yaw);
     m.yaw += diff * 0.5;
@@ -206,13 +208,13 @@ pub fn ridden(m: &mut Mob, base: &mut EntityBase) {
         up = u;
     }
     let factor = if m.fluids.in_water { 0.0325 } else { 0.02 };
-    m.ai.speed = factor * m.movement_speed() as f32;
+    m.ai.speed = factor * m.movement_speed(synced) as f32;
     m.ai.xxa = r.strafe;
     m.ai.yya = up;
     m.ai.zza = forward;
     if r.jump > 0.0 {
         if m.extra.anim_ticks <= 0 && !m.extra.flag2 {
-            dash(m, base, r.jump);
+            dash(m, base, synced, r.jump);
         }
         if let Some(rider) = m.rider.as_mut() {
             rider.jump = 0.0;
@@ -236,7 +238,7 @@ pub fn on_player_jump(m: &mut Mob, data: i32) -> bool {
 }
 /// `executeRidersJump` (with `handleStartJump`'s sound): along the rider's
 /// look, 1.2 in water and 0.5 on land.
-fn dash(m: &mut Mob, base: &mut EntityBase, amount: f32) {
+fn dash(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, amount: f32) {
     let Some(r) = m.rider else { return };
     let (yaw, pitch) = (
         r.yaw * sunrise_core::geometry::trig::DEG_TO_RAD,
@@ -248,7 +250,7 @@ fn dash(m: &mut Mob, base: &mut EntityBase, amount: f32) {
         f64::from(yaw.cos() * pitch.cos()),
     );
     let power = if m.fluids.in_water { 1.2 } else { 0.5 };
-    let k = f64::from(power * amount) * m.movement_speed();
+    let k = f64::from(power * amount) * m.movement_speed(synced);
     base.velocity = Vec3::new(
         base.velocity.x + look.x * k,
         base.velocity.y + look.y * k,
@@ -292,6 +294,7 @@ fn check_restriction(m: &mut Mob, base: &EntityBase) {
 pub fn ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     level_random: &mut impl RandomSource,
     events: &mut Vec<MobEvent>,
@@ -352,10 +355,10 @@ pub fn ai_step(
         m.extra.anger -= 1;
     }
     if m.ai.target.is_none()
-        && m.alive()
-        && !m.no_ai
+        && synced.alive()
+        && !synced.no_ai()
         && let Some(target) = find_target(m, base, w, level_random)
-        && let super::TargetChange::Set(next) = w.change_target(m, base, true, Some(target))
+        && let super::TargetChange::Set(next) = w.change_target(m, base, synced, true, Some(target))
     {
         m.ai.target = next;
     }
@@ -551,7 +554,9 @@ impl Goal for Charge {
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         m.extra.counter2 = TIME_BETWEEN_ATTACKS;
-        if let super::TargetChange::Set(target) = cx.w.change_target(m, cx.base, true, None) {
+        if let super::TargetChange::Set(target) =
+            cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
+        {
             m.ai.target = target;
         }
     }
@@ -589,7 +594,8 @@ impl Goal for Charge {
                 .map_or(0, |x| x.amplifier + 1)
         };
         let boost = 0.25 * (level("minecraft:speed") - level("minecraft:slowness")) as f32;
-        let factor = (self.speed as f32 * m.movement_speed() as f32).clamp(0.2, 2.0) + boost;
+        let factor =
+            (self.speed as f32 * m.movement_speed(cx.synced.read()) as f32).clamp(0.2, 2.0) + boost;
         let power = f64::from(factor * 2.0);
         if power > 0.0 {
             // `causeExtraKnockback`: `LivingEntity.knockback` on the target, away
@@ -612,7 +618,9 @@ impl Goal for Charge {
             let v = cx.base.velocity;
             cx.base.velocity = Vec3::new(v.x * 0.6, v.y, v.z * 0.6);
         }
-        if let super::TargetChange::Set(target) = cx.w.change_target(m, cx.base, true, None) {
+        if let super::TargetChange::Set(target) =
+            cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
+        {
             m.ai.target = target;
         }
     }
@@ -621,12 +629,16 @@ impl Goal for Charge {
 /// synced `minecraft:zombie_nautilus_variant` table (`ZombieNautilusRenderer.getTextureLocation`).
 /// An absent entry yields an empty key so the renderer draws the missing texture
 /// rather than a built-in fallback.
-pub fn texture(m: &Mob, variants: Option<&super::variants::VariantTables>) -> String {
+pub fn texture(
+    m: &Mob,
+    synced: MobSyncedRef<'_>,
+    variants: Option<&super::variants::VariantTables>,
+) -> String {
     if zombie(m) {
         let Some(variants) = variants else {
             return String::new();
         };
-        let Some(r) = m.zombie_nautilus_variant(&variants.zombie_nautilus) else {
+        let Some(r) = synced.species().and_then(|s| s.zombie_nautilus_variant()) else {
             return String::new();
         };
         let Some(entry) = variants.zombie_nautilus.get(r) else {
@@ -648,13 +660,16 @@ pub fn texture(m: &Mob, variants: Option<&super::variants::VariantTables>) -> St
 /// missing texture, as the other registry-backed families do.
 pub fn model(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: Option<&super::variants::VariantTables>,
     has_baby_layer: bool,
 ) -> &'static str {
     if zombie(m) {
         return variants
             .and_then(|v| {
-                m.zombie_nautilus_variant(&v.zombie_nautilus)
+                synced
+                    .species()
+                    .and_then(|s| s.zombie_nautilus_variant())
                     .and_then(|r| v.zombie_nautilus.get(r))
             })
             .map_or("zombie_nautilus#main", |entry| entry.model_key());
@@ -684,6 +699,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &HashMap<String, Anim
 /// the saddle, the zombie's variant and the brain's attack cooldown.
 pub fn to_nbt(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     map: &mut crate::entity_nbt::EntityTagWriter,
     variants: Option<&super::variants::VariantTables>,
 ) {
@@ -696,7 +712,7 @@ pub fn to_nbt(
     map.insert("Sitting".into(), Tag::Byte(i8::from(m.extra.sitting)));
     if zombie(m)
         && let Some(variants) = variants
-        && let Some(r) = m.zombie_nautilus_variant(&variants.zombie_nautilus)
+        && let Some(r) = synced.species().and_then(|s| s.zombie_nautilus_variant())
         && let Some(id) = variants.zombie_nautilus.id(r)
     {
         map.insert("variant".into(), Tag::String(id.into()));
@@ -770,6 +786,7 @@ mod tests {
                     let saved = crate::entity_nbt::mob_to_nbt(
                         &m,
                         &m.base,
+                        m.synced.read(),
                         None,
                         None,
                         |_| None,
@@ -781,6 +798,7 @@ mod tests {
                     let saved = crate::entity_nbt::mob_to_nbt(
                         &m,
                         &m.base,
+                        m.synced.read(),
                         Some(&raw),
                         None,
                         |_| None,
@@ -832,9 +850,10 @@ mod tests {
             let mut goal = Charge::new(0.5);
             let mut test_level = crate::health::TestLevel::new(1);
             let level = &mut test_level.level();
-            let TestMob { mob, base } = &mut t;
+            let TestMob { mob, base, synced } = &mut t;
             let mut cx = Cx {
                 base,
+                synced,
                 w: &w,
                 level,
                 events: &mut events,
@@ -893,6 +912,7 @@ mod tests {
         super::super::equine::ridden_step(
             &mut m.mob,
             &mut m.base,
+            m.synced.read(),
             crate::test_resources::server_loop_context(),
         );
         assert_eq!(
@@ -903,7 +923,7 @@ mod tests {
         assert_eq!(m.extra.anim_ticks, DASH_COOLDOWN);
         assert!(m.extra.flag2, "DASH");
         assert_eq!(m.extra.scratch[1], 1, "the dash sound plays next tick");
-        let k = 0.5 * m.movement_speed();
+        let k = 0.5 * m.movement_speed(m.synced.read());
         assert!(
             (m.base.velocity.z - k).abs() < 1.0e-9 && m.base.velocity.x.abs() < 1.0e-9,
             "a dash along +z: {:?} against {k}",
@@ -1054,8 +1074,8 @@ mod cooldown_memory_tests {
             Tag::compound(entries)
         })
     }
-    fn saved(m: &Mob, base: &EntityBase, stale: Option<&Tag>) -> Tag {
-        crate::entity_nbt::mob_to_nbt(m, base, stale, None, |_| None, &Default::default())
+    fn saved(m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>, stale: Option<&Tag>) -> Tag {
+        crate::entity_nbt::mob_to_nbt(m, base, synced, stale, None, |_| None, &Default::default())
     }
     #[test]
     fn decoded_cooldown_presence_ttl_and_model_mutation_save_without_raw() {
@@ -1076,14 +1096,14 @@ mod cooldown_memory_tests {
                 Some((37, Some(i64::MAX))),
             ] {
                 let tag = raw(id, state, true);
-                let (base, mut m) = crate::entity_nbt::mob_from_nbt(&tag, &types, 7, None)
+                let (base, mut m, synced) = crate::entity_nbt::mob_from_nbt(&tag, &types, 7, None)
                     .expect("actual class decode");
                 assert_eq!(m.species(), species);
-                assert!(m.no_ai && m.no_gravity && m.alive());
-                assert_eq!(m.health, 10.0);
+                assert!(synced.no_ai() && synced.no_gravity() && synced.alive());
+                assert_eq!(synced.health(), 10.0);
                 assert_eq!(m.extra.counter, state.map_or(0, |s| s.0));
                 for source in [None, Some(&tag)] {
-                    let out = saved(&m, &base, source);
+                    let out = saved(&m, &base, synced.read(), source);
                     if memory(&out).cloned() != expected(state) {
                         failures.push(format!(
                             "{id} {state:?} raw={} saved={:?}",
@@ -1092,19 +1112,23 @@ mod cooldown_memory_tests {
                         ));
                     }
                 }
-                if memory(&saved(&m.clone(), &base, None)).cloned() != expected(state) {
+                if memory(&saved(&m.clone(), &base, synced.read(), None)).cloned()
+                    != expected(state)
+                {
                     failures.push(format!("{id} cloned model lost memory presence/lifetime"));
                 }
                 if state.is_some() {
                     m.extra.counter = 41; // The live value changes; the raw compound still holds the old value.
                     let want = state.map(|(_, ttl)| (41, ttl));
-                    if memory(&saved(&m, &base, Some(&tag))).cloned() != expected(want) {
+                    if memory(&saved(&m, &base, synced.read(), Some(&tag))).cloned()
+                        != expected(want)
+                    {
                         failures.push(format!("{id} stale raw value/TTL replaced modeled state"));
                     }
                 }
                 // A later valid empty memory map clears the class memory, not merely its value.
                 from_nbt(&mut m, &raw(id, None, true));
-                if memory(&saved(&m, &base, Some(&tag))).is_some() {
+                if memory(&saved(&m, &base, synced.read(), Some(&tag))).is_some() {
                     failures.push(format!("{id} valid empty map retained stale memory"));
                 }
             }
@@ -1160,7 +1184,7 @@ mod cooldown_memory_tests {
                         (false, Some((37, Some(0)))),
                     ] {
                         let tag = raw(id, state, no_ai);
-                        let (_, mut m) =
+                        let (_, mut m, mut synced) =
                             crate::entity_nbt::mob_from_nbt(&tag, &types, 7, None).unwrap();
                         let mut base =
                             crate::mobs::living::test_base(&m, 7, Vec3::new(4.5, 3.0, 4.5));
@@ -1173,6 +1197,7 @@ mod cooldown_memory_tests {
                                 w.game_time += elapsed;
                                 assert!(m.tick(
                                     &mut base,
+                                    &mut synced,
                                     &w,
                                     &mut test_level.level(),
                                     &mut events
@@ -1187,9 +1212,9 @@ mod cooldown_memory_tests {
                                     "no attack fixture"
                                 );
                             }
-                            assert_eq!(m.health, 10.0);
-                            assert_eq!(m.no_ai, no_ai);
-                            assert!(m.no_gravity);
+                            assert_eq!(synced.health(), 10.0);
+                            assert_eq!(synced.no_ai(), no_ai);
+                            assert!(synced.no_gravity());
                             let want = if no_ai || elapsed == 0 {
                                 state
                             } else if state.unwrap().1 == Some(0) {
@@ -1197,10 +1222,12 @@ mod cooldown_memory_tests {
                             } else {
                                 Some((37 - elapsed as i32, None))
                             };
-                            if memory(&saved(&m, &base, None)).cloned() != expected(want) {
+                            if memory(&saved(&m, &base, synced.read(), None)).cloned()
+                                != expected(want)
+                            {
                                 failures.push(format!(
                                     "{id} NoAI={no_ai} {state:?} tick={elapsed}: {:?}",
-                                    memory(&saved(&m, &base, None))
+                                    memory(&saved(&m, &base, synced.read(), None))
                                 ));
                             }
                         }

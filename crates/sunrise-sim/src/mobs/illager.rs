@@ -1,7 +1,7 @@
 //! Illagers outside raids: pillagers (crossbow charging and volleys) and
 //! vindicators (axes, Johnny), with `IllagerModel`'s arm poses.
 use super::{
-    Mob, MobEvent, Species, Who,
+    Mob, MobEvent, MobSyncedRef, Species, Who,
     anim::{Poses, State},
     goals::{
         Cx, Float, Goal, HurtByTarget, LOOK, LookAtPlayer, MOVE, MeleeAttack, NearestTarget, Prey,
@@ -93,11 +93,15 @@ pub fn register_vindicator(m: &mut Mob) {
 }
 /// `Vindicator.customServerAiStep`: its navigation opens doors while a raid
 /// is at its position.
-pub fn vindicator_server_ai_step(m: &mut Mob) {
+pub fn vindicator_server_ai_step(m: &mut Mob, synced: MobSyncedRef<'_>) {
     // `Vindicator.setCustomName`'s latch, taken from the live name: a name that
     // became `Johnny` sets it, and nothing clears it (`addAdditionalSaveData`
     // saves it for the next load).
-    if m.custom_name.as_deref() == Some("Johnny") {
+    if synced
+        .custom_name()
+        .and_then(crate::entity_nbt::decode_custom_name_text)
+        .is_some_and(|name| name.plain() == "Johnny")
+    {
         m.extra.johnny = true;
     }
     if super::doors::can_navigate_ground(m) {
@@ -552,8 +556,8 @@ impl Goal for CrossbowAttack {
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.ai.aggressive = false;
-        m.set_ai_target(cx.base, cx.w, None);
+        cx.synced.set_aggressive(false);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         self.see_time = 0;
         m.extra.flag = false;
         m.extra.using_item = 0;
@@ -561,8 +565,8 @@ impl Goal for CrossbowAttack {
         set_crossbow_charged(m, false);
     }
     #[inline]
-    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
-        m.ai.aggressive = true;
+    fn start(&mut self, _m: &mut Mob, cx: &mut Cx) {
+        cx.synced.set_aggressive(true);
     }
     #[inline]
     fn every_tick(&self) -> bool {
@@ -593,6 +597,7 @@ impl Goal for CrossbowAttack {
                 };
                 m.nav_move_to_entity(
                     cx.base,
+                    cx.synced.read(),
                     cx.w,
                     [t.position.x, t.position.y, t.position.z],
                     0,
@@ -699,7 +704,7 @@ fn shoot_crossbow(m: &mut Mob, who: Who, cx: &mut Cx) {
     );
     p.set_bonus(super::gear::arrow_bonus(m));
     if let Some(state) = p.arrow.as_mut() {
-        state.fired_from_weapon = if m.extra.using_off_hand {
+        state.fired_from_weapon = if cx.synced.using_off_hand() {
             m.extra
                 .slot_stack(sunrise_items::equipment::OFFHAND)
                 .cloned()
@@ -748,27 +753,27 @@ pub enum ArmPose {
     Bow,
 }
 /// `Pillager` / `Vindicator.getArmPose`.
-fn arm_pose(m: &Mob) -> ArmPose {
+fn arm_pose(m: &Mob, synced: MobSyncedRef<'_>) -> ArmPose {
     match m.species() {
         Species::Pillager => {
             if m.extra.flag {
                 ArmPose::CrossbowCharge
             } else if holding_crossbow(m) {
                 ArmPose::CrossbowHold
-            } else if m.ai.aggressive {
+            } else if synced.aggressive() {
                 ArmPose::Attacking
             } else {
                 ArmPose::Neutral
             }
         }
         Species::Illusioner if m.extra.variant2 != 0 => ArmPose::Spellcasting,
-        Species::Illusioner if m.ai.aggressive => ArmPose::Bow,
+        Species::Illusioner if synced.aggressive() => ArmPose::Bow,
         Species::Illusioner => ArmPose::Crossed,
         Species::Evoker if m.extra.variant2 != 0 => ArmPose::Spellcasting,
         Species::Evoker if celebrating(m) => ArmPose::Celebrating,
         Species::Evoker => ArmPose::Crossed,
         _ => {
-            if m.ai.aggressive {
+            if synced.aggressive() {
                 ArmPose::Attacking
             } else if celebrating(m) {
                 ArmPose::Celebrating
@@ -782,10 +787,10 @@ fn celebrating(m: &Mob) -> bool {
     super::raider::state(m).is_some_and(|s| s.celebrating)
 }
 /// Whether the held item shows (vindicators only draw their axe when angry).
-pub fn shows_item(m: &Mob) -> bool {
+pub fn shows_item(m: &Mob, synced: MobSyncedRef<'_>) -> bool {
     match m.species() {
-        Species::Vindicator => m.ai.aggressive,
-        Species::Illusioner => m.extra.variant2 != 0 || m.ai.aggressive,
+        Species::Vindicator => synced.aggressive(),
+        Species::Illusioner => m.extra.variant2 != 0 || synced.aggressive(),
         _ => true,
     }
 }
@@ -793,11 +798,11 @@ fn hide(p: &mut Poses, part: &str) {
     p.visible(part, false);
 }
 /// `IllagerModel.setupAnim`.
-pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
-    anim_pose(m, s, p, arm_pose(m));
+pub fn anim(m: &Mob, synced: MobSyncedRef<'_>, s: &State, p: &mut Poses) {
+    anim_pose(m, synced, s, p, arm_pose(m, synced));
 }
 /// `IllagerModel.setupAnim` for a given arm pose.
-pub fn anim_pose(m: &Mob, s: &State, p: &mut Poses, pose: ArmPose) {
+pub fn anim_pose(m: &Mob, synced: MobSyncedRef<'_>, s: &State, p: &mut Poses, pose: ArmPose) {
     // IllagerModel hides the hat; the illusioner's renderer shows it.
     if m.species() != Species::Illusioner {
         hide(p, "hat");
@@ -848,7 +853,7 @@ pub fn anim_pose(m: &Mob, s: &State, p: &mut Poses, pose: ArmPose) {
                 p.xrot("left_arm", x + a * 1.2 - b * 0.4);
             } else {
                 // swingWeaponDown: the main arm swings down.
-                let (main, off) = if m.main_arm_left() {
+                let (main, off) = if synced.main_arm_left() {
                     ("left_arm", "right_arm")
                 } else {
                     ("right_arm", "left_arm")
@@ -946,6 +951,7 @@ mod tests {
     use super::*;
     use crate::mobs::Species;
     use crate::mobs::sensor_scan_tests::kind;
+    use crate::store::synced::types::SlotComponent;
     use std::sync::Arc;
 
     fn evoker(spell: u8) -> crate::mobs::TestMob {
@@ -1011,12 +1017,13 @@ mod tests {
             ] {
                 let kind = Arc::new(types.types[name].clone());
                 let mut t = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-                let crate::mobs::TestMob { mob, base } = &mut t;
+                let crate::mobs::TestMob { mob, base, synced } = &mut t;
                 let mut goals = std::mem::take(&mut mob.ai.targets);
                 let mut events = Vec::new();
                 let mut test_level = crate::health::TestLevel::new(0);
                 let mut cx = Cx {
                     base,
+                    synced,
                     w: &w,
                     level: &mut test_level.level(),
                     events: &mut events,
@@ -1101,6 +1108,7 @@ mod tests {
             let mut events = Vec::new();
             let mut cx = Cx {
                 base: &mut m.base,
+                synced: &mut m.synced,
                 w: &world,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -1189,16 +1197,20 @@ mod tests {
             Vec3::new(0.5, 64.0, 0.5),
             0.0,
         );
+        let name = |m: &mut crate::mobs::TestMob, name: &str| {
+            let component = SlotComponent(sunrise_protocol::text::literal(name));
+            m.synced.set_custom_name(Some(component));
+        };
         assert_eq!(i8::from(m.extra.johnny), 0, "a vindicator with no name");
-        m.custom_name = Some("Bob".into());
-        vindicator_server_ai_step(&mut m);
+        name(&mut m, "Bob");
+        vindicator_server_ai_step(&mut m.mob, m.synced.read());
         assert_eq!(i8::from(m.extra.johnny), 0, "another name is no Johnny");
-        m.custom_name = Some("Johnny".into());
-        vindicator_server_ai_step(&mut m);
+        name(&mut m, "Johnny");
+        vindicator_server_ai_step(&mut m.mob, m.synced.read());
         assert_eq!(i8::from(m.extra.johnny), 1, "the name sets the latch");
         // Renamed, it stays Johnny: `setCustomName` only ever sets the flag.
-        m.custom_name = Some("Bob".into());
-        vindicator_server_ai_step(&mut m);
+        name(&mut m, "Bob");
+        vindicator_server_ai_step(&mut m.mob, m.synced.read());
         assert_eq!(
             i8::from(m.extra.johnny),
             1,
@@ -1209,13 +1221,14 @@ mod tests {
         let saved = crate::entity_nbt::mob_to_nbt(
             &m.mob,
             &m.base,
+            m.synced.read(),
             None,
             None,
             |_| None,
             &Default::default(),
         );
         assert_eq!(saved.get("Johnny"), Some(&Tag::Byte(1)));
-        let (_, back) = crate::entity_nbt::mob_from_nbt(&saved, &types, 2, None).unwrap();
+        let (_, back, _) = crate::entity_nbt::mob_from_nbt(&saved, &types, 2, None).unwrap();
         assert_eq!(i8::from(back.extra.johnny), 1, "the reloaded flag");
         // `readAdditionalSaveData`: `Johnny` absent is false, whatever the name
         // in the compound is.
@@ -1231,7 +1244,7 @@ mod tests {
             ),
             ("CustomName", Tag::String("Johnny".into())),
         ]);
-        let (loaded_base, loaded) =
+        let (loaded_base, loaded, loaded_synced) =
             crate::entity_nbt::mob_from_nbt(&silent, &types, 3, None).unwrap();
         assert_eq!(i8::from(loaded.extra.johnny), 0, "a save without the flag");
         // `addAdditionalSaveData` writes nothing for a vindicator that is not
@@ -1242,6 +1255,7 @@ mod tests {
         let saved = crate::entity_nbt::mob_to_nbt(
             &loaded,
             &loaded_base,
+            loaded_synced.read(),
             Some(&silent),
             None,
             |_| None,
@@ -1292,6 +1306,7 @@ mod tests {
                 let mut goals = std::mem::take(&mut m.ai.goals);
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -1331,7 +1346,7 @@ mod tests {
                     0.0,
                 );
                 sheep.extra.color = 11;
-                sheep.invisible = invisible;
+                sheep.synced.set_invisible(invisible);
                 let seen = [sheep.seen(
                     &crate::mobs::EmptyRides,
                     None,
@@ -1351,6 +1366,7 @@ mod tests {
                 let mut goals = std::mem::take(&mut m.ai.goals);
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &world,
                     level: &mut test_level.level(),
                     events: &mut events,

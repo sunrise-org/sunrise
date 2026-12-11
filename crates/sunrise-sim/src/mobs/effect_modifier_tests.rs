@@ -70,7 +70,7 @@ fn pig() -> TestMob {
 }
 fn zombie() -> TestMob {
     let mut m = TestMob::new(2, zombie_type(), Vec3::ZERO, 0.0);
-    m.health = 20.0;
+    m.synced.set_health(20.0);
     m
 }
 /// The stored modifiers with `id` on `a`, as (amount, operation).
@@ -88,6 +88,7 @@ fn tick(m: &mut TestMob, times: usize) {
         tick_effects(
             &mut m.mob,
             &mut m.base,
+            &mut m.synced,
             crate::test_resources::server_loop_context(),
             &mut crate::health::TestLevel::new(0).level(),
             None,
@@ -95,8 +96,8 @@ fn tick(m: &mut TestMob, times: usize) {
     }
 }
 fn load_mob(tag: &Tag, types: &HashMap<String, Arc<MobType>>, id: u32) -> TestMob {
-    let (base, mob) = mob_from_nbt(tag, types, id, None).unwrap();
-    TestMob { mob, base }
+    let (base, mob, synced) = mob_from_nbt(tag, types, id, None).unwrap();
+    TestMob { mob, base, synced }
 }
 fn types() -> HashMap<String, Arc<MobType>> {
     HashMap::from([
@@ -119,7 +120,7 @@ fn a_loaded_effect_adds_no_modifier() {
     assert!(stored(&m, Attr::MovementSpeed, SPEED).is_empty());
     assert_eq!(finalize::value(&m, Attr::MovementSpeed), 0.25);
     assert_eq!(m.attrs.speed, 0.25);
-    assert_eq!(m.movement_speed(), 0.25);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.25);
     assert_eq!(
         (finalize::value(&m, Attr::MovementSpeed) * 1000.0) as i32,
         250
@@ -152,7 +153,7 @@ fn a_given_effect_stores_its_modifier() {
     assert_eq!(finalize::base_value(&m, Attr::MovementSpeed), 0.25);
     // Movement reads the attribute once: the modifier is not applied again.
     assert_eq!(m.attrs.speed, 0.350_000_001_490_116_1);
-    assert_eq!(m.movement_speed(), 0.350_000_001_490_116_1);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.350_000_001_490_116_1);
 }
 
 /// `tickEffects` -> `onEffectsRemoved`: the effect running out takes its
@@ -201,7 +202,7 @@ fn cataloged_zombie() -> (TestMob, Arc<sunrise_world::attributes::entity::Catalo
         &catalog,
     );
     let mut m = TestMob::new(2, Arc::new(t), Vec3::ZERO, 0.0);
-    m.health = 20.0;
+    m.synced.set_health(20.0);
     (m, catalog)
 }
 
@@ -381,7 +382,15 @@ fn an_undone_removal_keeps_the_declared_modifiers_through_a_rebuild_and_a_save()
     m.extra.live.invalidate();
     assert_eq!(live_modifiers(&m, &catalog, "minecraft:armor"), armor);
     assert_eq!(live_modifiers(&m, &catalog, "minecraft:scale"), scale);
-    let tag = mob_to_nbt(&m.mob, &m.base, None, None, |_| None, &Default::default());
+    let tag = mob_to_nbt(
+        &m.mob,
+        &m.base,
+        m.synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let types = HashMap::from([("minecraft:zombie".to_owned(), m.kind.clone())]);
     let back = load_mob(&tag, &types, 2);
     assert!(back.has_effect(stun));
@@ -428,18 +437,18 @@ fn a_declared_modifier_replaces_the_baby_speed_bonus() {
     let _scope = register_test_mod_effects();
     let grown = crate::brewing::effect("testfx:grown").unwrap().id;
     let mut m = zombie();
-    finalize::set_baby(&mut m.mob, &mut m.base, true);
-    assert_eq!(m.movement_speed(), 0.23 + 0.23 * 0.5);
+    finalize::set_baby(&mut m.mob, &mut m.base, &mut m.synced, true);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.23 + 0.23 * 0.5);
     m.add_effect(grown, -1, 0);
     assert_eq!(finalize::transient(&m, Attr::MovementSpeed), None);
     assert_eq!(
         stored(&m, Attr::MovementSpeed, "minecraft:baby"),
         [(0.1, Op::AddMultipliedBase)]
     );
-    assert_eq!(m.movement_speed(), 0.23 + 0.23 * 0.1);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.23 + 0.23 * 0.1);
     assert!(m.retain_effects(|_| false));
     assert!(stored(&m, Attr::MovementSpeed, "minecraft:baby").is_empty());
-    assert_eq!(m.movement_speed(), 0.23);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.23);
 }
 
 /// `addEffect` -> `onEffectUpdated(true)`: removeAttributeModifiers, then
@@ -569,12 +578,12 @@ fn health_boost_raises_the_maximum_and_its_end_clamps_the_health() {
         [(4.0, Op::AddValue)]
     );
     assert_eq!(m.attrs.max_health, 24.0);
-    assert_eq!(m.health, 20.0);
-    m.health = 24.0;
+    assert_eq!(m.synced.health(), 20.0);
+    m.synced.set_health(24.0);
     assert!(m.retain_effects(|_| false));
     assert!(stored(&m, Attr::MaxHealth, "minecraft:effect.health_boost").is_empty());
     assert_eq!(m.attrs.max_health, 20.0);
-    assert_eq!(m.health, 20.0);
+    assert_eq!(m.synced.health(), 20.0);
 }
 
 /// The saved `attributes` keep a given modifier across a save and a load,
@@ -583,7 +592,15 @@ fn health_boost_raises_the_maximum_and_its_end_clamps_the_health() {
 fn a_given_modifier_round_trips_through_the_save() {
     let mut m = pig();
     m.add_effect("minecraft:speed", -1, 1);
-    let saved = mob_to_nbt(&m.mob, &m.base, None, None, |_| None, &Default::default());
+    let saved = mob_to_nbt(
+        &m.mob,
+        &m.base,
+        m.synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let Some(Tag::List(list)) = saved.get("attributes") else {
         panic!("no attributes: {saved:?}");
     };
@@ -630,7 +647,14 @@ fn a_converted_mob_gets_the_modifier_of_each_copied_effect() {
     let from = load_mob(&tag, &types(), 1);
     assert!(stored(&from, Attr::MovementSpeed, SPEED).is_empty());
     let mut to = zombie();
-    crate::mobs::conversion::common(&from, &mut to.mob, &mut to.base, false);
+    crate::mobs::conversion::common(
+        &from.mob,
+        from.synced.read(),
+        &mut to.mob,
+        &mut to.base,
+        &mut to.synced,
+        false,
+    );
     assert_eq!(
         stored(&to, Attr::MovementSpeed, SPEED),
         [(0.400_000_005_960_464_5, Op::AddMultipliedTotal)]
@@ -649,9 +673,9 @@ fn a_drinking_witch_adds_its_modifier_before_the_effects_multiply() {
     );
     let mut m = TestMob::new(3, witch, Vec3::ZERO, 0.0);
     m.add_effect("minecraft:speed", -1, 1);
-    assert_eq!(m.movement_speed(), 0.350_000_001_490_116_1);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.350_000_001_490_116_1);
     m.extra.flag = true;
-    assert_eq!(m.movement_speed(), 0.0);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.0);
 }
 
 /// `PhantomMoveControl.speed` is the move control's own field: an effect's
@@ -693,9 +717,12 @@ fn a_babys_bonus_sums_before_an_effect_multiplies() {
         Vec3::ZERO,
         0.0,
     );
-    finalize::set_baby(&mut zombie.mob, &mut zombie.base, true);
+    finalize::set_baby(&mut zombie.mob, &mut zombie.base, &mut zombie.synced, true);
     zombie.add_effect("minecraft:speed", -1, 2);
-    assert_eq!(zombie.movement_speed(), 0.552_000_003_084_540_4);
+    assert_eq!(
+        zombie.movement_speed(zombie.synced.read()),
+        0.552_000_003_084_540_4
+    );
     let mut piglin = TestMob::new(
         6,
         mob_type(
@@ -706,9 +733,12 @@ fn a_babys_bonus_sums_before_an_effect_multiplies() {
         Vec3::ZERO,
         0.0,
     );
-    finalize::set_baby(&mut piglin.mob, &mut piglin.base, true);
+    finalize::set_baby(&mut piglin.mob, &mut piglin.base, &mut piglin.synced, true);
     piglin.add_effect("minecraft:speed", -1, 1);
-    assert_eq!(piglin.movement_speed(), 0.588_000_003_963_708_9);
+    assert_eq!(
+        piglin.movement_speed(piglin.synced.read()),
+        0.588_000_003_963_708_9
+    );
 }
 
 /// A cold strider's `-0.34F` (`ADD_MULTIPLIED_BASE`) sums with the base
@@ -728,7 +758,7 @@ fn a_striders_suffocation_sums_before_an_effect_multiplies() {
     );
     m.add_effect("minecraft:speed", -1, 1);
     m.extra.flag = true;
-    assert_eq!(m.movement_speed(), 0.161_699_999_812_245_37);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.161_699_999_812_245_37);
 }
 
 /// `AbstractHorse.setOffspringAttribute` reads `getAttributeBaseValue`: a
@@ -785,7 +815,7 @@ fn a_health_boosted_partner_below_its_maximum_is_no_mate() {
         m.extra.in_love = 600;
         m.ground.on_ground = true;
         finalize::set_base(&mut m, Attr::MaxHealth, 30.0);
-        m.health = 30.0;
+        m.synced.set_health(30.0);
         m
     };
     let mut a = horse(1, 0.5);
@@ -800,6 +830,7 @@ fn a_health_boosted_partner_below_its_maximum_is_no_mate() {
         assert!(crate::mobs::world::with_test_world(&[partner], |w, _| {
             let mut cx = Cx {
                 base: &mut a.base,
+                synced: &mut a.synced,
                 w,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -811,7 +842,7 @@ fn a_health_boosted_partner_below_its_maximum_is_no_mate() {
     let below = b.seen(&crate::mobs::EmptyRides, None, &items);
     assert_eq!(below.stats[0], 30.0);
     assert!(!chosen(below), "a partner below its boosted maximum");
-    b.health = 34.0;
+    b.synced.set_health(34.0);
     assert!(
         chosen(b.seen(&crate::mobs::EmptyRides, None, &items)),
         "the same partner at 34"
@@ -838,16 +869,17 @@ const HIDE: &str = "minecraft:effect.waypoint_transmit_range_hide";
 /// earlier fall's hurt cooldown is on it.
 fn health_after_fall(m: &TestMob, distance: f64) -> f32 {
     let mut m = m.clone();
-    m.health = 20.0;
+    m.synced.set_health(20.0);
     m.mob.cause_fall_damage_from(
         &mut m.base,
+        &mut m.synced,
         crate::test_resources::server_loop_context(),
         &mut crate::health::TestLevel::new(0).level(),
         distance,
         1.0,
         &mut Vec::new(),
     );
-    m.health
+    m.synced.health()
 }
 
 /// A NoAI zombie loaded with Jump Boost II, Absorption II and Invisibility
@@ -968,7 +1000,15 @@ fn the_three_given_modifiers_round_trip_through_the_save() {
     m.add_effect("minecraft:jump_boost", -1, 1);
     m.add_effect("minecraft:absorption", -1, 1);
     m.add_effect("minecraft:invisibility", -1, 0);
-    let saved = mob_to_nbt(&m.mob, &m.base, None, None, |_| None, &Default::default());
+    let saved = mob_to_nbt(
+        &m.mob,
+        &m.base,
+        m.synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let Some(Tag::List(list)) = saved.get("attributes") else {
         panic!("no attributes: {saved:?}");
     };
@@ -1263,7 +1303,15 @@ fn map_and_live_rows(
 }
 /// The ids of the modifiers a save writes on `name`.
 fn saved_modifier_ids(m: &TestMob, name: &str) -> Vec<String> {
-    let tag = mob_to_nbt(&m.mob, &m.base, None, None, |_| None, &Default::default());
+    let tag = mob_to_nbt(
+        &m.mob,
+        &m.base,
+        m.synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let Some(Tag::List(list)) = tag.get("attributes") else {
         return Vec::new();
     };
@@ -1382,12 +1430,12 @@ fn an_undone_baby_modifier_brings_the_bonus_back() {
     let _scope = register_test_mod_effects();
     let grown = crate::brewing::effect("testfx:grown").unwrap().id;
     let mut m = zombie();
-    finalize::set_baby(&mut m.mob, &mut m.base, true);
+    finalize::set_baby(&mut m.mob, &mut m.base, &mut m.synced, true);
     let effects = m.extra.effects.clone();
     let undo = m.effect_modifier_undo(std::iter::once(grown)).unwrap();
     m.add_effect(grown, -1, 0);
     assert_eq!(finalize::transient(&m, Attr::MovementSpeed), None);
-    assert_eq!(m.movement_speed(), 0.23 + 0.23 * 0.1);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.23 + 0.23 * 0.1);
     m.extra.effects = effects;
     undo.restore(&mut m);
     assert!(stored(&m, Attr::MovementSpeed, "minecraft:baby").is_empty());
@@ -1395,7 +1443,7 @@ fn an_undone_baby_modifier_brings_the_bonus_back() {
         finalize::transient(&m, Attr::MovementSpeed),
         Some((0.5, Op::AddMultipliedBase))
     );
-    assert_eq!(m.movement_speed(), 0.23 + 0.23 * 0.5);
+    assert_eq!(m.movement_speed(m.synced.read()), 0.23 + 0.23 * 0.5);
 }
 
 /// `onAttributeUpdated(SCALE)` -> `refreshDimensions`: a declared scale
@@ -1418,7 +1466,15 @@ fn a_declared_scale_modifier_sizes_the_mob() {
     assert_ne!(m.dims(), plain);
     m.add_effect(stun, -1, 2);
     assert_eq!(m.dims(), sized(&m, 2.5));
-    let tag = mob_to_nbt(&m.mob, &m.base, None, None, |_| None, &Default::default());
+    let tag = mob_to_nbt(
+        &m.mob,
+        &m.base,
+        m.synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let types = HashMap::from([("minecraft:zombie".to_owned(), m.kind.clone())]);
     let back = load_mob(&tag, &types, 2);
     assert_eq!(back.extra.model_scale, 2.5);

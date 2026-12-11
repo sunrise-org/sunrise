@@ -2,6 +2,7 @@ use super::*;
 use crate::game::{mob_blocks::MobView, stock_layer_mask::StockLayerMask};
 use sunrise_client::mobs::render::FrameDraw;
 use sunrise_gameplay_common::game::creatures::living_draw::LivingFrame;
+use sunrise_sim::mobs::{MobSyncedRef, mob_synced_ref};
 
 /// Visibility and body-pass routing for one living entity (`LivingEntityRenderer.submit`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,8 +17,14 @@ struct LivingVisibility {
 }
 
 impl LivingVisibility {
-    fn of(mob: &Mob, is_player: bool, outline: Option<u32>, seen_invisible: bool) -> Self {
-        let invisible = mob.is_invisible();
+    fn of(
+        mob: &Mob,
+        synced: MobSyncedRef<'_>,
+        is_player: bool,
+        outline: Option<u32>,
+        seen_invisible: bool,
+    ) -> Self {
+        let invisible = synced.invisible();
         // `IllusionerRenderer.isBodyVisible` is always true: an invisible illusioner
         // hides its real body and draws its four mirror images in the normal render type.
         let illusioner_mirrors = invisible && mob.species() == Species::Illusioner;
@@ -88,6 +95,9 @@ impl crate::game::ClientGame<'_> {
         let Some(base) = self.client.replica_store.base(key) else {
             return;
         };
+        let Some(synced) = mob_synced_ref(&self.client.replica_store, key) else {
+            return;
+        };
         let LivingFrame {
             camera,
             alpha,
@@ -141,7 +151,7 @@ impl crate::game::ClientGame<'_> {
         // its armour, elytra and held items (`LivingEntityRenderer.submit`
         // skips only the body); an illusioner draws its four mirror images
         // (`IllusionerRenderer.isBodyVisible` is always true).
-        let invisible = mob.is_invisible();
+        let invisible = synced.invisible();
         // Entity.isInvisibleTo(viewer): a spectator sees it anyway, the
         // body forced translucent (`LivingEntityRenderer.submit`).
         let seen_invisible = invisible
@@ -153,7 +163,7 @@ impl crate::game::ClientGame<'_> {
                     true,
                 )
             });
-        let vis = LivingVisibility::of(mob, is_player, outline, seen_invisible);
+        let vis = LivingVisibility::of(mob, synced, is_player, outline, seen_invisible);
         if vis.skips(outline) {
             return;
         }
@@ -171,6 +181,7 @@ impl crate::game::ClientGame<'_> {
             );
             let Some(bounds) = super::super::entity_client::mob_render_bounds(
                 mob,
+                synced,
                 self.client_res().client_mob_models(),
                 at,
             ) else {
@@ -204,6 +215,7 @@ impl crate::game::ClientGame<'_> {
         if !self.mod_render_pre(
             lp,
             mob,
+            synced,
             wire,
             pose,
             who,
@@ -227,12 +239,24 @@ impl crate::game::ClientGame<'_> {
         let extracted = (super::super::native_entity_renderers::living_renderer(mob).is_some()
             || added.is_some()
             || super::super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
-        .then(|| self.extract_living_render_state(lp, mob, wire, pose, alpha as f32, camera, true));
+        .then(|| {
+            self.extract_living_render_state(
+                lp,
+                mob,
+                synced,
+                wire,
+                pose,
+                alpha as f32,
+                camera,
+                true,
+            )
+        });
         // A mod's renderer for the type (`register_entity_renderers`) draws in place of its
         // model and vanilla layers; the mods' layers and post hooks still follow.
         let modded = self.mod_living_renderer_geometry_with_state(
             lp,
             mob,
+            synced,
             wire,
             pose,
             alpha as f32,
@@ -248,13 +272,15 @@ impl crate::game::ClientGame<'_> {
         } else {
             resolved.hidden
         };
-        if mob.species() == Species::SulfurCube && !mob.is_invisible() && !modded {
+        if mob.species() == Species::SulfurCube && !invisible && !modded {
             self.sulfur_cube_body_geometry(
                 mob,
+                synced,
                 alpha as f32,
                 sunrise_client::mobs::render::base_transform(
                     mob,
                     base,
+                    synced,
                     self.mob_riding(base.id.get()),
                     alpha as f32,
                     camera,
@@ -290,6 +316,7 @@ impl crate::game::ClientGame<'_> {
             sunrise_client::mobs::render::render_skinned(
                 mob,
                 base,
+                synced,
                 alpha as f32,
                 camera,
                 &lookup,
@@ -305,6 +332,7 @@ impl crate::game::ClientGame<'_> {
                 sunrise_client::mobs::render::render_seen_invisible(
                     mob,
                     base,
+                    synced,
                     alpha as f32,
                     camera,
                     &lookup,
@@ -318,6 +346,7 @@ impl crate::game::ClientGame<'_> {
                 sunrise_client::mobs::render::render_layers(
                     mob,
                     base,
+                    synced,
                     alpha as f32,
                     camera,
                     &lookup,
@@ -331,6 +360,7 @@ impl crate::game::ClientGame<'_> {
                 sunrise_client::mobs::render::render_with_frame(
                     mob,
                     base,
+                    synced,
                     alpha as f32,
                     camera,
                     &lookup,
@@ -361,7 +391,17 @@ impl crate::game::ClientGame<'_> {
             let chest = mob.extra.slot_id(sunrise_items::equipment::CHEST);
             // `CapeLayer` and `Deadmau5EarsLayer`: `!state.isInvisible`, whoever sees the body.
             if !invisible && !hidden.contains(mod_api::StockLayer::Cape) {
-                self.player_cape_geometry(lp, mob, base, chest, camera, alpha as f32, packed, out);
+                self.player_cape_geometry(
+                    lp,
+                    mob,
+                    base,
+                    synced,
+                    chest,
+                    camera,
+                    alpha as f32,
+                    packed,
+                    out,
+                );
             }
             if !invisible
                 && !hidden.contains(mod_api::StockLayer::Deadmau5Ears)
@@ -371,6 +411,7 @@ impl crate::game::ClientGame<'_> {
                     lp,
                     mob,
                     base,
+                    synced,
                     who.name,
                     camera,
                     alpha as f32,
@@ -379,20 +420,37 @@ impl crate::game::ClientGame<'_> {
                 );
             }
             if !hidden.contains(mod_api::StockLayer::Wings) {
-                self.player_elytra_geometry(mob, base, chest, camera, alpha as f32, packed, out);
+                self.player_elytra_geometry(
+                    mob,
+                    base,
+                    synced,
+                    chest,
+                    camera,
+                    alpha as f32,
+                    packed,
+                    out,
+                );
             }
             if !hidden.contains(mod_api::StockLayer::ParrotOnShoulder) {
-                self.shoulder_parrots_geometry(mob, base, camera, alpha as f32, packed, out);
+                self.shoulder_parrots_geometry(
+                    mob,
+                    base,
+                    synced,
+                    camera,
+                    alpha as f32,
+                    packed,
+                    out,
+                );
             }
             if !hidden.contains(mod_api::StockLayer::SpinAttackEffect) {
-                self.spin_attack_geometry(mob, base, camera, alpha as f32, packed, out);
+                self.spin_attack_geometry(mob, base, synced, camera, alpha as f32, packed, out);
             }
             let view = MobView {
                 camera,
                 alpha,
                 light: packed,
             };
-            self.stuck_in_body_geometry(lp, mob, base, wire as i32, view, hidden, out);
+            self.stuck_in_body_geometry(lp, mob, base, synced, wire as i32, view, hidden, out);
         }
         // CustomHeadLayer (a pumpkin, skull or head item) included.
         if layers {
@@ -404,7 +462,7 @@ impl crate::game::ClientGame<'_> {
                     alpha,
                     light: packed,
                 };
-                self.mob_block_geometry(lp, wire, pose, mob, base, view, hidden, skin, out);
+                self.mob_block_geometry(lp, wire, pose, mob, base, synced, view, hidden, skin, out);
             }
             let stock_ctx = super::super::native_entity_layers::StockLayerContext {
                 is_player,
@@ -426,6 +484,7 @@ impl crate::game::ClientGame<'_> {
                 lp,
                 mob,
                 base,
+                synced,
                 wire,
                 pose,
                 who,
@@ -443,6 +502,7 @@ impl crate::game::ClientGame<'_> {
         self.mod_render_post(
             lp,
             mob,
+            synced,
             wire,
             pose,
             who,
@@ -506,7 +566,7 @@ mod tests {
         mobs::Part,
         mobs_render::{ClientMobData, ClientMobModels, ClientMobRender, ClientMobVisuals},
     };
-    use sunrise_sim::mobs::{Anim, Brain, Flags, MobType, illusioner};
+    use sunrise_sim::mobs::{Anim, Brain, Flags, MobSyncedWork, MobType, illusioner};
 
     fn synthetic_mob(kind: &str, species: Species, anim: Anim) -> Mob {
         let mob_type = Arc::new(MobType {
@@ -613,40 +673,49 @@ mod tests {
 
     #[test]
     fn living_visibility_routes_invisible_illusioners_without_affecting_ordinary_mobs() {
-        let mut ill = synthetic_mob("minecraft:illusioner", Species::Illusioner, Anim::Illager);
-        let mut zombie = synthetic_mob("minecraft:zombie", Species::Zombie, Anim::Zombie);
-        let mut player = synthetic_mob(
+        let ill = synthetic_mob("minecraft:illusioner", Species::Illusioner, Anim::Illager);
+        let zombie = synthetic_mob("minecraft:zombie", Species::Zombie, Anim::Zombie);
+        let player = synthetic_mob(
             "minecraft:player",
             Species::Zombie,
             Anim::Humanoid { zombie_arms: false },
         );
+        let mut ill_synced = MobSyncedWork::for_mob(&ill, None);
+        let mut zombie_synced = MobSyncedWork::for_mob(&zombie, None);
+        let mut player_synced = MobSyncedWork::for_mob(&player, None);
 
         // Visible illusioner can take GPU skinning.
-        let vis = LivingVisibility::of(&ill, false, None, false);
+        let vis = LivingVisibility::of(&ill, ill_synced.read(), false, None, false);
         assert!(!vis.skips(None));
         assert!(vis.posable(&ill, true, false, false, true));
 
         // Invisible illusioner for ordinary viewer: stays in pass, falls back to CPU mirrors,
         // and keeps its mirrors when glowing.
-        ill.invisible = true;
-        let vis = LivingVisibility::of(&ill, false, None, false);
+        ill_synced.set_invisible(true);
+        let vis = LivingVisibility::of(&ill, ill_synced.read(), false, None, false);
         assert!(!vis.skips(None));
         assert!(!vis.posable(&ill, true, false, false, true));
-        let glow = LivingVisibility::of(&ill, false, Some(0x00FF_FFFF), false);
+        let glow = LivingVisibility::of(&ill, ill_synced.read(), false, Some(0x00FF_FFFF), false);
         assert!(!glow.skips(Some(0x00FF_FFFF)));
         assert!(!glow.outline_only());
 
         // Ordinary invisible mob still skips when not glowing and drops body when glowing.
-        zombie.invisible = true;
-        let z_vis = LivingVisibility::of(&zombie, false, None, false);
+        zombie_synced.set_invisible(true);
+        let z_vis = LivingVisibility::of(&zombie, zombie_synced.read(), false, None, false);
         assert!(z_vis.skips(None));
-        let z_glow = LivingVisibility::of(&zombie, false, Some(0x00FF_FFFF), false);
+        let z_glow = LivingVisibility::of(
+            &zombie,
+            zombie_synced.read(),
+            false,
+            Some(0x00FF_FFFF),
+            false,
+        );
         assert!(!z_glow.skips(Some(0x00FF_FFFF)));
         assert!(z_glow.outline_only());
 
         // Invisible player keeps layers_only.
-        player.invisible = true;
-        let p_vis = LivingVisibility::of(&player, true, None, false);
+        player_synced.set_invisible(true);
+        let p_vis = LivingVisibility::of(&player, player_synced.read(), true, None, false);
         assert!(p_vis.layers_only);
         assert!(!p_vis.skips(None));
     }
@@ -683,7 +752,8 @@ mod tests {
                 kind: mob.kind.type_key,
             };
             mob.previous = pose.old_pos;
-            mob.invisible = true;
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
+            synced.set_invisible(true);
             mob.age = 0;
             mob.extra.model_scale = scale;
             mob.extra.illusions = Some(illusioner::Illusions {
@@ -702,6 +772,7 @@ mod tests {
             sunrise_client::mobs::render::render_with_frame(
                 &mob,
                 &base,
+                synced.read(),
                 0.0,
                 camera,
                 &lookup,
@@ -712,8 +783,13 @@ mod tests {
                 &mut out,
             );
             assert!(!out.is_empty());
-            let bounds =
-                crate::game::entity_client::mob_render_bounds(&mob, &models, pose.pos).unwrap();
+            let bounds = crate::game::entity_client::mob_render_bounds(
+                &mob,
+                synced.read(),
+                &models,
+                pose.pos,
+            )
+            .unwrap();
             let lo = bounds.min_position();
             let hi = bounds.max_position();
             let (_, height, _) = mob.awake_dims();

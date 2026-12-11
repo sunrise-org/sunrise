@@ -7,7 +7,7 @@
 //! return None and writes false for a stale handle, on a client, and for a
 //! kind Sunrise keeps no such state for.
 use super::commands::Target;
-use super::native_mob_refs::{mob_body, mob_body_mut, mob_row};
+use super::native_mob_refs::{mob_body, mob_body_mut, mob_key, mob_row};
 use mod_api::EntityRef;
 use sunrise_sim::mobs::Damage;
 use sunrise_sim::store::base::EntityBase;
@@ -361,8 +361,10 @@ impl crate::game::ServerGame<'_> {
         let Target::Mob(id) = self.native_entity_target(lp, entity)? else {
             return None;
         };
+        let key = mob_key(lp, id)?;
         let (mob, base) = mob_row(lp, id)?;
-        Some(self.mob_query_invulnerable(lp, mob, base, damage_type))
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)?;
+        Some(self.mob_query_invulnerable(lp, mob, base, synced, damage_type))
     }
 
     /// `Entity.isInvulnerableTo` asked of `mob` outside a hit, for a source of `damage_type`:
@@ -372,6 +374,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         mob: &sunrise_sim::mobs::Mob,
         base: &EntityBase,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
         damage_type: &str,
     ) -> bool {
         let source = Damage::of(Self::damage_kind(
@@ -379,7 +382,7 @@ impl crate::game::ServerGame<'_> {
             damage_type,
         ));
         let damage_tags = server_damage_tags!(self);
-        let vanilla = mob.refuses_damage(&source, damage_tags);
+        let vanilla = mob.refuses_damage(synced, &source, damage_tags);
         sunrise_sim::health::query_invulnerability(
             &lp.common.lv.world,
             self.common.level_data.game_time,
@@ -389,7 +392,7 @@ impl crate::game::ServerGame<'_> {
             &self.common.damage_hooks,
             damage_tags,
             &self.mob_rides(lp),
-            sunrise_sim::health::Hurting::Mob(mob, base, &source),
+            sunrise_sim::health::Hurting::Mob(mob, base, synced, &source),
             vanilla,
         )
     }

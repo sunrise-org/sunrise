@@ -66,7 +66,8 @@ impl PausedMobHurt {
 impl Mob {
     pub(super) fn pause_hurt(
         &mut self,
-        base: &EntityBase,
+        base: &mut EntityBase,
+        _synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         hit: MobHurt,
         stage: HurtStage,
@@ -98,6 +99,7 @@ impl Mob {
     pub fn resume_hurt(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         paused: PausedMobHurt,
         armor_effectiveness: Option<&mut dyn FnMut(f32, &mut LevelRandom) -> f32>,
@@ -122,15 +124,15 @@ impl Mob {
         self.hurt_paused = false;
         let source = hit.source;
         let hurt = match stage {
-            HurtStage::Wake => self.hurt_after_wake(base, level, hit, armor_effectiveness),
+            HurtStage::Wake => self.hurt_after_wake(base, synced, level, hit, armor_effectiveness),
             HurtStage::AfterResistance(reduced) => {
-                self.hurt_after_resistance(base, level, hit, reduced)
+                self.hurt_after_resistance(base, synced, level, hit, reduced)
             }
         };
         if self.hurt_paused {
             level.paused_mob_hurt().direct_tail = direct_tail;
         } else {
-            self.finish_species_hurt(base, level, &source, true);
+            self.finish_species_hurt(base, synced.read(), level, &source, true);
             if let Some((direct, cloud)) = direct_tail {
                 self.finish_damage_by(base, hurt, &source, direct, cloud);
             }

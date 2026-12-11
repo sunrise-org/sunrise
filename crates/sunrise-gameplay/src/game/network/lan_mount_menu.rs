@@ -3,7 +3,7 @@ use super::lan::LanHost;
 use super::lan_crafting::{mode_record_view, record_view};
 use crate::game::server_side::levels::LevelId;
 use crate::game::server_side::players::{Players, ServerPlayers};
-use crate::game::server_side::trading::mob_ref;
+use crate::game::server_side::trading::{mob_key, mob_ref};
 use sunrise_gameplay_common::game::lan_menu_data::{GuestMenuEffects, MountClickWindow};
 use sunrise_gameplay_common::game::transactions::After;
 use sunrise_gameplay_common::mount_rules::{mount_columns, shows_body};
@@ -12,8 +12,16 @@ use sunrise_protocol::packets::play;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{
     menu::{Kind, Menu, QuickCraftDrag},
-    mobs::nautilus,
+    mobs::{MobRead, nautilus},
 };
+
+fn mount_read(lp: &crate::game::server_side::ServerTurn, mob: u32) -> Option<MobRead<'_>> {
+    sunrise_sim::mobs::mob_read(
+        &lp.common.lv.bodies.mobs,
+        &lp.common.lv.store,
+        mob_key(lp, mob)?,
+    )
+}
 
 /// A guest's open mount menu.
 pub(in crate::game) struct GuestMount {
@@ -72,7 +80,7 @@ impl crate::game::ServerGame<'_> {
         if self.mount_entity(lp, mob).is_none() {
             return;
         }
-        let Some(columns) = self.mob_object(lp, mob).map(mount_columns) else {
+        let Some(columns) = mount_read(lp, mob).map(|r| mount_columns(r.mob, r.synced)) else {
             return;
         };
         if self.guest_may_open(lp, conn, "minecraft:horse_inventory", None) != Some(true) {
@@ -424,11 +432,12 @@ impl crate::game::ServerGame<'_> {
         Option<Option<ItemStack>>,
         Vec<Option<ItemStack>>,
     )> {
-        let m = self.mob_object(lp, mob)?;
+        let r = mount_read(lp, mob)?;
+        let m = r.mob;
         let species = m.species();
         let body =
             shows_body(server_damage_tags!(self), species).then(|| m.equipment_stacks()[6].clone());
-        let size = mount_columns(m) * 3;
+        let size = mount_columns(m, r.synced) * 3;
         let mut items: Vec<_> = m.extra.items.iter().take(size).cloned().collect();
         items.resize(size, None);
         Some((m.saddle_item(), body, items))

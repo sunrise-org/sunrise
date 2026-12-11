@@ -1220,10 +1220,12 @@ pub(in crate::game) mod families {
                     Vec3::new(0.5, 64.0, 0.5),
                     |donkey| {
                         donkey.extra.tame = true;
-                        donkey.extra.chested = true;
                         donkey.extra.items = vec![dirt.clone()];
                     },
                 );
+                game.with_mob_synced(lp, donkey, |w| {
+                    w.species_mut().unwrap().set_chested(true);
+                });
                 let window = open(game, lp, 60);
                 lp.common.lv.world.modified.clear();
                 {

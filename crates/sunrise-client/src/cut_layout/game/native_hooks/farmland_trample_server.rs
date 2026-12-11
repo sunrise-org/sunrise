@@ -83,10 +83,14 @@ pub(crate) mod tests {
                                     mob.ai.targets = Default::default();
                                     mob.ground.on_ground = walking;
                                     base.velocity = velocity;
+                                    let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
                                     let mut trample = None;
                                     let progress = ai::tick_until_consumption(
-                                        &mut mob,
-                                        &mut base,
+                                        &mut sunrise_sim::mobs::MobTurn {
+                                            mob: &mut mob,
+                                            base: &mut base,
+                                            synced: &mut synced,
+                                        },
                                         &view,
                                         &mut level,
                                         &mut Vec::new(),

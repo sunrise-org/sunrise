@@ -4,7 +4,7 @@
 //! LOGS: none; the block writes and sounds go out as MobEvents.
 //! READS-BY: mobs::living::Mob::fall_on_block.
 //! ENDS-WHEN: the landing registry covers a mob's whole fall and this adapter is merged into crate::landing.
-use super::{DamageKind, Mob, MobEvent, MobWorld};
+use super::{DamageKind, Mob, MobEvent, MobSyncedWork, MobWorld};
 use crate::collisions::SceneCollisions;
 use crate::health::DamageLevel;
 use crate::store::base::EntityBase;
@@ -27,6 +27,7 @@ use sunrise_world::{
 pub(super) struct MobLanding<'a, 'w, 'l> {
     pub mob: &'a mut Mob,
     pub base: &'a mut EntityBase,
+    pub synced: &'a mut MobSyncedWork,
     pub w: &'a MobWorld<'w>,
     pub level: &'a mut DamageLevel<'l>,
     pub events: &'a mut Vec<MobEvent>,
@@ -136,6 +137,7 @@ impl BlockLandingWorld for MobLanding<'_, '_, '_> {
         let contact = Some((self.w, self.pos));
         Ok(self.mob.cause_fall_damage_at(
             self.base,
+            self.synced,
             self.w.loop_context,
             self.level,
             distance,
@@ -170,7 +172,7 @@ impl BlockLandingWorld for MobLanding<'_, '_, '_> {
         pitch: f32,
     ) -> Result<(), String> {
         if let Some(name) = sound
-            && !self.mob.silent
+            && !self.synced.silent()
         {
             let at = self.at();
             self.events.push(MobEvent::Sound(name, at, volume, pitch));

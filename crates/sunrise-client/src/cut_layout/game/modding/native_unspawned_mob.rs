@@ -114,7 +114,15 @@ pub(crate) mod tests {
                             Some("minecraft:carved_pumpkin")
                         );
                         assert_eq!(finalize::base_value(m, Attr::MaxHealth), 20.0);
-                        assert_eq!(m.custom_name.as_deref(), Some("Bacon"));
+                        let synced = sunrise_sim::mobs::mob_synced_ref(
+                            &lp.common.lv.store,
+                            entity_key(lp, spawned).unwrap(),
+                        )
+                        .unwrap();
+                        assert_eq!(
+                            synced.custom_name(),
+                            Some(&sunrise_protocol::text::literal("Bacon"))
+                        );
                         assert_eq!(game.tags_of(lp, Target::Mob(spawned)), ["test:tagged"]);
                     });
                 });
@@ -147,11 +155,16 @@ pub(crate) mod tests {
                     game.with_turn(|game, lp| {
                         let spawned = spawn_pig(game, lp).unwrap();
                         let m = mob_body(lp, spawned);
-                        assert!(m.no_ai, "NoAI");
+                        let synced = sunrise_sim::mobs::mob_synced_ref(
+                            &lp.common.lv.store,
+                            entity_key(lp, spawned).unwrap(),
+                        )
+                        .unwrap();
+                        assert!(synced.no_ai(), "NoAI");
                         assert!(m.invulnerable_flag, "Invulnerable");
-                        assert!(m.silent, "Silent");
+                        assert!(synced.silent(), "Silent");
                         assert!(m.is_baby(), "a baby");
-                        assert_eq!(m.health, 4.0);
+                        assert_eq!(synced.health(), 4.0);
                         assert!(
                             (1..=100).contains(&m.fire_ticks),
                             "burning: {}",
@@ -310,8 +323,11 @@ pub(crate) mod tests {
                         .unwrap()
                         .clone();
                     let mut zombie = Mob::new(kind, 0.0);
+                    let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&zombie, None);
                     game.flush_unjoined_mob_parts(lp, 70, &mut zombie);
-                    zombie.custom_name = Some("Lent".to_owned());
+                    synced.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+                        sunrise_protocol::text::literal("Lent"),
+                    )));
                     let goals = |m: &Mob| -> Vec<&'static str> {
                         m.ai.goals.entries().map(|(_, name, _)| name).collect()
                     };
@@ -323,7 +339,7 @@ pub(crate) mod tests {
                         let mut borrowed = game.borrowed_unspawned_mob_mut(
                             "minecraft:zombie",
                             AT,
-                            Some(&mut zombie),
+                            Some((&mut zombie, &mut synced)),
                         );
                         let editor = mod_api::UnspawnedMobEditor::new(&mut borrowed);
                         assert_eq!(editor.kind(), Ok(id("minecraft:zombie")));
@@ -333,7 +349,10 @@ pub(crate) mod tests {
                         panicked.unwrap_err().downcast_ref::<&str>(),
                         Some(&"unspawned mob fixture fault")
                     );
-                    assert_eq!(zombie.custom_name.as_deref(), Some("Lent"));
+                    assert_eq!(
+                        synced.custom_name(),
+                        Some(&sunrise_protocol::text::literal("Lent"))
+                    );
                     let back = goals(&zombie);
                     assert!(
                         back.contains(&"Kept"),

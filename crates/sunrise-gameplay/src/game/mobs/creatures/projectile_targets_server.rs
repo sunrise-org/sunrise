@@ -342,9 +342,10 @@ impl<'r> crate::game::ServerGame<'r> {
                 .filter(|p| p.alive && !self.common.spectator(&lp.common))
                 .map(|p| p.bounds),
             Who::Mob(id) => {
-                if let Some((_, m, base)) = self.mob_and_base(lp, id)
-                    && m.alive()
+                if let Some((key, m, base)) = self.mob_and_base(lp, id)
                     && !base.is_removed()
+                    && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .is_some_and(|s| s.alive())
                 {
                     return Some(m.bounds(base));
                 }
@@ -1023,7 +1024,13 @@ impl<'r> crate::game::ServerGame<'r> {
             let Some(base) = store.base(key).filter(|b| !b.is_removed()) else {
                 continue;
             };
-            if m.can_be_hit_by_projectile() && (!query.skip_no_physics || !m.no_physics()) {
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(store, key) else {
+                continue;
+            };
+            let pickable = !m.removed
+                && synced.alive()
+                && !(&*m.kind.id == "minecraft:player" && m.extra.spectator);
+            if pickable && (!query.skip_no_physics || !m.no_physics) {
                 visit(candidate(base.id.get(), m.bounds(base), base.position()));
             }
         }

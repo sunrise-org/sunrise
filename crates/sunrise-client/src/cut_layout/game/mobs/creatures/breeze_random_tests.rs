@@ -13,13 +13,10 @@ fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
     lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
 }
 
-fn mob_body(lp: &ServerTurn, id: u32) -> &Mob {
-    lp.common
-        .lv
-        .bodies
-        .mobs
-        .get(entity_key(lp, id).unwrap())
+fn mob_health(lp: &ServerTurn, id: u32) -> f32 {
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap())
         .unwrap()
+        .health()
 }
 
 fn admit_mob(
@@ -92,12 +89,12 @@ fn projectile_handle_pierce_level_changes_real_hits() {
                 ),
                 Ok(())
             );
-            let health = [11, 12, 13].map(|id| mob_body(lp, id).health);
+            let health = [11, 12, 13].map(|id| mob_health(lp, id));
             game.tick_projectiles(lp).unwrap();
-            assert!(mob_body(lp, 11).health < health[0]);
+            assert!(mob_health(lp, 11) < health[0]);
             game.tick_projectiles(lp).unwrap();
-            assert!(mob_body(lp, 12).health < health[1]);
-            assert_eq!(mob_body(lp, 13).health, health[2]);
+            assert!(mob_health(lp, 12) < health[1]);
+            assert_eq!(mob_health(lp, 13), health[2]);
         });
     });
 }

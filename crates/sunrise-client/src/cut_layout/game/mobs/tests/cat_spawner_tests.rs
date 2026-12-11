@@ -75,14 +75,20 @@ fn a_cat_spawner_cat_faces_south_without_a_level_draw() {
                 .find(|(key, _)| !before.contains(key))
                 .expect("cat");
             let base = lp.common.lv.store.base(key).expect("cat base");
+            let synced =
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).expect("cat synced");
             assert_eq!(cat.species(), Species::Cat);
             assert_eq!(
-                cat.cat_variant(&variants.cat)
+                synced
+                    .species()
+                    .and_then(|s| s.cat_variant())
                     .and_then(|r| variants.cat.id(r)),
                 Some(coats[coat])
             );
             assert_eq!(
-                cat.cat_sound_variant(&variants.cat_sound)
+                synced
+                    .species()
+                    .and_then(|s| s.cat_sound_variant())
                     .and_then(|r| variants.cat_sound.id(r)),
                 Some(sounds[sound].as_str())
             );

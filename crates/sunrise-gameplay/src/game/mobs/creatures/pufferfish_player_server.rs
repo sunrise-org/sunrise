@@ -1,4 +1,5 @@
 use crate::game::server_side::acting_state::entity_key_of;
+use crate::game::server_side::creatures_server::borrowed_tick::mob_read;
 use sunrise_core::geometry::Vec3;
 use sunrise_game_data::scoreboard::teams_allow_damage;
 use sunrise_gameplay_common::game::creatures::{KnownCause, pufferfish_player::PUFFER_FISH_STING};
@@ -26,8 +27,11 @@ impl crate::game::ServerGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter(|(_, m)| m.species() == Species::Pufferfish && m.alive() && m.extra.size > 0)
-            .filter_map(|(key, m)| Some((m, lv.store.base(key)?)))
+            .filter_map(|(key, _)| mob_read(&lv.bodies.mobs, &lv.store, key))
+            .filter(|r| {
+                r.mob.species() == Species::Pufferfish && r.synced.alive() && r.mob.extra.size > 0
+            })
+            .map(|r| (r.mob, r.base, r.synced))
             .peekable();
         if fish.peek().is_none() {
             return;
@@ -45,17 +49,17 @@ impl crate::game::ServerGame<'_> {
             |b| own.union_bounds(b).inflate(Vec3::new(1.0, 0.0, 1.0)),
         );
         let touching: Vec<_> = fish
-            .filter(|(m, base)| {
+            .filter(|(m, base, _)| {
                 query.intersects(m.bounds(base))
                     && teams_allow_damage(self.mob_team_of(lp, m, base), self.player_team(lp))
             })
-            .map(|(m, base)| {
+            .map(|(m, base, synced)| {
                 (
                     base.id.get(),
                     m.extra.size,
                     base.position().components(),
-                    self.mob_entity(lp, m, base),
-                    m.silent,
+                    self.mob_entity(lp, m, base, synced),
+                    synced.silent(),
                 )
             })
             .collect();

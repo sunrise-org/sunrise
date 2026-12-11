@@ -8,6 +8,7 @@ use sunrise_game_data::Result;
 use sunrise_sim::block_pattern::{
     IRON_GOLEM_BASE, IRON_GOLEM_FULL, SNOW_GOLEM_BASE, SNOW_GOLEM_FULL,
 };
+use sunrise_sim::mobs::mob_synced_ref;
 
 impl ServerGame<'_> {
     pub(in crate::game) fn golem_block(
@@ -122,9 +123,13 @@ impl ServerGame<'_> {
         // CarvedPumpkinBlock.trySpawnGolem: setPlayerCreated(true) on the iron golem.
         if kind == "minecraft:iron_golem"
             && let Some(id) = id
-            && let Some(m) = self.mob_object_mut(lp, id)
+            && let Some(key) = self.mob_key_by_id(lp, id)
         {
-            m.extra.player_created = true;
+            self.with_mob_synced(lp, key, |w| {
+                if let Some(species) = w.species_mut() {
+                    species.set_player_created(true);
+                }
+            });
         }
         self.trigger_summoned(lp, id, 5.0);
         self.update_pattern_blocks(lp, &blocks)
@@ -220,9 +225,9 @@ impl ServerGame<'_> {
         id: Option<u32>,
         reach: f64,
     ) {
-        let Some((built, base)) = id
+        let Some((key, built, base)) = id
             .and_then(|id| self.mob_and_base(lp, id))
-            .map(|(_, m, base)| (m.clone(), *base))
+            .map(|(key, m, base)| (key, m.clone(), *base))
         else {
             return;
         };
@@ -239,7 +244,9 @@ impl ServerGame<'_> {
             && z + 0.3 >= p.z - half - reach
             && z - 0.3 <= p.z + half + reach;
         if near {
-            let view = self.mob_entity(lp, &built, &base);
+            let synced =
+                mob_synced_ref(&lp.common.lv.store, key).expect("live mob has stored synced slots");
+            let view = self.mob_entity(lp, &built, &base, synced);
             self.trigger_entity(lp, "minecraft:summoned_entity", "entity", &view);
         }
     }

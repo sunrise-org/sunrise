@@ -25,6 +25,7 @@ use sunrise_sim::store::{
 };
 use sunrise_sim::{
     mobs::Mob,
+    mobs::MobSyncedWork,
     mobs::Who,
     motion::PlayerMotion,
     projectiles::{Projectile, ProjectileKind},
@@ -137,9 +138,7 @@ fn mob(
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let mut mob = Mob::new(kind, 0.0);
     mob.persistent = true;
-    mob.no_ai = true;
     mob.ground.on_ground = true;
-    mob.health = health;
     let base = EntityBase::new(
         EntityId::new(id).unwrap(),
         mob.kind.type_key,
@@ -147,11 +146,31 @@ fn mob(
         at,
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    let mut synced = MobSyncedWork::for_mob(&mob, None);
+    synced.set_no_ai(true);
+    synced.set_health(health);
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
 }
 
 fn first_mob(lp: &ServerTurn) -> (EntityKey, &Mob) {
     lp.common.lv.bodies.mobs.iter().next().unwrap()
+}
+
+fn first_mob_health(lp: &ServerTurn) -> f32 {
+    let key = first_mob(lp).0;
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+        .unwrap()
+        .health()
+}
+
+fn lent_synced(lp: &ServerTurn, key: EntityKey) -> MobSyncedWork {
+    let store = &lp.common.lv.store;
+    MobSyncedWork::lend(
+        store.base(key).unwrap(),
+        store.cold(key).unwrap(),
+        store.body(key).unwrap(),
+    )
+    .unwrap()
 }
 
 fn key_of(lp: &ServerTurn, id: u32) -> EntityKey {
@@ -581,7 +600,7 @@ fn a_mob_blast_breaks_blocks_only_when_its_source_may_grief() {
                         assert_eq!((under.as_str(), floor), ("minecraft:stone", 256));
                     }
                     // The source is spared by its own blast.
-                    assert_eq!(first_mob(lp).1.health, 20.0);
+                    assert_eq!(first_mob_health(lp), 20.0);
                 });
             });
         }
@@ -685,7 +704,7 @@ fn an_invalid_source_explodes_nothing() {
                     explode(game, lp, blast, Err(ExplodeError::Unavailable));
                 }
                 assert_eq!(stone(game, lp), 256);
-                assert_eq!(first_mob(lp).1.health, 20.0);
+                assert_eq!(first_mob_health(lp), 20.0);
             });
         });
     });
@@ -805,8 +824,12 @@ fn a_mod_damage_type_names_the_death_message_and_is_what_living_damage_hears() {
             assert_eq!(heard.starts, ["test:fuel_tank"]);
             assert_eq!(heard.damage, [(44, "test:fuel_tank".to_owned())]);
             let zombie = first_mob(lp).1.clone();
-            assert!(zombie.health < 20.0, "{}", zombie.health);
-            let death = game.mob_death_message(lp, &zombie, None).component();
+            let health = first_mob_health(lp);
+            assert!(health < 20.0, "{health}");
+            let synced = lent_synced(lp, first_mob(lp).0);
+            let death = game
+                .mob_death_message(lp, &zombie, synced.read(), None)
+                .component();
             assert_eq!(death["translate"], "death.attack.fuelTank");
         });
     });
@@ -876,7 +899,7 @@ fn a_calculator_that_damages_no_entities_leaves_health_while_blocks_break() {
                 };
                 explode(game, lp, blast, Ok(()));
                 assert!(stone(game, lp) < 256, "blocks break");
-                let health = first_mob(lp).1.health;
+                let health = first_mob_health(lp);
                 if damages_entities {
                     assert!(health < 20.0, "{health}");
                 } else {
@@ -914,9 +937,9 @@ fn a_knockback_multiplier_of_zero_leaves_velocity_unchanged() {
                     ..Blast::at([8.5, 80.5, 8.5], 4.0)
                 };
                 explode(game, lp, blast, Ok(()));
-                let (key, zombie) = first_mob(lp);
+                let key = first_mob(lp).0;
                 let velocity = lp.common.lv.store.base(key).unwrap().velocity;
-                assert!(zombie.health < 20.0, "hurt either way");
+                assert!(first_mob_health(lp) < 20.0, "hurt either way");
                 if knockback_multiplier.is_some() {
                     assert_eq!(velocity, Vec3::new(0.0, 0.0, 0.0));
                 } else {
@@ -1023,7 +1046,7 @@ fn refused(settings: ExplosionSettings, refusal: ExplodeError) {
             };
             explode(game, lp, blast, Err(refusal));
             assert_eq!(stone(game, lp), 256, "{refusal:?}");
-            assert_eq!(first_mob(lp).1.health, 20.0, "{refusal:?}");
+            assert_eq!(first_mob_health(lp), 20.0, "{refusal:?}");
             assert!(heard.lock().unwrap().starts.is_empty(), "{refusal:?}");
         });
     });
@@ -1322,7 +1345,7 @@ fn a_wind_charge_source_damages_neither_a_mob_nor_a_player() {
             let source = wind_charge(game, lp, kind.clone());
             explode(game, lp, wind_blast(source, None), Ok(()));
             let player = lp.common.pl.player.as_ref().unwrap().health.health();
-            assert_eq!((first_mob(lp).1.health, player), (20.0, 20.0), "{kind:?}");
+            assert_eq!((first_mob_health(lp), player), (20.0, 20.0), "{kind:?}");
             assert!(heard.lock().unwrap().damage.is_empty(), "{kind:?}");
             // Knockback still applies.
             let (zombie, player) = pushes(game, lp);
@@ -1384,14 +1407,14 @@ fn a_passed_calculator_replaces_a_wind_charges_entity_rules() {
         let (plain_zombie, plain_player) = pushes(game, lp);
         assert!(plain_zombie.x > 0.0, "{plain_zombie:?}");
         assert!(plain_player.x < 0.0, "{plain_player:?}");
-        assert_eq!(first_mob(lp).1.health, 20.0);
+        assert_eq!(first_mob_health(lp), 20.0);
         assert_eq!(lp.common.pl.player.as_ref().unwrap().health.health(), 20.0);
         let source = wind_charge(game, lp, ProjectileKind::WindCharge);
         let calculator = Some(ExplosionCalculator::default());
         explode(game, lp, wind_blast(source, calculator), Ok(()));
         // The explicit calculator damages both targets and uses the ordinary push multiplier.
         let player_health = lp.common.pl.player.as_ref().unwrap().health.health();
-        assert!(first_mob(lp).1.health < 20.0);
+        assert!(first_mob_health(lp) < 20.0);
         assert!(player_health < 20.0, "{player_health}");
         let (zombie, player) = pushes(game, lp);
         assert_eq!(zombie, plain_zombie, "zombie knockback");

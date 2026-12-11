@@ -36,11 +36,12 @@ pub fn tick_mob_looting(level: &mut impl LootingLevel) {
     for key in mobs {
         let (id, reach, species, baby, passenger) = {
             let p = level.parts();
-            let (Some(m), Some(base)) = (p.mobs.get(key), p.store.base(key)) else {
+            let Some(read) = sunrise_sim::mobs::mob_read(p.mobs, p.store, key) else {
                 continue;
             };
+            let (m, base) = (read.mob, read.base);
             if !m.can_pick_up_loot()
-                || !m.alive()
+                || !read.synced.alive()
                 || m.removed
                 || !p.ticked.contains(&base.id.get())
             {

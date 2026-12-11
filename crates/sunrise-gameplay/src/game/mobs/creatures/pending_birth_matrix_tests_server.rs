@@ -1,5 +1,6 @@
 use super::*;
 use sunrise_core::random::LegacyRandom;
+use sunrise_sim::mobs::MobSyncedWork;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
     cold::ColdBase,
@@ -13,6 +14,18 @@ fn admit_mob(
     mob: Mob,
     at: Vec3,
 ) -> EntityKey {
+    let synced = MobSyncedWork::for_mob(&mob, Some(world_variants!(game)));
+    admit_mob_with_synced(game, lp, id, mob, &synced, at)
+}
+
+fn admit_mob_with_synced(
+    game: &mut crate::game::ServerGame<'_>,
+    lp: &mut crate::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+    synced: &MobSyncedWork,
+    at: Vec3,
+) -> EntityKey {
     let base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
         mob.kind.type_key,
@@ -20,7 +33,7 @@ fn admit_mob(
         at,
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), mob)
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, synced)
 }
 
 fn clear_mobs(
@@ -110,17 +123,23 @@ pub fn breed_pair_credited(
 }
 
 /// A dying cube mob of `kind` and `size` whose own random is `new Random(seed)`.
-pub fn cube(game: &mut crate::game::ServerGame<'_>, kind: &str, size: i32, seed: i64) -> Mob {
+pub fn cube(
+    game: &mut crate::game::ServerGame<'_>,
+    kind: &str,
+    size: i32,
+    seed: i64,
+) -> (Mob, MobSyncedWork) {
     game.server.next_entity += 1;
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let mut mob = Mob::new(kind, 0.0);
+    let mut synced = MobSyncedWork::for_mob(&mob, Some(world_variants!(game)));
     if mob.species() == Species::SulfurCube {
-        sunrise_sim::mobs::sulfur_cube::set_size(&mut mob, size, true);
+        sunrise_sim::mobs::sulfur_cube::set_size(&mut mob, &mut synced, size, true);
     } else {
-        sunrise_sim::mobs::cube::set_size(&mut mob, size);
+        sunrise_sim::mobs::cube::set_size(&mut mob, &mut synced, size);
     }
     mob.random = LegacyRandom::new(seed);
-    mob
+    (mob, synced)
 }
 
 /// Two cows bred by the real route; the parent's id ends in `mode`.
@@ -149,18 +168,19 @@ pub fn split(
     mode: u32,
 ) -> Vec<Mob> {
     clear_mobs(game, lp);
-    let mut dying = cube(game, "minecraft:slime", 4, SEED);
+    let (mut dying, dying_synced) = cube(game, "minecraft:slime", 4, SEED);
     game.server.next_entity = next_parent_id(game, mode);
     let dying_id = game.server.next_entity;
-    let dying_key = admit_mob(
+    let dying_key = admit_mob_with_synced(
         game,
         lp,
         dying_id,
         dying.clone(),
+        &dying_synced,
         Vec3::new(AT[0], AT[1], AT[2]),
     );
     let base = *lp.common.lv.store.base(dying_key).unwrap();
-    game.split_cube_children(lp, &mut dying, &base);
+    game.split_cube_children(lp, &mut dying, &base, dying_synced.read());
     lp.common
         .lv
         .bodies

@@ -175,7 +175,9 @@ pub fn cat_sitting_above(
     );
     bodies.mobs.iter().any(|(entity, m)| {
         m.species() == sunrise_sim::mobs::Species::Cat
-            && m.alive()
+            && store
+                .mob_synced(entity)
+                .is_some_and(|synced| synced.alive())
             && sunrise_sim::mobs::tame::cat_sitting(m)
             && store
                 .base(entity)

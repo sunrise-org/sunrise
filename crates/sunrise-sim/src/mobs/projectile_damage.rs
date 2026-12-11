@@ -1,4 +1,4 @@
-use super::{Aim, Damage, DamageLevel, Mob};
+use super::{Aim, Damage, DamageLevel, Mob, MobSyncedWork};
 use crate::store::base::EntityBase;
 
 impl Mob {
@@ -7,6 +7,7 @@ impl Mob {
     pub fn damage_projectile(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         amount: f32,
         source: Damage,
@@ -14,7 +15,7 @@ impl Mob {
         motion: [f64; 2],
     ) -> bool {
         self.projectile_motion = Some(motion);
-        let hurt = self.damage_aimed(base, level, amount, source, aim);
+        let hurt = self.damage_aimed(base, synced, level, amount, source, aim);
         self.projectile_motion = None;
         hurt
     }

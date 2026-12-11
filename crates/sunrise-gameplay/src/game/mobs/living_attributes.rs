@@ -3,13 +3,14 @@
 //! `sunrise_client::living_attributes`.
 use super::commands::Target;
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use std::convert::Infallible;
 use std::sync::Arc;
 use sunrise_core::equipment_slot::EquipmentSlot;
 use sunrise_items::items::Items;
 use sunrise_sim::living_attributes::{ModifierChanges, ModifierSnapshot};
 use sunrise_sim::mobs::{
-    Mob,
+    Mob, MobSyncedWork,
     finalize::{self, Attr, Op, equipment_attribute_seed as equipment_seed},
 };
 use sunrise_world::attributes::{
@@ -75,10 +76,15 @@ fn own_attribute(m: &Mob, name: &str) -> Option<Attr> {
 
 /// `write` on one of the mob's own attributes; a lower max health cuts its
 /// health (`LivingEntity.onAttributeUpdated`).
-fn write_own_attribute(m: &mut Mob, a: Attr, write: AttributeWrite) -> bool {
+fn write_own_attribute(
+    m: &mut Mob,
+    synced: &mut MobSyncedWork,
+    a: Attr,
+    write: AttributeWrite,
+) -> bool {
     let done = write.apply_to_mob(m, a);
-    if a == Attr::MaxHealth && m.health > m.attrs.max_health {
-        m.health = m.attrs.max_health;
+    if a == Attr::MaxHealth && synced.health() > m.attrs.max_health {
+        synced.set_health(m.attrs.max_health);
         m.needs_sync = true;
     }
     done
@@ -94,10 +100,11 @@ pub(in crate::game::server_side) fn write_unspawned_attribute(
     catalog: &Arc<Catalog>,
     items: &Items,
     m: &mut Mob,
+    synced: &mut MobSyncedWork,
     name: &str,
     write: AttributeWrite,
 ) -> Option<bool> {
-    let done = write_own_attribute(m, own_attribute(m, name)?, write);
+    let done = write_own_attribute(m, synced, own_attribute(m, name)?, write);
     collect_equipment(catalog, items, m);
     Some(done)
 }
@@ -521,7 +528,9 @@ impl ServerGame<'_> {
                     // reads the base and permanent modifiers from finalize's cache.
                     if done && name == "minecraft:knockback_resistance" {
                         self.live_mob(lp, mob)?;
-                        let m = self.mob_object_mut(lp, mob)?;
+                        let key = self.mob_key_by_id(lp, mob)?;
+                        let mut synced = lend_mob_synced(&lp.common.lv.store, key)?;
+                        let m = lp.common.lv.bodies.mobs.get_mut(key)?;
                         // Admission belongs to the body's map. Its archetype changes can
                         // remove an ID without touching finalize's mirror, so an accepted
                         // add replaces any stale copy there rather than being refused twice.
@@ -537,14 +546,19 @@ impl ServerGame<'_> {
                             },
                             other => other,
                         };
-                        write_own_attribute(m, Attr::KnockbackResistance, mirror);
+                        write_own_attribute(m, &mut synced, Attr::KnockbackResistance, mirror);
+                        self.write_back_mob(lp, key, Some(&synced));
                     }
                     return Some(done);
                 }
                 self.live_mob(lp, mob)?;
-                let m = self.mob_object_mut(lp, mob)?;
+                let key = self.mob_key_by_id(lp, mob)?;
+                let m = lp.common.lv.bodies.mobs.get_mut(key)?;
                 if let Some(a) = own_attribute(m, name) {
-                    return Some(write_own_attribute(m, a, write));
+                    let mut synced = lend_mob_synced(&lp.common.lv.store, key)?;
+                    let done = write_own_attribute(m, &mut synced, a, write);
+                    self.write_back_mob(lp, key, Some(&synced));
+                    return Some(done);
                 }
                 self.write_generic_attribute(lp, t, name, id, write, default)
             }

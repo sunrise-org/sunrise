@@ -60,13 +60,7 @@ fn a_walk_target_stands_a_sitting_camel_up_and_then_it_walks() {
         let mut events = Vec::new();
         // Settle on the grass.
         for _ in 0..5 {
-            crate::mobs::ai::tick(
-                &mut m.mob,
-                &mut m.base,
-                &world,
-                &mut lr.level(),
-                &mut events,
-            );
+            crate::mobs::ai::tick(&mut m.turn(), &world, &mut lr.level(), &mut events);
         }
         // Sit it down and let the 40-tick kneel finish.
         sit_down(&mut m.mob, &m.base, &mut events);
@@ -78,13 +72,7 @@ fn a_walk_target_stands_a_sitting_camel_up_and_then_it_walks() {
         // for a walk target.
         let mut ticks = 0;
         while sitting(&m) && ticks < 4 {
-            crate::mobs::ai::tick(
-                &mut m.mob,
-                &mut m.base,
-                &world,
-                &mut lr.level(),
-                &mut events,
-            );
+            crate::mobs::ai::tick(&mut m.turn(), &world, &mut lr.level(), &mut events);
             ticks += 1;
         }
         let stood = !sitting(&m);
@@ -93,24 +81,12 @@ fn a_walk_target_stands_a_sitting_camel_up_and_then_it_walks() {
             .any(|e| matches!(e, MobEvent::Sound("entity.camel.stand", _, _, _)));
         // The stand-up's 52 ticks hold it where it is...
         while pose_time(&m) < 51 {
-            crate::mobs::ai::tick(
-                &mut m.mob,
-                &mut m.base,
-                &world,
-                &mut lr.level(),
-                &mut events,
-            );
+            crate::mobs::ai::tick(&mut m.turn(), &world, &mut lr.level(), &mut events);
         }
         let held = (m.base.position().x - before).abs();
         // ...then it walks toward the player.
         for _ in 0..25 {
-            crate::mobs::ai::tick(
-                &mut m.mob,
-                &mut m.base,
-                &world,
-                &mut lr.level(),
-                &mut events,
-            );
+            crate::mobs::ai::tick(&mut m.turn(), &world, &mut lr.level(), &mut events);
         }
         let walked = m.base.position().x - before;
         outcome = Some((stood, sound, held, walked));
@@ -152,6 +128,7 @@ fn pressing_forward_during_the_kneel_waits_for_the_transition() {
         crate::mobs::equine::ridden_step(
             &mut m.mob,
             &mut m.base,
+            m.synced.read(),
             crate::test_resources::server_loop_context(),
         );
         let during_kneel = sitting(&m);
@@ -160,6 +137,7 @@ fn pressing_forward_during_the_kneel_waits_for_the_transition() {
         crate::mobs::equine::ridden_step(
             &mut m.mob,
             &mut m.base,
+            m.synced.read(),
             crate::test_resources::server_loop_context(),
         );
         outcome = Some((during_kneel, sitting(&m)));
@@ -206,7 +184,7 @@ fn a_sitting_baby_camel_does_not_follow_its_parent() {
         assert!(sitting(&m) && !in_transition(&m), "a settled sitting camel");
         let mut stood = false;
         for _ in 0..20 {
-            crate::mobs::ai::tick(&mut m.mob, &mut m.base, w, &mut lr.level(), &mut events);
+            crate::mobs::ai::tick(&mut m.turn(), w, &mut lr.level(), &mut events);
             stood |= !sitting(&m);
         }
         outcome = Some(stood);

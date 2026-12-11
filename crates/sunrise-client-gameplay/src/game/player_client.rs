@@ -803,7 +803,11 @@ impl crate::game::ClientGame<'_> {
         }
         match target {
             Target::Player => lp.common.pl.player.as_ref().map(|p| visit(p)),
-            Target::Mob(id) => based!(bodies.mobs, id),
+            Target::Mob(id) => {
+                let key = key(id)?;
+                sunrise_sim::mobs::mob_read(&bodies.mobs, &self.client.replica_store, key)
+                    .map(|read| visit(&read))
+            }
             Target::Item(id) => based!(bodies.items, id),
             Target::Orb(id) => based!(bodies.orbs, id),
             Target::Projectile(id) => based!(bodies.projectiles, id),

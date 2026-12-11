@@ -113,9 +113,11 @@ pub(crate) mod tests {
                 *lp.common.lv.bodies.mobs.get_mut(first).unwrap() = Mob::new(warden, 0.0);
                 assert_eq!(post(game, lp), [1, 2], "one replaced in its slot");
 
-                let dead = lp.common.lv.bodies.mobs.get_mut(first).unwrap();
-                dead.removed = true;
-                dead.health = 0.0;
+                game.with_mob_turn(lp, first, |t| {
+                    t.mob.removed = true;
+                    t.synced.set_health(0.0);
+                })
+                .unwrap();
                 assert_eq!(post(game, lp), [2], "the dead hear nothing");
             });
         });
@@ -232,9 +234,10 @@ pub(crate) mod command_damage_listener_tests {
             let before = game.level_data.game_time;
             let key = entity_key(lp, id).unwrap();
             let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
             assert_eq!(mob.species(), Species::Pig);
-            assert_eq!(mob.health, 10.0);
-            assert!(mob.no_ai && mob.no_gravity);
+            assert_eq!(synced.health(), 10.0);
+            assert!(synced.no_ai() && synced.no_gravity());
             assert_eq!(
                 lp.common.lv.store.base(key).unwrap().position(),
                 Vec3::new(4.5, 200.0, 4.5)
@@ -244,7 +247,10 @@ pub(crate) mod command_damage_listener_tests {
                 accepted
             );
             let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
-            assert_eq!(mob.health, if accepted { 8.0 } else { 10.0 });
+            assert_eq!(
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap().health(),
+                if accepted { 8.0 } else { 10.0 }
+            );
             if accepted {
                 let (event, tick) =
                     selected(game, lp, origin).expect("accepted command hit must already be heard");

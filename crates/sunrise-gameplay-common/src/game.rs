@@ -959,6 +959,16 @@ impl<'w> LevelEntities<'w> {
             Self::Client(store) => store.bounds(key),
         }
     }
+    #[inline]
+    pub fn mob_synced(
+        self,
+        key: sunrise_sim::store::key::EntityKey,
+    ) -> Option<sunrise_sim::mobs::MobSyncedRef<'w>> {
+        match self {
+            Self::Server(store) => sunrise_sim::mobs::mob_synced_ref(store, key),
+            Self::Client(store) => sunrise_sim::mobs::mob_synced_ref(store, key),
+        }
+    }
 }
 
 /// The client world as seen by the vanilla block-behaviour library.
@@ -1185,8 +1195,18 @@ impl GameLevel<'_> {
                 .count()
         }
         let (s, b) = (self.store, &*self.bodies);
-        count::<LIVING, _>(s, &b.mobs, area)
-            + count::<LIVING, _>(s, &b.items, area)
+        let mobs = b
+            .mobs
+            .iter()
+            .filter(|&(key, m)| {
+                s.base(key).is_some_and(|base| {
+                    !m.removed
+                        && m.species() != sunrise_sim::mobs::Species::Bat
+                        && area.intersects(m.bounds(base))
+                })
+            })
+            .count();
+        mobs + count::<LIVING, _>(s, &b.items, area)
             + count::<LIVING, _>(s, &b.boats, area)
             + count::<LIVING, _>(s, &b.carts, area)
             + count::<LIVING, _>(s, &b.armor_stands, area)
@@ -3109,13 +3129,14 @@ pub trait GameGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(key) = self.mob_interaction_target(lp, target) else {
             return false;
         };
-        let (Some(base), Some(mob)) = (
+        let (Some(base), Some(synced), Some(mob)) = (
             self.side_entity_base(lp, key),
+            self.side_mob_synced(lp, key),
             lp.common.lv.bodies.mobs.get(key),
         ) else {
             return false;
         };
-        if mob.removed || !mob.alive() {
+        if mob.removed || !synced.alive() {
             return false;
         }
         let (entity, kind) = (

@@ -258,11 +258,26 @@ fn parts_grant_and_deny_the_abilities_vanilla_asks_of_an_item_isolated() {
                 let rod = ItemStack::new("minecraft:blaze_rod", 1);
                 let sheep = add_sheep(game, lp, 8.5);
                 assert!(!click_sheep(game, lp, sheep, &shears));
-                assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+                assert!(
+                    !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                        .and_then(|s| s.species())
+                        .and_then(|s| s.sheared())
+                        .unwrap()
+                );
                 assert!(!click_sheep(game, lp, sheep, &rod));
-                assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+                assert!(
+                    !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                        .and_then(|s| s.species())
+                        .and_then(|s| s.sheared())
+                        .unwrap()
+                );
                 assert!(click_sheep(game, lp, sheep, &stick));
-                assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+                assert!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                        .and_then(|s| s.species())
+                        .and_then(|s| s.sheared())
+                        .unwrap()
+                );
 
                 // A dispenser at (7, 64, 0) facing a sheep at (8, 64, 0): the denied shears and the
                 // rod are dropped instead of shearing it, the stick shears it.
@@ -271,12 +286,22 @@ fn parts_grant_and_deny_the_abilities_vanilla_asks_of_an_item_isolated() {
                     let _ = game
                         .dispense_item(lp, (7, 64, 0), Direction::East, held.clone())
                         .unwrap();
-                    assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+                    assert!(
+                        !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                            .and_then(|s| s.species())
+                            .and_then(|s| s.sheared())
+                            .unwrap()
+                    );
                 }
                 let _ = game
                     .dispense_item(lp, (7, 64, 0), Direction::East, stick.clone())
                     .unwrap();
-                assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+                assert!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                        .and_then(|s| s.species())
+                        .and_then(|s| s.sheared())
+                        .unwrap()
+                );
             });
         });
     });
@@ -314,18 +339,38 @@ fn without_parts_the_vanilla_item_checks_stand() {
 
             let sheep = add_sheep(game, lp, 8.5);
             assert!(!click_sheep(game, lp, sheep, &stick));
-            assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+            assert!(
+                !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                    .and_then(|s| s.species())
+                    .and_then(|s| s.sheared())
+                    .unwrap()
+            );
             assert!(click_sheep(game, lp, sheep, &shears));
-            assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+            assert!(
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                    .and_then(|s| s.species())
+                    .and_then(|s| s.sheared())
+                    .unwrap()
+            );
             let sheep = add_sheep(game, lp, 8.5);
             let _ = game
                 .dispense_item(lp, (7, 64, 0), Direction::East, stick)
                 .unwrap();
-            assert!(!lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+            assert!(
+                !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                    .and_then(|s| s.species())
+                    .and_then(|s| s.sheared())
+                    .unwrap()
+            );
             let _ = game
                 .dispense_item(lp, (7, 64, 0), Direction::East, shears)
                 .unwrap();
-            assert!(lp.common.lv.bodies.mobs.get(sheep).unwrap().extra.sheared);
+            assert!(
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep)
+                    .and_then(|s| s.species())
+                    .and_then(|s| s.sheared())
+                    .unwrap()
+            );
         });
     });
 }

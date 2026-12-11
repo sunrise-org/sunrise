@@ -11,7 +11,7 @@ use crate::{
     items::{ItemStack, Items},
     lan::data::{PackRegistryDefinitions, RegistryRef, SyncData},
     mobs::{
-        Mob, MobEvent, MobType, Species, ai,
+        Mob, MobEvent, MobSyncedWork, MobType, Species, ai,
         finalize::{self, Ctx, FinalizeLevel, SpawnData},
         spawn_rules::Reason,
         spawning::LocalDifficulty,
@@ -175,7 +175,7 @@ impl FinalizeLevel for TestLevel<'_> {
     fn halloween(&self) -> bool {
         false
     }
-    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
+    fn create(&mut self, _: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
         None
     }
     fn spawn_data(&self) -> SpawnData<'_> {
@@ -202,6 +202,7 @@ fn save_mob(mob: &TestMob, variants: &VariantTables) -> Tag {
     entity_nbt::write_mob(
         &mob.mob,
         &mob.base,
+        mob.synced.read(),
         &mut writer,
         None,
         |_| None,
@@ -266,11 +267,18 @@ fn pack_pig_variant_spawns_round_trips_and_syncs() {
         &mut pig.base,
         &mut ColdBase::new(),
         &mut pig.mob,
+        &mut pig.synced,
         Reason::Natural,
         None,
     );
-    assert_eq!(pig.extra.pig_variant, Some(truffle));
-    assert_eq!(pig.extra.pig_sound_variant, Some(snort));
+    assert_eq!(
+        pig.synced.species().and_then(|s| s.pig_variant()),
+        Some(truffle)
+    );
+    assert_eq!(
+        pig.synced.species().and_then(|s| s.pig_sound_variant()),
+        Some(snort)
+    );
 
     // Save and reload round-trip.
     let saved = save_mob(&pig, &tables);
@@ -282,19 +290,28 @@ fn pack_pig_variant_spawns_round_trips_and_syncs() {
         Some("pack:truffle".to_owned())
     );
     let types = HashMap::from([("minecraft:pig".to_owned(), kind.clone())]);
-    let (_, loaded) =
+    let (_, _, loaded_synced) =
         entity_nbt::mob_from_nbt_with_variants(&saved, &types, 2, None, &tables).unwrap();
-    assert_eq!(loaded.extra.pig_variant, Some(truffle));
-    assert_eq!(loaded.extra.pig_sound_variant, Some(snort));
+    assert_eq!(
+        loaded_synced.species().and_then(|s| s.pig_variant()),
+        Some(truffle)
+    );
+    assert_eq!(
+        loaded_synced.species().and_then(|s| s.pig_sound_variant()),
+        Some(snort)
+    );
 
     // Unknown saved variant falls back to default (`minecraft:temperate`).
     let mut bad = saved.clone();
     if let Tag::Compound(map) = &mut bad {
         map.insert("variant".into(), Tag::String("pack:missing".into()));
     }
-    let (_, fallback) =
+    let (_, _, fallback_synced) =
         entity_nbt::mob_from_nbt_with_variants(&bad, &types, 3, None, &tables).unwrap();
-    assert_eq!(fallback.extra.pig_variant, Some(temperate));
+    assert_eq!(
+        fallback_synced.species().and_then(|s| s.pig_variant()),
+        Some(temperate)
+    );
 
     // Client synced table resolves model and texture from the network id.
     let client_tables = sync_tables(
@@ -302,9 +319,15 @@ fn pack_pig_variant_spawns_round_trips_and_syncs() {
         &["minecraft:pig_variant", "minecraft:pig_sound_variant"],
     );
     let mut remote = TestMob::new(4, kind, Vec3::ZERO, 0.0);
-    remote.extra.pig_variant = Some(RegistryRef::new(truffle.network_id()));
+    remote
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_pig_variant(RegistryRef::new(truffle.network_id()));
     let pig_entry = remote
-        .pig_variant(&client_tables.pig)
+        .synced
+        .species()
+        .and_then(|s| s.pig_variant())
         .and_then(|r| client_tables.pig.get(r))
         .unwrap();
     assert_eq!(pig_entry.model_key(remote.is_baby()), "cold_pig#main");
@@ -321,12 +344,19 @@ fn pack_pig_variant_spawns_round_trips_and_syncs() {
 
     // Ambient and eating sounds resolve from the pack sound variant.
     let mut events = Vec::new();
-    ai::play_farm_ambient(&mut pig.mob, &pig.base, Some(&tables), &mut events);
+    ai::play_farm_ambient(
+        &mut pig.mob,
+        &pig.base,
+        pig.synced.read(),
+        Some(&tables),
+        &mut events,
+    );
     assert!(events.iter().any(|e| matches!(
         e,
         MobEvent::SoundId(id, ..) if id == "pack:pig.snort.ambient"
     )));
-    let eat = ai::eating_sound_with_variants(&mut pig, &mut rng, Some(&tables));
+    let eat =
+        ai::eating_sound_with_variants(&mut pig.mob, pig.synced.read(), &mut rng, Some(&tables));
     assert_eq!(
         eat.map(|(s, ..)| s.into_owned()).as_deref(),
         Some("pack:pig.snort.eat")
@@ -384,27 +414,46 @@ fn pack_cow_variant_spawns_round_trips_and_syncs() {
         &mut cow.base,
         &mut ColdBase::new(),
         &mut cow.mob,
+        &mut cow.synced,
         Reason::Natural,
         None,
     );
-    assert_eq!(cow.extra.cow_variant, Some(highland));
-    assert_eq!(cow.extra.cow_sound_variant, Some(deep));
+    assert_eq!(
+        cow.synced.species().and_then(|s| s.cow_variant()),
+        Some(highland)
+    );
+    assert_eq!(
+        cow.synced.species().and_then(|s| s.cow_sound_variant()),
+        Some(deep)
+    );
 
     let saved = save_mob(&cow, &tables);
     let types = HashMap::from([("minecraft:cow".to_owned(), kind.clone())]);
-    let (_, loaded) =
+    let (_, _, loaded_synced) =
         entity_nbt::mob_from_nbt_with_variants(&saved, &types, 2, None, &tables).unwrap();
-    assert_eq!(loaded.extra.cow_variant, Some(highland));
-    assert_eq!(loaded.extra.cow_sound_variant, Some(deep));
+    assert_eq!(
+        loaded_synced.species().and_then(|s| s.cow_variant()),
+        Some(highland)
+    );
+    assert_eq!(
+        loaded_synced.species().and_then(|s| s.cow_sound_variant()),
+        Some(deep)
+    );
 
     let client_tables = sync_tables(
         &packed,
         &["minecraft:cow_variant", "minecraft:cow_sound_variant"],
     );
     let mut remote = TestMob::new(3, kind, Vec3::ZERO, 0.0);
-    remote.extra.cow_variant = Some(RegistryRef::new(highland.network_id()));
+    remote
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_cow_variant(RegistryRef::new(highland.network_id()));
     let cow_entry = remote
-        .cow_variant(&client_tables.cow)
+        .synced
+        .species()
+        .and_then(|s| s.cow_variant())
         .and_then(|r| client_tables.cow.get(r))
         .unwrap();
     assert_eq!(cow_entry.model_key(remote.is_baby()), "warm_cow#main");
@@ -420,7 +469,13 @@ fn pack_cow_variant_spawns_round_trips_and_syncs() {
     );
 
     let mut events = Vec::new();
-    ai::play_farm_ambient(&mut cow.mob, &cow.base, Some(&tables), &mut events);
+    ai::play_farm_ambient(
+        &mut cow.mob,
+        &cow.base,
+        cow.synced.read(),
+        Some(&tables),
+        &mut events,
+    );
     assert!(events.iter().any(|e| matches!(
         e,
         MobEvent::SoundId(id, ..) if id == "pack:cow.deep.ambient"
@@ -481,23 +536,39 @@ fn pack_chicken_variant_spawns_round_trips_loot_view_and_egg() {
         &mut hen.base,
         &mut ColdBase::new(),
         &mut hen.mob,
+        &mut hen.synced,
         Reason::Natural,
         None,
     );
-    assert_eq!(hen.extra.chicken_variant, Some(golden));
-    assert_eq!(hen.extra.chicken_sound_variant, Some(cluck));
+    assert_eq!(
+        hen.synced.species().and_then(|s| s.chicken_variant()),
+        Some(golden)
+    );
+    assert_eq!(
+        hen.synced.species().and_then(|s| s.chicken_sound_variant()),
+        Some(cluck)
+    );
 
     // Save and reload round-trip.
     let saved = save_mob(&hen, &tables);
     let types = HashMap::from([("minecraft:chicken".to_owned(), kind.clone())]);
-    let (_, loaded) =
+    let (_, _, loaded_synced) =
         entity_nbt::mob_from_nbt_with_variants(&saved, &types, 2, None, &tables).unwrap();
-    assert_eq!(loaded.extra.chicken_variant, Some(golden));
-    assert_eq!(loaded.extra.chicken_sound_variant, Some(cluck));
+    assert_eq!(
+        loaded_synced.species().and_then(|s| s.chicken_variant()),
+        Some(golden)
+    );
+    assert_eq!(
+        loaded_synced
+            .species()
+            .and_then(|s| s.chicken_sound_variant()),
+        Some(cluck)
+    );
 
     assert_eq!(
-        loaded
-            .chicken_variant(&tables.chicken)
+        loaded_synced
+            .species()
+            .and_then(|s| s.chicken_variant())
             .and_then(|r| tables.chicken.id(r)),
         Some("pack:golden_hen")
     );
@@ -527,9 +598,15 @@ fn pack_chicken_variant_spawns_round_trips_loot_view_and_egg() {
         ],
     );
     let mut remote = TestMob::new(3, kind, Vec3::ZERO, 0.0);
-    remote.extra.chicken_variant = Some(RegistryRef::new(golden.network_id()));
+    remote
+        .synced
+        .species_mut()
+        .unwrap()
+        .set_chicken_variant(RegistryRef::new(golden.network_id()));
     let chicken_entry = remote
-        .chicken_variant(&client_tables.chicken)
+        .synced
+        .species()
+        .and_then(|s| s.chicken_variant())
         .and_then(|r| client_tables.chicken.get(r))
         .unwrap();
     assert_eq!(

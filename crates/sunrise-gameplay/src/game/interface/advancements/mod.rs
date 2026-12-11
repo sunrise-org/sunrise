@@ -24,7 +24,7 @@ use sunrise_sim::{
     store::{base::EntityBase, occupant::ServerOccupant},
 };
 
-use crate::game::server_side::trading::mob_ref;
+use crate::game::server_side::trading::{mob_key, mob_ref};
 
 /// Capture the owning progress without changing its dates or requirement semantics.
 pub(in crate::game::server_side) fn progress_snapshot(
@@ -377,8 +377,11 @@ impl crate::game::ServerGame<'_> {
         use super::commands::Target;
         match t {
             Target::Player => self.player_entity(lp),
-            Target::Mob(id) => mob_ref(lp, id)
-                .map(|(m, base)| self.mob_entity(lp, m, base))
+            Target::Mob(id) => mob_key(lp, id)
+                .and_then(|key| {
+                    sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                })
+                .map(|r| self.mob_entity(lp, r.mob, r.base, r.synced))
                 .unwrap_or_default(),
             // A server's player: what its last `ServerboundPlayerInputPacket`
             // held (shift 32) and its game mode.
@@ -762,8 +765,11 @@ impl crate::game::ServerGame<'_> {
             eq[2 + i] = a.as_ref().map(item_view);
         }
         let vehicle = state.riding.and_then(|id| {
-            mob_ref(lp, id)
-                .map(|(m, base)| Box::new(self.mob_entity(lp, m, base)))
+            mob_key(lp, id)
+                .and_then(|key| {
+                    sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                })
+                .map(|r| Box::new(self.mob_entity(lp, r.mob, r.base, r.synced)))
                 .or_else(|| {
                     let lv = &lp.common.lv;
                     let key = lv.store.by_id(mod_api::EntityId::new(id)?)?.entity_key()?;
@@ -872,7 +878,8 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter_map(|occupant| occupant.entity_key())
             .filter_map(|key| {
-                Some(self.mob_entity(lp, lv.bodies.mobs.get(key)?, lv.store.base(key)?))
+                sunrise_sim::mobs::mob_read(&lv.bodies.mobs, &lv.store, key)
+                    .map(|r| self.mob_entity(lp, r.mob, r.base, r.synced))
             })
             .collect()
     }
@@ -898,6 +905,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         m: &sunrise_sim::mobs::Mob,
         base: &EntityBase,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
     ) -> EntityView {
         let id = base.id.get();
         // mainhand, offhand, head, chest, legs, feet.
@@ -940,6 +948,7 @@ impl crate::game::ServerGame<'_> {
             let mut tag = sunrise_sim::entity_nbt::mob_to_nbt(
                 m,
                 base,
+                synced,
                 raw,
                 registry,
                 |other| entity_uuid_of(&lp.common.lv.store, other),
@@ -989,11 +998,19 @@ impl crate::game::ServerGame<'_> {
                     (id.to_owned(), amplifier, duration)
                 })
                 .collect(),
-            components: sunrise_sim::mobs::finalize::variant_component_in(m, self.world_variants())
-                .map(|(id, value)| (id.to_owned(), value))
-                .into_iter()
-                .collect(),
-            custom_name: m.custom_name_text.as_ref().map(Text::component),
+            components: sunrise_sim::mobs::finalize::variant_component_in(
+                m,
+                synced,
+                self.world_variants(),
+            )
+            .map(|(id, value)| (id.to_owned(), value))
+            .into_iter()
+            .collect(),
+            custom_name: synced
+                .custom_name()
+                .map(sunrise_sim::entity_nbt::name_text)
+                .as_ref()
+                .map(Text::component),
             passengers,
             nbt,
             team: self.mob_team_of(lp, m, base).map(|t| t.name.clone()),
@@ -2170,8 +2187,12 @@ impl crate::game::ServerGame<'_> {
         }
         Some(match t {
             Target::Mob(id) => {
-                let (m, base) = mob_ref(lp, id)?;
-                self.mob_entity(lp, m, base)
+                let r = sunrise_sim::mobs::mob_read(
+                    &lp.common.lv.bodies.mobs,
+                    &lp.common.lv.store,
+                    mob_key(lp, id)?,
+                )?;
+                self.mob_entity(lp, r.mob, r.base, r.synced)
             }
             Target::Boat(id) => {
                 let lv = &lp.common.lv;
@@ -2311,10 +2332,12 @@ impl crate::game::ServerGame<'_> {
             self.trigger_item_entity(lp, "minecraft:thrown_item_picked_up_by_entity", stack, &me);
             me
         } else if let Some(id) = self.mob_by_uuid(lp, thrower) {
-            let Some((m, base)) = mob_ref(lp, id) else {
+            let Some(r) = mob_key(lp, id).and_then(|key| {
+                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+            }) else {
                 return;
             };
-            self.mob_entity(lp, m, base)
+            self.mob_entity(lp, r.mob, r.base, r.synced)
         } else {
             return;
         };

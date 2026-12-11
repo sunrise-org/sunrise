@@ -21,9 +21,9 @@ use sunrise_level::effects::PlayerEffects;
 use sunrise_sim::{
     entities::{ArmorStand, ItemFrame, Painting},
     mobs::{
-        Mob, Species,
+        Mob, MobSyncedRef, Species,
         finalize::{self, Attr},
-        villager,
+        mob_synced_ref, villager,
     },
     store::{
         base::EntityBase, classes_generated::kind_spec, entity_store::FamilyBody, family::Family,
@@ -214,6 +214,7 @@ fn replica_camera_entity(
 pub(in crate::game::client_side) fn mob_camera_entity(
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     pose: &LivePose,
     (scale, camera_distance): (f32, f64),
 ) -> CameraEntity {
@@ -226,7 +227,7 @@ pub(in crate::game::client_side) fn mob_camera_entity(
             scale,
             camera_distance,
             sleeping: sleeping_view(m),
-            dead: (m.health <= 0.0).then_some(m.death_time),
+            dead: (synced.health() <= 0.0).then_some(m.death_time),
         }),
     )
 }
@@ -499,7 +500,8 @@ impl ClientGame<'_> {
         uid: u32,
     ) -> Option<DetachedPlayerHud> {
         let mob_id = uid as i32;
-        let (_, m) = self.mob_body(lp, mob_id)?;
+        let (key, m) = self.mob_body(lp, mob_id)?;
+        let synced = mob_synced_ref(&self.client.replica_store, key)?;
         let max_health = self
             .common
             .motion
@@ -516,16 +518,16 @@ impl ClientGame<'_> {
             .map_or(finalize::value(m, Attr::Armor) as i32, |v| v.floor() as i32);
         let fx = &m.extra.client_effects;
         Some(DetachedPlayerHud {
-            main_hand_left: m.extra.main_hand_left,
+            main_hand_left: synced.main_hand_left(),
             main_hand: m.extra.main_hand_stack().cloned(),
             offhand: m.extra.slot_stack(OFFHAND).cloned(),
-            health: m.health,
+            health: synced.health(),
             max_health,
             absorption: m.absorption,
             armor,
-            air: m.air,
+            air: synced.air(),
             under_water: m.fluids.eye_in_water,
-            frozen: m.is_fully_frozen(),
+            frozen: synced.is_fully_frozen(),
             invulnerable: m.invulnerable > 0,
             regeneration: fx.get("regeneration").is_some(),
             poison: fx.get("poison").is_some(),
@@ -715,15 +717,26 @@ impl ClientGame<'_> {
     }
 
     /// `LivingEntity.isSleeping` + `getBedOrientation` for any live mob or remote player.
-    fn mob_sleeping_view(&self, lp: &crate::game::ClientTurn, m: &Mob) -> Option<Option<f32>> {
-        if let Some(head) = m.extra.sleeping_pos {
+    fn mob_sleeping_view(
+        &self,
+        lp: &crate::game::ClientTurn,
+        m: &Mob,
+        synced: MobSyncedRef<'_>,
+    ) -> Option<Option<f32>> {
+        if let Some(head) = synced.sleeping_pos() {
             return Some(self.bed_orientation_yaw(lp, head));
         }
         sleeping_view(m)
     }
 
     /// `AbstractClientPlayer.getFieldOfViewModifier` inputs for a spectated remote player.
-    fn remote_fov_player(&self, lp: &crate::game::ClientTurn, m: &Mob, wire: i32) -> FovPlayer {
+    fn remote_fov_player(
+        &self,
+        lp: &crate::game::ClientTurn,
+        m: &Mob,
+        synced: MobSyncedRef<'_>,
+        wire: i32,
+    ) -> FovPlayer {
         let movement_speed = self
             .common
             .motion
@@ -736,7 +749,7 @@ impl ClientGame<'_> {
                 0.1
             });
         let using = (m.extra.using_item > 0).then(|| {
-            let slot = if m.extra.using_off_hand {
+            let slot = if synced.using_off_hand() {
                 OFFHAND
             } else {
                 MAINHAND
@@ -1081,10 +1094,12 @@ impl ClientGame<'_> {
             }
             Family::Mob => {
                 let m = bodies.mobs.get(key)?;
+                let synced = mob_synced_ref(&self.client.replica_store, key)?;
                 let is_player = &*m.kind.id == "minecraft:player";
-                let mut camera = mob_camera_entity(m, base, pose, self.living_camera_values(m, id));
+                let mut camera =
+                    mob_camera_entity(m, base, synced, pose, self.living_camera_values(m, id));
                 if let Some(living) = &mut camera.living {
-                    living.sleeping = self.mob_sleeping_view(lp, m);
+                    living.sleeping = self.mob_sleeping_view(lp, m, synced);
                 }
                 camera.mount = mount;
                 let is_sleeping = camera.living.is_some_and(|l| l.sleeping.is_some());
@@ -1116,7 +1131,7 @@ impl ClientGame<'_> {
                         death_time: dead,
                     }),
                     avatar_bob: is_player.then_some(m.extra.avatar),
-                    fov_player: is_player.then(|| self.remote_fov_player(lp, m, id)),
+                    fov_player: is_player.then(|| self.remote_fov_player(lp, m, synced, id)),
                     has_player_passenger,
                     collision_kind: if is_player {
                         EntityContextKind::Player
@@ -1293,9 +1308,10 @@ impl ClientGame<'_> {
     pub fn hides_as_camera(&self, lp: &crate::game::ClientTurn, id: u32) -> bool {
         self.client.camera_type.is_first_person()
             && self.live_remote_camera_id() == Some(id)
-            && !self
-                .mob_body(lp, id as i32)
-                .is_some_and(|(_, m)| self.mob_sleeping_view(lp, m).is_some())
+            && !self.mob_body(lp, id as i32).is_some_and(|(key, m)| {
+                mob_synced_ref(&self.client.replica_store, key)
+                    .is_some_and(|synced| self.mob_sleeping_view(lp, m, synced).is_some())
+            })
     }
 }
 

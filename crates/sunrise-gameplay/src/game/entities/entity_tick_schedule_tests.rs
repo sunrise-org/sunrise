@@ -30,7 +30,7 @@ use sunrise_sim::{
     entities::ArmorStand,
     entity_nbt::mob_to_nbt,
     lan::{BodyParts, PlayerBodies as _},
-    mobs::{Mob, Seen},
+    mobs::{Mob, MobSyncedRef, MobSyncedWork, Seen, mob_synced_ref},
     motion::PlayerMotion,
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
@@ -50,6 +50,10 @@ fn ordered<T>(column: &SlotColumn<T>) -> Vec<(EntityKey, &T)> {
 
 fn base_of(lp: &Turn, key: EntityKey) -> &EntityBase {
     lp.common.lv.store.base(key).expect("a live base")
+}
+
+fn synced_of(lp: &Turn, key: EntityKey) -> MobSyncedRef<'_> {
+    mob_synced_ref(&lp.common.lv.store, key).expect("a live mob has synced slots")
 }
 
 fn row_id(lp: &Turn, key: EntityKey) -> u32 {
@@ -1021,10 +1025,11 @@ impl ProjectionOutcome {
                 .map(|(key, mob)| {
                     let base = base_of(lp, key);
                     let mut random = mob.random.clone();
-                    let mut seen = mob.seen(base, &rides, None, items);
+                    let synced = synced_of(lp, key);
+                    let mut seen = mob.seen(base, synced, &rides, None, items);
                     // Absolute section serials are allocated process-wide.
                     seen.section.1 = 0;
-                    let mut saved = mob_to_nbt(mob, base, None, None, |_| None, items);
+                    let mut saved = mob_to_nbt(mob, base, synced, None, None, |_| None, items);
                     // Each spawn draws a fresh random UUID.
                     if let Tag::Compound(compound) = &mut saved {
                         compound.remove(&JavaString::from("UUID"));
@@ -1576,6 +1581,7 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
             .unwrap()
             .seen(
                 base_of(lp, horse_key),
+                synced_of(lp, horse_key),
                 &rides,
                 None,
                 game.common.res.items(),
@@ -1606,12 +1612,24 @@ fn mob_cuts_keep_callback_edits_removals_and_births() {
         let rides = game.mob_rides(lp);
         let pig = lp.common.lv.bodies.mobs.get(pig_key).unwrap();
         assert!(
-            pig.seen(pig_base, &rides, None, game.common.res.items())
-                .invisible
+            pig.seen(
+                pig_base,
+                synced_of(lp, pig_key),
+                &rides,
+                None,
+                game.common.res.items()
+            )
+            .invisible
         );
         let horse_base = base_of(lp, horse_key);
         let horse = lp.common.lv.bodies.mobs.get(horse_key).unwrap();
-        let horse = horse.seen(horse_base, &rides, None, game.common.res.items());
+        let horse = horse.seen(
+            horse_base,
+            synced_of(lp, horse_key),
+            &rides,
+            None,
+            game.common.res.items(),
+        );
         assert!(horse.baby);
         let narrow = horse.bounds;
         assert!(narrow.size().x < wide.size().x);
@@ -1792,9 +1810,10 @@ fn direct_bench_bodies(
             Arc::clone(&pig)
         };
         let mut mob = Mob::with_random(kind, 0.0, LegacyRandom::new(i64::from(id)));
-        mob.no_ai = true;
         mob.persistent = true;
-        mob.no_gravity = true;
+        let mut synced = MobSyncedWork::for_mob(&mob, Some(world_variants!(game)));
+        synced.set_no_ai(true);
+        synced.set_no_gravity(true);
         let base = EntityBase::new(
             mod_api::EntityId::new(id).expect("a non-zero entity id"),
             mob.kind.type_key,
@@ -1803,7 +1822,7 @@ fn direct_bench_bodies(
             DEFAULT_MAX_AIR,
         );
         let cold = ColdBase::with_random(EntityRandom::own(mob.random.clone()));
-        game.admit_new_mob(lp, base, cold, mob);
+        game.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
     }
     for i in stand_index..stands {
         insert_stand(game, lp, i);
@@ -2215,7 +2234,8 @@ fn mob_projection_keeps_a_split_parent_until_owning_removal() {
                     "{Size:2,NoAI:1b,NoGravity:1b,PersistenceRequired:1b}",
                 ));
                 let parent_key = key_of(lp, parent);
-                lp.common.lv.bodies.mobs.get_mut(parent_key).unwrap().health = 0.0;
+                game.with_mob_synced(lp, parent_key, |synced| synced.set_health(0.0))
+                    .expect("the split parent is a mob");
                 lp.common
                     .lv
                     .bodies

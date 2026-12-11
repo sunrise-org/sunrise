@@ -2,17 +2,16 @@
 #[cfg(test)]
 use sunrise_client_gameplay::game::client_side::remote_vehicles::{mount_move, riding_jump};
 use sunrise_core::geometry::Vec3;
-#[cfg(test)]
 use sunrise_protocol::packets::play;
 use sunrise_protocol::packets::play::Serverbound as S;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::equine;
 use sunrise_sim::sprint::Keys;
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(feature = "client")]
 const ME: i32 = 42;
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(feature = "client")]
 fn login(me: i32) -> play::Clientbound {
     play::Clientbound::Login(play::Login {
         player_id: me,
@@ -41,7 +40,7 @@ fn login(me: i32) -> play::Clientbound {
     })
 }
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(feature = "client")]
 fn key_of(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
     wire: i32,
@@ -49,7 +48,7 @@ fn key_of(
     game.client.replicas.key_by_wire_i32(wire).unwrap()
 }
 
-#[cfg(all(test, feature = "client"))]
+#[cfg(feature = "client")]
 fn position_of(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
     key: sunrise_sim::store::key::EntityKey,
@@ -484,8 +483,15 @@ pub(crate) mod tests {
                         let mut test_level = sunrise_sim::health::TestLevel::new(0);
                         *test_level.random() = lp2.common.lv.world.random.get().clone();
                         let mut events = Vec::new();
+                        let mut synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                            &base,
+                            lp2.common.lv.store.cold(key).unwrap(),
+                            lp2.common.lv.store.body(key).unwrap(),
+                        )
+                        .unwrap();
                         server_mount.tick(
                             &mut base,
+                            &mut synced,
                             &sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*server,
                                 lp: &*lp2,

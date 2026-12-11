@@ -207,9 +207,14 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         // The hook may have changed the mob: the same checks again.
-        let started = crate::game::server_side::trading::mob_key(lp, id)
-            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
-            .is_some_and(|m| free(m) && spear_use::start_using_item(m, off_hand));
+        let started = match crate::game::server_side::trading::mob_key(lp, id) {
+            Some(key) => {
+                self.with_mob_turn(lp, key, |t| {
+                    free(t.mob) && spear_use::start_using_item(t.mob, t.synced, off_hand)
+                }) == Some(true)
+            }
+            None => false,
+        };
         if started {
             self.mob_use_vibration(lp, id, &stack, "minecraft:item_interact_start");
         }
@@ -223,15 +228,20 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<i32> {
-        let (mob, _) = crate::game::server_side::trading::mob_ref(lp, id)?;
-        if !spear_use::is_using_item(mob) {
+        let key = crate::game::server_side::trading::mob_key(lp, id)?;
+        let mob = crate::game::server_side::creatures_server::borrowed_tick::mob_read(
+            &lp.common.lv.bodies.mobs,
+            &lp.common.lv.store,
+            key,
+        )?;
+        if !spear_use::is_using_item(mob.mob) {
             return Some(0);
         }
-        let stack = self.mob_hand_stack(lp, id, mob.extra.using_off_hand);
+        let stack = self.mob_hand_stack(lp, id, mob.synced.using_off_hand());
         Some(stack.map_or(0, |stack| {
             ticks_left(
                 self.use_duration(lp, &stack),
-                mob.extra.using_item.unsigned_abs() - 1,
+                mob.mob.extra.using_item.unsigned_abs() - 1,
             )
         }))
     }
@@ -244,15 +254,20 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         remaining: i32,
     ) -> bool {
-        let Some((key, mob)) = crate::game::server_side::trading::mob_key(lp, id)
-            .and_then(|key| Some((key, lp.common.lv.bodies.mobs.get(key)?)))
-        else {
+        let Some(key) = crate::game::server_side::trading::mob_key(lp, id) else {
             return false;
         };
-        if !spear_use::is_using_item(mob) {
+        let Some(mob) = crate::game::server_side::creatures_server::borrowed_tick::mob_read(
+            &lp.common.lv.bodies.mobs,
+            &lp.common.lv.store,
+            key,
+        ) else {
+            return false;
+        };
+        if !spear_use::is_using_item(mob.mob) {
             return false;
         }
-        let Some(stack) = self.mob_hand_stack(lp, id, mob.extra.using_off_hand) else {
+        let Some(stack) = self.mob_hand_stack(lp, id, mob.synced.using_off_hand()) else {
             return false;
         };
         let counter = use_counter_leaving(self.use_duration(lp, &stack), remaining);
@@ -270,15 +285,24 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> bool {
-        let Some(mob) = crate::game::server_side::trading::mob_key(lp, id)
-            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
+        let Some(key) = crate::game::server_side::trading::mob_key(lp, id) else {
+            return false;
+        };
+        let Some(off_hand) =
+            crate::game::server_side::creatures_server::borrowed_tick::mob_synced_ref(
+                &lp.common.lv.store,
+                key,
+            )
+            .map(|synced| synced.using_off_hand())
         else {
+            return false;
+        };
+        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return false;
         };
         if !spear_use::is_using_item(mob) {
             return false;
         }
-        let off_hand = mob.extra.using_off_hand;
         let ticks = mob.extra.using_item.unsigned_abs() - 1;
         spear_use::stop_using_item(mob);
         let Some(stack) = self.mob_hand_stack(lp, id, off_hand) else {

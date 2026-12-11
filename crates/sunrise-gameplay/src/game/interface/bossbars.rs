@@ -785,6 +785,10 @@ impl crate::game::ServerGame<'_> {
                 let Some(base) = lp.common.lv.store.base(key) else {
                     continue;
                 };
+                let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                else {
+                    continue;
+                };
                 // WitherBoss.startSeenByPlayer / stopSeenByPlayer: the bar's audience is `seenBy`.
                 if !hub
                     .is_some_and(|hub| hub.viewer_tracks_entity(viewer.uuid, base.id.get() as i32))
@@ -794,12 +798,10 @@ impl crate::game::ServerGame<'_> {
                 let progress = if m.extra.counter > 0 {
                     1.0 - m.extra.counter as f32 / sunrise_sim::mobs::wither::INVULNERABLE as f32
                 } else {
-                    (m.health / m.attrs.max_health).clamp(0.0, 1.0)
+                    (synced.health() / m.attrs.max_health).clamp(0.0, 1.0)
                 };
-                let name = if let Some(text) = &m.custom_name_text {
-                    json_to_tag(&text.component())
-                } else if let Some(name) = &m.custom_name {
-                    Tag::String(name.as_str().into())
+                let name = if let Some(tag) = synced.custom_name() {
+                    json_to_tag(&sunrise_sim::entity_nbt::name_text(tag).component())
                 } else {
                     translate_tag("entity.minecraft.wither")
                 };

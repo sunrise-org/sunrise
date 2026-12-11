@@ -153,9 +153,11 @@ pub(crate) mod tests {
                     DEFAULT_MAX_AIR,
                 );
                 let creeper_mob = Mob::new(kind, 0.0);
+                let creeper_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&creeper_mob, None);
                 let step = sunrise_sim::mobs::entity_sounds::step(
                     &creeper_mob,
                     &creeper_base,
+                    creeper_synced.read(),
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: &*game, lp: &*lp2 }.mob_world_base(&[]),
                     [5, 64, 5],
                     glass,

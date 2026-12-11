@@ -4,7 +4,7 @@
 //! emergency), honey for every bee coming home with nectar. The host (the game
 //! or the mob AI probe) loads and adds the bees through [`HiveHost`].
 pub use crate::chunk::block_entity::{Beehive, Occupant};
-use crate::mobs::{Mob, Species, bee};
+use crate::mobs::{Mob, MobSyncedWork, Species, bee};
 use crate::store::base::EntityBase;
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_core::random::RandomSource;
@@ -61,9 +61,9 @@ pub trait HiveHost {
     fn set_honey_level(&mut self, at: [i32; 3], level: i32);
     /// `EntityType.loadEntityRecursive` (the tag has its `id` and a `Pos`):
     /// a new entity, or `None` for anything but a `#beehive_inhabitors`.
-    fn load(&mut self, tag: &Tag) -> Option<(EntityBase, Mob)>;
+    fn load(&mut self, tag: &Tag) -> Option<(EntityBase, Mob, MobSyncedWork)>;
     /// `Level.addFreshEntity`.
-    fn add(&mut self, base: EntityBase, m: Mob) -> bool;
+    fn add(&mut self, base: EntityBase, m: Mob, synced: MobSyncedWork) -> bool;
     fn sound(&mut self, name: &'static str, at: [f64; 3]);
     /// `BlockEntity.setChanged`: the hive's saved bees changed.
     fn set_changed(&mut self, at: [i32; 3]);
@@ -324,14 +324,14 @@ fn release(
         let center = [at[0], at[1], at[2]].map(|v| Tag::Double((f64::from(v) + 0.5).to_bits()));
         c.insert("Pos".into(), Tag::List(center.to_vec()));
     }
-    let (mut base, mut m) = host.load(&tag)?;
-    m.no_gravity = true;
+    let (mut base, mut m, mut synced) = host.load(&tag)?;
+    synced.set_no_gravity(true);
     if m.species() == Species::Bee {
         bee::set_hive(&mut m, Some(at));
         // setBeeReleaseData: the time inside counts towards growing up and
         // away from love.
         let ticks = occupant.ticks_in_hive;
-        if !m.extra.age_locked {
+        if !synced.age_locked() {
             let age = m.extra.age;
             m.extra.age = if age < 0 {
                 (age + ticks).min(0)
@@ -384,7 +384,7 @@ fn release(
         ],
     );
     let id = base.id.get();
-    Some(host.add(base, m).then_some(id))
+    Some(host.add(base, m, synced).then_some(id))
 }
 
 /// What `CampfireBlock.isSmokeyPos` reads of a level.

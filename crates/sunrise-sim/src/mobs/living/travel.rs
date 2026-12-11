@@ -1,7 +1,9 @@
 //! Resolve the mob's travel branch and fire `living_travel` at its entry.
 //! The same route names the mode and runs travel, including species overrides.
 use super::super::{Species, allay, aquatic, frog, guardian, nautilus, turtle, undead, vex};
-use super::{DamageLevel, Fluid, Mob, MobEvent, MobWorld, TravelPause, Vec3};
+use super::{
+    DamageLevel, Fluid, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, TravelPause, Vec3,
+};
 use crate::store::base::EntityBase;
 use std::ops::ControlFlow;
 use sunrise_world::travel::TravelMode;
@@ -46,13 +48,14 @@ impl Mob {
     pub(in crate::mobs) fn travel_until_pause(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         mut input: Vec3,
         events: &mut Vec<MobEvent>,
         pause: bool,
     ) -> ControlFlow<TravelPause> {
-        let Some(route) = self.travel_route(base, w) else {
+        let Some(route) = self.travel_route(base, synced.read(), w) else {
             return ControlFlow::Continue(());
         };
         let mut velocity = base.velocity;
@@ -80,46 +83,60 @@ impl Mob {
             input = input.multiply(vertical);
         }
         match route {
-            TravelRoute::Air => self.travel_in_air(base, w, level, input, events, pause, false),
+            TravelRoute::Air => {
+                self.travel_in_air(base, synced, w, level, input, events, pause, false)
+            }
             TravelRoute::AirEndingGlide => {
-                self.travel_in_air(base, w, level, input, events, pause, true)
+                self.travel_in_air(base, synced, w, level, input, events, pause, true)
             }
             TravelRoute::Fluid { water } => {
-                self.travel_in_fluid(base, w, level, input, events, pause, water)
+                self.travel_in_fluid(base, synced, w, level, input, events, pause, water)
             }
-            TravelRoute::Glide => self.travel_fall_flying(base, w, level, events, pause),
-            TravelRoute::Flying => self.travel_flying(base, w, level, input, events, pause),
-            TravelRoute::Allay => allay::travel(self, base, w, level, input, events, pause),
+            TravelRoute::Glide => self.travel_fall_flying(base, synced, w, level, events, pause),
+            TravelRoute::Flying => self.travel_flying(base, synced, w, level, input, events, pause),
+            TravelRoute::Allay => allay::travel(self, base, synced, w, level, input, events, pause),
             TravelRoute::Vex => {
-                vex::travel(self, base, w);
+                vex::travel(self, base, synced.read(), w);
                 ControlFlow::Continue(())
             }
             // Squid.travel moves by its current velocity alone, even out of water.
             TravelRoute::Squid => self.travel_move(
                 base,
+                synced,
                 w,
                 level,
                 events,
                 pause,
                 sunrise_world::travel::TravelMode::VelocityOnly,
-                |_, _, _, _, _| {},
+                |_, _, _, _, _, _| {},
             ),
             TravelRoute::Fish => {
-                aquatic::travel_in_water(self, base, w, level, input, events, pause)
+                aquatic::travel_in_water(self, base, synced, w, level, input, events, pause)
             }
             TravelRoute::Drowned => {
-                undead::drowned_travel(self, base, w, level, input, events, pause)
+                undead::drowned_travel(self, base, synced, w, level, input, events, pause)
             }
-            TravelRoute::Frog => frog::travel(self, base, w, level, input, events, pause),
-            TravelRoute::Guardian => guardian::travel(self, base, w, level, input, events, pause),
-            TravelRoute::Nautilus => nautilus::travel(self, base, w, level, input, events, pause),
-            TravelRoute::Turtle => turtle::travel(self, base, w, level, input, events, pause),
+            TravelRoute::Frog => frog::travel(self, base, synced, w, level, input, events, pause),
+            TravelRoute::Guardian => {
+                guardian::travel(self, base, synced, w, level, input, events, pause)
+            }
+            TravelRoute::Nautilus => {
+                nautilus::travel(self, base, synced, w, level, input, events, pause)
+            }
+            TravelRoute::Turtle => {
+                turtle::travel(self, base, synced, w, level, input, events, pause)
+            }
         }
     }
 
     // Decide once, before mod input or velocity can change. Species overrides
     // take precedence over the generic branches; Shulkers do not travel.
-    fn travel_route(&self, base: &EntityBase, w: &MobWorld) -> Option<TravelRoute> {
+    fn travel_route(
+        &self,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+    ) -> Option<TravelRoute> {
         use Species as S;
         let water = self.fluids.in_water;
         Some(match self.species() {
@@ -158,8 +175,8 @@ impl Mob {
                     self.kind.flags.lava_walker && w.fluid(x, y, z) == Fluid::Lava;
                 if self.is_in_liquid() && self.affected_by_fluids() && !stands_on_fluid {
                     TravelRoute::Fluid { water }
-                } else if self.extra.fall_flying {
-                    if self.on_climbable(base, w) {
+                } else if synced.fall_flying() {
+                    if self.on_climbable(base, synced, w) {
                         TravelRoute::AirEndingGlide
                     } else {
                         TravelRoute::Glide
@@ -223,6 +240,7 @@ mod tests {
                         mob.base.velocity = Vec3::new(1.0, 0.0, 0.0);
                         mob.mob.travel(
                             &mut mob.base,
+                            &mut mob.synced,
                             w,
                             &mut test_level.level(),
                             Vec3::ZERO,
@@ -314,6 +332,7 @@ mod tests {
                         let mut test_level = crate::health::TestLevel::new(0);
                         mob.mob.travel(
                             &mut mob.base,
+                            &mut mob.synced,
                             w,
                             &mut test_level.level(),
                             Vec3::ZERO,

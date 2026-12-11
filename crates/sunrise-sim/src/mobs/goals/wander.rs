@@ -165,7 +165,7 @@ impl Goal for Panic {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.nav_move_to(cx.base, cx.w, self.pos, self.speed);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, self.pos, self.speed);
         m.ai.panicking = true;
     }
     #[inline]
@@ -285,7 +285,7 @@ impl Goal for Stroll {
     /// RandomStrollGoal.canUse.
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        if super::riders::mob_controlled(cx.base.id.get(), m, cx.w) {
+        if super::riders::mob_controlled(cx.base.id.get(), cx.synced.read(), cx.w) {
             return false;
         }
         if self.gate.is_some_and(|gate| !gate(m, cx.base, cx.w)) {
@@ -345,11 +345,12 @@ impl Goal for Stroll {
     /// RandomStrollGoal.canContinueToUse.
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        !m.ai.nav.is_done() && !super::riders::mob_controlled(cx.base.id.get(), m, cx.w)
+        !m.ai.nav.is_done()
+            && !super::riders::mob_controlled(cx.base.id.get(), cx.synced.read(), cx.w)
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.nav_move_to(cx.base, cx.w, self.wanted, self.speed);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, self.wanted, self.speed);
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, _: &mut Cx) {

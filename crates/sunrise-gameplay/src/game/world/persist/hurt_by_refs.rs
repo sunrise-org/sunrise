@@ -66,17 +66,16 @@ impl ServerGame<'_> {
             let entity = mod_api::EntityId::new(id)?;
             let store = &lp.common.lv.store;
             if let Some(key) = store.by_id(entity).and_then(|o| o.entity_key())
-                && lp.common.lv.bodies.mobs.get(key).is_some_and(Mob::alive)
+                && sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, store, key)
+                    .is_some_and(|m| m.synced.alive())
             {
                 return store.base(key).map(|base| base.uuid);
             }
-            if let Some((_, mob)) = self.mob_in_other_level(lp, id) {
-                if !mob.alive() {
-                    return None;
-                }
+            if self.mob_in_other_level(lp, id).is_some() {
                 return self.server.levels.0.parked_stores().find_map(|store| {
                     let key = store.by_id(entity)?.entity_key()?;
-                    store.base(key).map(|base| base.uuid)
+                    let synced = sunrise_sim::mobs::mob_synced_ref(store, key)?;
+                    synced.alive().then_some(store.base(key)?.uuid)
                 });
             }
             id = self.server.levels.0.travelled(id)?;

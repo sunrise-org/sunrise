@@ -3,7 +3,7 @@ use crate::game::native_entity_base::BuiltinKind;
 use crate::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
 use mod_api::{EntityReadError, EntityRef};
 use std::ops::ControlFlow;
-use sunrise_sim::mobs::{Mob, Species};
+use sunrise_sim::mobs::{Mob, MobSyncedRef, Species};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::key::EntityKey;
 
@@ -22,7 +22,7 @@ pub fn max_air(species: Option<Species>) -> i32 {
 /// What a handle names, as the flags read it.
 pub enum Body<'a> {
     Player(&'a PlayerMotion),
-    Mob(&'a Mob),
+    Mob(&'a Mob, MobSyncedRef<'a>),
     Other(Target),
 }
 
@@ -53,13 +53,13 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     conn,
                 )?,
             ),
-            Target::Mob(id) => Body::Mob(
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(self.native_target_key(lp, id)?)?,
-            ),
+            Target::Mob(id) => {
+                let key = self.native_target_key(lp, id)?;
+                Body::Mob(
+                    lp.common.lv.bodies.mobs.get(key)?,
+                    self.side_mob_synced(lp, key)?,
+                )
+            }
             t => Body::Other(t),
         })
     }
@@ -125,7 +125,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.fluids.was_touching_water),
-            Body::Mob(m) => Some(m.fluids.in_water),
+            Body::Mob(m, _) => Some(m.fluids.in_water),
             Body::Other(Target::General(id)) => Some(
                 lp.common
                     .lv
@@ -165,7 +165,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 (p.fluid_height(WATER), p.fluids.was_touching_water),
                 (p.fluid_height(LAVA), p.is_in_lava()),
             ),
-            Some(Body::Mob(m)) => (
+            Some(Body::Mob(m, _)) => (
                 (m.fluids.water, m.fluids.in_water),
                 (m.fluids.lava, m.fluids.in_lava),
             ),
@@ -203,7 +203,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => eye_fluid(p.is_eye_in_fluid(WATER), p.is_eye_in_fluid(LAVA)),
-                Body::Mob(m) => eye_fluid(m.fluids.eye_in_water, m.fluids.eye_in_lava),
+                Body::Mob(m, _) => eye_fluid(m.fluids.eye_in_water, m.fluids.eye_in_lava),
                 Body::Other(Target::General(id)) => {
                     let fluids = lp
                         .common
@@ -228,7 +228,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) if !self.is_logical_server() => Some(p.is_under_water()),
             Body::Player(p) => Some(p.fluids.was_eye_in_water && p.fluids.was_touching_water),
-            Body::Mob(m) => Some(m.was_eye_in_water && m.fluids.in_water),
+            Body::Mob(m, _) => Some(m.was_eye_in_water && m.fluids.in_water),
             Body::Other(Target::General(id)) => Some(
                 lp.common
                     .lv
@@ -305,7 +305,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<i32> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.ticks_frozen),
-            Body::Mob(m) => Some(m.ticks_frozen),
+            Body::Mob(_, synced) => Some(synced.ticks_frozen()),
             Body::Other(_) => None,
         }
     }
@@ -318,7 +318,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<i32> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.air),
-            Body::Mob(m) => Some(m.air),
+            Body::Mob(_, synced) => Some(synced.air()),
             Body::Other(_) => None,
         }
     }
@@ -331,7 +331,7 @@ pub trait NativeEntityStateCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         entity: EntityRef,
     ) -> Option<i32> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
-            Body::Mob(m) => Some(max_air(Some(m.species()))),
+            Body::Mob(m, _) => Some(max_air(Some(m.species()))),
             _ => Some(max_air(None)),
         }
     }

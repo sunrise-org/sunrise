@@ -12,7 +12,7 @@ use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
 use sunrise_sim::{
-    mobs::{Mob, Who},
+    mobs::{Mob, MobSyncedWork, Who},
     projectiles::{Projectile, ProjectileKind},
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
@@ -230,7 +230,6 @@ pub(crate) fn mob(
     let kind = game.res.mob_types().get(name).unwrap().clone();
     let mut mob = Mob::new(kind, 0.0);
     mob.persistent = true;
-    mob.no_ai = true;
     mob.ground.on_ground = true;
     let base = EntityBase::new(
         EntityId::new(id).unwrap(),
@@ -239,7 +238,9 @@ pub(crate) fn mob(
         position,
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    let mut synced = MobSyncedWork::for_mob(&mob, None);
+    synced.set_no_ai(true);
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
 }
 
 pub(crate) fn bow() -> ItemStack {
@@ -307,7 +308,12 @@ pub(crate) fn finish_projectile_death(
 ) {
     game.tick_projectiles(lp).unwrap();
     let key = entity_key(lp, id).unwrap();
-    assert!(lp.common.lv.bodies.mobs.get(key).unwrap().health <= 0.0);
+    assert!(
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+            .unwrap()
+            .health()
+            <= 0.0
+    );
     game.tick_creature_entities(lp).unwrap();
 }
 
@@ -322,7 +328,7 @@ fn player_bow_death_retains_the_incoming_source_and_full_weapon() {
                     player(game, lp);
                     mob(game, lp, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
                     let key = entity_key(lp, 41).unwrap();
-                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
+                    game.with_mob_synced(lp, key, |w| w.set_health(1.0));
                     let weapon = bow();
                     let expected = weapon.try_into_api().unwrap();
                     let arrow = player_arrow(game, lp, &weapon);
@@ -375,7 +381,7 @@ fn skeleton_arrow_death_credits_the_skeleton_not_the_player() {
                     );
                     mob(game, lp, 43, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
                     let zombie = entity_key(lp, 43).unwrap();
-                    lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().health = 1.0;
+                    game.with_mob_synced(lp, zombie, |w| w.set_health(1.0));
                     let weapon = bow();
                     let skeleton = entity_key(lp, 42).unwrap();
                     lp.common
@@ -429,13 +435,15 @@ pub(crate) fn cancelled_mob(heal: bool) {
             // Sheep's guaranteed mutton makes the absence of loot non-probabilistic.
             mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
             let key = entity_key(lp, 44).unwrap();
-            lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
+            game.with_mob_synced(lp, key, |w| w.set_health(1.0));
             player_arrow(game, lp, &bow());
             game.tick_projectiles(lp).unwrap();
             game.tick_creature_entities(lp).unwrap();
             assert_eq!(seen.lock().unwrap().deaths.len(), 1);
             assert_eq!(
-                lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .unwrap()
+                    .health(),
                 if heal { 5.0 } else { 0.0 }
             );
             assert!(lp.common.lv.bodies.items.iter().len() == 0);
@@ -468,7 +476,10 @@ pub(crate) fn cancelled_mob(heal: bool) {
                     game.tick_creature_entities(lp).unwrap();
                 }
                 let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
-                assert_eq!((mob.health, mob.death_time, mob.removed), (5.0, 0, false));
+                let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .unwrap()
+                    .health();
+                assert_eq!((health, mob.death_time, mob.removed), (5.0, 0, false));
             }
             for _ in 0..5 {
                 game.tick_creature_entities(lp).unwrap();
@@ -610,7 +621,7 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
                     player(game, lp);
                     mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
                     let key = entity_key(lp, 44).unwrap();
-                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
+                    game.with_mob_synced(lp, key, |w| w.set_health(1.0));
                     player_arrow(game, lp, &bow());
                     game.tick_projectiles(lp).unwrap();
                     game.tick_creature_entities(lp).unwrap();
@@ -630,7 +641,13 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
                     });
                     let body = game.mob_object(lp, 44).unwrap();
                     assert_eq!(
-                        (body.health, body.death_time, body.death_canceled),
+                        (
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
+                            body.death_time,
+                            body.death_canceled,
+                        ),
                         (0.0, before, true)
                     );
                     game.tick_creature_entities(lp).unwrap();
@@ -646,7 +663,13 @@ fn later_cancelled_mob_revival_is_transactional_and_a_second_kill_drops_loot() {
                     ));
                     let body = game.mob_object(lp, 44).unwrap();
                     assert_eq!(
-                        (body.health, body.death_time, body.death_canceled),
+                        (
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                .unwrap()
+                                .health(),
+                            body.death_time,
+                            body.death_canceled,
+                        ),
                         (5.0, 0, false)
                     );
                     assert!(game.run_command(lp, "kill @e[type=minecraft:sheep]"));
@@ -680,7 +703,7 @@ fn cancelled_corpse_ordinary_saved_load_does_not_retry_death_or_restart_its_cloc
                     player(game, lp);
                     mob(game, lp, 44, "minecraft:sheep", Vec3::new(6.0, 80.0, 4.5));
                     let key = entity_key(lp, 44).unwrap();
-                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
+                    game.with_mob_synced(lp, key, |w| w.set_health(1.0));
                     player_arrow(game, lp, &bow());
                     game.tick_projectiles(lp).unwrap();
                     game.tick_creature_entities(lp).unwrap();
@@ -696,7 +719,16 @@ fn cancelled_corpse_ordinary_saved_load_does_not_retry_death_or_restart_its_cloc
                     game.native_joins_flush(lp, false, 0);
                     let body = game.mob_object(lp, restored).unwrap();
                     assert_eq!(
-                        (body.health, body.death_time, body.death_canceled),
+                        (
+                            sunrise_sim::mobs::mob_synced_ref(
+                                &lp.common.lv.store,
+                                entity_key(lp, restored).unwrap(),
+                            )
+                            .unwrap()
+                            .health(),
+                            body.death_time,
+                            body.death_canceled,
+                        ),
                         (0.0, 19, true)
                     );
                     game.tick_creature_entities(lp).unwrap();
@@ -1044,7 +1076,6 @@ fn mob_death_and_handle_preserve_namespaced_types() {
                         kind.type_key = mod_api::__private::resolved_entity_type_key(id).unwrap();
                         let mut mob = Mob::new(Arc::new(kind), 0.0);
                         mob.persistent = true;
-                        mob.no_ai = true;
                         let base = EntityBase::new(
                             EntityId::new(201 + index as u32).unwrap(),
                             mob.kind.type_key,
@@ -1052,7 +1083,9 @@ fn mob_death_and_handle_preserve_namespaced_types() {
                             Vec3::new(4.5, 80.0, 4.5),
                             DEFAULT_MAX_AIR,
                         );
-                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                        let mut synced = MobSyncedWork::for_mob(&mob, None);
+                        synced.set_no_ai(true);
+                        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                     }
                     assert!(game.run_command(lp, "kill @e"));
                     assert_eq!(

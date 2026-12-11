@@ -636,6 +636,7 @@ pub mod client_camera_tests;
 pub fn client_fluid_step(
     m: &mut sunrise_sim::mobs::Mob,
     base: &sunrise_sim::store::base::EntityBase,
+    synced: sunrise_sim::mobs::MobSyncedRef<'_>,
     fluids: Option<sunrise_sim::mobs::living::Fluids>,
     standing: Option<String>,
     own: Option<i32>,
@@ -651,7 +652,7 @@ pub fn client_fluid_step(
         // only: ClientLevel draws addParticle, and playSeededSound
         // drops Entity.playSound (the server broadcasts that).
         if m.fluids.in_water && !was && !first && Some(base.id.wire()) != own {
-            sunrise_sim::mobs::living::client_water_splash(m, base, fx);
+            sunrise_sim::mobs::living::client_water_splash(m, base, synced, fx);
         }
         m.first_tick = false;
     }

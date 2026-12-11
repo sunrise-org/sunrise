@@ -346,11 +346,13 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<Text> {
-        let (m, _) = crate::game::server_side::trading::mob_ref(lp, id)?;
-        Some(match &m.custom_name {
-            Some(name) => Text::literal(name.clone()),
-            None => Text::translate(&format!("entity.{}", m.kind.id.replace(':', ".")), &[]),
-        })
+        let key = crate::game::server_side::trading::mob_key(lp, id)?;
+        let mob = crate::game::server_side::creatures_server::borrowed_tick::mob_read(
+            &lp.common.lv.bodies.mobs,
+            &lp.common.lv.store,
+            key,
+        )?;
+        Some(mob_name(mob.mob, mob.synced))
     }
     /// `getLastHurtByMob`: the last mob to hurt the player, for 100 ticks. The id is a
     /// player's too when a player dealt the hit (`Who::Mob` names any entity id), which
@@ -897,7 +899,18 @@ impl crate::game::ServerGame<'_> {
         if !recipient {
             return;
         }
-        let mut built = Some(self.mob_death_message(lp, m, killer));
+        let Some(ServerOccupant::Entity(key)) =
+            mod_api::EntityId::new(id).and_then(|eid| lp.common.lv.store.by_id(eid))
+        else {
+            return;
+        };
+        let Some(lent) = crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced(
+            &lp.common.lv.store,
+            key,
+        ) else {
+            return;
+        };
+        let mut built = Some(self.mob_death_message(lp, m, lent.read(), killer));
         let kind = sunrise_gameplay_common::game::native_hooks::mob_kind(m);
         self.native_living_death_message(lp, id, &kind, &mut built);
         // A native mod may have changed the message, or set it to None to tell the owner nothing.
@@ -917,10 +930,11 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
         killer: Option<Option<u32>>,
     ) -> Text {
         use sunrise_sim::mobs::{DamageKind, Who};
-        let me = mob_name(m);
+        let me = mob_name(m, synced);
         // The player behind a `Who::Player` hit: the last one to hurt it, or
         // the one in place (a server with nobody acting has none).
         let player = match killer {
@@ -1022,11 +1036,16 @@ pub(in crate::game::server_side) fn has_custom_name(
 }
 
 /// `Entity.getDisplayName` of a mob: its custom name or its type's name.
-pub(in crate::game::server_side) fn mob_name(m: &Mob) -> Text {
-    match (&m.custom_name_text, &m.custom_name) {
-        (Some(text), _) => text.clone(),
-        (None, Some(name)) => Text::literal(name.clone()),
-        (None, None) => Text::translate(&format!("entity.{}", m.kind.id.replace(':', ".")), &[]),
+pub(in crate::game::server_side) fn mob_name(
+    m: &Mob,
+    synced: sunrise_sim::mobs::MobSyncedRef<'_>,
+) -> Text {
+    match synced
+        .custom_name()
+        .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)
+    {
+        Some(text) => text,
+        None => Text::translate(&format!("entity.{}", m.kind.id.replace(':', ".")), &[]),
     }
 }
 
@@ -1097,7 +1116,12 @@ pub(in crate::game) fn living_alive_in(
         return false;
     }
     match target {
-        Target::Mob(_) => lv.bodies.mobs.get(key).is_some_and(|m| m.alive()),
+        Target::Mob(_) => crate::game::server_side::creatures_server::borrowed_tick::mob_read(
+            &lv.bodies.mobs,
+            &lv.store,
+            key,
+        )
+        .is_some_and(|m| m.synced.alive()),
         Target::Stand(_) => lv
             .bodies
             .armor_stands
@@ -1312,9 +1336,14 @@ impl crate::game::ServerGame<'_> {
         let Some(mob) = mob else {
             return;
         };
-        if let Some(b) = crate::game::server_side::trading::mob_key(lp, mob)
-            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
-            && sunrise_sim::mobs::bee::sting_landed(b)
+        if let Some(key) = crate::game::server_side::trading::mob_key(lp, mob)
+            && let Some(synced) =
+                crate::game::server_side::creatures_server::borrowed_tick::mob_synced_ref(
+                    &lp.common.lv.store,
+                    key,
+                )
+            && let Some(b) = lp.common.lv.bodies.mobs.get_mut(key)
+            && sunrise_sim::mobs::bee::sting_landed(b, synced)
         {
             self.server_play_sound("minecraft:entity.bee.sting", from, 1.0, 1.0);
         }

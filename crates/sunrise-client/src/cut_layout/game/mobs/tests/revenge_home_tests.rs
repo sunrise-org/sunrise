@@ -6,7 +6,7 @@
 use std::sync::Arc;
 use sunrise_core::position::ChunkPos;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::mobs::{Mob, Who};
+use sunrise_sim::mobs::{MobRead, Who};
 use sunrise_sim::store::key::EntityKey;
 
 /// (pen, home NBT): pens 60 blocks apart, beyond a zombie's alert range.
@@ -90,13 +90,13 @@ fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> 
         .entity_key()
 }
 
-fn mob(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob {
-    lp.common
-        .lv
-        .bodies
-        .mobs
-        .get(entity_key(lp, id).unwrap())
-        .unwrap()
+fn mob(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> MobRead<'_> {
+    sunrise_sim::mobs::mob_read(
+        &lp.common.lv.bodies.mobs,
+        &lp.common.lv.store,
+        entity_key(lp, id).unwrap(),
+    )
+    .unwrap()
 }
 
 fn step(
@@ -121,8 +121,8 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
         for (i, (name, _)) in CASES.iter().enumerate() {
             let (zombie, cow) = (id(&*game, lp, 2 * i + 1), id(&*game, lp, 2 * i + 2));
             let z = mob(lp, zombie);
-            assert_eq!(z.ai.target, None, "{name}: no target before the hit");
-            assert!(!z.no_ai, "{name}: the zombie's AI runs");
+            assert_eq!(z.mob.ai.target, None, "{name}: no target before the hit");
+            assert!(!z.synced.no_ai(), "{name}: the zombie's AI runs");
             // The loaded home, as the zombie keeps it.
             let x = 4 + 60 * i as i32;
             let home = match i {
@@ -130,7 +130,7 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
                 1 => Some(([x, 200, 4], 3)),
                 _ => Some(([x, 200, 4], 12)),
             };
-            assert_eq!(z.ai.home, home, "{name}: its home");
+            assert_eq!(z.mob.ai.home, home, "{name}: its home");
             assert!(game.run_command(lp, &format!(
                 "damage @e[nbt={{UUID:[I;24732,0,0,{}]}},limit=1] 1 generic by @e[nbt={{UUID:[I;24732,0,0,{}]}},limit=1]",
                 2 * i + 1,
@@ -138,18 +138,18 @@ fn a_zombie_takes_revenge_only_on_a_cow_inside_its_home() {
             )));
             let z = mob(lp, zombie);
             assert_eq!(
-                z.ai.last_hurt_by,
+                z.mob.ai.last_hurt_by,
                 Some(Who::Mob(cow)),
                 "{name}: the cow hurt it"
             );
-            assert_eq!(z.health, 19.0, "{name}: the hit landed");
+            assert_eq!(z.synced.health(), 19.0, "{name}: the hit landed");
         }
         step(game, lp, 20);
         let mut outcome = Vec::new();
         for (i, (name, _)) in CASES.iter().enumerate() {
             let (zombie, cow) = (id(&*game, lp, 2 * i + 1), id(&*game, lp, 2 * i + 2));
             let z = mob(lp, zombie);
-            outcome.push((*name, z.ai.target == Some(Who::Mob(cow))));
+            outcome.push((*name, z.mob.ai.target == Some(Who::Mob(cow))));
         }
         // The cow's block is eight blocks from the home's centre: outside radius 3, inside 12.
         assert_eq!(

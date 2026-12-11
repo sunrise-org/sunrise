@@ -18,7 +18,7 @@ pub(crate) mod tests {
     };
     use sunrise_items::items::ItemStack;
     use sunrise_sim::{
-        mobs::{Mob, Who, finalize},
+        mobs::{Mob, MobSyncedWork, Who, finalize},
         motion::PlayerMotion,
         projectiles::{Hit, Projectile, ProjectileKind},
         store::{
@@ -70,7 +70,8 @@ pub(crate) mod tests {
                         chest.set_crafting_enchantments(vec![("minecraft:thorns".into(), 255)]);
                         lp.common.pl.armor[1] = Some(chest);
                         let mob = Mob::new(cow.clone(), 0.0);
-                        let before = mob.health;
+                        let synced = MobSyncedWork::for_mob(&mob, None);
+                        let before = synced.health();
                         let base = EntityBase::new(
                             EntityId::new(41).unwrap(),
                             mob.kind.type_key,
@@ -78,7 +79,8 @@ pub(crate) mod tests {
                             shooter,
                             DEFAULT_MAX_AIR,
                         );
-                        let shooter = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                        let shooter =
+                            game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                         let mut shot = Projectile::new(kind, victim, Some(Who::Mob(41)));
                         shot.previous = victim.add_vector(Vec3::new(1.0, 1.0, 0.0));
                         let (key, _) = game
@@ -102,7 +104,15 @@ pub(crate) mod tests {
                         // The shooter is out of blast range, so only the victim's enchantment
                         // can have hurt it. Thorns' level makes the trigger deterministic.
                         assert!(
-                            lp.common.lv.bodies.mobs.get(shooter).unwrap().health < before,
+                            sunrise_sim::mobs::mob_read(
+                                &lp.common.lv.bodies.mobs,
+                                &lp.common.lv.store,
+                                shooter,
+                            )
+                            .unwrap()
+                            .synced
+                            .health()
+                                < before,
                             "{:?} did not trigger Thorns",
                             shot.kind
                         );
@@ -137,7 +147,8 @@ pub(crate) mod tests {
                     .clone();
                 let mut mob = Mob::new(zombie, 0.0);
                 mob.random.set_seed(42);
-                mob.silent = true;
+                let mut synced = MobSyncedWork::for_mob(&mob, None);
+                synced.set_silent(true);
                 let base = EntityBase::new(
                     EntityId::new(41).unwrap(),
                     mob.kind.type_key,
@@ -145,7 +156,7 @@ pub(crate) mod tests {
                     at,
                     DEFAULT_MAX_AIR,
                 );
-                let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let key = game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                 game.start_audio_capture();
                 let effect = serde_json::json!({
                     "sound": "minecraft:entity.zombie.ambient", "volume": 0.75,
@@ -159,7 +170,7 @@ pub(crate) mod tests {
                     expected.next_int()
                 );
 
-                lp.common.lv.bodies.mobs.get_mut(key).unwrap().silent = false;
+                game.with_mob_synced(lp, key, |w| w.set_silent(false));
                 game.play_enchantment_sound(lp, &effect, 1, 41, at.components());
                 let [heard] = game.server.pending_sounds.as_slice() else {
                     panic!("expected one sound from the audible actor");

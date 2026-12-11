@@ -17,6 +17,7 @@ use sunrise_gameplay_common::game::{
     commands_common::{Target, entity_uuid_of},
     creatures::Mob,
 };
+use sunrise_sim::mobs::MobSyncedWork;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -102,6 +103,7 @@ pub(crate) struct Placed {
     pub(crate) id: u32,
     pub(crate) position: Vec3,
     mob: Mob,
+    pub(crate) synced: MobSyncedWork,
 }
 
 impl std::ops::Deref for Placed {
@@ -127,11 +129,15 @@ fn placed(
     key: EntityKey,
     mob: &Mob,
 ) -> Placed {
-    let base = lp.common.lv.store.base(key).unwrap();
+    let store = &lp.common.lv.store;
+    let base = store.base(key).unwrap();
+    let synced =
+        MobSyncedWork::lend(base, store.cold(key).unwrap(), store.body(key).unwrap()).unwrap();
     Placed {
         id: base.id.get(),
         position: base.position(),
         mob: mob.clone(),
+        synced,
     }
 }
 
@@ -167,13 +173,14 @@ fn admit_dying(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     dying: Mob,
+    synced: &MobSyncedWork,
 ) -> EntityKey {
     let base = mob_base(
         game.server.next_entity,
         &dying,
         Vec3::new(AT[0], AT[1], AT[2]),
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), dying)
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), dying, synced)
 }
 
 pub(crate) fn mob_count(lp: &sunrise_gameplay::game::server_side::ServerTurn) -> usize {
@@ -272,9 +279,9 @@ fn sulfur_cube_splits_two_babies_unless_primed_and_size_one_asks_nobody() {
         |game| {
             game.with_turn(|game, lp| {
                 // Unprimed, size 4: two babies of size 2.
-                let dying = cube(game, "minecraft:sulfur_cube", 4, 0);
+                let (dying, synced) = cube(game, "minecraft:sulfur_cube", 4, 0);
                 let base = dying_base(game, &dying);
-                game.split_dead_cube(lp, dying, &base);
+                game.split_dead_cube(lp, dying, &base, synced.read());
                 let kids = spawned(game, lp);
                 assert_eq!(kids.len(), 2);
                 assert!(kids.iter().all(|k| k.is_baby()
@@ -283,28 +290,28 @@ fn sulfur_cube_splits_two_babies_unless_primed_and_size_one_asks_nobody() {
                 // Primed, size 4: NeoForge's AbstractCubeMob.remove still posts MobSplitEvent with
                 // an empty list. Leaving it empty spawns nothing.
                 clear_mobs(game, lp);
-                let mut dying = cube(game, "minecraft:sulfur_cube", 4, 0);
+                let (mut dying, synced) = cube(game, "minecraft:sulfur_cube", 4, 0);
                 dying.extra.sulfur_fuse = sunrise_sim::mobs::sulfur_cube::Fuse::set(40);
                 assert!(sunrise_sim::mobs::sulfur_cube::primed(&dying));
                 let base = dying_base(game, &dying);
-                game.split_dead_cube(lp, dying, &base);
+                game.split_dead_cube(lp, dying, &base, synced.read());
                 assert_eq!(mob_count(lp), 0);
                 // Populating the initially empty list on a primed sulfur cube spawns the added child.
                 *push_when_empty.lock().unwrap() = true;
-                let mut dying = cube(game, "minecraft:sulfur_cube", 4, 0);
+                let (mut dying, synced) = cube(game, "minecraft:sulfur_cube", 4, 0);
                 dying.extra.sulfur_fuse = sunrise_client::mobs::sulfur_cube::Fuse::set(40);
                 assert!(sunrise_client::mobs::sulfur_cube::primed(&dying));
                 let base = dying_base(game, &dying);
-                game.split_dead_cube(lp, dying, &base);
+                game.split_dead_cube(lp, dying, &base, synced.read());
                 let only = mobs_placed(lp);
                 assert_eq!(only.len(), 1);
                 assert_eq!(only[0].kind.id, "minecraft:slime");
                 assert_eq!(only[0].extra.size, 2);
                 // A size-1 parent never splits and never asks listeners.
                 clear_mobs(game, lp);
-                let dying = cube(game, "minecraft:slime", 1, 0);
+                let (dying, synced) = cube(game, "minecraft:slime", 1, 0);
                 let base = dying_base(game, &dying);
-                game.split_dead_cube(lp, dying, &base);
+                game.split_dead_cube(lp, dying, &base, synced.read());
                 assert_eq!(mob_count(lp), 0);
             });
         },
@@ -364,9 +371,9 @@ fn replace_c_with_e_commits_a_b_e() {
         },
         |game| {
             game.with_turn(|game, lp| {
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, synced) = cube(game, "minecraft:slime", 4, SEED);
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, synced.read());
                 let kids = spawned(game, lp);
                 assert_eq!(kids.len(), 3);
                 assert_eq!(kids[0].kind.id, "minecraft:slime");
@@ -461,9 +468,9 @@ fn invalid_input_fails_before_mutation_and_the_valid_list_stands() {
         },
         |game| {
             game.with_turn(|game, lp| {
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, synced) = cube(game, "minecraft:slime", 4, SEED);
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, synced.read());
                 assert_eq!(
                     mob_count(lp),
                     70,
@@ -763,14 +770,14 @@ fn clearing_the_baby_without_cancel_leaves_parents_and_credit_untouched() {
                 for (id, x) in [(parent, 0.5), (parent + 1, 1.5)] {
                     let mut mob = Mob::new(kind.clone(), 0.0);
                     mob.persistent = true;
-                    mob.no_gravity = true;
                     mob.ai.goals.clear();
                     mob.ai.targets.clear();
                     if id == parent {
                         mob.ai.goals.add(2, Breed::new(1.0));
                     }
                     let base = mob_base(id, &mob, Vec3::new(x, 80.0, 0.5));
-                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    game.with_mob_synced(lp, key, |w| w.set_no_gravity(true));
                 }
                 game.native_joins_skip(lp);
                 game.server.love_cause.insert(parent, None);
@@ -1283,7 +1290,6 @@ fn add_ready_pair(
     for (id, x) in [(parent, 0.5), (parent + 1, 1.5)] {
         let mut mob = Mob::new(kind.clone(), 0.0);
         mob.persistent = true;
-        mob.no_gravity = true;
         mob.random = LegacyRandom::new(42);
         mob.extra.in_love = 600;
         let mut base = mob_base(id, &mob, Vec3::new(x, 80.0, 0.5));
@@ -1295,7 +1301,8 @@ fn add_ready_pair(
                 .goals
                 .add(2, ReadyBreed(sunrise_sim::mobs::goals::Breed::new(1.0)));
         }
-        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        game.with_mob_synced(lp, key, |w| w.set_no_gravity(true));
     }
     lp.common
         .lv
@@ -1546,7 +1553,7 @@ fn fox_breeding_rejects_non_fox_and_trusts_breeders_on_replaced_fox() {
                         .iter()
                         .any(|t| t == "custom_kit")
                 );
-                assert!(sunrise_sim::mobs::fox::trusts(&kit, feeder));
+                assert!(sunrise_sim::mobs::fox::trusts(kit.synced.read(), feeder));
                 assert_eq!(kit.position, live_parent.position);
                 assert_eq!(kit.yaw, 0.0);
                 assert_eq!(kit.head_pitch, 0.0);
@@ -1712,8 +1719,8 @@ fn split_listener_can_remove_the_live_parents_oozing() {
         |game| {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 1));
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
-                dying.health = 0.0;
+                let (mut dying, mut synced) = cube(game, "minecraft:slime", 4, SEED);
+                synced.set_health(0.0);
                 dying
                     .extra
                     .effects
@@ -1723,7 +1730,7 @@ fn split_listener_can_remove_the_live_parents_oozing() {
                         0,
                     ));
                 let first = game.server.next_entity + 1;
-                let dying_key = admit_dying(game, lp, dying);
+                let dying_key = admit_dying(game, lp, dying, &synced);
                 game.native_joins_skip(lp);
                 game.complete_mob_removal_for_test(lp, dying_key, true);
                 assert!(removed.load(Ordering::Relaxed));
@@ -1761,12 +1768,12 @@ fn split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn(
         |game| {
             game.with_turn(|game, lp| {
                 fixture_resident_column(&mut lp.common.lv.world, (0, 1));
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, mut synced) = cube(game, "minecraft:slime", 4, SEED);
                 // Head slot (index 5) carries a distinct non-default drop chance.
-                dying.health = 0.0;
+                synced.set_health(0.0);
                 dying.extra.drop_chances = Some(Box::new([0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]));
                 let first = game.server.next_entity + 1;
-                let dying_key = admit_dying(game, lp, dying);
+                let dying_key = admit_dying(game, lp, dying, &synced);
                 game.native_joins_skip(lp);
                 game.complete_mob_removal_for_test(lp, dying_key, true);
                 assert_eq!(
@@ -1778,7 +1785,7 @@ fn split_listener_reads_the_parents_drop_chance_and_child_flags_reach_the_spawn(
                 assert_vanilla_children(&kids, "minecraft:slime", first);
                 for kid in &kids {
                     let id = kid.id;
-                    assert!(kid.no_ai, "NoAI on the joined child {id}");
+                    assert!(kid.synced.no_ai(), "NoAI on the joined child {id}");
                     assert!(
                         kid.invulnerable_flag,
                         "Invulnerable on the joined child {id}"
@@ -1925,9 +1932,9 @@ fn detached_constructed_baby_preserves_attachments_and_reattaches_across_worlds_
                 game.admit_new_mob(lp, sheep_base, ColdBase::new(), sheep);
                 game.native_joins_skip(lp);
 
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, synced) = cube(game, "minecraft:slime", 4, SEED);
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, synced.read());
 
                 // Resident sheep at old_reserved_id is completely untouched.
                 let sheep = find(game, lp, old_reserved_id);
@@ -2055,10 +2062,10 @@ fn split_and_detached_construction_precede_admission() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 calls.lock().unwrap().clear();
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, synced) = cube(game, "minecraft:slime", 4, SEED);
                 let first = game.server.next_entity + 1;
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, synced.read());
                 let mut expected = vec![
                     ("construct", first),
                     ("construct", first + 1),

@@ -14,6 +14,8 @@ fn displayed_trade_items_have_no_drop_chance_and_clear_restores_it() {
         let crate::mobs::TestMob {
             mob: mut m,
             mut base,
+            mut synced,
+            ..
         } = crate::mobs::TestMob::new(
             1,
             Arc::new(types.types["minecraft:villager"].clone()),
@@ -50,6 +52,7 @@ fn displayed_trade_items_have_no_drop_chance_and_clear_restores_it() {
         let mut events = Vec::new();
         let mut cx = Bx {
             base: &mut base,
+            synced: &mut synced,
             w: &w,
             level,
             events: &mut events,

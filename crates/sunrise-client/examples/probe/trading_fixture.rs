@@ -398,9 +398,17 @@ pub fn main() -> sunrise_client::Result<()> {
                 if let Tag::Compound(c) = &mut tag {
                     c.insert("id".into(), Tag::String(id.into()));
                 }
-                let (base, mob) =
+                let (base, mob, synced) =
                     entity_nbt::mob_from_nbt(&tag, &types, 1, None).ok_or("unreadable villager")?;
-                let back = entity_nbt::mob_to_nbt(&mob, &base, None, None, |_| None, &items);
+                let back = entity_nbt::mob_to_nbt(
+                    &mob,
+                    &base,
+                    synced.read(),
+                    None,
+                    None,
+                    |_| None,
+                    &items,
+                );
                 writeln!(out, "{name} snbt {text}")?;
                 let mut kept = sunrise_core::nbt::Compound::new();
                 for key in [

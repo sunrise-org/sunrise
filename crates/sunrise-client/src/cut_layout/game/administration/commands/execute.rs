@@ -83,7 +83,7 @@ pub(crate) use sunrise_gameplay::game::server_side::commands_server::execute::te
                         let id = lp.common.lv.store.base(key).unwrap().id.get();
                         sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id) == Some([147, 0, 0, n])
                             && m.kind.id == "minecraft:pig"
-                            && m.health == 10.0
+                            && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap().health() == 10.0
                     })
             );
         }

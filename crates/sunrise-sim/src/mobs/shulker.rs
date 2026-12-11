@@ -3,7 +3,7 @@
 //! their face is lost or when badly hurt, and shrugging off arrows while
 //! closed.
 use super::{
-    Damage, Mob, MobEvent, MobWorld, Species, Who,
+    Damage, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     anim::{Poses, State},
     control::LookKind,
     goals::{
@@ -51,7 +51,6 @@ pub fn peek_height_scale(m: &Mob) -> Option<f32> {
 }
 
 pub fn register(m: &mut Mob) {
-    m.no_gravity = true;
     m.body_yaw = 0.0;
     m.previous_body_yaw = 0.0;
     if m.extra.color == 0 && m.extra.variant == 0 {
@@ -317,8 +316,14 @@ fn pack_diff(pos: [i32; 3], to: [i32; 3]) -> i32 {
 }
 /// `Shulker.teleportSomewhere`: up to five tries within 8 blocks; never
 /// without AI.
-fn teleport(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) -> bool {
-    if m.no_ai || !m.alive() {
+fn teleport(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) -> bool {
+    if synced.no_ai() || !synced.alive() {
         return false;
     }
     let old = block_pos(base);
@@ -430,7 +435,7 @@ fn teleport(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<M
         });
         m.needs_sync = true;
         m.extra.counter = 0;
-        m.set_ai_target(base, w, None);
+        m.set_ai_target(base, synced.read(), w, None);
         return true;
     }
     false
@@ -533,15 +538,27 @@ pub fn keep_eased_peek(slot: &mut Mob, old: &Mob) {
 }
 /// `Shulker.tick` additions: stay square on its block, then [`shell_tick`]. Only
 /// `Shulker.finalizeSpawn` sets the yaw (0), so a loaded yaw is kept.
-pub fn tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn tick(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     m.body_yaw = 0.0;
     m.head_pitch = 0.0;
-    shell_tick(m, base, w, events);
+    shell_tick(m, base, synced, w, events);
 }
 /// `Shulker.tick`'s own part, which runs with or without AI: a shell that
 /// rides nothing keeps a face (or teleports), and the lid eases toward its
 /// raw peek, pushing whatever it opens into.
-pub fn shell_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn shell_tick(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     // `Shulker.getDeltaMovement` is always zero and `setDeltaMovement` does nothing.
     base.velocity = Vec3::ZERO;
     let p = block_pos(base);
@@ -549,7 +566,7 @@ pub fn shell_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut
         match attachable(m, base, w, p) {
             Some(f) => m.extra.variant3 = f,
             None => {
-                teleport(m, base, w, events);
+                teleport(m, base, synced, w, events);
             }
         }
     }
@@ -719,8 +736,8 @@ pub fn accepts(m: &Mob, source: &Damage, attack: &crate::health::Attack) -> bool
 }
 /// `Shulker.hurtServer` after the damage: below half health, a one in four
 /// chance to teleport away.
-pub fn after_hurt(m: &mut Mob, _base: &EntityBase) {
-    if m.health < m.attrs.max_health * 0.5 && m.random.next_int_bound(4).unwrap_or(1) == 0 {
+pub fn after_hurt(m: &mut Mob, _base: &EntityBase, synced: MobSyncedRef<'_>) {
+    if synced.health() < m.attrs.max_health * 0.5 && m.random.next_int_bound(4).unwrap_or(1) == 0 {
         // The teleport needs the world, which `Mob::damage` has not: whoever
         // dealt the hurt runs it right after (`hurt_teleport`,
         // `run_pending_teleports`).
@@ -742,10 +759,16 @@ pub fn teleport_pending(m: &Mob) -> bool {
 }
 /// `Shulker.hurtServer`'s low-health `teleportSomewhere()`, inside the hurt
 /// `after_hurt` drew it for (a hurt within the shulker's own tick).
-pub fn hurt_teleport(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn hurt_teleport(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if m.species() == Species::Shulker && m.extra.flag {
         m.extra.flag = false;
-        teleport(m, base, w, events);
+        teleport(m, base, synced, w, events);
     }
 }
 /// The teleport `Shulker.hurtServer` makes inside a hurt: the low-health
@@ -754,14 +777,15 @@ pub fn hurt_teleport(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &
 pub fn run_pending_teleports(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level_random: &mut LevelRandom,
     events: &mut Vec<MobEvent>,
 ) {
-    hurt_teleport(m, base, w, events);
+    hurt_teleport(m, base, synced, w, events);
     if m.extra.flag2 {
         m.extra.flag2 = false;
-        hit_by_shulker_bullet(m, base, w, level_random, events);
+        hit_by_shulker_bullet(m, base, synced, w, level_random, events);
     }
 }
 /// What a hurt left that no one ran right after it (a hurt the game layer
@@ -769,11 +793,12 @@ pub fn run_pending_teleports(
 pub fn ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level_random: &mut LevelRandom,
     events: &mut Vec<MobEvent>,
 ) {
-    run_pending_teleports(m, base, w, level_random, events);
+    run_pending_teleports(m, base, synced, w, level_random, events);
 }
 /// `Shulker.hitByShulkerBullet` (only queued by an open shulker): it
 /// teleports, and leaves a new one of its colour behind unless shulkers
@@ -782,13 +807,14 @@ pub fn ai_step(
 fn hit_by_shulker_bullet(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level_random: &mut LevelRandom,
     events: &mut Vec<MobEvent>,
 ) {
     let old_position = base.position();
     let old_box = m.bounds(base);
-    if !teleport(m, base, w, events) {
+    if !teleport(m, base, synced, w, events) {
         return;
     }
     let area = old_box.inflate(Vec3::new(8.0, 8.0, 8.0));
@@ -809,8 +835,10 @@ fn hit_by_shulker_bullet(
     }
     let mut baby = Mob::new(m.kind.clone(), 0.0);
     baby.extra.color = m.extra.color;
+    let baby_synced = MobSyncedWork::for_mob(&baby, None);
     events.push(MobEvent::Spawn {
         mob: Box::new(baby),
+        synced: Box::new(baby_synced),
         at: old_position,
     });
 }
@@ -888,7 +916,7 @@ impl Goal for ShulkerAttack {
         };
         m.look_at_speed([t.position.x, t.eye_y, t.position.z], 180.0, 180.0);
         if t.position.distance_squared(cx.base.position()) >= 400.0 {
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
             return;
         }
         if self.attack_time > 0 {
@@ -1139,12 +1167,13 @@ mod tests {
             let tag = crate::entity_nbt::mob_to_nbt(
                 &m,
                 &m.base,
+                m.synced.read(),
                 None,
                 None,
                 |_| None,
                 &Default::default(),
             );
-            let (_, loaded) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+            let (_, loaded, _) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
             assert_eq!(loaded.extra.counter, 30);
             assert!(loaded.extra.live.built().is_none());
             super::super::armor::prepare(&loaded, &catalog);
@@ -1208,7 +1237,9 @@ mod tests {
                     on_ground: true,
                     in_water: false,
                 });
-                assert!((0..100).any(|_| teleport(&mut m.mob, &mut m.base, world, &mut events)));
+                assert!((0..100).any(|_| {
+                    teleport(&mut m.mob, &mut m.base, &mut m.synced, world, &mut events)
+                }));
                 let emission = m.movement_emission.unwrap();
                 assert_eq!(emission.last, m.base.position().components());
                 assert_eq!(emission.move_dist, 2.0);
@@ -1232,7 +1263,7 @@ mod tests {
             ("Pos", Tag::List(vec![Tag::Double(0); 3])),
             ("Peek", Tag::Byte(0)),
         ]);
-        let (_, loaded) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
+        let (_, loaded, _) = crate::entity_nbt::mob_from_nbt(&tag, &types, 2, None).unwrap();
         assert_eq!(armor(&loaded, &catalog()), 0.0);
         assert!(modifiers(&loaded, &catalog()).is_empty());
     }
@@ -1420,10 +1451,11 @@ mod tests {
         let source = Damage::of(super::super::DamageKind::Arrow);
         let mut closed = shulker();
         closed.extra.counter = 0;
-        let health = closed.health;
+        let health = closed.synced.health();
         assert!(
             !closed.mob.damage_projectile(
                 &mut closed.base,
+                &mut closed.synced,
                 &mut level,
                 2.0,
                 source,
@@ -1432,18 +1464,19 @@ mod tests {
             ),
             "a closed shell rejects the arrow"
         );
-        assert_eq!(closed.health, health);
+        assert_eq!(closed.synced.health(), health);
         let mut open = shulker();
         open.extra.counter = 30;
         assert!(open.mob.damage_projectile(
             &mut open.base,
+            &mut open.synced,
             &mut level,
             2.0,
             source,
             None,
             [0.0, 1.0]
         ));
-        assert!(open.health < health);
+        assert!(open.synced.health() < health);
     }
 
     #[test]
@@ -1650,7 +1683,7 @@ mod saved_bytes_tests {
             let name = case["name"].as_str().unwrap();
             let snbt = case["nbt"].as_str().unwrap();
             let tag = sunrise_core::nbt::parse_snbt(snbt).unwrap().0;
-            let (_, m) = mob_from_nbt(&tag, &types, 1, None).unwrap();
+            let (_, m, _) = mob_from_nbt(&tag, &types, 1, None).unwrap();
             let base = EntityBase::new(
                 mod_api::EntityId::new(1).unwrap(),
                 m.kind.type_key,
@@ -1730,7 +1763,7 @@ mod saved_bytes_tests {
                 let mut m =
                     crate::mobs::TestMob::new(1, kind, pos, f32::from_bits(input_rotation[0]));
                 m.head_pitch = f32::from_bits(input_rotation[1]);
-                m.no_ai = case["no_ai"].as_bool().unwrap();
+                m.synced.set_no_ai(case["no_ai"].as_bool().unwrap());
                 m.persistent = true;
                 m.base.velocity = Vec3::new(
                     f64::from_bits(input_motion[0]),
@@ -1746,8 +1779,7 @@ mod saved_bytes_tests {
                 for row in &ticks[1..] {
                     let tick = row["tick"].as_u64().unwrap();
                     assert!(super::super::ai::tick(
-                        &mut m.mob,
-                        &mut m.base,
+                        &mut m.turn(),
                         w,
                         &mut level.level(),
                         &mut events
@@ -1796,7 +1828,7 @@ mod saved_bytes_tests {
             ("Peek", Tag::Byte(-1)),
             ("Color", Tag::Byte(-1)),
         ]);
-        let (_, m) = mob_from_nbt(&tag, &types, 1, None).unwrap();
+        let (_, m, _) = mob_from_nbt(&tag, &types, 1, None).unwrap();
         assert_eq!(m.extra.variant3, 1, "abs(7 % 6) is up");
         assert_eq!(m.extra.counter, -1, "the peek byte is kept");
         assert_eq!(m.extra.color, 255, "the color byte is kept");

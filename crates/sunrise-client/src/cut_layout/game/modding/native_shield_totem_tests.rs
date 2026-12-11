@@ -192,7 +192,12 @@ fn the_totem_hook_fires_after_the_health_is_gone_and_a_cancel_lets_the_mob_die()
             let base = zombie_base(&hit, 226005);
             let key = game.admit_new_mob(lp, base, ColdBase::new(), hit);
             assert!(game.mob_hits_mob(lp, 226005, 1000.0, Damage::of(DamageKind::Generic)));
-            assert_eq!(lp.common.lv.bodies.mobs.get(key).unwrap().health, 0.0);
+            assert_eq!(
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .unwrap()
+                    .health(),
+                0.0
+            );
         });
     });
     assert_eq!(
@@ -227,7 +232,12 @@ fn an_uncanceled_totem_saves_the_mob() {
                 let key = game.admit_new_mob(lp, base, ColdBase::new(), hit);
                 assert!(game.mob_hits_mob(lp, 226006, 1000.0, Damage::of(DamageKind::Generic)));
                 let hit = lp.common.lv.bodies.mobs.get(key).unwrap();
-                assert_eq!(hit.health, 1.0);
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .health(),
+                    1.0
+                );
                 assert_eq!(hit.extra.main_hand_stack(), Some(&main));
                 assert_eq!(
                     hit.extra
@@ -267,7 +277,13 @@ fn a_mods_protector_from_outside_the_hands_saves_the_mob() {
                 let key = game.admit_new_mob(lp, base, ColdBase::new(), hit);
                 assert!(game.mob_hits_mob(lp, 226008, 1000.0, Damage::of(DamageKind::Generic)));
                 let hit = lp.common.lv.bodies.mobs.get(key).unwrap();
-                assert_eq!(hit.health, 1.0, "saved");
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .health(),
+                    1.0,
+                    "saved"
+                );
                 assert_eq!(
                     hit.extra.main_hand_stack(),
                     Some(&totem),
@@ -289,7 +305,12 @@ fn a_mods_protector_from_outside_the_hands_saves_the_mob() {
                 let base = zombie_base(&attacker, 226009);
                 let key = game.admit_new_mob(lp, base, ColdBase::new(), attacker);
                 assert!(game.mob_hits_mob(lp, 226009, 1000.0, Damage::of(DamageKind::Generic)));
-                assert_eq!(lp.common.lv.bodies.mobs.get(key).unwrap().health, 0.0);
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .health(),
+                    0.0
+                );
             });
         },
     );

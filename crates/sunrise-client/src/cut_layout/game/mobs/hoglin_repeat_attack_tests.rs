@@ -34,6 +34,13 @@ fn mob(lp: &ServerTurn, id: u32) -> &Mob {
     lp.common.lv.bodies.mobs.get(key).unwrap()
 }
 
+fn synced_health(lp: &ServerTurn, id: u32) -> f32 {
+    let key = entity_key_of(&lp.common.lv.store, id).unwrap();
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+        .unwrap()
+        .health()
+}
+
 fn base_of(lp: &ServerTurn, id: u32) -> EntityBase {
     let key = entity_key_of(&lp.common.lv.store, id).unwrap();
     *lp.common.lv.store.base(key).unwrap()
@@ -169,7 +176,7 @@ fn health(
         .target_with_uuid(lp, sunrise_sim::save::uuid_from_text(uuid).unwrap())
         .expect("the entity is in the level");
     match target {
-        Target::Mob(id) => mob(lp, id).health,
+        Target::Mob(id) => synced_health(lp, id),
         other => panic!("{other:?} is not a mob"),
     }
 }
@@ -278,7 +285,7 @@ fn deferred_stronger_hits_do_not_count_hurt_timers_down_twice() {
         assert!(game.mob_hits_mob(lp, target, 6.0, Damage::mob(second, [0.0; 3])));
         let victim = mob(lp, target);
         assert_eq!((victim.hurt_time, victim.invulnerable), (9, 19));
-        assert_eq!(victim.health, 94.0);
+        assert_eq!(synced_health(lp, target), 94.0);
 
         // A stronger hit on the following tick also leaves the already-counted
         // timers alone rather than decrementing them again.
@@ -288,7 +295,7 @@ fn deferred_stronger_hits_do_not_count_hurt_timers_down_twice() {
         assert!(game.mob_hits_mob(lp, target, 8.0, Damage::mob(first, [0.0; 3])));
         let victim = mob(lp, target);
         assert_eq!((victim.hurt_time, victim.invulnerable), (8, 18));
-        assert_eq!(victim.health, 92.0);
+        assert_eq!(synced_health(lp, target), 92.0);
     });
 }
 

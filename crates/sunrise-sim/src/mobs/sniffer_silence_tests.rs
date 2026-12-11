@@ -30,13 +30,14 @@ fn silent_sniffer_mutes_the_state_and_seed_sounds() {
         for (state, name) in states {
             for silent in [true, false] {
                 let mut m = sniffer(types);
-                m.silent = silent;
+                m.synced.set_silent(silent);
                 let mut lr = crate::health::TestLevel::new(1);
                 let mut events = Vec::new();
                 {
                     let mut cx = Bx {
                         w,
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         level: &mut lr.level(),
                         events: &mut events,
                         now: 0,
@@ -52,12 +53,12 @@ fn silent_sniffer_mutes_the_state_and_seed_sounds() {
         // onDiggingStart has no sound, so the drop happens first at age 120.
         for silent in [true, false] {
             let mut m = sniffer(types);
-            m.silent = silent;
+            m.synced.set_silent(silent);
             set_state(&mut m, DIGGING);
             m.age = 120;
             m.extra.ints[3] = 120;
             let mut events = Vec::new();
-            ai_step(&mut m.mob, &m.base, &mut events);
+            ai_step(&mut m.mob, &m.base, m.synced.read(), &mut events);
             assert!(
                 events
                     .iter()

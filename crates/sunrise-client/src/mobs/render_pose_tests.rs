@@ -41,6 +41,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
 
     let (mut cow, cow_visuals) = quadruped_fixture();
     let base = origin_base(&cow, 2);
+    let synced = crate::mobs::MobSyncedWork::for_mob(&cow, None);
     cow.head_pitch = 90.0;
     cow.previous_head_pitch = 90.0;
     let mut models = ClientMobModels::default();
@@ -114,6 +115,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
             render_layers(
                 &cow,
                 &base,
+                synced.read(),
                 0.5,
                 glam::DVec3::ZERO,
                 &atlas,
@@ -127,6 +129,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
             render_with_frame(
                 &cow,
                 &base,
+                synced.read(),
                 0.5,
                 glam::DVec3::ZERO,
                 &atlas,
@@ -161,6 +164,7 @@ fn frame_model_lends_the_drawn_pose_without_changing_geometry() {
         render_skinned(
             &cow,
             &base,
+            synced.read(),
             0.5,
             glam::DVec3::ZERO,
             &atlas,
@@ -198,6 +202,7 @@ fn pre_lends_the_bind_pose_and_edits_more_than_eight_parts_for_one_draw() {
 
     let (mut cow, mut cow_visuals) = quadruped_fixture();
     let base = origin_base(&cow, 2);
+    let synced = crate::mobs::MobSyncedWork::for_mob(&cow, None);
     let mut head = pose_test_cube(0.0);
     head["children"] = serde_json::json!({"jaw": pose_test_cube(0.0)});
     let mut children = serde_json::Map::new();
@@ -231,6 +236,7 @@ fn pre_lends_the_bind_pose_and_edits_more_than_eight_parts_for_one_draw() {
         render_with_frame(
             &cow,
             &base,
+            synced.read(),
             0.5,
             glam::DVec3::ZERO,
             &atlas,
@@ -244,7 +250,7 @@ fn pre_lends_the_bind_pose_and_edits_more_than_eight_parts_for_one_draw() {
     };
 
     let mut frame = FrameDraw::new(true);
-    let pre = frame.prepare(&cow, &data, &models).unwrap();
+    let pre = frame.prepare(&cow, synced.read(), &data, &models).unwrap();
     let head = pre.part("head").unwrap();
     let (head_index, jaw_index) = (head.index, head.first_child.unwrap());
     assert_eq!(head.pose().x_rot, 0.0, "Pre sees bind pose, not setupAnim");
@@ -278,7 +284,7 @@ fn pre_lends_the_bind_pose_and_edits_more_than_eight_parts_for_one_draw() {
     drop(frame);
 
     let mut fresh = FrameDraw::new(true);
-    let pre = fresh.prepare(&cow, &data, &models).unwrap();
+    let pre = fresh.prepare(&cow, synced.read(), &data, &models).unwrap();
     assert!(pre.part_at(jaw_index).unwrap().visible);
     assert_eq!(
         draw(&mut fresh),
@@ -291,11 +297,12 @@ fn pre_lends_the_bind_pose_and_edits_more_than_eight_parts_for_one_draw() {
 fn hide_in_draw<'m>(
     frame: &mut FrameDraw<'m>,
     mob: &'m Mob,
+    synced: MobSyncedRef<'_>,
     data: &ClientMobData,
     models: &'m ClientMobModels,
     names: &[&str],
 ) {
-    let model = frame.prepare(mob, data, models).unwrap();
+    let model = frame.prepare(mob, synced, data, models).unwrap();
     for name in names {
         let index = model.part(name).unwrap().index;
         assert!(model.hide(index));
@@ -362,8 +369,9 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
         let mut skin_models = super::super::skin::SkinModels::default();
         let mut skin_frame = crate::gfx::entity_skin::SkinFrame::default();
         let mut skin = super::super::skin::Skin::new(&mut skin_models, &mut skin_frame);
+        let synced = crate::mobs::MobSyncedWork::for_mob(mob, None);
         let mut frame = FrameDraw::default();
-        hide_in_draw(&mut frame, mob, &data, mob_models, names);
+        hide_in_draw(&mut frame, mob, synced.read(), &data, mob_models, names);
         let source = ClientMobRender {
             models: mob_models,
             data: &data,
@@ -371,6 +379,7 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
         render_visible(
             mob,
             base,
+            synced.read(),
             0.5,
             None,
             [glam::Mat4::IDENTITY],
@@ -388,7 +397,13 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
             skin_frame.jobs.iter().map(|job| job.count).sum::<u32>(),
         )
     };
-    let armour = [(WornModel::Vanilla(&villager_model), [0.0, 0.0, 1.0, 1.0], 0xf0f0, 0, false)];
+    let armour = [(
+        WornModel::Vanilla(&villager_model),
+        [0.0, 0.0, 1.0, 1.0],
+        0xf0f0,
+        0,
+        false,
+    )];
     let cpu = |mob: &Mob, base: &EntityBase, mob_models: &ClientMobModels, names: &[&str]| {
         draw(mob, base, mob_models, names, false, &[]).0
     };
@@ -437,7 +452,12 @@ fn named_hidden_parts_leave_the_body_and_its_overlays_but_not_armour() {
     let table = super::super::villager::ResolvedProfessions::vanilla();
     super::villager_client::install(&table, &Default::default());
     layered.extra.profession = super::super::villager::ProfessionState::Vanilla(5);
-    assert_eq!(layers(&layered, 0.0).len(), 3, "type, profession and level");
+    let layered_synced = crate::mobs::MobSyncedWork::for_mob(&layered, None);
+    assert_eq!(
+        layers(&layered, layered_synced.read(), 0.0).len(),
+        3,
+        "type, profession and level"
+    );
     assert_eq!(
         cpu(&layered, &layered_base, &layered_models, &["nose"]),
         cpu(&layered, &layered_base, &layered_models, &[]) - 16
@@ -495,7 +515,7 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
                 data: &self.data,
             }
         }
-        fn equipment_layers(&self, _: &Mob) -> Vec<Layer> {
+        fn equipment_layers(&self, _: &Mob, _: MobSyncedRef<'_>) -> Vec<Layer> {
             self.calls.set(self.calls.get() + 1);
             let mut layer = Layer::equipment(
                 "no_vanilla_layer",
@@ -507,12 +527,13 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
             layer.equipment_uv = Some([0.25, 0.25, 0.5, 0.5]);
             vec![layer]
         }
-        fn equipment_inventory(&self, _: &Mob) -> Vec<Layer> {
+        fn equipment_inventory(&self, _: &Mob, _: MobSyncedRef<'_>) -> Vec<Layer> {
             Vec::new()
         }
     }
     let (mob, models, data) = humanoid_zombie();
     let base = origin_base(&mob, 1);
+    let synced = crate::mobs::MobSyncedWork::for_mob(&mob, None);
     let mut reference = (**models.model(&mob.kind.id).unwrap()).clone();
     reference.children.retain(|node| node.name == "body");
     let reference = std::sync::Arc::new(reference);
@@ -532,7 +553,7 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
         Some([0.0, 0.0, 1.0, 1.0])
     };
     assert!(
-        !drawn_textures(&mob, &source)
+        !drawn_textures(&mob, synced.read(), &source)
             .iter()
             .any(|name| name == "test:equipment")
     );
@@ -545,6 +566,7 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
     render_with(
         &mob,
         &base,
+        synced.read(),
         0.5,
         glam::DVec3::ZERO,
         &atlas,
@@ -558,6 +580,7 @@ fn equipment_model_override_draws_with_body_poses_and_inventory_does_not_dispatc
     render_with(
         &mob,
         &base,
+        synced.read(),
         0.5,
         glam::DVec3::ZERO,
         &atlas,

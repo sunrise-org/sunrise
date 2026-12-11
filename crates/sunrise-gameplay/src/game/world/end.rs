@@ -1172,12 +1172,13 @@ impl crate::game::ServerGame<'_> {
             let (id, at) = (base.id.get(), base.position());
             let candidate = match family {
                 Family::Item => Some(([0.25, 0.25], true)),
-                Family::Mob => bodies.mobs.get(key).map(|m| {
-                    (
-                        [m.width(), m.height()],
-                        self.mob_portal_eligible(lp, m, base),
-                    )
-                }),
+                Family::Mob => sunrise_sim::mobs::mob_read(&bodies.mobs, &lp.common.lv.store, key)
+                    .map(|m| {
+                        (
+                            [m.mob.width(), m.mob.height()],
+                            self.mob_portal_eligible(lp, m),
+                        )
+                    }),
                 Family::Boat => Some((
                     [
                         sunrise_gameplay_common::game::boats_common::WIDTH as f32,

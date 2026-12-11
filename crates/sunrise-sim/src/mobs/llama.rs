@@ -4,7 +4,7 @@
 //! illagers) and `LlamaModel`.
 use super::finalize::{Attr, set_base};
 use super::{
-    Mob, MobEvent, MobWorld, Seen, Species, Who, equine,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Seen, Species, Who, equine,
     goals::{
         Breed, Cx, Float, FollowParent, Goal, HurtByTarget, LookAtPlayer, NearestTarget, Panic,
         Prey, RandomLookAround, Stroll, Tempt, goal_clone,
@@ -34,8 +34,12 @@ pub fn strength(m: &Mob) -> i32 {
     i32::from(m.extra.variant2)
 }
 /// `getInventoryColumns`: a chest holds three rows of `strength` columns.
-pub fn inventory_columns(m: &Mob) -> i32 {
-    if m.extra.chested { strength(m) } else { 0 }
+pub fn inventory_columns(m: &Mob, synced: MobSyncedRef<'_>) -> i32 {
+    if synced.species().and_then(|s| s.chested()).unwrap_or(false) {
+        strength(m)
+    } else {
+        0
+    }
 }
 /// The mob is a zombie of any kind (`Zombie.class`).
 fn is_zombie(s: &Seen) -> bool {
@@ -98,14 +102,14 @@ pub fn register(m: &mut Mob) {
 pub const DEFAULT_DESPAWN_DELAY: i32 = 47999;
 /// `Llama.finalizeSpawn` and `AbstractChestedHorse.randomizeAttributes`:
 /// the strength and a coat, then health 15 to 30.
-pub fn finalize(m: &mut Mob, r: &mut impl RandomSource) {
+pub fn finalize(m: &mut Mob, synced: &mut MobSyncedWork, r: &mut impl RandomSource) {
     let max = if r.next_float() < 0.04 { 5 } else { 3 };
     let strength = 1 + r.next_int_bound(max).unwrap_or(0);
     let variant = r.next_int_bound(4).unwrap_or(0);
     let health =
         15.0 + r.next_int_bound(8).unwrap_or(0) as f32 + r.next_int_bound(9).unwrap_or(0) as f32;
     set_base(m, Attr::MaxHealth, f64::from(health));
-    m.health = health;
+    synced.set_health(health);
     m.extra.variant2 = strength as u8;
     m.extra.variant = variant as u8;
     m.extra.vector[0] = m.kind.jump_strength;
@@ -205,12 +209,12 @@ fn spit(m: &mut Mob, who: Who, _power: f32, cx: &mut Cx) {
     m.extra.flag2 = true;
 }
 /// `AbstractHorse.aiStep` for llamas, which never graze: the slow healing.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
-    if m.alive() && m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
-        m.heal(base, w.loop_context, &|| w.side.hit_reads(), 1.0);
+pub fn ai_step(m: &mut Mob, base: &EntityBase, synced: &mut MobSyncedWork, w: &MobWorld) {
+    if synced.alive() && m.random.next_int_bound(900).unwrap_or(1) == 0 && m.death_time == 0 {
+        m.heal(base, synced, w.loop_context, &|| w.side.hit_reads(), 1.0);
     }
     if is_trader(m) {
-        super::caravan::trader_llama_tick(m, w);
+        super::caravan::trader_llama_tick(m, synced.read(), w);
     }
 }
 /// The llama's own save fields, over the horse ones: `Variant` (the coat id),
@@ -349,6 +353,7 @@ mod tests {
                 let level = &mut test_level.level();
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &w,
                     level,
                     events: &mut events,

@@ -293,7 +293,8 @@ pub(in crate::game::client_side) fn run_a_spectated_sleeping_villager_shows_the_
         }
         // Convert the witness's bed facing (`Direction.get2DDataValue`) to the mob's stored facing.
         mob.extra.ints[1] = [2, 3, 1, 4][case["bed"][3].as_u64().unwrap() as usize];
-        let entity = mob_camera_entity(&mob, &base, &pose, (1.0, 4.0));
+        let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+        let entity = mob_camera_entity(&mob, &base, synced.read(), &pose, (1.0, 4.0));
         let mut camera = Camera::default();
         camera.tick(Some(entity.eye_height), 1.0);
         camera.align_with_entity(&entity, f(&ops[2][1]), CameraType::FirstPerson, |_, _| None);

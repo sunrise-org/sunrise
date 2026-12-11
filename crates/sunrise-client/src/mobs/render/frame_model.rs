@@ -2,7 +2,7 @@
 
 use super::{Atlas, body_with_variants, cem_key, cem_texture};
 use crate::fast_hash::FxHashMap;
-use crate::mobs::{Mob, Part, anim, cem};
+use crate::mobs::{Mob, MobSyncedRef, Part, anim, cem};
 use crate::mobs_render::{ClientMobData, ClientMobModels, ClientMobVisuals};
 use mod_api::{
     __private::frame_model_part, FrameModel, FrameModelEdit, FrameModelPart, FrameModelPoseEdit,
@@ -23,6 +23,7 @@ pub struct FrameBody<'a> {
 impl<'a> FrameBody<'a> {
     pub(super) fn select(
         mob: &'a Mob,
+        synced: MobSyncedRef<'_>,
         data: &ClientMobData,
         models: &'a ClientMobModels,
         variants: Option<&crate::mobs::variants::VariantTables>,
@@ -33,7 +34,7 @@ impl<'a> FrameBody<'a> {
             .read()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .clone();
-        let (model_key, texture) = body_with_variants(mob, visuals, variants);
+        let (model_key, texture) = body_with_variants(mob, synced, visuals, variants);
         let vanilla = visuals.layer(&model_key).unwrap_or(&visuals.model);
         let custom = cem.layer_ref(cem_key(&model_key)).cloned();
         Some(Self {

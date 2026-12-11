@@ -8,15 +8,17 @@ use sunrise_protocol::registry::Builtin;
 #[cfg(test)]
 use sunrise_sim::mobs::villager::VILLAGER_TYPES;
 use sunrise_sim::mobs::{
-    Mob, Species, Who, armadillo, bat, bee, camel, creaking, equine, finalize, illusioner, panda,
-    phantom, raider, sniffer, species::can_be_a_baby, sync, tame, zombie_villager,
+    Mob, MobSyncedRef, MobSyncedWork, Species, Who, armadillo, bat, bee, camel, creaking, enderman,
+    equine, finalize, illusioner, panda, phantom, raider, sniffer, species::can_be_a_baby, sync,
+    tame, zombie_villager,
 };
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::store::classes_generated::{
     AgeableMobC, ClassId, PiglinC, ZoglinC, ZombieC, kind_spec,
 };
+use sunrise_sim::store::entity_store::EntityStore;
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
-use sunrise_world::registry::BlockStateId;
 
 /// The table entry a wire id selects under the vanilla enum's `ByIdMap` strategy; `None` when that strategy refuses it.
 fn by_id(strategy: ById, id: i32, len: usize) -> Option<u8> {
@@ -26,15 +28,13 @@ fn by_id(strategy: ById, id: i32, len: usize) -> Option<u8> {
 /// The entry index of each synced slot this module reads, from the generated class accessors.
 mod slot {
     use sunrise_sim::store::classes_generated::{
-        AbstractChestedHorseC, AbstractCubeMobC, AbstractHorseC, AbstractPiglinC,
-        AbstractVillagerC, AgeableMobC, AllayC, ArmadilloC, AxolotlC, BatC, BeeC, BlazeC, BoggedC,
-        CamelC, CatC, ChickenC, CopperGolemC, CowC, CreakingC, EndermanC, EntityC, FoxC, FrogC,
-        GhastC, GlowSquidC, GoatC, GuardianC, HappyGhastC, HoglinC, HorseC, LivingEntityC, LlamaC,
-        MannequinC, MobC, MushroomCowC, OcelotC, PandaC, ParrotC, PhantomC, PigC, PiglinC,
-        PillagerC, PlayerC, PolarBearC, PufferfishC, RabbitC, RaiderC, SalmonC, SheepC, ShulkerC,
-        SkeletonC, SnifferC, SnowGolemC, SpellcasterIllagerC, StriderC, SulfurCubeC, TadpoleC,
-        TamableAnimalC, TropicalFishC, TurtleC, VexC, VillagerC, WardenC, WitchC, WitherBossC,
-        WolfC, ZombieC, ZombieNautilusC, ZombieVillagerC,
+        AbstractCubeMobC, AbstractHorseC, AbstractPiglinC, AbstractVillagerC, AllayC, ArmadilloC,
+        AxolotlC, BatC, BeeC, BlazeC, CamelC, CatC, CopperGolemC, CreakingC, EndermanC, EntityC,
+        FoxC, GhastC, GlowSquidC, GuardianC, HappyGhastC, HoglinC, HorseC, LivingEntityC, LlamaC,
+        MushroomCowC, PandaC, ParrotC, PhantomC, PigC, PiglinC, PillagerC, PlayerC, PolarBearC,
+        PufferfishC, RabbitC, RaiderC, SalmonC, SheepC, ShulkerC, SkeletonC, SnifferC,
+        SpellcasterIllagerC, StriderC, SulfurCubeC, TamableAnimalC, TropicalFishC, TurtleC, VexC,
+        VillagerC, WitchC, WitherBossC, WolfC, ZombieC, ZombieVillagerC,
     };
 
     macro_rules! slots {
@@ -45,23 +45,11 @@ mod slot {
 
     slots! {
         SHARED_FLAGS = EntityC::DATA_SHARED_FLAGS_ID;
-        AIR = EntityC::DATA_AIR_SUPPLY_ID;
-        CUSTOM_NAME = EntityC::DATA_CUSTOM_NAME;
-        NAME_VISIBLE = EntityC::DATA_CUSTOM_NAME_VISIBLE;
-        SILENT = EntityC::DATA_SILENT;
-        NO_GRAVITY = EntityC::DATA_NO_GRAVITY;
         POSE = EntityC::DATA_POSE;
-        TICKS_FROZEN = EntityC::DATA_TICKS_FROZEN;
         LIVING_FLAGS = LivingEntityC::DATA_LIVING_ENTITY_FLAGS;
-        HEALTH = LivingEntityC::DATA_HEALTH_ID;
         EFFECT_PARTICLES = LivingEntityC::DATA_EFFECT_PARTICLES;
         EFFECT_AMBIENT = LivingEntityC::DATA_EFFECT_AMBIENCE_ID;
-        ARROW_COUNT = LivingEntityC::DATA_ARROW_COUNT_ID;
-        STINGER_COUNT = LivingEntityC::DATA_STINGER_COUNT_ID;
         SLEEPING_POS = LivingEntityC::SLEEPING_POS_ID;
-        MOB_FLAGS = MobC::DATA_MOB_FLAGS_ID;
-        AGEABLE_BABY = AgeableMobC::DATA_BABY_ID;
-        AGE_LOCKED = AgeableMobC::AGE_LOCKED;
         ABSORPTION = PlayerC::DATA_PLAYER_ABSORPTION_ID;
         SHOULDER_PARROT_LEFT = PlayerC::DATA_SHOULDER_PARROT_LEFT;
         SHOULDER_PARROT_RIGHT = PlayerC::DATA_SHOULDER_PARROT_RIGHT;
@@ -78,32 +66,23 @@ mod slot {
         FOX_TYPE = FoxC::DATA_TYPE_ID;
         FOX_FLAGS = FoxC::DATA_FLAGS_ID;
         SHEEP_WOOL = SheepC::DATA_WOOL_ID;
-        SNOW_GOLEM_PUMPKIN = SnowGolemC::DATA_PUMPKIN_ID;
-        BOGGED_SHEARED = BoggedC::DATA_SHEARED;
-        TADPOLE_AGE_LOCKED = TadpoleC::AGE_LOCKED;
         MOOSHROOM_TYPE = MushroomCowC::DATA_TYPE;
         PIG_BOOST_TIME = PigC::DATA_BOOST_TIME;
         STRIDER_BOOST_TIME = StriderC::DATA_BOOST_TIME;
         PIGLIN_DANCING = PiglinC::DATA_IS_DANCING;
         TAMABLE_FLAGS = TamableAnimalC::DATA_FLAGS_ID;
         CAT_LYING = CatC::IS_LYING;
-        CAT_RELAX_ONE = CatC::RELAX_STATE_ONE;
         CAT_COLLAR = CatC::DATA_COLLAR_COLOR;
-        OCELOT_TRUSTING = OcelotC::DATA_TRUSTING;
         WOLF_INTERESTED = WolfC::DATA_INTERESTED_ID;
         WOLF_COLLAR = WolfC::DATA_COLLAR_COLOR;
         CUBE_SIZE = AbstractCubeMobC::ID_SIZE;
         SULFUR_CUBE_FUSE = SulfurCubeC::MAX_FUSE;
         SULFUR_CUBE_FROM_BUCKET = SulfurCubeC::FROM_BUCKET;
         PHANTOM_SIZE = PhantomC::ID_SIZE;
-        ENDERMAN_CARRY = EndermanC::DATA_CARRY_STATE;
         ENDERMAN_CREEPY = EndermanC::DATA_CREEPY;
         ENDERMAN_STARED_AT = EndermanC::DATA_STARED_AT;
-        WARDEN_ANGER = WardenC::CLIENT_ANGER_LEVEL;
         SNIFFER_STATE = SnifferC::DATA_STATE;
         ARMADILLO_STATE = ArmadilloC::ARMADILLO_STATE;
-        GOAT_LEFT_HORN = GoatC::DATA_HAS_LEFT_HORN;
-        GOAT_RIGHT_HORN = GoatC::DATA_HAS_RIGHT_HORN;
         SHULKER_FACE = ShulkerC::DATA_ATTACH_FACE_ID;
         SHULKER_PEEK = ShulkerC::DATA_PEEK_ID;
         SHULKER_COLOR = ShulkerC::DATA_COLOR_ID;
@@ -122,7 +101,6 @@ mod slot {
         COPPER_GOLEM_STATE = CopperGolemC::COPPER_GOLEM_STATE;
         HORSE_FLAGS = AbstractHorseC::DATA_ID_FLAGS;
         HORSE_VARIANT = HorseC::DATA_ID_TYPE_VARIANT;
-        CHESTED_HORSE_CHEST = AbstractChestedHorseC::DATA_ID_CHEST;
         LLAMA_STRENGTH = LlamaC::DATA_STRENGTH_ID;
         LLAMA_VARIANT = LlamaC::DATA_VARIANT_ID;
         PARROT_VARIANT = ParrotC::DATA_VARIANT_ID;
@@ -153,35 +131,19 @@ mod slot {
         HAPPY_GHAST_LEASH_HOLDER = HappyGhastC::IS_LEASH_HOLDER;
         HAPPY_GHAST_STAYS_STILL = HappyGhastC::STAYS_STILL;
         SPELLCASTER_SPELL = SpellcasterIllagerC::DATA_SPELL_CASTING_ID;
-        MANNEQUIN_PROFILE = MannequinC::DATA_PROFILE;
-        MANNEQUIN_IMMOVABLE = MannequinC::DATA_IMMOVABLE;
-        MANNEQUIN_DESCRIPTION = MannequinC::DATA_DESCRIPTION;
-        CAT_VARIANT = CatC::DATA_VARIANT_ID;
-        CAT_SOUND_VARIANT = CatC::DATA_SOUND_VARIANT_ID;
         WOLF_ANGER_END = WolfC::DATA_ANGER_END_TIME;
-        WOLF_VARIANT = WolfC::DATA_VARIANT_ID;
-        WOLF_SOUND_VARIANT = WolfC::DATA_SOUND_VARIANT_ID;
-        FROG_VARIANT = FrogC::DATA_VARIANT_ID;
-        PIG_VARIANT = PigC::DATA_VARIANT_ID;
-        PIG_SOUND_VARIANT = PigC::DATA_SOUND_VARIANT_ID;
-        COW_VARIANT = CowC::DATA_VARIANT_ID;
-        COW_SOUND_VARIANT = CowC::DATA_SOUND_VARIANT_ID;
-        CHICKEN_VARIANT = ChickenC::DATA_VARIANT_ID;
-        CHICKEN_SOUND_VARIANT = ChickenC::DATA_SOUND_VARIANT_ID;
-        ZOMBIE_NAUTILUS_VARIANT = ZombieNautilusC::DATA_VARIANT_ID;
     }
 }
 
-/// The values `apply` takes from one SetEntityData packet; `builtin` names the ids of built-in registries.
+/// The row state one SetEntityData packet drives beside the replica's slots; `builtin` names the ids of built-in registries.
 pub(in crate::game) fn apply(
     m: &mut Mob,
     base: &EntityBase,
     values: &[(u8, i32, Value)],
     builtin: &Builtin,
     local_entity: i32,
-) -> Option<[f64; 3]> {
+) {
     let species = m.species();
-    let mut stare_sound = None;
     let baby = baby_index(species);
     let is_player = m.kind.type_key == vt::PLAYER;
     if is_player {
@@ -189,8 +151,6 @@ pub(in crate::game) fn apply(
     }
     for (index, _, value) in values {
         match (*index, value) {
-            (slot::AIR, Value::Int(air)) => m.air = *air,
-            (slot::TICKS_FROZEN, Value::Int(frozen)) => m.ticks_frozen = *frozen,
             (slot::ABSORPTION, Value::Float(absorption)) if is_player => {
                 m.absorption = *absorption;
             }
@@ -198,62 +158,28 @@ pub(in crate::game) fn apply(
             (slot::POSE, Value::Id(pose)) if is_player || m.kind.type_key == vt::MANNEQUIN => {
                 m.extra.avatar_pose = sunrise_sim::pose::Pose::from_id(*pose);
             }
-            (slot::SHARED_FLAGS, Value::Byte(flags)) => {
-                // Entity.isSprinting: a dashing cat's or ocelot's model.
-                m.extra.sprinting = flags & 8 != 0;
-                // Drowned.setSwimming: the shared flag of swimming.
-                if species == Species::Drowned {
-                    m.extra.flag = flags & 16 != 0;
-                }
-                // Entity.isInvisible hides the model (an illusioner shows its mirror images).
-                let invisible = flags & 32 != 0;
-                if species == Species::Illusioner {
-                    illusioner::set_invisible(m, invisible);
-                }
-                m.invisible = invisible;
+            // Drowned.setSwimming: the shared flag of swimming.
+            (slot::SHARED_FLAGS, Value::Byte(flags)) if species == Species::Drowned => {
+                m.extra.flag = flags & 16 != 0;
             }
-            (slot::CUSTOM_NAME, Value::OptText(name)) => {
-                let text = name.as_ref().map(sunrise_sim::entity_nbt::name_text);
-                m.custom_name = text.as_ref().map(sunrise_game_data::text::Text::plain);
-                m.custom_name_text = text;
-            }
-            (slot::CUSTOM_NAME, Value::Text(name)) => {
-                let text = sunrise_sim::entity_nbt::name_text(name);
-                m.custom_name = Some(text.plain());
-                m.custom_name_text = Some(text);
-            }
-            (slot::NAME_VISIBLE, Value::Bool(visible)) => m.name_visible = *visible,
-            (slot::NO_GRAVITY, Value::Bool(no_gravity)) => m.no_gravity = *no_gravity,
-            // Entity.isSilent keeps the sounds a client plays itself quiet.
-            (slot::SILENT, Value::Bool(silent)) => m.silent = *silent,
             // Entity.DATA_POSE: the pose the species animates by.
             (slot::POSE, Value::Id(pose)) => {
                 if let Some(pose) = by_id(ById::Zero, *pose, 18) {
                     sync::set_pose(m, pose);
                 }
             }
-            // Using an item 1, in the off hand 2; stopUsingItem clears only bit 0.
+            // Using an item 1; stopUsingItem clears only bit 0.
             (slot::LIVING_FLAGS, Value::Byte(flags)) => {
-                m.extra.using_off_hand = flags & 2 != 0;
                 if flags & 1 == 0 {
                     m.extra.using_item = 0;
                 } else if m.extra.using_item == 0 {
                     m.extra.using_item = 1;
                 }
             }
-            (slot::HEALTH, Value::Float(health)) => m.health = *health,
             (slot::EFFECT_PARTICLES, Value::Particles(list)) => {
                 m.extra.effect_particles = swirls(list, builtin);
             }
             (slot::EFFECT_AMBIENT, Value::Bool(ambient)) => m.extra.effect_ambient = *ambient,
-            (slot::ARROW_COUNT, Value::Int(count)) => m.extra.stuck.arrows = *count,
-            (slot::STINGER_COUNT, Value::Int(count)) => m.extra.stuck.stingers = *count,
-            // Mob.DATA_MOB_FLAGS_ID: no AI 1, left-handed 2, aggressive 4.
-            (slot::MOB_FLAGS, Value::Byte(flags)) => {
-                m.no_ai = flags & 1 != 0;
-                m.extra.left_handed = flags & 2 != 0;
-                m.ai.aggressive = flags & 4 != 0;
-            }
             // AgeableMob.isBaby: `canBeABaby` too, so a parrot or a slime sent as one is drawn grown.
             (i, Value::Bool(b)) if Some(i) == baby => {
                 m.extra.age = if *b && can_be_a_baby(species) {
@@ -261,12 +187,6 @@ pub(in crate::game) fn apply(
                 } else {
                     i32::from(finalize::ageable(species) && can_be_a_baby(species))
                 };
-            }
-            // AgeableMob.AGE_LOCKED, not Zombie's or Piglin's.
-            (slot::AGE_LOCKED, Value::Bool(locked))
-                if baby == Some(slot::AGEABLE_BABY) && finalize::ageable(species) =>
-            {
-                m.extra.age_locked = *locked
             }
             _ => {}
         }
@@ -316,20 +236,9 @@ pub(in crate::game) fn apply(
             (Species::Fox, slot::FOX_FLAGS, Value::Byte(flags)) => {
                 m.extra.ints[0] = i32::from(*flags as u8);
             }
-            // Sheep.DATA_WOOL_ID: the colour in the low nibble, 16 sheared.
+            // Sheep.DATA_WOOL_ID: the colour in the low nibble (16, sheared, stays in the slot).
             (Species::Sheep, slot::SHEEP_WOOL, Value::Byte(wool)) => {
                 m.extra.color = (*wool & 15) as u8;
-                m.extra.sheared = wool & 16 != 0;
-            }
-            // SnowGolem.DATA_PUMPKIN_ID: 16 while the pumpkin is on.
-            (Species::SnowGolem, slot::SNOW_GOLEM_PUMPKIN, Value::Byte(flags)) => {
-                m.extra.sheared = flags & 16 == 0;
-            }
-            (Species::Bogged, slot::BOGGED_SHEARED, Value::Bool(sheared)) => {
-                m.extra.sheared = *sheared;
-            }
-            (Species::Tadpole, slot::TADPOLE_AGE_LOCKED, Value::Bool(locked)) => {
-                m.extra.age_locked = *locked;
             }
             // MushroomCow.DATA_TYPE: 0 red, 1 brown.
             (Species::Mooshroom, slot::MOOSHROOM_TYPE, Value::Int(variant)) => {
@@ -354,12 +263,6 @@ pub(in crate::game) fn apply(
                 m.extra.tame = flags & 4 != 0;
             }
             (Species::Cat, slot::CAT_LYING, Value::Bool(lying)) => m.extra.flag = *lying,
-            (Species::Cat, slot::CAT_RELAX_ONE, Value::Bool(relaxing)) => {
-                m.extra.relax_one = *relaxing;
-            }
-            (Species::Ocelot, slot::OCELOT_TRUSTING, Value::Bool(trusting)) => {
-                m.extra.trusting = *trusting;
-            }
             // Wolf.DATA_INTERESTED_ID: begging, which tilts the head.
             (Species::Wolf, slot::WOLF_INTERESTED, Value::Bool(begging)) => m.extra.flag = *begging,
             (Species::Wolf, slot::WOLF_COLLAR, Value::Int(c))
@@ -390,17 +293,9 @@ pub(in crate::game) fn apply(
             // Enderman.DATA_CREEPY: the open mouth and raised head of an angry enderman.
             (Species::Enderman, slot::ENDERMAN_CREEPY, Value::Bool(creepy)) => {
                 m.extra.flag = *creepy;
-                if m.extra.flag2 {
-                    stare_sound = sunrise_sim::mobs::enderman::stare_sound(m, base);
-                }
             }
             (Species::Enderman, slot::ENDERMAN_STARED_AT, Value::Bool(stared)) => {
                 m.extra.flag2 = *stared;
-            }
-            (Species::Warden, slot::WARDEN_ANGER, Value::Int(anger)) => {
-                if let Some(st) = m.extra.warden.as_mut() {
-                    st.client_anger = *anger;
-                }
             }
             (Species::Sniffer, slot::SNIFFER_STATE, Value::Id(state)) => {
                 if let Some(state) = by_id(ById::Zero, *state, 7) {
@@ -411,13 +306,6 @@ pub(in crate::game) fn apply(
                 if let Some(state) = by_id(ById::Zero, *state, 4) {
                     armadillo::set_state(m, state);
                 }
-            }
-            // Goat.DATA_HAS_LEFT_HORN and DATA_HAS_RIGHT_HORN: the model hides a lost horn.
-            (Species::Goat, slot::GOAT_LEFT_HORN, Value::Bool(has)) => {
-                m.extra.lost_horns[0] = !*has;
-            }
-            (Species::Goat, slot::GOAT_RIGHT_HORN, Value::Bool(has)) => {
-                m.extra.lost_horns[1] = !*has;
             }
             (Species::Shulker, slot::SHULKER_FACE, Value::Id(face)) => {
                 m.extra.variant3 = by_id(ById::Wrap, *face, 6).unwrap_or_default();
@@ -468,11 +356,6 @@ pub(in crate::game) fn apply(
                 m.extra.variant = by_id(ById::Wrap, v & 0xFF, 7).unwrap_or_default();
                 m.extra.variant2 = by_id(ById::Wrap, (v >> 8) & 0xFF, 5).unwrap_or_default();
             }
-            (
-                Species::Donkey | Species::Mule | Species::Llama | Species::TraderLlama,
-                slot::CHESTED_HORSE_CHEST,
-                Value::Bool(chested),
-            ) => m.extra.chested = *chested,
             (Species::Llama | Species::TraderLlama, slot::LLAMA_STRENGTH, Value::Int(strength)) => {
                 if let Some(strength) = by_id(ById::Throw, *strength - 1, 5) {
                     m.extra.variant2 = strength + 1;
@@ -523,10 +406,6 @@ pub(in crate::game) fn apply(
             // AbstractHorse.DATA_ID_FLAGS: eating 16 and standing 32, which `sync::client_tick` animates.
             (s, slot::HORSE_FLAGS, Value::Byte(flags)) if equine::grazes(s) => {
                 equine::set_flags(m, *flags as u8);
-            }
-            // Enderman.DATA_CARRY_STATE (0 for none): the block it holds.
-            (Species::Enderman, slot::ENDERMAN_CARRY, Value::Id(state)) => {
-                m.extra.carried = (*state > 0).then_some(BlockStateId(*state as u32));
             }
             // Zombie.DATA_DROWNED_CONVERSION_ID: the conversion's shaking.
             (Species::Zombie | Species::Husk, slot::ZOMBIE_CONVERTING, Value::Bool(converting)) => {
@@ -603,22 +482,44 @@ pub(in crate::game) fn apply(
             | (Species::ZombieVillager, slot::ZOMBIE_VILLAGER_DATA, Value::Ids(data)) => {
                 villager_data(m, data, builtin);
             }
-            // Mannequin.DATA_PROFILE: whose skin it wears; update_remote_skins resolves it.
-            (Species::Mannequin, slot::MANNEQUIN_PROFILE, Value::Profile(profile)) => {
-                m.profile = Some(profile.clone());
-            }
-            (Species::Mannequin, slot::MANNEQUIN_IMMOVABLE, Value::Bool(immovable)) => {
-                m.extra.immovable = *immovable;
-            }
-            // Mannequin.DATA_DESCRIPTION: an empty one is hidden.
-            (Species::Mannequin, slot::MANNEQUIN_DESCRIPTION, Value::OptText(description)) => {
-                m.extra.description =
-                    sunrise_sim::mobs::MannequinDescription::from_component(description.as_ref());
-            }
             _ => {}
         }
     }
-    stare_sound
+}
+
+/// The row state one assigned entry drives from the replica's slots: an illusioner's mirror images follow its invisible flag.
+pub(in crate::game) fn apply_from_slots(
+    m: &mut Mob,
+    index: u8,
+    store: &EntityStore<ClientOccupant>,
+    key: EntityKey,
+) {
+    if index != slot::SHARED_FLAGS || m.species() != Species::Illusioner {
+        return;
+    }
+    let (Some(base), Some(cold), Some(body)) = (store.base(key), store.cold(key), store.body(key))
+    else {
+        return;
+    };
+    // The replica's slots come from the wire: the lent set only carries the effect bookkeeping.
+    let Some(mut work) = MobSyncedWork::lend(base, cold, body) else {
+        return;
+    };
+    let invisible = work.invisible();
+    illusioner::set_invisible(m, &mut work, invisible);
+}
+
+/// `EnderMan.onSyncedDataUpdated(DATA_CREEPY)` on a client: where the stare sound plays, once stared at.
+pub(in crate::game) fn stare_on_creepy(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+) -> Option<[f64; 3]> {
+    if m.extra.flag2 {
+        enderman::stare_sound(m, base, synced)
+    } else {
+        None
+    }
 }
 
 /// The entry index of the synced baby flag for `species`, from the generated class accessors.
@@ -645,50 +546,16 @@ fn tropical_fish(m: &mut Mob, packed: i32) {
     m.extra.variant3 = ((packed >> 24) & 0xFF) as u8 & 15;
 }
 
-/// The registry-entry variants and a wolf's anger end of one SetEntityData packet; `game_time` is the client level's.
-pub fn apply_registry_data(m: &mut Mob, values: &[(u8, i32, Value)], game_time: i64) {
-    let species = m.species();
-    fn variant<T>(id: &i32) -> Option<sunrise_sim::lan::data::RegistryRef<T>> {
-        Some(sunrise_sim::lan::data::RegistryRef::new(*id as u32))
+/// A wolf's anger end of one SetEntityData packet as the time left; `game_time` is the client level's.
+pub fn apply_anger_end(m: &mut Mob, values: &[(u8, i32, Value)], game_time: i64) {
+    if m.species() != Species::Wolf {
+        return;
     }
     for (index, _, value) in values {
-        match (species, *index, value) {
-            (Species::Cat, slot::CAT_VARIANT, Value::Id(id)) => m.extra.cat_variant = variant(id),
-            (Species::Cat, slot::CAT_SOUND_VARIANT, Value::Id(id)) => {
-                m.extra.cat_sound_variant = variant(id);
-            }
-            (Species::Wolf, slot::WOLF_VARIANT, Value::Id(id)) => {
-                m.extra.wolf_variant = variant(id)
-            }
-            (Species::Wolf, slot::WOLF_SOUND_VARIANT, Value::Id(id)) => {
-                m.extra.wolf_sound_variant = variant(id);
-            }
-            (Species::Frog, slot::FROG_VARIANT, Value::Id(id)) => {
-                m.extra.frog_variant = variant(id)
-            }
-            (Species::Pig, slot::PIG_VARIANT, Value::Id(id)) => m.extra.pig_variant = variant(id),
-            (Species::Pig, slot::PIG_SOUND_VARIANT, Value::Id(id)) => {
-                m.extra.pig_sound_variant = variant(id);
-            }
-            (Species::Cow, slot::COW_VARIANT, Value::Id(id)) => m.extra.cow_variant = variant(id),
-            (Species::Cow, slot::COW_SOUND_VARIANT, Value::Id(id)) => {
-                m.extra.cow_sound_variant = variant(id);
-            }
-            (Species::Chicken, slot::CHICKEN_VARIANT, Value::Id(id)) => {
-                m.extra.chicken_variant = variant(id);
-            }
-            (Species::Chicken, slot::CHICKEN_SOUND_VARIANT, Value::Id(id)) => {
-                m.extra.chicken_sound_variant = variant(id);
-            }
-            (Species::ZombieNautilus, slot::ZOMBIE_NAUTILUS_VARIANT, Value::Id(id)) => {
-                m.extra.zombie_nautilus_variant = variant(id);
-            }
-            // Wolf.DATA_ANGER_END_TIME: the angry texture while it lies ahead.
-            (Species::Wolf, slot::WOLF_ANGER_END, Value::Long(end)) => {
-                // fallback: a remaining time saturates, it is not a wire id
-                m.extra.anger = (end - game_time).clamp(0, i64::from(i32::MAX)) as i32;
-            }
-            _ => {}
+        // Wolf.DATA_ANGER_END_TIME: the angry texture while it lies ahead.
+        if let (slot::WOLF_ANGER_END, Value::Long(end)) = (*index, value) {
+            // fallback: a remaining time saturates, it is not a wire id
+            m.extra.anger = (end - game_time).clamp(0, i64::from(i32::MAX)) as i32;
         }
     }
 }
@@ -702,18 +569,14 @@ fn shoulder_parrot(id: i32) -> Option<i32> {
     }
 }
 
-/// What another player's pose draws from: gliding, the pose, Riptide's spin and the shoulder parrots.
+/// What another player's pose draws from beside its slots: the pose and the shoulder parrots.
 fn player_poses(m: &mut Mob, values: &[(u8, i32, Value)]) {
     for (index, _, value) in values {
         match (*index, value) {
-            (slot::SHARED_FLAGS, Value::Byte(flags)) => m.extra.fall_flying = flags & -128 != 0,
             (slot::POSE, Value::Id(pose)) => {
                 if let Some(pose) = by_id(ById::Zero, *pose, 18) {
                     m.extra.synced_pose = pose;
                 }
-            }
-            (slot::LIVING_FLAGS, Value::Byte(flags)) => {
-                m.extra.auto_spin_attack = flags & 4 != 0;
             }
             (slot::SHOULDER_PARROT_LEFT, Value::Id(v)) => {
                 m.extra.shoulder_parrots[0] = shoulder_parrot(*v);
@@ -787,7 +650,7 @@ impl ClientGame<'_> {
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return;
         };
-        let stare_sound = crate::game::client_side::villager_client_client::receive(
+        crate::game::client_side::villager_client_client::receive(
             m,
             &base,
             values,
@@ -795,49 +658,35 @@ impl ClientGame<'_> {
             r.entity_id,
             &professions,
         );
-        apply_registry_data(m, values, self.level_data.game_time);
-        if let Some(pos) = sleeping_pos {
-            m.extra.sleeping_pos = pos;
-            if pos.is_some()
-                && let Some(at) = sleep_at
-            {
-                // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): setPosToBed.
-                let mut edit = self.client.replica_store.edit();
-                edit.set_position(ClientOccupant(key), at);
-                edit.commit();
-            }
+        for (index, _, _) in values {
+            apply_from_slots(m, *index, &self.client.replica_store, key);
+        }
+        apply_anger_end(m, values, self.level_data.game_time);
+        if let Some(at) = sleep_at {
+            // LivingEntity.onSyncedDataUpdated(SLEEPING_POS_ID): setPosToBed.
+            let mut edit = self.client.replica_store.edit();
+            edit.set_position(ClientOccupant(key), at);
+            edit.commit();
         }
         if let Some(code) = bed
             && m.species() == Species::Villager
         {
             m.extra.ints[1] = code;
         }
-        let (health, no_ai, ghast) = (m.health, m.no_ai, m.species() == Species::HappyGhast);
-        if let Some(fact) = self.client.endpoint_facts.get_mut(key) {
+        if m.species() == Species::HappyGhast
+            && let Some(fact) = self.client.endpoint_facts.get_mut(key)
+        {
             for (index, _, value) in values {
-                match value {
-                    Value::Float(_) if *index == slot::HEALTH => {
-                        fact.dead_or_dying = health <= 0.0;
-                    }
-                    Value::Byte(_) if *index == slot::MOB_FLAGS => {
-                        fact.no_ai = no_ai;
-                    }
-                    Value::Bool(still) if ghast && *index == slot::HAPPY_GHAST_STAYS_STILL => {
-                        fact.on_still_timeout = *still;
-                    }
-                    _ => {}
+                if let (slot::HAPPY_GHAST_STAYS_STILL, Value::Bool(still)) = (*index, value) {
+                    fact.on_still_timeout = *still;
                 }
             }
-        }
-        if let Some(at) = stare_sound {
-            self.play_audio_unshared(lp, "minecraft:entity.enderman.stare", Some(at), 2.5, 1.0);
         }
     }
 }
 
 /// A mob as a client constructs it before its data arrives: the synched defaults the server leaves out.
 pub(in crate::game) fn client_defaults(m: &mut Mob) {
-    m.air = m.max_air_supply();
     // AgeableMob.getAge reads the synced baby flag as -1 or 1 on the client.
     if finalize::ageable(m.species()) && can_be_a_baby(m.species()) {
         m.extra.age = 1;
@@ -942,13 +791,103 @@ pub mod tests {
 #[cfg(any(test, feature = "parity-fixtures"))]
 pub mod tests {
     use super::*;
+    use crate::game::client_side::remote_client::packets_entity::assign_replica_entry;
+    use crate::game::client_side::replicas::{Client, run_on_assign};
     use sunrise_protocol::entity_data::serializer as s;
     use sunrise_sim::lan::entity::EntityState;
     use sunrise_sim::lan::track::{DataEntry, PairingSnapshot};
-    use sunrise_sim::store::classes_generated::{EntityC, RaiderC, WitchC};
+    use sunrise_sim::mobs::mob_synced_ref;
+    use sunrise_sim::store::classes_generated::{EffectId, EntityC, RaiderC, WitchC};
+    use sunrise_sim::store::cold::ColdBase;
+    use sunrise_sim::store::entity_store::FamilyBody;
+    use sunrise_sim::store::synced::SyncedEffects;
 
     pub fn fixture_mob(kind: &str) -> Mob {
         super::fixture_mob_impl(kind)
+    }
+
+    /// The `onSyncedDataUpdated` effects one assigned entry runs.
+    #[derive(Default)]
+    struct Fired(Vec<EffectId>);
+
+    impl SyncedEffects<Client, ClientOccupant> for Fired {
+        fn run_effect(&mut self, _at: ClientOccupant, effect: EffectId) {
+            self.0.push(effect);
+        }
+    }
+
+    /// One mob replica fed as `assign_entity_data_entry` feeds it: each entry reaches the store, then the row and its effects.
+    pub struct Replica {
+        pub mob: Mob,
+        pub store: EntityStore<ClientOccupant>,
+        pub key: EntityKey,
+    }
+
+    impl Replica {
+        /// `mob` admitted at `base` with the slots its constructor defines.
+        pub fn spawn(mob: Mob, mut base: EntityBase) -> Self {
+            let mut store = EntityStore::<ClientOccupant>::new(
+                sunrise_sim::store::level_lifetime::LevelLives::default()
+                    .open(sunrise_core::LevelKey::OVERWORLD),
+            );
+            let (mut cold, mut body) = (ColdBase::new(), FamilyBody::for_kind(base.kind));
+            MobSyncedWork::for_mob(&mob, None).install(&mob, &mut base, &mut cold, &mut body);
+            let bounds = mob.bounds_at(base.position());
+            let mut edit = store.edit();
+            let key = edit
+                .spawn_with_body(base, cold, bounds, body, true)
+                .expect("a fresh store has no clash");
+            edit.commit();
+            Self { mob, store, key }
+        }
+
+        /// `mob` admitted at the fixture base.
+        pub fn new(mob: Mob) -> Self {
+            let base = fixture_base(&mob);
+            Self::spawn(mob, base)
+        }
+
+        pub fn base(&self) -> EntityBase {
+            *self.store.base(self.key).expect("the replica's base")
+        }
+
+        pub fn synced(&self) -> MobSyncedRef<'_> {
+            mob_synced_ref(&self.store, self.key).expect("the replica's slots")
+        }
+
+        /// Assigns `values` in packet order; where the stare sound plays, when one does.
+        pub fn receive(
+            &mut self,
+            values: &[(u8, i32, Value)],
+            builtin: &Builtin,
+            local_entity: i32,
+        ) -> Option<[f64; 3]> {
+            let kind = self.mob.kind.type_key;
+            let mut stare = None;
+            for entry in values {
+                let slots = assign_replica_entry(&mut self.store, self.key, kind, entry)
+                    .expect("an entry of the kind's layout");
+                let mut fired = Fired::default();
+                for slot in slots.iter().flatten() {
+                    run_on_assign(&mut fired, ClientOccupant(self.key), slot);
+                }
+                let base = self.base();
+                super::apply(
+                    &mut self.mob,
+                    &base,
+                    std::slice::from_ref(entry),
+                    builtin,
+                    local_entity,
+                );
+                super::apply_from_slots(&mut self.mob, entry.0, &self.store, self.key);
+                if fired.0.contains(&EffectId::EndermanPlayStareSound) {
+                    let synced =
+                        mob_synced_ref(&self.store, self.key).expect("the replica's slots");
+                    stare = super::stare_on_creepy(&mut self.mob, &base, synced).or(stare);
+                }
+            }
+            stare
+        }
     }
 
     pub fn fixture_base(m: &Mob) -> EntityBase {
@@ -992,12 +931,10 @@ pub mod tests {
 
     #[test]
     fn enderman_stare_metadata_requests_one_local_sound_with_cooldown() {
-        let mut mob = fixture_mob("minecraft:enderman");
-        let base = fixture_base(&mob);
+        let mut mob = Replica::new(fixture_mob("minecraft:enderman"));
         let builtin = Builtin::default();
-        let apply = |mob: &mut Mob, values: &[(u8, i32, Value)]| {
-            super::apply(mob, &base, values, &builtin, 99)
-        };
+        let apply =
+            |mob: &mut Replica, values: &[(u8, i32, Value)]| mob.receive(values, &builtin, 99);
         assert_eq!(
             apply(&mut mob, &[(18, s::BOOLEAN, Value::Bool(true))]),
             None
@@ -1006,30 +943,33 @@ pub mod tests {
             apply(&mut mob, &[(17, s::BOOLEAN, Value::Bool(true))]),
             Some([0.0, 1.5, 0.0])
         );
-        mob.age = 399;
+        mob.mob.age = 399;
         assert_eq!(
             apply(&mut mob, &[(17, s::BOOLEAN, Value::Bool(false))]),
             None
         );
-        mob.age = 400;
+        mob.mob.age = 400;
         assert_eq!(
             apply(&mut mob, &[(17, s::BOOLEAN, Value::Bool(true))]),
             Some([0.0, 1.5, 0.0])
         );
-        mob.age = 800;
-        mob.silent = true;
+        mob.mob.age = 800;
+        // Entity.DATA_SILENT (4).
+        assert_eq!(apply(&mut mob, &[(4, s::BOOLEAN, Value::Bool(true))]), None);
         assert_eq!(
             apply(&mut mob, &[(17, s::BOOLEAN, Value::Bool(false))]),
             None
         );
-        mob.silent = false;
+        assert_eq!(
+            apply(&mut mob, &[(4, s::BOOLEAN, Value::Bool(false))]),
+            None
+        );
         assert_eq!(
             apply(&mut mob, &[(17, s::BOOLEAN, Value::Bool(true))]),
             None
         );
-        mob.age = 1200;
-        // Entries are assigned in packet order: a clear of creepy still sees
-        // the previous stared-at flag before the following clear of index 18.
+        mob.mob.age = 1200;
+        // Entries are assigned in packet order: a clear of creepy still sees the previous stared-at flag.
         assert!(
             apply(
                 &mut mob,
@@ -1056,12 +996,10 @@ pub mod tests {
                 "dolphin" => 4800,
                 _ => 300,
             };
-            assert_eq!(mob.air, max, "initial air: {kind}");
-            let base = fixture_base(&mob);
+            let mut mob = Replica::new(mob);
+            assert_eq!(mob.synced().air(), max, "initial air: {kind}");
             for (air, frozen) in [(100, -3), (-20, 140), (max, 0)] {
-                let _ = super::apply(
-                    &mut mob,
-                    &base,
+                let _ = mob.receive(
                     &[
                         (1, s::INT, Value::Int(air)),
                         (7, s::INT, Value::Int(frozen)),
@@ -1069,7 +1007,12 @@ pub mod tests {
                     &Builtin::default(),
                     99,
                 );
-                assert_eq!((mob.air, mob.ticks_frozen), (air, frozen), "{kind}");
+                let synced = mob.synced();
+                assert_eq!(
+                    (synced.air(), synced.ticks_frozen()),
+                    (air, frozen),
+                    "{kind}"
+                );
             }
         }
     }
@@ -1078,10 +1021,10 @@ pub mod tests {
         use sunrise_protocol::{buf::Reader, packets::play::Clientbound};
         use sunrise_sim::lan::entity::{Entities, Riding, Tracker, Viewer};
         let name = format!("minecraft:{kind}");
-        let mut server = fixture_mob(&name);
+        let server = fixture_mob(&name);
         let mut client = fixture_mob(&name);
-        let client_base = fixture_base(&client);
         super::client_defaults(&mut client);
+        let mut client = Replica::new(client);
         let mut level = Entities::default();
         let mut tracker = Tracker::default();
         let chunks = [(0, 0)].into_iter().collect();
@@ -1095,8 +1038,6 @@ pub mod tests {
         let mut last = Vec::new();
         let mut trace = Vec::new();
         for &(air, frozen) in sequence {
-            server.air = air;
-            server.ticks_frozen = frozen;
             set_meta(
                 &mut state,
                 &mut last,
@@ -1104,13 +1045,13 @@ pub mod tests {
                     (
                         EntityC::DATA_TICKS_FROZEN.index(),
                         s::INT,
-                        Value::Int(server.ticks_frozen),
+                        Value::Int(frozen),
                         Value::Int(0),
                     ),
                     (
                         EntityC::DATA_AIR_SUPPLY_ID.index(),
                         s::INT,
-                        Value::Int(server.air),
+                        Value::Int(air),
                         Value::Int(server.max_air_supply()),
                     ),
                 ],
@@ -1153,13 +1094,7 @@ pub mod tests {
                             sent.push((*index, *value));
                         }
                     }
-                    let _ = super::apply(
-                        &mut client,
-                        &client_base,
-                        &data.values,
-                        &Builtin::default(),
-                        99,
-                    );
+                    let _ = client.receive(&data.values, &Builtin::default(), 99);
                 }
             }
             sent.sort_unstable_by_key(|v| v.0);
@@ -1171,7 +1106,8 @@ pub mod tests {
                     .collect::<Vec<_>>()
                     .join(",")
             };
-            trace.push(format!("{sent}:{},{}", client.air, client.ticks_frozen));
+            let synced = client.synced();
+            trace.push(format!("{sent}:{},{}", synced.air(), synced.ticks_frozen()));
         }
         trace
     }
@@ -1244,7 +1180,7 @@ pub mod tests {
             let mut m = fixture_mob(&format!("minecraft:{kind}"));
             let base = fixture_base(&m);
             for on in [true, false, true, false] {
-                let _ = super::apply(
+                super::apply(
                     &mut m,
                     &base,
                     &[(16, s::BOOLEAN, Value::Bool(on))],
@@ -1261,7 +1197,7 @@ pub mod tests {
         for kind in ["zombie", "cow"] {
             let mut m = fixture_mob(&format!("minecraft:{kind}"));
             let base = fixture_base(&m);
-            let _ = super::apply(
+            super::apply(
                 &mut m,
                 &base,
                 &[(16, s::BOOLEAN, Value::Bool(true))],
@@ -1369,7 +1305,7 @@ pub mod tests {
                             sent.push(*on);
                         }
                     }
-                    let _ = super::apply(
+                    super::apply(
                         &mut client,
                         &client_base,
                         &data.values,
@@ -1412,7 +1348,7 @@ pub mod tests {
         // A pillager's 17 is its crossbow charge, still.
         let mut pillager = fixture_mob("minecraft:pillager");
         let base = fixture_base(&pillager);
-        let _ = super::apply(
+        super::apply(
             &mut pillager,
             &base,
             &[(17, s::BOOLEAN, Value::Bool(true))],
@@ -1504,13 +1440,14 @@ pub mod tests {
         Builtin::load(&root().join("registries.json")).unwrap_or_default()
     }
 
-    fn apply_with(m: &mut Mob, base: &EntityBase, values: &[(u8, i32, Value)]) {
-        let _ = super::apply(m, base, values, &builtin(), 99);
-    }
-
     fn apply(m: &mut Mob, values: &[(u8, i32, Value)]) {
         let base = fixture_base(m);
-        apply_with(m, &base, values);
+        super::apply(m, &base, values, &builtin(), 99);
+    }
+
+    #[cfg(test)]
+    fn receive(r: &mut Replica, values: &[(u8, i32, Value)]) {
+        let _ = r.receive(values, &builtin(), 99);
     }
 
     #[cfg(test)]
@@ -1524,16 +1461,17 @@ pub mod tests {
 
     #[test]
     fn received_invisible_illusioner_hides_body() {
-        let Some(mut m) = mob("minecraft:illusioner") else {
+        let Some(m) = mob("minecraft:illusioner") else {
             return;
         };
-        apply(&mut m, &[(0, s::BYTE, Value::Byte(32))]);
+        let mut m = Replica::new(m);
+        receive(&mut m, &[(0, s::BYTE, Value::Byte(32))]);
         assert!(
-            m.is_invisible(),
+            m.synced().invisible(),
             "a received shared flag must hide the illusioner's body"
         );
-        apply(&mut m, &[(0, s::BYTE, Value::Byte(0))]);
-        assert!(!m.is_invisible());
+        receive(&mut m, &[(0, s::BYTE, Value::Byte(0))]);
+        assert!(!m.synced().invisible());
     }
 
     /// #2920: a server's horse is moved by its rider's client, which jumps
@@ -1613,13 +1551,18 @@ pub mod tests {
 
     #[test]
     fn a_sheep_takes_its_wool_and_a_calf_its_size() {
-        let Some(mut m) = mob("minecraft:sheep") else {
+        let Some(m) = mob("minecraft:sheep") else {
             return;
         };
-        apply(&mut m, &[(18, s::BYTE, Value::Byte(14 | 16))]);
-        assert_eq!((m.extra.color, m.extra.sheared), (14, true));
-        apply(&mut m, &[(18, s::BYTE, Value::Byte(0))]);
-        assert_eq!((m.extra.color, m.extra.sheared), (0, false));
+        let mut m = Replica::new(m);
+        let wool = |m: &Replica| {
+            let sheared = m.synced().species().and_then(|slots| slots.sheared());
+            (m.mob.extra.color, sheared)
+        };
+        receive(&mut m, &[(18, s::BYTE, Value::Byte(14 | 16))]);
+        assert_eq!(wool(&m), (14, Some(true)));
+        receive(&mut m, &[(18, s::BYTE, Value::Byte(0))]);
+        assert_eq!(wool(&m), (0, Some(false)));
         let mut calf = mob("minecraft:cow").unwrap();
         apply(&mut calf, &[(16, s::BOOLEAN, Value::Bool(true))]);
         assert!(calf.is_baby());
@@ -1721,46 +1664,50 @@ pub mod tests {
         let position = Vec3::new(1.0, 2.25, 3.0);
         let velocity = Vec3::new(0.2, 0.3, 0.4);
         let mut m = Mob::new(Arc::new(types.types.remove("minecraft:bat").unwrap()), 0.0);
-        let mut base = fixture_base_at(&m, position);
         assert!(bat::resting(&m));
         client_defaults(&mut m);
         assert!(!bat::resting(&m));
+        let mut base = fixture_base_at(&m, position);
         base.velocity = velocity;
-        m.age = 1;
-        bat::setup_animation_states(&mut m);
-        m.age = 4;
-        apply_with(&mut m, &base, &[(16, s::BYTE, Value::Byte(2))]);
-        bat::setup_animation_states(&mut m);
-        assert_eq!(m.anim.states[0].started, Some(1.0));
+        let mut r = Replica::spawn(m, base);
+        r.mob.age = 1;
+        bat::setup_animation_states(&mut r.mob);
+        r.mob.age = 4;
+        receive(&mut r, &[(16, s::BYTE, Value::Byte(2))]);
+        bat::setup_animation_states(&mut r.mob);
+        assert_eq!(r.mob.anim.states[0].started, Some(1.0));
 
         let curve = Animation::parse(&json!({"length": 1, "looping": true,
             "bones": {"right_wing": [{"target": "rotation", "keyframes":
                 [[0,[0,0,0],[0,0,0],"linear"],[1,[0,1,0],[0,1,0],"linear"]]}]}}));
         let animations = HashMap::from([("BatAnimation.BAT_FLYING".into(), curve)]);
-        let wing = |partial| {
+        let wing = |r: &Replica, partial: f32| {
+            let (m, base, synced) = (&r.mob, r.base(), r.synced());
             let mut poses = anim::Poses::new(models.model(&m.kind.id).unwrap());
             anim::setup(
-                &m,
+                m,
                 &base,
-                &anim::state(&m, None, false, partial),
+                synced,
+                &anim::state(m, synced, None, false, partial),
                 &mut poses,
                 &animations,
             );
             poses.get("right_wing")[4]
         };
-        assert!(wing(0.5) > wing(0.0));
+        assert!(wing(&r, 0.5) > wing(&r, 0.0));
 
-        m.age = 5;
-        apply_with(&mut m, &base, &[(16, s::BYTE, Value::Byte(3))]);
-        bat::setup_animation_states(&mut m);
-        assert!(bat::resting(&m));
-        assert_eq!(m.anim.states[0].started, None);
-        assert_eq!(m.anim.states[1].started, Some(5.0));
-        m.age = 7;
-        apply_with(&mut m, &base, &[(16, s::BYTE, Value::Byte(0))]);
-        bat::setup_animation_states(&mut m);
-        assert_eq!(m.anim.states[0].started, Some(7.0));
-        assert_eq!(m.anim.states[1].started, None);
+        r.mob.age = 5;
+        receive(&mut r, &[(16, s::BYTE, Value::Byte(3))]);
+        bat::setup_animation_states(&mut r.mob);
+        assert!(bat::resting(&r.mob));
+        assert_eq!(r.mob.anim.states[0].started, None);
+        assert_eq!(r.mob.anim.states[1].started, Some(5.0));
+        r.mob.age = 7;
+        receive(&mut r, &[(16, s::BYTE, Value::Byte(0))]);
+        bat::setup_animation_states(&mut r.mob);
+        assert_eq!(r.mob.anim.states[0].started, Some(7.0));
+        assert_eq!(r.mob.anim.states[1].started, None);
+        let base = r.base();
         assert_eq!((base.position(), base.velocity), (position, velocity));
     }
 
@@ -1787,37 +1734,39 @@ pub mod tests {
     #[test]
     fn a_wolf_tilts_its_head_while_the_server_says_it_begs() {
         use sunrise_sim::mobs::sync::client_tick;
-        let Some(mut m) = mob("minecraft:wolf") else {
+        let Some(m) = mob("minecraft:wolf") else {
             return;
         };
-        let base = fixture_base(&m);
-        apply_with(&mut m, &base, &[(20, s::BOOLEAN, Value::Bool(true))]);
-        client_tick(&mut m, &base, 0, &mut Vec::new());
-        assert!((m.anim.v[tame::INTEREST] - 0.4).abs() < 1e-6);
-        assert_eq!(m.anim.vo[tame::INTEREST], 0.0);
-        client_tick(&mut m, &base, 0, &mut Vec::new());
-        assert!((m.anim.v[tame::INTEREST] - 0.64).abs() < 1e-6);
-        assert!((m.anim.lerp(tame::INTEREST, 0.5) - 0.52).abs() < 1e-6);
+        let mut r = Replica::new(m);
+        let tick = |r: &mut Replica| {
+            let base = r.base();
+            let synced = mob_synced_ref(&r.store, r.key).expect("the replica's slots");
+            client_tick(&mut r.mob, &base, synced, 0, &mut Vec::new());
+        };
+        receive(&mut r, &[(20, s::BOOLEAN, Value::Bool(true))]);
+        tick(&mut r);
+        assert!((r.mob.anim.v[tame::INTEREST] - 0.4).abs() < 1e-6);
+        assert_eq!(r.mob.anim.vo[tame::INTEREST], 0.0);
+        tick(&mut r);
+        assert!((r.mob.anim.v[tame::INTEREST] - 0.64).abs() < 1e-6);
+        assert!((r.mob.anim.lerp(tame::INTEREST, 0.5) - 0.52).abs() < 1e-6);
         for _ in 0..30 {
-            client_tick(&mut m, &base, 0, &mut Vec::new());
+            tick(&mut r);
         }
-        assert!(m.anim.v[tame::INTEREST] > 0.999);
-        apply_with(&mut m, &base, &[(20, s::BOOLEAN, Value::Bool(false))]);
-        client_tick(&mut m, &base, 0, &mut Vec::new());
-        assert!(m.anim.v[tame::INTEREST] < 0.61);
+        assert!(r.mob.anim.v[tame::INTEREST] > 0.999);
+        receive(&mut r, &[(20, s::BOOLEAN, Value::Bool(false))]);
+        tick(&mut r);
+        assert!(r.mob.anim.v[tame::INTEREST] < 0.61);
         for _ in 0..30 {
-            client_tick(&mut m, &base, 0, &mut Vec::new());
+            tick(&mut r);
         }
-        assert!(m.anim.v[tame::INTEREST] < 0.001);
+        assert!(r.mob.anim.v[tame::INTEREST] < 0.001);
     }
 
     #[test]
     fn synced_flames_do_not_set_the_mob_fire_countdown() {
-        let mut m = fixture_mob("minecraft:slime");
-        let base = fixture_base(&m);
-        super::apply(
-            &mut m,
-            &base,
+        let mut m = Replica::new(fixture_mob("minecraft:slime"));
+        let _ = m.receive(
             &[
                 (0, s::BYTE, Value::Byte(1)),
                 (9, s::FLOAT, Value::Float(12.5)),
@@ -1826,20 +1775,26 @@ pub mod tests {
             &Builtin::default(),
             99,
         );
-        assert_eq!((m.fire_ticks, m.health, m.extra.size), (0, 12.5, 4));
+        assert_eq!(
+            (m.mob.fire_ticks, m.synced().health(), m.mob.extra.size),
+            (0, 12.5, 4)
+        );
     }
 
     #[test]
     fn mob_flags_turn_aggression_on_and_off() {
-        let Some(mut m) = mob("minecraft:vindicator") else {
+        let Some(m) = mob("minecraft:vindicator") else {
             return;
         };
-        apply(&mut m, &[(15, s::BYTE, Value::Byte(4 | 2))]);
-        assert!(m.ai.aggressive && m.extra.left_handed && !m.no_ai);
-        assert!(sunrise_sim::mobs::illager::shows_item(&m));
-        apply(&mut m, &[(15, s::BYTE, Value::Byte(0))]);
-        assert!(!m.ai.aggressive && !m.extra.left_handed);
-        assert!(!sunrise_sim::mobs::illager::shows_item(&m));
+        let mut m = Replica::new(m);
+        receive(&mut m, &[(15, s::BYTE, Value::Byte(4 | 2))]);
+        let synced = m.synced();
+        assert!(synced.aggressive() && synced.left_handed() && !synced.no_ai());
+        assert!(sunrise_sim::mobs::illager::shows_item(&m.mob, m.synced()));
+        receive(&mut m, &[(15, s::BYTE, Value::Byte(0))]);
+        let synced = m.synced();
+        assert!(!synced.aggressive() && !synced.left_handed());
+        assert!(!sunrise_sim::mobs::illager::shows_item(&m.mob, m.synced()));
     }
 
     #[test]
@@ -1897,34 +1852,37 @@ pub mod tests {
 
     #[test]
     fn the_mob_flags_drive_the_aggressive_poses() {
-        let Some(mut m) = mob("minecraft:skeleton") else {
+        let Some(m) = mob("minecraft:skeleton") else {
             return;
         };
-        apply(&mut m, &[(15, s::BYTE, Value::Byte(2 | 4))]);
-        assert!(m.ai.aggressive && m.extra.left_handed && !m.no_ai);
-        apply(&mut m, &[(15, s::BYTE, Value::Byte(0))]);
-        assert!(!m.ai.aggressive && !m.extra.left_handed);
+        let mut m = Replica::new(m);
+        receive(&mut m, &[(15, s::BYTE, Value::Byte(2 | 4))]);
+        let synced = m.synced();
+        assert!(synced.aggressive() && synced.left_handed() && !synced.no_ai());
+        receive(&mut m, &[(15, s::BYTE, Value::Byte(0))]);
+        let synced = m.synced();
+        assert!(!synced.aggressive() && !synced.left_handed());
     }
 
     #[test]
     fn the_living_flags_start_and_stop_a_mob_using_an_item() {
-        let Some(mut m) = mob("minecraft:skeleton") else {
+        let Some(m) = mob("minecraft:skeleton") else {
             return;
         };
-        apply(&mut m, &[(8, s::BYTE, Value::Byte(1))]);
-        assert_eq!(m.extra.using_item, 1);
-        assert!(!m.extra.using_off_hand);
+        let mut m = Replica::new(m);
+        receive(&mut m, &[(8, s::BYTE, Value::Byte(1))]);
+        assert_eq!(m.mob.extra.using_item, 1);
+        assert!(!m.synced().using_off_hand());
         // Using in the off hand: bit 0 for the use, bit 1 for the hand.
-        apply(&mut m, &[(8, s::BYTE, Value::Byte(3))]);
-        assert_eq!(m.extra.using_item, 1);
-        assert!(m.extra.using_off_hand);
-        // LivingEntity.stopUsingItem clears bit 0 only, so the stop of an
-        // off-hand use arrives as 2.
-        apply(&mut m, &[(8, s::BYTE, Value::Byte(2))]);
-        assert_eq!(m.extra.using_item, 0);
-        assert!(m.extra.using_off_hand);
-        apply(&mut m, &[(8, s::BYTE, Value::Byte(0))]);
-        assert_eq!(m.extra.using_item, 0);
+        receive(&mut m, &[(8, s::BYTE, Value::Byte(3))]);
+        assert_eq!(m.mob.extra.using_item, 1);
+        assert!(m.synced().using_off_hand());
+        // LivingEntity.stopUsingItem clears bit 0 only, so the stop of an off-hand use arrives as 2.
+        receive(&mut m, &[(8, s::BYTE, Value::Byte(2))]);
+        assert_eq!(m.mob.extra.using_item, 0);
+        assert!(m.synced().using_off_hand());
+        receive(&mut m, &[(8, s::BYTE, Value::Byte(0))]);
+        assert_eq!(m.mob.extra.using_item, 0);
     }
 
     /// LivingEntity.DATA_ARROW_COUNT_ID and DATA_STINGER_COUNT_ID of another
@@ -1932,14 +1890,16 @@ pub mod tests {
     #[test]
     fn stuck_arrows_and_stingers_are_kept() {
         for kind in ["minecraft:player", "minecraft:zombie"] {
-            let Some(mut m) = mob(kind) else {
+            let Some(m) = mob(kind) else {
                 return;
             };
-            apply(&mut m, &[(12, s::INT, Value::Int(4))]);
-            apply(&mut m, &[(13, s::INT, Value::Int(2))]);
-            assert_eq!((m.extra.stuck.arrows, m.extra.stuck.stingers), (4, 2));
-            apply(&mut m, &[(12, s::INT, Value::Int(0))]);
-            assert_eq!((m.extra.stuck.arrows, m.extra.stuck.stingers), (0, 2));
+            let mut m = Replica::new(m);
+            let stuck = |m: &Replica| (m.synced().arrows(), m.synced().stingers());
+            receive(&mut m, &[(12, s::INT, Value::Int(4))]);
+            receive(&mut m, &[(13, s::INT, Value::Int(2))]);
+            assert_eq!(stuck(&m), (4, 2));
+            receive(&mut m, &[(12, s::INT, Value::Int(0))]);
+            assert_eq!(stuck(&m), (0, 2));
         }
     }
 
@@ -1957,33 +1917,36 @@ pub mod tests {
 
     #[test]
     fn a_mannequin_exists_and_takes_its_profile() {
-        let Some(mut m) = mob("minecraft:mannequin") else {
+        let Some(m) = mob("minecraft:mannequin") else {
             return;
         };
         assert_eq!(&*m.kind.id, "minecraft:mannequin");
+        let mut m = Replica::new(m);
         let profile = sunrise_protocol::entity_data::Profile {
             name: Some("Gommunity".into()),
             uuid: Some(1),
             ..Default::default()
         };
-        apply(
+        receive(
             &mut m,
             &[(17, s::RESOLVABLE_PROFILE, Value::Profile(profile.clone()))],
         );
-        assert_eq!(m.profile, Some(profile));
+        assert_eq!(m.synced().profile(), Some(&profile));
     }
 
     /// `Ocelot.DATA_TRUSTING` (after AgeableMob's two).
     #[test]
     fn an_ocelot_takes_its_trusting_flag() {
-        let Some(mut m) = mob("minecraft:ocelot") else {
+        let Some(m) = mob("minecraft:ocelot") else {
             return;
         };
-        assert!(!m.extra.trusting);
-        apply(&mut m, &[(18, s::BOOLEAN, Value::Bool(true))]);
-        assert!(m.extra.trusting);
-        apply(&mut m, &[(18, s::BOOLEAN, Value::Bool(false))]);
-        assert!(!m.extra.trusting);
+        let mut m = Replica::new(m);
+        let trusting = |m: &Replica| m.synced().species().and_then(|slots| slots.trusting());
+        assert_eq!(trusting(&m), Some(false));
+        receive(&mut m, &[(18, s::BOOLEAN, Value::Bool(true))]);
+        assert_eq!(trusting(&m), Some(true));
+        receive(&mut m, &[(18, s::BOOLEAN, Value::Bool(false))]);
+        assert_eq!(trusting(&m), Some(false));
     }
 
     /// `Mannequin.DATA_IMMOVABLE` and `DATA_DESCRIPTION`: the default component is the default
@@ -1991,15 +1954,16 @@ pub mod tests {
     #[test]
     fn a_mannequin_takes_its_immovable_flag_and_description() {
         use sunrise_sim::mobs::MannequinDescription as D;
-        let Some(mut m) = mob("minecraft:mannequin") else {
+        let Some(m) = mob("minecraft:mannequin") else {
             return;
         };
+        let mut m = Replica::new(m);
         assert_eq!(
-            (m.extra.immovable, m.extra.description.clone()),
-            (false, D::Default)
+            (m.synced().immovable(), m.synced().description()),
+            (false, Some(D::Default))
         );
         let own = sunrise_protocol::text::literal("Guard");
-        apply(
+        receive(
             &mut m,
             &[
                 (18, s::BOOLEAN, Value::Bool(true)),
@@ -2007,17 +1971,17 @@ pub mod tests {
             ],
         );
         assert_eq!(
-            (m.extra.immovable, m.extra.description.clone()),
-            (true, D::Custom(own))
+            (m.synced().immovable(), m.synced().description()),
+            (true, Some(D::Custom(own)))
         );
-        apply(&mut m, &[(19, s::OPTIONAL_COMPONENT, Value::OptText(None))]);
-        assert_eq!(m.extra.description, D::Hidden);
+        receive(&mut m, &[(19, s::OPTIONAL_COMPONENT, Value::OptText(None))]);
+        assert_eq!(m.synced().description(), Some(D::Hidden));
         let default = D::Default.component();
-        apply(
+        receive(
             &mut m,
             &[(19, s::OPTIONAL_COMPONENT, Value::OptText(default))],
         );
-        assert_eq!(m.extra.description, D::Default);
+        assert_eq!(m.synced().description(), Some(D::Default));
     }
 
     /// `LivingEntity.getDimensions`: the pose's box times `minecraft:scale` —
@@ -2183,23 +2147,25 @@ pub mod tests {
             ("minecraft:strider", 0.55_f64),
         ] {
             let t = Arc::new(types.types.remove(kind).unwrap());
-            let mut m = Mob::new(t, 0.0);
-            let mut base = fixture_base(&m);
+            let mut replica = Replica::new(Mob::new(t, 0.0));
+            let mut base = replica.base();
+            let m = &mut replica.mob;
             m.attrs.speed = 0.25;
             m.extra.set_saddled(true);
             m.extra.counter = 5;
             m.extra.counter2 = 3;
             // The next entry (pig variant, strider suffocating) is not the boost.
-            apply(&mut m, &[(19, s::INT, Value::Int(TOTAL))]);
+            apply(m, &[(19, s::INT, Value::Int(TOTAL))]);
             assert_eq!((m.extra.counter, m.extra.counter2), (5, 3), "{kind}");
-            apply(&mut m, &[(18, s::INT, Value::Int(TOTAL))]);
+            apply(m, &[(18, s::INT, Value::Int(TOTAL))]);
             assert_eq!(m.extra.counter, 0, "{kind}: onSynced sets boostTime to 0");
             assert_eq!(m.extra.counter2, TOTAL, "{kind}: the synced total");
             m.rider = Some(equine::Rider {
                 steer: true,
                 ..Default::default()
             });
-            equine::ridden_step(&mut m, &mut base, &context);
+            let synced = mob_synced_ref(&replica.store, replica.key).expect("the replica's slots");
+            equine::ridden_step(m, &mut base, synced, &context);
             // tickBoost post-increments, then boostFactor reads boostTime 1.
             let boost = 1.0 + FACTOR * (1.0_f32 / TOTAL as f32 * std::f32::consts::PI).msin();
             let expected = (0.25_f64 * steer) as f32 * boost;

@@ -3,7 +3,7 @@
 //! follows the llama ahead), `TraderLlamaDefendWanderingTraderGoal` and the
 //! trader llama's despawn.
 use super::{
-    Mob, MobWorld, Seen, Species, Who,
+    Mob, MobSyncedRef, MobWorld, Seen, Species, Who,
     goals::{Cx, Goal, TARGET, TargetState, goal_clone, reduced, target_continue},
     llama::is_llama,
 };
@@ -187,6 +187,7 @@ impl Goal for FollowCaravan {
         let delta = to.normalize().scale((distance - 2.0).max(0.0));
         m.nav_move_to(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [at.x + delta.x, at.y + delta.y, at.z + delta.z],
             self.speed,
@@ -245,7 +246,7 @@ impl Goal for DefendTrader {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, self.attacker);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, self.attacker);
         if let Some(super::leash::Holder::Mob(id)) = m.extra.leash
             && let Some(owner) = cx.w.seen(id)
             && let Some((_, stamp)) = owner.hurt_by
@@ -255,13 +256,13 @@ impl Goal for DefendTrader {
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
     }
 }
 /// `TraderLlama.maybeDespawn`: counts down its own delay, or follows the
 /// trader's when led by one, unless tamed, led by something else, ridden,
 /// age-locked or kept.
-pub fn trader_llama_tick(m: &mut Mob, w: &MobWorld) {
+pub fn trader_llama_tick(m: &mut Mob, synced: MobSyncedRef<'_>, w: &MobWorld) {
     let trader = match m.extra.leash {
         Some(super::leash::Holder::Mob(id)) => w
             .seen(id)
@@ -270,7 +271,7 @@ pub fn trader_llama_tick(m: &mut Mob, w: &MobWorld) {
         _ => None,
     };
     let leashed_other = m.extra.leash.is_some() && trader.is_none();
-    if m.extra.tame || leashed_other || m.rider.is_some() || m.extra.age_locked || m.persistent {
+    if m.extra.tame || leashed_other || m.rider.is_some() || synced.age_locked() || m.persistent {
         return;
     }
     m.extra.ints[0] = trader.unwrap_or(m.extra.ints[0]) - 1;
@@ -329,6 +330,7 @@ mod defend_trader_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut llama.base,
+                    synced: &mut llama.synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,

@@ -170,10 +170,7 @@ impl crate::game::ServerGame<'_> {
             let _ = view.set(EntityC::DATA_CUSTOM_NAME, synced_name);
         });
         let lv = &mut lp.common.lv;
-        if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
-            m.custom_name = name.as_ref().map(Text::plain);
-            m.custom_name_text = name;
-        } else if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
+        if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
             a.custom_name = name;
         } else if let Some(f) = body_by_id_mut(&lv.store, &mut lv.bodies.item_frames, id) {
             f.custom_name = saved.clone();
@@ -197,8 +194,9 @@ impl crate::game::ServerGame<'_> {
             return Some(false);
         };
         Some(match t {
-            Target::Mob(_) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.mobs, id)
-                .is_some_and(|m| m.name_visible),
+            Target::Mob(_) => entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key))
+                .is_some_and(|synced| synced.name_visible()),
             Target::Stand(_) => {
                 body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.armor_stands, id)
                     .is_some_and(|a| a.name_visible)
@@ -227,9 +225,7 @@ impl crate::game::ServerGame<'_> {
             let _ = view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, visible);
         });
         let lv = &mut lp.common.lv;
-        if let Some(m) = body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
-            m.name_visible = visible;
-        } else if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
+        if let Some(a) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) {
             a.name_visible = visible;
         } else if let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) {
             row.custom_name_visible = visible;
@@ -342,11 +338,13 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-/// A mob's `Entity.getCustomName`: its styled name, else the plain name a spawn gave it.
-pub(in crate::game) fn mob_custom_name(mob: &sunrise_sim::mobs::Mob) -> Option<Text> {
-    mob.custom_name_text
-        .clone()
-        .or_else(|| mob.custom_name.as_deref().map(Text::literal))
+/// A mob's `Entity.getCustomName`: the styled name its synced slot holds.
+pub(in crate::game) fn mob_custom_name(
+    synced: sunrise_sim::mobs::MobSyncedRef<'_>,
+) -> Option<Text> {
+    synced
+        .custom_name()
+        .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)
 }
 
 /// The id of an entity whose custom name the game keeps and saves

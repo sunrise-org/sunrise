@@ -1,7 +1,7 @@
 //! Farm animals: pigs, cows, mooshrooms, sheep and chickens (`registerGoals`,
 //! chicken flapping and egg laying, sheep wool colours).
 use super::{
-    Mob, MobEvent, MobWorld, Species,
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species,
     goals::{
         Breed, EatBlock, Float, FollowParent, LookAtPlayer, Panic, RandomLookAround, Stroll, Tempt,
     },
@@ -74,6 +74,7 @@ pub fn register(m: &mut Mob) {
 pub fn chicken_ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     _w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
@@ -81,11 +82,16 @@ pub fn chicken_ai_step(
     if !m.ground.on_ground && base.velocity.y < 0.0 {
         base.velocity.y *= 0.6;
     }
-    chicken_egg_step(m, base, events);
+    chicken_egg_step(m, base, synced, events);
 }
 /// `Chicken.aiStep`: the server's egg timer runs even when NoAI skips goals.
-pub fn chicken_egg_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
-    if m.alive() && !m.is_baby() && !m.extra.jockey {
+pub fn chicken_egg_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
+    if synced.alive() && !m.is_baby() && !m.extra.jockey {
         m.extra.egg_time -= 1;
         if m.extra.egg_time <= 0 {
             let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
@@ -207,7 +213,7 @@ mod tests {
         m.extra.egg_time = 1;
         let mut oracle = m.random.clone();
         let mut events = Vec::new();
-        chicken_egg_step(&mut m.mob, &m.base, &mut events);
+        chicken_egg_step(&mut m.mob, &m.base, m.synced.read(), &mut events);
         let pitch = (oracle.next_float() - oracle.next_float()) * 0.2 + 1.0;
         let next = oracle.next_int_bound(6000).unwrap() + 6000;
         assert_eq!(m.extra.egg_time, next);
@@ -271,7 +277,7 @@ mod sheep_colour_save_tests {
             ),
             ("Color", Tag::Byte(99)),
         ]);
-        let (_, m) = crate::entity_nbt::mob_from_nbt(&tag, &types, 1, None).unwrap();
+        let (_, m, _) = crate::entity_nbt::mob_from_nbt(&tag, &types, 1, None).unwrap();
         assert_eq!(m.extra.color, 0, "an unknown dye id is white");
         // Codec.BYTE takes an int tag's low byte: 259 is 3, light blue.
         assert_eq!(saved_color(Some(&Tag::Int(259))), 3);

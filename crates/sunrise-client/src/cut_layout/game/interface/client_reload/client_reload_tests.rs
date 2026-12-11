@@ -1154,11 +1154,12 @@ fn an_arm_pose_answer_replaces_the_pose_the_item_gives() {
             ] {
                 m.extra.set_slot_stack(slot, Some(stick.clone()));
             }
-            assert_eq!(game.held_arm_poses(lp, 1, &m), [None, None]);
+            let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&m, None);
+            assert_eq!(game.held_arm_poses(lp, 1, &m, synced.read()), [None, None]);
             let mods = vec![ModEntry::new("horn", Box::new(Horn))].into();
             with_mods(mods, || {
                 assert_eq!(
-                    game.held_arm_poses(lp, 1, &m),
+                    game.held_arm_poses(lp, 1, &m, synced.read()),
                     [Some(sunrise_core::arm_pose::ArmPose::TootHorn), None]
                 );
             });
@@ -1623,15 +1624,15 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
         }
     }
     fn arms(
-        m: &Mob,
-        base: &sunrise_sim::store::base::EntityBase,
+        read: sunrise_sim::mobs::MobRead<'_>,
         models: &sunrise_client::mobs_render::ClientMobModels,
     ) -> [[f32; 9]; 2] {
-        let mut poses = Poses::new(models.model(&m.kind.id).unwrap());
+        let mut poses = Poses::new(models.model(&read.mob.kind.id).unwrap());
         anim::setup(
-            m,
-            base,
-            &anim::state(m, None, false, 0.0),
+            read.mob,
+            read.base,
+            read.synced,
+            &anim::state(read.mob, read.synced, None, false, 0.0),
             &mut poses,
             &HashMap::new(),
         );
@@ -1651,6 +1652,7 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
             game.tick_player_model(lp);
             let own_before = anim::humanoid_arm_poses(
                 game.client.player_model.as_ref().unwrap(),
+                game.client.player_model_synced.as_ref().unwrap().read(),
                 [None; 2],
                 0.0,
             );
@@ -1697,15 +1699,35 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
             let mut brush = ItemStack::new("minecraft:brush", 3);
             brush.damage = 9;
             m.extra.set_slot_stack(OFFHAND, Some(brush));
-            m.extra.main_hand_left = true;
             m.extra.using_item = 12;
-            m.extra.using_off_hand = true;
+            let store = &game.client.replica_store;
+            let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+                store.base(keys[0]).unwrap(),
+                store.cold(keys[0]).unwrap(),
+                store.body(keys[0]).unwrap(),
+            )
+            .unwrap();
+            work.set_main_hand_left(true);
+            work.set_using_off_hand(true);
+            let mut edit = game.client.replica_store.edit();
+            let mut synced = edit
+                .synced(sunrise_sim::store::occupant::ClientOccupant(keys[0]))
+                .unwrap();
+            work.write_back(lp.common.lv.bodies.mobs.get(keys[0]).unwrap(), &mut synced);
+            edit.commit();
             let baseline: Vec<_> = {
                 let models = game.client_res().client_mob_models();
                 keys.iter()
                     .map(|&k| {
-                        let base = *game.client.replica_store.view().base(k).unwrap();
-                        arms(lp.common.lv.bodies.mobs.get(k).unwrap(), &base, models)
+                        arms(
+                            sunrise_sim::mobs::mob_read(
+                                &lp.common.lv.bodies.mobs,
+                                &game.client.replica_store,
+                                k,
+                            )
+                            .unwrap(),
+                            models,
+                        )
                     })
                     .collect()
             };
@@ -1715,8 +1737,15 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
                 assert_eq!(
                     keys.iter()
                         .map(|&k| {
-                            let base = *game.client.replica_store.view().base(k).unwrap();
-                            arms(lp.common.lv.bodies.mobs.get(k).unwrap(), &base, models)
+                            arms(
+                                sunrise_sim::mobs::mob_read(
+                                    &lp.common.lv.bodies.mobs,
+                                    &game.client.replica_store,
+                                    k,
+                                )
+                                .unwrap(),
+                                models,
+                            )
                         })
                         .collect::<Vec<_>>(),
                     baseline
@@ -1740,30 +1769,42 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
                     );
                     {
                         let models = game.client_res().client_mob_models();
-                        let base = *game.client.replica_store.view().base(keys[0]).unwrap();
                         let posed = arms(
-                            lp.common.lv.bodies.mobs.get(keys[0]).unwrap(),
-                            &base,
+                            sunrise_sim::mobs::mob_read(
+                                &lp.common.lv.bodies.mobs,
+                                &game.client.replica_store,
+                                keys[0],
+                            )
+                            .unwrap(),
                             models,
                         );
                         assert!((posed[1][3] + std::f32::consts::PI).abs() < 1e-6);
                         assert_ne!(posed, baseline[0]);
                         for (&k, expected) in keys[1..].iter().zip(&baseline[1..]) {
-                            let base = *game.client.replica_store.view().base(k).unwrap();
-                            let m = lp.common.lv.bodies.mobs.get(k).unwrap();
-                            assert_eq!(arms(m, &base, models), *expected);
+                            let read = sunrise_sim::mobs::mob_read(
+                                &lp.common.lv.bodies.mobs,
+                                &game.client.replica_store,
+                                k,
+                            )
+                            .unwrap();
+                            assert_eq!(arms(read, models), *expected);
                         }
                     }
                     let empty = Mob::new(
                         lp.common.lv.bodies.mobs.get(keys[0]).unwrap().kind.clone(),
                         0.0,
                     );
-                    assert_eq!(game.held_arm_poses(lp, 60, &empty), [None; 2]);
+                    let empty_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&empty, None);
+                    assert_eq!(
+                        game.held_arm_poses(lp, 60, &empty, empty_synced.read()),
+                        [None; 2]
+                    );
                     // The local player's extraction also exposes its actual off-hand stack.
                     game.extract_player_arm_pose(lp);
                     let own = game.client.player_model.as_ref().unwrap();
+                    let own_synced = game.client.player_model_synced.as_ref().unwrap().read();
                     assert_eq!(
-                        anim::humanoid_arm_poses(own, own.extra.held_arm_pose, 0.0),
+                        anim::humanoid_arm_poses(own, own_synced, own.extra.held_arm_pose, 0.0),
                         own_before
                     );
                 },
@@ -1774,8 +1815,15 @@ fn humanoid_arm_pose_mod_reads_mob_state_and_changes_the_model() {
             assert_eq!(
                 keys.iter()
                     .map(|&k| {
-                        let base = *game.client.replica_store.view().base(k).unwrap();
-                        arms(lp.common.lv.bodies.mobs.get(k).unwrap(), &base, models)
+                        arms(
+                            sunrise_sim::mobs::mob_read(
+                                &lp.common.lv.bodies.mobs,
+                                &game.client.replica_store,
+                                k,
+                            )
+                            .unwrap(),
+                            models,
+                        )
                     })
                     .collect::<Vec<_>>(),
                 baseline

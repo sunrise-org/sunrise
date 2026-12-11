@@ -10,7 +10,7 @@ pub(crate) mod tests {
 
     use super::super::native_living_position::tests::floor_and_zombies;
 
-    use sunrise_sim::mobs::stuck::Stuck;
+    use sunrise_sim::mobs::stuck::StuckTimers;
 
     use mod_api::Hand;
 
@@ -82,11 +82,15 @@ pub(crate) mod tests {
                 assert!(game.living_set_stinger_count(lp, zombie, 2));
                 assert!(game.living_set_arrow_removal_ticks(lp, zombie, 4));
                 assert!(game.living_set_stinger_removal_ticks(lp, zombie, 5));
+                let counts = sunrise_sim::mobs::mob_synced_ref(
+                    &lp.common.lv.store,
+                    entity_key(lp, 12).unwrap(),
+                )
+                .unwrap();
+                assert_eq!((counts.arrows(), counts.stingers()), (3, 2));
                 assert_eq!(
                     mob_mut(lp, 12).extra.stuck,
-                    Stuck {
-                        arrows: 3,
-                        stingers: 2,
+                    StuckTimers {
                         remove_arrow_time: 4,
                         remove_stinger_time: 5,
                     }
@@ -143,7 +147,13 @@ pub(crate) mod tests {
                     20 * (30 - 2) - 1
                 );
                 // The other zombie has none of it.
-                assert_eq!(mob_mut(lp, 13).extra.stuck, Stuck::default());
+                assert_eq!(mob_mut(lp, 13).extra.stuck, StuckTimers::default());
+                let other = sunrise_sim::mobs::mob_synced_ref(
+                    &lp.common.lv.store,
+                    entity_key(lp, 13).unwrap(),
+                )
+                .unwrap();
+                assert_eq!((other.arrows(), other.stingers()), (0, 0));
             });
         });
     }

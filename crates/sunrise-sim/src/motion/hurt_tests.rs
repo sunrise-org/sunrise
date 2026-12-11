@@ -25,7 +25,9 @@ fn set_hook() -> (health::DamageHooks, fn(i32) -> Vec<(String, f32)>) {
             | Hurting::Dragon(e, s)
             | Hurting::ArmorStand(e, s)
             | Hurting::Entity(e, _, s) => (e, format!("{} {}", s.damage_type, s.causing)),
-            Hurting::Mob(_, base, source) => (base.id.get() as i32, format!("{:?}", source.kind)),
+            Hurting::Mob(_, base, _, source) => {
+                (base.id.get() as i32, format!("{:?}", source.kind))
+            }
         };
         if !matches!(entity, 9001..=9005 | 9011..=9013) {
             return false;

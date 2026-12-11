@@ -81,9 +81,10 @@ impl crate::game::ServerGame<'_> {
         // mob can be mutably borrowed alongside the shared MobWorld, just as
         // the mob tick does. No mod hook fires during pathfinding.
         self.with_lent_mobs(lp, |game, lp, mobs| {
-            mobs.row_mut(key).is_some_and(|(mob, base)| {
-                mob.nav_move_to(
-                    base,
+            mobs.row_mut(key).is_some_and(|t| {
+                t.mob.nav_move_to(
+                    t.base,
+                    t.synced.read(),
                     &crate::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
@@ -129,9 +130,10 @@ impl crate::game::ServerGame<'_> {
         // mob can be mutably borrowed alongside the shared MobWorld, as the
         // mob tick does. No mod hook fires during classification.
         let followed = self.with_lent_mobs(lp, |game, lp, mobs| {
-            mobs.row_mut(key).is_some_and(|(mob, base)| {
-                mob.nav_move_to_supplied(
-                    base,
+            mobs.row_mut(key).is_some_and(|t| {
+                t.mob.nav_move_to_supplied(
+                    t.base,
+                    t.synced.read(),
                     &crate::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,

@@ -10,7 +10,7 @@ use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCo
 use sunrise_items::items::ItemStack;
 use sunrise_protocol::entity_data::{Value, serializer};
 use sunrise_sim::lan::entity::States;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork, mob_synced_ref};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
 
@@ -52,8 +52,9 @@ fn an_items_and_a_mobs_no_gravity_reaches_the_tracker() {
             );
             // A pig and a dropped item with the flag, as a summon's `NoGravity:1b` loads them.
             let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-            let mut mob = Mob::new(kind, 0.0);
-            mob.no_gravity = true;
+            let mob = Mob::new(kind, 0.0);
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
+            synced.set_no_gravity(true);
             let base = EntityBase::new(
                 EntityId::new(101).unwrap(),
                 mob.kind.type_key,
@@ -61,7 +62,7 @@ fn an_items_and_a_mobs_no_gravity_reaches_the_tracker() {
                 Vec3::new(1.5, 70.0, 1.5),
                 DEFAULT_MAX_AIR,
             );
-            let pig_key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+            let pig_key = game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
             game.server.next_entity = 101;
             let stack = ItemStack::new("minecraft:diamond", 1);
             game.spawn_item(lp, stack, [2.5, 70.0, 1.5], [0.0; 3], 0);
@@ -72,7 +73,9 @@ fn an_items_and_a_mobs_no_gravity_reaches_the_tracker() {
             }
             let item_key = lp.common.lv.bodies.items.iter().next().unwrap().0;
             assert!(
-                lp.common.lv.bodies.mobs.get(pig_key).unwrap().no_gravity
+                mob_synced_ref(&lp.common.lv.store, pig_key)
+                    .unwrap()
+                    .no_gravity()
                     && lp.common.lv.bodies.items.get(item_key).unwrap().no_gravity
             );
             for id in [pig, item] {

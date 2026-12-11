@@ -3,6 +3,7 @@
 #![cfg(feature = "client")]
 use crate::game::{Audio, Settings, load_resources};
 use std::sync::Arc;
+use sunrise_client_gameplay::game::ClientGame;
 use sunrise_command::args::GameMode;
 use sunrise_core::geometry::Vec3;
 use sunrise_level::chunk::Chunk;
@@ -11,7 +12,8 @@ use sunrise_protocol::{
     entity_data::{Value, serializer},
     packets::play::{self, Clientbound as C},
 };
-use sunrise_sim::mobs::{Mob, MobTypes};
+use sunrise_sim::mobs::{Mob, MobSyncedWork, MobTypes};
+use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
 use {
     sunrise_gameplay_common::game::Options, sunrise_gameplay_common::game::Progress,
@@ -21,6 +23,26 @@ use {
 /// The prepared vanilla resources.
 fn root() -> std::path::PathBuf {
     crate::prepared_test_root::prepared_root(&[])
+}
+
+/// Applies `f` to replica `key`'s synced slots and writes them back as a server sync lands.
+fn write_replica_synced(
+    game: &mut ClientGame<'_>,
+    key: EntityKey,
+    row: &Mob,
+    f: impl FnOnce(&mut MobSyncedWork),
+) {
+    let store = &game.client.replica_store;
+    let mut work = MobSyncedWork::lend(
+        store.base(key).unwrap(),
+        store.cold(key).unwrap(),
+        store.body(key).unwrap(),
+    )
+    .unwrap();
+    f(&mut work);
+    let mut edit = game.client.replica_store.edit();
+    let mut synced = edit.synced(ClientOccupant(key)).unwrap();
+    work.write_back(row, &mut synced);
 }
 
 fn game<'a>(
@@ -108,11 +130,11 @@ fn a_spectator_sees_the_invisible_body() {
         let profile = game.client.remote.as_ref().unwrap().profile();
         let types = MobTypes::load(&root()).unwrap();
         let kind = Arc::new(types.types["minecraft:pig"].clone());
-        let mut pig = Mob::new(kind, 0.0);
-        pig.invisible = true;
+        let pig = Mob::new(kind, 0.0);
         let at = Vec3::ZERO;
         let key =
             game.admit_object_replica(lp, 1, pig.kind.type_key, at, [0.0, 0.0], pig.bounds_at(at));
+        write_replica_synced(game, key, &pig, |w| w.set_invisible(true));
         lp.common.lv.bodies.mobs.insert(key, pig);
         let camera = glam::DVec3::new(6.5, 65.0, 6.5);
 
@@ -202,7 +224,6 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     let mut mob = Mob::new(kind, 0.0);
     mob.age = 13;
     // Vanilla `IllusionerRenderer`'s `ItemInHandLayer` shows the bow only when aggressive or casting.
-    mob.ai.aggressive = true;
 
     let set_mode = |game: &mut sunrise_client_gameplay::game::ClientGame<'_>, lp: &mut sunrise_client_gameplay::game::ClientTurn, mode: GameMode| {
         game.handle_packet(lp, C::PlayerInfoUpdate(play::PlayerInfoUpdate {
@@ -251,6 +272,7 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     // Baseline: visible bare illusioner (both CPU and GPU-skinned positive control).
     let bare = mob.clone();
     let mob_key = game.admit_object_replica(lp, 1, bare.kind.type_key, Vec3::ZERO, [0.0, 0.0], bare.bounds_at(Vec3::ZERO));
+    write_replica_synced(game, mob_key, &bare, |w| w.set_aggressive(true));
     lp.common.lv.bodies.mobs.insert(mob_key, bare.clone());
     let (visible_body_only, bare_cpu_mats) = draw_mobs_at(game, lp, camera, false);
     assert!(bare_cpu_mats.is_empty());
@@ -406,12 +428,12 @@ fn an_invisible_illusioner_draws_four_mirrors_for_an_ordinary_player() {
     let head_verts = want_head_cpu_pos[0].len();
 
     // Invisible + scattered offsets: verify exact placements for both `skinning = false` and `true`.
-    mob.invisible = true;
     mob.extra.illusions = Some(illusioner::Illusions {
         ticks: 0,
         offsets: [offsets, offsets],
     });
     *lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap() = mob.clone();
+    write_replica_synced(game, mob_key, &mob, |w| w.set_invisible(true));
 
     for skinning in [false, true] {
         let (out, skin_mats) = draw_mobs_at(game, lp, camera, skinning);

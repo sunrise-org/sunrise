@@ -7,7 +7,8 @@
 //! living entity flags tell the clients (`write_back` / `sync_mob_species_mux`), so the arm and the
 //! spear are drawn charging for them as well.
 use super::{
-    Damage, DamageKind, Mob, MobEvent, MobWorld, Species, WeaponAttack, WeaponHit, Who,
+    Damage, DamageKind, Mob, MobEvent, MobSyncedWork, MobWorld, Species, WeaponAttack, WeaponHit,
+    Who,
     brain::Timed,
     goals::{Cx, Goal, LOOK, MOVE, goal_clone, reduced},
 };
@@ -40,7 +41,7 @@ pub fn is_using_item(m: &Mob) -> bool {
 /// `LivingEntity.startUsingItem` of a hand, false when it is empty or a use
 /// runs: the use of a kinetic weapon starts with a new `recentKineticEnemies`
 /// (`update_using_item` stabs with the main hand's).
-pub fn start_using_item(m: &mut Mob, off_hand: bool) -> bool {
+pub fn start_using_item(m: &mut Mob, synced: &mut MobSyncedWork, off_hand: bool) -> bool {
     let held = if off_hand {
         m.extra.off_hand_id()
     } else {
@@ -50,7 +51,7 @@ pub fn start_using_item(m: &mut Mob, off_hand: bool) -> bool {
         return false;
     }
     m.extra.using_item = 1;
-    m.extra.using_off_hand = off_hand;
+    synced.set_using_off_hand(off_hand);
     if !off_hand && main_hand_kinetic(m).is_some() {
         m.extra.stabbed = Some(Vec::new());
     }
@@ -453,6 +454,7 @@ impl SpearUse {
             if target_dist_sqr > f64::from(self.approach_distance_sq) {
                 m.nav_move_to_entity(
                     cx.base,
+                    cx.synced.read(),
                     cx.w,
                     [t.position.x, t.position.y, t.position.z],
                     1,
@@ -461,7 +463,7 @@ impl SpearUse {
                 return;
             }
             state.start_engagement(Self::kinetic_weapon_use_duration(m));
-            start_using_item(m, false);
+            start_using_item(m, cx.synced, false);
         }
         if state.tick_and_check_engagement() {
             stop_using_item(m);
@@ -480,6 +482,7 @@ impl SpearUse {
             if let Some(away) = state.away_pos {
                 m.nav_move_to(
                     cx.base,
+                    cx.synced.read(),
                     cx.w,
                     away,
                     speed_modifier * self.speed_modifier_when_repositioning,
@@ -494,6 +497,7 @@ impl SpearUse {
             } else {
                 m.nav_move_to_entity(
                     cx.base,
+                    cx.synced.read(),
                     cx.w,
                     [t.position.x, t.position.y, t.position.z],
                     1,
@@ -533,15 +537,15 @@ impl Goal for SpearUse {
     }
     /// `SpearUseGoal.start`: aggressive, with a new state.
     #[inline]
-    fn start(&mut self, m: &mut Mob, _: &mut Cx) {
-        m.ai.aggressive = true;
+    fn start(&mut self, _: &mut Mob, cx: &mut Cx) {
+        cx.synced.set_aggressive(true);
         self.state = Some(SpearUseState::new());
     }
     /// `SpearUseGoal.stop`: the navigation stops, the spear goes down.
     #[inline]
-    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         m.nav_stop();
-        m.ai.aggressive = false;
+        cx.synced.set_aggressive(false);
         self.state = None;
         stop_using_item(m);
     }
@@ -592,8 +596,8 @@ fn approach_check_extra_start_conditions(m: &Mob, w: &MobWorld) -> bool {
 }
 
 /// `SpearApproach.start`: aggressive, and the status is APPROACH.
-fn approach_start(m: &mut Mob) {
-    m.ai.aggressive = true;
+fn approach_start(m: &mut Mob, synced: &mut MobSyncedWork) {
+    synced.set_aggressive(true);
     m.extra.piglin.spear.status = Some(SpearStatus::Approach);
 }
 
@@ -614,6 +618,7 @@ fn approach_tick(m: &mut Mob, cx: &mut Cx) {
     look_at_target(m, [t.position.x, t.eye_y, t.position.z]);
     m.nav_move_to_entity(
         cx.base,
+        cx.synced.read(),
         cx.w,
         [t.position.x, t.position.y, t.position.z],
         1,
@@ -642,11 +647,11 @@ fn attack_kinetic_weapon_use_duration(m: &Mob) -> i32 {
 
 /// `SpearAttack.start`: aggressive, the charge lasts the weapon's use time,
 /// and the spear goes up.
-fn attack_start(m: &mut Mob) {
-    m.ai.aggressive = true;
+fn attack_start(m: &mut Mob, synced: &mut MobSyncedWork) {
+    synced.set_aggressive(true);
     m.extra.piglin.spear.engage_time = Some(attack_kinetic_weapon_use_duration(m));
     m.extra.piglin.spear.charge_position = None;
-    start_using_item(m, false);
+    start_using_item(m, synced, false);
 }
 
 /// `SpearAttack.canStillUse`: time left to charge and able to attack.
@@ -669,6 +674,7 @@ fn attack_tick(m: &mut Mob, cx: &mut Cx) {
     if let Some(away) = m.extra.piglin.spear.charge_position {
         m.nav_move_to(
             cx.base,
+            cx.synced.read(),
             cx.w,
             away,
             speed_modifier * PiglinSpear::SPEED_MODIFIER_WHEN_REPOSITIONING,
@@ -679,6 +685,7 @@ fn attack_tick(m: &mut Mob, cx: &mut Cx) {
     } else {
         m.nav_move_to_entity(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [t.position.x, t.position.y, t.position.z],
             1,
@@ -738,8 +745,8 @@ fn retreat_check_extra_start_conditions(m: &mut Mob, cx: &mut Cx) -> bool {
 }
 
 /// `SpearRetreat.start`: aggressive, with no time spent backing off yet.
-fn retreat_start(m: &mut Mob) {
-    m.ai.aggressive = true;
+fn retreat_start(m: &mut Mob, synced: &mut MobSyncedWork) {
+    synced.set_aggressive(true);
     m.extra.piglin.spear.fleeing_time = Some(0);
 }
 
@@ -762,6 +769,7 @@ fn retreat_tick(m: &mut Mob, cx: &mut Cx) {
     if let Some(away) = m.extra.piglin.spear.fleeing_position {
         m.nav_move_to(
             cx.base,
+            cx.synced.read(),
             cx.w,
             away,
             speed_modifier * PiglinSpear::SPEED_MODIFIER_WHEN_REPOSITIONING,
@@ -770,9 +778,9 @@ fn retreat_tick(m: &mut Mob, cx: &mut Cx) {
 }
 
 /// `SpearRetreat.stop`: the walk ends, the spear is down and the charge starts over.
-fn retreat_stop(m: &mut Mob) {
+fn retreat_stop(m: &mut Mob, synced: &mut MobSyncedWork) {
     m.nav_stop();
-    m.ai.aggressive = false;
+    synced.set_aggressive(false);
     stop_using_item(m);
     m.extra.piglin.spear.fleeing_time = None;
     m.extra.piglin.spear.fleeing_position = None;
@@ -841,7 +849,7 @@ impl Goal for PiglinSpear {
     }
     /// `Behavior.doStop` of the behaviours still running when the fight ends.
     #[inline]
-    fn stop(&mut self, m: &mut Mob, _: &mut Cx) {
+    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         if self.approach.running {
             self.approach.running = false;
             approach_stop(m);
@@ -852,7 +860,7 @@ impl Goal for PiglinSpear {
         }
         if self.retreat.running {
             self.retreat.running = false;
-            retreat_stop(m);
+            retreat_stop(m, cx.synced);
         }
     }
     /// `Brain.tick`'s `startEachNonRunningBehavior`, then `tickEachRunningBehavior`.
@@ -865,7 +873,7 @@ impl Goal for PiglinSpear {
             && let Ok(random) = cx.level.random()
         {
             self.approach.begin(random, now);
-            approach_start(m);
+            approach_start(m, cx.synced);
         }
         if !self.attack.running
             && m.extra.piglin.spear.status.is_some()
@@ -873,7 +881,7 @@ impl Goal for PiglinSpear {
             && let Ok(random) = cx.level.random()
         {
             self.attack.begin(random, now);
-            attack_start(m);
+            attack_start(m, cx.synced);
         }
         if !self.retreat.running
             && m.extra.piglin.spear.status.is_some()
@@ -881,7 +889,7 @@ impl Goal for PiglinSpear {
             && let Ok(random) = cx.level.random()
         {
             self.retreat.begin(random, now);
-            retreat_start(m);
+            retreat_start(m, cx.synced);
         }
         if self.approach.running {
             if approach_can_still_use(m, cx.base, cx.w) {
@@ -904,7 +912,7 @@ impl Goal for PiglinSpear {
                 retreat_tick(m, cx);
             } else {
                 self.retreat.running = false;
-                retreat_stop(m);
+                retreat_stop(m, cx.synced);
             }
         }
     }
@@ -1045,7 +1053,7 @@ mod tests {
     fn a_use_counter_at_any_value_a_mod_sets_survives_the_next_ticks() {
         for counter in [i32::MAX, 1, 72_001, 72_006, i32::MAX - 1] {
             let mut m = spear_zombie();
-            assert!(start_using_item(&mut m, false));
+            assert!(start_using_item(&mut m.mob, &mut m.synced, false));
             m.extra.using_item = counter;
             for tick in 1..=3 {
                 count_use_tick(&mut m);

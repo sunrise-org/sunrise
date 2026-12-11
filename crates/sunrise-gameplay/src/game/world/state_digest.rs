@@ -94,12 +94,12 @@ trait DigestParts {
     }
 }
 
-impl DigestParts for sunrise_sim::mobs::Mob {
+impl DigestParts for sunrise_sim::mobs::MobRead<'_> {
     fn health_bits(&self) -> Option<u64> {
-        Some(u64::from(self.health.to_bits()))
+        Some(u64::from(self.synced.health().to_bits()))
     }
     fn body_random(&self) -> Option<&LegacyRandom> {
-        Some(&self.random)
+        Some(&self.mob.random)
     }
 }
 impl DigestParts for sunrise_sim::entities::ItemEntity {
@@ -164,6 +164,20 @@ struct Walk<'a, 'g> {
 }
 
 impl Walk<'_, '_> {
+    fn mobs(&mut self, column: &SlotColumn<sunrise_sim::mobs::Mob>) {
+        let lp = self.lp;
+        for (key, mob) in column.iter() {
+            let Some(base) = lp.common.lv.store.base(key) else {
+                continue;
+            };
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
+            let read = sunrise_sim::mobs::MobRead { mob, base, synced };
+            self.body(Family::Mob, key, &read);
+        }
+    }
+
     fn column<E>(&mut self, family: Family, column: &SlotColumn<E>)
     where
         E: groups::SharedParts + DigestParts + groups::BodyDigest,
@@ -254,7 +268,7 @@ impl crate::game::ServerGame<'_> {
             with_random: 0,
         };
         let bodies = &lp.common.lv.bodies;
-        walk.column(Family::Mob, &bodies.mobs);
+        walk.mobs(&bodies.mobs);
         walk.column(Family::Item, &bodies.items);
         walk.column(Family::Boat, &bodies.boats);
         walk.column(Family::Cart, &bodies.carts);

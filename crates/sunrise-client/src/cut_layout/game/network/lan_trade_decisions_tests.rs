@@ -12,8 +12,9 @@ use sunrise_sim::lan::{Out, PlayerSender};
 use sunrise_sim::{
     merchant::{Session, Trader},
     mobs::{
-        Mob,
+        Mob, MobSyncedRef, MobSyncedWork,
         finalize::{self, Attr, Op},
+        mob_synced_ref,
     },
     store::key::EntityKey,
 };
@@ -80,6 +81,12 @@ fn mob_at(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mob
 fn mob_at_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
     let key = entity_key(lp, id);
     lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+fn mob_synced_at(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> MobSyncedRef<'_> {
+    mob_synced_ref(&lp.common.lv.store, entity_key(lp, id)).unwrap()
 }
 pub(crate) struct Mod;
 #[mod_api::__subscriptions]
@@ -359,9 +366,10 @@ pub(crate) fn prepare_work(
     let at = Vec3::new(1.5, 80.0, 0.5);
     let handle = game.entity(lp, 40).unwrap();
     game.entity_set_pos(lp, handle, [at.x, at.y, at.z]).unwrap();
+    let key = entity_key(lp, 40);
+    game.with_mob_synced(lp, key, |w| w.set_no_gravity(true));
     let mob = mob_at_mut(lp, 40);
     mob.previous = at;
-    mob.no_gravity = true;
     mob.extra.home = Some(site);
     villager_brain::init(mob, WORK_TICK, WORK_TICK, 40);
 }
@@ -411,6 +419,7 @@ pub(crate) fn reloaded_trader(
     let saved = sunrise_sim::entity_nbt::mob_to_nbt(
         game.mob_object(lp, 40).unwrap(),
         lp.common.lv.store.base(entity_key(lp, 40)).unwrap(),
+        mob_synced_at(lp, 40),
         None,
         Some(game.pack.assets.registry),
         |_| None,
@@ -785,10 +794,11 @@ fn an_earlier_restock_does_not_skip_a_paused_mobs_first_action() {
                         work_screen_mut(game, lp).merchant.session.offers[0].uses = 10;
                         mob_at_mut(lp, 40).extra.trade.as_mut().unwrap().offers[0].uses = 10;
                         let make = |id: u32, kind, x| {
-                            let mut mob =
+                            let mob =
                                 Mob::new(game.res.mob_types().get(kind).unwrap().clone(), 0.0);
-                            mob.no_ai = true;
-                            mob.no_gravity = true;
+                            let mut synced = MobSyncedWork::for_mob(&mob, None);
+                            synced.set_no_ai(true);
+                            synced.set_no_gravity(true);
                             let base = EntityBase::new(
                                 EntityId::new(id).unwrap(),
                                 mob.kind.type_key,
@@ -796,27 +806,40 @@ fn an_earlier_restock_does_not_skip_a_paused_mobs_first_action() {
                                 Vec3::new(x, 80.0, 1.5),
                                 DEFAULT_MAX_AIR,
                             );
-                            (base, mob)
+                            (base, mob, synced)
                         };
-                        let (fish_base, mut fish) = make(41, "minecraft:pufferfish", 7.5);
+                        let (fish_base, mut fish, fish_synced) =
+                            make(41, "minecraft:pufferfish", 7.5);
                         fish.extra.size = 2;
                         // Outside body collision, inside Pufferfish's inflated hitbox.
-                        let (pig_base, pig) = make(42, "minecraft:pig", 8.45);
+                        let (pig_base, pig, pig_synced) = make(42, "minecraft:pig", 8.45);
                         assert!(!fish.bounds(&fish_base).intersects(pig.bounds(&pig_base)));
                         assert!(
                             fish.bounds(&fish_base)
                                 .inflate(Vec3::new(0.3, 0.3, 0.3))
                                 .intersects(pig.bounds(&pig_base))
                         );
-                        let health = pig.health;
-                        game.admit_new_mob(lp, fish_base, ColdBase::new(), fish);
-                        game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
+                        let health = pig_synced.health();
+                        game.admit_new_mob_with_synced(
+                            lp,
+                            fish_base,
+                            ColdBase::new(),
+                            fish,
+                            &fish_synced,
+                        );
+                        game.admit_new_mob_with_synced(
+                            lp,
+                            pig_base,
+                            ColdBase::new(),
+                            pig,
+                            &pig_synced,
+                        );
 
                         tick_work(game, lp);
 
                         assert!(breathed.load(Ordering::Relaxed));
                         let pig = game.mob_object(lp, 42).unwrap();
-                        assert_eq!(pig.health, health - 3.0);
+                        assert_eq!(mob_synced_at(lp, 42).health(), health - 3.0);
                         assert!(pig.has_effect("minecraft:poison"));
                     });
                 })
@@ -890,10 +913,15 @@ fn an_invalid_offer_restores_another_merchants_effects_and_modifiers() {
                     41,
                     "minecraft:villager",
                 );
-                let mob = mob_at_mut(lp, 41);
-                mob.add_effect("minecraft:slowness", 300, 0);
-                mob.effects_dirty = false;
-                let speed = mob.movement_speed().to_bits();
+                let key = entity_key(lp, 41);
+                game.with_mob_turn(lp, key, |t| {
+                    t.mob.add_effect(t.synced, "minecraft:slowness", 300, 0)
+                })
+                .unwrap();
+                mob_at_mut(lp, 41).effects_dirty = false;
+                let speed = mob_at(lp, 41)
+                    .movement_speed(mob_synced_at(lp, 41))
+                    .to_bits();
                 script(Script {
                     invalid: true,
                     effect_write: Some(EffectWrite::ReplaceSlowness),
@@ -910,7 +938,7 @@ fn an_invalid_offer_restores_another_merchants_effects_and_modifiers() {
                 assert_eq!(other.extra.effects.len(), 1);
                 assert_eq!(other.extra.effects[0].id, "minecraft:slowness");
                 assert_eq!(other.extra.effects[0].duration, 300);
-                assert_eq!(other.movement_speed().to_bits(), speed);
+                assert_eq!(other.movement_speed(mob_synced_at(lp, 41)).to_bits(), speed);
                 assert_eq!(other.absorption, 0.0);
                 assert!(!other.effects_dirty);
                 assert!(game.transactions.is_empty());
@@ -961,8 +989,12 @@ fn a_refused_trade_restores_modifier_order_after_reapplying_the_same_effect() {
                     41,
                     "minecraft:villager",
                 );
+                let key = entity_key(lp, 41);
+                game.with_mob_turn(lp, key, |t| {
+                    t.mob.add_effect(t.synced, "minecraft:speed", 300, 0)
+                })
+                .unwrap();
                 let mob = mob_at_mut(lp, 41);
-                mob.add_effect("minecraft:speed", 300, 0);
                 finalize::add_modifier(
                     mob,
                     Attr::MovementSpeed,
@@ -1024,9 +1056,16 @@ fn a_refused_trade_restores_modifier_order_after_a_nested_effect_clear() {
                     41,
                     "minecraft:villager",
                 );
+                let key = entity_key(lp, 41);
+                game.with_mob_turn(lp, key, |t| {
+                    t.mob.add_effect(t.synced, "minecraft:speed", 300, 0)
+                })
+                .unwrap();
+                game.with_mob_turn(lp, key, |t| {
+                    t.mob.add_effect(t.synced, "minecraft:slowness", 400, 0)
+                })
+                .unwrap();
                 let mob = mob_at_mut(lp, 41);
-                mob.add_effect("minecraft:speed", 300, 0);
-                mob.add_effect("minecraft:slowness", 400, 0);
                 finalize::add_modifier(
                     mob,
                     Attr::MovementSpeed,

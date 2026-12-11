@@ -8,7 +8,7 @@ use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::Options;
 use sunrise_gameplay_common::game::resource_load::Progress;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -72,7 +72,8 @@ pub(crate) fn game<'a>(
         game.set_mode_id(lp, 0);
         let kind = game.res.mob_types().get("minecraft:wolf").unwrap().clone();
         let mut wolf = Mob::new(kind, 0.0);
-        sunrise_sim::mobs::tame::set_tame(&mut wolf, true);
+        let mut synced = MobSyncedWork::for_mob(&wolf, None);
+        sunrise_sim::mobs::tame::set_tame(&mut wolf, &mut synced, true);
         wolf.extra.owner = Some(game.acting_player_uuid(lp));
         wolf.ground.on_ground = true;
         let base = EntityBase::new(
@@ -82,7 +83,7 @@ pub(crate) fn game<'a>(
             Vec3::new(0.5, 64.0, 2.0),
             DEFAULT_MAX_AIR,
         );
-        game.admit_new_mob(lp, base, ColdBase::new(), wolf);
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), wolf, &synced);
     });
     game
 }

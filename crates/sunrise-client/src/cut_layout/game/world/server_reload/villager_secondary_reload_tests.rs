@@ -31,17 +31,17 @@ impl Hooks for Missing {
 fn memory(
     game: &sunrise_gameplay::game::ServerGame<'_>,
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
-    pair: &mut (EntityBase, Mob),
+    pair: &mut (EntityBase, Mob, mobs::MobSyncedWork),
 ) -> Option<Vec<[i32; 3]>> {
     let at = sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
     let mut world = at.mob_world_base(&[]);
     world.mob_griefing = false;
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();
-    let (base, mob) = pair;
+    let (base, mob, synced) = pair;
     for time in 0..100 {
         world.game_time = time;
-        mobs::villager_brain::tick(mob, base, &world, &mut level, &mut Vec::new());
+        mobs::villager_brain::tick(mob, base, synced, &world, &mut level, &mut Vec::new());
     }
     mobs::villager::ext(mob)
         .unwrap()
@@ -57,7 +57,7 @@ fn fixture(
     run: impl FnOnce(
         &mut sunrise_gameplay::game::ServerGame<'_>,
         &Arc<AtomicBool>,
-        &mut (EntityBase, Mob),
+        &mut (EntityBase, Mob, mobs::MobSyncedWork),
     ),
 ) {
     let enabled = Arc::new(AtomicBool::new(true));
@@ -126,7 +126,8 @@ fn fixture(
                         Vec3::new(0.0, 64.0, 0.0),
                         DEFAULT_MAX_AIR,
                     );
-                    let mut pair = (base, mob);
+                    let synced = mobs::MobSyncedWork::for_mob(&mob, None);
+                    let mut pair = (base, mob, synced);
                     assert_eq!(
                         memory(game, lp, &mut pair),
                         Some(vec![[0, 63, 1], [1, 63, 0]])

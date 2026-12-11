@@ -51,7 +51,7 @@ fn guest_player_bow_death_keeps_the_connected_shooter_without_a_local_player() {
                         });
                     mob(game, lp, 41, "minecraft:zombie", Vec3::new(6.0, 80.0, 4.5));
                     let key = entity_key(lp, 41).unwrap();
-                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 1.0;
+                    game.with_mob_synced(lp, key, |w| w.set_health(1.0));
                     let weapon = bow();
                     let expected = weapon.try_into_api().unwrap();
                     let arrow = game
@@ -113,8 +113,8 @@ fn zombie_ai_melee_armor_hurt_retains_the_real_source() {
                     game.apply_equipment(lp);
                     mob(game, lp, 45, "minecraft:zombie", Vec3::new(5.0, 80.0, 4.5));
                     let key = entity_key(lp, 45).unwrap();
+                    game.with_mob_synced(lp, key, |w| w.set_no_ai(false));
                     let zombie = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-                    zombie.no_ai = false;
                     zombie.ai.speed = 0.2;
                     zombie.ai.target = Some(Who::Player);
                     for _ in 0..40 {

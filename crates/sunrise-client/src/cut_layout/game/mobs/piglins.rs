@@ -44,7 +44,14 @@ pub(crate) mod tests {
             let m = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert!(m.ai.swinging, "the throw starts a swing");
             // The off hand's arm: the right one only when the piglin is left-handed.
-            assert_eq!(m.extra.swing_right_arm, Some(m.main_arm_left()));
+            assert_eq!(
+                m.extra.swing_right_arm,
+                Some(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .main_arm_left()
+                ),
+            );
             assert_eq!(m.swing_duration(), 6, "SwingAnimation.DEFAULT's ticks");
         });
     }

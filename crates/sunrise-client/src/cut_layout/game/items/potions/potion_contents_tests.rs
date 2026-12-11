@@ -228,7 +228,9 @@ fn a_water_potion_refills_an_axolotl_once() {
             .next()
             .unwrap();
         assert_eq!(
-            lp.common.lv.bodies.mobs.get(axolotl).unwrap().air,
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, axolotl)
+                .unwrap()
+                .air(),
             1800,
             "one rehydrate, capped at the max"
         );

@@ -390,11 +390,12 @@ pub fn pickable_projectile_hitboxes(
 pub fn seen(
     m: &Mob,
     base: &sunrise_sim::store::base::EntityBase,
+    synced: sunrise_sim::mobs::MobSyncedRef<'_>,
     rides: &dyn sunrise_sim::mobs::MobRides,
     player: Option<[i32; 4]>,
     items: &Items,
 ) -> Seen {
-    m.seen(base, rides, player, items)
+    m.seen(base, synced, rides, player, items)
 }
 
 /// Whether a mob a packet named may take the click: `mob_hit` skips a mob in
@@ -438,39 +439,35 @@ impl ProjectileHitter {
     }
 }
 
-/// A spawn's setup on mob `m` and its working base, which the caller commits.
-pub fn apply_setup(
-    m: &mut Mob,
-    base: &mut sunrise_sim::store::base::EntityBase,
-    setup: &SpawnSetup,
-) {
+/// A spawn's setup on the mob turn `t`, whose base and synced slots the caller commits.
+pub fn apply_setup(t: &mut sunrise_sim::mobs::MobTurn<'_>, setup: &SpawnSetup) {
     if setup.baby {
-        m.extra.age = -24000;
+        t.mob.extra.age = -24000;
     }
     if setup.nausea {
-        m.add_effect("minecraft:nausea", 200, 0);
+        t.mob.add_effect(t.synced, "minecraft:nausea", 200, 0);
     }
     if setup.size > 0 {
-        m.extra.size = setup.size;
+        t.mob.extra.size = setup.size;
     }
-    m.yaw = setup.yaw;
-    m.body_yaw = setup.yaw;
-    m.head_yaw = setup.yaw;
-    base.velocity = Vec3::new(setup.velocity[0], setup.velocity[1], setup.velocity[2]);
+    t.mob.yaw = setup.yaw;
+    t.mob.body_yaw = setup.yaw;
+    t.mob.head_yaw = setup.yaw;
+    t.base.velocity = Vec3::new(setup.velocity[0], setup.velocity[1], setup.velocity[2]);
     if let Some(h) = setup.health {
-        m.health = h;
+        t.synced.set_health(h);
     }
     if let Some(v) = setup.variant {
-        m.extra.variant = v;
+        t.mob.extra.variant = v;
     }
     if let Some(owner) = setup.owner_mob {
-        m.extra.counter2 = owner as i32;
+        t.mob.extra.counter2 = owner as i32;
     }
     if let Some(home) = setup.home {
-        m.extra.home = Some(home);
+        t.mob.extra.home = Some(home);
     }
     if let Some(life) = setup.life {
-        m.extra.egg_time = life;
+        t.mob.extra.egg_time = life;
     }
 }
 
@@ -535,15 +532,21 @@ pub trait CreaturesControlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> serde_json::Value {
         let list: Vec<serde_json::Value> = lp.common.lv.bodies.mobs
             .iter()
-            .filter_map(|(key, m)| Some((m, self.side_entity_base(lp, key)?)))
-            .filter(|(m, base)| m.distance_sqr(base, center) <= radius * radius)
-            .map(|(m, base)| {
+            .filter_map(|(key, m)| {
+                Some((
+                    m,
+                    self.side_entity_base(lp, key)?,
+                    self.side_mob_synced(lp, key)?,
+                ))
+            })
+            .filter(|(m, base, _)| m.distance_sqr(base, center) <= radius * radius)
+            .map(|(m, base, synced)| {
                 let at = base.position();
                 let mut state = serde_json::json!({
                     "id": base.id.get(),
                     "kind": m.kind.id,
                     "pos": [at.x, at.y, at.z],
-                    "health": m.health,
+                    "health": synced.health(),
                     "baby": m.is_baby(),
                     "target": m.ai.target.map(|t| format!("{t:?}")),
                     "goals": m.ai.goals.running_names(),
@@ -563,7 +566,7 @@ pub trait CreaturesControlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     "on_ground": m.ground.on_ground,
                     "variant": m.extra.variant,
                     "color": m.extra.color,
-                    "sheared": m.extra.sheared,
+                    "sheared": synced.species().and_then(|s| s.sheared()),
                     "burning": m.fire_ticks > 0,
                     "size": m.extra.size,
                     "leash": m.extra.leash.map(|h| format!("{h:?}")),
@@ -574,7 +577,7 @@ pub trait CreaturesControlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                     "temper": if sunrise_sim::mobs::equine::is_equine(m.species()) {
                         sunrise_sim::mobs::equine::temper(m)
                     } else { i32::from(m.extra.variant3) },
-                    "chested": m.extra.chested,
+                    "chested": synced.species().and_then(|s| s.chested()),
                 });
                 // Set apart: one json! with every key goes past the default macro recursion
                 // limit, and sunrise-client can't raise it (#8169).
@@ -643,30 +646,12 @@ impl crate::game::CommonGame<'_> {
         )
     }
 
-    /// `Entity.igniteForSeconds`: `seconds * 20` ticks of fire, scaled by the
-    /// target's burning-time attribute.
-    pub fn ignite_entity(
-        &mut self,
-        lp: &mut crate::game::CommonTurn,
-        target: Who,
-        seconds: i32,
-    ) -> Result<()> {
-        match target {
-            Who::Player => {
-                if !lp.pl.creative
-                    && let Some(p) = lp.pl.player.as_mut()
-                {
-                    p.ignite_for_ticks(seconds * 20)?;
-                }
-            }
-            Who::Mob(id) => {
-                let lv = &mut lp.lv;
-                if let Some(m) =
-                    crate::game::commands_common::body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id)
-                {
-                    m.ignite_for_ticks(seconds * 20);
-                }
-            }
+    /// `Entity.igniteForSeconds` on the player in place; a mob's needs its synced slots, so the server's `with_mob_turn` runs it.
+    pub fn ignite_player(&mut self, lp: &mut crate::game::CommonTurn, seconds: i32) -> Result<()> {
+        if !lp.pl.creative
+            && let Some(p) = lp.pl.player.as_mut()
+        {
+            p.ignite_for_ticks(seconds * 20)?;
         }
         Ok(())
     }
@@ -812,12 +797,16 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             Some(t) => self
                 .side_entity_key_of_wire(lp, t.id as u32)
                 .filter(|&key| {
-                    let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                    let Some(synced) = self.side_mob_synced(lp, key) else {
                         return false;
                     };
                     let id = t.id as u32;
-                    named_mob_pickable(m.alive(), id, vehicle, self.side_live_remote_camera_id())
-                        && !self.side_is_pick_camera(lp, id)
+                    named_mob_pickable(
+                        synced.alive(),
+                        id,
+                        vehicle,
+                        self.side_live_remote_camera_id(),
+                    ) && !self.side_is_pick_camera(lp, id)
                 })
                 .map(|key| (key, 0.0, [0.0; 3])),
             None => self.mob_hit(lp),

@@ -91,7 +91,7 @@ impl Goal for AttackPlayerTarget {
             && (d.y - at.y).abs() <= 64.0
             && (d.z - at.z).abs() <= 16.0 + f64::from(m.width());
         if near && can_attack_seen(m, cx.base, cx.w) {
-            m.set_ai_target(cx.base, cx.w, Some(Who::Player));
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, Some(Who::Player));
             return true;
         }
         false
@@ -285,7 +285,7 @@ impl Goal for SweepAttack {
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         m.extra.flag = false;
     }
     #[inline]
@@ -304,7 +304,7 @@ impl Goal for SweepAttack {
             m.extra.flag = false;
             // LevelEvent 1039: the client plays the bite at 0.3 volume, a
             // 0.9-1.0 pitch, and a silent phantom never sends it.
-            if !m.silent {
+            if !cx.synced.silent() {
                 let at = cx.base.position();
                 cx.events.push(MobEvent::LevelEvent {
                     id: 1039,
@@ -442,7 +442,11 @@ mod tests {
                 w.player = Some(test_player(Vec3::new(2.8625, 64.0, 2.5)));
                 let kind = std::sync::Arc::new(types.types["minecraft:phantom"].clone());
                 let mut t = TestMob::new(1, kind, Vec3::new(1.9875, 64.2, 2.5), 0.0);
-                let TestMob { mob: m, base } = &mut t;
+                let TestMob {
+                    mob: m,
+                    base,
+                    synced,
+                } = &mut t;
                 register(m);
                 // The eye-ray clears the wall, so targeting holds (#4929's
                 // rule is about roofs and full walls, not foot walls).
@@ -453,6 +457,7 @@ mod tests {
                 let mut cx = Cx {
                     w: &w,
                     base: &mut *base,
+                    synced: &mut *synced,
                     level,
                     events: &mut events,
                 };
@@ -470,6 +475,7 @@ mod tests {
                 let mut cx = Cx {
                     w: &w,
                     base: &mut *base,
+                    synced: &mut *synced,
                     level,
                     events: &mut events,
                 };
@@ -499,7 +505,11 @@ mod tests {
                 w.player = Some(test_player(Vec3::new(2.8625, 64.0, 2.5)));
                 let kind = std::sync::Arc::new(types.types["minecraft:phantom"].clone());
                 let mut t = TestMob::new(1, kind, Vec3::new(1.9875, 64.2, 2.5), 0.0);
-                let TestMob { mob: m, base } = &mut t;
+                let TestMob {
+                    mob: m,
+                    base,
+                    synced,
+                } = &mut t;
                 register(m);
                 let mut target = AttackPlayerTarget { next_scan: 0 };
                 let mut events = Vec::new();
@@ -508,6 +518,7 @@ mod tests {
                 let mut cx = Cx {
                     w: &w,
                     base: &mut *base,
+                    synced: &mut *synced,
                     level,
                     events: &mut events,
                 };
@@ -559,7 +570,11 @@ mod tests {
                         w.player = Some(test_player(Vec3::new(0.5, 64.0, 0.5)));
                         let kind = std::sync::Arc::new(types.types["minecraft:phantom"].clone());
                         let mut t = TestMob::new(1, kind, Vec3::new(0.5, 80.0, 0.5), 0.0);
-                        let TestMob { mob: m, base } = &mut t;
+                        let TestMob {
+                            mob: m,
+                            base,
+                            synced,
+                        } = &mut t;
                         let mut target = AttackPlayerTarget { next_scan: 0 };
                         let mut events = Vec::new();
                         let mut test_level = crate::health::TestLevel::new(0);
@@ -567,6 +582,7 @@ mod tests {
                         let mut cx = Cx {
                             w: &w,
                             base: &mut *base,
+                            synced: &mut *synced,
                             level,
                             events: &mut events,
                         };
@@ -630,7 +646,7 @@ mod anchor_save_tests {
     #[test]
     fn a_phantoms_circling_anchor_survives_the_chunk_save() {
         let types = phantom_types();
-        let (_, mut m) =
+        let (_, mut m, synced) =
             mob_from_nbt(&saved_phantom(Some([100, 64, -40])), &types, 1, None).unwrap();
         assert_eq!(m.extra.home, Some([100, 64, -40]), "the loaded anchor");
         let base = crate::store::base::EntityBase::new(
@@ -665,6 +681,7 @@ mod anchor_save_tests {
         let saved = mob_to_nbt(
             &m,
             &base,
+            synced.read(),
             Some(&source),
             None,
             |_| None,
@@ -676,13 +693,15 @@ mod anchor_save_tests {
         );
         // A phantom with no anchor: `orElse(null)` on the way in, and no
         // `anchor_pos` on the way out even when the loaded save had one.
-        let (_, mut loose) = mob_from_nbt(&saved_phantom(None), &types, 2, None).unwrap();
+        let (_, mut loose, loose_synced) =
+            mob_from_nbt(&saved_phantom(None), &types, 2, None).unwrap();
         assert_eq!(loose.extra.home, None, "a save without anchor_pos");
         loose.extra.home = None;
         let stale = saved_phantom(Some([100, 64, -40]));
         let saved = mob_to_nbt(
             &loose,
             &base,
+            loose_synced.read(),
             Some(&stale),
             None,
             |_| None,
@@ -694,7 +713,7 @@ mod anchor_save_tests {
     #[test]
     fn a_phantoms_look_control_keeps_the_flight_pitch() {
         let types = phantom_types();
-        let (_, mut m) = mob_from_nbt(&saved_phantom(None), &types, 3, None).unwrap();
+        let (_, mut m, _) = mob_from_nbt(&saved_phantom(None), &types, 3, None).unwrap();
         let base = crate::store::base::EntityBase::new(
             mod_api::EntityId::new(3).unwrap(),
             m.kind.type_key,

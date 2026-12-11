@@ -14,7 +14,7 @@ use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::Dim;
 use sunrise_level::chunk::Chunk;
 use sunrise_mod_runtime::attachments::Holder;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, mob_synced_ref};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
 use sunrise_sim::store::key::EntityKey;
@@ -117,7 +117,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                         pig.clone()
                     };
                     let x = if unloaded { 33.0 } else { f64::from(id - 70) };
-                    let mut mob = Mob::new(kind, 0.0);
+                    let mob = Mob::new(kind, 0.0);
                     let base = EntityBase::new(
                         EntityId::new(id).unwrap(),
                         mob.kind.type_key,
@@ -125,20 +125,22 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                         Vec3::new(x, 80.0, 0.5),
                         DEFAULT_MAX_AIR,
                     );
-                    mob.no_ai = true;
-                    if id == 71 && case == Case::PendingDeath {
-                        // Alive at the initial death sweep; the actual base
-                        // tick's burning damage kills it before listener 2.
-                        mob.health = 0.5;
-                        mob.fire_ticks = 20;
-                    }
+                    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    game.with_mob_turn(lp, key, |t| {
+                        t.synced.set_no_ai(true);
+                        if id == 71 && case == Case::PendingDeath {
+                            // Alive at the initial death sweep; the base tick's burn kills it before listener 2.
+                            t.synced.set_health(0.5);
+                            t.mob.fire_ticks = 20;
+                        }
+                        if id == 74 {
+                            // A notified corpse is a valid retained death marker, unlike an orphan ID.
+                            t.synced.set_health(0.0);
+                        }
+                    });
                     if id == 74 {
-                        // A previously notified corpse is a valid retained
-                        // death marker, unlike an orphan ID in this set.
-                        mob.health = 0.0;
                         game.server.died.insert(id);
                     }
-                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
                 }
                 let joined: Vec<u32> = lp
                     .common
@@ -215,11 +217,7 @@ fn mob_despawn_listener_panic_preserves_owned_rows_and_lent_random() {
                 }
                 if case == Case::PendingDeath {
                     assert!(
-                        !lp.common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get(entity_key(lp, 71).unwrap())
+                        !mob_synced_ref(&lp.common.lv.store, entity_key(lp, 71).unwrap())
                             .unwrap()
                             .alive(),
                         "real burning death was not reached"

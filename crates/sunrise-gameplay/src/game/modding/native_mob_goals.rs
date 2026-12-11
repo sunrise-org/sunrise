@@ -210,12 +210,19 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter_map(|(key, m)| {
                     let base = lv.store.base(key)?;
-                    Some(m.seen(base, &rides, self.common.level.player_uuid, self.items()))
+                    let synced = sunrise_sim::mobs::mob_synced_ref(&lv.store, key)?;
+                    Some(m.seen(
+                        base,
+                        synced,
+                        &rides,
+                        self.common.level.player_uuid,
+                        self.items(),
+                    ))
                 })
                 .collect()
         };
         let (removed, events) = self.with_lent_mobs(lp, |game, lp, mobs| {
-            let pos = mobs.row(key)?.1.position();
+            let pos = mobs.row(key)?.base.position();
             let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world).ok()?;
             let mob_at = crate::game::server_side::ServerAtRef {
                 g: &*game,
@@ -240,23 +247,24 @@ impl crate::game::ServerGame<'_> {
                 )
                 .with_variants(world_variants!(game))
                 .with_reads(crate::game::server_side::entity_server::hit_reads_of!(lp; game));
-                let removed = mobs.row_mut(key).map(|(m, base)| {
+                let removed = mobs.row_mut(key).map(|t| {
                     let mut selector = if targets {
-                        std::mem::take(&mut m.ai.targets)
+                        std::mem::take(&mut t.mob.ai.targets)
                     } else {
-                        std::mem::take(&mut m.ai.goals)
+                        std::mem::take(&mut t.mob.ai.goals)
                     };
                     let mut cx = Cx {
                         w: &w,
                         level: &mut level,
                         events: &mut events,
-                        base,
+                        base: t.base,
+                        synced: t.synced,
                     };
-                    let removed = selector.remove_all(|g| goal_id(g.name()) == id, m, &mut cx);
+                    let removed = selector.remove_all(|g| goal_id(g.name()) == id, t.mob, &mut cx);
                     if targets {
-                        m.ai.targets = selector;
+                        t.mob.ai.targets = selector;
                     } else {
-                        m.ai.goals = selector;
+                        t.mob.ai.goals = selector;
                     }
                     removed
                 });

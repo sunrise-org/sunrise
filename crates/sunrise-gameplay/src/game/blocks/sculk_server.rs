@@ -871,7 +871,10 @@ impl crate::game::ServerGame<'_> {
         snapshot.clear();
         let view = lp.common.lv.store.view();
         for (key, base) in view.iter_bases() {
-            let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+            let Some(m) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                .filter(|synced| synced.alive())
+                .and_then(|_| lp.common.lv.bodies.mobs.get(key))
+            else {
                 continue;
             };
             let at = base.position();
@@ -1124,7 +1127,13 @@ impl crate::game::ServerGame<'_> {
             // Warden.finalizeSpawn, then Mob.finalizeSpawn's draws from the
             // level random: the follow range bonus and left-handedness.
             let mut events = Vec::new();
-            warden::finalize(&mut new.mob, &new.base, true, &mut events);
+            warden::finalize(
+                &mut new.mob,
+                &new.base,
+                new.synced.read(),
+                true,
+                &mut events,
+            );
             let _ = self.handle_mob_events(lp, events);
             let r = lp.common.lv.world.random.get_mut();
             let bonus = r.triangle(0.0, 0.11485000000000001);
@@ -1134,7 +1143,7 @@ impl crate::game::ServerGame<'_> {
             if !self.warden_fits(lp, new.bounds()) {
                 continue;
             }
-            self.admit_new_mob(lp, new.base, new.cold, new.mob);
+            self.admit_new_mob_with_synced(lp, new.base, new.cold, new.mob, &new.synced);
             return true;
         }
         false
@@ -1590,12 +1599,14 @@ impl crate::game::ServerGame<'_> {
         id: u32,
         state: Option<BlockStateId>,
     ) -> Context {
-        let mob = mob_key(lp, id).and_then(|key| lp.common.lv.bodies.mobs.get(key));
+        let mob = mob_key(lp, id).and_then(|key| {
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+        });
         self.context_of_mob(mob, id, mob_has_rider(lp, id), state)
     }
     pub(in crate::game::server_side) fn context_of_mob(
         &self,
-        mob: Option<&Mob>,
+        mob: Option<sunrise_sim::mobs::MobRead<'_>>,
         id: u32,
         riding: bool,
         state: Option<BlockStateId>,
@@ -1609,8 +1620,8 @@ impl crate::game::ServerGame<'_> {
             dampening_state: self.state_dampens(state),
             spectator: false,
             stepping_carefully: false,
-            dampens: mob.is_some_and(|m| m.species() == Species::Warden),
-            targetable: mob.is_some_and(warden::can_be_targeted),
+            dampens: mob.is_some_and(|m| m.mob.species() == Species::Warden),
+            targetable: mob.is_some_and(|m| warden::can_be_targeted(m.mob, m.synced)),
             living: true,
             player: riding,
         }
@@ -1713,14 +1724,10 @@ impl crate::game::ServerGame<'_> {
         ctx: &Context,
         source: Option<ActorLock>,
     ) {
-        let Some(species) = lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .get(key)
-            .filter(|m| m.alive())
-            .map(Mob::species)
+        let Some(species) =
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                .filter(|m| m.synced.alive())
+                .map(|m| m.mob.species())
         else {
             return;
         };
@@ -1738,6 +1745,9 @@ impl crate::game::ServerGame<'_> {
             let Some(base) = lp.common.lv.store.base(key) else {
                 return;
             };
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+                return;
+            };
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 return;
             };
@@ -1745,7 +1755,7 @@ impl crate::game::ServerGame<'_> {
                 && allay::hears_jukebox(m, base, pos)
             {
                 let at = pos.map(|v| v.floor() as i32);
-                allay::set_jukebox_playing(m, at, playing, server_damage_tags!(self));
+                allay::set_jukebox_playing(m, synced, at, playing, server_damage_tags!(self));
             }
         }
     }
@@ -1970,10 +1980,13 @@ impl crate::game::ServerGame<'_> {
         };
         let tags = self.items().game_event_tags.clone();
         let (occludes, world) = (&self.server.sculk.tables.occludes, &lp.common.lv.world);
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+            return;
+        };
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return;
         };
-        let avoided = warden::listen(mob, base, now, event, pos, &ctx, &tags, |a, b| {
+        let avoided = warden::listen(mob, base, synced, now, event, pos, &ctx, &tags, |a, b| {
             sculk::is_occluded(a, b, |p| {
                 let state = world.block(p.x, p.y, p.z);
                 occludes.get(state.0 as usize).copied().unwrap_or(false)
@@ -2000,15 +2013,29 @@ impl crate::game::ServerGame<'_> {
         let Some(base) = lp.common.lv.store.base(key) else {
             return;
         };
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+            return;
+        };
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return;
         };
-        allay::listen(mob, base, now, event, pos, ctx, &tags, dimension, |a, b| {
-            sculk::is_occluded(a, b, |p| {
-                let state = world.block(p.x, p.y, p.z);
-                occludes.get(state.0 as usize).copied().unwrap_or(false)
-            })
-        });
+        allay::listen(
+            mob,
+            base,
+            synced,
+            now,
+            event,
+            pos,
+            ctx,
+            &tags,
+            dimension,
+            |a, b| {
+                sculk::is_occluded(a, b, |p| {
+                    let state = world.block(p.x, p.y, p.z);
+                    occludes.get(state.0 as usize).copied().unwrap_or(false)
+                })
+            },
+        );
     }
 
     // ---- ticking ----
@@ -2228,7 +2255,9 @@ impl crate::game::ServerGame<'_> {
         standing.clear();
         let view = lp.common.lv.store.view();
         for (entity, base) in view.iter_bases() {
-            let alive = lp.common.lv.bodies.mobs.get(entity).is_some_and(Mob::alive);
+            let alive = lp.common.lv.bodies.mobs.contains(entity)
+                && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity)
+                    .is_some_and(|synced| synced.alive());
             if alive && base.flags.contains(BaseFlags::ON_GROUND) {
                 standing.push(Standing::Mob {
                     id: base.id.get(),
@@ -2283,11 +2312,16 @@ impl crate::game::ServerGame<'_> {
                     }) else {
                         continue;
                     };
-                    let Some(mob) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+                    let Some(mob) = sunrise_sim::mobs::mob_read(
+                        &lp.common.lv.bodies.mobs,
+                        &lp.common.lv.store,
+                        key,
+                    )
+                    .filter(|m| m.synced.alive()) else {
                         continue;
                     };
                     let p = base.position();
-                    let warden = mob.species() == Species::Warden;
+                    let warden = mob.mob.species() == Species::Warden;
                     (Who::Mob(id), [p.x, p.y, p.z], warden, Some(base.uuid))
                 }
                 Standing::Player(source) => {
@@ -2400,13 +2434,14 @@ impl crate::game::ServerGame<'_> {
         let view = lp.common.lv.store.view();
         let warden_nearby = view.iter_bases().any(|(key, base)| {
             let at = base.position();
-            lp.common.lv.bodies.mobs.get(key).is_some_and(|m| {
-                m.species() == Species::Warden
-                    && m.alive()
-                    && (at.x - c[0]).abs() < 24.0
-                    && (at.y + f64::from(m.height()) / 2.0 - c[1]).abs() < 24.0
-                    && (at.z - c[2]).abs() < 24.0
-            })
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                .is_some_and(|m| {
+                    m.mob.species() == Species::Warden
+                        && m.synced.alive()
+                        && (at.x - c[0]).abs() < 24.0
+                        && (at.y + f64::from(m.mob.height()) / 2.0 - c[1]).abs() < 24.0
+                        && (at.z - c[2]).abs() < 24.0
+                })
         });
         // The only player is the one who set it off.
         let mut trackers = [self.server.sculk.tracker];
@@ -2524,7 +2559,9 @@ impl crate::game::ServerGame<'_> {
         let view = lp.common.lv.store.view();
         let mob_blocks = view.iter_bases().any(|(key, base)| {
             !base.is_removed()
-                && lp.common.lv.bodies.mobs.get(key).is_some_and(Mob::alive)
+                && lp.common.lv.bodies.mobs.contains(key)
+                && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .is_some_and(|synced| synced.alive())
                 && lp
                     .common
                     .lv
@@ -3233,7 +3270,7 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn sculk_mob_died(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        m: &Mob,
+        m: sunrise_sim::mobs::MobRead<'_>,
         id: u32,
         at: [f64; 3],
     ) {

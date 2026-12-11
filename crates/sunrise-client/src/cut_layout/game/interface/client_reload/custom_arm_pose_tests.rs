@@ -7,12 +7,14 @@ use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use sunrise_items::equipment::MAINHAND;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::{
-    Mob,
+    Mob, MobSyncedRef, MobSyncedWork,
     anim::{self, Poses},
+    mob_synced_ref,
 };
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::occupant::ClientOccupant;
 
 struct Skillet(OnceLock<CustomArmPose>);
 #[mod_api::__subscriptions]
@@ -46,22 +48,35 @@ impl Hooks for Skillet {
 fn arms(
     mob: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     models: &sunrise_client::mobs_render::ClientMobModels,
 ) -> [[f32; 9]; 2] {
     let mut poses = Poses::new(models.model(&mob.kind.id).unwrap());
     anim::setup(
         mob,
         base,
-        &anim::state(mob, None, false, 0.0),
+        synced,
+        &anim::state(mob, synced, None, false, 0.0),
         &mut poses,
         &HashMap::new(),
     );
     [*poses.get("right_arm"), *poses.get("left_arm")]
 }
 
-fn admit(game: &mut ClientGame<'_>, lp: &mut ClientTurn, id: u32, mob: Mob) -> EntityKey {
+fn admit(
+    game: &mut ClientGame<'_>,
+    lp: &mut ClientTurn,
+    id: u32,
+    mob: Mob,
+    synced: &MobSyncedWork,
+) -> EntityKey {
     let bounds = mob.bounds_at(Vec3::ZERO);
     let key = game.admit_object_replica(lp, id, mob.kind.type_key, Vec3::ZERO, [0.0, 0.0], bounds);
+    let mut edit = game.client.replica_store.edit();
+    if let Some(mut slots) = edit.synced(ClientOccupant(key)) {
+        synced.write_back(&mob, &mut slots);
+    }
+    edit.commit();
     lp.common.lv.bodies.mobs.insert(key, mob);
     key
 }
@@ -84,6 +99,7 @@ fn arms_of(game: &ClientGame<'_>, lp: &ClientTurn, key: EntityKey) -> [[f32; 9];
     arms(
         lp.common.lv.bodies.mobs.get(key).unwrap(),
         &base_of(game, key),
+        mob_synced_ref(&game.client.replica_store, key).unwrap(),
         game.client_res().client_mob_models(),
     )
 }
@@ -121,12 +137,13 @@ fn registered_angles_reach_local_remote_and_humanoid_before_species_animation() 
                 ),
             ] {
                 let mut mob = Mob::new(kind, 0.0);
-                mob.ai.aggressive = false;
-                mob.extra.main_hand_left = false;
-                mob.extra.left_handed = false;
+                let mut synced = MobSyncedWork::for_mob(&mob, None);
+                synced.set_aggressive(false);
+                synced.set_main_hand_left(false);
+                synced.set_left_handed(false);
                 mob.extra
                     .set_slot_stack(MAINHAND, Some(ItemStack::new("minecraft:stick", 1)));
-                keys.push(admit(game, lp, id, mob));
+                keys.push(admit(game, lp, id, mob, &synced));
             }
             let baseline: Vec<_> = keys.iter().map(|&k| arms_of(game, lp, k)).collect();
             mod_platform::testing::with_mods(
@@ -136,19 +153,22 @@ fn registered_angles_reach_local_remote_and_humanoid_before_species_animation() 
                     game.extract_player_arm_pose(lp);
                     let models = game.client_res().client_mob_models();
                     let model = game.client.player_model.as_ref().unwrap();
-                    for (mob, base) in [
-                        (model, model_base(model)),
+                    let model_synced = game.client.player_model_synced.as_ref().unwrap().read();
+                    for (mob, base, synced) in [
+                        (model, model_base(model), model_synced),
                         (
                             lp.common.lv.bodies.mobs.get(keys[0]).unwrap(),
                             base_of(game, keys[0]),
+                            mob_synced_ref(&game.client.replica_store, keys[0]).unwrap(),
                         ),
                         (
                             lp.common.lv.bodies.mobs.get(keys[1]).unwrap(),
                             base_of(game, keys[1]),
+                            mob_synced_ref(&game.client.replica_store, keys[1]).unwrap(),
                         ),
                     ] {
-                        let posed = arms(mob, &base, models);
-                        let age = anim::state(mob, None, false, 0.0).age;
+                        let posed = arms(mob, &base, synced, models);
+                        let age = anim::state(mob, synced, None, false, 0.0).age;
                         // Vanilla's arm bobbing follows the custom pose at the model's age.
                         // Mth's 65536-entry trig table differs from sin/cos by at most
                         // one sample; after the 0.05 scale that is below 0.000005.
@@ -158,7 +178,7 @@ fn registered_angles_reach_local_remote_and_humanoid_before_species_animation() 
                             (posed[0][3] - (-0.71 + bob_x)).abs() < 0.000005,
                             "id {} main left {} age {age} poses {:?} arms {:?}",
                             base.id.get(),
-                            mob.main_arm_left(),
+                            synced.main_arm_left(),
                             mob.extra.held_arm_pose,
                             posed
                         );
@@ -312,7 +332,8 @@ fn held_arm_pose_reads_the_active_swing_on_every_draw() {
                     mob.extra
                         .set_slot_stack(slot, Some(ItemStack::new("minecraft:stick", 1)));
                 }
-                keys.push(admit(game, lp, id, mob));
+                let synced = MobSyncedWork::for_mob(&mob, None);
+                keys.push(admit(game, lp, id, mob, &synced));
             }
             let own = game.own_entity_id(lp) as u32;
             let seen = Arc::new(Mutex::new(Vec::new()));
@@ -336,20 +357,22 @@ fn held_arm_pose_reads_the_active_swing_on_every_draw() {
                     // A swing started between ticks is already seen by the next draw's extraction.
                     game.swing_hand(lp, SwingHand::Main, SwingAnimation::DEFAULT);
                     game.tick_player_model(lp);
+                    let s0 = mob_synced_ref(&game.client.replica_store, keys[0]).unwrap();
                     lp.common
                         .lv
                         .bodies
                         .mobs
                         .get_mut(keys[0])
                         .unwrap()
-                        .swing_hand(false, 6);
+                        .swing_hand(s0, false, 6);
+                    let s1 = mob_synced_ref(&game.client.replica_store, keys[1]).unwrap();
                     lp.common
                         .lv
                         .bodies
                         .mobs
                         .get_mut(keys[1])
                         .unwrap()
-                        .swing_hand(true, 6);
+                        .swing_hand(s1, true, 6);
                     game.extract_arm_poses(lp);
                     swings(true);
                     for (_, mob) in lp.common.lv.bodies.mobs.iter_mut() {

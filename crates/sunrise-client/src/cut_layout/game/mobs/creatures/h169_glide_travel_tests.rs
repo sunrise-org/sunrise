@@ -3,6 +3,7 @@ use sunrise_game_data::tags::DamageTypeTag;
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::creatures::{Vec3, source_damage_type};
 use sunrise_gameplay_common::game::tables::GameItems;
+use sunrise_sim::mobs::mob_synced_ref;
 use sunrise_sim::store::key::EntityKey;
 pub(crate) fn with_game(test: impl FnOnce(&mut sunrise_gameplay::game::ServerGame<'_>)) {
     with_role_game(
@@ -39,9 +40,9 @@ fn h169_registered_eligible_husk_actually_travels_as_a_glider() {
             .collect();
         let main = indexes[0];
         let id = lp.common.lv.store.base(main).unwrap().id.get();
-        assert!(lp.common.lv.bodies.mobs.get(main).unwrap().extra.fall_flying);
+        assert!(mob_synced_ref(&lp.common.lv.store, main).unwrap().fall_flying());
         assert!(
-            !lp.common.lv.bodies.mobs.get(main).unwrap().no_ai
+            !mob_synced_ref(&lp.common.lv.store, main).unwrap().no_ai()
                 && !lp.common.lv.bodies.mobs.get(main).unwrap().ground.on_ground
         );
         let stack = sunrise_sim::mobs::finalize::equipment_stack(
@@ -61,7 +62,7 @@ fn h169_registered_eligible_husk_actually_travels_as_a_glider() {
         assert_eq!(lp.common.lv.store.base(main).unwrap().id.get(), id);
         assert_eq!(game.uuid_for(lp, id), [169, 0, 0, 1]);
         assert!(
-            lp.common.lv.bodies.mobs.get(main).unwrap().extra.fall_flying,
+            mob_synced_ref(&lp.common.lv.store, main).unwrap().fall_flying(),
             "real modeled flag remains eligible after the tick"
         );
         assert_eq!(
@@ -69,7 +70,7 @@ fn h169_registered_eligible_husk_actually_travels_as_a_glider() {
             Vec3::new(8.5, 300.0, 8.5),
             "NoAI is a stationary control"
         );
-        assert!(!lp.common.lv.bodies.mobs.get(indexes[2]).unwrap().extra.fall_flying);
+        assert!(!mob_synced_ref(&lp.common.lv.store, indexes[2]).unwrap().fall_flying());
         assert_eq!(game.level_data.game_time, 1);
         // Independent fresh Java first-tick values, not native helper output.
         assert_eq!(
@@ -100,7 +101,7 @@ fn h169_added_actual_wall_collision_uses_mob_damage_source() {
             lp.common.lv.bodies.mobs.get(index).unwrap().kind.armor > 0.0,
             "real Husk armor is the bypass control"
         );
-        assert_eq!(lp.common.lv.bodies.mobs.get(index).unwrap().health, 20.0);
+        assert_eq!(mob_synced_ref(&lp.common.lv.store, index).unwrap().health(), 20.0);
         game.level_data.game_time += 1;
         game.update_chunk_tickets(lp);
         game.tick_creature_entities(lp).unwrap();
@@ -112,7 +113,11 @@ fn h169_added_actual_wall_collision_uses_mob_damage_source() {
             base.velocity.x, 0.0,
             "resolved collision, no damage knockback"
         );
-        assert_eq!(m.health, 3.0, "(2 - 0) * 10 - 3, bypassing the real armor");
+        assert_eq!(
+            mob_synced_ref(&lp.common.lv.store, index).unwrap().health(),
+            3.0,
+            "(2 - 0) * 10 - 3, bypassing the real armor"
+        );
         let damage = m.last_damage.unwrap().0;
         assert_eq!(damage.kind, sunrise_sim::mobs::DamageKind::FlyIntoWall);
         let damage_tags = sunrise_entity_data::damage::test_generation(&[]);

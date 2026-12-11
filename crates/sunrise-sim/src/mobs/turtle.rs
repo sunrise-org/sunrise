@@ -6,7 +6,7 @@
 //! sets the speed it walks and swims at, and `travel` swims with its own
 //! `travelInWater`.
 use super::{
-    Mob, MobEvent, MobWorld,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld,
     control::{EPSILON, Operation, rotlerp},
     goals::{
         Breed, Cx, Goal, JUMP, LookAtPlayer, MOVE, MoveToBlock, Panic, Stroll, Tempt, goal_clone,
@@ -130,7 +130,7 @@ fn update_speed(m: &mut Mob, base: &mut EntityBase) {
 /// `Turtle.TurtleMoveControl.tick`: ease the speed an eighth of the way to
 /// the wanted one each tick (after `updateSpeed` cut it), face the wanted
 /// point and lift towards it; no jumping, and the operation is never reset.
-pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
+pub fn move_control(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>) {
     update_speed(m, base);
     if m.ai.mov.operation != Operation::MoveTo || m.ai.nav.is_done() {
         m.set_speed(0.0);
@@ -147,7 +147,7 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
     let y_rot = trig::atan2_degrees(zd, xd) - 90.0;
     m.yaw = rotlerp(m.yaw, y_rot, 90.0);
     m.body_yaw = m.yaw;
-    let wanted = (m.ai.mov.speed_modifier * m.movement_speed()) as f32;
+    let wanted = (m.ai.mov.speed_modifier * m.movement_speed(synced)) as f32;
     // Mth.lerp(0.125F, getSpeed(), wanted).
     m.set_speed(m.ai.speed + 0.125 * (wanted - m.ai.speed));
     base.velocity.y += f64::from(m.ai.speed) * (yd / dist) * 0.1;
@@ -158,6 +158,7 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
 pub(super) fn travel(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     input: Vec3,
@@ -167,12 +168,13 @@ pub(super) fn travel(
     m.move_relative(base, 0.1, input);
     m.travel_move(
         base,
+        synced,
         w,
         level,
         events,
         pause,
         sunrise_world::travel::TravelMode::Water,
-        |m, base, _, _, _| {
+        |m, base, _, _, _, _| {
             let slowed = base.velocity.scale(0.9);
             m.set_velocity(base, slowed);
             if m.ai.target.is_none() && (!going_home(m) || !close_to_home(m, base, 20.0)) {
@@ -183,8 +185,14 @@ pub(super) fn travel(
     )
 }
 /// `Turtle.aiStep`: while digging, sand crumbs fly every fifth tick.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if m.alive() && m.extra.flag2 && m.extra.counter >= 1 && m.extra.counter % 5 == 0 {
+pub fn ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    if synced.alive() && m.extra.flag2 && m.extra.counter >= 1 && m.extra.counter % 5 == 0 {
         let at = block_of(base);
         let below = [at[0], at[1] - 1, at[2]];
         if is_sand(w, below) {
@@ -247,11 +255,11 @@ impl Goal for LayEgg {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.start(m, cx.base, cx.w);
+        self.0.start(m, cx.base, cx.synced.read(), cx.w);
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.tick(m, cx.base, cx.w);
+        self.0.tick(m, cx.base, cx.synced.read(), cx.w);
         if m.fluids.in_water || !self.0.reached {
             return;
         }
@@ -379,7 +387,7 @@ impl Goal for GoHome {
         }
         match next {
             Some(at) => {
-                m.nav_move_to(cx.base, cx.w, at, 1.0);
+                m.nav_move_to(cx.base, cx.synced.read(), cx.w, at, 1.0);
             }
             None => self.stuck = true,
         }
@@ -433,7 +441,7 @@ impl Goal for GoToWater {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.start(m, cx.base, cx.w);
+        self.0.start(m, cx.base, cx.synced.read(), cx.w);
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -454,7 +462,7 @@ impl Goal for GoToWater {
                     f64::from(b[1] + 1),
                     f64::from(b[2]) + 0.5,
                 ];
-                m.nav_move_to(cx.base, cx.w, at, self.0.speed);
+                m.nav_move_to(cx.base, cx.synced.read(), cx.w, at, self.0.speed);
             }
         } else {
             self.0.reached = true;
@@ -536,7 +544,7 @@ impl Goal for Travel {
         }
         match next {
             Some(at) => {
-                m.nav_move_to(cx.base, cx.w, at, 1.0);
+                m.nav_move_to(cx.base, cx.synced.read(), cx.w, at, 1.0);
             }
             None => self.stuck = true,
         }
@@ -615,7 +623,7 @@ mod tests {
     fn speeds(m: &mut crate::mobs::TestMob, ticks: usize) -> Vec<f32> {
         (0..ticks)
             .map(|_| {
-                move_control(&mut m.mob, &mut m.base);
+                move_control(&mut m.mob, &mut m.base, m.synced.read());
                 assert_eq!(m.ai.zza, m.ai.speed, "setSpeed sets the forward input");
                 m.ai.speed
             })
@@ -654,7 +662,7 @@ mod tests {
             // Entity.tick keeps the position the tick started at.
             m.previous = last;
             // TurtleMoveControl.tick: the forward input.
-            move_control(&mut m.mob, &mut m.base);
+            move_control(&mut m.mob, &mut m.base, m.synced.read());
             // LivingEntity.travelInAir on grass: the friction influenced
             // speed is the input speed (grass' friction is 0.6, so it is
             // not above it), the move uses the motion as it is, and the
@@ -672,7 +680,7 @@ mod tests {
             m.base.velocity.x *= drag;
             m.base.velocity.z *= drag;
             // LivingEntity.updateWalkAnimation.
-            m.mob.update_walk_animation(&m.base);
+            m.mob.update_walk_animation(&m.base, m.synced.read());
             distance = sunrise_core::geometry::length(p.x - m.previous.x, p.z - m.previous.z);
             last = p;
         }
@@ -758,9 +766,9 @@ mod tests {
         m.body_yaw = 150.0;
         let target = trig::atan2_degrees(10.0, 3.0) - 90.0;
         assert!((-17.0..-16.0).contains(&target));
-        move_control(&mut m.mob, &mut m.base);
+        move_control(&mut m.mob, &mut m.base, m.synced.read());
         assert_eq!((m.yaw, m.body_yaw), (60.0, 60.0));
-        move_control(&mut m.mob, &mut m.base);
+        move_control(&mut m.mob, &mut m.base, m.synced.read());
         assert_eq!(m.yaw, 60.0 + (target - 60.0) + 360.0);
         assert_eq!(m.body_yaw, m.yaw);
     }
@@ -786,6 +794,7 @@ mod tests {
             let mut events = Vec::new();
             let mut cx = Cx {
                 base: &mut m.base,
+                synced: &mut m.synced,
                 w,
                 level: &mut lr.level(),
                 events: &mut events,

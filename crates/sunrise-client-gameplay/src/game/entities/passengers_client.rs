@@ -173,12 +173,11 @@ impl ClientGame<'_> {
             .iter()
             .copied()
             .filter(|&key| {
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(key)
-                    .is_some_and(|m| !m.removed && m.alive())
+                lp.common.lv.bodies.mobs.get(key).is_some_and(|m| {
+                    !m.removed
+                        && sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+                            .is_some_and(|s| s.alive())
+                })
             })
             .collect();
         if mobs.is_empty() {
@@ -692,8 +691,13 @@ impl ClientGame<'_> {
                 let Some(rider_base) = self.client_replica_base(key) else {
                     continue;
                 };
+                let Some(vehicle_synced) =
+                    sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, j)
+                else {
+                    continue;
+                };
                 let controlling = riders::controls_vehicle(
-                    vehicle,
+                    vehicle_synced,
                     &rider_base,
                     vehicle.rider.is_some() || self.local_vehicle() == Some(v),
                     self.items().entity_type_tags.has_bit(

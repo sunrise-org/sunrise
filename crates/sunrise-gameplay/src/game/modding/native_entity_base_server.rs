@@ -1,6 +1,6 @@
 //! Server access to runtime entity base state and its family-specific saved representation.
 use super::commands::{body_by_id, body_by_id_mut, entity_key_of};
-use super::native_mob_refs::mob_body_mut;
+use super::native_mob_refs::mob_key;
 use crate::game::ServerGame;
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_gameplay_common::game::{
@@ -300,15 +300,16 @@ impl ServerGame<'_> {
                 (FIRE | INVULNERABLE, p.mod_fire_immune)
             }
             Target::Mob(id) => {
-                let m = body_by_id(&lv.store, &lv.bodies.mobs, id)?;
+                let key = entity_key_of(&lv.store, id)?;
+                let r = sunrise_sim::mobs::mob_read(&lv.bodies.mobs, &lv.store, key)?;
                 *base = NativeEntityBase {
-                    fire_ticks: m.fire_ticks,
-                    invulnerable: m.invulnerable_flag,
-                    no_gravity: m.no_gravity,
-                    silent: m.silent,
-                    glowing: m.glowing,
+                    fire_ticks: r.mob.fire_ticks,
+                    invulnerable: r.mob.invulnerable_flag,
+                    no_gravity: r.synced.no_gravity(),
+                    silent: r.synced.silent(),
+                    glowing: r.mob.has_glowing_tag,
                 };
-                (ALL, m.fire_immune())
+                (ALL, r.mob.fire_immune())
             }
             Target::Stand(id) => {
                 let s = body_by_id(&lv.store, &lv.bodies.armor_stands, id)?;
@@ -460,17 +461,19 @@ impl ServerGame<'_> {
                 p.health.permanently_invulnerable = new.invulnerable;
             }
             Target::Mob(id) => {
-                let Some(m) = mob_body_mut(lp, id) else {
+                let Some(key) = mob_key(lp, id) else {
                     return false;
                 };
-                m.fire_ticks = new.fire_ticks;
-                m.invulnerable_flag = new.invulnerable;
-                m.no_gravity = new.no_gravity;
-                m.silent = new.silent;
-                m.glowing = new.glowing;
-                m.needs_sync |= sync;
-                if let Some(key) = entity_key_of(&lp.common.lv.store, id) {
-                    self.sync_and_drain_mob(lp, key);
+                let written = self.with_mob_turn(lp, key, |t| {
+                    t.mob.fire_ticks = new.fire_ticks;
+                    t.mob.invulnerable_flag = new.invulnerable;
+                    t.synced.set_no_gravity(new.no_gravity);
+                    t.synced.set_silent(new.silent);
+                    t.mob.has_glowing_tag = new.glowing;
+                    t.mob.needs_sync |= sync;
+                });
+                if written.is_none() {
+                    return false;
                 }
             }
             Target::Stand(id) => {

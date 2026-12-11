@@ -3,7 +3,7 @@ use std::sync::Arc;
 use sunrise_client::mobs::render;
 use sunrise_gameplay_common::game::villager_client::{Builtin, Mob, ResolvedProfessions, Value};
 use sunrise_protocol::entity_data::serializer;
-use sunrise_sim::mobs::MobTypes;
+use sunrise_sim::mobs::{MobSyncedWork, MobTypes};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 fn table() -> ResolvedProfessions {
     ordered_table(&["test:engineer"])
@@ -69,10 +69,11 @@ fn roundtrip(kind: &str, index: u8, custom: bool, texture: &str) {
         .resolve(profession)
         .expect("registered profession");
     receive_profession(&mut client, index, slot as i32, &client_table);
+    let synced = MobSyncedWork::for_mob(&client, None);
     render::villager_client::install(&client_table, &Default::default());
     assert_eq!(client.extra.profession.id(), profession);
     assert!(
-        render::layers(&client, 0.0)
+        render::layers(&client, synced.read(), 0.0)
             .iter()
             .any(|layer| layer.texture == texture)
     );
@@ -138,9 +139,10 @@ fn villager_client_packet_slots_and_unresolved_identity() {
                 }
                 state => assert_eq!(state.index(), Some(expected_slot as u8)),
             }
+            let synced = MobSyncedWork::for_mob(&client, None);
             render::villager_client::install(&client_table, &Default::default());
             assert_eq!(
-                render::layers(&client, 0.0)
+                render::layers(&client, synced.read(), 0.0)
                     .iter()
                     .any(|layer| layer.texture.contains("/profession/")),
                 layer

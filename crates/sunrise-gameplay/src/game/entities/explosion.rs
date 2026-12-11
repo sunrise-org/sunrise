@@ -1,4 +1,5 @@
 //! `ServerExplosion`: exploded positions (vanilla ray march over a Java HashSet, so iteration and the following shuffle match vanilla's random draws), entity damage with exposure and knockback, block interaction with merged drops and TNT chain priming, and optional fire.
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use mod_api::{EntityId, ExplosionStart};
 use std::cmp::Ordering;
 use sunrise_core::{
@@ -201,17 +202,35 @@ struct Hit {
     push: Vec3,
 }
 
+/// What a blast reads off an entity before it casts rays at it: the box the rays target and the height its push aims at.
+struct BlastBody {
+    bounds: sunrise_core::geometry::Aabb,
+    eye_height: f64,
+}
+
+/// The entity's [`BlastBody`], or None when it ignores the blast or no blast pushes it (`ServerExplosion.hurtEntities`).
+fn blast_body<E: Entity>(entity: &E, base: &EntityBase, blast: &Blast) -> Option<BlastBody> {
+    if entity.ignores_explosion(base, blast) || !entity.pushed_by_explosion() {
+        return None;
+    }
+    Some(BlastBody {
+        bounds: entity.explosion_box(base),
+        eye_height: entity.explosion_eye_height(base),
+    })
+}
+
 /// Apply blast damage when the mob's team and wither immunity allow it.
 fn hurt_mob(
     level: &mut DamageLevel<'_>,
     m: &mut sunrise_sim::mobs::Mob,
     base: &mut EntityBase,
+    synced: &mut sunrise_sim::mobs::MobSyncedWork,
     hurtable: bool,
     cause: Option<sunrise_sim::mobs::Species>,
     (amount, mut source): (f32, sunrise_sim::mobs::Damage),
 ) -> bool {
     source.attacker_species = cause.map(sunrise_sim::mobs::species::vanilla_id);
-    hurtable && m.damage(base, level, amount, source)
+    hurtable && m.damage(base, synced, level, amount, source)
 }
 
 /// A blast's causing entity and its name (`Explosion.getIndirectSourceEntity`): the mob that owns the exploding projectile while it is in the level (`Projectile.getOwner` is null once it is removed), else the exploding mob. `live` names a mob in the level, `exploded` the mobs whose blast went off this tick and that already left it.
@@ -293,11 +312,15 @@ fn blast_walk(lp: &crate::game::server_side::ServerTurn) -> Vec<(EntityKey, Fami
     walk
 }
 
-/// Runs `$out` on the body of the walked family at `$key`, or answers None when it has none.
+/// Runs `$out` on the body of the walked family at `$key`, or answers None when it has none; a mob's body is its row beside its stored synced slots, so the level is borrowed mutably.
 macro_rules! with_body {
     ($lv:expr, $family:expr, $key:expr, $e:ident => $out:expr) => {
         match $family {
-            Family::Mob => $lv.bodies.mobs.get($key).map(|$e| $out),
+            Family::Mob => $lv.bodies.mobs.get_mut($key).and_then(|mob| {
+                let synced = sunrise_sim::mobs::mob_synced_ref(&$lv.store, $key)?;
+                let $e = &sunrise_sim::mobs::MobEntityMut { mob, synced };
+                Some($out)
+            }),
             Family::Item => $lv.bodies.items.get($key).map(|$e| $out),
             Family::Boat => $lv.bodies.boats.get($key).map(|$e| $out),
             Family::Cart => $lv.bodies.carts.get($key).map(|$e| $out),
@@ -318,7 +341,11 @@ macro_rules! with_body {
 macro_rules! with_body_mut {
     ($lv:expr, $family:expr, $key:expr, $e:ident => $out:expr) => {
         match $family {
-            Family::Mob => $lv.bodies.mobs.get_mut($key).map(|$e| $out),
+            Family::Mob => $lv.bodies.mobs.get_mut($key).and_then(|mob| {
+                let synced = sunrise_sim::mobs::mob_synced_ref(&$lv.store, $key)?;
+                let $e = &mut sunrise_sim::mobs::MobEntityMut { mob, synced };
+                Some($out)
+            }),
             Family::Item => $lv.bodies.items.get_mut($key).map(|$e| $out),
             Family::Boat => $lv.bodies.boats.get_mut($key).map(|$e| $out),
             Family::Cart => $lv.bodies.carts.get_mut($key).map(|$e| $out),
@@ -1080,36 +1107,29 @@ impl crate::game::ServerGame<'_> {
         pushed
     }
 
-    /// Where a blast at `center` reaches `entity`, unless it ignores the blast or is out of range (`getEntities` and `ServerExplosion.hurtEntities`). Generic over the kind, so every walked list gets its own copy.
-    fn blast_hit<E: Entity>(
+    /// Where a blast at `center` reaches the entity `body` was read from, unless it is out of range (`getEntities` and `ServerExplosion.hurtEntities`).
+    fn blast_hit(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        entity: &E,
+        body: BlastBody,
         base: &EntityBase,
         center: [f64; 3],
         diameter: f64,
-        blast: &Blast,
         seen: bool,
     ) -> Option<Hit> {
-        if entity.ignores_explosion(base, blast) || !entity.pushed_by_explosion() {
-            return None;
-        }
         let feet = base.position();
         let dist = blast_distance(center, [feet.x, feet.y, feet.z]) / diameter;
         if dist > 1.0 {
             return None;
         }
-        let b = entity.explosion_box(base);
+        let b = body.bounds;
         let (lo, hi) = (b.min_position(), b.max_position());
         let exposure = if seen {
             self.seen_percent(lp, center, [lo.x, lo.y, lo.z], [hi.x, hi.y, hi.z])
         } else {
             0.0
         };
-        let dir = blast_direction(
-            center,
-            [feet.x, feet.y + entity.explosion_eye_height(base), feet.z],
-        );
+        let dir = blast_direction(center, [feet.x, feet.y + body.eye_height, feet.z]);
         let power = (1.0 - dist) * f64::from(exposure);
         Some(Hit {
             dist,
@@ -1368,8 +1388,9 @@ impl crate::game::ServerGame<'_> {
             // An entity the blast's list does not name is neither hurt nor pushed; without a listener the storages are the walk.
             let hit = if lp.pl.combat.0.visits(entity) {
                 let seen = hurts || knockback != 0.0;
-                with_body!(lp.common.lv, family, key, e => self.blast_hit(lp, e, &base, center, diameter, &blast, seen))
+                with_body!(lp.common.lv, family, key, e => blast_body(e, &base, &blast))
                     .flatten()
+                    .and_then(|body| self.blast_hit(lp, body, &base, center, diameter, seen))
             } else {
                 None
             };
@@ -1451,6 +1472,10 @@ impl crate::game::ServerGame<'_> {
                         let Some(mut base) = lp.common.lv.store.base(key).copied() else {
                             continue;
                         };
+                        let Some(mut victim_synced) = lend_mob_synced(&lp.common.lv.store, key)
+                        else {
+                            continue;
+                        };
                         crate::game::entity_server::victim_and_causer!(lp;
                             self, key, causing, decision => victim_mob, lend
                         );
@@ -1463,11 +1488,13 @@ impl crate::game::ServerGame<'_> {
                             ),
                             victim_mob,
                             &mut base,
+                            &mut victim_synced,
                             hurtable,
                             cause,
                             (amount, source),
                         );
                         self.commit_base(lp, key, &base);
+                        self.write_back_mob(lp, key, Some(&victim_synced));
                         let hurt = self
                             .complete_mob_hurt(lp, key, hurt)
                             .is_some_and(|(_, hurt)| hurt);
@@ -3049,7 +3076,7 @@ pub mod tests {
     fn a_mob_that_refuses_the_hit_is_still_pushed() {
         let mut test_level = sunrise_sim::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        use sunrise_sim::mobs::{Damage, DamageKind, Mob, Species};
+        use sunrise_sim::mobs::{Damage, DamageKind, Mob, MobEntityMut, MobSyncedWork, Species};
         let hit = (10.0, Damage::of(DamageKind::Explosion));
         let push = Vec3::new(0.5, 0.25, -0.5);
         let mob = |id: u32, species| {
@@ -3065,33 +3092,41 @@ pub mod tests {
             );
             let mut mob = Mob::new(kind, 0.0);
             mob.init_positioned(&base);
-            (mob, base)
+            let synced = MobSyncedWork::for_mob(&mob, None);
+            (mob, base, synced)
+        };
+        let push_mob = |m: &mut Mob, base: &mut EntityBase, synced: &MobSyncedWork| {
+            MobEntityMut {
+                mob: m,
+                synced: synced.read(),
+            }
+            .push_from_explosion(&mut base.velocity, push);
         };
         let pushed = |m: &Mob, base: &EntityBase| {
             assert_eq!(base.velocity, Vec3::new(0.5, 0.25, -0.5));
             assert!(m.needs_sync);
         };
         // An ordinary mob is hurt and pushed.
-        let (mut m, mut base) = mob(1, Species::Zombie);
-        let health = m.health;
-        hurt_mob(level, &mut m, &mut base, true, None, hit);
-        m.push_from_explosion(&mut base.velocity, push);
-        assert!(m.health < health);
+        let (mut m, mut base, mut synced) = mob(1, Species::Zombie);
+        let health = synced.health();
+        hurt_mob(level, &mut m, &mut base, &mut synced, true, None, hit);
+        push_mob(&mut m, &mut base, &synced);
+        assert!(synced.health() < health);
         pushed(&m, &base);
         // An invulnerable one refuses the hit, and is pushed all the same.
-        let (mut m, mut base) = mob(2, Species::Zombie);
+        let (mut m, mut base, mut synced) = mob(2, Species::Zombie);
         m.invulnerable_flag = true;
-        let health = m.health;
-        hurt_mob(level, &mut m, &mut base, true, None, hit);
-        m.push_from_explosion(&mut base.velocity, push);
-        assert_eq!(m.health, health);
+        let health = synced.health();
+        hurt_mob(level, &mut m, &mut base, &mut synced, true, None, hit);
+        push_mob(&mut m, &mut base, &synced);
+        assert_eq!(synced.health(), health);
         pushed(&m, &base);
         // A team mate of the exploding mob is not hurt, but pushed.
-        let (mut m, mut base) = mob(3, Species::Zombie);
-        let health = m.health;
-        hurt_mob(level, &mut m, &mut base, false, None, hit);
-        m.push_from_explosion(&mut base.velocity, push);
-        assert_eq!(m.health, health);
+        let (mut m, mut base, mut synced) = mob(3, Species::Zombie);
+        let health = synced.health();
+        hurt_mob(level, &mut m, &mut base, &mut synced, false, None, hit);
+        push_mob(&mut m, &mut base, &synced);
+        assert_eq!(synced.health(), health);
         pushed(&m, &base);
         // A wither shrugs off a blast a `#wither_friends` mob caused, and is pushed.
         let friend = "minecraft:skeleton";
@@ -3112,11 +3147,19 @@ pub mod tests {
         );
         let mut friends_level = sunrise_sim::health::TestLevel::with_damage_tags(0, friends);
         let level = &mut friends_level.level();
-        let (mut m, mut base) = mob(4, Species::Wither);
-        let health = m.health;
-        hurt_mob(level, &mut m, &mut base, true, Some(Species::Skeleton), hit);
-        m.push_from_explosion(&mut base.velocity, push);
-        assert_eq!(m.health, health);
+        let (mut m, mut base, mut synced) = mob(4, Species::Wither);
+        let health = synced.health();
+        hurt_mob(
+            level,
+            &mut m,
+            &mut base,
+            &mut synced,
+            true,
+            Some(Species::Skeleton),
+            hit,
+        );
+        push_mob(&mut m, &mut base, &synced);
+        assert_eq!(synced.health(), health);
         pushed(&m, &base);
     }
 
@@ -3293,7 +3336,7 @@ pub mod tests {
     #[test]
     fn a_scaled_mob_is_blasted_by_its_own_box_and_eye_height() {
         use sunrise_gameplay_common::game::entity::Entity;
-        use sunrise_sim::mobs::{Mob, Species};
+        use sunrise_sim::mobs::{Mob, MobEntityMut, MobSyncedWork, Species};
         let mob = |species| {
             let mut kind = (*zombie_type()).clone();
             kind.species = species;
@@ -3307,26 +3350,43 @@ pub mod tests {
             );
             let mut mob = Mob::new(kind, 0.0);
             mob.init_positioned(&base);
-            (mob, base)
+            let synced = MobSyncedWork::for_mob(&mob, None);
+            (mob, base, synced)
         };
-        let (adult, adult_base) = mob(Species::Zombie);
-        assert_eq!(adult.explosion_box(&adult_base), adult.bounds(&adult_base));
-        let (mut baby, baby_base) = mob(Species::Zombie);
+        let (mut adult, adult_base, adult_synced) = mob(Species::Zombie);
+        let adult_height = adult.height();
+        let adult_bounds = adult.bounds(&adult_base);
+        let adult_body = MobEntityMut {
+            mob: &mut adult,
+            synced: adult_synced.read(),
+        };
+        assert_eq!(adult_body.explosion_box(&adult_base), adult_bounds);
+        let (mut baby, baby_base, baby_synced) = mob(Species::Zombie);
         baby.extra.age = -24000;
-        let (mut slime, slime_base) = mob(Species::Slime);
+        let (mut slime, slime_base, slime_synced) = mob(Species::Slime);
         slime.extra.size = 4;
-        for (m, base) in [(&baby, &baby_base), (&slime, &slime_base)] {
-            let b = Entity::explosion_box(m, base);
-            assert_eq!(b, m.bounds(base));
-            assert_eq!(Entity::explosion_eye_height(m, base), m.eye_height());
+        for (m, base, synced) in [
+            (&mut baby, &baby_base, &baby_synced),
+            (&mut slime, &slime_base, &slime_synced),
+        ] {
+            let body = MobEntityMut {
+                mob: m,
+                synced: synced.read(),
+            };
+            let b = Entity::explosion_box(&body, base);
+            assert_eq!(b, body.mob.bounds(base));
+            assert_eq!(
+                Entity::explosion_eye_height(&body, base),
+                body.mob.eye_height()
+            );
             assert_ne!(
-                f64::from(m.height()),
-                f64::from(adult.height()),
+                f64::from(body.mob.height()),
+                f64::from(adult_height),
                 "the case must scale the box"
             );
             assert_eq!(
                 b.max_position().y - b.min_position().y,
-                f64::from(m.height())
+                f64::from(body.mob.height())
             );
         }
     }

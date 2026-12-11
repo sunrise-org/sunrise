@@ -395,7 +395,9 @@ fn a_block_part_gives_its_block_a_path_type() {
                 Vec3::new(0.5, 65.0, 1.5),
                 sunrise_sim::store::base::DEFAULT_MAX_AIR,
             );
-            let mut zombie = Mob::new(kind, 0.0).path_mob(&base);
+            let mob = Mob::new(kind, 0.0);
+            let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+            let mut zombie = mob.path_mob(&base, synced.read());
             zombie.on_ground = true;
             let path =
                 Finder::new(&world, &zombie, Evaluator::Walk).find(&[[8, 65, 1]], 16.0, 0, 256);

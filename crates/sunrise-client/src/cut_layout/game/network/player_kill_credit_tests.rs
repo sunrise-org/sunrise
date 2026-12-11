@@ -624,9 +624,22 @@ fn surviving_mob_hit_awards_resistance_before_pre_and_post() {
             let pig = last_mob_id(lp);
             game.as_player(lp, CONN, |game, lp| {
                 assert!(game.mob_hits_mob(lp, pig, 2.5, Damage::player([5.5, 100.0, 6.5])));
-                let victim = game.mob_object(lp, pig).unwrap();
-                assert!(victim.alive());
-                assert_eq!(victim.health, 8.0);
+                let victim_key = lp
+                    .common
+                    .lv
+                    .store
+                    .by_id(mod_api::EntityId::new(pig).unwrap())
+                    .unwrap()
+                    .entity_key()
+                    .unwrap();
+                let victim = sunrise_sim::mobs::mob_read(
+                    &lp.common.lv.bodies.mobs,
+                    &lp.common.lv.store,
+                    victim_key,
+                )
+                .unwrap();
+                assert!(victim.synced.alive());
+                assert_eq!(victim.synced.health(), 8.0);
             })
             .unwrap();
             assert_eq!(&*order.lock().unwrap(), &["award", "pre", "post"]);

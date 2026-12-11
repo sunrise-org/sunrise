@@ -4,7 +4,7 @@
 //! them through `ItemPlace`'s `with_stack`, `insert` and `extract`, which come here for these
 //! places; a block entity's slots, a stack inside an item and a mod's own places go through their handlers.
 use super::commands::entity_key_of;
-use super::native_mob_refs::mob_body;
+use super::native_mob_refs::mob_key;
 use crate::game::ServerGame;
 use mod_api::__private::game::*;
 use mod_api::{
@@ -21,6 +21,11 @@ use {
     sunrise_sim::first_person_sim::Hand, sunrise_sim::menu::Menu, sunrise_sim::mobs::finalize,
     sunrise_sim::mobs::finalize::EquipmentRead,
 };
+
+/// Whether the mount's synced `DATA_ID_CHEST` is set (`AbstractChestedHorse.hasChest`).
+fn has_chest(synced: sunrise_sim::mobs::MobSyncedRef<'_>) -> bool {
+    synced.species().and_then(|s| s.chested()).unwrap_or(false)
+}
 
 /// An occupied inventory cell, addressed within the resolved player's own storage.
 pub(in crate::game) enum PlayerStackSlot {
@@ -123,14 +128,11 @@ impl ServerGame<'_> {
             .is_some_and(|c| c.kind.slots() > 0);
         let is_chest_boat = lp.common.lv.bodies.boats.get(key).is_some_and(|b| b.chest);
         if !is_cart && !is_chest_boat {
-            let m = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(key)
-                .filter(|m| m.extra.chested)?;
-            let size = sunrise_gameplay_common::mount_rules::mount_columns(m) * 3;
+            let lv = &mut lp.common.lv;
+            let synced =
+                sunrise_sim::mobs::mob_synced_ref(&lv.store, key).filter(|s| has_chest(*s))?;
+            let m = lv.bodies.mobs.get_mut(key)?;
+            let size = sunrise_gameplay_common::mount_rules::mount_columns(m, synced) * 3;
             if m.extra.items.len() < size {
                 if let Some(journal) = self.common.transactions.level_mut(level) {
                     journal.keep_mob_length(id, m.extra.items.len());
@@ -218,8 +220,11 @@ impl ServerGame<'_> {
         entity: u32,
     ) -> Option<usize> {
         self.entity_automation_size(lp, entity).or_else(|| {
-            let m = mob_body(lp, entity).filter(|m| m.extra.chested)?;
-            Some(sunrise_gameplay_common::mount_rules::mount_columns(m) * 3)
+            let key = mob_key(lp, entity)?;
+            let sunrise_sim::mobs::MobRead { mob, synced, .. } =
+                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                    .filter(|r| has_chest(r.synced))?;
+            Some(sunrise_gameplay_common::mount_rules::mount_columns(mob, synced) * 3)
         })
     }
     /// How many slots the container entity `entity` of the level in place shows automation
@@ -353,8 +358,10 @@ impl ServerGame<'_> {
                         _ => slots,
                     }
                 } else {
-                    let mob = bodies.mobs.get(entity_key).filter(|m| m.extra.chested)?;
-                    let size = sunrise_gameplay_common::mount_rules::mount_columns(mob) * 3;
+                    let sunrise_sim::mobs::MobRead { mob, synced, .. } =
+                        sunrise_sim::mobs::mob_read(&bodies.mobs, &lp.common.lv.store, entity_key)
+                            .filter(|r| has_chest(r.synced))?;
+                    let size = sunrise_gameplay_common::mount_rules::mount_columns(mob, synced) * 3;
                     &mob.extra.items[..size.min(mob.extra.items.len())]
                 };
                 slots.get(*slot)?.as_ref()
@@ -1185,9 +1192,19 @@ pub mod tests {
         attribute: &str,
     ) -> mod_api::Tag {
         use mod_api::Tag;
-        let (mob, base) = crate::game::native_mob_refs::mob_row(lp, entity).unwrap();
-        let saved =
-            sunrise_sim::entity_nbt::mob_to_nbt(mob, base, None, None, |_| None, game.items());
+        let key = crate::game::native_mob_refs::mob_key(lp, entity).unwrap();
+        let sunrise_sim::mobs::MobRead { mob, base, synced } =
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                .unwrap();
+        let saved = sunrise_sim::entity_nbt::mob_to_nbt(
+            mob,
+            base,
+            synced,
+            None,
+            None,
+            |_| None,
+            game.items(),
+        );
         let Some(Tag::List(attributes)) = saved.get("attributes") else {
             panic!("the mob must save its live attributes");
         };

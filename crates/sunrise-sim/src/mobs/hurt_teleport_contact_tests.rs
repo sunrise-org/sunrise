@@ -60,7 +60,14 @@ fn a_magma_teleport_leaves_the_block_scan_on_the_old_path() {
                     let mut test_level = crate::health::TestLevel::new(42);
                     let mut random = test_level.level();
                     let mut events = Vec::new();
-                    effects_from_blocks(&mut m.mob, &mut m.base, w, &mut random, &mut events);
+                    effects_from_blocks(
+                        &mut m.mob,
+                        &mut m.base,
+                        &mut m.synced,
+                        w,
+                        &mut random,
+                        &mut events,
+                    );
                     if m.base.position() != Vec3::new(0.5, 64.0, 0.5) {
                         teleported += 1;
                         assert_eq!(
@@ -100,6 +107,7 @@ fn a_burning_teleport_does_not_take_the_old_spots_fire_along() {
                     hurt(
                         &mut first.mob,
                         &mut first.base,
+                        &mut first.synced,
                         w,
                         &mut events,
                         1.0,
@@ -108,6 +116,7 @@ fn a_burning_teleport_does_not_take_the_old_spots_fire_along() {
                     base_tick(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut events,
@@ -115,6 +124,7 @@ fn a_burning_teleport_does_not_take_the_old_spots_fire_along() {
                     effects_from_blocks(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut events,
@@ -185,10 +195,11 @@ fn two_effect_hurts_in_a_tick_each_teleport_inside_the_hurt() {
                     tick_effects_hurting(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         w.loop_context,
                         &mut crate::health::TestLevel::new(0).level(),
                         w.mod_effects,
-                        &mut |m, base| hurt_teleports(m, base, w, &mut events),
+                        &mut |m, base, synced| hurt_teleports(m, base, synced, w, &mut events),
                     );
                     // A hurt with no teleport to settle leaves its sound in the outbox,
                     // which the tick hands on after the effects (`base_tick`).
@@ -223,7 +234,7 @@ fn two_effect_hurts_in_a_tick_each_teleport_inside_the_hurt() {
                         "seed {seed}: the hurt sound comes first"
                     );
                     assert_eq!(
-                        m.health,
+                        m.synced.health(),
                         m.attrs.max_health - 1.0,
                         "seed {seed}: one hurt lands"
                     );
@@ -286,7 +297,7 @@ fn a_base_tick_hurt_and_two_effect_hurts_each_teleport_inside_the_hurt() {
                     let mut m = enderman(types, seed);
                     m.set_position(at);
                     if kind == DamageKind::Drown {
-                        m.air = -19;
+                        m.synced.set_air(-19);
                     }
                     m.add_effect("minecraft:wither", 40, 0);
                     m.add_effect("minecraft:poison", 50, 0);
@@ -296,6 +307,7 @@ fn a_base_tick_hurt_and_two_effect_hurts_each_teleport_inside_the_hurt() {
                     hurt(
                         &mut expected.mob,
                         &mut expected.base,
+                        &mut expected.synced,
                         w,
                         &mut expected_events,
                         amount,
@@ -305,6 +317,7 @@ fn a_base_tick_hurt_and_two_effect_hurts_each_teleport_inside_the_hurt() {
                         hurt(
                             &mut expected.mob,
                             &mut expected.base,
+                            &mut expected.synced,
                             w,
                             &mut expected_events,
                             1.0,
@@ -315,6 +328,7 @@ fn a_base_tick_hurt_and_two_effect_hurts_each_teleport_inside_the_hurt() {
                     base_tick(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut events,
@@ -366,7 +380,7 @@ fn a_dead_endermans_refused_hurt_still_draws_its_chance() {
                 for seed in 0..10 {
                     let run = |second: bool| {
                         let mut m = enderman(types, seed);
-                        m.health = 1.0;
+                        m.synced.set_health(1.0);
                         m.add_effect("minecraft:wither", 40, 0);
                         if second {
                             m.add_effect("minecraft:instant_damage", 1, 0);
@@ -376,12 +390,13 @@ fn a_dead_endermans_refused_hurt_still_draws_its_chance() {
                         tick_effects_hurting(
                             &mut m.mob,
                             &mut m.base,
+                            &mut m.synced,
                             w.loop_context,
                             &mut crate::health::TestLevel::new(0).level(),
                             w.mod_effects,
-                            &mut |m, base| hurt_teleports(m, base, w, &mut events),
+                            &mut |m, base, synced| hurt_teleports(m, base, synced, w, &mut events),
                         );
-                        assert!(!m.alive(), "seed {seed}: Wither kills it");
+                        assert!(!m.synced.alive(), "seed {seed}: Wither kills it");
                         assert_eq!(
                             m.base.position(),
                             Vec3::new(0.5, 64.0, 0.5),
@@ -453,12 +468,14 @@ fn freezing_and_cramming_each_teleport_inside_the_hurt() {
             for seed in 0..40 {
                 // Freezing: fully frozen in powder snow, on the 40-tick beat.
                 let mut m = enderman(types, seed);
-                m.ticks_frozen = crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE;
+                m.synced
+                    .set_ticks_frozen(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
                 m.age = 40;
                 let mut expected = m.clone();
                 hurt(
                     &mut expected.mob,
                     &mut expected.base,
+                    &mut expected.synced,
                     w,
                     &mut Vec::new(),
                     1.0,
@@ -469,6 +486,7 @@ fn freezing_and_cramming_each_teleport_inside_the_hurt() {
                 freeze_tick(
                     &mut m.mob,
                     &mut m.base,
+                    &mut m.synced,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut Vec::new(),
@@ -489,8 +507,8 @@ fn freezing_and_cramming_each_teleport_inside_the_hurt() {
                 let pig = |id: u32, x: f64| {
                     let kind = std::sync::Arc::new(types.types["minecraft:pig"].clone());
                     let mut p = TestMob::new(id, kind, Vec3::new(x, 64.0, 8.5), 0.0);
-                    p.no_ai = true;
-                    p.no_gravity = true;
+                    p.synced.set_no_ai(true);
+                    p.synced.set_no_gravity(true);
                     p
                 };
                 let crowd = [pig(11, 8.6), pig(12, 8.7), pig(13, 8.8)];
@@ -524,6 +542,7 @@ fn freezing_and_cramming_each_teleport_inside_the_hurt() {
                 hurt(
                     &mut expected.mob,
                     &mut expected.base,
+                    &mut expected.synced,
                     &crowded,
                     &mut Vec::new(),
                     6.0,
@@ -532,6 +551,7 @@ fn freezing_and_cramming_each_teleport_inside_the_hurt() {
                 push_entities(
                     &mut m.mob,
                     &mut m.base,
+                    &mut m.synced,
                     &crowded,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut Vec::new(),
@@ -581,8 +601,8 @@ fn two_hurts_in_a_tick_each_teleport_inside_their_own_hurt() {
             let pig = |id: u32, x: f64| {
                 let kind = std::sync::Arc::new(types.types["minecraft:pig"].clone());
                 let mut p = TestMob::new(id, kind, Vec3::new(x, 64.0, 8.5), 0.0);
-                p.no_ai = true;
-                p.no_gravity = true;
+                p.synced.set_no_ai(true);
+                p.synced.set_no_gravity(true);
                 p
             };
             let crowd = [pig(11, 8.6), pig(12, 8.7), pig(13, 8.8)];
@@ -617,6 +637,7 @@ fn two_hurts_in_a_tick_each_teleport_inside_their_own_hurt() {
                         hurt(
                             &mut expected.mob,
                             &mut expected.base,
+                            &mut expected.synced,
                             &crowded,
                             &mut Vec::new(),
                             amount,
@@ -628,6 +649,7 @@ fn two_hurts_in_a_tick_each_teleport_inside_their_own_hurt() {
                     push_entities(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         &crowded,
                         &mut level.level(),
                         &mut events,
@@ -635,6 +657,7 @@ fn two_hurts_in_a_tick_each_teleport_inside_their_own_hurt() {
                     hurt_by_water(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         &crowded,
                         &mut level.level(),
                         &mut events,
@@ -654,13 +677,15 @@ fn two_hurts_in_a_tick_each_teleport_inside_their_own_hurt() {
 
                 // A mod part's queued hurt, then freezing in powder snow.
                 let mut m = enderman(types, seed);
-                m.ticks_frozen = crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE;
+                m.synced
+                    .set_ticks_frozen(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
                 m.age = 40;
                 let mut expected = m.clone();
                 for (amount, kind) in [(2.0, DamageKind::Generic), (1.0, DamageKind::Freeze)] {
                     hurt(
                         &mut expected.mob,
                         &mut expected.base,
+                        &mut expected.synced,
                         w,
                         &mut Vec::new(),
                         amount,
@@ -681,13 +706,21 @@ fn two_hurts_in_a_tick_each_teleport_inside_their_own_hurt() {
                     let mut access = MobInsideAccess {
                         m: &mut m.mob,
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         w,
                         level: &mut level_guard,
                         events: &mut events,
                     };
                     effects.apply_and_clear(&mut access);
                 }
-                freeze_tick(&mut m.mob, &mut m.base, w, &mut level.level(), &mut events);
+                freeze_tick(
+                    &mut m.mob,
+                    &mut m.base,
+                    &mut m.synced,
+                    w,
+                    &mut level.level(),
+                    &mut events,
+                );
                 assert_eq!(
                     m.base.position(),
                     expected.base.position(),
@@ -726,6 +759,7 @@ fn a_cactus_hurt_and_a_crammed_shulker_teleport_inside_the_hurt() {
                     hurt(
                         &mut expected.mob,
                         &mut expected.base,
+                        &mut expected.synced,
                         w,
                         &mut Vec::new(),
                         1.0,
@@ -735,6 +769,7 @@ fn a_cactus_hurt_and_a_crammed_shulker_teleport_inside_the_hurt() {
                     effects_from_blocks(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut events,
@@ -757,14 +792,14 @@ fn a_cactus_hurt_and_a_crammed_shulker_teleport_inside_the_hurt() {
                         let mut s = TestMob::new(id, kind, Vec3::new(8.5, 64.0, 8.5), 0.0);
                         register(&mut s.mob);
                         s.random = sunrise_core::random::LegacyRandom::new(seed * 104_729 + 7);
-                        s.health = 10.0;
+                        s.synced.set_health(10.0);
                         s
                     };
                     let pig = |id: u32, x: f64| {
                         let kind = std::sync::Arc::new(types.types["minecraft:pig"].clone());
                         let mut p = TestMob::new(id, kind, Vec3::new(x, 64.0, 8.5), 0.0);
-                        p.no_ai = true;
-                        p.no_gravity = true;
+                        p.synced.set_no_ai(true);
+                        p.synced.set_no_gravity(true);
                         p
                     };
                     let crowd = [pig(11, 8.6), pig(12, 8.7), pig(13, 8.8)];
@@ -794,6 +829,7 @@ fn a_cactus_hurt_and_a_crammed_shulker_teleport_inside_the_hurt() {
                     hurt(
                         &mut expected.mob,
                         &mut expected.base,
+                        &mut expected.synced,
                         &crowded,
                         &mut Vec::new(),
                         6.0,
@@ -802,6 +838,7 @@ fn a_cactus_hurt_and_a_crammed_shulker_teleport_inside_the_hurt() {
                     push_entities(
                         &mut s.mob,
                         &mut s.base,
+                        &mut s.synced,
                         &crowded,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut Vec::new(),
@@ -891,6 +928,7 @@ fn a_campfire_and_a_berry_bush_hurt_teleport_inside_the_hurt() {
                     hurt(
                         &mut expected.mob,
                         &mut expected.base,
+                        &mut expected.synced,
                         w,
                         &mut Vec::new(),
                         amount,
@@ -900,6 +938,7 @@ fn a_campfire_and_a_berry_bush_hurt_teleport_inside_the_hurt() {
                     effects_from_blocks(
                         &mut m.mob,
                         &mut m.base,
+                        &mut m.synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut events,
@@ -947,7 +986,8 @@ fn the_walks_powder_snow_outlasts_a_teleport_out_of_it() {
                 // Its box (0.6 wide) spans the cactus at x 0 and the snow at x 1.
                 m.set_position(Vec3::new(1.0, 64.0, 0.5));
                 m.previous = m.base.position();
-                m.ticks_frozen = crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE;
+                m.synced
+                    .set_ticks_frozen(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
                 m.age = 40;
                 let start = m.random.clone();
                 let mut expected = m.clone();
@@ -955,6 +995,7 @@ fn the_walks_powder_snow_outlasts_a_teleport_out_of_it() {
                     hurt(
                         &mut expected.mob,
                         &mut expected.base,
+                        &mut expected.synced,
                         w,
                         &mut Vec::new(),
                         1.0,
@@ -964,13 +1005,14 @@ fn the_walks_powder_snow_outlasts_a_teleport_out_of_it() {
                 walk_and_freeze(
                     &mut m.mob,
                     &mut m.base,
+                    &mut m.synced,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut Vec::new(),
                 );
                 assert_eq!(m.last_damage.map(|(d, _)| d.kind), Some(DamageKind::Cactus));
                 assert_eq!(
-                    m.ticks_frozen,
+                    m.synced.ticks_frozen(),
                     crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE,
                     "seed {seed}: still in the walk's powder snow"
                 );
@@ -1002,11 +1044,12 @@ fn powder_snow_from_last_tick_does_not_carry_over() {
                 let mut m = enderman(types, 0);
                 m.previous = m.base.position();
                 m.in_powder_snow = true;
-                m.ticks_frozen = 100;
+                m.synced.set_ticks_frozen(100);
                 let mut level = crate::health::TestLevel::new(0);
                 base_tick(
                     &mut m.mob,
                     &mut m.base,
+                    &mut m.synced,
                     w,
                     &mut level.level(),
                     &mut Vec::new(),
@@ -1015,12 +1058,13 @@ fn powder_snow_from_last_tick_does_not_carry_over() {
                 walk_and_freeze(
                     &mut m.mob,
                     &mut m.base,
+                    &mut m.synced,
                     w,
                     &mut level.level(),
                     &mut Vec::new(),
                 );
                 assert!(!m.in_powder_snow);
-                assert_eq!(m.ticks_frozen, 98);
+                assert_eq!(m.synced.ticks_frozen(), 98);
             },
         ),
         "vanilla data is missing"
@@ -1044,16 +1088,17 @@ fn a_move_through_powder_snow_freezes_a_zombie_that_ends_outside_it() {
             let kind = Arc::new(types.types["minecraft:zombie"].clone());
             let mut m = TestMob::new(5, kind, Vec3::new(3.5, 64.0, 0.5), 0.0);
             m.previous = Vec3::new(1.5, 64.0, 0.5);
-            m.no_gravity = true;
+            m.synced.set_no_gravity(true);
             walk_and_freeze(
                 &mut m.mob,
                 &mut m.base,
+                &mut m.synced,
                 w,
                 &mut crate::health::TestLevel::new(0).level(),
                 &mut Vec::new(),
             );
             assert!(m.in_powder_snow, "the move crossed powder snow");
-            assert_eq!(m.ticks_frozen, 1);
+            assert_eq!(m.synced.ticks_frozen(), 1);
         }),
         "vanilla data is missing"
     );

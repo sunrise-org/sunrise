@@ -23,7 +23,7 @@ use sunrise_level::{
     containers::BlockEntity,
     effects::EffectInstance,
 };
-use sunrise_sim::mobs::{Damage, DamageKind};
+use sunrise_sim::mobs::{Damage, DamageKind, mob_read, mob_synced_ref};
 
 impl ServerGame<'_> {
     /// A player opened (`open`) or closed the container at `key`: the opener
@@ -253,7 +253,9 @@ impl ServerGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
-            if m.alive() && closer_to_center_than(pos, [at.x, at.y, at.z], 32.0) {
+            if mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
+                && closer_to_center_than(pos, [at.x, at.y, at.z], 32.0)
+            {
                 sunrise_sim::mobs::villager_brain::heard_bell(m, now);
             }
         }
@@ -281,7 +283,7 @@ impl ServerGame<'_> {
             let at = base.position();
             Some(BellEntity {
                 position: [at.x, at.y, at.z],
-                alive: m.alive() && !base.is_removed(),
+                alive: mob_synced_ref(store, key)?.alive() && !base.is_removed(),
                 raider: tags.has_bit(
                     m.kind.flags.entity_tag_slot,
                     sunrise_items::items::EntityTypeTags::RAIDERS,
@@ -610,14 +612,12 @@ impl ServerGame<'_> {
             None => self.conduit_new_target(lp, pos),
             Some(None) => None,
             Some(Some(id)) => mob_key(lp, id).and_then(|key| {
-                let (base, m) = (
-                    lp.common.lv.store.base(key)?,
-                    lp.common.lv.bodies.mobs.get(key)?,
-                );
+                let mob = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)?;
+                let base = mob.base;
                 let at = base.position();
                 let at = [at.x, at.y, at.z].map(|v| v.floor() as i64);
                 (!base.is_removed()
-                    && m.alive()
+                    && mob.synced.alive()
                     && at
                         .iter()
                         .zip(pos)
@@ -647,11 +647,17 @@ impl ServerGame<'_> {
         };
         let at = base.position();
         let at = [at.x, at.y, at.z];
+        let Some(mut synced) =
+            crate::game::creatures_server::borrowed_tick::lend_mob_synced(&lp.common.lv.store, key)
+        else {
+            return;
+        };
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return;
         };
         m.damage(
             &mut base,
+            &mut synced,
             crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                 self,
                 &sunrise_sim::health::NO_ATTACK,
@@ -662,6 +668,7 @@ impl ServerGame<'_> {
             Damage::of(DamageKind::Magic),
         );
         self.commit_base(lp, key, &base);
+        self.write_back_mob(lp, key, Some(&synced));
         self.finish_mob_damage_at(lp, key);
         self.server_play_sound("minecraft:block.conduit.attack.target", at, 1.0, 1.0);
     }

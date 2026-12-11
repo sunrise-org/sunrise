@@ -175,9 +175,10 @@ impl crate::game::ClientGame<'_> {
                 .map(ClientOccupant::key)
         });
         for (key, m) in lp.common.lv.bodies.mobs.iter() {
-            let (Some(wire), Some(base)) = (
+            let (Some(wire), Some(base), Some(synced)) = (
                 self.client.replicas.wire_of_key(key).map(|wire| wire.get()),
                 view.base(key),
+                sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key),
             ) else {
                 continue;
             };
@@ -186,7 +187,7 @@ impl crate::game::ClientGame<'_> {
             }
             // Bats never push, nor passengers of one vehicle, nor a spectator; the
             // box test comes before the lookups that far mobs never need (#14053).
-            if !m.alive()
+            if !synced.alive()
                 || m.species() == sunrise_sim::mobs::Species::Bat
                 || local_vehicle.is_some_and(|v| {
                     v == key

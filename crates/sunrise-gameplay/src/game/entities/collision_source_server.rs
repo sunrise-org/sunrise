@@ -35,8 +35,9 @@ impl crate::game::ServerGame<'_> {
         let rides = self.mob_rides(lp);
         out.extend(bodies.mobs.iter().filter_map(|(key, m)| {
             let base = store.base(key)?;
+            let synced = sunrise_sim::mobs::mob_synced_ref(store, key)?;
             rule.takes(m.solid_kind())
-                .then(|| m.solid_candidate(base, &rides))
+                .then(|| m.solid_candidate(base, synced, &rides))
         }));
         out.extend(bodies.boats.iter().filter_map(|(key, b)| {
             let base = store.base(key)?;
@@ -108,8 +109,8 @@ impl crate::game::ServerGame<'_> {
                         each(&o, None);
                     }
                 }
-                self.mobs_meeting(lp, area, |key, m, base, _| {
-                    let c = m.solid_candidate(base, &rides);
+                self.mobs_meeting(lp, area, |key, m, base, synced, _| {
+                    let c = m.solid_candidate(base, synced, &rides);
                     if solids.accepts(&c, || None) {
                         each(&c, Some(key));
                     }
@@ -159,8 +160,8 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Mover::Boat { id, area } => {
-                self.mobs_meeting(lp, area, |key, m, base, _| {
-                    let c = m.solid_candidate(base, &rides);
+                self.mobs_meeting(lp, area, |key, m, base, synced, _| {
+                    let c = m.solid_candidate(base, synced, &rides);
                     let target = Target::Mob(base.id.get());
                     if solids.accepts(&c, || self.server_boat_collision_root(lp, target))
                         && !self.target_removed(lp, &target)

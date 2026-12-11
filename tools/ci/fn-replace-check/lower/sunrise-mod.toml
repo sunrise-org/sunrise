@@ -186,7 +186,10 @@ target = "sunrise_sim::mobs::ai::server_ai_step"
 kind = "HEAD"
 cancellable = true
 helper = "src/mixins/server_ai.rs"
-bindings = [{ name = "m", ty = "&Mob", value = "&*m" }]
+bindings = [
+    { name = "m", ty = "&Mob", value = "&*m" },
+    { name = "synced", ty = "MobSyncedRef<'_>", value = "synced.read()" },
+]
 
 [[native.mixin]]
 id = "sun_burn"

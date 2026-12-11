@@ -3,7 +3,7 @@
 //! (`transport_items`); here the chest interaction animations, the idle head
 //! spin, and weathering until they turn into statues.
 use super::{
-    Mob, MobEvent, MobWorld,
+    Mob, MobEvent, MobSyncedRef, MobWorld,
     anim::{Poses, State},
     keyframes::Animation,
 };
@@ -128,11 +128,12 @@ pub fn animate(m: &mut Mob, base: &EntityBase) -> bool {
 pub fn update_weathering(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     lr: &mut impl RandomSource,
     events: &mut Vec<MobEvent>,
 ) {
-    if !m.alive() || m.removed {
+    if !synced.alive() || m.removed {
         return;
     }
     let now = w.game_time;

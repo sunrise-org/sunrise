@@ -31,11 +31,19 @@ fn animal_save_uses_the_parsed_love_cause_instead_of_stale_raw() {
         Some(Tag::compound([("value", Tag::Int(7))])),
     ] {
         let raw = raw(cause);
-        let (mut base, mut mob) = mob_from_nbt(&raw, &types, 1, None).unwrap();
+        let (mut base, mut mob, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
         base.uuid = [57, 0, 0, 1];
         assert_eq!(mob.extra.love_cause, None);
         for input in [None, Some(&raw)] {
-            let saved = mob_to_nbt(&mob, &base, input, None, |_| None, &Default::default());
+            let saved = mob_to_nbt(
+                &mob,
+                &base,
+                synced.read(),
+                input,
+                None,
+                |_| None,
+                &Default::default(),
+            );
             assert!(saved.get("LoveCause").is_none(), "invalid raw {raw:?}");
             assert_eq!(saved.get("InLove"), Some(&Tag::Int(123)));
             if input.is_some() {
@@ -43,17 +51,34 @@ fn animal_save_uses_the_parsed_love_cause_instead_of_stale_raw() {
                 assert_eq!(saved.get("Tags"), raw.get("Tags"));
             }
             mob.extra.love_cause = Some(valid);
-            let saved = mob_to_nbt(&mob, &base, input, None, |_| None, &Default::default());
+            let saved = mob_to_nbt(
+                &mob,
+                &base,
+                synced.read(),
+                input,
+                None,
+                |_| None,
+                &Default::default(),
+            );
             assert_eq!(saved.get("LoveCause"), Some(&Tag::IntArray(valid.to_vec())));
             mob.extra.love_cause = None;
         }
     }
     let loaded_raw = raw(Some(Tag::IntArray(valid.to_vec())));
-    let (mut base, mut mob) = mob_from_nbt(&loaded_raw, &types, 2, None).unwrap();
+    let (mut base, mut mob, synced) = mob_from_nbt(&loaded_raw, &types, 2, None).unwrap();
     base.uuid = [57, 0, 0, 2];
     assert_eq!(mob.extra.love_cause, Some(valid));
     assert_eq!(
-        mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default()).get("LoveCause"),
+        mob_to_nbt(
+            &mob,
+            &base,
+            synced.read(),
+            None,
+            None,
+            |_| None,
+            &Default::default()
+        )
+        .get("LoveCause"),
         Some(&Tag::IntArray(valid.to_vec()))
     );
     mob.extra.love_cause = None;
@@ -61,6 +86,7 @@ fn animal_save_uses_the_parsed_love_cause_instead_of_stale_raw() {
         mob_to_nbt(
             &mob,
             &base,
+            synced.read(),
             Some(&loaded_raw),
             None,
             |_| None,
@@ -76,6 +102,7 @@ fn animal_save_uses_the_parsed_love_cause_instead_of_stale_raw() {
         mob_to_nbt(
             &mob,
             &base,
+            synced.read(),
             Some(&loaded_raw),
             None,
             |_| None,

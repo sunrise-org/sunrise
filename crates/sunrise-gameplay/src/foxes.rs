@@ -6,7 +6,7 @@ use sunrise_sim::{
         Species, dolphin,
         equip::Slot,
         finalize::{self, set_drop_chance, set_item_stack},
-        fox,
+        fox, mob_read,
     },
     store::key::EntityKey,
 };
@@ -25,14 +25,14 @@ fn mobs_of(level: &mut impl MobLevel, species: Species) -> Vec<EntityKey> {
 /// A ticked, living, kept mob's wire id, its pickup reach (`Mob.aiStep`: its box grown by (1, 0, 1)) and `canPickUpLoot`.
 fn looter(level: &mut impl MobLevel, key: EntityKey) -> Option<(u32, Aabb, bool)> {
     let p = level.parts();
-    let (m, base) = (p.mobs.get(key)?, p.store.base(key)?);
-    if !m.alive() || m.removed || !p.ticked.contains(&base.id.get()) {
+    let r = mob_read(p.mobs, p.store, key)?;
+    if !r.synced.alive() || r.mob.removed || !p.ticked.contains(&r.base.id.get()) {
         return None;
     }
     Some((
-        base.id.get(),
-        m.bounds(base).inflate(Vec3::new(1.0, 0.0, 1.0)),
-        m.can_pick_up_loot(),
+        r.base.id.get(),
+        r.mob.bounds(r.base).inflate(Vec3::new(1.0, 0.0, 1.0)),
+        r.mob.can_pick_up_loot(),
     ))
 }
 

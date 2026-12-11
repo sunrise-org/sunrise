@@ -111,15 +111,10 @@ pub(crate) mod tests {
                     .unwrap()
                     .extra
                     .ints[0] |= mobs::fox::DEFENDING;
-                mobs::fox::add_trusted_entity(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get_mut(entity_key(lp, 12).unwrap())
-                        .unwrap(),
-                    [1, 2, 3, 4],
-                );
+                game.with_mob_synced(lp, entity_key(lp, 12).unwrap(), |w| {
+                    mobs::fox::add_trusted_entity(w, [1, 2, 3, 4])
+                })
+                .unwrap();
                 assert!(fox.set_target(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     Some(other)
@@ -144,7 +139,10 @@ pub(crate) mod tests {
                     None
                 );
                 assert!(!mobs::fox::flag(&state(game, lp, 12), mobs::fox::DEFENDING));
-                assert!(mobs::fox::trusts(&state(game, lp, 12), [1, 2, 3, 4]));
+                assert!(mobs::fox::trusts(
+                    mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap()).unwrap(),
+                    [1, 2, 3, 4]
+                ));
 
                 // Enderman target changes also update the synced flags and attack speed.
                 let enderman_state = lp
@@ -181,7 +179,12 @@ pub(crate) mod tests {
                 assert_eq!(m.extra.counter, 1234, "targetChangeTime");
                 assert!(mobs::enderman::attacking_speed(&m) > 0.0);
                 assert!(m.extra.flag2, "retargeting preserves DATA_STARED_AT");
-                assert!(m.movement_speed() > f64::from(0.3f32));
+                assert!(
+                    m.movement_speed(
+                        mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 13).unwrap())
+                            .unwrap()
+                    ) > f64::from(0.3f32)
+                );
                 assert!(enderman.set_target(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     None
@@ -676,9 +679,9 @@ pub(crate) mod tests {
                              handle: MobRef,
                              expected| {
                     let key = entity_key(lp, handle.entity().id().get()).unwrap();
-                    let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
-                    let base = lp.common.lv.store.base(key).unwrap();
-                    assert_eq!(game.mob_portal_eligible(lp, mob, base), expected);
+                    let read = mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                        .unwrap();
+                    assert_eq!(game.mob_portal_eligible(lp, read), expected);
                     let host: &dyn mod_api::Host =
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp };
                     assert_eq!(handle.can_use_portal(host), Some(expected));
@@ -791,20 +794,18 @@ pub(crate) mod tests {
                     ),
                     Some(false)
                 );
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get_mut(entity_key(lp, 13).unwrap())
-                    .unwrap()
-                    .extra
-                    .carried = Some(
-                    game.pack
-                        .assets
-                        .registry
-                        .default_state("minecraft:stone")
-                        .unwrap(),
-                );
+                let carried_state = game
+                    .pack
+                    .assets
+                    .registry
+                    .default_state("minecraft:stone")
+                    .unwrap();
+                game.with_mob_synced(lp, entity_key(lp, 13).unwrap(), |w| {
+                    w.species_mut().unwrap().set_carried(Some(
+                        sunrise_sim::store::synced::types::SlotBlockState(carried_state.0 as i32),
+                    ))
+                })
+                .unwrap();
                 assert_eq!(
                     enderman.requires_custom_persistence(
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp }
@@ -817,14 +818,10 @@ pub(crate) mod tests {
                     ),
                     Some(false)
                 );
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get_mut(entity_key(lp, 13).unwrap())
-                    .unwrap()
-                    .extra
-                    .carried = None;
+                game.with_mob_synced(lp, entity_key(lp, 13).unwrap(), |w| {
+                    w.species_mut().unwrap().set_carried(None)
+                })
+                .unwrap();
                 assert!(enderman.set_persistence_required(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp }
                 ));
@@ -1920,7 +1917,10 @@ pub(crate) mod tests {
                     .mobs
                     .get_mut(jump_key)
                     .unwrap()
-                    .jump_control_tick(&jump_base);
+                    .jump_control_tick(
+                        &jump_base,
+                        mobs::mob_synced_ref(&lp.common.lv.store, jump_key).unwrap(),
+                    );
                 assert!(
                     lp.common
                         .lv
@@ -1954,15 +1954,10 @@ pub(crate) mod tests {
                 let zombie = add_mob(game, lp, 13, "minecraft:zombie");
                 // A size as a spawned slime has (`Slime.finalizeSpawn`): an
                 // unsized one has no health.
-                mobs::cube::set_size(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get_mut(entity_key(lp, 12).unwrap())
-                        .unwrap(),
-                    2,
-                );
+                game.with_mob_turn(lp, entity_key(lp, 12).unwrap(), |t| {
+                    mobs::cube::set_size(t.mob, t.synced, 2)
+                })
+                .unwrap();
                 lp.common
                     .lv
                     .bodies
@@ -2045,6 +2040,12 @@ pub(crate) mod tests {
                 // SlimeMoveControl.tick turns the slime to the yaw and starts the hop.
                 let slime_key = entity_key(lp, 12).unwrap();
                 let mut slime_base = *lp.common.lv.store.base(slime_key).unwrap();
+                let mut slime_synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                    lp.common.lv.store.base(slime_key).unwrap(),
+                    lp.common.lv.store.cold(slime_key).unwrap(),
+                    lp.common.lv.store.body(slime_key).unwrap(),
+                )
+                .unwrap();
                 let mut taken = std::mem::take(&mut lp.common.lv.bodies.mobs);
                 let view = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
@@ -2053,7 +2054,7 @@ pub(crate) mod tests {
                 let w = view.mob_world_base(&[]);
                 let mut events = Vec::new();
                 let ticked = taken.get_mut(slime_key).unwrap();
-                ticked.move_control_tick(&mut slime_base, &w, &mut events);
+                ticked.move_control_tick(&mut slime_base, &mut slime_synced, &w, &mut events);
                 assert_eq!(ticked.yaw, 90.0);
                 assert!(ticked.ai.jump);
                 lp.common.lv.bodies.mobs = taken;
@@ -2122,6 +2123,7 @@ pub(crate) mod tests {
                         .store
                         .base(entity_key(lp, 12).unwrap())
                         .unwrap(),
+                    mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap()).unwrap(),
                     None,
                     None,
                     |_| None,
@@ -2154,6 +2156,7 @@ pub(crate) mod tests {
                         .store
                         .base(entity_key(lp, 12).unwrap())
                         .unwrap(),
+                    mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap()).unwrap(),
                     None,
                     None,
                     |_| None,
@@ -2256,20 +2259,10 @@ pub(crate) mod tests {
                 assert_eq!(game.mob_left_handed(lp, mob), Some(false));
                 assert!(game.mob_set_left_handed(lp, mob, true));
                 assert!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 12).unwrap())
+                    mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap())
                         .unwrap()
-                        .extra
-                        .left_handed
-                        && lp
-                            .common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get(entity_key(lp, 12).unwrap())
+                        .left_handed()
+                        && mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap())
                             .unwrap()
                             .main_arm_left()
                 );
@@ -2299,6 +2292,7 @@ pub(crate) mod tests {
                         .store
                         .base(entity_key(lp, 12).unwrap())
                         .unwrap(),
+                    mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap()).unwrap(),
                     None,
                     None,
                     |_| None,
@@ -2339,14 +2333,9 @@ pub(crate) mod tests {
                 assert_eq!(game.mob_has_restriction(lp, stale), None);
                 assert_eq!(game.mob_is_within_restriction(lp, stale, [0, 0, 0]), None);
                 assert!(
-                    !lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 12).unwrap())
+                    !mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap())
                         .unwrap()
-                        .extra
-                        .left_handed
+                        .left_handed()
                 );
                 assert!(
                     !lp.common

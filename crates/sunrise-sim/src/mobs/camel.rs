@@ -1,7 +1,7 @@
 //! Camels (`Camel`): ridden by two, sitting down and standing up now and
 //! then, dashing instead of jumping, eating cactus, always "tame".
 use super::{
-    Mob, MobEvent, MobWorld,
+    Mob, MobEvent, MobSyncedRef, MobWorld,
     anim::{Poses, State},
     body_anim::Animations,
     goals::{
@@ -181,7 +181,13 @@ pub fn on_elastic_leash_pull(
 /// `Camel.CamelMoveControl.tick`: a walk target stands the camel up first
 /// (not on a lead, not while it is already changing pose, and only with room
 /// for the standing box), then the ordinary ground move control runs.
-pub fn move_control(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn move_control(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if m.ai.mov.operation == super::control::Operation::MoveTo
         && m.extra.leash.is_none()
         && sitting(m)
@@ -190,7 +196,7 @@ pub fn move_control(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut V
     {
         stand_up(m, base, events);
     }
-    let attr_speed = m.movement_speed();
+    let attr_speed = m.movement_speed(synced);
     m.ground_move_tick(base, w, attr_speed);
 }
 /// `Camel.getBodyAnchorAnimationYOffset` at the partial tick 0: how high the
@@ -414,7 +420,7 @@ impl Goal for RandomSitting {
             && m.extra.leash.is_none()
             && m.ground.on_ground
             && !super::equine::controlled(m)
-            && !super::riders::mob_controlled(cx.base.id.get(), m, cx.w)
+            && !super::riders::mob_controlled(cx.base.id.get(), cx.synced.read(), cx.w)
             && can_change_pose(m, cx.base, cx.w)
             && m.random.next_int_bound(4).unwrap_or(1) == 0
     }
@@ -507,6 +513,7 @@ fn animation_states(m: &mut Mob, pose_time: i64, sitting: bool) {
 pub fn dash(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     context: &LoopContext,
     amount: f32,
     events: &mut Vec<MobEvent>,
@@ -519,7 +526,7 @@ pub fn dash(
     }
     let yaw = m.yaw * DEG_TO_RAD;
     let (dx, dz) = (f64::from(-yaw.msin()), f64::from(yaw.mcos()));
-    let speed = m.movement_speed();
+    let speed = m.movement_speed(synced);
     let a = f64::from(amount);
     base.velocity.x += dx * 22.2222 * a * speed;
     base.velocity.z += dz * 22.2222 * a * speed;
@@ -647,6 +654,7 @@ mod tests {
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         w: &world,
                         level,
                         events: &mut events,
@@ -855,6 +863,7 @@ mod tests {
         let ran = with_test_world(&[partner], |w, _| {
             let mut cx = Cx {
                 base: &mut a.base,
+                synced: &mut a.synced,
                 w,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -865,12 +874,12 @@ mod tests {
                 "two healthy camels should breed"
             );
             let max = a.mob.attrs.max_health;
-            a.mob.health = max - 1.0;
+            cx.synced.set_health(max - 1.0);
             assert!(
                 !breed.can_use(&mut a.mob, &mut cx),
                 "a wounded camel should not breed"
             );
-            a.mob.health = max;
+            cx.synced.set_health(max);
             let rides = crate::mobs::WireRides(vec![(3, a.base.id.get())]);
             let ridden_world = crate::mobs::MobWorld {
                 rides: &rides,
@@ -878,6 +887,7 @@ mod tests {
             };
             let mut cx = Cx {
                 base: &mut a.base,
+                synced: &mut a.synced,
                 w: &ridden_world,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -941,6 +951,7 @@ mod tests {
                 {
                     let mut cx = Cx {
                         base: &mut blocked.base,
+                        synced: &mut blocked.synced,
                         w,
                         level: &mut fixture.level(),
                         events: &mut events,
@@ -954,6 +965,7 @@ mod tests {
                 }
                 let mut cx = Cx {
                     base: &mut open.base,
+                    synced: &mut open.synced,
                     w,
                     level: &mut fixture.level(),
                     events: &mut events,

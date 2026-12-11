@@ -4,8 +4,9 @@
 //! `ComponentSerialization.CODEC` -- so a name tag that carried
 //! `{"text":"Bob","color":"red"}` leaves `CustomName: {text: "Bob", color: "red"}`
 //! behind, not plain text.
-use super::super::{Mob, MobType, Species};
+use super::super::{Mob, MobSyncedWork, MobType, Species};
 use crate::entity_nbt::{mob_from_nbt, mob_to_nbt, name_text};
+use crate::store::synced::types::SlotComponent;
 use std::sync::Arc;
 use sunrise_core::nbt::Tag;
 
@@ -60,12 +61,20 @@ fn a_named_mobs_custom_name_saves_its_whole_component() {
         ("text", Tag::String("Bob".into())),
         ("color", Tag::String("red".into())),
     ]);
-    let mut m = Mob::new(kind(), 0.0);
-    m.custom_name = Some("Bob".into());
-    m.custom_name_text = Some(name_text(&styled));
+    let m = Mob::new(kind(), 0.0);
+    let mut synced = MobSyncedWork::for_mob(&m, None);
+    synced.set_custom_name(Some(SlotComponent(styled.clone())));
 
     let base = crate::mobs::living::test_base(&m, 1, sunrise_core::geometry::Vec3::ZERO);
-    let saved = mob_to_nbt(&m, &base, None, None, |_| None, &Default::default());
+    let saved = mob_to_nbt(
+        &m,
+        &base,
+        synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let saved_name = saved.get("CustomName").expect("CustomName is saved");
     // `/data get entity @e[type=minecraft:cow,limit=1] CustomName` keeps the
     // colour the tag gave it.
@@ -81,18 +90,34 @@ fn a_named_mobs_custom_name_saves_its_whole_component() {
     );
     // Reading the save back names the mob the same way again.
     let types = std::collections::HashMap::from([("minecraft:cow".to_owned(), kind())]);
-    let (_, back) = mob_from_nbt(&saved, &types, 2, None).expect("the save loads");
-    assert_eq!(back.custom_name_text, Some(name_text(&styled)));
+    let (_, _, back) = mob_from_nbt(&saved, &types, 2, None).expect("the save loads");
+    assert_eq!(back.custom_name().map(name_text), Some(name_text(&styled)));
 
     // A name with no style is the plain string `ComponentSerialization`
     // collapses it to.
-    m.custom_name_text = None;
-    let plain = mob_to_nbt(&m, &base, None, None, |_| None, &Default::default());
+    synced.set_custom_name(Some(SlotComponent(Tag::String("Bob".into()))));
+    let plain = mob_to_nbt(
+        &m,
+        &base,
+        synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     assert_eq!(plain.get("CustomName"), Some(&Tag::String("Bob".into())));
 
     // Renaming "Bob" with a red "Bob" tag changes the style, not the text.
-    m.custom_name_text = Some(name_text(&styled));
-    let restyled = mob_to_nbt(&m, &base, Some(&plain), None, |_| None, &Default::default());
+    synced.set_custom_name(Some(SlotComponent(styled.clone())));
+    let restyled = mob_to_nbt(
+        &m,
+        &base,
+        synced.read(),
+        Some(&plain),
+        None,
+        |_| None,
+        &Default::default(),
+    );
     assert_eq!(
         name_text(restyled.get("CustomName").expect("CustomName is saved")),
         name_text(&styled),

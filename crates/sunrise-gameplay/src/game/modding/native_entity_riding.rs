@@ -193,10 +193,10 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         vehicle: Option<(&Mob, &EntityBase)>,
         vehicle_id: u32,
-        rider: Option<(&Mob, &EntityBase)>,
+        rider: Option<sunrise_sim::mobs::MobRead<'_>>,
         passenger: EntityRef,
     ) -> Option<[f64; 3]> {
-        let at = if let Some((rider, _)) = rider {
+        let at = if let Some(rider) = rider {
             let rider_yaw = lp
                 .common
                 .lv
@@ -207,14 +207,14 @@ impl crate::game::ServerGame<'_> {
                 .riding_wire_key(lp, vehicle_id)
                 .filter(|&key| lp.common.lv.bodies.boats.contains(key))
             {
-                Some(self.boat_dismount_target(lp, key, f64::from(rider.width()), rider_yaw))
+                Some(self.boat_dismount_target(lp, key, f64::from(rider.mob.width()), rider_yaw))
             } else if let Some((mount, mount_base)) = vehicle {
                 Some(
-                    self.horse_dismount_mobs(lp, (mount, mount_base), rider)
+                    self.horse_dismount_mobs(lp, (mount, mount_base), (rider.mob, rider.synced))
                         .unwrap_or_else(|| super::mounts::on_top(mount, mount_base)),
                 )
             } else {
-                self.cart_dismount_mob(lp, vehicle_id, rider)
+                self.cart_dismount_mob(lp, vehicle_id, rider.mob)
             }
         } else if let Some((mount, mount_base)) = vehicle {
             match self.native_entity_target(lp, passenger)? {
@@ -670,8 +670,10 @@ impl crate::game::ServerGame<'_> {
         let dead_mob_vehicle = matches!(vehicle, Target::Mob(_))
             && vehicle_at
                 .entity_key()
-                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-                .is_none_or(|mob| !mob.alive());
+                .and_then(|key| {
+                    sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                })
+                .is_none_or(|mob| !mob.synced.alive());
         if !self.riding_live(lp, vehicle_at)
             || !self.riding_live(lp, rider_at)
             || self.target_removed(lp, &vehicle)
@@ -1858,7 +1860,8 @@ pub mod tests {
                 );
                 assert_eq!(stale(camel).controlling_passenger(&game.at_ref(lp)), None);
                 // Dying is not removal: a dead first passenger still owns its place.
-                mob_mut(game, lp, 81).health = 0.0;
+                let first_key = game.riding_wire_key(lp, 81).unwrap();
+                game.with_mob_synced(lp, first_key, |w| w.set_health(0.0));
                 assert_eq!(
                     collect_entity_visit(|visit| camel.visit_passengers(&game.at_ref(lp), visit)),
                     Ok(vec![first, second])
@@ -1869,7 +1872,7 @@ pub mod tests {
                         .map(|r| r.entity()),
                     Some(first)
                 );
-                mob_mut(game, lp, 81).health = 1.0;
+                game.with_mob_synced(lp, first_key, |w| w.set_health(1.0));
                 assert_eq!(top.vehicle(&game.at_ref(lp)), Some(first));
                 assert_eq!(top.is_passenger(&game.at_ref(lp)), Some(true));
                 assert_eq!(top.root_vehicle(&game.at_ref(lp)), Some(camel));
@@ -2195,7 +2198,8 @@ pub mod tests {
                 let at = Vec3::new(0.5, 64.0, 0.5);
                 let cow = add_mob(game, lp, 160, "minecraft:cow", at);
                 let holder = add_mob(game, lp, 161, "minecraft:sheep", at);
-                mob_mut(game, lp, 160).health = 0.0;
+                let cow_key = game.riding_wire_key(lp, 160).unwrap();
+                game.with_mob_synced(lp, cow_key, |w| w.set_health(0.0));
                 let tick_cleanup =
                     |game: &mut crate::game::ServerGame<'_>,
                      lp: &mut crate::game::server_side::ServerTurn| {
@@ -2298,7 +2302,8 @@ pub mod tests {
                     assert_near(get_off(game, lp, rider, vehicle), [0.5, 64.0 + height, 0.5]);
                 }
                 // At a right-handed rider's right, `(1.3964844 + 0.6 + 1e-5) / 2` from a horse's centre.
-                mob_mut(game, lp, 100).extra.left_handed = false;
+                let rider_key = game.riding_wire_key(lp, 100).unwrap();
+                game.with_mob_synced(lp, rider_key, |w| w.set_left_handed(false));
                 let horse = add_mob(game, lp, 105, "minecraft:horse", at);
                 assert_near(get_off(game, lp, rider, horse), [-0.49825, 64.0, 0.5]);
                 // Ahead of it past a boat's side, `(1.375 * sqrt 2 + 0.6 + 1e-5) / 2` from its centre.

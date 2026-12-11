@@ -279,9 +279,22 @@ pub(crate) fn run_a_named_mob_the_server_camera_is_attached_to_shows_no_name_tag
                     .unwrap()
                     .entity_key()
                     .unwrap();
-                let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-                mob.custom_name = Some(name.into());
-                mob.name_visible = true;
+                let store = &game.client.replica_store;
+                let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+                    store.base(key).unwrap(),
+                    store.cold(key).unwrap(),
+                    store.body(key).unwrap(),
+                )
+                .unwrap();
+                work.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+                    sunrise_protocol::text::literal(name),
+                )));
+                work.set_name_visible(true);
+                let mut edit = game.client.replica_store.edit();
+                let mut synced = edit
+                    .synced(sunrise_sim::store::occupant::ClientOccupant(key))
+                    .unwrap();
+                work.write_back(lp.common.lv.bodies.mobs.get(key).unwrap(), &mut synced);
             }
             let eye = glam::DVec3::new(11.0, 65.0, 10.0);
             let mut expected = Vec::new();

@@ -6,6 +6,7 @@
 //! entities. Only plain water is in those tags in vanilla.
 use crate::game::ServerGame;
 use crate::game::potent_sulfur::keys_in_area;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use sunrise_core::{
     geometry::{Aabb, Direction, Vec3},
     position::BlockPos,
@@ -184,8 +185,12 @@ impl ServerGame<'_> {
                     let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                         continue;
                     };
+                    let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                        continue;
+                    };
                     m.damage(
                         &mut hurt_base,
+                        &mut synced,
                         crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &attack,
@@ -196,6 +201,7 @@ impl ServerGame<'_> {
                         source,
                     );
                     self.commit_base(lp, key, &hurt_base);
+                    self.write_back_mob(lp, key, Some(&synced));
                     self.complete_mob_hurt(lp, key, false);
                     let passenger = lp
                         .common
@@ -207,7 +213,11 @@ impl ServerGame<'_> {
                         continue;
                     };
                     // `Enderman.hurtServer` for a thrown potion: the clean-water hit, then a teleport the AI step runs unless it rides or is dead.
-                    if m.species() == Species::Enderman && !invulnerable && m.alive() && !passenger
+                    if m.species() == Species::Enderman
+                        && !invulnerable
+                        && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                            .is_some_and(|s| s.alive())
+                        && !passenger
                     {
                         m.extra.counter2 = 64;
                     }
@@ -216,7 +226,11 @@ impl ServerGame<'_> {
                 let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                     continue;
                 };
-                if extinguishes && m.is_on_fire() && m.alive() {
+                if extinguishes
+                    && m.is_on_fire()
+                    && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .is_some_and(|s| s.alive())
+                {
                     let Some(base) = lp.common.lv.store.base(key) else {
                         continue;
                     };
@@ -262,7 +276,7 @@ impl ServerGame<'_> {
                 else {
                     continue;
                 };
-                let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
                     continue;
                 };
                 if m.species() != Species::Axolotl {
@@ -278,7 +292,9 @@ impl ServerGame<'_> {
                     && z - half < hi[2]
                     && z + half > lo[2]
                 {
-                    m.air = (m.air + 1800).min(sunrise_sim::mobs::axolotl::MAX_AIR);
+                    self.with_mob_synced(lp, key, |s| {
+                        s.set_air((s.air() + 1800).min(sunrise_sim::mobs::axolotl::MAX_AIR));
+                    });
                 }
             }
         }

@@ -406,7 +406,7 @@ fn motion_values() {
                 lp: &*lp,
             };
             let w = at.mob_world_base(&[]);
-            let (key, m) = lp
+            let (key, _) = lp
                 .common
                 .lv
                 .bodies
@@ -420,7 +420,10 @@ fn motion_values() {
                         .is_some_and(|b| b.id.get() == zombie)
                 })
                 .unwrap();
-            m.jump_power(lp.common.lv.store.base(key).unwrap(), &w)
+            let read =
+                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                    .unwrap();
+            read.mob.jump_power(read.base, read.synced, &w)
         };
         assert_eq!(jump, 0.26);
         let calls = take(seen);

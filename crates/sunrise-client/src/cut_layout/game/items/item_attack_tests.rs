@@ -154,7 +154,9 @@ fn health(
     id: u32,
 ) -> f32 {
     let key = entity_key(lp, id).unwrap();
-    lp.common.lv.bodies.mobs.get(key).unwrap().health
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+        .unwrap()
+        .health()
 }
 
 /// A guest's blow on a mob goes `guest_attack` → `attack_entity` → the held item's Part: a

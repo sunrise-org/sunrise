@@ -428,10 +428,10 @@ pub trait NativeEntityRefsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let support = self.side_entity_key(lp, entity).and_then(|key| {
             let base = self.side_entity_base(lp, key)?;
             match target {
-                Target::Mob(_) => bodies
-                    .mobs
-                    .get(key)
-                    .map(|row| Entity::support_collision(row, base, tags)),
+                Target::Mob(_) => bodies.mobs.get(key).map(|row| {
+                    let (context, subject) = row.support_collision(base, Some(tags));
+                    (context, Some(subject))
+                }),
                 Target::Item(_) => bodies
                     .items
                     .get(key)
@@ -815,6 +815,7 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
                 super::native_living_body::body_kind_name(sunrise_sim::health::LivingBody::Mob(
                     lp.common.lv.bodies.mobs.get(key)?,
                     self.side_entity_base(lp, key)?,
+                    self.side_mob_synced(lp, key)?,
                 ))
             }
             Target::Item(_) => "minecraft:item",
@@ -880,14 +881,14 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         entity: EntityRef,
     ) -> Result<Option<PushReaction>, LevelReadError> {
         use super::api_values::api_push_reaction;
-        use super::entity::Entity;
+        use super::entity::{Entity, MOB_PISTON_PUSH_REACTION};
         use super::general::general_type_catalog;
 
         let target = self.native_entity_read_target(lp, entity);
         let bodies = &lp.common.lv.bodies;
         let reaction = match (target, self.side_entity_key(lp, entity)) {
             (Some(Target::Mob(_)), Some(key)) => {
-                bodies.mobs.get(key).map(Entity::get_piston_push_reaction)
+                bodies.mobs.get(key).map(|_| MOB_PISTON_PUSH_REACTION)
             }
             (Some(Target::Item(_)), Some(key)) => {
                 bodies.items.get(key).map(Entity::get_piston_push_reaction)
@@ -941,9 +942,9 @@ pub trait NativeEntityRefsCommonGameExt4<'__sg>: crate::game::SideGame<'__sg> {
         if target.is_none()
             && self.native_lifecycle.epoch() == Some(entity.epoch())
             && entity.incarnation() == Incarnation::ENTITY
-            && let Some((_, mob)) = self.mob_in_other_level(lp, entity.id().get())
+            && self.mob_in_other_level(lp, entity.id().get()).is_some()
         {
-            return Ok(Some(api_push_reaction(mob.get_piston_push_reaction())));
+            return Ok(Some(api_push_reaction(MOB_PISTON_PUSH_REACTION)));
         }
         Ok(self
             .native_kind_for_physical_read(lp, entity, target)
@@ -1306,7 +1307,15 @@ pub trait NativeEntityRefsCommonGameExt6<'__sg>: crate::game::SideGame<'__sg> {
         let key = self.side_entity_key(lp, mob.entity())?;
         let body = lp.common.lv.bodies.mobs.get(key)?;
         let base = self.side_entity_base(lp, key)?;
-        Some(self.mob_portal_eligible(lp, body, base))
+        let synced = self.side_mob_synced(lp, key)?;
+        Some(self.mob_portal_eligible(
+            lp,
+            sunrise_sim::mobs::MobRead {
+                mob: body,
+                base,
+                synced,
+            },
+        ))
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> NativeEntityRefsCommonGameExt6<'__sg> for G {}
@@ -1367,17 +1376,11 @@ pub trait NativeEntityRefsCommonGameExt7<'__sg>: crate::game::SideGame<'__sg> {
         match self.native_entity_read_target(lp, entity)? {
             Target::Player | Target::Guest(_) => None,
             Target::Mob(_) => {
-                let mob = lp
-                    .common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(self.side_entity_key(lp, entity)?)?;
-                mob.custom_name_text.clone().or_else(|| {
-                    mob.custom_name
-                        .as_deref()
-                        .map(sunrise_game_data::text::Text::literal)
-                })
+                let key = self.side_entity_key(lp, entity)?;
+                lp.common.lv.bodies.mobs.get(key)?;
+                self.side_mob_synced(lp, key)?
+                    .custom_name()
+                    .and_then(decode)
             }
             Target::General(_) => lp
                 .common

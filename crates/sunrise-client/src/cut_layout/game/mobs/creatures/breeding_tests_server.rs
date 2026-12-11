@@ -8,7 +8,7 @@ use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::MobEvent;
 use sunrise_sim::mobs::MobWorld;
 use sunrise_sim::mobs::{
-    EmptyRides, Species,
+    EmptyRides, MobSyncedWork, Species,
     finalize::{Attr, set_base},
     goals::Breed,
 };
@@ -135,8 +135,11 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                 );
                 game.native_joins_skip(lp);
                 let warm = game.world_variants().cow.lookup("minecraft:warm").unwrap();
+                let parent_key = entity_key(lp, base + 1).unwrap();
+                game.with_mob_synced(lp, parent_key, |w| {
+                    w.species_mut().map(|s| s.set_cow_variant(warm))
+                });
                 let parent = mob_body_mut(lp, base + 1);
-                parent.extra.cow_variant = Some(warm);
                 parent.random = sunrise_core::random::LegacyRandom::new(0);
                 parent.extra.age = 6000;
                 let child = game.breed(
@@ -160,7 +163,14 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                         (base + 3, "minecraft:cow".into())
                     ]
                 );
-                assert_eq!(mob_body(lp, base + 3).extra.cow_variant, Some(warm));
+                let child_key = entity_key(lp, base + 3).unwrap();
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, child_key)
+                        .unwrap()
+                        .species()
+                        .and_then(|s| s.cow_variant()),
+                    Some(warm)
+                );
                 assert_eq!(mob_body(lp, base + 1).random.state(), 234_029_835_660_143);
                 joins.lock().unwrap().clear();
                 let fox = game.res.mob_types().get("minecraft:fox").unwrap().clone();
@@ -201,7 +211,9 @@ fn breeding_announces_the_orb_before_the_lower_id_child() {
                     true,
                 );
                 assert_eq!(fox_child, Some(fox_base + 3));
-                let fox_child = mob_body(lp, fox_base + 3);
+                let fox_child = entity_key(lp, fox_base + 3).unwrap();
+                let fox_child =
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, fox_child).unwrap();
                 assert!(sunrise_sim::mobs::fox::trusts(fox_child, feeder));
                 assert_eq!(
                     *joins.lock().unwrap(),
@@ -264,11 +276,6 @@ pub(crate) fn tick_breeding(
     partner.extra.tame = true;
     parent.extra.variant = 1;
     partner.extra.variant = 2;
-    if parent.species() == Species::Wolf {
-        let coats = &game.world_variants().wolf;
-        parent.extra.wolf_variant = Some(coats.lookup("minecraft:ashen").unwrap());
-        partner.extra.wolf_variant = Some(coats.lookup("minecraft:black").unwrap());
-    }
     parent.extra.variant2 = 1;
     partner.extra.variant2 = if sunrise_sim::mobs::llama::is_llama(partner.species()) {
         4
@@ -279,8 +286,19 @@ pub(crate) fn tick_breeding(
     set_base(&mut partner, Attr::MaxHealth, 28.0);
     set_base(&mut parent, Attr::MovementSpeed, 0.2);
     set_base(&mut partner, Attr::MovementSpeed, 0.3);
-    parent.health = 20.0;
-    partner.health = 28.0;
+    let mut parent_synced = MobSyncedWork::for_mob(&parent, None);
+    let mut partner_synced = MobSyncedWork::for_mob(&partner, None);
+    if parent.species() == Species::Wolf {
+        let coats = &game.world_variants().wolf;
+        parent_synced
+            .species_mut()
+            .map(|s| s.set_wolf_variant(coats.lookup("minecraft:ashen").unwrap()));
+        partner_synced
+            .species_mut()
+            .map(|s| s.set_wolf_variant(coats.lookup("minecraft:black").unwrap()));
+    }
+    parent_synced.set_health(20.0);
+    partner_synced.set_health(28.0);
     parent.extra.vector[0] = 0.5;
     partner.extra.vector[0] = 0.9;
     // The camel's client animation delay must not add an unrelated draw.
@@ -294,7 +312,13 @@ pub(crate) fn tick_breeding(
             seed,
         },
     );
-    let others = [partner.seen(&partner_base, &EmptyRides, None, game.items())];
+    let others = [partner.seen(
+        &partner_base,
+        partner_synced.read(),
+        &EmptyRides,
+        None,
+        game.items(),
+    )];
     let mut events = Vec::new();
     let mut test_level = sunrise_sim::health::TestLevel::new(321);
     let mut experience = None;
@@ -318,6 +342,7 @@ pub(crate) fn tick_breeding(
             );
             parent.tick(
                 &mut parent_base,
+                &mut parent_synced,
                 &world,
                 &mut test_level.level(),
                 &mut events,
@@ -334,8 +359,8 @@ pub(crate) fn tick_breeding(
     }
     let experience = experience.expect("the goal must breed");
     let tick_random = parent.random.state();
-    game.admit_new_mob(lp, parent_base, ColdBase::new(), parent);
-    game.admit_new_mob(lp, partner_base, ColdBase::new(), partner);
+    game.admit_new_mob_with_synced(lp, parent_base, ColdBase::new(), parent, &parent_synced);
+    game.admit_new_mob_with_synced(lp, partner_base, ColdBase::new(), partner, &partner_synced);
     game.handle_mob_events(lp, events).unwrap();
     let parent = mob_body_mut(lp, base + 1);
     assert_eq!(
@@ -344,18 +369,25 @@ pub(crate) fn tick_breeding(
         "Game must not redraw inheritance"
     );
     let next_random = parent.random.next_int();
-    let child = lp
+    let (child_key, child) = lp
         .common
         .lv
         .bodies
         .mobs
         .iter()
         .find(|(_, m)| m.extra.age < 0)
-        .unwrap()
-        .1
-        .clone();
+        .map(|(key, m)| (key, m.clone()))
+        .unwrap();
+    let store = &lp.common.lv.store;
+    let child_synced = MobSyncedWork::lend(
+        store.base(child_key).unwrap(),
+        store.cold(child_key).unwrap(),
+        store.body(child_key).unwrap(),
+    )
+    .unwrap();
     Bred {
         child,
+        child_synced,
         next_random,
         experience,
     }

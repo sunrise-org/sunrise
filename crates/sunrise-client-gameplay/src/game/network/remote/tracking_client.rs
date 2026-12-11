@@ -5,10 +5,12 @@ use sunrise_client::particles::TrackingBody;
 use sunrise_core::geometry::Aabb;
 use sunrise_sim::{
     lan::track::settings::kind_by_name,
+    mobs::MobSyncedWork,
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         classes_generated::kind_spec,
         cold::ColdBase,
+        entity_store::FamilyBody,
         family::Family,
         key::EntityKey,
         riding_authority::Membership,
@@ -256,6 +258,7 @@ impl crate::game::ClientGame<'_> {
             mob_kind_key,
             is_mob_body,
             uuid,
+            mob.as_ref(),
             bounds,
             at,
             [tracked_yaw, tracked_pitch, head],
@@ -349,6 +352,7 @@ impl crate::game::ClientGame<'_> {
         mob_kind_key: Option<EntityTypeKey>,
         is_mob_body: bool,
         uuid: [i32; 4],
+        mob: Option<&Mob>,
         bounds: Aabb,
         at: Vec3,
         [yaw, pitch, head]: [f32; 3],
@@ -365,11 +369,17 @@ impl crate::game::ClientGame<'_> {
         let mut base = EntityBase::new(id, kind_key, uuid, at, DEFAULT_MAX_AIR);
         base.yaw = yaw;
         base.pitch = pitch;
+        let mut cold = ColdBase::new();
+        let mut body = FamilyBody::for_kind(base.kind);
+        if let Some(mob) = mob {
+            // The constructor's air, health and gravity hold until the first SetEntityData.
+            MobSyncedWork::for_mob(mob, None).install(mob, &mut base, &mut cold, &mut body);
+        }
         let key = match self
             .client
             .replica_store
             .edit()
-            .spawn(base, ColdBase::new(), bounds, true)
+            .spawn_with_body(base, cold, bounds, body, true)
         {
             Ok(key) => key,
             Err(clash) => {

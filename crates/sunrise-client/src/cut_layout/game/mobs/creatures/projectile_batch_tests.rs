@@ -50,8 +50,11 @@ fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> 
         .entity_key()
 }
 
-#[cfg(test)]
-fn wire_id(lp: &sunrise_gameplay::game::server_side::ServerTurn, key: EntityKey) -> u32 {
+#[cfg(any(test, feature = "parity-fixtures"))]
+fn wire_id(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    key: sunrise_sim::store::key::EntityKey,
+) -> u32 {
     lp.common.lv.store.base(key).unwrap().id.get()
 }
 

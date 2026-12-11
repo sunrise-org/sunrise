@@ -7,7 +7,7 @@ use sunrise_gameplay_common::game::native_hooks::spawner_active::GameHooks as _;
 use sunrise_level::containers::BlockEntity;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
 use sunrise_sim::mobs::{
-    Mob,
+    Mob, MobSyncedWork,
     spawner::{SpawnDataExt, SpawnerExt},
 };
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
@@ -17,9 +17,9 @@ type Pos = sunrise_level::block_entities::Pos;
 /// What the spawner code keeps between ticks.
 #[derive(Default)]
 pub(in crate::game) struct SpawnerState {
-    /// Each spawner's shown mob, its id and render base (`getOrCreateDisplayEntity`).
+    /// Each spawner's shown mob, its id, render base and synced slots (`getOrCreateDisplayEntity`).
     // ORDER: BaseSpawner.displayEntity per spawner, drawn in insertion order
-    pub(in crate::game) displays: IndexMap<Pos, (String, Mob, EntityBase)>,
+    pub(in crate::game) displays: IndexMap<Pos, (String, Mob, EntityBase, MobSyncedWork)>,
 }
 
 impl ClientGame<'_> {
@@ -155,7 +155,7 @@ impl ClientGame<'_> {
             .0
             .displays
             .get(&key)
-            .is_none_or(|(k, _, _)| *k != kind)
+            .is_none_or(|(k, _, _, _)| *k != kind)
         {
             let Some(t) = self.common.res.mob_types().get(&kind).cloned() else {
                 return false;
@@ -163,11 +163,12 @@ impl ClientGame<'_> {
             let mob = Mob::new(t, 0.0);
             let id = mod_api::EntityId::new(u32::MAX).expect("the display id is nonzero");
             let base = EntityBase::new(id, mob.kind.type_key, [0; 4], Vec3::ZERO, DEFAULT_MAX_AIR);
+            let synced = MobSyncedWork::for_mob(&mob, None);
             self.client
                 .spawners
                 .0
                 .displays
-                .insert(key, (kind, mob, base));
+                .insert(key, (kind, mob, base, synced));
         }
         true
     }
@@ -230,7 +231,7 @@ impl ClientGame<'_> {
             self.client.renderer.0.as_ref().filter(|_| {
                 self.client.pack_ids.is_some() && self.client.occlusion.0.shadow_casters.0
             });
-        for (key, (_, mob, base)) in &self.client.spawners.0.displays {
+        for (key, (_, mob, base, synced)) in &self.client.spawners.0.displays {
             let at = glam::DVec3::new(f64::from(key.0), f64::from(key.1), f64::from(key.2));
             if !Reach::Default.should_render([key.0, key.1, key.2], camera, 0) {
                 continue;
@@ -269,10 +270,12 @@ impl ClientGame<'_> {
             if mob.species() == sunrise_sim::mobs::Species::SulfurCube {
                 self.sulfur_cube_body_geometry(
                     mob,
+                    synced.read(),
                     alpha as f32,
                     sunrise_client::mobs::render::base_transform_at(
                         mob,
                         base,
+                        synced.read(),
                         sunrise_client::mobs::render::Riding::default(),
                         alpha as f32,
                         origin,
@@ -284,6 +287,7 @@ impl ClientGame<'_> {
             sunrise_client::mobs::render::render_posed(
                 mob,
                 base,
+                synced.read(),
                 alpha as f32,
                 origin,
                 &lookup,

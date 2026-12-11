@@ -16,7 +16,7 @@
 
 use super::random_texture_choice::{RandomTextureChoice, RandomTextureSeen, RandomTextureWeather};
 use super::render::DYE_NAMES;
-use super::{Mob, Species};
+use super::{Mob, MobSyncedRef, Species};
 use std::sync::atomic::Ordering;
 use sunrise_optifine::random::{self, Block, Facts, Weather};
 use sunrise_optifine::random_textures::RandomTextures;
@@ -87,6 +87,7 @@ pub fn seed(base: &EntityBase, uuid: Option<[i32; 4]>) -> i32 {
 /// later calls keep that.
 pub fn choose(
     m: &mut Mob,
+    synced: MobSyncedRef<'_>,
     textures: &RandomTextures,
     names: Vec<String>,
     seen: Option<Seen>,
@@ -122,15 +123,19 @@ pub fn choose(
                 .as_str();
             (format!("minecraft:{name}"), m.extra.villager_level.max(1))
         });
+    let custom_name = synced
+        .custom_name()
+        .and_then(sunrise_sim::entity_nbt::decode_custom_name_text)
+        .map(|text| text.plain());
     let facts = Facts {
         biome: seen.biome.as_deref(),
         y: Some(seen.y),
         blocks: &blocks,
-        name: m.custom_name.as_deref(),
+        name: custom_name.as_deref(),
         profession: profession.as_ref().map(|(p, level)| (p.as_str(), *level)),
         color: color(m),
         baby: Some(m.is_baby()),
-        health: Some((m.health, super::finalize::max_health(m))),
+        health: Some((synced.health(), super::finalize::max_health(m))),
         moon_phase: Some(seen.moon_phase),
         day_time: Some(seen.day_time),
         weather: Some(from_portable_weather(seen.weather)),
@@ -251,8 +256,9 @@ mod tests {
         seed: i32,
     ) {
         let render = fixture.render();
-        let names = super::super::render::drawn_textures(m, &render);
-        choose(m, textures, names, seen, seed);
+        let work = crate::mobs::MobSyncedWork::for_mob(m, None);
+        let names = super::super::render::drawn_textures(m, work.read(), &render);
+        choose(m, work.read(), textures, names, seen, seed);
     }
 
     fn data() -> Fixture {
@@ -374,7 +380,7 @@ mod tests {
             fn mob_tables(&self) -> ClientMobRender<'_> {
                 self.0.render()
             }
-            fn equipment_layers(&self, mob: &Mob) -> Vec<render::Layer> {
+            fn equipment_layers(&self, mob: &Mob, _: MobSyncedRef<'_>) -> Vec<render::Layer> {
                 if mob
                     .extra
                     .slot_stack(sunrise_items::equipment::CHEST)
@@ -405,8 +411,16 @@ mod tests {
             sunrise_items::equipment::CHEST,
             Some(crate::items::ItemStack::new("test:custom_equipment", 1)),
         );
-        let names = render::drawn_textures(&m, &source);
-        choose(&mut m, &textures, names, Some(seen("minecraft:plains")), 0);
+        let work = crate::mobs::MobSyncedWork::for_mob(&m, None);
+        let names = render::drawn_textures(&m, work.read(), &source);
+        choose(
+            &mut m,
+            work.read(),
+            &textures,
+            names,
+            Some(seen("minecraft:plains")),
+            0,
+        );
         let expected = variant("entity/equipment/humanoid/iron3");
         assert_eq!(
             texture(&m, &textures, "entity/equipment/humanoid/iron"),

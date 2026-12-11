@@ -2,7 +2,7 @@
 use sunrise_game_data::tags::{EntityTypeTag, TagGeneration};
 use sunrise_items::items::{ItemStack, Items};
 use sunrise_sim::mobs::equip::equippable_in_slot;
-use sunrise_sim::mobs::{Mob, Species, equine, llama, nautilus, species};
+use sunrise_sim::mobs::{Mob, MobSyncedRef, Species, equine, llama, nautilus, species};
 
 /// `AbstractChestedHorse.getInventoryColumns`.
 pub const COLUMNS: usize = 5;
@@ -14,11 +14,13 @@ pub const CHEST: usize = 710;
 
 /// `AbstractHorse.getInventoryColumns`: five for a donkey's or mule's chest,
 /// a llama's strength for its chest, else none.
-pub fn mount_columns(m: &Mob) -> usize {
+pub fn mount_columns(m: &Mob, synced: MobSyncedRef<'_>) -> usize {
     let species = m.species();
     if llama::is_llama(species) {
-        llama::inventory_columns(m).clamp(0, 5) as usize
-    } else if m.extra.chested && matches!(species, Species::Donkey | Species::Mule) {
+        llama::inventory_columns(m, synced).clamp(0, 5) as usize
+    } else if synced.species().and_then(|s| s.chested()).unwrap_or(false)
+        && matches!(species, Species::Donkey | Species::Mule)
+    {
         COLUMNS
     } else {
         0

@@ -1,8 +1,8 @@
 //! Actual murder notification, with no server or world tick.
 use sunrise_core::geometry::Vec3;
-use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::villager_brain;
 use sunrise_sim::mobs::{Damage, Who};
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -88,6 +88,7 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
             let mut victim = Mob::new(kind.clone(), 0.0);
             let mut victim_base =
                 standalone_base(91, [0, 0, 0, 91], Vec3::new(1.0, 100.0, 1.0), &victim);
+            let mut victim_synced = MobSyncedWork::for_mob(&victim, None);
             admit_mob(
                 game,
                 lp,
@@ -111,6 +112,7 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
                 .map(|(key, m)| {
                     m.seen(
                         lp.common.lv.store.base(key).unwrap(),
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                         &sunrise_sim::mobs::EmptyRides,
                         None,
                         game.items(),
@@ -128,6 +130,7 @@ pub(crate) fn run_murder_uses_only_the_victims_sensor_memory() {
                 villager_brain::tick(
                     &mut victim,
                     &mut victim_base,
+                    &mut victim_synced,
                     &world,
                     &mut level.level(),
                     &mut events,
@@ -207,7 +210,11 @@ pub(crate) fn run_every_accepted_hurt_counts_for_its_own_attacker() {
             game.discard_resident_dragon(lp, dragon_key);
             assert!(player_hit(game, lp, 5, 1000.0));
             let victim = entity_key(lp, 91).unwrap();
-            assert!(!lp.common.lv.bodies.mobs.get(victim).unwrap().alive());
+            assert!(
+                !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, victim)
+                    .unwrap()
+                    .alive()
+            );
             let got = [
                 mob_uuid,
                 [0, 0, 0, 2],
@@ -272,21 +279,20 @@ pub(crate) fn run_two_hits_of_a_mob_without_uuid_share_one() {
                 .clone();
             let mut fish = Mob::new(fish, 0.0);
             fish.extra.size = 2;
-            fish.no_ai = true;
-            fish.no_gravity = true;
-            let fish_key = admit_mob(game, lp, 90, [0, 0, 0, 90], Vec3::new(1.5, 80.0, 1.5), fish);
+            let mut fish_synced = MobSyncedWork::for_mob(&fish, None);
+            fish_synced.set_no_ai(true);
+            fish_synced.set_no_gravity(true);
+            let fish_base = standalone_base(90, [0, 0, 0, 90], Vec3::new(1.5, 80.0, 1.5), &fish);
+            let fish_key =
+                game.admit_new_mob_with_synced(lp, fish_base, ColdBase::new(), fish, &fish_synced);
             for (id, x) in [(91, 1.25), (92, 1.75)] {
-                let mut target = Mob::new(villager.clone(), 0.0);
-                target.no_ai = true;
-                target.no_gravity = true;
-                admit_mob(
-                    game,
-                    lp,
-                    id,
-                    [0, 0, 0, id as i32],
-                    Vec3::new(x, 80.0, 1.5),
-                    target,
-                );
+                let target = Mob::new(villager.clone(), 0.0);
+                let mut target_synced = MobSyncedWork::for_mob(&target, None);
+                target_synced.set_no_ai(true);
+                target_synced.set_no_gravity(true);
+                let base =
+                    standalone_base(id, [0, 0, 0, id as i32], Vec3::new(x, 80.0, 1.5), &target);
+                game.admit_new_mob_with_synced(lp, base, ColdBase::new(), target, &target_synced);
             }
             let uuid = lp.common.lv.store.base(fish_key).unwrap().uuid;
             game.tick_creature_entities(lp).unwrap();

@@ -96,7 +96,10 @@ impl ServerGame<'_> {
         else {
             return false;
         };
-        if m.species() != Species::CopperGolem || !m.alive() {
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+            return false;
+        };
+        if m.species() != Species::CopperGolem || !synced.alive() {
             return false;
         }
         let (id, pos, eye) = (base.id.get(), base.position(), m.eye_height());
@@ -394,7 +397,7 @@ impl ServerGame<'_> {
             return false;
         }
         let mut components = Compound::new();
-        if let Some(name) = self.golem_name_tag(lp, base.id.get(), m) {
+        if let Some(name) = self.golem_name_tag(lp, base.id.get()) {
             components.insert("minecraft:custom_name".into(), name);
         }
         lp.common.lv.world.block_entities.insert(
@@ -409,9 +412,9 @@ impl ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
-        m: &Mob,
     ) -> Option<Tag> {
-        let plain = m.custom_name.as_ref()?;
+        let key = self.mob_key_by_id(lp, id)?;
+        let plain = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)?.custom_name()?;
         let saved = lp
             .common
             .lv
@@ -419,19 +422,8 @@ impl ServerGame<'_> {
             .raw
             .get(&id)
             .and_then(|raw| raw.get("CustomName"))
-            .filter(|name| match name {
-                Tag::String(s) => s.to_string_lossy() == *plain,
-                Tag::Compound(_) => matches!(
-                    name.get("text"),
-                    Some(Tag::String(s)) if s.to_string_lossy() == *plain
-                ),
-                _ => false,
-            });
-        Some(
-            saved
-                .cloned()
-                .unwrap_or_else(|| Tag::String(plain.as_str().into())),
-        )
+            .filter(|name| *name == plain);
+        Some(saved.cloned().unwrap_or_else(|| plain.clone()))
     }
     pub(in crate::game::server_side) fn name_golem(
         &mut self,
@@ -439,17 +431,9 @@ impl ServerGame<'_> {
         id: u32,
         name: Tag,
     ) {
-        let plain = match &name {
-            Tag::String(s) => Some(s.to_string_lossy()),
-            Tag::Compound(_) => match name.get("text") {
-                Some(Tag::String(s)) => Some(s.to_string_lossy()),
-                _ => None,
-            },
-            _ => None,
-        };
-        if let Some(m) = self.mob_object_mut(lp, id) {
-            m.custom_name = plain;
-            m.custom_name_text = Some(sunrise_sim::entity_nbt::name_text(&name));
+        if let Some(key) = self.mob_key_by_id(lp, id) {
+            let component = sunrise_sim::store::synced::types::SlotComponent(name.clone());
+            self.with_mob_synced(lp, key, |w| w.set_custom_name(Some(component)));
         }
         if let Tag::Compound(raw) = lp
             .common

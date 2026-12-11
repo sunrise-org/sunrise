@@ -675,9 +675,21 @@ mod living_type_tests {
             DEFAULT_MAX_AIR,
         );
         let (zombie, ghoul) = (Mob::new(zombie.clone(), 0.0), Mob::new(ghoul.clone(), 0.0));
-        assert_eq!(ghoul.health, 40.0);
-        let saved = |m: &Mob, base: &EntityBase| {
-            sunrise_sim::entity_nbt::mob_to_nbt(m, base, None, None, |_| None, &Default::default())
+        let (zombie_synced, ghoul_synced) = (
+            sunrise_sim::mobs::MobSyncedWork::for_mob(&zombie, None),
+            sunrise_sim::mobs::MobSyncedWork::for_mob(&ghoul, None),
+        );
+        assert_eq!(ghoul_synced.health(), 40.0);
+        let saved = |m: &Mob, base: &EntityBase, synced: &sunrise_sim::mobs::MobSyncedWork| {
+            sunrise_sim::entity_nbt::mob_to_nbt(
+                m,
+                base,
+                synced.read(),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            )
         };
         let keys = |tag: &sunrise_core::nbt::Tag| -> Vec<String> {
             let sunrise_core::nbt::Tag::Compound(map) = tag else {
@@ -685,7 +697,10 @@ mod living_type_tests {
             };
             map.keys().map(|k| k.to_string_lossy()).collect()
         };
-        let (zombie_tag, ghoul_tag) = (saved(&zombie, &zombie_base), saved(&ghoul, &ghoul_base));
+        let (zombie_tag, ghoul_tag) = (
+            saved(&zombie, &zombie_base, &zombie_synced),
+            saved(&ghoul, &ghoul_base, &ghoul_synced),
+        );
         let Some(sunrise_core::nbt::Tag::String(id)) = ghoul_tag.get("id") else {
             panic!("a saved mob has its id");
         };
@@ -698,10 +713,11 @@ mod living_type_tests {
         for key in ["IsBaby", "CanBreakDoors", "DrownedConversionTime"] {
             assert!(keys(&ghoul_tag).iter().any(|k| k == key), "{key}");
         }
-        let (_, loaded) = sunrise_sim::entity_nbt::mob_from_nbt(&ghoul_tag, &types, 3, None)
-            .expect("it loads back");
+        let (_, loaded, loaded_synced) =
+            sunrise_sim::entity_nbt::mob_from_nbt(&ghoul_tag, &types, 3, None)
+                .expect("it loads back");
         assert_eq!(
-            (loaded.kind.id.as_str(), loaded.health),
+            (loaded.kind.id.as_str(), loaded_synced.health()),
             ("ruby:ghoul", 40.0)
         );
         assert_eq!(

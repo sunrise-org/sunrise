@@ -1475,7 +1475,14 @@ impl crate::game::ServerGame<'_> {
         let base = lv.store.base(key)?;
         let tags = &self.items().entity_type_tags;
         let (context, subject) = match family_in(&lv.store, key)? {
-            Family::Mob => Entity::support_collision(lv.bodies.mobs.get(key)?, base, tags),
+            Family::Mob => {
+                let (context, subject) = sunrise_sim::mobs::Mob::support_collision(
+                    lv.bodies.mobs.get(key)?,
+                    base,
+                    Some(tags),
+                );
+                (context, Some(subject))
+            }
             Family::ArmorStand => {
                 Entity::support_collision(lv.bodies.armor_stands.get(key)?, base, tags)
             }
@@ -1801,6 +1808,13 @@ impl crate::game::ServerGame<'_> {
                 return;
             }
         };
+        let (Some(cold), Some(body)) = (lp.common.lv.store.cold(key), lp.common.lv.store.body(key))
+        else {
+            return;
+        };
+        let Some(synced) = sunrise_sim::mobs::MobSyncedWork::lend(&base, cold, body) else {
+            return;
+        };
         let mut paused_hurt = None;
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mob_at = crate::game::server_side::ServerAtRef {
@@ -1825,7 +1839,7 @@ impl crate::game::ServerGame<'_> {
             .with_mob_hurt_handoff(&mut paused_hurt);
             m.update_pushed_support(&base, &w, wanted, moved);
             if authoritative {
-                m.restitute_movement(&mut base, &w, &mut level, wanted, moved);
+                m.restitute_movement(&mut base, synced.read(), &w, &mut level, wanted, moved);
             }
         }));
         if let Err(refusal) = lent.give_back(&mut lp.common.lv.world) {

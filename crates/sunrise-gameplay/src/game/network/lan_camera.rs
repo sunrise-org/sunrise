@@ -48,8 +48,10 @@ impl crate::game::ServerGame<'_> {
         let t = self.level_entity(lp, id)?;
         if let Target::Mob(m) = t
             && !live_key(lp, m)
-                .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-                .is_some_and(|x| x.alive())
+                .and_then(|key| {
+                    sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                })
+                .is_some_and(|r| r.synced.alive())
         {
             return None;
         }

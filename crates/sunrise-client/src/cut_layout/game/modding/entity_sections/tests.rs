@@ -528,7 +528,8 @@ fn floating_cow(
         .unwrap();
     assert!(game.native_joins_flush(lp, false, 0));
     let key = entity_key(lp, id).unwrap();
-    lp.common.lv.bodies.mobs.get_mut(key).unwrap().no_gravity = true;
+    game.with_mob_synced(lp, key, |w| w.set_no_gravity(true))
+        .unwrap();
     id
 }
 

@@ -155,6 +155,7 @@ pub(crate) mod birth_tests {
             .filter(|(key, m)| {
                 m.seen(
                     lp.common.lv.store.base(*key).unwrap(),
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, *key).unwrap(),
                     &sunrise_sim::mobs::EmptyRides,
                     None,
                     game.items(),

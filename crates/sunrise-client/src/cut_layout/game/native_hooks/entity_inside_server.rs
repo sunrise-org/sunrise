@@ -1123,9 +1123,7 @@ pub(crate) mod sweep_tests {
                     *probe.water.lock().unwrap() = Some(water.try_into_api().unwrap());
                     let pig = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                     for (id, x) in [(200, 1.5), (201, 6.5)] {
-                        let mut mob = Mob::new(pig.clone(), 0.0);
-                        mob.no_ai = true;
-                        mob.no_gravity = true;
+                        let mob = Mob::new(pig.clone(), 0.0);
                         let base = EntityBase::new(
                             mod_api::EntityId::new(id).unwrap(),
                             mob.kind.type_key,
@@ -1133,7 +1131,11 @@ pub(crate) mod sweep_tests {
                             Vec3::new(x, 100.0, 0.5),
                             DEFAULT_MAX_AIR,
                         );
-                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                        let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                        game.with_mob_synced(lp, key, |w| {
+                            w.set_no_ai(true);
+                            w.set_no_gravity(true);
+                        });
                     }
                     *probe.source.lock().unwrap() =
                         Some((game.entity(lp, 200).unwrap(), game.entity(lp, 201).unwrap()));
@@ -1237,8 +1239,6 @@ pub(crate) mod sweep_tests {
                         .unwrap()
                         .clone();
                     let mut mob = Mob::new(kind, 0.0);
-                    mob.no_ai = true;
-                    mob.no_gravity = true;
                     mob.persistent = true;
                     mob.random = LegacyRandom::new(118);
                     let base = EntityBase::new(
@@ -1248,7 +1248,11 @@ pub(crate) mod sweep_tests {
                         Vec3::new(8.5, 100.0, 8.5),
                         DEFAULT_MAX_AIR,
                     );
-                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    game.with_mob_synced(lp, key, |w| {
+                        w.set_no_ai(true);
+                        w.set_no_gravity(true);
+                    });
                     let _ = sunrise_sim::block_contact::HOOKS.set(BLOCK_CONTACT_HOOKS);
                     sunrise_sim::block_contact::in_level(
                         sunrise_sim::parallel::TickThread::mint(),
@@ -1325,7 +1329,6 @@ pub(crate) mod sweep_tests {
                 let mut mob = Mob::new(kind, 0.0);
                 mob.ai.goals = GoalSelector::default();
                 mob.ai.targets = GoalSelector::default();
-                mob.no_gravity = true;
                 mob.persistent = true;
                 mob.fire_ticks = 21;
                 mob.random = LegacyRandom::new(1);
@@ -1337,7 +1340,8 @@ pub(crate) mod sweep_tests {
                     DEFAULT_MAX_AIR,
                 );
                 base.velocity = Vec3::new(0.25, 0.0, 0.0);
-                game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                game.with_mob_synced(lp, key, |w| w.set_no_gravity(true));
                 sunrise_sim::block_contact::in_level(
                     sunrise_sim::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
@@ -1346,7 +1350,11 @@ pub(crate) mod sweep_tests {
                 let key = entity_key(lp, 200).unwrap();
                 let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
                 assert_eq!(lp.common.lv.world.block(8, 100, 8), air);
-                assert_eq!((mob.fire_ticks, mob.ticks_frozen, mob.health), (0, 1, 10.0));
+                let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+                assert_eq!(
+                    (mob.fire_ticks, synced.ticks_frozen(), synced.health()),
+                    (0, 1, 10.0)
+                );
                 // Java Random(seed=1) after the ambient nextInt(1000) and the two
                 // extinguish nextFloat() calls. No periodic fire damage at 21 ticks.
                 assert_eq!(mob.random.state(), 0x68fb_0e6f_f399);

@@ -9,7 +9,7 @@ use sunrise_protocol::{
     connection::Pipe,
     packets::play::{Clientbound, EntityEvent},
 };
-use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
+use sunrise_sim::{mobs::Mob, mobs::MobSyncedWork, motion::PlayerMotion};
 use {
     sunrise_gameplay_common::game::Dim, sunrise_gameplay_common::game::in_own_process,
     sunrise_gameplay_common::game::minecarts::CartKind,
@@ -162,8 +162,9 @@ fn guardian_and_elder_events_admit_two_independent_loops_each() {
                         (103, "minecraft:guardian", 5.0, true),
                     ] {
                         let at = Vec3::new(x, 64.0, 0.0);
-                        let mut mob = Mob::new(game.res.mob_types()[kind].clone(), 0.0);
-                        mob.silent = silent;
+                        let mob = Mob::new(game.res.mob_types()[kind].clone(), 0.0);
+                        let mut synced = MobSyncedWork::for_mob(&mob, None);
+                        synced.set_silent(silent);
                         let bounds = mob.bounds_at(at);
                         let key = game.admit_object_replica(
                             lp,
@@ -173,6 +174,13 @@ fn guardian_and_elder_events_admit_two_independent_loops_each() {
                             [0.0, 0.0],
                             bounds,
                         );
+                        let mut slots = game.client.replica_store.edit();
+                        if let Some(mut stored) =
+                            slots.synced(sunrise_sim::store::occupant::ClientOccupant(key))
+                        {
+                            synced.write_back(&mob, &mut stored);
+                        }
+                        slots.commit();
                         lp.common.lv.bodies.mobs.insert(key, mob);
                         for _ in 0..2 {
                             game.handle_packet(

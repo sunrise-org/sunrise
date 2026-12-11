@@ -37,17 +37,22 @@ impl ClientGame<'_> {
             let Some(base) = self.client.replica_store.base(key) else {
                 continue;
             };
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+            else {
+                continue;
+            };
             let at = base.position();
             let seed = seed(base, self.client_entity_uuid(id));
             let seen = (!m.random_textures.has_seen()).then(|| self.seen_at(lp, at));
             let names = sunrise_client::mobs::render::drawn_textures(
                 m,
+                synced,
                 &crate::game::client_side::ClientAtRef { g: self, lp: &*lp },
             );
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
-            choose(m, &textures, names, seen, seed);
+            choose(m, synced, &textures, names, seen, seed);
         }
     }
 

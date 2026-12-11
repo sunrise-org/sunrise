@@ -349,13 +349,14 @@ fn matching_rule_index(
 /// The random-model rules' number for `m`: the block under its feet, whether a villager
 /// sleeps, a bee carries nectar, a snow golem was sheared of its pumpkin — a grazing
 /// Fresh Animations cow reads 2.
-pub fn rule_index(rules: &[Rule], m: &Mob) -> f32 {
+pub fn rule_index(rules: &[Rule], m: &Mob, synced: super::MobSyncedRef<'_>) -> f32 {
     matching_rule_index(
         rules,
         m.standing_on.as_deref(),
         super::villager::sleeping(m),
         super::bee::has_nectar(m),
-        m.species() == Species::SnowGolem && m.extra.sheared,
+        m.species() == Species::SnowGolem
+            && synced.species().and_then(|s| s.sheared()).unwrap_or(false),
     )
 }
 
@@ -1464,7 +1465,11 @@ mod tests {
         fn mob_tables(&self) -> crate::mobs_render::ClientMobRender<'_> {
             self.render
         }
-        fn equipment_layers(&self, mob: &super::super::Mob) -> Vec<super::super::render::Layer> {
+        fn equipment_layers(
+            &self,
+            mob: &super::super::Mob,
+            _: super::super::MobSyncedRef<'_>,
+        ) -> Vec<super::super::render::Layer> {
             (self.worn)(mob)
         }
     }
@@ -1502,10 +1507,12 @@ mod tests {
             sunrise_core::geometry::Vec3::ZERO,
             sunrise_sim::store::base::DEFAULT_MAX_AIR,
         );
+        let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(mob, None);
         let mut vertices = Vec::new();
         super::super::render::render(
             mob,
             &base,
+            synced.read(),
             0.0,
             glam::DVec3::ZERO,
             &atlas,

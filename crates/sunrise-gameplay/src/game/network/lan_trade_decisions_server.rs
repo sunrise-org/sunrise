@@ -545,7 +545,11 @@ impl TakeReads {
                         .as_ref()
                         .is_some_and(|gm| gm.window == self.window && gm.merchant.mob == Some(mob))
             })
-            && mob_ref(lp, mob).is_some_and(|(m, _)| m.alive() && !m.removed)
+            && mob_key(lp, mob)
+                .and_then(|key| {
+                    sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                })
+                .is_some_and(|r| r.synced.alive() && !r.mob.removed)
             && guest.menu_generation == self.hub_generation
             && mode_record_view(&game.server.players, lp, guest.player).creative() == self.creative
             && self.map_id.is_none_or(|id| game.peek_map_id() == id)

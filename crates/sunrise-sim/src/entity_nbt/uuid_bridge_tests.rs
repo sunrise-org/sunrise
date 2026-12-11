@@ -1,5 +1,5 @@
 use super::*;
-use crate::mobs::{Species, sensor_scan_tests::kind};
+use crate::mobs::{MobSyncedWork, Species, sensor_scan_tests::kind};
 
 /// A wolf, whose anger is `NeutralMob`'s, so its save carries `angry_at`.
 /// No resources are needed: only the species decides that.
@@ -16,7 +16,16 @@ fn wolf() -> Mob {
 fn saved(m: &Mob, id: u32, uuid: [i32; 4], uuid_of: impl FnMut(u32) -> Option<[i32; 4]>) -> Tag {
     let mut base = crate::mobs::living::test_base(m, id, Vec3::ZERO);
     base.uuid = uuid;
-    mob_to_nbt(m, &base, None, None, uuid_of, &Default::default())
+    let synced = MobSyncedWork::for_mob(m, None);
+    mob_to_nbt(
+        m,
+        &base,
+        synced.read(),
+        None,
+        None,
+        uuid_of,
+        &Default::default(),
+    )
 }
 
 /// A mob's anger at another mob is saved as that mob's UUID, which the game

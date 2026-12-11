@@ -165,8 +165,9 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                 }
                 fresh_player(game, lp, GameMode::Spectator);
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-                let mut corpse = sunrise_sim::mobs::Mob::new(kind, 0.0);
-                corpse.health = 0.0;
+                let corpse = sunrise_sim::mobs::Mob::new(kind, 0.0);
+                let mut corpse_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&corpse, None);
+                corpse_synced.set_health(0.0);
                 let base = EntityBase::new(
                     EntityId::new(903).unwrap(),
                     corpse.kind.type_key,
@@ -174,7 +175,7 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     Vec3::ZERO,
                     DEFAULT_MAX_AIR,
                 );
-                game.admit_new_mob(lp, base, ColdBase::new(), corpse);
+                game.admit_new_mob_with_synced(lp, base, ColdBase::new(), corpse, &corpse_synced);
                 let mut rocket = Rocket::remote(Vec3::ZERO);
                 std::sync::Arc::make_mut(&mut rocket.explosions).push(FireworkExplosion::default());
                 game.explode_rocket(lp, (902, Vec3::ZERO), &rocket);
@@ -183,13 +184,12 @@ fn remaining_hit_callers_observe_refusals_and_zero_damage() {
                     "resident dead mob is included in the rocket splash query",
                 );
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 903).unwrap())
-                        .unwrap()
-                        .health,
+                    sunrise_sim::mobs::mob_synced_ref(
+                        &lp.common.lv.store,
+                        entity_key(lp, 903).unwrap()
+                    )
+                    .unwrap()
+                    .health(),
                     0.0
                 );
                 lp.common.lv.bodies.mobs = Default::default();

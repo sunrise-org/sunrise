@@ -10,7 +10,7 @@ use sunrise_protocol::packets::play::{AttributeModifier, AttributeSnapshot};
 use sunrise_sim::{
     lan::attributes::{add_modifier, instance, operation_id, operation_named, syncable_snapshots},
     mobs::{
-        GearKnockback, Mob, Species,
+        GearKnockback, Mob, MobSyncedRef, Species,
         finalize::{self, Attr, Op},
         strider, witch,
     },
@@ -132,6 +132,7 @@ impl ServerGame<'_> {
     pub fn mob_attributes(
         &self,
         m: &Mob,
+        mob_synced: MobSyncedRef<'_>,
         speeds: &mut SpeedByType,
         out: &mut Vec<AttributeSnapshot>,
     ) {
@@ -243,7 +244,7 @@ impl ServerGame<'_> {
         // LivingEntity.setSprinting: SPEED_MODIFIER_SPRINTING (a dashing cat or
         // ocelot), removed and added again each time it starts, so it comes
         // after an effect given before the dash.
-        if let (true, Some((a, base))) = (m.extra.sprinting, speed) {
+        if let (true, Some((a, base))) = (mob_synced.sprinting(), speed) {
             add_modifier(
                 out,
                 a,

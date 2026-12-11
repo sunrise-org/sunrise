@@ -3,7 +3,8 @@ use mod_api::EntityId;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::prepared_test_support::STREAMING_INPUTS;
 use sunrise_sim::mobs::{
-    LiveMobs, Mob, MobEvent, MobRows, WeaponAttack, WeaponHit, Who, ai, riders,
+    LiveMobs, Mob, MobEvent, MobRead, MobRows, MobSyncedWork, MobTurn, WeaponAttack, WeaponHit,
+    Who, ai, riders,
     sensor_scan_tests::kind,
     spear_use::{main_hand_kinetic, start_using_item},
     world::with_resource_test_world,
@@ -42,80 +43,96 @@ fn spear_zombie() -> Mob {
     m
 }
 
-struct Rows(Vec<(Mob, EntityBase)>);
+struct Rows(Vec<(Mob, EntityBase, MobSyncedWork)>);
 
-struct Others<'a>(Vec<(&'a Mob, &'a EntityBase)>);
+struct Others<'a>(Vec<MobRead<'a>>);
 
 impl LiveMobs for Others<'_> {
-    fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
-        self.0.iter().copied().find(|(_, base)| base.id.get() == id)
+    fn find(&self, id: u32) -> Option<MobRead<'_>> {
+        self.0.iter().copied().find(|r| r.base.id.get() == id)
     }
 
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
-        self.0.iter().for_each(|&(mob, base)| visitor(mob, base));
+    fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
+        self.0.iter().for_each(|&r| visitor(r));
     }
 }
 
 impl MobRows for Rows {
     fn key_of(&self, id: u32) -> Option<EntityKey> {
-        let slot = self.0.iter().position(|(_, base)| base.id.get() == id)?;
+        let slot = self.0.iter().position(|(_, base, _)| base.id.get() == id)?;
         Some(EntityKey::from_parts(slot as u32, 0))
     }
 
-    fn row(&self, key: EntityKey) -> Option<(&Mob, &EntityBase)> {
+    fn row(&self, key: EntityKey) -> Option<MobRead<'_>> {
         self.0
             .get(key.slot() as usize)
-            .map(|(mob, base)| (mob, base))
+            .map(|(mob, base, synced)| MobRead {
+                mob,
+                base,
+                synced: synced.read(),
+            })
     }
 
-    fn row_mut(&mut self, key: EntityKey) -> Option<(&mut Mob, &mut EntityBase)> {
+    fn row_mut(&mut self, key: EntityKey) -> Option<MobTurn<'_>> {
         self.0
             .get_mut(key.slot() as usize)
-            .map(|(mob, base)| (mob, base))
+            .map(|(mob, base, synced)| MobTurn { mob, base, synced })
     }
 
-    fn pair_mut(
-        &mut self,
-        a: EntityKey,
-        b: EntityKey,
-    ) -> Option<((&mut Mob, &mut EntityBase), (&mut Mob, &mut EntityBase))> {
+    fn pair_mut(&mut self, a: EntityKey, b: EntityKey) -> Option<(MobTurn<'_>, MobTurn<'_>)> {
         let [x, y] = self
             .0
             .get_disjoint_mut([a.slot() as usize, b.slot() as usize])
             .ok()?;
-        Some(((&mut x.0, &mut x.1), (&mut y.0, &mut y.1)))
+        Some((
+            MobTurn {
+                mob: &mut x.0,
+                base: &mut x.1,
+                synced: &mut x.2,
+            },
+            MobTurn {
+                mob: &mut y.0,
+                base: &mut y.1,
+                synced: &mut y.2,
+            },
+        ))
     }
 
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
-        self.0.iter().for_each(|(mob, base)| visitor(mob, base));
+    fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
+        self.0.iter().for_each(|(mob, base, synced)| {
+            visitor(MobRead {
+                mob,
+                base,
+                synced: synced.read(),
+            })
+        });
     }
 
     fn with_rest<R>(
         &mut self,
         a: EntityKey,
         b: Option<EntityKey>,
-        f: impl FnOnce(
-            &mut Mob,
-            &mut EntityBase,
-            Option<(&mut Mob, &mut EntityBase)>,
-            &dyn LiveMobs,
-        ) -> R,
+        f: impl FnOnce(&mut MobTurn<'_>, Option<&mut MobTurn<'_>>, &dyn LiveMobs) -> R,
     ) -> Option<R> {
         let (mut first, mut second, mut rest) = (None, None, Vec::new());
-        for (slot, (mob, base)) in self.0.iter_mut().enumerate() {
+        for (slot, (mob, base, synced)) in self.0.iter_mut().enumerate() {
             if slot == a.slot() as usize {
-                first = Some((mob, base));
+                first = Some(MobTurn { mob, base, synced });
             } else if b.is_some_and(|b| slot == b.slot() as usize) {
-                second = Some((mob, base));
+                second = Some(MobTurn { mob, base, synced });
             } else {
-                rest.push((&*mob, &*base));
+                rest.push(MobRead {
+                    mob: &*mob,
+                    base: &*base,
+                    synced: synced.read(),
+                });
             }
         }
-        let (mob, base) = first?;
+        let mut first = first?;
         if b.is_some() && second.is_none() {
             return None;
         }
-        Some(f(mob, base, second, &Others(rest)))
+        Some(f(&mut first, second.as_mut(), &Others(rest)))
     }
 }
 
@@ -130,21 +147,24 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
     let root = prepared_root(&[STREAMING_INPUTS, MOB_WORLD_INPUTS]);
     let target = Mob::new(kind(), 0.0);
     let target_base = base_of(&target, 2, Vec3::new(0.0, 80.0, 1.6));
+    let target_synced = MobSyncedWork::for_mob(&target, None);
     let others = [target.seen(
         &target_base,
+        target_synced.read(),
         &sunrise_sim::mobs::EmptyRides,
         None,
         &sunrise_sim::items::Items::empty(),
     )];
     let charging = || {
         let mut m = spear_zombie();
-        assert!(start_using_item(&mut m, false));
+        let mut synced = MobSyncedWork::for_mob(&m, None);
+        assert!(start_using_item(&mut m, &mut synced, false));
         m.extra.using_item = main_hand_kinetic(&m).expect("an iron spear").delay_ticks + 1;
         let mut base = base_of(&m, 1, Vec3::new(0.0, 80.0, 0.0));
         // Last tick it ran 0.1 blocks toward the target (`Entity.lastKnownSpeed`).
         m.previous = Vec3::new(0.0, 80.0, -0.1);
         base.velocity = Vec3::new(0.0, 0.0, 0.1);
-        (m, base)
+        (m, base, synced)
     };
     let stabs = |events: &[MobEvent]| {
         events
@@ -170,7 +190,7 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
         |w, _| {
             let start = Vec3::new(0.0, 80.0, 0.0);
 
-            let (mut m, mut base) = charging();
+            let (mut m, mut base, mut synced) = charging();
             // A sound the base tick delivers (`Entity.baseTick`), before the item use.
             let earlier = MobEvent::Sound("minecraft:entity.zombie.hurt", [0.0; 3], 1.0, 1.0);
             m.outbox.push(earlier.clone());
@@ -178,7 +198,16 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
             let mut events = Vec::new();
             // The stab, its memory and event 2: the base tick's sound is not one of them.
             assert_eq!(
-                ai::tick_until_stab(&mut m, &mut base, w, &mut level.level(), &mut events),
+                ai::tick_until_stab(
+                    &mut MobTurn {
+                        mob: &mut m,
+                        base: &mut base,
+                        synced: &mut synced,
+                    },
+                    w,
+                    &mut level.level(),
+                    &mut events
+                ),
                 ai::UntilStab::Stabbed { events: 3 }
             );
             assert_eq!(events.len(), 4);
@@ -202,10 +231,13 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
                 (base.position(), base.velocity),
                 (start, Vec3::new(0.0, 0.0, 0.1))
             );
-            let paused = (m.clone(), base);
+            let paused = (m.clone(), base, synced.clone());
             assert!(ai::resume_hostless_after_stab(
-                &mut m,
-                &mut base,
+                &mut MobTurn {
+                    mob: &mut m,
+                    base: &mut base,
+                    synced: &mut synced,
+                },
                 w,
                 &mut level.level(),
                 &mut events
@@ -215,12 +247,15 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
 
             // Settling the stab discarded the attacker (an `EntityMount` callback of a target
             // it dismounted can): its tick ends without moving, alone or with a vehicle loan.
-            let (mut m, mut base) = paused.clone();
+            let (mut m, mut base, mut synced) = paused.clone();
             m.removed = true;
             let mut events = Vec::new();
             assert!(!ai::resume_hostless_after_stab(
-                &mut m,
-                &mut base,
+                &mut MobTurn {
+                    mob: &mut m,
+                    base: &mut base,
+                    synced: &mut synced,
+                },
                 w,
                 &mut level.level(),
                 &mut events
@@ -230,7 +265,7 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
                 (start, Vec3::new(0.0, 0.0, 0.1))
             );
             assert!(events.is_empty());
-            let mut rows = Rows(vec![(m, base)]);
+            let mut rows = Rows(vec![(m, base, synced)]);
             let mut movement = None;
             assert!(matches!(
                 riders::resume_after_stab(
@@ -246,11 +281,14 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
             assert_eq!(rows.0[0].1.position(), start);
             assert!(events.is_empty());
 
-            let (mut m, mut base) = charging();
+            let (mut m, mut base, mut synced) = charging();
             let mut events = Vec::new();
             assert!(ai::tick(
-                &mut m,
-                &mut base,
+                &mut MobTurn {
+                    mob: &mut m,
+                    base: &mut base,
+                    synced: &mut synced,
+                },
                 w,
                 &mut level.level(),
                 &mut events
@@ -259,11 +297,20 @@ fn a_mob_tick_stops_at_its_stabs_before_the_mob_moves() {
             assert_ne!(base.position(), start);
 
             // Not yet past the spear's delay: nothing to stab.
-            let (mut m, mut base) = charging();
+            let (mut m, mut base, mut synced) = charging();
             m.extra.using_item = 1;
             let mut events = Vec::new();
             assert_eq!(
-                ai::tick_until_stab(&mut m, &mut base, w, &mut level.level(), &mut events),
+                ai::tick_until_stab(
+                    &mut MobTurn {
+                        mob: &mut m,
+                        base: &mut base,
+                        synced: &mut synced,
+                    },
+                    w,
+                    &mut level.level(),
+                    &mut events
+                ),
                 ai::UntilStab::Complete(true)
             );
             assert_eq!(stabs(&events), 0);

@@ -27,10 +27,26 @@ impl ClientGame<'_> {
     /// `LivingEntity.refreshDirtyAttributes`: clamp health to max health on living tick.
     #[cfg(any(test, feature = "test-support"))]
     pub fn refresh_remote_attributes(&mut self, lp: &mut crate::game::ClientTurn) {
-        for (_, m) in lp.common.lv.bodies.mobs.iter_mut() {
+        for (key, m) in lp.common.lv.bodies.mobs.iter_mut() {
             if m.extra.max_health_dirty {
                 m.extra.max_health_dirty = false;
-                m.health = m.health.min(m.attrs.max_health);
+                let store = &self.client.replica_store;
+                let (Some(base), Some(cold), Some(body)) =
+                    (store.base(key), store.cold(key), store.body(key))
+                else {
+                    continue;
+                };
+                let Some(mut work) = sunrise_sim::mobs::MobSyncedWork::lend(base, cold, body)
+                else {
+                    continue;
+                };
+                work.set_health(work.health().min(m.attrs.max_health));
+                let mut edit = self.client.replica_store.edit();
+                if let Some(mut synced) =
+                    edit.synced(sunrise_sim::store::occupant::ClientOccupant(key))
+                {
+                    work.write_back(m, &mut synced);
+                }
             }
         }
     }

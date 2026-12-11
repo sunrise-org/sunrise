@@ -55,6 +55,12 @@ pub(crate) mod tests {
             .unwrap()
     }
 
+    fn first_synced(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    ) -> sunrise_sim::mobs::MobSyncedRef<'_> {
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 12).unwrap()).unwrap()
+    }
+
     fn detect_test_mob_equipment(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -185,6 +191,7 @@ pub(crate) mod tests {
                 let mob = first_mob(lp).clone();
                 game.mob_attributes(
                     &mob,
+                    first_synced(lp),
                     &mut sunrise_gameplay::game::server_side::lan_attributes::SpeedByType::default(
                     ),
                     &mut synced,
@@ -268,6 +275,7 @@ pub(crate) mod tests {
                 let saved = sunrise_sim::entity_nbt::mob_to_nbt(
                     first_mob(lp),
                     &copy,
+                    first_synced(lp),
                     None,
                     None,
                     |_| None,
@@ -296,6 +304,7 @@ pub(crate) mod tests {
                 let m = first_mob(lp).clone();
                 game.mob_attributes(
                     &m,
+                    first_synced(lp),
                     &mut sunrise_gameplay::game::server_side::lan_attributes::SpeedByType::default(
                     ),
                     &mut synced,
@@ -832,6 +841,7 @@ pub(crate) mod tests {
                 let zombie_mob = first_mob(lp).clone();
                 game.mob_attributes(
                     &zombie_mob,
+                    first_synced(lp),
                     &mut sunrise_gameplay::game::server_side::lan_attributes::SpeedByType::default(
                     ),
                     &mut synced,

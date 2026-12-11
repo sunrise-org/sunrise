@@ -34,7 +34,8 @@ impl crate::game::ServerGame<'_> {
         shears: &ItemStack,
     ) -> Option<((usize, usize), bool)> {
         let (m, base) = mob_body(lp, key)?;
-        if !m.alive() {
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)?;
+        if !synced.alive() {
             return None;
         }
         let (id, kind) = (base.id.get(), std::sync::Arc::clone(&m.kind));
@@ -151,12 +152,14 @@ impl crate::game::ServerGame<'_> {
             return Some(false);
         }
         let (mob, base) = mob_body(lp, key)?;
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)?;
         let (id, at) = (base.id.get(), base.position());
+        let sheared = synced.species().and_then(|s| s.sheared()).unwrap_or(false);
         let shearable = part.is_some()
             || match mob.species() {
-                Species::Sheep => !mob.extra.sheared && !mob.is_baby(),
+                Species::Sheep => !sheared && !mob.is_baby(),
                 Species::Mooshroom => !mob.is_baby(),
-                Species::SnowGolem | Species::Bogged => mob.alive() && !mob.extra.sheared,
+                Species::SnowGolem | Species::Bogged => synced.alive() && !sheared,
                 _ => false,
             };
         if shearable
@@ -300,7 +303,10 @@ mod tests {
                     !game.shear_entity(lp, (4, 64, 0), &shears).unwrap(),
                     "the sheep refuses"
                 );
-                assert!(!game.mob_object(lp, sheep).unwrap().extra.sheared);
+                let sheep_key = game.mob_key_by_id(lp, sheep).unwrap();
+                let synced =
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, sheep_key).unwrap();
+                assert!(!synced.species().and_then(|s| s.sheared()).unwrap_or(false));
                 assert!(
                     !lp.common
                         .lv

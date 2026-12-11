@@ -89,23 +89,23 @@ impl crate::game::ServerGame<'_> {
                 }
                 let Some((moved, events, teleported)) =
                     self.with_lent_mobs(lp, |game, lp, mobs| {
-                        let (mob, base) = mobs.row_mut(key)?;
+                        let t = mobs.row_mut(key)?;
                         let mob_at = crate::game::server_side::ServerAtRef {
                             g: &*game,
                             lp: &*lp,
                         };
                         let w = mob_at.mob_world_base(&[]);
                         let mut events = Vec::new();
-                        let from = base.position();
+                        let from = t.base.position();
                         let moved = sunrise_sim::mobs::living::random_teleport(
-                            mob,
-                            base,
+                            t.mob,
+                            t.base,
                             &w,
                             at,
                             avoid,
                             &mut events,
                         );
-                        Some((moved, events, moved.then_some((from, base.position()))))
+                        Some((moved, events, moved.then_some((from, t.base.position()))))
                     })
                 else {
                     return false;

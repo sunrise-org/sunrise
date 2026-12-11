@@ -31,8 +31,6 @@ pub fn add_mob(
 ) {
     let kind = game.common.res.mob_types().get(kind).unwrap().clone();
     let mut mob = Mob::new(kind, 0.0);
-    mob.no_ai = true;
-    mob.no_gravity = true;
     mob.ground.on_ground = true;
     let base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
@@ -41,7 +39,11 @@ pub fn add_mob(
         Vec3::new(x, 80.0, 0.5),
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    game.with_mob_synced(lp, key, |w| {
+        w.set_no_ai(true);
+        w.set_no_gravity(true);
+    });
 }
 
 pub fn shoot(

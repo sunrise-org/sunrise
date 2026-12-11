@@ -11,7 +11,9 @@ use sunrise_client_gameplay::remote::mob_use::{
 use sunrise_gameplay_common::game::item_abilities::{ItemAbilitiesGameExt1 as _, ability};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::first_person_sim::Hand;
-use sunrise_sim::mobs::{Mob, Species, armadillo, equine, llama, nautilus, panda, villager};
+use sunrise_sim::mobs::{
+    Mob, Species, armadillo, equine, llama, mob_synced_ref, nautilus, panda, villager,
+};
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
@@ -55,9 +57,19 @@ impl ClientGame<'_> {
         hand: Hand,
         act: bool,
     ) -> bool {
-        let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+        let Some((m, synced)) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .zip(mob_synced_ref(&self.client.replica_store, key))
+            .filter(|(_, synced)| synced.alive())
+        else {
             return false;
         };
+        let (age_locked, health) = (synced.age_locked(), synced.health());
+        let sheared = synced.species().and_then(|s| s.sheared()) == Some(true);
         let stack = match hand {
             Hand::Main => self.common.stack_in(&lp.common, lp.common.pl.selected),
             Hand::Off => lp.common.pl.offhand.as_ref(),
@@ -86,7 +98,7 @@ impl ClientGame<'_> {
                 return true;
             }
             if m.kind.food.iter().any(|f| f.as_str() == item) {
-                return baby && !m.extra.age_locked;
+                return baby && !age_locked;
             }
         }
         // AgeableMob.mobInteract: a golden dandelion on a baby that can be age
@@ -147,7 +159,7 @@ impl ClientGame<'_> {
             Species::Sheep if !act => shears || self.sheep_would_take_dye(lp, key, hand),
             Species::Sheep => shears || self.client_interact_sheep_dye(lp, key, hand),
             // SnowGolem.mobInteract: shears take the pumpkin off.
-            Species::SnowGolem => shears && !m.extra.sheared,
+            Species::SnowGolem => shears && !sheared,
             // AbstractNautilus.mobInteract: an untamed adult only answers its
             // taming items, a tame one is fed, mounted or opens its screen.
             Species::Nautilus | Species::ZombieNautilus => {
@@ -171,7 +183,7 @@ impl ClientGame<'_> {
                 .get("minecraft:fishes")
                 .is_some_and(|t| t.contains(item)),
             // IronGolem.mobInteract.
-            Species::IronGolem => iron_golem_takes(item, m.health, m.attrs.max_health),
+            Species::IronGolem => iron_golem_takes(item, health, m.attrs.max_health),
             // CopperGolem.mobInteract.
             Species::CopperGolem => copper_golem_takes(
                 item,
@@ -197,7 +209,7 @@ impl ClientGame<'_> {
             // Tadpole.mobInteract: frog food (not while age locked), else the bucket.
             Species::Tadpole => {
                 item == "minecraft:water_bucket"
-                    || !m.extra.age_locked && m.kind.food.iter().any(|f| f.as_str() == item)
+                    || !age_locked && m.kind.food.iter().any(|f| f.as_str() == item)
             }
             // Armadillo.brushOffScute fails on a baby, so its brush falls
             // through to FAIL (scared) or Mob.mobInteract's PASS.
@@ -243,7 +255,15 @@ impl ClientGame<'_> {
         key: EntityKey,
         hand: Hand,
     ) -> bool {
-        let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+        let Some((m, synced)) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .zip(mob_synced_ref(&self.client.replica_store, key))
+            .filter(|(_, synced)| synced.alive())
+        else {
             return false;
         };
         let stack = match hand {
@@ -272,7 +292,7 @@ impl ClientGame<'_> {
         {
             return false;
         }
-        mob_swings(m, item)
+        mob_swings(m, synced, item)
     }
     /// `AbstractHorse.handleEating` (`Llama`'s and `Camel`'s too) on this
     /// client's copy: a baby fed something that ages it draws one happy
@@ -284,7 +304,15 @@ impl ClientGame<'_> {
         key: EntityKey,
         hand: Hand,
     ) {
-        let Some(m) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+        let Some((m, synced)) = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .get(key)
+            .zip(mob_synced_ref(&self.client.replica_store, key))
+            .filter(|(_, synced)| synced.alive())
+        else {
             return;
         };
         let Some(at) = self
@@ -301,7 +329,7 @@ impl ClientGame<'_> {
             Hand::Off => lp.common.pl.offhand.as_ref(),
         };
         let item = stack.map_or("", |s| &*s.item);
-        if !ages_on_food(m, item) {
+        if !ages_on_food(m, synced, item) {
             return;
         }
         let feet = [at.x, at.y, at.z];
@@ -334,7 +362,11 @@ use sunrise_gameplay_common::game::piglins_common::PiglinsCommonGameExt1 as _;
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use sunrise_sim::mobs::Mob;
+    use sunrise_sim::mobs::{Mob, MobSyncedWork};
+
+    fn synced(m: &Mob) -> MobSyncedWork {
+        MobSyncedWork::for_mob(m, None)
+    }
 
     fn mob(kind: &str) -> Option<Mob> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -357,39 +389,55 @@ mod tests {
             return;
         };
         wolf.extra.tame = true;
+        let mut wolf_synced = synced(&wolf);
         assert!(
-            mob_swings(&wolf, ""),
+            mob_swings(&wolf, wolf_synced.read(), ""),
             "a tame wolf sits: SUCCESS.withoutItem"
         );
         assert!(
-            !mob_swings(&wolf, "minecraft:beef"),
+            !mob_swings(&wolf, wolf_synced.read(), "minecraft:beef"),
             "full health: Animal's CONSUME"
         );
-        wolf.health = wolf.attrs.max_health - 1.0;
+        wolf_synced.set_health(wolf.attrs.max_health - 1.0);
         assert!(
-            mob_swings(&wolf, "minecraft:beef"),
+            mob_swings(&wolf, wolf_synced.read(), "minecraft:beef"),
             "hurt: Wolf.feed is SUCCESS"
         );
         let mut cat = mob("minecraft:cat").unwrap();
-        assert!(mob_swings(&cat, "minecraft:cod"), "taming: SUCCESS");
+        assert!(
+            mob_swings(&cat, synced(&cat).read(), "minecraft:cod"),
+            "taming: SUCCESS"
+        );
         cat.extra.tame = true;
         assert!(
-            !mob_swings(&cat, "minecraft:cod"),
+            !mob_swings(&cat, synced(&cat).read(), "minecraft:cod"),
             "tame, full health: CONSUME"
         );
-        assert!(mob_swings(&cat, ""), "a tame cat sits: SUCCESS");
+        assert!(
+            mob_swings(&cat, synced(&cat).read(), ""),
+            "a tame cat sits: SUCCESS"
+        );
         let mut parrot = mob("minecraft:parrot").unwrap();
         parrot.extra.tame = true;
-        assert!(mob_swings(&parrot, ""), "a tame parrot sits: SUCCESS");
+        assert!(
+            mob_swings(&parrot, synced(&parrot).read(), ""),
+            "a tame parrot sits: SUCCESS"
+        );
         let horse = mob("minecraft:horse").unwrap();
         assert!(
-            !mob_swings(&horse, "minecraft:apple"),
+            !mob_swings(&horse, synced(&horse).read(), "minecraft:apple"),
             "AbstractHorse.fedFood: SUCCESS_SERVER"
         );
         let cow = mob("minecraft:cow").unwrap();
-        assert!(!mob_swings(&cow, "minecraft:wheat"), "adult: CONSUME");
+        assert!(
+            !mob_swings(&cow, synced(&cow).read(), "minecraft:wheat"),
+            "adult: CONSUME"
+        );
         let sheep = mob("minecraft:sheep").unwrap();
-        assert!(!mob_swings(&sheep, "minecraft:shears"), "Sheep: CONSUME");
+        assert!(
+            !mob_swings(&sheep, synced(&sheep).read(), "minecraft:shears"),
+            "Sheep: CONSUME"
+        );
     }
 
     /// `AbstractNautilus.mobInteract` (#8595): an untamed adult takes its taming
@@ -474,29 +522,55 @@ mod tests {
         let Some(mut horse) = mob("minecraft:horse") else {
             return;
         };
+        let mut horse_synced = synced(&horse);
         horse.extra.age = -24000;
-        assert!(ages_on_food(&horse, "minecraft:wheat"));
-        horse.extra.age_locked = true;
-        assert!(!ages_on_food(&horse, "minecraft:wheat"), "locked");
-        horse.extra.age_locked = false;
+        assert!(ages_on_food(&horse, horse_synced.read(), "minecraft:wheat"));
+        horse_synced.set_age_locked(true);
+        assert!(
+            !ages_on_food(&horse, horse_synced.read(), "minecraft:wheat"),
+            "locked"
+        );
+        horse_synced.set_age_locked(false);
         horse.extra.age = 0;
-        assert!(!ages_on_food(&horse, "minecraft:wheat"), "adult");
+        assert!(
+            !ages_on_food(&horse, horse_synced.read(), "minecraft:wheat"),
+            "adult"
+        );
         horse.extra.age = -24000;
-        assert!(!ages_on_food(&horse, "minecraft:red_mushroom"), "no food");
+        assert!(
+            !ages_on_food(&horse, horse_synced.read(), "minecraft:red_mushroom"),
+            "no food"
+        );
 
         if let Some(mut llama) = mob("minecraft:llama") {
+            let mut llama_synced = synced(&llama);
             llama.extra.age = -24000;
-            assert!(ages_on_food(&llama, "minecraft:hay_block"));
-            llama.extra.age_locked = true;
-            assert!(!ages_on_food(&llama, "minecraft:hay_block"), "locked llama");
+            assert!(ages_on_food(
+                &llama,
+                llama_synced.read(),
+                "minecraft:hay_block"
+            ));
+            llama_synced.set_age_locked(true);
+            assert!(
+                !ages_on_food(&llama, llama_synced.read(), "minecraft:hay_block"),
+                "locked llama"
+            );
         }
         if let Some(mut camel) = mob("minecraft:camel")
             && camel.kind.food.iter().any(|f| f == "minecraft:cactus")
         {
+            let mut camel_synced = synced(&camel);
             camel.extra.age = -24000;
-            assert!(ages_on_food(&camel, "minecraft:cactus"));
-            camel.extra.age_locked = true;
-            assert!(!ages_on_food(&camel, "minecraft:cactus"), "locked camel");
+            assert!(ages_on_food(
+                &camel,
+                camel_synced.read(),
+                "minecraft:cactus"
+            ));
+            camel_synced.set_age_locked(true);
+            assert!(
+                !ages_on_food(&camel, camel_synced.read(), "minecraft:cactus"),
+                "locked camel"
+            );
         }
     }
 
@@ -504,13 +578,24 @@ mod tests {
     /// is never a baby; an age-locked one is not fed (#8554).
     #[test]
     fn a_tadpole_fed_a_slime_ball_draws_happy_villager() {
-        let Some(mut tadpole) = mob("minecraft:tadpole") else {
+        let Some(tadpole) = mob("minecraft:tadpole") else {
             return;
         };
+        let mut tadpole_synced = synced(&tadpole);
         assert!(!tadpole.is_baby());
-        assert!(ages_on_food(&tadpole, "minecraft:slime_ball"));
-        assert!(!ages_on_food(&tadpole, "minecraft:wheat"), "not frog food");
-        tadpole.extra.age_locked = true;
-        assert!(!ages_on_food(&tadpole, "minecraft:slime_ball"), "locked");
+        assert!(ages_on_food(
+            &tadpole,
+            tadpole_synced.read(),
+            "minecraft:slime_ball"
+        ));
+        assert!(
+            !ages_on_food(&tadpole, tadpole_synced.read(), "minecraft:wheat"),
+            "not frog food"
+        );
+        tadpole_synced.set_age_locked(true);
+        assert!(
+            !ages_on_food(&tadpole, tadpole_synced.read(), "minecraft:slime_ball"),
+            "locked"
+        );
     }
 }

@@ -1681,7 +1681,8 @@ pub(crate) mod fake_action_tests {
                         let start = std::time::Instant::now();
                         for _ in 0..ticks {
                             // The zombie never dies, and each break has a stone to break.
-                            lp.common.lv.bodies.mobs.get_mut(zombie_key).unwrap().health = 20.0;
+                            game.with_mob_synced(lp, zombie_key, |w| w.set_health(20.0))
+                                .unwrap();
                             for &player in &players {
                                 if let Kind::BreakBlock = kind {
                                     lp.common.lv.world.set(1, 63, 0, stone).unwrap();

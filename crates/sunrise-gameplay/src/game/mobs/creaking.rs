@@ -10,7 +10,7 @@ use sunrise_core::{
     geometry::Vec3,
     random::{LevelRandom, RandomSource},
 };
-use sunrise_sim::mobs::MobRows as _;
+use sunrise_sim::mobs::{MobRows as _, MobSyncedWork, MobTurn};
 use sunrise_sim::store::base::EntityBase;
 use sunrise_world::registry::BlockStateId;
 use {
@@ -36,7 +36,8 @@ impl HeartHost for Host<'_> {
         self.rows
             .key_of(id)
             .and_then(|key| self.rows.row(key))
-            .filter(|(m, _)| !m.removed)
+            .filter(|r| !r.mob.removed)
+            .map(|r| (r.mob, r.base))
             .or_else(|| {
                 self.added
                     .iter()
@@ -44,25 +45,29 @@ impl HeartHost for Host<'_> {
                     .map(|n| (&n.mob, &n.base))
             })
     }
-    fn mob_mut(&mut self, id: u32) -> Option<(&mut Mob, &mut EntityBase)> {
+    fn mob_mut(&mut self, id: u32) -> Option<MobTurn<'_>> {
         let live = self
             .rows
             .key_of(id)
-            .filter(|&key| self.rows.row(key).is_some_and(|(m, _)| !m.removed));
+            .filter(|&key| self.rows.row(key).is_some_and(|r| !r.mob.removed));
         match live {
             Some(key) => self.rows.row_mut(key),
             None => self
                 .added
                 .iter_mut()
                 .find(|n| n.base.id.get() == id && !n.mob.removed)
-                .map(|n| (&mut n.mob, &mut n.base)),
+                .map(|n| MobTurn {
+                    mob: &mut n.mob,
+                    base: &mut n.base,
+                    synced: &mut n.synced,
+                }),
         }
     }
     fn mob_for_uuid(&self, uuid: [i32; 4]) -> Option<u32> {
         let mut found = None;
-        self.rows.for_each(&mut |m, base| {
-            if found.is_none() && !m.removed && base.uuid == uuid {
-                found = Some(base.id.get());
+        self.rows.for_each(&mut |r| {
+            if found.is_none() && !r.mob.removed && r.base.uuid == uuid {
+                found = Some(r.base.id.get());
             }
         });
         found.or_else(|| {
@@ -81,8 +86,9 @@ impl HeartHost for Host<'_> {
         let (own, uuid) = sunrise_sim::mobs::living_random();
         (id, uuid, Mob::with_random(kind, 0.0, own))
     }
-    fn add_mob(&mut self, id: u32, uuid: [i32; 4], at: Vec3, m: Mob) {
-        if let Some(new_mob) = crate::game::ServerGame::unadmitted_mob(id, uuid, at, m) {
+    fn add_mob(&mut self, id: u32, uuid: [i32; 4], at: Vec3, m: Mob, synced: MobSyncedWork) {
+        if let Some(mut new_mob) = crate::game::ServerGame::unadmitted_mob(id, uuid, at, m) {
+            new_mob.synced = synced;
             self.added.push(new_mob);
         }
     }
@@ -135,8 +141,14 @@ impl crate::game::ServerGame<'_> {
             let mut snapshot = Vec::new();
             if others {
                 let rides = game.mob_rides(lp);
-                rows.for_each(&mut |m, base| {
-                    snapshot.push(m.seen(base, &rides, player_uuid, world_items!(game)));
+                rows.for_each(&mut |r| {
+                    snapshot.push(r.mob.seen(
+                        r.base,
+                        r.synced,
+                        &rides,
+                        player_uuid,
+                        world_items!(game),
+                    ));
                 });
             }
             let view = crate::game::server_side::ServerAtRef {
@@ -157,7 +169,13 @@ impl crate::game::ServerGame<'_> {
         self.server.next_entity = next_entity;
         *lp.common.lv.world.random.get_mut() = random;
         for new_mob in added {
-            self.admit_new_mob(lp, new_mob.base, new_mob.cold, new_mob.mob);
+            self.admit_new_mob_with_synced(
+                lp,
+                new_mob.base,
+                new_mob.cold,
+                new_mob.mob,
+                &new_mob.synced,
+            );
         }
         let mut mob_events = Vec::new();
         for e in events {
@@ -238,6 +256,7 @@ impl crate::game::ServerGame<'_> {
             && restored
             && live_heart(self, lp)
             && let Some(base) = lp.common.lv.store.base(mob_key)
+            && let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, mob_key)
             && let Some(mob) = lp
                 .common
                 .lv
@@ -247,7 +266,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|m| !m.removed)
         {
             let mut events = Vec::new();
-            sunrise_sim::mobs::creaking::sway(mob, base, &mut events);
+            sunrise_sim::mobs::creaking::sway(mob, base, synced, &mut events);
             let _ = self.handle_mob_events(lp, events);
         }
     }

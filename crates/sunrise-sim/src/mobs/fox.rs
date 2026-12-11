@@ -9,7 +9,7 @@
 //! items (`Fox.pickUpItem`, `game/mobs/foxes.rs`). A totem in the mouth is a
 //! `death_protection` item like any other held one (`Mob::damage`).
 use super::{
-    Mob, MobEvent, MobWorld, Seen, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Seen, Species, Who,
     goals::{
         Avoid, AvoidEntity, Breed, ClimbOnTopOfPowderSnow, Cx, Float, FollowParent, Goal, JUMP,
         LOOK, LeapAtTarget, LookAtPlayer, MOVE, MeleeAttack, MoveToBlock, NearestTarget, Panic,
@@ -21,7 +21,7 @@ use super::{
     riders,
     villager_brain::{closer_to_center, sections_to_village, village_sections},
 };
-use crate::store::base::EntityBase;
+use crate::store::base::{EntityBase, u128_to_uuid, uuid_to_u128};
 use std::convert::Infallible;
 use sunrise_core::position::BlockPos;
 use sunrise_core::{
@@ -86,28 +86,40 @@ fn clear_states(m: &mut Mob) {
 }
 /// `Fox.getTrustedEntities`: the UUIDs a fox trusts, `DATA_TRUSTED_ID_0`
 /// first.
-pub fn trusted_entities(m: &Mob) -> impl Iterator<Item = [i32; 4]> + '_ {
-    m.extra.trusted.iter().flatten().copied()
+pub fn trusted_entities(synced: MobSyncedRef<'_>) -> impl Iterator<Item = [i32; 4]> {
+    synced
+        .species()
+        .and_then(|s| s.trusted())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(u128_to_uuid)
 }
 /// `Fox.addTrustedEntity`: the first free slot, and once both are taken a new
 /// one replaces the second.
-pub fn add_trusted_entity(m: &mut Mob, uuid: [i32; 4]) {
-    let slot = usize::from(m.extra.trusted[0].is_some());
-    m.extra.trusted[slot] = Some(uuid);
+pub fn add_trusted_entity(synced: &mut MobSyncedWork, uuid: [i32; 4]) {
+    if let Some(slots) = synced.species_mut()
+        && let Some(mut trusted) = slots.trusted()
+    {
+        trusted[usize::from(trusted[0].is_some())] = Some(uuid_to_u128(uuid));
+        slots.set_trusted(trusted);
+    }
 }
 /// `Fox.clearTrusted`: forget everyone.
-pub fn clear_trusted(m: &mut Mob) {
-    m.extra.trusted = [None; 2];
+pub fn clear_trusted(synced: &mut MobSyncedWork) {
+    if let Some(slots) = synced.species_mut() {
+        slots.set_trusted([None; 2]);
+    }
 }
 /// `Fox.trusts`: the UUID is one of the trusted.
-pub fn trusts(m: &Mob, uuid: [i32; 4]) -> bool {
-    trusted_entities(m).any(|trusted| trusted == uuid)
+pub fn trusts(synced: MobSyncedRef<'_>, uuid: [i32; 4]) -> bool {
+    trusted_entities(synced).any(|trusted| trusted == uuid)
 }
 /// The trust of a fox's breeding (`Fox.FoxBreedGoal.breed`): the baby trusts
 /// the player who fed this fox into love and, when it is another player, the
 /// one who fed its partner.
 pub fn trust_breeders(
-    baby: &mut Mob,
+    baby: &mut MobSyncedWork,
     love_cause: Option<[i32; 4]>,
     partner_love_cause: Option<[i32; 4]>,
 ) {
@@ -151,17 +163,23 @@ fn hurt_by(w: &MobWorld, who: Who) -> (Option<Who>, i64) {
 /// `TargetGoal.canAttack` for the entity that hurt a trusted one:
 /// `TargetingConditions.forCombat().range(followRange)` with the goal's
 /// selector (`TRUSTED_TARGET_SELECTOR`, and not a trusted entity itself).
-fn can_defend(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
+fn can_defend(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    who: Who,
+) -> bool {
     let Some(t) = w.target_info(who) else {
         return false;
     };
     let range = m.attrs.follow_range;
-    let trusted = who == Who::Player && w.player.as_ref().is_some_and(|p| trusts(m, p.uuid));
+    let trusted = who == Who::Player && w.player.as_ref().is_some_and(|p| trusts(synced, p.uuid));
     t.alive
         && t.can_be_seen_as_enemy
         && !(t.is_player && t.creative)
         && !trusted
-        && !m.spares_target(w, who)
+        && !m.spares_target(synced, w, who)
         && m.ai
             .home
             .is_none_or(|(c, r)| within_home(c, r, block_pos(t.position)))
@@ -202,14 +220,15 @@ impl Goal for DefendTrusted {
             return false;
         }
         // `getTrustedEntities`: `DATA_TRUSTED_ID_0` first, then the second.
-        for uuid in m.extra.trusted.into_iter().flatten() {
+        for uuid in trusted_entities(cx.synced.read()) {
             let Some(trusted) = trusted_who(cx.w, uuid) else {
                 continue;
             };
             let (by, at) = hurt_by(cx.w, trusted);
             self.attacker = by;
             self.hurt_at = at;
-            return at != self.timestamp && by.is_some_and(|b| can_defend(m, cx.base, cx.w, b));
+            return at != self.timestamp
+                && by.is_some_and(|b| can_defend(m, cx.base, cx.synced.read(), cx.w, b));
         }
         false
     }
@@ -220,10 +239,10 @@ impl Goal for DefendTrusted {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, self.attacker);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, self.attacker);
         self.timestamp = self.hurt_at;
         // `Entity.playSound(FOX_AGGRO, 1.0, 1.0)`: at its feet, unless silent.
-        if !m.silent {
+        if !cx.synced.silent() {
             let at = [
                 cx.base.position().x,
                 cx.base.position().y,
@@ -239,7 +258,7 @@ impl Goal for DefendTrusted {
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         self.attacker = None;
     }
 }
@@ -262,7 +281,7 @@ pub fn register(m: &mut Mob) {
     g.add(
         4,
         AvoidEntity::new(Avoid::Player, 16.0, 1.6, 1.4)
-            .player_when(|m, p| !p.sneaking && !p.spectator && !trusts(m, p.uuid)),
+            .player_when(|_, synced, p| !p.sneaking && !p.spectator && !trusts(synced, p.uuid)),
     );
     g.add(
         4,
@@ -357,23 +376,29 @@ pub struct Consumption {
     ticks_since_eaten: i32,
 }
 impl Consumption {
-    fn same_item_use(&self, m: &Mob, base: &EntityBase) -> bool {
+    fn same_item_use(&self, m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>) -> bool {
         base.id.get() == self.mob
-            && m.alive()
+            && synced.alive()
             && !m.removed
             && m.extra.main_hand_stack() == Some(&self.stack)
             && m.extra.ints[TICKS_SINCE_EATEN] == self.ticks_since_eaten
     }
     /// Refuse an old decision after the actor, mouth, position or eating state changed.
-    pub fn still_valid(&self, m: &Mob, base: &EntityBase) -> bool {
-        self.still_valid_at(m, base, self.from)
+    pub fn still_valid(&self, m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>) -> bool {
+        self.still_valid_at(m, base, synced, self.from)
     }
     /// A successful earlier effect may move the actor; listener writes may not
     /// replace the mouth item, counter or pre-attempt position under a pending effect.
-    pub fn still_valid_at(&self, m: &Mob, base: &EntityBase, expected: Vec3) -> bool {
-        self.same_item_use(m, base)
+    pub fn still_valid_at(
+        &self,
+        m: &Mob,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        expected: Vec3,
+    ) -> bool {
+        self.same_item_use(m, base, synced)
             && m.species() == Species::Fox
-            && !m.no_ai
+            && !synced.no_ai()
             && base.position() == expected
             && m.ai.target.is_none()
             && m.ground.on_ground
@@ -385,10 +410,11 @@ impl Consumption {
         &self,
         m: &mut Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         expected: Vec3,
         info: Option<&crate::items::ItemInfo>,
     ) -> bool {
-        if !self.same_item_use(m, base) || base.position() != expected {
+        if !self.same_item_use(m, base, synced) || base.position() != expected {
             return false;
         }
         if self.stack.count > 1 {
@@ -408,11 +434,16 @@ impl Consumption {
 
 /// Decide consumption after incrementing the fox's eat counter, before drawing
 /// teleport candidates or replacing the mouth stack. No random values are drawn.
-pub fn decide_consumption(m: &Mob, base: &EntityBase, w: &MobWorld) -> Option<Consumption> {
+pub fn decide_consumption(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> Option<Consumption> {
     let stack = m.extra.main_hand_stack()?;
-    if !m.alive()
+    if !synced.alive()
         || m.removed
-        || m.no_ai
+        || synced.no_ai()
         || m.species() != Species::Fox
         || m.extra.ints[TICKS_SINCE_EATEN] <= 600
         || !eats(w, stack)
@@ -437,28 +468,35 @@ pub fn apply_consumption(
     w: &MobWorld,
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     events: &mut Vec<MobEvent>,
 ) -> bool {
-    if !decision.still_valid(m, base) {
+    if !decision.still_valid(m, base, synced.read()) {
         return false;
     }
-    if !consume(w, m, base, events, &decision.stack) {
+    if !consume(w, m, base, synced, events, &decision.stack) {
         return false;
     }
     let info = w.items.and_then(|items| items.get(&decision.stack.item));
     let position = base.position();
-    decision.finish(m, base, position, info)
+    decision.finish(m, base, synced.read(), position, info)
 }
 
 /// `Fox.tick` and `Fox.aiStep`: eating, and `SoundEvents.FOX_AGGRO`
 /// (`Entity.playSound` at its feet) while the fox is defending. Only the
 /// server broadcasts that sound.
-pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if let Some(decision) = ai_step_until_consumption(m, base, w, events) {
-        apply_consumption(&decision, w, m, base, events);
-        before_living_ai_step(m, w);
+pub fn ai_step(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    if let Some(decision) = ai_step_until_consumption(m, base, synced.read(), w, events) {
+        apply_consumption(&decision, w, m, base, synced, events);
+        before_living_ai_step(m, synced.read(), w);
     }
-    finish_ai_step(m, base, w, events);
+    finish_ai_step(m, base, synced.read(), w, events);
 }
 
 /// Run `Fox.aiStep` until its mouth item must be consumed. `Some` pauses before
@@ -468,10 +506,11 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Ve
 pub fn ai_step_until_consumption(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) -> Option<Consumption> {
-    if !m.alive() {
+    if !synced.alive() {
         return None;
     }
     m.extra.ints[TICKS_SINCE_EATEN] += 1;
@@ -485,7 +524,7 @@ pub fn ai_step_until_consumption(
         if eaten > 600 {
             // ItemStack.finishUsingItem: the consumable's on-consumed effects
             // run (a chorus fruit teleports it), then a use remainder stays.
-            if let Some(decision) = decide_consumption(m, base, w) {
+            if let Some(decision) = decide_consumption(m, base, synced, w) {
                 return Some(decision);
             }
         } else if eaten > 560 && m.random.next_float() < 0.1 {
@@ -499,25 +538,31 @@ pub fn ai_step_until_consumption(
             });
         }
     }
-    before_living_ai_step(m, w);
+    before_living_ai_step(m, synced, w);
     None
 }
 
 /// `Fox.aiStep` after eating, before `super.aiStep`: forget the absent target's
 /// pose and suppress input when sleeping or immobile.
 #[inline]
-pub fn before_living_ai_step(m: &mut Mob, w: &MobWorld) {
+pub fn before_living_ai_step(m: &mut Mob, synced: MobSyncedRef<'_>, w: &MobWorld) {
     if !m.target_info(w).is_some_and(|t| t.alive) {
         set_flag(m, CROUCHING | INTERESTED, false);
     }
-    pre_ai_step(m);
+    pre_ai_step(m, synced);
 }
 
 /// The fox's post-living tick: weather/sitting flags, growl and snow particles.
 /// Eating and the living movement step have already finished.
 #[inline]
-pub fn finish_ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if m.no_ai {
+pub fn finish_ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    if synced.no_ai() {
         client_tick(m);
         return;
     }
@@ -530,7 +575,7 @@ pub fn finish_ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut
     }
     // `Fox.aiStep`, after the living step: one tick in twenty a defending fox
     // growls. `Entity.playSound` is positional and a silent fox stays quiet.
-    if flag(m, DEFENDING) && m.random.next_float() < 0.05 && !m.silent {
+    if flag(m, DEFENDING) && m.random.next_float() < 0.05 && !synced.silent() {
         let at = [base.position().x, base.position().y, base.position().z];
         events.push(MobEvent::Sound("entity.fox.aggro", at, 1.0, 1.0));
     }
@@ -550,8 +595,8 @@ pub fn finish_ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut
     client_tick(m);
 }
 /// `Fox.aiStep` before the living step: a sleeping or immobile fox takes no input.
-pub fn pre_ai_step(m: &mut Mob) {
-    if flag(m, SLEEPING) || !m.alive() {
+pub fn pre_ai_step(m: &mut Mob, synced: MobSyncedRef<'_>) {
+    if flag(m, SLEEPING) || !synced.alive() {
         m.ai.jumping = false;
         m.ai.xxa = 0.0;
         m.ai.zza = 0.0;
@@ -570,6 +615,7 @@ fn consume(
     w: &MobWorld,
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     events: &mut Vec<MobEvent>,
     stack: &sunrise_items::items::ItemStack,
 ) -> bool {
@@ -580,7 +626,7 @@ fn consume(
     else {
         return false;
     };
-    consumed_before_effects(w, m, base, events, stack);
+    consumed_before_effects(w, m, base, synced.read(), events, stack);
     for effect in &consumable.effects {
         if let ConsumeEffect::TeleportRandomly(teleport) = effect {
             let Ok(_) = teleport.apply(
@@ -600,7 +646,7 @@ fn consume(
                 BlockPos::containing(base.position()),
             ));
         } else {
-            m.apply_consume_effect(effect);
+            m.apply_consume_effect(synced, effect);
         }
     }
     // `user.gameEvent(animation == DRINK ? GameEvent.DRINK : GameEvent.EAT)` at
@@ -623,6 +669,7 @@ pub fn consumed_before_effects(
     w: &MobWorld,
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     events: &mut Vec<MobEvent>,
     stack: &crate::items::ItemStack,
 ) {
@@ -641,7 +688,17 @@ pub fn consumed_before_effects(
     );
     let stack = stack.clone();
     // `emitParticlesAndSounds(random, user, stack, 16)`.
-    let _ = consumable.emit(&mut Eater { m, base, events }, (), stack, 16);
+    let _ = consumable.emit(
+        &mut Eater {
+            m,
+            base,
+            synced,
+            events,
+        },
+        (),
+        stack,
+        16,
+    );
     // `FoodProperties.onConsume`, the food component's `ConsumableListener`: the
     // consumable's sound again, at full volume. A fox is no player, so it eats
     // no food and does not burp; `Level.playSound` is no `Entity.playSound`, so
@@ -657,6 +714,7 @@ pub fn consumed_before_effects(
 struct Eater<'a> {
     m: &'a mut Mob,
     base: &'a EntityBase,
+    synced: MobSyncedRef<'a>,
     events: &'a mut Vec<MobEvent>,
 }
 impl EmissionWorld for Eater<'_> {
@@ -698,7 +756,7 @@ impl EmissionWorld for Eater<'_> {
     }
     /// `Entity.playSound`: at the fox's feet, and nothing from a silent fox.
     fn play_sound(&mut self, sound: String, volume: f32, pitch: f32) -> Result<(), Infallible> {
-        if !self.m.silent {
+        if !self.synced.silent() {
             let at = self.base.position().components();
             self.events
                 .push(MobEvent::SoundId(sound, at, volume, pitch));
@@ -945,7 +1003,7 @@ impl Goal for StrollThroughVillage {
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         let w = cx.w;
-        if riders::mob_controlled(cx.base.id.get(), m, w) {
+        if riders::mob_controlled(cx.base.id.get(), cx.synced.read(), w) {
             return false;
         }
         // Level.isBrightOutside: never in a fixed-time dimension.
@@ -1007,13 +1065,13 @@ impl Goal for StrollThroughVillage {
                 .add_vector(at),
         );
         let to = heightmap_pos(w, step[0], step[2]);
-        if !m.nav_move_to(cx.base, w, to.map(f64::from), 1.0) {
+        if !m.nav_move_to(cx.base, cx.synced.read(), w, to.map(f64::from), 1.0) {
             // moveRandomly.
             let x = -8 + m.random.next_int_bound(16).unwrap_or(0);
             let z = -8 + m.random.next_int_bound(16).unwrap_or(0);
             let p = block_pos(cx.base.position());
             let to = heightmap_pos(w, p[0] + x, p[2] + z);
-            m.nav_move_to(cx.base, w, to.map(f64::from), 1.0);
+            m.nav_move_to(cx.base, cx.synced.read(), w, to.map(f64::from), 1.0);
         }
     }
 }
@@ -1226,7 +1284,7 @@ impl Goal for StalkPrey {
             m.nav_stop();
         } else {
             let at = [t.position.x, t.position.y, t.position.z];
-            m.nav_move_to_entity(cx.base, cx.w, at, 0, 1.5);
+            m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, 1.5);
         }
     }
 }
@@ -1325,7 +1383,7 @@ impl Goal for Pounce {
             ) == "minecraft:snow"
         {
             m.head_pitch = 60.0;
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
             set_flag(m, FACEPLANTED, true);
         }
     }
@@ -1392,7 +1450,7 @@ impl Goal for SeekShelter {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         clear_states(m);
-        m.nav_move_to(cx.base, cx.w, self.wanted, self.speed);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, self.wanted, self.speed);
     }
 }
 
@@ -1576,7 +1634,7 @@ impl Goal for EatBerries {
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         self.waited = 0;
         set_flag(m, SITTING, false);
-        self.block.start(m, cx.base, cx.w);
+        self.block.start(m, cx.base, cx.synced.read(), cx.w);
     }
     #[inline]
     fn every_tick(&self) -> bool {
@@ -1601,7 +1659,8 @@ impl Goal for EatBerries {
             cx.events
                 .push(MobEvent::Sound("entity.fox.sniff", at, 1.0, 1.0));
         }
-        self.block.tick_within(m, cx.base, cx.w, 2.0);
+        self.block
+            .tick_within(m, cx.base, cx.synced.read(), cx.w, 2.0);
     }
 }
 
@@ -1631,6 +1690,7 @@ mod trust_tests {
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:fox".into();
         k.species = Species::Fox;
+        k.type_key = mod_api::__private::entity_types::FOX;
         let m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
         (m, base)
@@ -1643,18 +1703,22 @@ mod trust_tests {
         const A: [i32; 4] = [1, 2, 3, 4];
         const B: [i32; 4] = [5, 6, 7, 8];
         const C: [i32; 4] = [9, 10, 11, 12];
-        let (mut f, _) = fox();
-        assert!(!trusts(&f, A), "a fresh fox trusts nobody");
-        add_trusted_entity(&mut f, A);
-        add_trusted_entity(&mut f, B);
-        assert!(trusts(&f, A) && trusts(&f, B));
-        add_trusted_entity(&mut f, C);
-        assert!(trusts(&f, A), "the first slot stays");
-        assert!(!trusts(&f, B) && trusts(&f, C), "the second is replaced");
-        assert_eq!(trusted_entities(&f).collect::<Vec<_>>(), vec![A, C]);
-        clear_trusted(&mut f);
-        assert_eq!(trusted_entities(&f).count(), 0);
-        assert!(!trusts(&f, A));
+        let (f, _) = fox();
+        let mut s = MobSyncedWork::for_mob(&f, None);
+        assert!(!trusts(s.read(), A), "a fresh fox trusts nobody");
+        add_trusted_entity(&mut s, A);
+        add_trusted_entity(&mut s, B);
+        assert!(trusts(s.read(), A) && trusts(s.read(), B));
+        add_trusted_entity(&mut s, C);
+        assert!(trusts(s.read(), A), "the first slot stays");
+        assert!(
+            !trusts(s.read(), B) && trusts(s.read(), C),
+            "the second is replaced"
+        );
+        assert_eq!(trusted_entities(s.read()).collect::<Vec<_>>(), vec![A, C]);
+        clear_trusted(&mut s);
+        assert_eq!(trusted_entities(s.read()).count(), 0);
+        assert!(!trusts(s.read(), A));
     }
 }
 
@@ -1663,14 +1727,14 @@ mod trust_breed_tests {
     use super::*;
     use crate::mobs::sensor_scan_tests::kind;
 
-    fn fox() -> (Mob, EntityBase) {
+    fn fox() -> MobSyncedWork {
         let mut kind = kind();
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:fox".into();
         k.species = Species::Fox;
+        k.type_key = mod_api::__private::entity_types::FOX;
         let m = Mob::new(kind, 0.0);
-        let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
-        (m, base)
+        MobSyncedWork::for_mob(&m, None)
     }
 
     /// `Fox.FoxBreedGoal.breed`: the baby trusts both players who fed the
@@ -1679,18 +1743,21 @@ mod trust_breed_tests {
     fn a_baby_fox_trusts_both_players_who_fed_its_parents() {
         const A: [i32; 4] = [1, 2, 3, 4];
         const B: [i32; 4] = [5, 6, 7, 8];
-        let (mut baby, _) = fox();
+        let mut baby = fox();
         trust_breeders(&mut baby, Some(A), Some(B));
-        assert_eq!(trusted_entities(&baby).collect::<Vec<_>>(), vec![A, B]);
-        let (mut same, _) = fox();
+        assert_eq!(
+            trusted_entities(baby.read()).collect::<Vec<_>>(),
+            vec![A, B]
+        );
+        let mut same = fox();
         trust_breeders(&mut same, Some(A), Some(A));
-        assert_eq!(trusted_entities(&same).collect::<Vec<_>>(), vec![A]);
-        let (mut one, _) = fox();
+        assert_eq!(trusted_entities(same.read()).collect::<Vec<_>>(), vec![A]);
+        let mut one = fox();
         trust_breeders(&mut one, Some(A), None);
-        assert_eq!(trusted_entities(&one).collect::<Vec<_>>(), vec![A]);
-        let (mut none, _) = fox();
+        assert_eq!(trusted_entities(one.read()).collect::<Vec<_>>(), vec![A]);
+        let mut none = fox();
         trust_breeders(&mut none, None, None);
-        assert_eq!(trusted_entities(&none).count(), 0);
+        assert_eq!(trusted_entities(none.read()).count(), 0);
     }
 }
 
@@ -1737,7 +1804,7 @@ impl Goal for SearchForItems {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         if let Some(at) = m.extra.point {
-            m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
+            m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, f64::from(1.2_f32));
         }
     }
     #[inline]
@@ -1745,7 +1812,7 @@ impl Goal for SearchForItems {
         if m.extra.main_hand_id().is_none()
             && let Some(at) = m.extra.point
         {
-            m.nav_move_to_entity(cx.base, cx.w, at, 0, f64::from(1.2_f32));
+            m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, f64::from(1.2_f32));
         }
     }
 }
@@ -1773,12 +1840,15 @@ mod pickup_tests {
             world.player = Some(crate::mobs::world::test_player(Vec3::new(1.0, 0.0, 0.0)));
             let w = &world;
             let (mut f, f_base) = fox();
+            let synced = MobSyncedWork::for_mob(&f, None);
             f.ai.target = Some(crate::mobs::Who::Player);
             set_flag(&mut f, CROUCHING, true);
             let mut events = Vec::new();
-            assert!(ai_step_until_consumption(&mut f, &f_base, w, &mut events).is_none());
+            assert!(
+                ai_step_until_consumption(&mut f, &f_base, synced.read(), w, &mut events).is_none()
+            );
             assert_eq!(f.anim.v[CROUCH_AMOUNT], 0.0);
-            finish_ai_step(&mut f, &f_base, w, &mut events);
+            finish_ai_step(&mut f, &f_base, synced.read(), w, &mut events);
             assert_eq!(f.anim.v[CROUCH_AMOUNT], 0.2);
         }));
     }
@@ -1788,11 +1858,12 @@ mod pickup_tests {
     fn carry_no_ai_keeps_sleeping_in_water_and_animates() {
         assert!(crate::mobs::world::with_test_world(&[], |w, _| {
             let (mut f, f_base) = fox();
-            f.no_ai = true;
+            let mut synced = MobSyncedWork::for_mob(&f, None);
+            synced.set_no_ai(true);
             f.fluids.in_water = true;
             set_flag(&mut f, SLEEPING | SITTING | CROUCHING | FACEPLANTED, true);
             let mut events = Vec::new();
-            finish_ai_step(&mut f, &f_base, w, &mut events);
+            finish_ai_step(&mut f, &f_base, synced.read(), w, &mut events);
             assert!(flag(&f, SLEEPING));
             assert!(flag(&f, SITTING));
             assert!(events.is_empty());
@@ -1848,6 +1919,7 @@ mod consume_tests {
                     let mut fox_base =
                         crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
                     fox.ground.on_ground = true;
+                    let mut synced = MobSyncedWork::for_mob(&fox, None);
                     fox.extra.ints[TICKS_SINCE_EATEN] = 601;
                     for removed in ["!minecraft:food", "!minecraft:consumable"] {
                         let mut stack = crate::items::ItemStack::new("minecraft:golden_apple", 2);
@@ -1857,11 +1929,11 @@ mod consume_tests {
                         );
                         fox.extra.set_main_hand_stack(Some(stack.clone()));
                         assert!(
-                            decide_consumption(&fox, &fox_base, w).is_none(),
+                            decide_consumption(&fox, &fox_base, synced.read(), w).is_none(),
                             "{removed}"
                         );
                         let mut events = Vec::new();
-                        ai_step(&mut fox, &mut fox_base, w, &mut events);
+                        ai_step(&mut fox, &mut fox_base, &mut synced, w, &mut events);
                         assert_eq!(fox.extra.main_hand_stack(), Some(&stack), "{removed}");
                         assert!(!events.iter().any(|event| matches!(
                             event,
@@ -1885,7 +1957,7 @@ mod consume_tests {
                         Some(sunrise_core::nbt::Tag::Compound(Default::default())),
                     );
                     fox.extra.set_main_hand_stack(Some(stack));
-                    let decision = decide_consumption(&fox, &fox_base, w)
+                    let decision = decide_consumption(&fox, &fox_base, synced.read(), w)
                         .expect("effective components make stone edible");
                     let mut events = Vec::new();
                     assert!(apply_consumption(
@@ -1893,6 +1965,7 @@ mod consume_tests {
                         w,
                         &mut fox,
                         &mut fox_base,
+                        &mut synced,
                         &mut events
                     ));
                     assert_eq!(fox.extra.main_hand_stack().unwrap().count, 1);
@@ -1925,12 +1998,14 @@ mod consume_tests {
                         }
                         fox.extra.set_main_hand_stack(Some(stack));
                         fox.extra.ints[TICKS_SINCE_EATEN] = 601;
-                        let decision = decide_consumption(&fox, &fox_base, w).unwrap();
+                        let decision =
+                            decide_consumption(&fox, &fox_base, synced.read(), w).unwrap();
                         assert!(apply_consumption(
                             &decision,
                             w,
                             &mut fox,
                             &mut fox_base,
+                            &mut synced,
                             &mut Vec::new()
                         ));
                         assert_eq!(
@@ -1958,18 +2033,20 @@ mod consume_tests {
                     let mut fox_base =
                         crate::mobs::living::test_base(&fox, 1, Vec3::new(-1.2, 64.25, 3.75));
                     fox.ground.on_ground = true;
-                    fox.silent = true;
+                    let mut synced = MobSyncedWork::for_mob(&fox, None);
+                    synced.set_silent(true);
                     fox.extra.ints[TICKS_SINCE_EATEN] = 601;
                     let mut stack = crate::items::ItemStack::new("minecraft:golden_apple", 1);
                     stack.data_mut().set_other("minecraft:consumable", Some(sunrise_core::nbt::parse_snbt(r#"{has_consume_particles:0b,on_consume_effects:[{type:"minecraft:play_sound",sound:"sunrise:first"},{type:"minecraft:play_sound",sound:"sunrise:second"}]}"#).unwrap().0));
                     fox.extra.set_main_hand_stack(Some(stack));
-                    let decision = decide_consumption(&fox, &fox_base, w).unwrap();
+                    let decision = decide_consumption(&fox, &fox_base, synced.read(), w).unwrap();
                     let mut events = Vec::new();
                     assert!(apply_consumption(
                         &decision,
                         w,
                         &mut fox,
                         &mut fox_base,
+                        &mut synced,
                         &mut events
                     ));
                     let effects: Vec<_> = events
@@ -2051,8 +2128,9 @@ mod consume_tests {
                 m.extra.set_main_hand(Some("minecraft:chorus_fruit".into()));
                 // Past the 600 ticks `Fox.aiStep` waits before it finishes the item.
                 m.extra.ints[TICKS_SINCE_EATEN] = 601;
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 let mut events = Vec::new();
-                ai_step(&mut m, &mut base, w, &mut events);
+                ai_step(&mut m, &mut base, &mut synced, w, &mut events);
                 assert_ne!(
                     base.position(),
                     Vec3::new(0.5, 1.0, 0.5),
@@ -2153,8 +2231,9 @@ mod consume_tests {
                 m.ground.on_ground = true;
                 m.extra.set_main_hand(Some("minecraft:golden_apple".into()));
                 m.extra.ints[TICKS_SINCE_EATEN] = 601;
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 let mut events = Vec::new();
-                ai_step(&mut m, &mut base, w, &mut events);
+                ai_step(&mut m, &mut base, &mut synced, w, &mut events);
                 // `ApplyStatusEffectsConsumeEffect`: regeneration II for 100
                 // ticks, then absorption for 2400.
                 assert!(
@@ -2239,6 +2318,7 @@ mod consume_tests {
                     let mut fox = Mob::new(Arc::new(fox_kind), 0.0);
                     let mut fox_base =
                         crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
+                    let mut synced = MobSyncedWork::for_mob(&fox, None);
                     fox.ai.goals.add(
                         1,
                         Perch {
@@ -2251,6 +2331,7 @@ mod consume_tests {
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut fox_base,
+                        synced: &mut synced,
                         w: &world,
                         level: &mut lr.level(),
                         events: &mut events,
@@ -2298,6 +2379,7 @@ mod consume_tests {
                     let mut fox = Mob::new(Arc::new(kind), 0.0);
                     let mut fox_base =
                         crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
+                    let mut synced = MobSyncedWork::for_mob(&fox, None);
                     set_flag(&mut fox, SLEEPING, true);
                     if moving {
                         fox.ai.xxa = 1.0;
@@ -2307,6 +2389,7 @@ mod consume_tests {
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut fox_base,
+                        synced: &mut synced,
                         w,
                         level: &mut lr.level(),
                         events: &mut events,
@@ -2367,8 +2450,10 @@ mod seek_shelter_tests {
         let mut villager = Mob::new(Arc::new(kind), 0.0);
         let base = crate::mobs::living::test_base(&villager, 2, Vec3::new(5.5, 1.0, 5.5));
         villager.extra.meeting = Some([5, 1, 5]);
+        let synced = MobSyncedWork::for_mob(&villager, None);
         villager.seen(
             &base,
+            synced.read(),
             &crate::mobs::EmptyRides,
             None,
             &crate::items::Items::empty(),
@@ -2383,12 +2468,14 @@ mod seek_shelter_tests {
             let kind = Arc::new(types.types["minecraft:fox"].clone());
             let mut fox = Mob::new(kind, 0.0);
             let mut fox_base = crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 1.0, 0.5));
+            let mut synced = MobSyncedWork::for_mob(&fox, None);
             let mut goal = SeekShelter::new(1.25);
             goal.interval = 0;
             let mut level = TestLevel::new(0);
             let mut events = Vec::new();
             let mut cx = Cx {
                 base: &mut fox_base,
+                synced: &mut synced,
                 w,
                 level: &mut level.level(),
                 events: &mut events,
@@ -2433,8 +2520,10 @@ mod defend_tests {
         kind.species = Species::Zombie;
         let zombie = Mob::new(Arc::new(kind), 0.0);
         let base = crate::mobs::living::test_base(&zombie, ZOMBIE, Vec3::new(0.5, 64.0, 3.5));
+        let synced = MobSyncedWork::for_mob(&zombie, None);
         zombie.seen(
             &base,
+            synced.read(),
             &crate::mobs::EmptyRides,
             None,
             &crate::items::Items::empty(),
@@ -2461,13 +2550,15 @@ mod defend_tests {
                 let mut fox = Mob::new(kind, 0.0);
                 let mut fox_base =
                     crate::mobs::living::test_base(&fox, 1, Vec3::new(0.5, 64.0, 0.5));
-                add_trusted_entity(&mut fox, TRUSTED);
+                let mut synced = MobSyncedWork::for_mob(&fox, None);
+                add_trusted_entity(&mut synced, TRUSTED);
                 register(&mut fox);
                 let mut targets = std::mem::take(&mut fox.ai.targets);
                 let mut level = TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut fox_base,
+                    synced: &mut synced,
                     w: &world,
                     level: &mut level.level(),
                     events: &mut events,
@@ -2545,6 +2636,7 @@ mod pounce_turn_tests {
                         let mut m = Mob::new(kind, 0.0);
                         let mut base =
                             crate::mobs::living::test_base(&m, 1, Vec3::new(2.5, 64.0, 2.5));
+                        let mut synced = MobSyncedWork::for_mob(&m, None);
                         base.velocity = Vec3::new(v[0], v[1], v[2]);
                         m.head_pitch = pitch;
                         m.ai.jumping = jump;
@@ -2553,6 +2645,7 @@ mod pounce_turn_tests {
                         let mut events = Vec::new();
                         let mut cx = Cx {
                             base: &mut base,
+                            synced: &mut synced,
                             w,
                             level,
                             events: &mut events,

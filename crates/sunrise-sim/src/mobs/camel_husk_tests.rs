@@ -56,6 +56,7 @@ fn a_camel_husk_never_breeds() {
         let husk_breeds = {
             let mut cx = Cx {
                 base: &mut husk.base,
+                synced: &mut husk.synced,
                 w,
                 level: &mut lr.level(),
                 events: &mut events,
@@ -68,6 +69,7 @@ fn a_camel_husk_never_breeds() {
         let camel_breeds = {
             let mut cx = Cx {
                 base: &mut camel.base,
+                synced: &mut camel.synced,
                 w,
                 level: &mut lr.level(),
                 events: &mut events,
@@ -80,8 +82,20 @@ fn a_camel_husk_never_breeds() {
     // `Animal.mobInteract` asks `canFallInLove` before it sets love mode, so a
     // husk fed its food never even starts (its `canBeABaby` is false too).
     let mut level = LegacyRandom::new(0);
-    assert!(!takes_food(&fed), "a husk never falls in love over food");
-    assert!(feed_animal(&mut fed.mob, &mut fed.base, &mut level, None).is_none());
+    assert!(
+        !takes_food(&fed.mob, fed.synced.read()),
+        "a husk never falls in love over food"
+    );
+    assert!(
+        feed_animal(
+            &mut fed.mob,
+            &mut fed.base,
+            &mut fed.synced,
+            &mut level,
+            None
+        )
+        .is_none()
+    );
     assert_eq!(fed.extra.in_love, 0);
 }
 
@@ -117,6 +131,7 @@ fn an_unsaddled_camel_sits_down_under_its_rider() {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w,
                     level: &mut lr.level(),
                     events: &mut events,

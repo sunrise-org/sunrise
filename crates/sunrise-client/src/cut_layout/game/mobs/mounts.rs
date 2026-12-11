@@ -190,7 +190,11 @@ pub(crate) mod tests {
                 sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
                     .with(|events| *events.borrow_mut() = None);
                 assert!(
-                    lp.common.lv.bodies.mobs.get(key).unwrap().extra.chested,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .species()
+                        .and_then(|s| s.chested())
+                        == Some(true),
                     "{kind} wears the chest"
                 );
                 assert_eq!(sounds.len(), 1, "{kind}: {sounds:?}");
@@ -228,7 +232,7 @@ pub(crate) mod tests {
             mount(game, lp, "minecraft:horse", 1, [1.5, 64.0, -2.5], 7);
             let key = entity_key(lp, 1).unwrap();
             lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = -24000;
-            lp.common.lv.bodies.mobs.get_mut(key).unwrap().silent = true;
+            game.with_mob_synced(lp, key, |w| w.set_silent(true));
             let level_random = lp.common.lv.world.random.get().clone().next_long();
             let (used, shown) = feed(game, lp, "minecraft:wheat");
             assert!(used, "wheat is horse food");
@@ -265,9 +269,8 @@ pub(crate) mod tests {
             // its own random, after healing.
             mount(game, lp, "minecraft:horse", 2, [0.5, 64.0, 0.5], 11);
             let key = entity_key(lp, 2).unwrap();
-            lp.common.lv.bodies.mobs.get_mut(key).unwrap().health =
-                lp.common.lv.bodies.mobs.get(key).unwrap().attrs.max_health - 5.0;
             let max = lp.common.lv.bodies.mobs.get(key).unwrap().attrs.max_health;
+            game.with_mob_synced(lp, key, |w| w.set_health(max - 5.0));
             let (used, shown) = feed(game, lp, "minecraft:wheat");
             assert!(used);
             let mut r = sunrise_core::random::LegacyRandom::new(11);
@@ -279,7 +282,9 @@ pub(crate) mod tests {
                 "{shown:?}"
             );
             assert_eq!(
-                lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .unwrap()
+                    .health(),
                 max - 3.0,
                 "wheat heals 2"
             );
@@ -289,14 +294,7 @@ pub(crate) mod tests {
             mount(game, lp, "minecraft:horse", 3, [0.5, 64.0, 2.5], 13);
             let key = entity_key(lp, 3).unwrap();
             lp.common.lv.bodies.mobs.get_mut(key).unwrap().extra.age = -24000;
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(key)
-                .unwrap()
-                .extra
-                .age_locked = true;
+            game.with_mob_synced(lp, key, |w| w.set_age_locked(true));
             let (used, shown) = feed(game, lp, "minecraft:wheat");
             assert!(!used, "a locked baby leaves the wheat alone: {shown:?}");
             assert!(
@@ -447,7 +445,7 @@ pub(crate) mod tests {
             let feet = [0.5, 64.0, 2.5];
             mount(game, lp, "minecraft:horse", 3, feet, 13);
             let key = entity_key(lp, 3).unwrap();
-            lp.common.lv.bodies.mobs.get_mut(key).unwrap().silent = true;
+            game.with_mob_synced(lp, key, |w| w.set_silent(true));
             let (used, shown) = equip(game, lp, "minecraft:saddle");
             assert!(used, "a silent horse still takes the saddle");
             assert!(shown.sounds.is_empty(), "{shown:?}");
@@ -488,6 +486,7 @@ pub(crate) mod tests {
                 !sunrise_sim::mobs::ai::requires_custom_persistence(
                     7,
                     lp.common.lv.bodies.mobs.get(key).unwrap(),
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                     &sunrise_sim::mobs::EmptyRides,
                 ),
                 "nothing else keeps it: the click must"

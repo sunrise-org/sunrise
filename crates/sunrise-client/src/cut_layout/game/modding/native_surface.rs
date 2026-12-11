@@ -766,7 +766,7 @@ mod tests {
     #[ignore = "daily"]
     fn mob_travel_and_both_leash_sites_use_the_parts_answer_once() {
         use sunrise_gameplay_common::game::boats_common::Boat;
-        use sunrise_sim::mobs::{Mob, leash};
+        use sunrise_sim::mobs::{Mob, MobSyncedWork, leash};
         let calls = mod_platform::__private::part_tests::friction_game_thread();
         crate::entry::install_client_hooks();
         with_game(|game| {
@@ -797,6 +797,8 @@ mod tests {
                         .map(|(key, m)| {
                             m.seen(
                                 lp.common.lv.store.base(key).unwrap(),
+                                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                                    .unwrap(),
                                 &sunrise_sim::mobs::EmptyRides,
                                 None,
                                 game.items(),
@@ -811,11 +813,13 @@ mod tests {
                         let world = at_ref.mob_world_base(&snapshot);
                         let mut mob = Mob::new(horse.clone(), 0.0);
                         let mut base = standalone_base(10, &mob, at);
+                        let mut synced = MobSyncedWork::for_mob(&mob, None);
                         mob.ground.on_ground = true;
                         base.velocity = Vec3::new(0.2, 0.0, 0.0);
                         calls.store(0, Ordering::SeqCst);
                         mob.travel(
                             &mut base,
+                            &mut synced,
                             &world,
                             &mut damage.level(),
                             Vec3::ZERO,
@@ -836,7 +840,7 @@ mod tests {
                         mob.extra.leash = Some(leash::Holder::Mob(99));
                         mob.extra.leash_spin = 2.0;
                         calls.store(0, Ordering::SeqCst);
-                        leash::tick(&mut mob, &mut base, &world, &mut Vec::new());
+                        leash::tick(&mut mob, &mut base, synced.read(), &world, &mut Vec::new());
                         assert!(
                             (mob.extra.leash_spin - spin).abs() < 1.0e-6,
                             "mob lead {block}: {}",
@@ -870,10 +874,12 @@ mod tests {
                 };
                 let world = at_ref.mob_world_base(&[]);
                 let mut edge = Mob::new(horse, 0.0);
+                let mut edge_synced = MobSyncedWork::for_mob(&edge, None);
                 let mut edge_base = standalone_base(12, &edge, Vec3::new(6.25, 65.0, 5.5));
                 edge_base.velocity = Vec3::new(0.0, -0.08, 0.0);
                 edge.travel(
                     &mut edge_base,
+                    &mut edge_synced,
                     &world,
                     &mut damage.level(),
                     Vec3::ZERO,
@@ -884,6 +890,7 @@ mod tests {
                 calls.store(0, Ordering::SeqCst);
                 edge.travel(
                     &mut edge_base,
+                    &mut edge_synced,
                     &world,
                     &mut damage.level(),
                     Vec3::ZERO,

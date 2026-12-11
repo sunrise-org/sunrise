@@ -26,7 +26,7 @@ use sunrise_core::{
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
 use sunrise_sim::{
-    mobs::Mob,
+    mobs::{Mob, MobSyncedRef, MobSyncedWork},
     store::base::{DEFAULT_MAX_AIR, EntityBase},
 };
 
@@ -45,6 +45,7 @@ struct Made {
     data: Compound,
     base: EntityBase,
     mob: Mob,
+    synced: MobSyncedWork,
 }
 
 /// A face of the entity as seen: its depth, corners, UVs, ABGR colour and emission ordinal.
@@ -227,11 +228,19 @@ impl ClientGame<'_> {
             GuiEntity::Kind { kind, data } => {
                 let at = self.made_entity(&mut scratch.made, kind, data)?;
                 let base = scratch.made[at].base;
-                let mob = &mut scratch.made[at].mob;
-                turn_mob(mob, turned);
-                let owned = still_pose(drawn_pose(mob), turned);
-                self.gui_entity_geometry(lp, mob, &base, u32::MAX, &owned, &mut scratch.verts);
-                mob.height()
+                let made = &mut scratch.made[at];
+                turn_mob(&mut made.mob, turned);
+                let owned = still_pose(drawn_pose(&made.mob), turned);
+                self.gui_entity_geometry(
+                    lp,
+                    &made.mob,
+                    &base,
+                    made.synced.read(),
+                    u32::MAX,
+                    &owned,
+                    &mut scratch.verts,
+                );
+                made.mob.height()
             }
             GuiEntity::Existing(handle) => match self.native_entity_read_target(lp, *handle) {
                 Some(Target::Dragon(id)) => {
@@ -255,7 +264,7 @@ impl ClientGame<'_> {
                     DRAGON_HEIGHT
                 }
                 Some(target) => {
-                    let (base, mut existing, wire, base_pose) =
+                    let (base, mut existing, synced, wire, base_pose) =
                         self.existing_gui_mob(lp, target)?;
                     turn_mob(&mut existing, turned);
                     let owned = still_pose(base_pose, turned);
@@ -263,6 +272,7 @@ impl ClientGame<'_> {
                         lp,
                         &existing,
                         &base,
+                        synced.read(),
                         wire,
                         &owned,
                         &mut scratch.verts,
@@ -316,7 +326,7 @@ impl ClientGame<'_> {
         if let Some(at) = made.iter().position(same) {
             return Ok(at);
         }
-        let (base, mob) = self.new_gui_entity(kind, data)?;
+        let (base, mob, synced) = self.new_gui_entity(kind, data)?;
         if made.len() == KEPT {
             made.remove(0);
         }
@@ -325,6 +335,7 @@ impl ClientGame<'_> {
             data: data.clone(),
             base,
             mob,
+            synced,
         });
         Ok(made.len() - 1)
     }
@@ -336,7 +347,7 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         entity: &GuiEntity,
-    ) -> Result<(EntityBase, Mob), GuiEntityError> {
+    ) -> Result<(EntityBase, Mob, MobSyncedWork), GuiEntityError> {
         match entity {
             GuiEntity::Kind { kind, data } => self.new_gui_entity(kind, data),
             GuiEntity::Existing(handle) => self.existing_gui_entity(lp, *handle),
@@ -351,21 +362,21 @@ impl ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         handle: mod_api::EntityRef,
-    ) -> Result<(EntityBase, Mob), GuiEntityError> {
+    ) -> Result<(EntityBase, Mob, MobSyncedWork), GuiEntityError> {
         let target = self
             .native_entity_read_target(lp, handle)
             .ok_or(GuiEntityError::NoEntity)?;
         self.existing_gui_mob(lp, target)
-            .map(|(base, mob, _, _)| (base, mob))
+            .map(|(base, mob, synced, _, _)| (base, mob, synced))
     }
 
-    /// The copy of `target` drawn on a screen, with its base, wire id and the pose it is drawn at.
+    /// The copy of `target` drawn on a screen, with its base, synced slots, wire id and the pose it is drawn at.
     #[inline(always)]
     fn existing_gui_mob(
         &self,
         lp: &crate::game::ClientTurn,
         target: Target,
-    ) -> Result<(EntityBase, Mob, u32, OwnedPose), GuiEntityError> {
+    ) -> Result<(EntityBase, Mob, MobSyncedWork, u32, OwnedPose), GuiEntityError> {
         match target {
             Target::Mob(id) => {
                 let key = mod_api::EntityId::new(id)
@@ -387,7 +398,14 @@ impl ClientGame<'_> {
                 let pose = self
                     .replica_owned_pose(key, mob)
                     .ok_or(GuiEntityError::NoEntity)?;
-                Ok((base, mob.clone(), id, pose))
+                let store = &self.client.replica_store;
+                let synced = MobSyncedWork::lend(
+                    &base,
+                    store.cold(key).ok_or(GuiEntityError::NoEntity)?,
+                    store.body(key).ok_or(GuiEntityError::NoEntity)?,
+                )
+                .ok_or(GuiEntityError::NoEntity)?;
+                Ok((base, mob.clone(), synced, id, pose))
             }
             Target::Player => {
                 let model = self
@@ -400,7 +418,8 @@ impl ClientGame<'_> {
                 let base = drawn_base(&mob, id)?;
                 // A screen copy is drawn about its own origin, so the origin is its pose.
                 let pose = drawn_pose(&mob);
-                Ok((base, mob, id, pose))
+                let synced = MobSyncedWork::for_mob(&mob, Some(self.common.res.variants()));
+                Ok((base, mob, synced, id, pose))
             }
             _ => Err(GuiEntityError::NoEntity),
         }
@@ -434,7 +453,7 @@ impl ClientGame<'_> {
         &self,
         kind: &str,
         data: &Compound,
-    ) -> Result<(EntityBase, Mob), GuiEntityError> {
+    ) -> Result<(EntityBase, Mob, MobSyncedWork), GuiEntityError> {
         let types = self.common.res.mob_types();
         let ty = types.get(kind).ok_or(GuiEntityError::UnknownType)?;
         if data.is_empty() {
@@ -446,7 +465,8 @@ impl ClientGame<'_> {
                 sunrise_sim::mobs::entity_random(u32::MAX, Position::ZERO),
             );
             let base = drawn_base(&mob, u32::MAX)?;
-            Ok((base, mob))
+            let synced = MobSyncedWork::for_mob(&mob, Some(self.common.res.variants()));
+            Ok((base, mob, synced))
         } else {
             let named = JavaString::from(kind);
             if data
@@ -464,7 +484,7 @@ impl ClientGame<'_> {
                 u32::MAX,
                 Some(self.common.pack.assets.registry),
             )
-            .filter(|(_, m)| Arc::ptr_eq(&m.kind, ty))
+            .filter(|(_, m, _)| Arc::ptr_eq(&m.kind, ty))
             .ok_or(GuiEntityError::BadData)
         }
     }
@@ -477,6 +497,7 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         mob: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         out: &mut Vec<Vertex>,
@@ -506,7 +527,18 @@ impl ClientGame<'_> {
             false,
             &[],
         );
-        self.gui_entity_geometry_at(lp, mob, base, wire, pose, 1.0, origin, Some(&view), out);
+        self.gui_entity_geometry_at(
+            lp,
+            mob,
+            base,
+            synced,
+            wire,
+            pose,
+            1.0,
+            origin,
+            Some(&view),
+            out,
+        );
     }
 
     /// `gui_entity_geometry` at `partial` into the tick, around `camera`: what a screen
@@ -516,6 +548,7 @@ impl ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         mob: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         partial: f32,
@@ -533,13 +566,23 @@ impl ClientGame<'_> {
             || added.is_some()
             || super::native_render_state_modifiers::has_living_render_state_modifiers(mob))
         .then(|| {
-            self.extract_living_render_state(lp, mob, wire, pose, partial, view_camera, false)
+            self.extract_living_render_state(
+                lp,
+                mob,
+                synced,
+                wire,
+                pose,
+                partial,
+                view_camera,
+                false,
+            )
         });
         // A mod's renderer for the type draws in place of the model only: the mods' layers
         // still follow, as in the world.
         let modded = self.mod_living_renderer_geometry_with_state(
             lp,
             mob,
+            synced,
             wire,
             pose,
             partial,
@@ -577,6 +620,7 @@ impl ClientGame<'_> {
             sunrise_client::mobs::render::render_with_frame(
                 mob,
                 base,
+                synced,
                 partial,
                 camera,
                 &lookup,
@@ -593,7 +637,9 @@ impl ClientGame<'_> {
                     alpha: f64::from(partial),
                     light: FULL_BRIGHT,
                 };
-                self.held_item_geometry(lp, wire, pose, mob, base, view, false, hidden, None, out);
+                self.held_item_geometry(
+                    lp, wire, pose, mob, base, synced, view, false, hidden, None, out,
+                );
                 if !hidden.contains(StockLayer::CustomHead) {
                     self.head_item_geometry(
                         lp,
@@ -601,6 +647,7 @@ impl ClientGame<'_> {
                         pose,
                         mob,
                         base,
+                        synced,
                         camera,
                         f64::from(partial),
                         FULL_BRIGHT,
@@ -613,7 +660,7 @@ impl ClientGame<'_> {
         let stock_ctx = super::native_entity_layers::StockLayerContext {
             is_player,
             local_player: false,
-            invisible: mob.is_invisible(),
+            invisible: synced.invisible(),
             in_world: false,
             player_name: None,
             alpha: f64::from(partial),
@@ -630,6 +677,7 @@ impl ClientGame<'_> {
             lp,
             mob,
             base,
+            synced,
             wire,
             pose,
             None,
@@ -865,14 +913,19 @@ mod tests {
                 player.entity_id = 7;
                 lp.common.pl.player.set_live(player);
                 game.ensure_player_model(lp);
-                let drawn =
-                    |game: &crate::game::ClientGame<'_>,
-                     lp: &crate::game::ClientTurn,
-                     (base, mob, wire, pose): &(EntityBase, Mob, u32, OwnedPose)| {
-                        let mut out = Vec::new();
-                        game.gui_entity_geometry(lp, mob, base, *wire, pose, &mut out);
-                        out.len()
-                    };
+                let drawn = |game: &crate::game::ClientGame<'_>,
+                             lp: &crate::game::ClientTurn,
+                             (base, mob, synced, wire, pose): &(
+                    EntityBase,
+                    Mob,
+                    MobSyncedWork,
+                    u32,
+                    OwnedPose,
+                )| {
+                    let mut out = Vec::new();
+                    game.gui_entity_geometry(lp, mob, base, synced.read(), *wire, pose, &mut out);
+                    out.len()
+                };
                 let bare = game.existing_gui_mob(lp, Target::Player).unwrap();
                 let bare_vertices = drawn(game, lp, &bare);
                 assert!(bare.1.equipment_stacks()[4].is_none());

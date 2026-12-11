@@ -266,8 +266,12 @@ fn the_saved_hurt_by_mob_follows_the_live_record_only() {
             .unwrap()
             .ai
             .last_hurt_by = Some(Who::Mob(a));
-        lp.common.lv.bodies.mobs.get_mut(a_key).unwrap().health = 0.0;
-        assert!(!lp.common.lv.bodies.mobs.get(a_key).unwrap().alive());
+        game.with_mob_synced(lp, a_key, |w| w.set_health(0.0));
+        assert!(
+            !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, a_key)
+                .unwrap()
+                .alive()
+        );
         assert_eq!(fields(game, lp, victim), (None, None), "dead attacker");
     });
 }
@@ -335,7 +339,7 @@ fn a_loaded_hurt_by_mob_of_a_dead_attacker_ends_at_the_next_tick() {
             "resolved"
         );
         let a = index(game, lp, A);
-        lp.common.lv.bodies.mobs.get_mut(a).unwrap().health = 0.0;
+        game.with_mob_synced(lp, a, |w| w.set_health(0.0));
         step(game, lp, 1);
         let echo = index(game, lp, ECHO);
         assert_eq!(

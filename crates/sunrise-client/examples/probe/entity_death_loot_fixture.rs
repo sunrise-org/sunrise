@@ -6,8 +6,8 @@ use sunrise_client::{
     blocks::BlockFacts,
     items::{ItemStack, Items},
     mobs::{
-        Mob, MobTypes, Species, cube, drops, enderman, gear, raider, render::DYE_NAMES,
-        species::can_be_a_baby, sulfur_cube,
+        Mob, MobSyncedRef, MobSyncedWork, MobTypes, Species, cube, drops, enderman, gear, raider,
+        render::DYE_NAMES, species::can_be_a_baby, sulfur_cube,
     },
 };
 use sunrise_core::{
@@ -23,6 +23,7 @@ use sunrise_items::{
     random_sequences::RandomSequences,
 };
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::synced::types::SlotBlockState;
 use sunrise_world::{
     loot::{
         LootAbilityTool, LootStackAccess, LootToolAccess,
@@ -311,6 +312,7 @@ impl Operands<'_> {
         tags: &TagGeneration,
         m: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         vehicle: Option<Subject>,
     ) -> sunrise_client::Result<Subject> {
         let species = m.species();
@@ -331,7 +333,11 @@ impl Operands<'_> {
         }
         if species == Species::Sheep {
             let color = DYE_NAMES[m.extra.color as usize & 15];
-            subject.sheep = Some((color.to_owned(), m.extra.sheared));
+            let sheared = synced
+                .species()
+                .and_then(|s| s.sheared())
+                .expect("a sheep has a sheared slot");
+            subject.sheep = Some((color.to_owned(), sheared));
         }
         if raider::is_raider(species) {
             subject.captain = Some(raider::is_captain(m));
@@ -674,24 +680,28 @@ pub fn main() -> sunrise_client::Result<()> {
             if matches!(m.species(), Species::Slime | Species::MagmaCube) {
                 m.extra.size = 0;
             }
+            let mut synced = MobSyncedWork::for_mob(&m, None);
             if let Some(size) = c.get("size") {
                 let size: i32 = size.parse()?;
                 if m.species() == Species::SulfurCube {
-                    sulfur_cube::set_size(&mut m, size, true);
+                    sulfur_cube::set_size(&mut m, &mut synced, size, true);
                 } else {
-                    cube::set_size(&mut m, size);
+                    cube::set_size(&mut m, &mut synced, size);
                 }
             }
             if let Some(color) = c.get("color") {
                 m.extra.color = DYE_NAMES.iter().position(|d| d == color).unwrap_or(0) as u8;
             }
-            m.extra.sheared = get("sheared", "0") == "1";
+            synced
+                .species_mut()
+                .map(|s| s.set_sheared(get("sheared", "0") == "1"));
             if let Some(block) = c.get("carried") {
-                m.extra.carried = Some(
-                    registry
-                        .default_state(block)
-                        .ok_or_else(|| format!("unknown block {block}"))?,
-                );
+                let state = registry
+                    .default_state(block)
+                    .ok_or_else(|| format!("unknown block {block}"))?;
+                synced
+                    .species_mut()
+                    .map(|s| s.set_carried(Some(SlotBlockState(state.0 as i32))));
             }
             if get("leader", "0") == "1" {
                 raider::state_mut(&mut m).patrol_leader = true;
@@ -836,7 +846,7 @@ pub fn main() -> sunrise_client::Result<()> {
                 .damage_row_of(damage_kind)
                 .ok_or_else(|| format!("no damage row for {damage_kind}"))?;
             // The victim's facts are read before the prelude takes anything off it.
-            let this = ops.victim(&tags, &m, &base, vehicle)?;
+            let this = ops.victim(&tags, &m, &base, synced.read(), vehicle)?;
             let (this_facts, source_facts, direct_facts) = (
                 this.facts(),
                 source.as_ref().map(Subject::facts),
@@ -924,6 +934,7 @@ pub fn main() -> sunrise_client::Result<()> {
             };
             let mut items = drops::finish_death(
                 &mut m,
+                &mut synced,
                 prelude,
                 dropped,
                 table.is_some(),

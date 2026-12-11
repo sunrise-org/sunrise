@@ -63,8 +63,12 @@ fn a_landed_sting_sets_the_stinger_and_poisons_on_normal_and_hard() {
             let bee_mob = lp.common.lv.bodies.mobs.get(bee_key).unwrap();
             assert!(bee::has_stung(bee_mob), "{difficulty:?}");
             assert_eq!(bee::get(bee_mob).unwrap().angry_at, None, "{difficulty:?}");
-            let pig_mob = lp.common.lv.bodies.mobs.get(mob_key(lp, pig)).unwrap();
-            assert!(pig_mob.health < 10.0, "{difficulty:?}");
+            let pig_key = mob_key(lp, pig);
+            let pig_mob = lp.common.lv.bodies.mobs.get(pig_key).unwrap();
+            let pig_health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                .unwrap()
+                .health();
+            assert!(pig_health < 10.0, "{difficulty:?}");
             let poison = pig_mob
                 .extra
                 .effects

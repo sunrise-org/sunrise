@@ -2,7 +2,7 @@
 //! species' spawn predicate (`checkAnimalSpawnRules`, `checkMonsterSpawnRules`,
 //! water animals, bats...), and `finalizeSpawn` (variants, colours, babies,
 //! equipment).
-use super::{Mob, MobWorld, Species, farm::Climate};
+use super::{Mob, MobSyncedWork, MobWorld, Species, farm::Climate};
 
 /// Biome facts finalizeSpawn and the spawn rules read.
 #[derive(Clone, Copy, Debug, Default)]
@@ -111,10 +111,10 @@ impl LocalDifficulty {
 /// A baby from `Animal.spawnChildFromBreeding`: `getBreedOffspring` creates
 /// it without `finalizeSpawn`, so it never ran `Mob.finalizeSpawn`. Undoes
 /// that part of finalizeSpawn: no `random_spawn_bonus`, right-handed.
-pub fn bred_offspring(m: &mut Mob) {
+pub fn bred_offspring(m: &mut Mob, synced: &mut MobSyncedWork) {
     use super::finalize::{Attr, remove_modifier};
     remove_modifier(m, Attr::FollowRange, "minecraft:random_spawn_bonus");
-    m.extra.left_handed = false;
+    synced.set_left_handed(false);
 }
 /// VillagerType.byBiome
 pub fn villager_type(b: &BiomeFacts) -> u8 {
@@ -192,6 +192,7 @@ pub(in crate::mobs) mod tests {
             crate::store::base::EntityBase,
             crate::store::cold::ColdBase,
             Mob,
+            MobSyncedWork,
         )> {
             None
         }
@@ -207,6 +208,7 @@ pub(in crate::mobs) mod tests {
     pub(in crate::mobs) fn run_finalize(
         m: &mut Mob,
         base: &mut crate::store::base::EntityBase,
+        synced: &mut MobSyncedWork,
         difficulty: LocalDifficulty,
     ) {
         static LEVEL: std::sync::OnceLock<std::sync::Mutex<Level>> = std::sync::OnceLock::new();
@@ -238,7 +240,13 @@ pub(in crate::mobs) mod tests {
             rides: Vec::new(),
             jockey_rider: None,
         };
-        cx.finalize(m, base, crate::mobs::spawn_rules::Reason::Natural, None);
+        cx.finalize(
+            m,
+            base,
+            synced,
+            crate::mobs::spawn_rules::Reason::Natural,
+            None,
+        );
     }
 
     fn spawn(types: &crate::mobs::MobTypes, kind: &str, id: u32) -> crate::mobs::TestMob {
@@ -259,7 +267,7 @@ pub(in crate::mobs) mod tests {
         );
         m.random
             .set_seed(i64::from(id).wrapping_mul(0x9E37_79B9_7F4A_7C15_u64 as i64));
-        run_finalize(&mut m.mob, &mut m.base, *difficulty);
+        run_finalize(&mut m.mob, &mut m.base, &mut m.synced, *difficulty);
         m
     }
     /// The four effects `Spider.SpiderEffectsGroupData.setRandomEffect` picks.
@@ -347,20 +355,20 @@ pub(in crate::mobs) mod tests {
                 Attr::FollowRange,
                 "minecraft:random_spawn_bonus"
             ));
-            left += usize::from(m.extra.left_handed);
+            left += usize::from(m.synced.left_handed());
         }
         // 5 percent of 400 is 20.
         assert!((5..=40).contains(&left), "{left} of 400 left-handed");
         // A bred baby never ran it.
         let mut cow = spawn(&types, "minecraft:cow", 1);
-        cow.extra.left_handed = true;
-        bred_offspring(&mut cow);
+        cow.synced.set_left_handed(true);
+        bred_offspring(&mut cow.mob, &mut cow.synced);
         assert!(!has_modifier(
             &cow,
             Attr::FollowRange,
             "minecraft:random_spawn_bonus"
         ));
-        assert!(!cow.extra.left_handed);
+        assert!(!cow.synced.left_handed());
         assert_eq!(cow.attrs.follow_range, value(&cow, Attr::FollowRange));
         // CaveSpider.finalizeSpawn does not call super.
         let c = spawn(&types, "minecraft:cave_spider", 1);
@@ -386,7 +394,7 @@ pub(in crate::mobs) mod tests {
             Attr::FollowRange,
             "minecraft:random_spawn_bonus"
         ));
-        assert!(!m.extra.left_handed);
+        assert!(!m.synced.left_handed());
         assert!(m.equipment_stacks()[5].is_none());
         assert!(m.equipment_stacks()[0].is_none());
     }

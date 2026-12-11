@@ -12,7 +12,7 @@ use mod_api::{
 use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_mod_runtime::attachments::Attachments;
-use sunrise_sim::mobs::{Mob, Species, finalize};
+use sunrise_sim::mobs::{Mob, MobSyncedWork, Species, finalize};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -47,6 +47,7 @@ pub struct PendingMob {
     pub mob: Mob,
     pub base: EntityBase,
     pub cold: ColdBase,
+    pub synced: MobSyncedWork,
     /// The mob's UUID, kept off-table until publication at residency commit.
     pub uuid: Option<[i32; 4]>,
     /// All unpublished attachments (including populated constructor attachments, unbound).
@@ -94,7 +95,7 @@ impl UnspawnedMobRead for PendingMob {
 
     #[inline]
     fn custom_name(&self) -> Result<Option<mod_api::Text>, UnspawnedMobError> {
-        native_unspawned_mob::read_mob_custom_name(&self.mob)
+        native_unspawned_mob::read_mob_custom_name(self.synced.read())
     }
 }
 
@@ -122,6 +123,7 @@ impl UnspawnedMobWrite for PendingMob {
     ) -> Result<(), UnspawnedMobError> {
         native_unspawned_mob::write_mob_attribute_base(
             &mut self.mob,
+            &mut self.synced,
             self.resources.items(),
             &self.attributes,
             attribute,
@@ -137,6 +139,7 @@ impl UnspawnedMobWrite for PendingMob {
     ) -> Result<(), UnspawnedMobError> {
         native_unspawned_mob::write_mob_add_attribute_modifier(
             &mut self.mob,
+            &mut self.synced,
             self.resources.items(),
             &self.attributes,
             attribute,
@@ -152,6 +155,7 @@ impl UnspawnedMobWrite for PendingMob {
     ) -> Result<bool, UnspawnedMobError> {
         native_unspawned_mob::write_mob_remove_attribute_modifier(
             &mut self.mob,
+            &mut self.synced,
             self.resources.items(),
             &self.attributes,
             attribute,
@@ -171,12 +175,12 @@ impl UnspawnedMobWrite for PendingMob {
 
     #[inline]
     fn set_custom_name(&mut self, name: Option<mod_api::Text>) -> Result<(), UnspawnedMobError> {
-        native_unspawned_mob::write_mob_set_custom_name(&mut self.mob, name)
+        native_unspawned_mob::write_mob_set_custom_name(&mut self.synced, name)
     }
 
     #[inline]
     fn set_no_ai(&mut self, on: bool) -> Result<(), UnspawnedMobError> {
-        native_unspawned_mob::write_mob_set_no_ai(&mut self.mob, on)
+        native_unspawned_mob::write_mob_set_no_ai(&mut self.synced, on)
     }
 
     #[inline]
@@ -186,19 +190,24 @@ impl UnspawnedMobWrite for PendingMob {
 
     #[inline]
     fn set_silent(&mut self, on: bool) -> Result<(), UnspawnedMobError> {
-        native_unspawned_mob::write_mob_set_silent(&mut self.mob, on)
+        native_unspawned_mob::write_mob_set_silent(&mut self.synced, on)
     }
 
     /// A pending child refuses a baby state its species cannot take with `Invalid`; an adult
     /// state is accepted for any species.
     #[inline]
     fn set_baby(&mut self, baby: bool) -> Result<(), UnspawnedMobError> {
-        native_unspawned_mob::write_mob_set_baby(&mut self.mob, baby, UnspawnedMobError::Invalid)
+        native_unspawned_mob::write_mob_set_baby(
+            &mut self.mob,
+            &mut self.synced,
+            baby,
+            UnspawnedMobError::Invalid,
+        )
     }
 
     #[inline]
     fn set_health(&mut self, health: f32) -> Result<(), UnspawnedMobError> {
-        native_unspawned_mob::write_mob_set_health(&mut self.mob, health)
+        native_unspawned_mob::write_mob_set_health(&self.mob, &mut self.synced, health)
     }
 
     #[inline]
@@ -239,7 +248,7 @@ impl PendingChildWrite for PendingMob {
         if !size_ok(self.mob.species(), Some(size)) {
             return Err(UnspawnedMobError::Invalid);
         }
-        apply_size(&mut self.mob, size);
+        apply_size(&mut self.mob, &mut self.synced, size);
         Ok(())
     }
 
@@ -290,14 +299,16 @@ fn construct_pending_mob(
     base.yaw = spec.yaw;
     let mut mob = Mob::with_random(kind, spec.yaw, random);
     mob.previous = position;
-    finalize::set_baby(&mut mob, &mut base, spec.baby);
+    let mut synced = MobSyncedWork::for_mob(&mob, Some(resources.variants()));
+    finalize::set_baby(&mut mob, &mut base, &mut synced, spec.baby);
     if let Some(size) = spec.size {
-        apply_size(&mut mob, size);
+        apply_size(&mut mob, &mut synced, size);
     }
     Ok(PendingMob {
         mob,
         base,
         cold: ColdBase::new(),
+        synced,
         uuid: Some(uuid),
         attachments: Attachments::default(),
         initialized: false,
@@ -541,10 +552,14 @@ fn size_ok(species: Species, size: Option<u32>) -> bool {
     }
 }
 
-fn apply_size(mob: &mut Mob, size: u32) {
+fn apply_size(mob: &mut Mob, synced: &mut MobSyncedWork, size: u32) {
     match mob.species() {
-        Species::Slime | Species::MagmaCube => sunrise_sim::mobs::cube::set_size(mob, size as i32),
-        Species::SulfurCube => sunrise_sim::mobs::sulfur_cube::set_size(mob, size as i32, true),
+        Species::Slime | Species::MagmaCube => {
+            sunrise_sim::mobs::cube::set_size(mob, synced, size as i32)
+        }
+        Species::SulfurCube => {
+            sunrise_sim::mobs::sulfur_cube::set_size(mob, synced, size as i32, true)
+        }
         Species::Phantom => sunrise_sim::mobs::phantom::set_size(mob, size as i32),
         _ => unreachable!("species size checked before mutation"),
     }

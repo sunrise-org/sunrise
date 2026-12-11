@@ -9,7 +9,7 @@
 //! [`MobEvent::ChestOpen`] and [`MobEvent::ChestSlot`] for the host to apply
 //! before the next mob ticks.
 use super::{
-    Mob, MobEvent, MobWorld,
+    Mob, MobEvent, MobSyncedRef, MobWorld,
     animal_brain::{Bx, Tracker, WalkTarget, mem, mem_ref},
     copper_golem as cg,
 };
@@ -468,7 +468,7 @@ impl Transport {
         if self.state != State::Travelling {
             return true;
         }
-        if self.valid_travelling_path(m, cx.base, w, &t) {
+        if self.valid_travelling_path(m, cx.base, cx.synced.read(), w, &t) {
             return true;
         }
         self.mark_unreachable(m, t.pos);
@@ -478,12 +478,13 @@ impl Transport {
         &mut self,
         m: &mut Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         t: &Target,
     ) -> bool {
         let path = match &m.ai.nav.path {
             Some(p) => Some(p.clone()),
-            None => m.create_path_to(base, w, t.pos, 0),
+            None => m.create_path_to(base, synced, w, t.pos, 0),
         };
         let from = match path.as_ref().and_then(|p| p.end()) {
             Some(n) => [f64::from(n.x) + 0.5, f64::from(n.y), f64::from(n.z) + 0.5],
@@ -623,7 +624,7 @@ impl Transport {
                 m.extra.opened_chest = Some(t.pos);
                 m.extra.variant3 = state;
             }
-            if self.ticks == 9 && !m.silent {
+            if self.ticks == 9 && !cx.synced.read().silent() {
                 let p = cx.base.position();
                 cx.events
                     .push(MobEvent::Sound(sound, [p.x, p.y, p.z], 1.0, 1.0));

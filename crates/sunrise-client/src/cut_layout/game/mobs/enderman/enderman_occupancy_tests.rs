@@ -9,12 +9,16 @@ use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::{Options, execution_role, resource_load::Progress};
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::store::synced::types::SlotBlockState;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
     key::EntityKey,
 };
-use sunrise_sim::{mobs::Mob, motion::PlayerMotion};
+use sunrise_sim::{
+    mobs::{Mob, mob_synced_ref},
+    motion::PlayerMotion,
+};
 
 fn entity_key(lp: &ServerTurn, id: u32) -> Option<EntityKey> {
     lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
@@ -124,8 +128,7 @@ fn a_carried_block_is_not_placed_into_an_entity() {
                 assert!(game.run_command(lp, command), "{what}");
             }
             lp.common.lv.world.set(5, 100, 5, air).unwrap();
-            let mut mob = Mob::new(kind.clone(), 0.0);
-            mob.extra.carried = Some(stone);
+            let mob = Mob::new(kind.clone(), 0.0);
             let base = EntityBase::new(
                 EntityId::new(900).unwrap(),
                 mob.kind.type_key,
@@ -135,21 +138,21 @@ fn a_carried_block_is_not_placed_into_an_entity() {
             );
             let ids = live_ids(lp, lp.common.lv.bodies.mobs.iter().map(|(key, _)| key));
             discard_ids(game, lp, ids);
-            game.admit_new_mob(lp, base, ColdBase::new(), mob);
+            let carrier = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+            game.with_mob_synced(lp, carrier, |w| {
+                w.species_mut()
+                    .map(|s| s.set_carried(Some(SlotBlockState(stone.0 as i32))));
+            });
             game.enderman_place_block(lp, 900, [5, 100, 5], stone, &[])
                 .unwrap();
             let placed = lp.common.lv.world.block(5, 100, 5) == stone;
             assert_eq!(placed, what == "nothing", "{what}");
             let key = entity_key(lp, 900).unwrap();
             assert_eq!(
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(key)
-                    .unwrap()
-                    .extra
-                    .carried
+                mob_synced_ref(&lp.common.lv.store, key)
+                    .and_then(|s| s.species())
+                    .and_then(|s| s.carried())
+                    .flatten()
                     .is_none(),
                 placed,
                 "{what}"

@@ -1,5 +1,7 @@
 //! Axolotl-specific damage, animation and prey rules; activities live in animal_brain.
-use super::{Mob, MobEvent, MobWorld, Species, Who, animal_brain, keyframes::AnimationState};
+use super::{
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who, animal_brain, keyframes::AnimationState,
+};
 use crate::store::base::EntityBase;
 use sunrise_core::random::RandomSource;
 pub const PLAY_DEAD_TICKS: i32 = 200;
@@ -40,6 +42,7 @@ fn roll_play_dead(
 pub fn before_damage(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     damage: f32,
     source: &super::Damage,
     tags: &sunrise_game_data::tags::TagGeneration,
@@ -50,8 +53,8 @@ pub fn before_damage(
     let playing = m.extra.axolotl.playing_dead;
     if roll_play_dead(
         &mut m.random,
-        m.no_ai,
-        m.health,
+        synced.no_ai(),
+        synced.health(),
         m.attrs.max_health,
         damage,
         m.fluids.in_water,

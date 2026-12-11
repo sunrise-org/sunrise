@@ -145,7 +145,7 @@ pub(crate) mod fox_consumption_hook_tests {
     use sunrise_core::random::RandomSource;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game;
     use sunrise_gameplay_common::game::api_values::test_snapshot;
-    use sunrise_sim::mobs::{Mob, fox};
+    use sunrise_sim::mobs::{Mob, MobSyncedWork, fox};
     use sunrise_sim::store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         cold::ColdBase,
@@ -333,10 +333,12 @@ pub(crate) mod fox_consumption_hook_tests {
                             &serde_json::json!("Fox fruit"),
                         );
                         actor.extra.set_main_hand_stack(Some(stack.clone()));
+                        let synced = MobSyncedWork::for_mob(&actor, None);
                         let mut events = Vec::new();
                         let decision = fox::ai_step_until_consumption(
                             &mut actor,
                             &base,
+                            synced.read(),
                             &sunrise_gameplay::game::server_side::ServerAtRef {
                                 g: &*game,
                                 lp: &*lp,

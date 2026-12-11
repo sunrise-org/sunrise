@@ -320,7 +320,9 @@ impl crate::game::ServerGame<'_> {
         ) else {
             return false;
         };
-        if !leash::can_be_leashed(m, base.id.get(), &self.mob_rides(lp)) || !m.alive() {
+        let alive =
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive());
+        if !leash::can_be_leashed(m, base.id.get(), &self.mob_rides(lp)) || !alive {
             return false;
         }
         let (lo, hi) = (bounds.min_position(), bounds.max_position());
@@ -427,8 +429,10 @@ impl crate::game::ServerGame<'_> {
         sound: bool,
     ) {
         let dying = mob_key_of(lp, id)
-            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-            .is_some_and(|m| !m.alive());
+            .and_then(|key| {
+                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+            })
+            .is_some_and(|m| !m.synced.alive());
         let drop = drop
             && (!dying
                 || self
@@ -854,7 +858,7 @@ impl crate::game::ServerGame<'_> {
         let id = base.id.get();
         let c = m.center(base);
         let at = [c.x, c.y, c.z];
-        if !m.alive() {
+        if !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive()) {
             return None;
         }
         // Sneaking with mobs in hand: tie them to this one.

@@ -127,9 +127,8 @@ impl GameLevel<'_, '_> {
     fn live_mob(&self, uuid: Uuid) -> Option<(EntityKey, &EntityBase)> {
         let lv = &self.lp.common.lv;
         let key = lv.store.by_uuid(uuid_to_u128(uuid))?.entity_key()?;
-        let base = lv.store.base(key)?;
-        let mob = lv.bodies.mobs.get(key)?;
-        (!base.is_removed() && mob.alive()).then_some((key, base))
+        let mob = sunrise_sim::mobs::mob_read(&lv.bodies.mobs, &lv.store, key)?;
+        (!mob.base.is_removed() && mob.synced.alive()).then_some((key, mob.base))
     }
 }
 

@@ -2198,14 +2198,23 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
                 .unwrap()
                 .registry_id();
             add_entity(game, lp, 452, "minecraft:pig", [0.0, 64.0, 0.0], 0.0, 0.0);
-            if let Some(m) = game
-                .client
-                .replicas
-                .key_by_wire_i32(452)
-                .and_then(|k| lp.common.lv.bodies.mobs.get_mut(k))
-            {
-                m.attrs.max_health = 20.0;
-                m.health = 20.0;
+            if let Some(k) = game.client.replicas.key_by_wire_i32(452) {
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(k) {
+                    m.attrs.max_health = 20.0;
+                }
+                let store = &game.client.replica_store;
+                let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+                    store.base(k).unwrap(),
+                    store.cold(k).unwrap(),
+                    store.body(k).unwrap(),
+                )
+                .unwrap();
+                work.set_health(20.0);
+                let mut edit = game.client.replica_store.edit();
+                let mut synced = edit
+                    .synced(sunrise_sim::store::occupant::ClientOccupant(k))
+                    .unwrap();
+                work.write_back(lp.common.lv.bodies.mobs.get(k).unwrap(), &mut synced);
             }
             for val in [10.0, 20.0] {
                 game.handle_packet(
@@ -2223,26 +2232,34 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             }
             game.tick_remote_entities(lp, true);
             assert_eq!(
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(game.client.replicas.key_by_wire_i32(452).unwrap())
-                    .unwrap()
-                    .health
-                    .to_bits(),
+                sunrise_sim::mobs::mob_synced_ref(
+                    &game.client.replica_store,
+                    game.client.replicas.key_by_wire_i32(452).unwrap()
+                )
+                .unwrap()
+                .health()
+                .to_bits(),
                 hex_f32(&rf["max_health_clamp"]["same_tick_health_bits"])
             );
 
             add_entity(game, lp, 453, "minecraft:pig", [0.0, 64.0, 0.0], 0.0, 0.0);
-            if let Some(m) = game
-                .client
-                .replicas
-                .key_by_wire_i32(453)
-                .and_then(|k| lp.common.lv.bodies.mobs.get_mut(k))
-            {
-                m.attrs.max_health = 20.0;
-                m.health = 20.0;
+            if let Some(k) = game.client.replicas.key_by_wire_i32(453) {
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(k) {
+                    m.attrs.max_health = 20.0;
+                }
+                let store = &game.client.replica_store;
+                let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+                    store.base(k).unwrap(),
+                    store.cold(k).unwrap(),
+                    store.body(k).unwrap(),
+                )
+                .unwrap();
+                work.set_health(20.0);
+                let mut edit = game.client.replica_store.edit();
+                let mut synced = edit
+                    .synced(sunrise_sim::store::occupant::ClientOccupant(k))
+                    .unwrap();
+                work.write_back(lp.common.lv.bodies.mobs.get(k).unwrap(), &mut synced);
             }
             game.handle_packet(
                 lp,
@@ -2271,14 +2288,13 @@ pub(in crate::game) fn run_review_followup_camera_parity_26_3() {
             .unwrap();
             game.tick_remote_entities(lp, true);
             assert_eq!(
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(game.client.replicas.key_by_wire_i32(453).unwrap())
-                    .unwrap()
-                    .health
-                    .to_bits(),
+                sunrise_sim::mobs::mob_synced_ref(
+                    &game.client.replica_store,
+                    game.client.replicas.key_by_wire_i32(453).unwrap()
+                )
+                .unwrap()
+                .health()
+                .to_bits(),
                 hex_f32(&rf["max_health_clamp"]["across_tick_health_bits"])
             );
 

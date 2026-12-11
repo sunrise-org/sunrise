@@ -5,7 +5,10 @@ use sunrise_gameplay_common::game::item_use_stacks::ItemUseStacksGameExt1 as _;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::first_person_sim::Hand;
 use sunrise_sim::store::key::EntityKey;
-use sunrise_sim::{lan::playerdata::uuid_ints, mobs::allay};
+use sunrise_sim::{
+    lan::playerdata::uuid_ints,
+    mobs::{allay, mob_synced_ref},
+};
 
 impl crate::game::ClientGame<'_> {
     fn client_acting_uuid(&self) -> [i32; 4] {
@@ -36,8 +39,12 @@ impl crate::game::ClientGame<'_> {
         let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
             return false;
         };
+        let Some(synced) = mob_synced_ref(&self.client.replica_store, key) else {
+            return false;
+        };
         allay::interaction::predict(
             &mut mob.clone(),
+            synced,
             offered.as_ref(),
             hand == Hand::Main,
             duplicates,
@@ -65,11 +72,20 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         let (wire, silent, position) = (base.id.get(), base.synced().silent(), base.position());
+        let Some(synced) = mob_synced_ref(&self.client.replica_store, key) else {
+            return false;
+        };
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return false;
         };
-        let Some(result) = predict(mob, offered.as_ref(), hand == Hand::Main, duplicates, actor)
-        else {
+        let Some(result) = predict(
+            mob,
+            synced,
+            offered.as_ref(),
+            hand == Hand::Main,
+            duplicates,
+            actor,
+        ) else {
             return false;
         };
         if !silent {

@@ -56,8 +56,10 @@ pub trait SpearGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             .iter()
             .filter_map(|(key, m)| {
                 let base = self.side_entity_base(lp, key)?;
-                (m.alive() && !base.is_removed() && vehicle != Some(base.id.get()))
-                    .then(|| (key, m.bounds(base)))
+                (self.side_mob_synced(lp, key)?.alive()
+                    && !base.is_removed()
+                    && vehicle != Some(base.id.get()))
+                .then(|| (key, m.bounds(base)))
             })
             .collect()
     }

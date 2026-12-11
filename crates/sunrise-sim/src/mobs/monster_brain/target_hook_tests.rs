@@ -25,6 +25,7 @@ impl MobHooks for Decide {
         &self,
         _mob: &mut Mob,
         base: &mut EntityBase,
+        _: MobSyncedRef<'_>,
         _: &MobWorld<'_>,
         brain: bool,
         proposed: Option<Who>,
@@ -48,6 +49,7 @@ fn start_attacking_brain_honors_cancel_and_redirect() {
             let mob = crate::mobs::TestMob::new(8, kind, Vec3::new(2.5, 64.0, 0.5), 0.0);
             redirected = Some(mob.mob.seen(
                 &mob.base,
+                mob.synced.read(),
                 &crate::mobs::EmptyRides,
                 None,
                 &crate::items::Items::empty(),
@@ -84,6 +86,7 @@ fn start_attacking_brain_honors_cancel_and_redirect() {
                 let mut events = Vec::new();
                 let mut cx = Bx {
                     base: &mut mob.base,
+                    synced: &mut mob.synced,
                     w: &world,
                     level: &mut level.level(),
                     events: &mut events,

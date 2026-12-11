@@ -1,5 +1,5 @@
 use super::*;
-use crate::mobs::{Damage, DamageKind, Mob, MobEvent, MobTypes, MobWorld};
+use crate::mobs::{Damage, DamageKind, Mob, MobEvent, MobSyncedWork, MobTypes, MobWorld};
 use mod_api::Side;
 use std::{path::PathBuf, sync::Arc};
 use sunrise_core::geometry::Vec3;
@@ -130,21 +130,31 @@ fn ids(events: &[MobEvent]) -> Vec<String> {
 }
 fn ambient(m: &mut Mob, w: &MobWorld) -> Vec<String> {
     let base = base_of(m);
+    let synced = MobSyncedWork::for_mob(m, None);
     let mut events = vec![];
-    crate::mobs::ai::ambient_sound(m, &base, w, &mut events);
+    crate::mobs::ai::ambient_sound(m, &base, synced.read(), w, &mut events);
     ids(&events)
 }
 fn steps(m: &mut Mob, w: &MobWorld) -> Vec<String> {
     let base = base_of(m);
+    let synced = MobSyncedWork::for_mob(m, None);
     let mut events = vec![];
-    m.movement_emission(&base, w, Vec3::new(2.0, 0.0, 0.0), &mut events);
+    m.movement_emission(
+        &base,
+        synced.read(),
+        w,
+        Vec3::new(2.0, 0.0, 0.0),
+        &mut events,
+    );
     ids(&events)
 }
 fn hit(m: &mut Mob, amount: f32) -> Vec<String> {
     let mut base = base_of(m);
+    let mut synced = MobSyncedWork::for_mob(m, None);
     let mut fixture = crate::health::TestLevel::new(0);
     assert!(m.damage(
         &mut base,
+        &mut synced,
         &mut fixture.level(),
         amount,
         Damage::of(DamageKind::Generic)
@@ -345,8 +355,9 @@ fn entity_sounds_declared_volume_and_voice_pitch_reach_ambient_hurt_and_death() 
     let ambient = |m: &mut Mob| {
         m.random = LegacyRandom::new(7);
         let base = base_of(m);
+        let synced = MobSyncedWork::for_mob(m, None);
         let mut events = vec![];
-        m.voice(&base, "bird:ambient", &mut events);
+        m.voice(&base, synced.read(), "bird:ambient", &mut events);
         (played(&events), m.random.next_int())
     };
     let sounds = Sounds {
@@ -375,9 +386,11 @@ fn entity_sounds_declared_volume_and_voice_pitch_reach_ambient_hurt_and_death() 
     for (amount, id) in [(1.0, "bird:hurt"), (1000.0, "bird:death")] {
         let mut m = declared(sounds.clone());
         let mut base = base_of(&m);
+        let mut synced = MobSyncedWork::for_mob(&m, None);
         let mut level = crate::health::TestLevel::new(0);
         assert!(m.damage(
             &mut base,
+            &mut synced,
             &mut level.level(),
             amount,
             Damage::of(DamageKind::Generic)
@@ -401,9 +414,11 @@ fn entity_sounds_any_declared_interval_negates_and_multiplies_as_java_ints() {
         // A hurt mob resets its ambient clock to `-getAmbientSoundInterval()`.
         let mut m = Mob::new(Arc::new(kind.clone()), 0.0);
         let mut base = base_of(&m);
+        let mut synced = MobSyncedWork::for_mob(&m, None);
         let mut level = crate::health::TestLevel::new(0);
         assert!(m.damage(
             &mut base,
+            &mut synced,
             &mut level.level(),
             1.0,
             Damage::of(DamageKind::Generic)

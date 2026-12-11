@@ -18,8 +18,8 @@ fn pig(types: &crate::mobs::MobTypes, no_ai: bool, immune: bool, fire: i32) -> T
     let mut kind = types.types["minecraft:pig"].clone();
     kind.flags.fire_immune = immune;
     let mut mob = TestMob::new(1, Arc::new(kind), Vec3::ZERO, 0.0);
-    mob.no_ai = no_ai;
-    mob.no_gravity = true;
+    mob.synced.set_no_ai(no_ai);
+    mob.synced.set_no_gravity(true);
     mob.persistent = true;
     mob.ai.goals = GoalSelector::default();
     mob.ai.targets = GoalSelector::default();
@@ -46,8 +46,7 @@ fn step(mob: &mut TestMob, w: &MobWorld, environment: &str) -> (f32, i32, usize)
     assert_eq!(in_rain(&mob.mob, &mob.base, &scene), scene.raining);
     let mut events = Vec::new();
     assert!(tick(
-        &mut mob.mob,
-        &mut mob.base,
+        &mut mob.turn(),
         &scene,
         &mut crate::health::TestLevel::new(2).level(),
         &mut events
@@ -56,7 +55,7 @@ fn step(mob: &mut TestMob, w: &MobWorld, environment: &str) -> (f32, i32, usize)
         .iter()
         .filter(|event| matches!(event, MobEvent::Sound("entity.generic.extinguish_fire", ..)))
         .count();
-    (mob.health, mob.fire_ticks, sounds)
+    (mob.synced.health(), mob.fire_ticks, sounds)
 }
 
 #[test]

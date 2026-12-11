@@ -7,14 +7,14 @@
 use crate::{
     entities::Painting,
     entities::arrows::Pickup,
-    mobs::{Mob, MobType, Who},
+    mobs::{Mob, MobSyncedRef, MobSyncedWork, MobType, Who},
     nbt_path::int_value,
     projectiles::{Projectile, ProjectileKind},
     save::{
         doubles, float, floats, item_from_nbt, item_to_nbt, number, put, read_doubles, text,
         uuid_from_tag, uuid_tag,
     },
-    store::base::EntityBase,
+    store::{base::EntityBase, synced::types::SlotComponent},
 };
 use std::{collections::HashMap, sync::Arc};
 use sunrise_core::{geometry::Vec3, nbt::JavaString};
@@ -821,13 +821,6 @@ fn put_sulfur_attributes(map: &mut EntityTagWriter, m: &Mob) {
         map.insert("attributes".into(), Tag::List(list));
     }
 }
-/// `Brain.Packed`: the memories finalizeSpawn set, over the saved ones.
-/// `CustomName`: a text component saved as a string or a `{text: ..}` compound.
-pub(crate) fn custom_name(tag: &Tag) -> Option<String> {
-    tag.get("CustomName")
-        .and_then(decode_custom_name_text)
-        .map(|text| text.plain())
-}
 /// `Entity.load`'s `CustomName` validation (`ComponentSerialization.CODEC`):
 /// an empty string is still a custom name, whereas non-components decode to none.
 pub fn valid_custom_name_tag(tag: &Tag) -> bool {
@@ -842,6 +835,10 @@ pub fn decode_custom_name_text(tag: &Tag) -> Option<crate::text::Text> {
     Some(crate::scoreboard::text_from_canonical_component(
         crate::scoreboard::canonical_component(&crate::scoreboard::tag_to_json(tag)),
     ))
+}
+/// `DATA_CUSTOM_NAME` of a decoded `CustomName`: the component a save writes back, style included.
+fn name_slot(name: &crate::text::Text) -> SlotComponent {
+    SlotComponent(crate::scoreboard::component_tag(&name.component()))
 }
 /// Drop an invalid `CustomName` from an entity compound at the NBT boundary
 /// (`Entity.load`: `input.read("CustomName", ComponentSerialization.CODEC).orElse(null)`).
@@ -1318,6 +1315,16 @@ mod tests {
     use crate::store::base::DEFAULT_MAX_AIR;
     use mod_api::EntityId;
 
+    /// The test kind as the vanilla type `id`, so its synced slots are that type's.
+    fn kind_as(id: &str, species: crate::mobs::Species) -> Arc<MobType> {
+        let mut kind = crate::mobs::sensor_scan_tests::kind();
+        let ty = Arc::make_mut(&mut kind);
+        ty.id = id.into();
+        ty.species = species;
+        ty.type_key = mod_api::__private::entity_types::vanilla_key(id).expect("a vanilla id");
+        kind
+    }
+
     fn test_base(uuid: [i32; 4], position: Vec3) -> EntityBase {
         EntityBase::new(
             EntityId::new(1).unwrap(),
@@ -1335,10 +1342,19 @@ mod tests {
         let kind = crate::mobs::sensor_scan_tests::kind();
         let types = [(kind.id.clone(), Arc::clone(&kind))].into();
         let mob = Mob::new(kind, 0.0);
+        let synced = MobSyncedWork::for_mob(&mob, None);
         let mut base = test_base([1, 2, 3, 4], Vec3::ZERO);
         let raw = Tag::compound([("Fire", Tag::Int(1234))]);
         let save = |base: &EntityBase| {
-            mob_to_nbt(&mob, base, Some(&raw), None, |_| None, &Default::default())
+            mob_to_nbt(
+                &mob,
+                base,
+                synced.read(),
+                Some(&raw),
+                None,
+                |_| None,
+                &Default::default(),
+            )
         };
         let named = |tag| NamedTag {
             name: "".into(),
@@ -1709,6 +1725,7 @@ mod tests {
             ty.id = id.into();
             let mut mob = Mob::new(kind, 0.0);
             mob.extra.age = -37;
+            let synced = MobSyncedWork::for_mob(&mob, None);
             let expected = (species == Species::Pig).then_some(Tag::Int(-37));
             for age in [None, Some(0), Some(-24000), Some(37)] {
                 let mut raw = Tag::compound([("h228_control", Tag::Int(42))]);
@@ -1720,6 +1737,7 @@ mod tests {
                 let saved = mob_to_nbt(
                     &mob,
                     &test_base([0; 4], Vec3::ZERO),
+                    synced.read(),
                     Some(&raw),
                     None,
                     |_| None,
@@ -1731,6 +1749,7 @@ mod tests {
             let saved = mob_to_nbt(
                 &mob,
                 &test_base([0; 4], Vec3::ZERO),
+                synced.read(),
                 None,
                 None,
                 |_| None,
@@ -1758,7 +1777,8 @@ mod tests {
             let mut mob = Mob::new(kind, 0.0);
             mob.extra.age = -123;
             mob.extra.forced_age = 19;
-            mob.extra.age_locked = true;
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
+            assert!(synced.set_age_locked(true));
             let raw = Tag::compound([
                 ("Age", Tag::Int(37)),
                 ("ForcedAge", Tag::Int(99)),
@@ -1769,6 +1789,7 @@ mod tests {
                 let saved = mob_to_nbt(
                     &mob,
                     &test_base([0; 4], Vec3::ZERO),
+                    synced.read(),
                     base,
                     None,
                     |_| None,
@@ -1824,7 +1845,7 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
                 ("Variant", Tag::Int(loaded)),
             ]);
-            let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
+            let (_, mut m, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
             if let Some(coat) = change {
                 m.extra.variant = coat;
             }
@@ -1832,6 +1853,7 @@ mod tests {
                 mob_to_nbt(
                     &m,
                     &test_base([0; 4], Vec3::ZERO),
+                    synced.read(),
                     Some(&raw),
                     None,
                     |_| None,
@@ -1925,12 +1947,13 @@ mod tests {
                 ]),
             ),
         ]);
-        let m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
+        let (_, m, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
         assert_eq!(m.extra.body_id(), Some("minecraft:diamond_horse_armor"));
         assert_eq!(m.extra.head_id(), Some("minecraft:iron_helmet"));
         let saved = mob_to_nbt(
             &m,
             &test_base([0; 4], Vec3::ZERO),
+            synced.read(),
             Some(&raw),
             None,
             |_| None,
@@ -1952,10 +1975,7 @@ mod tests {
     /// bat wakes. Saved without the loaded compound, so the bat itself keeps it.
     #[test]
     fn a_bat_saves_its_whole_flags_byte() {
-        let mut kind = crate::mobs::sensor_scan_tests::kind();
-        let ty = Arc::make_mut(&mut kind);
-        ty.id = "minecraft:bat".into();
-        ty.species = crate::mobs::Species::Bat;
+        let kind = kind_as("minecraft:bat", crate::mobs::Species::Bat);
         let types = [("minecraft:bat".into(), kind)].into();
         let load = |flags: i8| {
             let raw = Tag::compound([
@@ -1963,12 +1983,14 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
                 ("BatFlags", Tag::Byte(flags)),
             ]);
-            mob_from_nbt(&raw, &types, 1, None).unwrap().1
+            let (_, m, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
+            (m, synced)
         };
-        let saved = |m: &Mob| {
+        let saved = |(m, synced): &(Mob, MobSyncedWork)| {
             mob_to_nbt(
                 m,
                 &test_base([0; 4], Vec3::ZERO),
+                synced.read(),
                 None,
                 None,
                 |_| None,
@@ -1979,8 +2001,8 @@ mod tests {
         };
         assert_eq!(saved(&load(6)), Some(Tag::Byte(6)));
         let mut m = load(-1);
-        assert!(crate::mobs::bat::resting(&m));
-        crate::mobs::bat::set_resting(&mut m, false);
+        assert!(crate::mobs::bat::resting(&m.0));
+        crate::mobs::bat::set_resting(&mut m.0, false);
         assert_eq!(saved(&m), Some(Tag::Byte(-2)));
     }
 
@@ -2001,11 +2023,12 @@ mod tests {
                     .into_iter()
                     .chain(loaded.map(|b| ("EatingHaystack", Tag::Byte(b)))),
             );
-            let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
+            let (_, mut m, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
             m.extra.flag |= eat;
             mob_to_nbt(
                 &m,
                 &test_base([0; 4], Vec3::ZERO),
+                synced.read(),
                 Some(&raw),
                 None,
                 |_| None,
@@ -2049,12 +2072,13 @@ mod tests {
                 )]),
             ),
         ]);
-        let mut m = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
+        let (_, mut m, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
         assert_eq!(m.extra.body_id(), Some("minecraft:oak_planks"));
         m.extra.set_body_stack(None);
         let saved = mob_to_nbt(
             &m,
             &test_base([0; 4], Vec3::ZERO),
+            synced.read(),
             Some(&raw),
             None,
             |_| None,
@@ -2135,7 +2159,7 @@ mod tests {
         }
     }
 
-    fn fused_creeper(fuse: Option<i16>) -> (EntityBase, Mob, Tag) {
+    fn fused_creeper(fuse: Option<i16>) -> (EntityBase, Mob, MobSyncedWork, Tag) {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let ty = Arc::make_mut(&mut kind);
         ty.id = "minecraft:creeper".into();
@@ -2151,8 +2175,8 @@ mod tests {
         if let (Some(fuse), Tag::Compound(c)) = (fuse, &mut tag) {
             c.insert("Fuse".into(), Tag::Short(fuse));
         }
-        let (base, mob) = mob_from_nbt(&tag, &types, 1, None).unwrap();
-        (base, mob, tag)
+        let (base, mob, synced) = mob_from_nbt(&tag, &types, 1, None).unwrap();
+        (base, mob, synced, tag)
     }
 
     #[test]
@@ -2164,10 +2188,10 @@ mod tests {
             (Some(0), 1),
             (Some(-1), 1),
         ] {
-            let (base, mut mob, raw) = fused_creeper(fuse);
+            let (base, mut mob, synced, raw) = fused_creeper(fuse);
             let mut events = Vec::new();
             for tick in 1..=boundary {
-                crate::mobs::hostile::creeper_tick(&mut mob, &base, &mut events);
+                crate::mobs::hostile::creeper_tick(&mut mob, &base, synced.read(), &mut events);
                 assert_eq!(mob.removed, tick == boundary, "Fuse={fuse:?}, tick={tick}");
             }
             assert_eq!(
@@ -2178,7 +2202,15 @@ mod tests {
                 1
             );
             mob.max_swell = 7;
-            let saved = mob_to_nbt(&mob, &base, Some(&raw), None, |_| None, &Default::default());
+            let saved = mob_to_nbt(
+                &mob,
+                &base,
+                synced.read(),
+                Some(&raw),
+                None,
+                |_| None,
+                &Default::default(),
+            );
             assert_eq!(saved.get("Fuse"), Some(&Tag::Short(7)));
         }
     }
@@ -2188,10 +2220,10 @@ mod tests {
     /// and `addAdditionalSaveData` writes the value back as a byte.
     #[test]
     fn creeper_explosion_radius_nbt_sizes_the_blast_and_saves() {
-        let blast = |mob: &mut Mob, base: &EntityBase| -> f32 {
+        let blast = |mob: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>| -> f32 {
             let mut events = Vec::new();
             mob.max_swell = 1;
-            crate::mobs::hostile::creeper_tick(mob, base, &mut events);
+            crate::mobs::hostile::creeper_tick(mob, base, synced, &mut events);
             events
                 .iter()
                 .find_map(|e| match e {
@@ -2209,7 +2241,7 @@ mod tests {
             // getByteOr takes any numeric tag, narrowed to a byte.
             (Some(Tag::Long(300)), false, 44.0),
         ] {
-            let (_, template, raw) = fused_creeper(None);
+            let (_, template, _, raw) = fused_creeper(None);
             let mut tag = raw.clone();
             if let Tag::Compound(c) = &mut tag {
                 if let Some(radius) = radius.clone() {
@@ -2218,15 +2250,23 @@ mod tests {
                 c.insert("powered".into(), Tag::Byte(i8::from(powered)));
             }
             let types = [("minecraft:creeper".into(), template.kind.clone())].into();
-            let (base, mut mob) = mob_from_nbt(&tag, &types, 1, None).unwrap();
-            let saved = mob_to_nbt(&mob, &base, Some(&raw), None, |_| None, &Default::default());
+            let (base, mut mob, synced) = mob_from_nbt(&tag, &types, 1, None).unwrap();
+            let saved = mob_to_nbt(
+                &mob,
+                &base,
+                synced.read(),
+                Some(&raw),
+                None,
+                |_| None,
+                &Default::default(),
+            );
             assert_eq!(
                 saved.get("ExplosionRadius"),
                 Some(&Tag::Byte(expected as i8 / if powered { 2 } else { 1 })),
                 "{radius:?} powered={powered}"
             );
             assert_eq!(
-                blast(&mut mob, &base),
+                blast(&mut mob, &base, synced.read()),
                 expected,
                 "{radius:?} powered={powered}"
             );
@@ -2238,9 +2278,10 @@ mod tests {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
         for (fuse, expected) in [(Some(1), -4), (None, 25), (Some(40), 35)] {
-            let (mut base, mut mob, _) = fused_creeper(fuse);
+            let (mut base, mut mob, mut synced, _) = fused_creeper(fuse);
             mob.cause_fall_damage_from(
                 &mut base,
+                &mut synced,
                 crate::test_resources::server_loop_context(),
                 level,
                 100.0,
@@ -2290,12 +2331,13 @@ mod tests {
             ("Pos", doubles(&[0.0, 100.0, 0.0])),
             ("VillagerData", data.clone()),
         ]);
-        let mob = mob_from_nbt(&tag, &types, 7, None).unwrap().1;
+        let (_, mob, synced) = mob_from_nbt(&tag, &types, 7, None).unwrap();
         assert_eq!(villager_data(&mob), data);
         assert_eq!(mob.extra.profession.index(), None);
         let saved = mob_to_nbt(
             &mob,
             &test_base([0; 4], Vec3::ZERO),
+            synced.read(),
             None,
             None,
             |_| None,
@@ -2374,13 +2416,16 @@ mod tests {
                 ("NoAI", Tag::Byte(1)),
                 ("VillagerData", data.clone()),
             ]);
-            let mob = mob_from_nbt(&tag, &types, 7, None).unwrap().1;
+            let (_, mob, synced) = mob_from_nbt(&tag, &types, 7, None).unwrap();
             assert_eq!(villager_data(&mob), data);
-            assert_eq!(mob.command_name().translation_key(), Some(key));
-            put(&mut tag, "CustomName", string("Ada"));
-            let named = mob_from_nbt(&tag, &types, 8, None).unwrap().1;
             assert_eq!(
-                named.command_name().component(),
+                crate::mobs::villager::command_name(&mob, synced.read()).translation_key(),
+                Some(key)
+            );
+            put(&mut tag, "CustomName", string("Ada"));
+            let (_, named, synced) = mob_from_nbt(&tag, &types, 8, None).unwrap();
+            assert_eq!(
+                crate::mobs::villager::command_name(&named, synced.read()).component(),
                 crate::text::Text::literal("Ada").component()
             );
         }
@@ -2408,9 +2453,13 @@ mod tests {
             def.species = species;
             let mut mob = Mob::new(kind, 0.0);
             mob.extra.variant2 = 4;
-            assert_eq!(mob.command_name().translation_key(), Some(key));
-            mob.custom_name = Some("Ada".into());
-            assert_eq!(mob.command_name().plain(), "Ada");
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
+            let name = |mob: &Mob, synced: &MobSyncedWork| {
+                crate::mobs::villager::command_name(mob, synced.read())
+            };
+            assert_eq!(name(&mob, &synced).translation_key(), Some(key));
+            synced.set_custom_name(Some(SlotComponent(sunrise_protocol::text::literal("Ada"))));
+            assert_eq!(name(&mob, &synced).plain(), "Ada");
         }
     }
 
@@ -2431,9 +2480,9 @@ mod tests {
         };
         for id in ["cow", ":cow", "minecraft:cow", "test:cow"] {
             let tag = Tag::compound([("id", string(id)), ("Pos", pos()), ("NoAI", Tag::Byte(1))]);
-            let (base, mob) = mob_from_nbt(&tag, &types, 7, None).expect(id);
+            let (base, _, synced) = mob_from_nbt(&tag, &types, 7, None).expect(id);
             assert_eq!(base.position(), Vec3::new(4.5, 220.0, 6.5));
-            assert!(mob.no_ai);
+            assert!(synced.no_ai());
         }
         let unknown = Tag::compound([("id", string("other:cow")), ("Pos", pos())]);
         assert!(mob_from_nbt(&unknown, &types, 8, None).is_none());
@@ -3265,14 +3314,15 @@ mod tests {
                     put(&mut raw, key, value.clone());
                 }
             }
-            let loaded = mob_from_nbt(&raw, &types, 7, None).unwrap().1;
-            assert_eq!(loaded.no_ai, expected, "NoAI {input:?}");
+            let (_, loaded, synced) = mob_from_nbt(&raw, &types, 7, None).unwrap();
+            assert_eq!(synced.no_ai(), expected, "NoAI {input:?}");
             assert_eq!(loaded.can_pick_up_loot(), expected, "pickup {input:?}");
-            assert!(loaded.no_gravity);
+            assert!(synced.no_gravity());
             for source in [None, Some(&raw)] {
                 let saved = mob_to_nbt(
                     &loaded,
                     &test_base([45, 0, 0, 1], Vec3::ZERO),
+                    synced.read(),
                     source,
                     None,
                     |_| None,
@@ -3300,10 +3350,7 @@ mod tests {
     /// (byte 0) is a lost horn, as `0b` is.
     #[test]
     fn a_goats_horn_flags_are_read_as_bytes() {
-        let mut kind = crate::mobs::sensor_scan_tests::kind();
-        let ty = Arc::make_mut(&mut kind);
-        ty.id = "minecraft:goat".into();
-        ty.species = crate::mobs::Species::Goat;
+        let kind = kind_as("minecraft:goat", crate::mobs::Species::Goat);
         let types = [("minecraft:goat".into(), kind)].into();
         let lost = |left: Option<Tag>| {
             let mut fields = vec![
@@ -3311,11 +3358,11 @@ mod tests {
                 ("Pos", doubles(&[4.5, 220.0, 4.5])),
             ];
             fields.extend(left.map(|v| ("HasLeftHorn", v)));
-            mob_from_nbt(&Tag::compound(fields), &types, 1, None)
+            let synced = mob_from_nbt(&Tag::compound(fields), &types, 1, None)
                 .unwrap()
-                .1
-                .extra
-                .lost_horns
+                .2;
+            let horns = synced.species().and_then(|s| s.horns()).unwrap();
+            horns.map(|has| !has)
         };
         assert_eq!(lost(None), [false, false]);
         assert_eq!(lost(Some(Tag::Byte(1))), [false, false]);
@@ -3380,13 +3427,15 @@ mod tests {
                             &Default::default(),
                         ),
                         "minecraft:pig" => {
-                            let mut mob = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
+                            let (_, mut mob, mut synced) =
+                                mob_from_nbt(&raw, &types, 1, None).unwrap();
                             // The writer must use live state, even opposite stale raw values.
-                            mob.no_ai = input != Some(1);
+                            synced.set_no_ai(input != Some(1));
                             mob.persistent = input != Some(1);
                             mob_to_nbt(
                                 &mob,
                                 &test_base(uuid, Vec3::new(4.5, 200.0, 4.5)),
+                                synced.read(),
                                 source,
                                 None,
                                 |_| None,
@@ -3484,17 +3533,18 @@ mod tests {
                     put(&mut raw, key, value.clone());
                 }
             }
-            let mob = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
+            let (_, mob, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
             assert_eq!(
                 (mob.extra.age, mob.extra.forced_age, mob.extra.in_love),
                 (expected, expected, expected),
                 "{input:?}"
             );
-            assert!(mob.no_ai && mob.no_gravity && mob.extra.age_locked);
+            assert!(synced.no_ai() && synced.no_gravity() && synced.age_locked());
             for source in [None, Some(&raw)] {
                 let saved = mob_to_nbt(
                     &mob,
                     &test_base([0, 0, 0, 55], Vec3::ZERO),
+                    synced.read(),
                     source,
                     None,
                     |_| None,
@@ -3543,7 +3593,7 @@ mod tests {
                 ("NoGravity", Tag::Byte(1)),
                 ("InLove", input),
             ]);
-            let mob = mob_from_nbt(&raw, &types, 1, None).unwrap().1;
+            let (_, mob, synced) = mob_from_nbt(&raw, &types, 1, None).unwrap();
             assert_eq!(mob.extra.in_love, expected);
             // Query snapshots and saves both write the live field as an int,
             // regardless of whether there is an old compound to preserve.
@@ -3551,6 +3601,7 @@ mod tests {
                 let mut saved = mob_to_nbt(
                     &mob,
                     &test_base([0, 0, 0, 1], Vec3::ZERO),
+                    synced.read(),
                     old,
                     None,
                     |_| None,
@@ -3560,11 +3611,12 @@ mod tests {
                 if let Tag::Compound(map) = &mut saved {
                     map.remove_str("InLove");
                 }
-                let cleared = mob_from_nbt(&saved, &types, 2, None).unwrap().1;
+                let (_, cleared, cleared_synced) = mob_from_nbt(&saved, &types, 2, None).unwrap();
                 assert_eq!(cleared.extra.in_love, 0);
                 let saved = mob_to_nbt(
                     &cleared,
                     &test_base([0, 0, 0, 1], Vec3::ZERO),
+                    cleared_synced.read(),
                     Some(&saved),
                     None,
                     |_| None,
@@ -4089,14 +4141,15 @@ fn write_axolotl_memories(m: &Mob, map: &mut EntityTagWriter) {
 }
 /// Saved variants and fish/axolotl bucket flags. Missing variants use a
 /// medium salmon or index 0; a missing bucket flag is false.
-fn read_variant(m: &mut Mob, tag: &Tag) {
+fn read_variant(m: &mut Mob, synced: &mut MobSyncedWork, tag: &Tag) {
     use crate::mobs::Species as S;
     // AbstractFish/Axolotl: false when absent. Tadpole.setFromBucket ignores the input.
     if matches!(
         m.species(),
         S::Cod | S::Salmon | S::Pufferfish | S::TropicalFish | S::Axolotl
-    ) {
-        m.extra.from_bucket = flag(tag, "FromBucket");
+    ) && let Some(species) = synced.species_mut()
+    {
+        species.set_from_bucket(flag(tag, "FromBucket"));
     }
     let int = |key| number(tag.get(key)).unwrap_or(0) as i32;
     match m.species() {
@@ -4185,8 +4238,8 @@ pub const TROPICAL_PATTERNS: [&str; 12] = [
 ];
 /// `Bucketable.saveDefaultDataToBucketTag`, with the age an axolotl and a
 /// tadpole add (`saveToBucketTag`).
-pub fn bucket_data(m: &Mob) -> Tag {
-    let mut data = Tag::compound([("Health", Tag::Float(m.health.to_bits()))]);
+pub fn bucket_data(m: &Mob, synced: MobSyncedRef<'_>) -> Tag {
+    let mut data = Tag::compound([("Health", Tag::Float(synced.health().to_bits()))]);
     if matches!(
         m.species(),
         crate::mobs::Species::Axolotl | crate::mobs::Species::Tadpole
@@ -4195,14 +4248,14 @@ pub fn bucket_data(m: &Mob) -> Tag {
         put(
             &mut data,
             "AgeLocked",
-            Tag::Byte(i8::from(m.extra.age_locked)),
+            Tag::Byte(i8::from(synced.age_locked())),
         );
     }
     for (key, on) in [
-        ("NoAI", m.no_ai),
-        ("Silent", m.silent),
-        ("NoGravity", m.no_gravity),
-        ("Glowing", m.glowing),
+        ("NoAI", synced.no_ai()),
+        ("Silent", synced.silent()),
+        ("NoGravity", synced.no_gravity()),
+        ("Glowing", m.has_glowing_tag),
         ("Invulnerable", m.invulnerable_flag),
         ("PersistenceRequired", m.persistent),
     ] {
@@ -4219,18 +4272,18 @@ pub fn bucket_data(m: &Mob) -> Tag {
         put(
             &mut data,
             "age_locked",
-            Tag::Byte(i8::from(m.extra.age_locked)),
+            Tag::Byte(i8::from(synced.age_locked())),
         );
     }
     data
 }
-pub fn bucket_components(m: &Mob) -> crate::item_data::StackData {
+pub fn bucket_components(m: &Mob, synced: MobSyncedRef<'_>) -> crate::item_data::StackData {
     let mut data = crate::item_data::StackData::default();
-    data.custom_name = m
-        .custom_name
-        .as_ref()
-        .map(|name| Tag::String(name.as_str().into()));
-    data.set_other("minecraft:bucket_entity_data", Some(bucket_data(m)));
+    data.custom_name = synced
+        .custom_name()
+        .and_then(decode_custom_name_text)
+        .map(|name| Tag::String(name.plain().as_str().into()));
+    data.set_other("minecraft:bucket_entity_data", Some(bucket_data(m, synced)));
     // SulfurCube.saveToBucketTag: the body block, when it has one.
     if m.species() == crate::mobs::Species::SulfurCube
         && let Some(body) = m.extra.body_stack()
@@ -4275,12 +4328,17 @@ pub fn bucket_components(m: &Mob) -> crate::item_data::StackData {
 /// `applyImplicitComponents`: a bucket's contents (`MobBucketItem.spawn`) and
 /// a spawn egg (`PostSpawnProcessor.apply`) both land here. Vanilla applies
 /// these after `finalizeSpawn`, so a component wins over the biome variant.
-pub fn apply_item_components(m: &mut Mob, base: &EntityBase, stack: &crate::items::ItemStack) {
+pub fn apply_item_components(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: &mut MobSyncedWork,
+    stack: &crate::items::ItemStack,
+) {
     let Some(components) = stack.data() else {
         return;
     };
     if let Some(name) = stack.custom_name() {
-        m.custom_name = Some(name);
+        synced.set_custom_name(Some(SlotComponent(sunrise_protocol::text::literal(&name))));
     }
     if m.species() == crate::mobs::Species::SulfurCube
         && let Some(body) = components.template_stack("minecraft:sulfur_cube_content")
@@ -4292,25 +4350,30 @@ pub fn apply_item_components(m: &mut Mob, base: &EntityBase, stack: &crate::item
             m.extra.age = v as i32;
         }
         if let Some(v) = number(data.get("AgeLocked")) {
-            m.extra.age_locked = v != 0;
+            synced.set_age_locked(v != 0);
         }
         // Keep old Sunrise buckets readable; the modern component below takes precedence.
         if let Some(v) = number(data.get("Variant")) {
             m.extra.variant = v as u8;
         }
         if let Some(v) = float(data.get("Health")) {
-            m.health = v as f32;
+            synced.set_health(v as f32);
         }
-        for (key, flag) in [
-            ("NoAI", &mut m.no_ai),
-            ("Silent", &mut m.silent),
-            ("NoGravity", &mut m.no_gravity),
-            ("Glowing", &mut m.glowing),
-            ("Invulnerable", &mut m.invulnerable_flag),
-        ] {
-            if let Some(v) = number(data.get(key)) {
-                *flag = v != 0;
-            }
+        let on = |key| number(data.get(key)).map(|v| v != 0);
+        if let Some(v) = on("NoAI") {
+            synced.set_no_ai(v);
+        }
+        if let Some(v) = on("Silent") {
+            synced.set_silent(v);
+        }
+        if let Some(v) = on("NoGravity") {
+            synced.set_no_gravity(v);
+        }
+        if let Some(v) = on("Glowing") {
+            m.has_glowing_tag = v;
+        }
+        if let Some(v) = on("Invulnerable") {
+            m.invulnerable_flag = v;
         }
         m.persistent |= flag(data, "PersistenceRequired");
         if m.species() == crate::mobs::Species::Axolotl {
@@ -4405,86 +4468,83 @@ pub fn apply_item_components(m: &mut Mob, base: &EntityBase, stack: &crate::item
 /// (`Pig`/`Cow`/`Chicken`/`Wolf`/`Cat`/`Frog`/`ZombieNautilus.applyImplicitComponents`)
 /// against the world's `VariantTables`.
 pub fn apply_item_variant_components(
-    m: &mut Mob,
+    m: &Mob,
+    synced: &mut MobSyncedWork,
     stack: &crate::items::ItemStack,
     variants: &crate::mobs::variants::VariantTables,
 ) {
     let Some(components) = stack.data() else {
         return;
     };
+    let Some(s) = synced.species_mut() else {
+        return;
+    };
+    let named = |key: &str| text(components.other(key));
     match m.species() {
         crate::mobs::Species::Wolf => {
-            if let Some(name) = text(components.other("minecraft:wolf/variant"))
-                && let Some(r) = variants.wolf.lookup(&name)
+            if let Some(r) = named("minecraft:wolf/variant").and_then(|n| variants.wolf.lookup(&n))
             {
-                m.extra.wolf_variant = Some(r);
+                s.set_wolf_variant(r);
             }
-            if let Some(name) = text(components.other("minecraft:wolf/sound_variant"))
-                && let Some(r) = variants.wolf_sound.lookup(&name)
+            if let Some(r) =
+                named("minecraft:wolf/sound_variant").and_then(|n| variants.wolf_sound.lookup(&n))
             {
-                m.extra.wolf_sound_variant = Some(r);
+                s.set_wolf_sound_variant(r);
             }
         }
         crate::mobs::Species::Cat => {
-            if let Some(name) = text(components.other("minecraft:cat/variant"))
-                && let Some(r) = variants.cat.lookup(&name)
-            {
-                m.extra.cat_variant = Some(r);
+            if let Some(r) = named("minecraft:cat/variant").and_then(|n| variants.cat.lookup(&n)) {
+                s.set_cat_variant(r);
             }
-            if let Some(name) = text(components.other("minecraft:cat/sound_variant"))
-                && let Some(r) = variants.cat_sound.lookup(&name)
+            if let Some(r) =
+                named("minecraft:cat/sound_variant").and_then(|n| variants.cat_sound.lookup(&n))
             {
-                m.extra.cat_sound_variant = Some(r);
+                s.set_cat_sound_variant(r);
             }
         }
         crate::mobs::Species::Pig => {
-            if let Some(name) = text(components.other("minecraft:pig/variant"))
-                && let Some(r) = variants.pig.lookup(&name)
-            {
-                m.extra.pig_variant = Some(r);
+            if let Some(r) = named("minecraft:pig/variant").and_then(|n| variants.pig.lookup(&n)) {
+                s.set_pig_variant(r);
             }
-            if let Some(name) = text(components.other("minecraft:pig/sound_variant"))
-                && let Some(r) = variants.pig_sound.lookup(&name)
+            if let Some(r) =
+                named("minecraft:pig/sound_variant").and_then(|n| variants.pig_sound.lookup(&n))
             {
-                m.extra.pig_sound_variant = Some(r);
+                s.set_pig_sound_variant(r);
             }
         }
         crate::mobs::Species::Cow => {
-            if let Some(name) = text(components.other("minecraft:cow/variant"))
-                && let Some(r) = variants.cow.lookup(&name)
-            {
-                m.extra.cow_variant = Some(r);
+            if let Some(r) = named("minecraft:cow/variant").and_then(|n| variants.cow.lookup(&n)) {
+                s.set_cow_variant(r);
             }
-            if let Some(name) = text(components.other("minecraft:cow/sound_variant"))
-                && let Some(r) = variants.cow_sound.lookup(&name)
+            if let Some(r) =
+                named("minecraft:cow/sound_variant").and_then(|n| variants.cow_sound.lookup(&n))
             {
-                m.extra.cow_sound_variant = Some(r);
+                s.set_cow_sound_variant(r);
             }
         }
         crate::mobs::Species::Chicken => {
-            if let Some(name) = text(components.other("minecraft:chicken/variant"))
-                && let Some(r) = variants.chicken.lookup(&name)
+            if let Some(r) =
+                named("minecraft:chicken/variant").and_then(|n| variants.chicken.lookup(&n))
             {
-                m.extra.chicken_variant = Some(r);
+                s.set_chicken_variant(r);
             }
-            if let Some(name) = text(components.other("minecraft:chicken/sound_variant"))
-                && let Some(r) = variants.chicken_sound.lookup(&name)
+            if let Some(r) = named("minecraft:chicken/sound_variant")
+                .and_then(|n| variants.chicken_sound.lookup(&n))
             {
-                m.extra.chicken_sound_variant = Some(r);
+                s.set_chicken_sound_variant(r);
             }
         }
         crate::mobs::Species::Frog => {
-            if let Some(name) = text(components.other("minecraft:frog/variant"))
-                && let Some(r) = variants.frog.lookup(&name)
+            if let Some(r) = named("minecraft:frog/variant").and_then(|n| variants.frog.lookup(&n))
             {
-                m.extra.frog_variant = Some(r);
+                s.set_frog_variant(r);
             }
         }
         crate::mobs::Species::ZombieNautilus => {
-            if let Some(name) = text(components.other("minecraft:zombie_nautilus/variant"))
-                && let Some(r) = variants.zombie_nautilus.lookup(&name)
+            if let Some(r) = named("minecraft:zombie_nautilus/variant")
+                .and_then(|n| variants.zombie_nautilus.lookup(&n))
             {
-                m.extra.zombie_nautilus_variant = Some(r);
+                s.set_zombie_nautilus_variant(r);
             }
         }
         _ => {}
@@ -4495,61 +4555,106 @@ pub fn apply_item_variant_components(
 /// `VariantTables` (`VariantUtils.readVariant` +
 /// `Wolf`/`Cat`/`Pig`/`Cow`/`Chicken`/`Frog`/`ZombieNautilus.readAdditionalSaveData`).
 /// Missing or unknown ids leave the vanilla default (`getDefaultOrAny`).
-pub fn read_mob_variants(m: &mut Mob, tag: &Tag, variants: &crate::mobs::variants::VariantTables) {
+pub fn read_mob_variants(
+    m: &Mob,
+    synced: &mut MobSyncedWork,
+    tag: &Tag,
+    variants: &crate::mobs::variants::VariantTables,
+) {
+    let Some(s) = synced.species_mut() else {
+        return;
+    };
+    let saved = |key: &str| text(tag.get(key));
     match m.species() {
         crate::mobs::Species::Wolf => {
-            m.extra.wolf_variant = text(tag.get("variant"))
+            if let Some(r) = saved("variant")
                 .and_then(|v| variants.wolf.lookup(&v))
-                .or_else(|| variants.wolf.default_or_any("minecraft:pale"));
-            m.extra.wolf_sound_variant = text(tag.get("sound_variant"))
+                .or_else(|| variants.wolf.default_or_any("minecraft:pale"))
+            {
+                s.set_wolf_variant(r);
+            }
+            if let Some(r) = saved("sound_variant")
                 .and_then(|v| variants.wolf_sound.lookup(&v))
-                .or_else(|| variants.wolf_sound.default_or_any("minecraft:classic"));
+                .or_else(|| variants.wolf_sound.default_or_any("minecraft:classic"))
+            {
+                s.set_wolf_sound_variant(r);
+            }
         }
         crate::mobs::Species::Cat => {
-            m.extra.cat_variant = text(tag.get("variant"))
+            if let Some(r) = saved("variant")
                 .and_then(|v| variants.cat.lookup(&v))
-                .or_else(|| variants.cat.default_or_any("minecraft:black"));
-            m.extra.cat_sound_variant = text(tag.get("sound_variant"))
+                .or_else(|| variants.cat.default_or_any("minecraft:black"))
+            {
+                s.set_cat_variant(r);
+            }
+            if let Some(r) = saved("sound_variant")
                 .and_then(|v| variants.cat_sound.lookup(&v))
-                .or_else(|| variants.cat_sound.default_or_any("minecraft:classic"));
+                .or_else(|| variants.cat_sound.default_or_any("minecraft:classic"))
+            {
+                s.set_cat_sound_variant(r);
+            }
         }
         crate::mobs::Species::Pig => {
-            m.extra.pig_variant = text(tag.get("variant"))
+            if let Some(r) = saved("variant")
                 .and_then(|v| variants.pig.lookup(&v))
-                .or_else(|| variants.pig.default_or_any("minecraft:temperate"));
-            m.extra.pig_sound_variant = text(tag.get("sound_variant"))
+                .or_else(|| variants.pig.default_or_any("minecraft:temperate"))
+            {
+                s.set_pig_variant(r);
+            }
+            if let Some(r) = saved("sound_variant")
                 .and_then(|v| variants.pig_sound.lookup(&v))
-                .or_else(|| variants.pig_sound.default_or_any("minecraft:classic"));
+                .or_else(|| variants.pig_sound.default_or_any("minecraft:classic"))
+            {
+                s.set_pig_sound_variant(r);
+            }
         }
         crate::mobs::Species::Cow => {
-            m.extra.cow_variant = text(tag.get("variant"))
+            if let Some(r) = saved("variant")
                 .and_then(|v| variants.cow.lookup(&v))
-                .or_else(|| variants.cow.default_or_any("minecraft:temperate"));
-            m.extra.cow_sound_variant = text(tag.get("sound_variant"))
+                .or_else(|| variants.cow.default_or_any("minecraft:temperate"))
+            {
+                s.set_cow_variant(r);
+            }
+            if let Some(r) = saved("sound_variant")
                 .and_then(|v| variants.cow_sound.lookup(&v))
-                .or_else(|| variants.cow_sound.default_or_any("minecraft:classic"));
+                .or_else(|| variants.cow_sound.default_or_any("minecraft:classic"))
+            {
+                s.set_cow_sound_variant(r);
+            }
         }
         crate::mobs::Species::Chicken => {
-            m.extra.chicken_variant = text(tag.get("variant"))
+            if let Some(r) = saved("variant")
                 .and_then(|v| variants.chicken.lookup(&v))
-                .or_else(|| variants.chicken.default_or_any("minecraft:temperate"));
-            m.extra.chicken_sound_variant = text(tag.get("sound_variant"))
+                .or_else(|| variants.chicken.default_or_any("minecraft:temperate"))
+            {
+                s.set_chicken_variant(r);
+            }
+            if let Some(r) = saved("sound_variant")
                 .and_then(|v| variants.chicken_sound.lookup(&v))
-                .or_else(|| variants.chicken_sound.default_or_any("minecraft:classic"));
+                .or_else(|| variants.chicken_sound.default_or_any("minecraft:classic"))
+            {
+                s.set_chicken_sound_variant(r);
+            }
         }
         crate::mobs::Species::Frog => {
-            m.extra.frog_variant = text(tag.get("variant"))
+            if let Some(r) = saved("variant")
                 .and_then(|v| variants.frog.lookup(&v))
-                .or_else(|| variants.frog.default_or_any("minecraft:temperate"));
+                .or_else(|| variants.frog.default_or_any("minecraft:temperate"))
+            {
+                s.set_frog_variant(r);
+            }
         }
         crate::mobs::Species::ZombieNautilus => {
-            m.extra.zombie_nautilus_variant = text(tag.get("variant"))
+            if let Some(r) = saved("variant")
                 .and_then(|v| variants.zombie_nautilus.lookup(&v))
                 .or_else(|| {
                     variants
                         .zombie_nautilus
                         .default_or_any("minecraft:temperate")
-                });
+                })
+            {
+                s.set_zombie_nautilus_variant(r);
+            }
         }
         _ => {}
     }
@@ -4562,10 +4667,10 @@ pub fn mob_from_nbt_with_variants(
     id: u32,
     registry: Option<&BlockRegistry>,
     variants: &crate::mobs::variants::VariantTables,
-) -> Option<(EntityBase, Mob)> {
-    let (base, mut mob) = mob_from_nbt(tag, types, id, registry)?;
-    read_mob_variants(&mut mob, tag, variants);
-    Some((base, mob))
+) -> Option<(EntityBase, Mob, MobSyncedWork)> {
+    let (base, mob, mut synced) = mob_from_nbt(tag, types, id, registry)?;
+    read_mob_variants(&mob, &mut synced, tag, variants);
+    Some((base, mob, synced))
 }
 
 #[cfg(test)]

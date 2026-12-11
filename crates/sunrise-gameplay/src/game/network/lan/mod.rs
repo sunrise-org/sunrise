@@ -1588,6 +1588,9 @@ impl crate::game::ServerGame<'_> {
             else {
                 continue;
             };
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(store, key) else {
+                continue;
+            };
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
@@ -1633,7 +1636,7 @@ impl crate::game::ServerGame<'_> {
             e.leash = leash;
             let untracked = !hub.tracks(lp.lv.hub_level(), e.id);
             pack_synced_data(store, key, untracked, e);
-            self.fill_mob_state(lp, m, hub, player_entity(), &mut speeds, e);
+            self.fill_mob_state(lp, m, synced, hub, player_entity(), &mut speeds, e);
             let Some(host) = self.server.lan.as_mut() else {
                 return;
             };
@@ -3915,8 +3918,11 @@ impl crate::game::ServerGame<'_> {
             let Some(base) = lp.common.lv.store.base(key) else {
                 continue;
             };
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
             let id = base.id.get();
-            let dead = !m.alive();
+            let dead = !synced.alive();
             let old = host.mob_state.get(&dim).and_then(|s| s.get(&id)).copied();
             let at = [base.position().x, base.position().y, base.position().z];
             // Villager hits already sent their damage in accepted-hit order.
@@ -3956,7 +3962,7 @@ impl crate::game::ServerGame<'_> {
                 host.hub.swing(
                     hub_level,
                     id as i32,
-                    i32::from(m.swing_is_off_hand()),
+                    i32::from(m.swing_is_off_hand(synced)),
                     at,
                     None,
                     &players,
@@ -4836,10 +4842,10 @@ pub(in crate::game) mod tests {
         spans::record_here(false);
         assert_eq!(notes, vec![(1000.0, "200 x UseItemOn".into())]);
     }
-    #[cfg(test)]
+    #[cfg(any(test, feature = "parity-fixtures"))]
     use sunrise_sim::mobs::Mob;
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "parity-fixtures"))]
     fn put_body(
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -4868,7 +4874,7 @@ pub(in crate::game) mod tests {
         key
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "parity-fixtures"))]
     pub(in crate::game) fn put_mob_key(
         game: &mut crate::game::ServerGame<'_>,
         lp: &mut crate::game::server_side::ServerTurn,

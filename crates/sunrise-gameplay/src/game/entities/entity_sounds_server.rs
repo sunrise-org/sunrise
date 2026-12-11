@@ -75,9 +75,10 @@ impl ServerGame<'_> {
                 removed: false,
             });
         }
-        lv.bodies.mobs.get(key).map(|m| SoundEntityState {
+        let m = lv.bodies.mobs.get(key)?;
+        Some(SoundEntityState {
             position,
-            silent: m.silent,
+            silent: sunrise_sim::mobs::mob_synced_ref(&lv.store, key)?.silent(),
             removed: m.removed,
         })
     }

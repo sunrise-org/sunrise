@@ -2,7 +2,7 @@
 //! arithmetic, the sounds of `Breeze.tick` and `BreezeModel`'s layers. The
 //! brain (`BreezeAi` and its behaviours) is in `monster_brain`.
 use super::{
-    Damage, Mob, MobEvent, MobWorld, Species, Who,
+    Damage, Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who,
     anim::{Poses, State},
     keyframes::Animation,
 };
@@ -116,6 +116,7 @@ pub(super) fn dangerous_block(name: &str) -> bool {
 pub(super) fn jump_vector(
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     target: Vec3,
     max_velocity: f32,
     angle: i32,
@@ -133,7 +134,7 @@ pub(super) fn jump_vector(
     let r2 = d.x * d.x + 0.0 + d.z * d.z;
     let r = r2.sqrt();
     let y = d.y;
-    let g = m.gravity();
+    let g = m.gravity(synced);
     let sin2 = jmath::sin(f64::from(2.0 * angrad));
     let cos_sq = jmath::pow(jmath::cos(f64::from(angrad)), 2.0);
     let (sin, cos) = (jmath::sin(f64::from(angrad)), jmath::cos(f64::from(angrad)));
@@ -190,7 +191,12 @@ fn clear_transition(m: &Mob, w: &MobWorld, from: Vec3, to: Vec3) -> bool {
 }
 /// `LongJump.calculateOptimalJumpVector`: the allowed angles shuffled, the
 /// first that reaches the target.
-pub(super) fn optimal_jump_vector(m: &mut Mob, base: &EntityBase, target: Vec3) -> Option<Vec3> {
+pub(super) fn optimal_jump_vector(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    target: Vec3,
+) -> Option<Vec3> {
     let mut angles = ALLOWED_ANGLES;
     for i in (2..=angles.len()).rev() {
         let j = m.random.next_int_bound(i as i32).unwrap_or(0) as usize;
@@ -199,7 +205,7 @@ pub(super) fn optimal_jump_vector(m: &mut Mob, base: &EntityBase, target: Vec3) 
     let max = 0.058_333_334_f32 * m.attrs.follow_range as f32;
     let v = angles
         .iter()
-        .find_map(|&a| jump_vector(m, base, target, max, a, None))?;
+        .find_map(|&a| jump_vector(m, base, synced, target, max, a, None))?;
     if m.has_effect("minecraft:jump_boost") {
         let amp = m
             .extra
@@ -220,15 +226,21 @@ pub fn discards_friction(m: &Mob) -> bool {
 /// `Breeze.tick` before `super.tick()`: the ground particles the pose asks
 /// for, then the whirl sound clock (`playWhirlSound` is a local sound, heard on
 /// the client only).
-pub fn tick(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if let Some(count) = ground_particle_count(m) {
         emit_ground_particles(m, base, w, count, events);
     }
-    whirl(m, base, events);
+    whirl(m, base, synced, events);
 }
 /// `Breeze.tick`'s sound clock: `soundTick` counts down from a random 1 to 80
 /// and `playWhirlSound` (a local sound) plays when it reaches 0.
-fn whirl(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+fn whirl(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, events: &mut Vec<MobEvent>) {
     if m.extra.vector[2] == 0.0 {
         m.extra.vector[2] = f64::from(m.random.next_int_between_inclusive(1, 80).unwrap_or(1));
     } else {
@@ -238,7 +250,7 @@ fn whirl(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
         let pitch = 0.7 + 0.4 * m.random.next_float();
         let volume = 0.8 + 0.2 * m.random.next_float();
         // An entity-bound sound instance plays only while its entity isn't silent.
-        if !m.silent {
+        if !synced.silent() {
             let p = base.position();
             events.push(MobEvent::LocalSound(
                 "entity.breeze.whirl",
@@ -327,9 +339,14 @@ pub fn ai_step(m: &mut Mob, _base: &EntityBase) {
 /// The sounds a client of a server makes for a breeze itself, since a
 /// server's `playLocalSound` does nothing: `Breeze.tick`'s whirl, then
 /// `Mob.baseTick`'s ambient clock and `Breeze.playAmbientSound`.
-pub fn client_sounds(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
-    whirl(m, base, events);
-    if m.alive() {
+pub fn client_sounds(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
+    whirl(m, base, synced, events);
+    if synced.alive() {
         let roll = m.random.next_int_bound(1000).unwrap_or(999);
         let t = m.ambient_timer;
         m.ambient_timer = m.ambient_timer.wrapping_add(1);
@@ -337,7 +354,7 @@ pub fn client_sounds(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>)
             let ridden = m.rider.is_some();
             m.ambient_timer = m.ambient_interval(ridden).wrapping_neg();
             if let Some(s) = ambient(m)
-                && !m.silent
+                && !synced.silent()
             {
                 let p = base.position();
                 events.push(MobEvent::LocalSound(s, [p.x, p.y, p.z], 1.0, 1.0));
@@ -546,7 +563,7 @@ mod invulnerability_tests {
         let mut fixture = crate::health::TestLevel::new(0);
         let mut level = fixture.level();
         let mut b = test_breeze(1);
-        let initial_health = b.health;
+        let initial_health = b.synced.health();
         assert!(initial_health > 0.0);
 
         // Player attack
@@ -555,25 +572,25 @@ mod invulnerability_tests {
             b.damage(&mut level, 2.0, player_hit),
             "player attack should hurt breeze"
         );
-        assert_eq!(b.health, initial_health - 2.0);
+        assert_eq!(b.synced.health(), initial_health - 2.0);
 
         // Fall damage
         b.invulnerable = 0;
-        let health_before_fall = b.health;
+        let health_before_fall = b.synced.health();
         assert!(
             b.damage(&mut level, 3.0, Damage::fall()),
             "fall damage should hurt breeze"
         );
-        assert_eq!(b.health, health_before_fall - 3.0);
+        assert_eq!(b.synced.health(), health_before_fall - 3.0);
 
         // Generic damage
         b.invulnerable = 0;
-        let health_before_generic = b.health;
+        let health_before_generic = b.synced.health();
         assert!(
             b.damage(&mut level, 1.0, Damage::of(DamageKind::Generic)),
             "generic damage should hurt breeze"
         );
-        assert_eq!(b.health, health_before_generic - 1.0);
+        assert_eq!(b.synced.health(), health_before_generic - 1.0);
     }
 
     /// Scenario 2: Blocking/rejection of disallowed actions:
@@ -584,7 +601,7 @@ mod invulnerability_tests {
         let mut fixture = crate::health::TestLevel::new(0);
         let mut level = fixture.level();
         let mut b = test_breeze(1);
-        let initial_health = b.health;
+        let initial_health = b.synced.health();
 
         // Direct mob attack from another breeze
         let other_breeze_mob = with_species(Damage::mob(2, [0.0, 0.0, 0.0]), Species::Breeze);
@@ -592,7 +609,7 @@ mod invulnerability_tests {
             !b.damage(&mut level, 5.0, other_breeze_mob),
             "breeze should reject damage from another breeze"
         );
-        assert_eq!(b.health, initial_health, "health must not change");
+        assert_eq!(b.synced.health(), initial_health, "health must not change");
 
         // Thrown wind charge or projectile from another breeze
         let other_breeze_proj = Damage {
@@ -607,7 +624,11 @@ mod invulnerability_tests {
             !b.damage(&mut level, 3.0, other_breeze_proj),
             "breeze should reject projectile damage from another breeze"
         );
-        assert_eq!(b.health, initial_health, "health must remain intact");
+        assert_eq!(
+            b.synced.health(),
+            initial_health,
+            "health must remain intact"
+        );
 
         // Directly verify breeze::accepts_damage
         assert!(!accepts_damage(&b.mob, &b.base, &other_breeze_mob));
@@ -621,7 +642,7 @@ mod invulnerability_tests {
         let mut fixture = crate::health::TestLevel::new(0);
         let mut level = fixture.level();
         let mut b = test_breeze(1);
-        let initial_health = b.health;
+        let initial_health = b.synced.health();
 
         // Attack from Zombie
         let zombie_hit = with_species(Damage::mob(5, [0.0, 0.0, 0.0]), Species::Zombie);
@@ -633,7 +654,7 @@ mod invulnerability_tests {
             b.damage(&mut level, 4.0, zombie_hit),
             "breeze must take damage from zombie"
         );
-        assert_eq!(b.health, initial_health - 4.0);
+        assert_eq!(b.synced.health(), initial_health - 4.0);
 
         // Attack from Skeleton
         b.invulnerable = 0;
@@ -646,7 +667,7 @@ mod invulnerability_tests {
             b.damage(&mut level, 2.0, skeleton_hit),
             "breeze must take damage from skeleton"
         );
-        assert_eq!(b.health, initial_health - 6.0);
+        assert_eq!(b.synced.health(), initial_health - 6.0);
     }
 
     /// Scenario 4: Special / edge cases:
@@ -657,7 +678,7 @@ mod invulnerability_tests {
         let mut fixture = crate::health::TestLevel::new(0);
         let mut level = fixture.level();
         let mut b = test_breeze(1);
-        let initial_health = b.health;
+        let initial_health = b.synced.health();
 
         // Self-inflicted damage with no species tag
         let self_hit_no_species = Damage::mob(b.base.id.get(), [0.0, 0.0, 0.0]);
@@ -669,7 +690,7 @@ mod invulnerability_tests {
             !b.damage(&mut level, 5.0, self_hit_no_species),
             "breeze takes no damage from itself"
         );
-        assert_eq!(b.health, initial_health);
+        assert_eq!(b.synced.health(), initial_health);
 
         // Self-inflicted damage with species tag
         let self_hit_with_species = with_species(
@@ -684,7 +705,7 @@ mod invulnerability_tests {
             !b.damage(&mut level, 5.0, self_hit_with_species),
             "breeze takes no damage from itself"
         );
-        assert_eq!(b.health, initial_health);
+        assert_eq!(b.synced.health(), initial_health);
 
         // Invulnerable flag on Mob:
         b.invulnerable_flag = true;
@@ -694,7 +715,7 @@ mod invulnerability_tests {
             !b.damage(&mut level, 5.0, normal_player),
             "invulnerable_flag blocks normal player damage"
         );
-        assert_eq!(b.health, initial_health);
+        assert_eq!(b.synced.health(), initial_health);
 
         // GenericKill bypasses invulnerability flag
         let kill_damage = Damage::of(DamageKind::GenericKill);
@@ -706,7 +727,7 @@ mod invulnerability_tests {
             b.damage(&mut level, 1.0, kill_damage),
             "GenericKill bypasses invulnerability flag"
         );
-        assert_eq!(b.health, initial_health - 1.0);
+        assert_eq!(b.synced.health(), initial_health - 1.0);
 
         // But another Breeze with GenericKill is still rejected by Breeze.isInvulnerableTo
         b.invulnerable = 0;

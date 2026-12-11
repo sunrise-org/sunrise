@@ -1,6 +1,7 @@
 //! Evoker fangs (`EvokerFangs`): rising out of the floor after a delay,
 //! biting what stands on them for 6 damage, sinking back after 22 ticks.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::{lend_mob_synced, mob_read};
 use crate::game::server_side::{ServerAtRef, acting_state::mob_key_of};
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::fangs_common::{Fangs, fang_attack_pitch};
@@ -177,8 +178,8 @@ impl ServerGame<'_> {
         let area = Aabb::new(lo, hi);
         // `EvokerFangs.dealDamageTo`: indirectMagic(fangs, owner) while the owner lives, plain magic once it is gone.
         let owner = mob_key_of(lp, fangs_owner)
-            .and_then(|k| lp.common.lv.bodies.mobs.get(k))
-            .is_some_and(|m| m.alive())
+            .and_then(|k| mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, k))
+            .is_some_and(|r| r.synced.alive())
             .then_some(fangs_owner);
         let bite = move |g: &mut Self, lp: &mut crate::game::server_side::ServerTurn| {
             if let Some(p) = g.player_view(lp)
@@ -259,16 +260,14 @@ impl ServerGame<'_> {
                 continue;
             };
             if base.is_removed()
-                || !lp
-                    .common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(victim_key)
-                    .is_some_and(|m| m.alive())
+                || !mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, victim_key)
+                    .is_some_and(|r| r.synced.alive())
             {
                 continue;
             }
+            let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, victim_key) else {
+                continue;
+            };
             // So `living_knockback` sees who the fangs' owner is and what they hold.
             let attack = self.attack_of_who(lp, attacker);
             let plan = self.prepare_knockback_credit(lp, id as i32, attacker, &attack);
@@ -282,6 +281,7 @@ impl ServerGame<'_> {
             );
             let hurt = victim.damage(
                 &mut base,
+                &mut synced,
                 crate::game::entity_server::damage_level_at!(hit_dim; lp; self, &attack, &mut credit, lend),
                 6.0,
                 sunrise_sim::mobs::Damage {
@@ -299,6 +299,7 @@ impl ServerGame<'_> {
                 },
             );
             self.commit_base(lp, victim_key, &base);
+            self.write_back_mob(lp, victim_key, Some(&synced));
             let Some((victim_key, hurt)) = self.complete_mob_hurt(lp, victim_key, hurt) else {
                 continue;
             };

@@ -167,10 +167,9 @@ pub trait BlockPropsGameExt2<'__sg>: crate::game::SideGame<'__sg> {
     fn mob_portal_eligible(
         &self,
         lp: &crate::game::Turn<Self::TurnSide>,
-        m: &sunrise_sim::mobs::Mob,
-        base: &sunrise_sim::store::base::EntityBase,
+        m: sunrise_sim::mobs::MobRead<'_>,
     ) -> bool {
-        let id = base.id.get();
+        let id = m.base.id.get();
         sunrise_sim::mobs::mob_can_use_portal(m)
             && self.side_entity_vehicle(lp, id).is_none()
             && self.side_player_vehicle(lp) != Some(id)

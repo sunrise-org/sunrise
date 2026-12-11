@@ -1,5 +1,5 @@
 use super::*;
-use crate::mobs::{Species, sensor_scan_tests::kind, warden::AngerManagement};
+use crate::mobs::{MobSyncedWork, Species, sensor_scan_tests::kind, warden::AngerManagement};
 use crate::store::base::EntityBase;
 use std::cell::Cell;
 
@@ -36,10 +36,12 @@ fn a_wardens_anger_round_trips_as_suspect_uuid_pairs() {
     anger.increase_player(Some(observer), 95);
     anger.increase(Who::Mob(7), 41);
     m.extra.warden.as_mut().unwrap().anger = anger;
+    let synced = MobSyncedWork::for_mob(&m, None);
     let pig_uuid = [0, 0, 0, 7];
     let tag = mob_to_nbt(
         &m,
         &body(&m, [9, 9, 9, 9]),
+        synced.read(),
         None,
         None,
         |id| (id == 7).then_some(pig_uuid),
@@ -65,7 +67,7 @@ fn a_wardens_anger_round_trips_as_suspect_uuid_pairs() {
     );
 
     // Loading puts every suspect in the UUID map: a warden may load long before the mobs it is angry at do.
-    let (_, back) = mob_from_nbt(&tag, &types(), 2, None).unwrap();
+    let (_, back, _) = mob_from_nbt(&tag, &types(), 2, None).unwrap();
     let st = back.extra.warden.as_ref().unwrap();
     assert!(st.anger.suspects().is_empty());
     assert_eq!(
@@ -83,9 +85,11 @@ fn a_named_then_unnamed_player_saves_only_the_named_one() {
     anger.increase_player(Some(alice), 50);
     anger.increase_player(None, 20);
     m.extra.warden.as_mut().unwrap().anger = anger;
+    let synced = MobSyncedWork::for_mob(&m, None);
     let tag = mob_to_nbt(
         &m,
         &body(&m, [9, 9, 9, 9]),
+        synced.read(),
         None,
         None,
         |_| None,
@@ -113,9 +117,11 @@ fn an_unknown_player_suspect_writes_no_pair() {
     let mut anger = AngerManagement::default();
     anger.increase_player(None, 35);
     m.extra.warden.as_mut().unwrap().anger = anger;
+    let synced = MobSyncedWork::for_mob(&m, None);
     let tag = mob_to_nbt(
         &m,
         &body(&m, [9, 9, 9, 9]),
+        synced.read(),
         None,
         None,
         |_| None,
@@ -130,20 +136,30 @@ fn an_away_suspect_survives_another_save() {
     let away = [4, 0, 0, 42];
     let mut m = warden();
     m.extra.warden.as_mut().unwrap().anger = AngerManagement::from_saved([(away, 12)]);
+    let synced = MobSyncedWork::for_mob(&m, None);
     let tag = mob_to_nbt(
         &m,
         &body(&m, [9, 9, 9, 9]),
+        synced.read(),
         None,
         None,
         |_| None,
         &Default::default(),
     );
-    let (base, mut back) = mob_from_nbt(&tag, &types(), 2, None).unwrap();
+    let (base, mut back, back_s) = mob_from_nbt(&tag, &types(), 2, None).unwrap();
     let st = back.extra.warden.as_mut().unwrap();
     for _ in 0..4 {
         st.anger.tick(|_| true, |_| None);
     }
-    let saved = mob_to_nbt(&back, &base, None, None, |_| None, &Default::default());
+    let saved = mob_to_nbt(
+        &back,
+        &base,
+        back_s.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let Some(Tag::List(pairs)) = saved.get("anger").and_then(|t| t.get("suspects")) else {
         panic!("the away suspect is still saved");
     };
@@ -156,9 +172,11 @@ fn an_away_suspect_survives_another_save() {
 #[test]
 fn a_warden_with_no_anger_writes_no_suspects() {
     let m = warden();
+    let synced = MobSyncedWork::for_mob(&m, None);
     let tag = mob_to_nbt(
         &m,
         &body(&m, [9, 9, 9, 9]),
+        synced.read(),
         None,
         None,
         |_| None,
@@ -168,7 +186,7 @@ fn a_warden_with_no_anger_writes_no_suspects() {
         tag.get("anger"),
         Some(&Tag::compound(Vec::<(&str, Tag)>::new()))
     );
-    let (_, back) = mob_from_nbt(&tag, &types(), 2, None).unwrap();
+    let (_, back, _) = mob_from_nbt(&tag, &types(), 2, None).unwrap();
     let st = back.extra.warden.as_ref().unwrap();
     assert_eq!(st.anger, AngerManagement::default());
 }

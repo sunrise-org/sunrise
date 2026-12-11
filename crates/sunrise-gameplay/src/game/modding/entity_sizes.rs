@@ -275,9 +275,10 @@ pub(in crate::game) mod tests {
                         &[(m_pose(game, lp, key), vanilla, vanilla)]
                     );
                     // Grown down to a baby: asked again, from the size it had.
-                    let mut base = *base_of(lp, key);
-                    sunrise_sim::mobs::finalize::set_baby(mob_mut(lp, key), &mut base, true);
-                    game.commit_base(lp, key, &base);
+                    game.with_mob_turn(lp, key, |t| {
+                        sunrise_sim::mobs::finalize::set_baby(t.mob, t.base, t.synced, true)
+                    })
+                    .unwrap();
                     game.native_mob_sizes(lp);
                     let calls = calls.lock().unwrap();
                     assert_eq!(calls.len(), 2);
@@ -359,7 +360,7 @@ pub(in crate::game) mod tests {
                     for _ in 0..4 {
                         game.native_mob_sizes(lp);
                         let mob = &mob_at(lp, key);
-                        let path_mob = mob.path_mob(base_of(lp, key));
+                        let path_mob = mob.path_mob(base_of(lp, key), synced_of(lp, key));
                         assert_eq!((path_mob.width, path_mob.height), (0.0, 0.0));
                         let view = game.at_ref(lp);
                         let world = view.mob_world_base(&[]);
@@ -426,7 +427,8 @@ pub(in crate::game) mod tests {
                             *size.lock().unwrap() = answer;
                             mob_mut(lp, key).size_answer = None;
                             game.native_mob_sizes(lp);
-                            let mut mob = mob_at(lp, key).path_mob(base_of(lp, key));
+                            let mut mob =
+                                mob_at(lp, key).path_mob(base_of(lp, key), synced_of(lp, key));
                             mob.on_ground = true;
                             let view = game.at_ref(lp);
                             let world = view.mob_world_base(&[]);
@@ -447,7 +449,8 @@ pub(in crate::game) mod tests {
                         mob_mut(lp, key).extra.model_scale = 0.0625;
                         *size.lock().unwrap() = mob_at(lp, key).vanilla_dims();
                         game.native_mob_sizes(lp);
-                        let mut mob = mob_at(lp, key).path_mob(base_of(lp, key));
+                        let mut mob =
+                            mob_at(lp, key).path_mob(base_of(lp, key), synced_of(lp, key));
                         mob.on_ground = true;
                         assert!((mob.width - 0.025).abs() < 1e-8);
                         assert!((mob.height - 0.01875).abs() < 1e-8);
@@ -615,6 +618,13 @@ pub(in crate::game) mod tests {
         key: sunrise_sim::store::key::EntityKey,
     ) -> &sunrise_sim::store::base::EntityBase {
         lp.common.lv.store.base(key).unwrap()
+    }
+
+    pub(in crate::game::server_side) fn synced_of(
+        lp: &crate::game::server_side::ServerTurn,
+        key: sunrise_sim::store::key::EntityKey,
+    ) -> sunrise_sim::mobs::MobSyncedRef<'_> {
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap()
     }
 
     pub(in crate::game::server_side) fn mob_mut(
@@ -959,7 +969,7 @@ pub(in crate::game) mod tests {
                 )
                 .unwrap();
             let pig_key = super::super::native_mob_refs::mob_key(lp, pig).unwrap();
-            let health = mob_at(lp, pig_key).health;
+            let health = synced_of(lp, pig_key).health();
             let anvil = sunrise_gameplay_common::game::FallingBlock {
                 size_answer: None,
                 attachment_lifetime: Default::default(),
@@ -991,7 +1001,7 @@ pub(in crate::game) mod tests {
             game.native_entity_sizes(lp);
             let mut anvil = lp.common.lv.bodies.falling.remove(anvil_key).unwrap();
             game.falling_block_impact(lp, anvil_key, &mut anvil);
-            let hurt = mob_at(lp, pig_key).health;
+            let hurt = synced_of(lp, pig_key).health();
             assert!(hurt < health, "{hurt} < {health}");
         });
     }
@@ -1020,9 +1030,10 @@ pub(in crate::game) mod tests {
                 )
                 .unwrap();
             let key = super::super::native_mob_refs::mob_key(lp, id).unwrap();
-            let mut base = *base_of(lp, key);
-            sunrise_sim::mobs::finalize::set_baby(mob_mut(lp, key), &mut base, true);
-            game.commit_base(lp, key, &base);
+            game.with_mob_turn(lp, key, |t| {
+                sunrise_sim::mobs::finalize::set_baby(t.mob, t.base, t.synced, true)
+            })
+            .unwrap();
             let calf = mob_at(lp, key).vanilla_dims();
             // One tick from growing up (`AgeableMob.aiStep`: ++age).
             mob_mut(lp, key).extra.age = -1;

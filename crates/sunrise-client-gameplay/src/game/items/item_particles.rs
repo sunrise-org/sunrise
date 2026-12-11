@@ -109,7 +109,11 @@ impl ClientGame<'_> {
         };
         let pos = base.position();
         let at = [pos.x, pos.y, pos.z];
-        let (eye, pitch, yaw, silent) = (m.eye_height(), m.head_pitch, m.yaw, m.silent);
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+        else {
+            return;
+        };
+        let (eye, pitch, yaw, silent) = (m.eye_height(), m.head_pitch, m.yaw, synced.silent());
         if !silent {
             self.break_sound_at(lp, &stack, at);
         }

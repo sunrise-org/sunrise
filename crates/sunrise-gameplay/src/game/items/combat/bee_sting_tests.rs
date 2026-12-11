@@ -39,6 +39,11 @@ pub fn sting(
     let key = game.mob_key_by_id(lp, bee_id).unwrap();
     let mut bee = lp.common.lv.bodies.mobs.remove(key).unwrap();
     let mut base = lp.common.lv.store.base(key).copied().unwrap();
+    let mut synced = crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced(
+        &lp.common.lv.store,
+        key,
+    )
+    .unwrap();
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut events = Vec::new();
     {
@@ -46,6 +51,7 @@ pub fn sting(
         let w = at.mob_world_base(&[]);
         let mut cx = Cx {
             base: &mut base,
+            synced: &mut synced,
             w: &w,
             level: &mut test_level.level(),
             events: &mut events,
@@ -54,6 +60,7 @@ pub fn sting(
     }
     lp.common.lv.bodies.mobs.insert(key, bee);
     game.commit_base(lp, key, &base);
+    game.write_back_mob(lp, key, Some(&synced));
     game.handle_mob_events(lp, events).unwrap();
 }
 

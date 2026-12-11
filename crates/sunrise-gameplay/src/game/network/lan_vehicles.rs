@@ -3,6 +3,7 @@ use super::lan_crafting::NO_RECORD;
 use super::{Dim, Keys, lan::LanHost};
 use crate::game::server_side::ServerAtRef;
 use crate::game::server_side::actors::{ActorRef, Actors as _};
+use crate::game::server_side::creatures_server::borrowed_tick::{lend_mob_synced, mob_synced_ref};
 use crate::game::server_side::players::{ServerPlayers, ServerPlayersRef};
 use sunrise_core::geometry::{Axis, Vec3};
 use sunrise_level::collisions::SceneCollisions;
@@ -544,7 +545,8 @@ impl crate::game::ServerGame<'_> {
                 .bodies
                 .mobs
                 .get(root_key)
-                .map(|m| (m.kind.step_height as f32, m.no_gravity))
+                .zip(mob_synced_ref(&lp.common.lv.store, root_key))
+                .map(|(m, synced)| (m.kind.step_height as f32, synced.no_gravity()))
             else {
                 return;
             };
@@ -565,16 +567,24 @@ impl crate::game::ServerGame<'_> {
         }
         // A living mount on a climbable has no fall, before its move: a move put back below keeps that.
         if !boat {
-            let climbing = lp.common.lv.bodies.mobs.get(root_key).is_some_and(|m| {
-                m.on_climbable(
-                    &base,
-                    &ServerAtRef {
-                        g: &*self,
-                        lp: &*lp,
-                    }
-                    .mob_world_base(&[]),
-                )
-            });
+            let climbing = lp
+                .common
+                .lv
+                .bodies
+                .mobs
+                .get(root_key)
+                .zip(mob_synced_ref(&lp.common.lv.store, root_key))
+                .is_some_and(|(m, synced)| {
+                    m.on_climbable(
+                        &base,
+                        synced,
+                        &ServerAtRef {
+                            g: &*self,
+                            lp: &*lp,
+                        }
+                        .mob_world_base(&[]),
+                    )
+                });
             if climbing && let Some(m) = lp.common.lv.bodies.mobs.get_mut(root_key) {
                 m.fall_distance = 0.0;
             }
@@ -730,6 +740,9 @@ impl crate::game::ServerGame<'_> {
                 break;
             };
             let mut m = live.clone();
+            let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                break;
+            };
             let mut lent = match sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world) {
                 Ok(lent) => lent,
                 Err(refusal) => {
@@ -762,13 +775,21 @@ impl crate::game::ServerGame<'_> {
                 .with_reads(crate::game::entity_server::hit_reads_of!(lp; self))
                 .with_mob_hurt_handoff(&mut paused_hurt);
                 if let Some(pause) = resume.take() {
-                    m.resume_client_moved_fall(&mut b, &w, &mut level, &mut events, pause)
+                    m.resume_client_moved_fall(
+                        &mut b,
+                        &mut synced,
+                        &w,
+                        &mut level,
+                        &mut events,
+                        pause,
+                    )
                 } else {
                     // The store already holds absSnapTo's position; the fall runs with the client's ground and move, and the rider's tick seats it.
                     m.yaw = p.yaw;
                     m.head_pitch = p.pitch;
                     m.client_moved_fall(
                         &mut b,
+                        &mut synced,
                         &w,
                         &mut level,
                         target.subtract(old),
@@ -788,6 +809,7 @@ impl crate::game::ServerGame<'_> {
             };
             *slot = m;
             self.commit_base(lp, key, &b);
+            self.write_back_mob(lp, key, Some(&synced));
             self.server.paused_mob_hurt.0 = paused_hurt;
             // LivingEntity.checkFallDamage sends dust before Block.fallOn, to every nearby player including the driver.
             for event in events.extract_if(.., |e| {

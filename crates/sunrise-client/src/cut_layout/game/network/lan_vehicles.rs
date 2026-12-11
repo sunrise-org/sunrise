@@ -562,20 +562,17 @@ pub(crate) mod controller_tests {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (horse, _packets) = guest_horse_at_start_of_fall(game, lp);
-                let mob = lp
-                    .common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get_mut(entity_key(lp, horse).unwrap())
-                    .unwrap();
-                mob.health = 1.0;
-                mob.add_effect("minecraft:poison", 25, 0);
-                mob.extra
-                    .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(
-                        "minecraft:totem_of_undying",
-                        1,
-                    )));
+                let horse_key = entity_key(lp, horse).unwrap();
+                game.with_mob_synced(lp, horse_key, |w| w.set_health(1.0));
+                game.with_mob_turn(lp, horse_key, |t| {
+                    t.mob.add_effect(t.synced, "minecraft:poison", 25, 0);
+                    t.mob
+                        .extra
+                        .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(
+                            "minecraft:totem_of_undying",
+                            1,
+                        )));
+                });
                 for (y, on_ground) in [
                     (209.0, false),
                     (207.0, false),
@@ -600,7 +597,14 @@ pub(crate) mod controller_tests {
                     .mobs
                     .get(entity_key(lp, horse).unwrap())
                     .unwrap();
-                assert!(mob.alive());
+                assert!(
+                    sunrise_sim::mobs::mob_synced_ref(
+                        &lp.common.lv.store,
+                        entity_key(lp, horse).unwrap()
+                    )
+                    .unwrap()
+                    .alive()
+                );
                 assert!(mob.extra.main_hand_stack().is_none());
                 assert!(!mob.has_effect("minecraft:poison"));
                 assert!(mob.has_effect("minecraft:regeneration"));
@@ -654,8 +658,15 @@ pub(crate) mod controller_tests {
             // What the landing should do: the horse's own fall damage for the whole drop.
             let mut twin = lp.common.lv.bodies.mobs.get(horse_key).unwrap().clone();
             let mut twin_base = *base_of(lp, horse_key);
+            let mut twin_synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                &twin_base,
+                lp.common.lv.store.cold(horse_key).unwrap(),
+                lp.common.lv.store.body(horse_key).unwrap(),
+            )
+            .unwrap();
             twin.cause_fall_damage_from(
                 &mut twin_base,
+                &mut twin_synced,
                 &game.loop_context,
                 &mut sunrise_sim::health::TestLevel::new(0).level(),
                 10.0,
@@ -663,7 +674,10 @@ pub(crate) mod controller_tests {
                 &mut Vec::new(),
             );
             assert!(
-                twin.health < lp.common.lv.bodies.mobs.get(horse_key).unwrap().health,
+                twin_synced.health()
+                    < sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, horse_key)
+                        .unwrap()
+                        .health(),
                 "a 10-block fall hurts a horse"
             );
 
@@ -705,8 +719,10 @@ pub(crate) mod controller_tests {
                 "the landing ends the fall"
             );
             assert_eq!(
-                lp.common.lv.bodies.mobs.get(horse_key).unwrap().health,
-                twin.health,
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, horse_key)
+                    .unwrap()
+                    .health(),
+                twin_synced.health(),
                 "the landing hurts as the fall does"
             );
             // propagateFallToPassengers: the rider's own causeFallDamage of the fall,

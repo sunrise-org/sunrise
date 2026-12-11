@@ -1401,10 +1401,12 @@ mod tests {
                             );
                             Some([0.0, 0.0, 1.0, 1.0])
                         };
+                        let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
                         let mut vertices = Vec::new();
                         render::render(
                             &mob,
                             &base,
+                            synced.read(),
                             0.0,
                             glam::DVec3::ZERO,
                             &atlas,

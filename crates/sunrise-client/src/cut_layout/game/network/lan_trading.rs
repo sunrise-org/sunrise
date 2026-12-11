@@ -151,6 +151,7 @@ pub(crate) mod tests {
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                     lp.common.lv.bodies.mobs.get(key).unwrap(),
                     lp.common.lv.store.base(key).unwrap(),
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,
@@ -168,6 +169,7 @@ pub(crate) mod tests {
                 let mut tag = sunrise_sim::entity_nbt::mob_to_nbt(
                     lp.common.lv.bodies.mobs.get(key41).unwrap(),
                     lp.common.lv.store.base(key41).unwrap(),
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key41).unwrap(),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,

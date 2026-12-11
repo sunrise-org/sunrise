@@ -272,7 +272,13 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 assert_eq!(game.resolve_player_credit(lp, credit), Some(Some(12)));
                 let victim = lp.common.lv.bodies.mobs.get(pig_key).unwrap().clone();
                 let victim_base = *lp.common.lv.store.base(pig_key).unwrap();
-                game.mob_die(lp, &victim, &victim_base);
+                let victim_synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                    &victim_base,
+                    lp.common.lv.store.cold(pig_key).unwrap(),
+                    lp.common.lv.store.body(pig_key).unwrap(),
+                )
+                .unwrap();
+                game.mob_die(lp, &victim, &victim_base, victim_synced.read());
                 let stats = &game
                     .server
                     .players
@@ -300,8 +306,10 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                     102,
                     sunrise_gameplay_common::game::combat_common::PlayerCredit(12),
                 );
-                game.as_player(lp, 12, |game, lp| game.mob_die(lp, &second, &second_base))
-                    .unwrap();
+                game.as_player(lp, 12, |game, lp| {
+                    game.mob_die(lp, &second, &second_base, victim_synced.read())
+                })
+                .unwrap();
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
                     game.server
@@ -338,7 +346,7 @@ fn wolf_owner_rejoining_receives_the_kill_statistic() {
                 game.resolve_player_responsible(lp, 101, Damage::mob(100, [0.0; 3]));
                 let credit = game.server.last_hurt_by_player.remove(&101).unwrap();
                 game.server.last_hurt_by_player.insert(103, credit);
-                game.mob_die(lp, &third, &third_base);
+                game.mob_die(lp, &third, &third_base, victim_synced.read());
                 let host = game.server.lan.as_ref().unwrap();
                 assert_eq!(
                     game.server

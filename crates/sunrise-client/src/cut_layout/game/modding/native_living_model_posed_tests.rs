@@ -6,7 +6,7 @@ use sunrise_client::mobs::render;
 use sunrise_client_gameplay::game::ClientGame;
 use sunrise_core::geometry::Vec3;
 use sunrise_items::{equipment::CHEST, items::ItemStack};
-use sunrise_sim::mobs::{Mob, anim::Poses};
+use sunrise_sim::mobs::{Mob, MobSyncedWork, anim::Poses};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
 #[derive(Clone, Copy)]
@@ -84,11 +84,13 @@ fn right_arm_drawn(
         Vec3::ZERO,
         DEFAULT_MAX_AIR,
     );
+    let synced = MobSyncedWork::for_mob(mob, None);
     let lookup = |_: &str| Some([0.0, 0.0, 1.0, 1.0]);
     let mut draw = render::FrameDraw::new(true);
     render::render_with_frame(
         mob,
         &base,
+        synced.read(),
         0.5,
         glam::DVec3::ZERO,
         &lookup,
@@ -119,7 +121,8 @@ fn with_posed<R>(action: Action, test: impl FnOnce(&Arc<Mutex<Vec<Call>>>) -> R)
 fn player(game: &ClientGame<'_>) -> Mob {
     let mut mob = Mob::new(game.client_res().player_type().clone().unwrap(), 0.0);
     // Halfway through an attack swing of the main hand.
-    mob.swing_hand(false, 6);
+    let synced = MobSyncedWork::for_mob(&mob, None);
+    mob.swing_hand(synced.read(), false, 6);
     mob.anim.attack_anim_o = 0.4;
     mob.anim.attack_anim = 0.6;
     mob

@@ -112,9 +112,14 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             let posted = deaths(game, |g| assert!(run(g, lp, &format!("kill {PIG}")).0));
             assert_eq!(calls(&probe).len(), 1, "the veto is asked during /kill");
             assert_eq!(posted, [], "no event for a vetoed death");
-            let m = lp.common.lv.bodies.mobs.get(entity_key(lp, pig).unwrap()).unwrap();
+            let m = sunrise_sim::mobs::mob_read(
+                &lp.common.lv.bodies.mobs,
+                &lp.common.lv.store,
+                entity_key(lp, pig).unwrap(),
+            )
+            .unwrap();
             assert_eq!(
-                (m.health, m.death_time),
+                (m.synced.health(), m.mob.death_time),
                 (5.0, 0),
                 "listener's healing survives"
             );
@@ -123,8 +128,10 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
             assert_eq!((calls(&probe).len(), later), (0, vec![]), "nothing more");
             assert!(
                 entity_key(lp, pig)
-                    .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-                    .is_some_and(|m| m.alive())
+                    .and_then(|key| {
+                        sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                    })
+                    .is_some_and(|m| m.synced.alive())
             );
             // Allowed: one call, one event, one loot drop, and no more next tick.
             probe.veto.store(false, Ordering::Relaxed);
@@ -140,8 +147,13 @@ fn a_vetoed_kill_keeps_the_mob_and_a_later_kill_dies_once_isolated() {
                 (0, vec![], vec![], 1),
                 "a second kill and the next tick do not die again"
             );
-            let m = lp.common.lv.bodies.mobs.get(entity_key(lp, pig).unwrap()).unwrap();
-            assert!(!m.removed && m.health == 0.0, "the body stays");
+            let m = sunrise_sim::mobs::mob_read(
+                &lp.common.lv.bodies.mobs,
+                &lp.common.lv.store,
+                entity_key(lp, pig).unwrap(),
+            )
+            .unwrap();
+            assert!(!m.mob.removed && m.synced.health() == 0.0, "the body stays");
         });
         });
     });

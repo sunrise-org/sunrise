@@ -67,7 +67,7 @@ LivingEntity.getFallDamageSound	inline	crates/sunrise-sim/src/mobs/landing.rs::M
 LivingEntity.getHitbox	missing		minor: a rider's hitbox is not cut at its seat height; spear and melee tests use the full box
 LivingEntity.postPiercingAttack	port	crates/sunrise-gameplay/src/game/items/enchant_effects.rs::Game::post_piercing_attack	Lunge's dash after a jab
 LivingEntity.trapdoorUsableAsLadder	port	crates/sunrise-world/src/climbing.rs::on_climbable	gap: minor: the player only; a mob's ai.rs::on_climbable checks the climbable tag at its feet, no open trapdoor over a ladder
-LivingEntity.isAlive	port	crates/sunrise-sim/src/mobs.rs::Mob::alive	not removed and health above zero
+LivingEntity.isAlive	port	crates/sunrise-sim/src/mobs/turn.rs::MobSyncedRef::alive	not removed and health above zero
 LivingEntity.setIgnoreFallDamageFromCurrentImpulse	port	crates/sunrise-world/src/living_fall.rs::ImpulseContext::set_ignore_fall_damage	40 ticks of grace
 LivingEntity.getDamageAfterArmorAbsorb	inline	crates/sunrise-sim/src/mobs.rs::Mob::damage_with	the player's armor wear is health.rs hurt_armor; the mob path also scales armor effectiveness (breach)
 LivingEntity.getKillCredit	port	crates/sunrise-gameplay/src/game/mobs/creatures/mod_server.rs::Game::mob_die	the last player to hit it, else the last mob

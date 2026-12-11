@@ -63,9 +63,12 @@ impl crate::game::ServerGame<'_> {
         let mut cancel = false;
         self.native_living_death(lp, id, &kind, &source, weapon.as_ref(), &mut cancel);
         if cancel
+            && let Some(key) = crate::game::server_side::native_mob_refs::mob_key(lp, id)
+            && let Some(health) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                .map(|synced| synced.health())
             && let Some(body) = crate::game::server_side::native_mob_refs::mob_body_mut(lp, id)
         {
-            body.death_canceled = body.health <= 0.0;
+            body.death_canceled = health <= 0.0;
             if !body.death_canceled {
                 body.death_time = 0;
                 self.server.died.remove(&id);

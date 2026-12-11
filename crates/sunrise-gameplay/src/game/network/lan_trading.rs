@@ -82,7 +82,12 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .find(|g| g.conn == conn && g.placed)?;
         let id = gm.merchant.mob?;
-        mob_ref(lp, id).filter(|(m, _)| m.alive() && !m.removed)?;
+        sunrise_sim::mobs::mob_read(
+            &lp.common.lv.bodies.mobs,
+            &lp.common.lv.store,
+            mob_key(lp, id)?,
+        )
+        .filter(|r| r.synced.alive() && !r.mob.removed)?;
         let stack = |s: &Option<ItemStack>| s.as_ref().map(|s| json!([s.item.as_ref(), s.count]));
         let session = &gm.merchant.session;
         Some((
@@ -734,15 +739,23 @@ impl crate::game::ServerGame<'_> {
         g: &sunrise_sim::lan::guest::Guest,
         id: u32,
     ) -> bool {
-        mob_ref(lp, id).is_some_and(|(m, base)| {
-            m.alive()
-                && !opaque_villager(
-                    &self.stations().professions,
-                    m.species(),
-                    &m.extra.profession,
-                )
-                && guest_within_entity_range(&self.live_guest_view(lp, g), &m.bounds(base), 4.0)
-        })
+        mob_key(lp, id)
+            .and_then(|key| {
+                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+            })
+            .is_some_and(|r| {
+                r.synced.alive()
+                    && !opaque_villager(
+                        &self.stations().professions,
+                        r.mob.species(),
+                        &r.mob.extra.profession,
+                    )
+                    && guest_within_entity_range(
+                        &self.live_guest_view(lp, g),
+                        &r.mob.bounds(r.base),
+                        4.0,
+                    )
+            })
     }
 
     /// `ServerPlayer.tick`: broadcast menu changes before checking `stillValid` for one guest.
@@ -927,6 +940,9 @@ impl crate::game::ServerGame<'_> {
             let lv = &mut lp.common.lv;
             let base = mob_slot.and_then(|key| lv.store.base(key));
             let mob = mob_slot.and_then(|key| lv.bodies.mobs.get_mut(key));
+            let mob_silent = mob_slot
+                .and_then(|key| sunrise_sim::mobs::mob_synced_ref(&lv.store, key))
+                .is_some_and(|s| s.silent());
             let session = &mut gm.merchant.session;
             Self::merchant_sync_in(session, mob.as_deref().zip(base), ridden);
             session.reputation = reputation;
@@ -936,7 +952,7 @@ impl crate::game::ServerGame<'_> {
             let silent = if let Some(mob) = mob {
                 mob.random.clone_from(&session.random);
                 mob.ambient_timer = session.ambient_sound_time;
-                mob.silent
+                mob_silent
             } else {
                 false
             };

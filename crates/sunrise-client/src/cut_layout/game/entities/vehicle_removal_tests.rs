@@ -341,8 +341,12 @@ pub(crate) fn finish_death_on_next_tick(
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     id: u32,
 ) {
+    let key =
+        sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id)
+            .unwrap();
+    game.with_mob_synced(lp, key, |w| w.set_health(0.0))
+        .unwrap();
     let mob = game.mob_object_mut(lp, id).unwrap();
-    mob.health = 0.0;
     mob.death_time = 19;
     game.server.died.insert(id);
     game.tick_creature_entities(lp).unwrap();

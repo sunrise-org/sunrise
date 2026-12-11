@@ -364,8 +364,9 @@ mod loaded_tag_tests {
             let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             assert_eq!(mob.species(), Species::Pig);
             assert_eq!(lp.common.lv.store.base(key).unwrap().position(), Vec3::new(x, 200.0, 4.5));
-            assert_eq!(mob.health, 10.0);
-            assert!(mob.no_ai && mob.no_gravity);
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+            assert_eq!(synced.health(), 10.0);
+            assert!(synced.no_ai() && synced.no_gravity());
             assert_eq!(game.uuid_for(lp, id), [252, 0, 0, n as i32]);
             check(
                 game,
@@ -831,7 +832,10 @@ mod item_display_saved_transform_tests {
                 lp.common.lv.store.base(k).map(|b| b.uuid)
                     == Some([132, 0, 0, 99])
             });
-            assert_eq!(lp.common.lv.bodies.mobs.get(key.unwrap()).unwrap().health, 10.0);
+            assert_eq!(
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key.unwrap()).unwrap().health(),
+                10.0
+            );
         });
         });
     }
@@ -898,9 +902,14 @@ mod baby_modifier_mutation_tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> (f64, Option<f64>, Option<f64>) {
-        let m = lp.common.lv.bodies.mobs.get(zombie(game, lp, n)).unwrap();
+        let key = zombie(game, lp, n);
+        let m = lp.common.lv.bodies.mobs.get(key).unwrap();
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
         assert!(
-            close(m.movement_speed(), finalize::value(m, Attr::MovementSpeed)),
+            close(
+                m.movement_speed(synced),
+                finalize::value(m, Attr::MovementSpeed)
+            ),
             "gameplay speed must follow the effective movement attribute"
         );
         (
@@ -1016,8 +1025,8 @@ mod baby_modifier_mutation_tests {
                 lp, "summon minecraft:zombie 4.5 200 8.5 {UUID:[I;235,0,0,9],NoAI:1b,NoGravity:1b,PersistenceRequired:1b,Silent:1b,Health:20f}"
             ));
             let i = zombie(game, lp, 9);
-            let mut base = *lp.common.lv.store.base(i).unwrap();
-            let m = lp.common.lv.bodies.mobs.get_mut(i).unwrap();
+            game.with_mob_turn(lp, i, |t| {
+            let m = &mut *t.mob;
             finalize::add_modifier(
                 m,
                 Attr::MovementSpeed,
@@ -1038,7 +1047,7 @@ mod baby_modifier_mutation_tests {
                 Some(0.125)
             );
             let mut failures = Vec::new();
-            finalize::set_baby(m, &mut base, true);
+            finalize::set_baby(m, t.base, t.synced, true);
             if finalize::modifier_amount(m, Attr::MovementSpeed, "minecraft:baby").is_some() {
                 failures.push("baby: the permanent minecraft:baby stayed".to_string());
             }
@@ -1058,7 +1067,7 @@ mod baby_modifier_mutation_tests {
                     finalize::value(m, Attr::MovementSpeed)
                 ));
             }
-            finalize::set_baby(m, &mut base, false);
+            finalize::set_baby(m, t.base, t.synced, false);
             if finalize::transient(m, Attr::MovementSpeed).is_some()
                 || finalize::modifier_amount(m, Attr::MovementSpeed, "minecraft:baby").is_some()
             {
@@ -1074,6 +1083,7 @@ mod baby_modifier_mutation_tests {
                 ));
             }
             assert!(failures.is_empty(), "in-place setBaby: {failures:#?}");
+            });
         });
         });
     }
@@ -1113,8 +1123,7 @@ mod baby_modifier_mutation_tests {
                 failures.push("a copy lost the removal".into());
             }
             let i = zombie(game, lp, 11);
-            let mut base = *lp.common.lv.store.base(i).unwrap();
-            finalize::set_baby(lp.common.lv.bodies.mobs.get_mut(i).unwrap(), &mut base, true);
+            game.with_mob_turn(lp, i, |t| finalize::set_baby(t.mob, t.base, t.synced, true));
             if removed(game, lp, 11) {
                 failures.push("in-place setBaby(true) did not bring it back".into());
             }
@@ -1138,8 +1147,7 @@ mod baby_modifier_mutation_tests {
                 failures.push("adult: a removal succeeded".into());
             }
             let i = zombie(game, lp, 12);
-            let mut base = *lp.common.lv.store.base(i).unwrap();
-            finalize::set_baby(lp.common.lv.bodies.mobs.get_mut(i).unwrap(), &mut base, true);
+            game.with_mob_turn(lp, i, |t| finalize::set_baby(t.mob, t.base, t.synced, true));
             if state(game, lp, 12).2 != Some(0.5) {
                 failures.push("adult made a baby: no transient one".into());
             }
@@ -1970,8 +1978,9 @@ mod h262_enderman_absolute_anger_tests {
             lp.common.lv.bodies.mobs.get(i).unwrap().species(),
             sunrise_sim::mobs::Species::Enderman
         );
-        assert!(lp.common.lv.bodies.mobs.get(i).unwrap().no_ai);
-        assert_eq!(lp.common.lv.bodies.mobs.get(i).unwrap().health, 40.0);
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, i).unwrap();
+        assert!(synced.no_ai());
+        assert_eq!(synced.health(), 40.0);
         assert_eq!(
             lp.common.lv.store.base(i).unwrap().position(),
             Vec3::new(6.5, 200.0, 4.5)
@@ -2127,7 +2136,7 @@ mod h262_enderman_absolute_anger_tests {
             game.with_turn(|game, lp| {
                 game.level_data.game_time = 100;
                 let (_, i) = load(game, lp, 20, Some(999999));
-                lp.common.lv.bodies.mobs.get_mut(i).unwrap().no_ai = false;
+                game.with_mob_synced(lp, i, |w| w.set_no_ai(false));
                 lp.common.lv.bodies.mobs.get_mut(i).unwrap().extra.anger = 50;
                 assert_eq!(
                     game.mob_tree_nbt(lp, i).get("anger_end_time"),
@@ -2743,16 +2752,20 @@ mod summoned_knot_tests {
                     marker_before
                 );
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .iter()
-                        .find(|(k, _)| lp.common.lv.store.base(*k).map(|b| b.uuid)
-                            == Some([129, 0, 0, 99]))
-                        .unwrap()
-                        .1
-                        .health,
+                    sunrise_sim::mobs::mob_synced_ref(
+                        &lp.common.lv.store,
+                        lp.common
+                            .lv
+                            .bodies
+                            .mobs
+                            .iter()
+                            .find(|(k, _)| lp.common.lv.store.base(*k).map(|b| b.uuid)
+                                == Some([129, 0, 0, 99]))
+                            .unwrap()
+                            .0,
+                    )
+                    .unwrap()
+                    .health(),
                     10.0
                 );
                 assert!(game.command_target_nbt(lp, Target::Other(ids[1])).is_none());
@@ -2989,9 +3002,10 @@ mod camel_pose_saved_tests {
             for &(id, value) in &actors {
                 let index = entity_key(lp, id);
                 let mob = lp.common.lv.bodies.mobs.get(index).unwrap();
-                assert!(mob.no_ai && mob.alive());
+                let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, index).unwrap();
+                assert!(synced.no_ai() && synced.alive());
                 assert_eq!(mob.age, elapsed as u32, "actual entity tick admission");
-                assert_eq!(mob.health, 32.0);
+                assert_eq!(synced.health(), 32.0);
                 assert_eq!(sunrise_sim::mobs::camel::sitting(mob), value < 0);
                 assert_eq!(
                     sunrise_sim::mobs::camel::refuse_to_move(mob),
@@ -3099,7 +3113,7 @@ mod mob_hurt_cooldown_tests {
         lp: &sunrise_gameplay::game::server_side::ServerTurn,
         n: i32,
     ) -> (f32, i32, f32) {
-        let m = lp
+        let key = lp
             .common
             .lv
             .bodies
@@ -3107,8 +3121,10 @@ mod mob_hurt_cooldown_tests {
             .iter()
             .find(|(k, _)| lp.common.lv.store.base(*k).map(|b| b.uuid) == Some([0, 248, 0, n]))
             .unwrap()
-            .1;
-        (m.health, m.invulnerable, m.last_hurt)
+            .0;
+        let m = lp.common.lv.bodies.mobs.get(key).unwrap();
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+        (synced.health(), m.invulnerable, m.last_hurt)
     }
     fn summon(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,

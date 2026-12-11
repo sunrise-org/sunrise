@@ -153,7 +153,13 @@ fn piglin_admire_preserves_components_on_death_and_finish() {
                     assert_eq!(held.count, 1);
                     let corpse = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
                     let corpse_base = *lp.common.lv.store.base(key).unwrap();
-                    g.mob_die(lp, &corpse, &corpse_base);
+                    let corpse_synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                        &corpse_base,
+                        lp.common.lv.store.cold(key).unwrap(),
+                        lp.common.lv.store.body(key).unwrap(),
+                    )
+                    .unwrap();
+                    g.mob_die(lp, &corpse, &corpse_base, corpse_synced.read());
                     assert!(lp.common.lv.bodies.items.iter().any(|(_, d)| {
                         d.stack.count == 1 && d.stack.same_item_same_components(&expected)
                     }));
@@ -225,9 +231,11 @@ fn piglin_admire_hit_keeps_baby_gold_and_cancels_adult_barter() {
                     );
                     let mut base = *lp.common.lv.store.base(key).unwrap();
                     let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
+                    let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
                     sunrise_sim::mobs::ai::after_hurt(
                         lp.common.lv.bodies.mobs.get_mut(key).unwrap(),
                         &mut base,
+                        synced,
                         &sunrise_sim::mobs::EmptyRides,
                         &sunrise_sim::mobs::Damage::player([1.0, 100.0, 0.0]),
                         &damage_tags,

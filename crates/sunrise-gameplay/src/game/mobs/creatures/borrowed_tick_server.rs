@@ -3,9 +3,10 @@ use smallvec::SmallVec;
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_gameplay_common::lan::mob_players::{GuestViews, acts_on_player};
 use sunrise_sim::mobs::{
-    LiveMobs, MobRows,
+    LiveMobs, MobRead, MobRows, MobSyncedRef, MobSyncedWork, MobTurn,
     ai::{Pause, TickProgress},
     player_selection::{PlayerSelection, TickPlayer},
+    write_mob_derived,
 };
 use sunrise_sim::store::column::SlotColumn;
 use sunrise_sim::store::entity_store::{EntityStore, ServerEdit};
@@ -250,121 +251,40 @@ fn sync_tamable(
     }
 }
 
-#[derive(Clone, Copy, Default)]
-struct SyncedMatches {
-    custom_name: bool,
-    mannequin_profile: bool,
-    mannequin_description: bool,
-}
-
-static DEFAULT_MANNEQUIN_DESCRIPTION: std::sync::LazyLock<sunrise_core::nbt::Tag> =
-    std::sync::LazyLock::new(|| {
-        sunrise_sim::mobs::MannequinDescription::Default
-            .component()
-            .expect("the default mannequin description is a component")
-    });
-
-fn custom_name_matches(current: Option<&sunrise_core::nbt::Tag>, m: &Mob) -> bool {
-    use sunrise_core::nbt::Tag;
-    match (m.custom_name.as_deref(), &m.custom_name_text) {
-        (None, None) => current.is_none(),
-        (Some(name), None) => {
-            matches!(current, Some(Tag::String(s)) if s.0.iter().copied().eq(name.encode_utf16()))
-        }
-        _ => false,
-    }
-}
-
-fn mannequin_description_matches(
-    current: Option<&sunrise_sim::store::synced::types::SlotComponent>,
-    description: &sunrise_sim::mobs::MannequinDescription,
-) -> bool {
-    use sunrise_sim::mobs::MannequinDescription;
-    match description {
-        MannequinDescription::Default => {
-            current.is_some_and(|c| c.0 == *DEFAULT_MANNEQUIN_DESCRIPTION)
-        }
-        MannequinDescription::Hidden => current.is_none(),
-        MannequinDescription::Custom(tag) => current.is_some_and(|c| c.0 == *tag),
-    }
-}
-
-/// Which synced slots already hold what `m` would write, read from the store without allocating.
-fn synced_matches(edit: &ServerEdit<'_>, key: EntityKey, m: &Mob) -> SyncedMatches {
-    let mut matches = SyncedMatches {
-        custom_name: custom_name_matches(edit.cold(key).and_then(|cold| cold.custom_name()), m),
-        ..SyncedMatches::default()
-    };
-    if m.species() == Species::Mannequin
-        && let Some(body) = edit.body(key).and_then(|body| body.mannequin_body())
-    {
-        matches.mannequin_profile = m
-            .profile
-            .as_ref()
-            .is_some_and(|profile| body.profile().0 == *profile);
-        matches.mannequin_description =
-            mannequin_description_matches(body.description(), &m.extra.description);
-    }
-    matches
-}
-
-fn sync_mob_species_slots(
+/// Publishes `m`'s S-mux and derived species slots and its effect particles; S-pure slots are `MobSyncedWork::write_back`'s.
+fn sync_mob_species_mux(
     synced: &mut sunrise_sim::store::synced::write::SyncedMut<'_, ServerOccupant>,
     m: &Mob,
-    unchanged: SyncedMatches,
 ) {
-    use sunrise_sim::store::base::uuid_to_u128;
     use sunrise_sim::store::classes_generated::{
-        AbstractChestedHorseC, AbstractCubeMobC, AbstractFishC, AbstractNautilusC, AbstractPiglinC,
-        AbstractVillagerC, AllayC, ArmadilloC, AvatarC, AxolotlC, BatC, BeeC, BlazeC, BoggedC,
-        CamelC, CatC, ChickenC, CopperGolemC, CowC, CreakingC, CreeperC, DolphinC, EndermanC, FoxC,
-        FrogC, GhastC, GlowSquidC, GoatC, GuardianC, HappyGhastC, HoglinC, HorseC, IronGolemC,
-        LlamaC, MannequinC, MushroomCowC, OcelotC, PandaC, ParrotC, PhantomC, PigC, PiglinC,
-        PillagerC, PolarBearC, PufferfishC, RabbitC, RaiderC, SalmonC, SheepC, ShulkerC, SkeletonC,
-        SnifferC, SnowGolemC, SpellcasterIllagerC, SpiderC, StriderC, SulfurCubeC, TadpoleC,
-        TropicalFishC, TurtleC, VexC, VillagerC, WardenC, WitchC, WitherBossC, WolfC, ZoglinC,
-        ZombieC, ZombieNautilusC, ZombieVillagerC,
+        AbstractCubeMobC, AbstractNautilusC, AbstractPiglinC, AbstractVillagerC, AllayC,
+        ArmadilloC, AxolotlC, BatC, BeeC, BlazeC, CamelC, CatC, CopperGolemC, CreakingC, CreeperC,
+        DolphinC, EndermanC, FoxC, GhastC, GlowSquidC, GuardianC, HappyGhastC, HoglinC, HorseC,
+        LivingEntityC, LlamaC, MushroomCowC, PandaC, ParrotC, PhantomC, PigC, PiglinC, PillagerC,
+        PolarBearC, PufferfishC, RabbitC, RaiderC, SalmonC, SheepC, ShulkerC, SkeletonC, SnifferC,
+        SpellcasterIllagerC, SpiderC, StriderC, SulfurCubeC, TropicalFishC, TurtleC, VexC,
+        VillagerC, WitchC, WitherBossC, WolfC, ZoglinC, ZombieC, ZombieVillagerC,
     };
     use sunrise_sim::store::synced::types::{
-        SlotArmadilloState, SlotBlockState, SlotComponent, SlotCopperGolemState, SlotDirection,
-        SlotHumanoidArm, SlotResolvableProfile, SlotSnifferState, SlotVariantId, SlotWeatherState,
+        SlotArmadilloState, SlotCopperGolemState, SlotDirection, SlotSnifferState, SlotWeatherState,
     };
+    if let Some(mut v) = synced.view::<LivingEntityC>() {
+        sync_living_effect_particles(&mut v, m);
+    }
     let species = m.species();
     let e = &m.extra;
     match species {
-        Species::Cod => {
-            if let Some(mut v) = synced.view::<AbstractFishC>() {
-                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
-            }
-        }
         Species::Pufferfish => {
-            if let Some(mut v) = synced.view::<AbstractFishC>() {
-                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
-            }
             if let Some(mut v) = synced.view::<PufferfishC>() {
                 let _ = v.set(PufferfishC::PUFF_STATE, e.size.clamp(0, 2));
             }
         }
         Species::Salmon => {
-            if let Some(mut v) = synced.view::<AbstractFishC>() {
-                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
-            }
             if let Some(mut v) = synced.view::<SalmonC>() {
                 let _ = v.set(SalmonC::DATA_TYPE, i32::from(e.variant.min(2)));
             }
         }
-        Species::Tadpole => {
-            if let Some(mut v) = synced.view::<AbstractFishC>() {
-                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
-            }
-            if let Some(mut v) = synced.view::<TadpoleC>() {
-                let _ = v.set(TadpoleC::AGE_LOCKED, e.age_locked);
-            }
-        }
         Species::TropicalFish => {
-            if let Some(mut v) = synced.view::<AbstractFishC>() {
-                let _ = v.set(AbstractFishC::FROM_BUCKET, e.from_bucket);
-            }
             if let Some(mut v) = synced.view::<TropicalFishC>() {
                 let pattern = e.variant.min(11);
                 let packed = i32::from(pattern >= 6)
@@ -406,18 +326,11 @@ fn sync_mob_species_slots(
                 let _ = v.set(SulfurCubeC::FROM_BUCKET, e.scratch[3] != 0);
             }
         }
-        Species::SkeletonHorse | Species::ZombieHorse => sync_horse_flags(synced, species, m),
-        Species::Donkey | Species::Mule => {
-            sync_horse_flags(synced, species, m);
-            if let Some(mut v) = synced.view::<AbstractChestedHorseC>() {
-                let _ = v.set(AbstractChestedHorseC::DATA_ID_CHEST, e.chested);
-            }
+        Species::SkeletonHorse | Species::ZombieHorse | Species::Donkey | Species::Mule => {
+            sync_horse_flags(synced, species, m)
         }
         Species::Llama | Species::TraderLlama => {
             sync_horse_flags(synced, species, m);
-            if let Some(mut v) = synced.view::<AbstractChestedHorseC>() {
-                let _ = v.set(AbstractChestedHorseC::DATA_ID_CHEST, e.chested);
-            }
             if let Some(mut v) = synced.view::<LlamaC>() {
                 let _ = v.set(LlamaC::DATA_STRENGTH_ID, i32::from(e.variant2.max(1)));
                 let _ = v.set(LlamaC::DATA_VARIANT_ID, i32::from(e.variant));
@@ -470,7 +383,6 @@ fn sync_mob_species_slots(
                     AxolotlC::DATA_PLAYING_DEAD,
                     sunrise_sim::mobs::axolotl::is_playing_dead(m),
                 );
-                let _ = v.set(AxolotlC::FROM_BUCKET, e.from_bucket);
             }
         }
         Species::Bee => {
@@ -478,35 +390,6 @@ fn sync_mob_species_slots(
                 let bee = sunrise_sim::mobs::bee::get(m);
                 let _ = v.set(BeeC::DATA_FLAGS_ID, bee.map_or(0, |b| b.flags as i8));
                 let _ = v.set(BeeC::DATA_ANGER_END_TIME, bee.map_or(-1, |b| b.anger_end));
-            }
-        }
-        Species::Chicken => {
-            if let Some(mut v) = synced.view::<ChickenC>() {
-                if let Some(r) = e.chicken_variant {
-                    let _ = v.set(
-                        ChickenC::DATA_VARIANT_ID,
-                        SlotVariantId(r.network_id() as i32),
-                    );
-                }
-                if let Some(r) = e.chicken_sound_variant {
-                    let _ = v.set(
-                        ChickenC::DATA_SOUND_VARIANT_ID,
-                        SlotVariantId(r.network_id() as i32),
-                    );
-                }
-            }
-        }
-        Species::Cow => {
-            if let Some(mut v) = synced.view::<CowC>() {
-                if let Some(r) = e.cow_variant {
-                    let _ = v.set(CowC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
-                }
-                if let Some(r) = e.cow_sound_variant {
-                    let _ = v.set(
-                        CowC::DATA_SOUND_VARIANT_ID,
-                        SlotVariantId(r.network_id() as i32),
-                    );
-                }
             }
         }
         Species::Dolphin => {
@@ -519,16 +402,6 @@ fn sync_mob_species_slots(
             if let Some(mut v) = synced.view::<FoxC>() {
                 let _ = v.set(FoxC::DATA_TYPE_ID, i32::from(e.variant));
                 let _ = v.set(FoxC::DATA_FLAGS_ID, (e.ints[0] & 0xFF) as u8 as i8);
-                let _ = v.set(FoxC::DATA_TRUSTED_ID_0, e.trusted[0].map(uuid_to_u128));
-                let _ = v.set(FoxC::DATA_TRUSTED_ID_1, e.trusted[1].map(uuid_to_u128));
-            }
-        }
-        Species::Frog => {
-            if let Some(mut v) = synced.view::<FrogC>() {
-                if let Some(r) = e.frog_variant {
-                    let _ = v.set(FrogC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
-                }
-                let _ = v.set(FrogC::DATA_TONGUE_TARGET_ID, e.frog.tongue_target);
             }
         }
         Species::GlowSquid => {
@@ -537,13 +410,6 @@ fn sync_mob_species_slots(
                     GlowSquidC::DATA_DARK_TICKS_REMAINING,
                     sunrise_sim::mobs::aquatic::dark_ticks(m),
                 );
-            }
-        }
-        Species::Goat => {
-            if let Some(mut v) = synced.view::<GoatC>() {
-                let _ = v.set(GoatC::DATA_IS_SCREAMING_GOAT, e.screaming);
-                let _ = v.set(GoatC::DATA_HAS_LEFT_HORN, !e.lost_horns[0]);
-                let _ = v.set(GoatC::DATA_HAS_RIGHT_HORN, !e.lost_horns[1]);
             }
         }
         Species::HappyGhast => {
@@ -568,11 +434,6 @@ fn sync_mob_species_slots(
                 let _ = v.set(MushroomCowC::DATA_TYPE, i32::from(e.variant == 1));
             }
         }
-        Species::Ocelot => {
-            if let Some(mut v) = synced.view::<OcelotC>() {
-                let _ = v.set(OcelotC::DATA_TRUSTING, e.trusting);
-            }
-        }
         Species::Panda => {
             if let Some(mut v) = synced.view::<PandaC>() {
                 let (flags, counters) = sunrise_sim::mobs::panda::get(m)
@@ -588,15 +449,6 @@ fn sync_mob_species_slots(
         Species::Pig => {
             if let Some(mut v) = synced.view::<PigC>() {
                 let _ = v.set(PigC::DATA_BOOST_TIME, e.counter2.max(0));
-                if let Some(r) = e.pig_variant {
-                    let _ = v.set(PigC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
-                }
-                if let Some(r) = e.pig_sound_variant {
-                    let _ = v.set(
-                        PigC::DATA_SOUND_VARIANT_ID,
-                        SlotVariantId(r.network_id() as i32),
-                    );
-                }
             }
         }
         Species::PolarBear => {
@@ -611,8 +463,8 @@ fn sync_mob_species_slots(
         }
         Species::Sheep => {
             if let Some(mut v) = synced.view::<SheepC>() {
-                let wool = ((e.color & 15) | if e.sheared { 16 } else { 0 }) as i8;
-                let _ = v.set(SheepC::DATA_WOOL_ID, wool);
+                let sheared = v.get(SheepC::DATA_WOOL_ID) as u8 & 16;
+                let _ = v.set(SheepC::DATA_WOOL_ID, (sheared | (e.color & 15)) as i8);
             }
         }
         Species::Sniffer => {
@@ -636,41 +488,17 @@ fn sync_mob_species_slots(
                 let _ = v.set(TurtleC::LAYING_EGG, e.flag2);
             }
         }
-        Species::Nautilus => {
+        Species::Nautilus | Species::ZombieNautilus => {
             sync_tamable(synced, m);
             if let Some(mut v) = synced.view::<AbstractNautilusC>() {
                 let _ = v.set(AbstractNautilusC::DASH, e.flag2);
-            }
-        }
-        Species::ZombieNautilus => {
-            sync_tamable(synced, m);
-            if let Some(mut v) = synced.view::<AbstractNautilusC>() {
-                let _ = v.set(AbstractNautilusC::DASH, e.flag2);
-            }
-            if let Some(mut v) = synced.view::<ZombieNautilusC>()
-                && let Some(r) = e.zombie_nautilus_variant
-            {
-                let _ = v.set(
-                    ZombieNautilusC::DATA_VARIANT_ID,
-                    SlotVariantId(r.network_id() as i32),
-                );
             }
         }
         Species::Cat => {
             sync_tamable(synced, m);
             if let Some(mut v) = synced.view::<CatC>() {
-                if let Some(r) = e.cat_variant {
-                    let _ = v.set(CatC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
-                }
                 let _ = v.set(CatC::IS_LYING, e.flag);
-                let _ = v.set(CatC::RELAX_STATE_ONE, e.relax_one);
                 let _ = v.set(CatC::DATA_COLLAR_COLOR, i32::from(e.color & 15));
-                if let Some(r) = e.cat_sound_variant {
-                    let _ = v.set(
-                        CatC::DATA_SOUND_VARIANT_ID,
-                        SlotVariantId(r.network_id() as i32),
-                    );
-                }
             }
         }
         Species::Parrot => {
@@ -685,15 +513,6 @@ fn sync_mob_species_slots(
                 let _ = v.set(WolfC::DATA_INTERESTED_ID, e.flag);
                 let _ = v.set(WolfC::DATA_COLLAR_COLOR, i32::from(e.color & 15));
                 let _ = v.set(WolfC::DATA_ANGER_END_TIME, e.anger_end);
-                if let Some(r) = e.wolf_variant {
-                    let _ = v.set(WolfC::DATA_VARIANT_ID, SlotVariantId(r.network_id() as i32));
-                }
-                if let Some(r) = e.wolf_sound_variant {
-                    let _ = v.set(
-                        WolfC::DATA_SOUND_VARIANT_ID,
-                        SlotVariantId(r.network_id() as i32),
-                    );
-                }
             }
         }
         Species::Ravager | Species::Vindicator => {
@@ -765,18 +584,13 @@ fn sync_mob_species_slots(
         }
         Species::Bat => {
             if let Some(mut v) = synced.view::<BatC>() {
-                let flags = (u8::from(e.flag) | (e.bat_flags & !1)) as i8;
-                let _ = v.set(BatC::DATA_ID_FLAGS, flags);
+                let kept = v.get(BatC::DATA_ID_FLAGS) as u8 & !1;
+                let _ = v.set(BatC::DATA_ID_FLAGS, (kept | u8::from(e.flag)) as i8);
             }
         }
         Species::Blaze => {
             if let Some(mut v) = synced.view::<BlazeC>() {
                 let _ = v.set(BlazeC::DATA_FLAGS_ID, i8::from(e.flag));
-            }
-        }
-        Species::Bogged => {
-            if let Some(mut v) = synced.view::<BoggedC>() {
-                let _ = v.set(BoggedC::DATA_SHEARED, e.sheared);
             }
         }
         Species::CopperGolem => {
@@ -811,10 +625,6 @@ fn sync_mob_species_slots(
         }
         Species::Enderman => {
             if let Some(mut v) = synced.view::<EndermanC>() {
-                let _ = v.set(
-                    EndermanC::DATA_CARRY_STATE,
-                    e.carried.map(|s| SlotBlockState(s.0 as i32)),
-                );
                 let _ = v.set(EndermanC::DATA_CREEPY, e.flag);
                 let _ = v.set(EndermanC::DATA_STARED_AT, e.flag2);
             }
@@ -838,11 +648,6 @@ fn sync_mob_species_slots(
                 let _ = v.set(GuardianC::DATA_ID_ATTACK_TARGET, target);
             }
         }
-        Species::IronGolem => {
-            if let Some(mut v) = synced.view::<IronGolemC>() {
-                let _ = v.set(IronGolemC::DATA_FLAGS_ID, i8::from(e.player_created));
-            }
-        }
         Species::Phantom => {
             if let Some(mut v) = synced.view::<PhantomC>() {
                 let _ = v.set(PhantomC::ID_SIZE, e.size.max(0));
@@ -863,11 +668,6 @@ fn sync_mob_species_slots(
                 let _ = v.set(SkeletonC::DATA_STRAY_CONVERSION_ID, e.counter2 > 0);
             }
         }
-        Species::SnowGolem => {
-            if let Some(mut v) = synced.view::<SnowGolemC>() {
-                let _ = v.set(SnowGolemC::DATA_PUMPKIN_ID, if e.sheared { 0 } else { 16 });
-            }
-        }
         Species::Spider | Species::CaveSpider => {
             if let Some(mut v) = synced.view::<SpiderC>() {
                 let _ = v.set(SpiderC::DATA_FLAGS_ID, i8::from(m.climbing));
@@ -876,12 +676,6 @@ fn sync_mob_species_slots(
         Species::Vex => {
             if let Some(mut v) = synced.view::<VexC>() {
                 let _ = v.set(VexC::DATA_FLAGS_ID, i8::from(e.flag));
-            }
-        }
-        Species::Warden => {
-            if let Some(mut v) = synced.view::<WardenC>() {
-                let anger = e.warden.as_ref().map_or(0, |w| w.client_anger);
-                let _ = v.set(WardenC::CLIENT_ANGER_LEVEL, anger);
             }
         }
         Species::Wither => {
@@ -901,132 +695,51 @@ fn sync_mob_species_slots(
                 let _ = v.set(ZoglinC::DATA_BABY_ID, m.is_baby());
             }
         }
-        Species::Mannequin => {
-            if let Some(mut v) = synced.view::<AvatarC>() {
-                let _ = v.set(
-                    AvatarC::DATA_PLAYER_MAIN_HAND,
-                    SlotHumanoidArm(i32::from(!e.main_hand_left)),
-                );
-                let _ = v.set(
-                    AvatarC::DATA_PLAYER_MODE_CUSTOMISATION,
-                    (!e.hidden_model_parts & 0x7F) as i8,
-                );
-            }
-            if let Some(mut v) = synced.view::<MannequinC>() {
-                if let Some(profile) = &m.profile
-                    && !unchanged.mannequin_profile
-                {
-                    let _ = v.set(
-                        MannequinC::DATA_PROFILE,
-                        SlotResolvableProfile(profile.clone()),
-                    );
-                }
-                let _ = v.set(MannequinC::DATA_IMMOVABLE, e.immovable);
-                if !unchanged.mannequin_description {
-                    let _ = v.set(
-                        MannequinC::DATA_DESCRIPTION,
-                        e.description.component().map(SlotComponent),
-                    );
-                }
-            }
-        }
         _ => {}
     }
 }
 
-/// Mirrors live `Mob` and `Mob.extra` synced state into `edit.synced` without dirtying unchanged slots.
-pub(crate) fn sync_mob_to_edit(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mob) {
-    use sunrise_sim::store::base::{
-        SHARED_FLAG_FALL_FLYING, SHARED_FLAG_GLOWING, SHARED_FLAG_INVISIBLE, SHARED_FLAG_ON_FIRE,
-        SHARED_FLAG_SHIFT_KEY_DOWN, SHARED_FLAG_SPRINTING, SHARED_FLAG_SWIMMING,
-    };
-    use sunrise_sim::store::classes_generated::{AgeableMobC, EntityC, LivingEntityC, MobC};
-    use sunrise_sim::store::synced::types::{SlotComponent, SlotPose};
-    let unchanged = synced_matches(edit, key, m);
+/// Writes `work`'s changed slots (when a turn held them), `m`'s derived base slots and its species mux.
+fn sync_mob_turn(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mob, work: Option<&MobSyncedWork>) {
     let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
         return;
     };
-    let species = m.species();
-    if let Some(mut v) = synced.view::<EntityC>() {
-        let shared = (if m.is_on_fire() {
-            SHARED_FLAG_ON_FIRE
-        } else {
-            0
-        } | if m.extra.crouching {
-            SHARED_FLAG_SHIFT_KEY_DOWN
-        } else {
-            0
-        } | if m.extra.sprinting {
-            SHARED_FLAG_SPRINTING
-        } else {
-            0
-        } | if species == Species::Drowned && m.extra.flag {
-            SHARED_FLAG_SWIMMING
-        } else {
-            0
-        } | if m.is_invisible() {
-            SHARED_FLAG_INVISIBLE
-        } else {
-            0
-        } | if m.is_currently_glowing() {
-            SHARED_FLAG_GLOWING
-        } else {
-            0
-        } | if m.extra.fall_flying {
-            SHARED_FLAG_FALL_FLYING
-        } else {
-            0
-        }) as i8;
-        let _ = v.set(EntityC::DATA_SHARED_FLAGS_ID, shared);
-        let _ = v.set(EntityC::DATA_AIR_SUPPLY_ID, m.air);
-        if !unchanged.custom_name {
-            let custom_name = if let Some(name) = m.custom_name.as_deref() {
-                Some(SlotComponent(
-                    sunrise_gameplay_common::game::name_component::name_component(m, name),
-                ))
-            } else {
-                m.custom_name_text.as_ref().map(|text| {
-                    SlotComponent(sunrise_game_data::scoreboard::component_tag(
-                        &text.component(),
-                    ))
-                })
-            };
-            let _ = v.set(EntityC::DATA_CUSTOM_NAME, custom_name);
-        }
-        let _ = v.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, m.name_visible);
-        let _ = v.set(EntityC::DATA_SILENT, m.silent);
-        let _ = v.set(EntityC::DATA_NO_GRAVITY, m.no_gravity);
-        let pose = if species == Species::Mannequin {
-            SlotPose(m.extra.avatar_pose.id())
-        } else {
-            SlotPose(i32::from(sunrise_sim::mobs::sync::pose_id(m)))
-        };
-        let _ = v.set(EntityC::DATA_POSE, pose);
-        let _ = v.set(EntityC::DATA_TICKS_FROZEN, m.ticks_frozen);
+    match work {
+        Some(work) => work.write_back(m, &mut synced),
+        None => write_mob_derived(m, &mut synced),
     }
-    if let Some(mut v) = synced.view::<LivingEntityC>() {
-        let living_flags = (u8::from(sunrise_sim::mobs::spear_use::is_using_item(m))
-            | (u8::from(m.extra.using_off_hand) << 1)
-            | (u8::from(m.extra.auto_spin_attack) << 2)) as i8;
-        let _ = v.set(LivingEntityC::DATA_LIVING_ENTITY_FLAGS, living_flags);
-        let _ = v.set(LivingEntityC::DATA_HEALTH_ID, m.health.max(0.0));
-        sync_living_effect_particles(&mut v, m);
-        let _ = v.set(LivingEntityC::DATA_ARROW_COUNT_ID, m.extra.stuck.arrows);
-        let _ = v.set(LivingEntityC::DATA_STINGER_COUNT_ID, m.extra.stuck.stingers);
-        let sleeping = sunrise_sim::mobs::villager::sleeping_pos(m).or(m.extra.sleeping_pos);
-        let _ = v.set(LivingEntityC::SLEEPING_POS_ID, sleeping);
-    }
-    if let Some(mut v) = synced.view::<MobC>() {
-        let mob_flags = (u8::from(m.no_ai)
-            | (u8::from(m.extra.left_handed) << 1)
-            | (u8::from(m.ai.aggressive) << 2)) as i8;
-        let _ = v.set(MobC::DATA_MOB_FLAGS_ID, mob_flags);
-    }
-    if let Some(mut v) = synced.view::<AgeableMobC>() {
-        let _ = v.set(AgeableMobC::DATA_BABY_ID, m.is_baby());
-        let _ = v.set(AgeableMobC::AGE_LOCKED, m.extra.age_locked);
-    }
-    sync_mob_species_slots(&mut synced, m, unchanged);
+    sync_mob_species_mux(&mut synced, m);
+}
+
+/// Mob `key`'s stored synced slots, for readers outside any turn.
+pub(in crate::game) fn mob_synced_ref(
+    store: &EntityStore<ServerOccupant>,
+    key: EntityKey,
+) -> Option<MobSyncedRef<'_>> {
+    let base = store.base(key)?;
+    MobSyncedRef::stored(base, store.cold(key)?, store.body(key)?)
+}
+
+/// Lends mob `key`'s stored synced slots for an out-of-turn operation that also borrows `self` (pair with `write_back_mob`).
+pub(in crate::game) fn lend_mob_synced(
+    store: &EntityStore<ServerOccupant>,
+    key: EntityKey,
+) -> Option<MobSyncedWork> {
+    let base = store.base(key)?;
+    MobSyncedWork::lend(base, store.cold(key)?, store.body(key)?)
+}
+
+/// Mob `key`'s row beside its stored base and synced slots, for readers outside any turn.
+pub(in crate::game) fn mob_read<'l>(
+    mobs: &'l SlotColumn<Mob>,
+    store: &'l EntityStore<ServerOccupant>,
+    key: EntityKey,
+) -> Option<MobRead<'l>> {
+    Some(MobRead {
+        mob: mobs.get(key)?,
+        base: store.base(key)?,
+        synced: mob_synced_ref(store, key)?,
+    })
 }
 
 /// Route each player event to the player selected when it was emitted.
@@ -1173,7 +886,15 @@ fn live_selection_view(
         .cloned()
 }
 
-type Working = SmallVec<[(EntityKey, EntityBase, bool); 4]>;
+/// A held row's working base and synced slots, and whether its turn may have written them.
+struct Held {
+    key: EntityKey,
+    base: EntityBase,
+    synced: MobSyncedWork,
+    written: bool,
+}
+
+type Working = SmallVec<[Held; 4]>;
 
 fn two_mut<T>(items: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
     if i < j {
@@ -1185,21 +906,32 @@ fn two_mut<T>(items: &mut [T], i: usize, j: usize) -> (&mut T, &mut T) {
     }
 }
 
-/// The mob rows seen read-only, each beside the working or stored base of its key.
+/// The mob rows seen read-only, each beside the working or stored base and synced slots of its key.
 struct RowsView<'v> {
     mobs: &'v SlotColumn<Mob>,
     store: Option<&'v EntityStore<ServerOccupant>>,
-    working: &'v [(EntityKey, EntityBase, bool)],
+    working: &'v [Held],
 }
 
 impl<'v> RowsView<'v> {
-    fn base(&self, key: EntityKey) -> Option<&'v EntityBase> {
-        let working: &'v [(EntityKey, EntityBase, bool)] = self.working;
-        working
-            .iter()
-            .find(|(held, ..)| *held == key)
-            .map(|(_, base, _)| base)
-            .or_else(|| self.store.and_then(|store| store.base(key)))
+    fn parts(&self, key: EntityKey) -> Option<(&'v EntityBase, MobSyncedRef<'v>)> {
+        let working: &'v [Held] = self.working;
+        match working.iter().find(|held| held.key == key) {
+            Some(held) => Some((&held.base, held.synced.read())),
+            None => {
+                let store = self.store?;
+                Some((store.base(key)?, mob_synced_ref(store, key)?))
+            }
+        }
+    }
+
+    fn read(&self, key: EntityKey) -> Option<MobRead<'v>> {
+        let (base, synced) = self.parts(key)?;
+        Some(MobRead {
+            mob: self.mobs.get(key)?,
+            base,
+            synced,
+        })
     }
 
     fn key_of(&self, id: u32) -> Option<EntityKey> {
@@ -1211,40 +943,55 @@ impl<'v> RowsView<'v> {
             None => self
                 .working
                 .iter()
-                .find(|(key, base, _)| base.id.get() == id && self.mobs.contains(*key))
-                .map(|(key, ..)| *key),
+                .find(|held| held.base.id.get() == id && self.mobs.contains(held.key))
+                .map(|held| held.key),
         }
     }
 }
 
 impl LiveMobs for RowsView<'_> {
-    fn find(&self, id: u32) -> Option<(&Mob, &EntityBase)> {
-        let key = self.key_of(id)?;
-        Some((self.mobs.get(key)?, self.base(key)?))
+    fn find(&self, id: u32) -> Option<MobRead<'_>> {
+        self.read(self.key_of(id)?)
     }
 
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
+    fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
         if self.store.is_some() {
-            for (key, mob) in self.mobs.iter() {
-                if let Some(base) = self.base(key) {
-                    visitor(mob, base);
+            for (key, _) in self.mobs.iter() {
+                if let Some(row) = self.read(key) {
+                    visitor(row);
                 }
             }
         } else {
-            for (key, base, _) in self.working {
-                if let Some(mob) = self.mobs.get(*key) {
-                    visitor(mob, base);
+            for held in self.working {
+                if let Some(mob) = self.mobs.get(held.key) {
+                    visitor(MobRead {
+                        mob,
+                        base: &held.base,
+                        synced: held.synced.read(),
+                    });
                 }
             }
         }
     }
 }
 
-/// The level's mob rows lent out of their column, with working copies of the bases a turn touches.
+/// The level's mob rows lent out of their column, with working copies of the bases and synced slots a turn touches.
 pub(in crate::game) struct LentMobs<'s> {
     mobs: SlotColumn<Mob>,
     store: Option<&'s EntityStore<ServerOccupant>>,
     working: Working,
+}
+
+/// Lends `key`'s stored base and synced slots for a turn.
+fn lend_held(store: &EntityStore<ServerOccupant>, key: EntityKey) -> Option<Held> {
+    let base = *store.base(key)?;
+    let synced = MobSyncedWork::lend(&base, store.cold(key)?, store.body(key)?)?;
+    Some(Held {
+        key,
+        base,
+        synced,
+        written: false,
+    })
 }
 
 impl<'s> LentMobs<'s> {
@@ -1265,29 +1012,29 @@ impl<'s> LentMobs<'s> {
     }
 
     fn hold(&mut self, key: EntityKey) -> Option<usize> {
-        if let Some(held) = self.working.iter().position(|(k, ..)| *k == key) {
+        if let Some(held) = self.working.iter().position(|held| held.key == key) {
             return Some(held);
         }
-        let base = *self.store?.base(key)?;
-        self.mobs.contains(key).then(|| {
-            self.working.push((key, base, false));
-            self.working.len() - 1
-        })
+        if !self.mobs.contains(key) {
+            return None;
+        }
+        self.working.push(lend_held(self.store?, key)?);
+        Some(self.working.len() - 1)
     }
 
     fn hold_mut(&mut self, key: EntityKey) -> Option<usize> {
         let held = self.hold(key)?;
-        self.working[held].2 = true;
+        self.working[held].written = true;
         Some(held)
     }
 
-    fn take_working(&mut self, key: EntityKey) -> EntityBase {
+    fn take_working(&mut self, key: EntityKey) -> Held {
         let held = self
             .working
             .iter()
-            .position(|(k, ..)| *k == key)
+            .position(|held| held.key == key)
             .expect("row is held");
-        self.working.swap_remove(held).1
+        self.working.swap_remove(held)
     }
 
     fn into_parts(self) -> (SlotColumn<Mob>, Working) {
@@ -1299,8 +1046,7 @@ impl LentMobs<'static> {
     fn owned(mobs: SlotColumn<Mob>, store: &EntityStore<ServerOccupant>) -> Self {
         let working = mobs
             .iter()
-            .map(|(key, _)| key)
-            .filter_map(|key| store.base(key).map(|base| (key, *base, false)))
+            .filter_map(|(key, _)| lend_held(store, key))
             .collect();
         Self {
             mobs,
@@ -1315,33 +1061,40 @@ impl MobRows for LentMobs<'_> {
         self.view().key_of(id)
     }
 
-    fn row(&self, key: EntityKey) -> Option<(&Mob, &EntityBase)> {
-        let view = self.view();
-        Some((view.mobs.get(key)?, view.base(key)?))
+    fn row(&self, key: EntityKey) -> Option<MobRead<'_>> {
+        self.view().read(key)
     }
 
-    fn row_mut(&mut self, key: EntityKey) -> Option<(&mut Mob, &mut EntityBase)> {
+    fn row_mut(&mut self, key: EntityKey) -> Option<MobTurn<'_>> {
         let held = self.hold_mut(key)?;
         let mob = self.mobs.get_mut(key)?;
-        Some((mob, &mut self.working[held].1))
+        let Held { base, synced, .. } = &mut self.working[held];
+        Some(MobTurn { mob, base, synced })
     }
 
-    fn pair_mut(
-        &mut self,
-        a: EntityKey,
-        b: EntityKey,
-    ) -> Option<((&mut Mob, &mut EntityBase), (&mut Mob, &mut EntityBase))> {
+    fn pair_mut(&mut self, a: EntityKey, b: EntityKey) -> Option<(MobTurn<'_>, MobTurn<'_>)> {
         if a == b {
             return None;
         }
         let held_a = self.hold_mut(a)?;
         let held_b = self.hold_mut(b)?;
         let (mob_a, mob_b) = self.mobs.get_pair_mut(a, b)?;
-        let (base_a, base_b) = two_mut(self.working.as_mut_slice(), held_a, held_b);
-        Some(((mob_a, &mut base_a.1), (mob_b, &mut base_b.1)))
+        let (held_a, held_b) = two_mut(self.working.as_mut_slice(), held_a, held_b);
+        Some((
+            MobTurn {
+                mob: mob_a,
+                base: &mut held_a.base,
+                synced: &mut held_a.synced,
+            },
+            MobTurn {
+                mob: mob_b,
+                base: &mut held_b.base,
+                synced: &mut held_b.synced,
+            },
+        ))
     }
 
-    fn for_each(&self, visitor: &mut dyn FnMut(&Mob, &EntityBase)) {
+    fn for_each(&self, visitor: &mut dyn FnMut(MobRead<'_>)) {
         LiveMobs::for_each(&self.view(), visitor);
     }
 
@@ -1349,12 +1102,7 @@ impl MobRows for LentMobs<'_> {
         &mut self,
         a: EntityKey,
         b: Option<EntityKey>,
-        f: impl FnOnce(
-            &mut Mob,
-            &mut EntityBase,
-            Option<(&mut Mob, &mut EntityBase)>,
-            &dyn LiveMobs,
-        ) -> R,
+        f: impl FnOnce(&mut MobTurn<'_>, Option<&mut MobTurn<'_>>, &dyn LiveMobs) -> R,
     ) -> Option<R> {
         if b == Some(a) {
             return None;
@@ -1374,21 +1122,30 @@ impl MobRows for LentMobs<'_> {
             },
             None => None,
         };
-        let mut base_a = self.take_working(a);
-        let mut base_b = b.map(|b| self.take_working(b));
+        let mut held_a = self.take_working(a);
+        let mut held_b = b.map(|b| self.take_working(b));
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let view = self.view();
-            let other = match (mob_b.as_mut(), base_b.as_mut()) {
-                (Some((_, mob)), Some(base)) => Some((mob, base)),
+            let mut turn_a = MobTurn {
+                mob: &mut mob_a,
+                base: &mut held_a.base,
+                synced: &mut held_a.synced,
+            };
+            let mut turn_b = match (mob_b.as_mut(), held_b.as_mut()) {
+                (Some((_, mob)), Some(held)) => Some(MobTurn {
+                    mob,
+                    base: &mut held.base,
+                    synced: &mut held.synced,
+                }),
                 _ => None,
             };
-            f(&mut mob_a, &mut base_a, other, &view)
+            f(&mut turn_a, turn_b.as_mut(), &view)
         }));
         self.mobs.insert(a, mob_a);
-        self.working.push((a, base_a, true));
-        if let (Some((b, mob)), Some(base)) = (mob_b, base_b) {
+        self.working.push(held_a);
+        if let (Some((b, mob)), Some(held)) = (mob_b, held_b) {
             self.mobs.insert(b, mob);
-            self.working.push((b, base, true));
+            self.working.push(held);
         }
         match outcome {
             Ok(result) => Some(result),
@@ -1467,11 +1224,21 @@ impl crate::game::ServerGame<'_> {
         (damage_type, attacker)
     }
 
-    /// Syncs one mob's live fields into `Edit::synced` and drains any triggered server effect latches.
-    pub(in crate::game) fn sync_and_drain_mob(
+    /// Publishes one mob's derived and species-mux slots and drains any triggered server effect latches.
+    pub fn sync_and_drain_mob(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
+    ) {
+        self.write_back_mob(lp, key, None);
+    }
+
+    /// [`Self::sync_and_drain_mob`] that first writes the slots `work` changed, in the same pinned edit.
+    pub fn write_back_mob(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        work: Option<&MobSyncedWork>,
     ) {
         if !lp.common.lv.bodies.mobs.contains(key) || lp.common.lv.store.base(key).is_none() {
             return;
@@ -1488,13 +1255,49 @@ impl crate::game::ServerGame<'_> {
             .store
             .edit_server(self.server.levels.0.directory_mut(), pin);
         if let Some(m) = lv.bodies.mobs.get(key) {
-            sync_mob_to_edit(&mut edit, key, m);
+            sync_mob_turn(&mut edit, key, m, work);
         }
         drain_effect_latches(&mut edit, &mut lv.bodies, ServerOccupant::Entity(key));
         edit.commit();
     }
 
-    /// Writes back the rows lent out of the level's mob column and the bases their turn changed.
+    /// Runs `f` on mob `key` out of any turn: its row, its stored base and its lent synced slots; then commits a changed base and writes the slots back with the latches drained, so the wire sees them this tick.
+    pub fn with_mob_turn<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        f: impl FnOnce(&mut MobTurn<'_>) -> R,
+    ) -> Option<R> {
+        let Held {
+            base: before,
+            mut synced,
+            ..
+        } = lend_held(&lp.common.lv.store, key)?;
+        let mut base = before;
+        let mob = lp.common.lv.bodies.mobs.get_mut(key)?;
+        let out = f(&mut MobTurn {
+            mob,
+            base: &mut base,
+            synced: &mut synced,
+        });
+        if base != before {
+            self.commit_base(lp, key, &base);
+        }
+        self.write_back_mob(lp, key, Some(&synced));
+        Some(out)
+    }
+
+    /// [`Self::with_mob_turn`] for a synced write alone (`ServerGame::with_mob_synced(lp, key, |w| w.set_no_ai(true))`).
+    pub fn with_mob_synced<R>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        f: impl FnOnce(&mut MobSyncedWork) -> R,
+    ) -> Option<R> {
+        self.with_mob_turn(lp, key, |t| f(t.synced))
+    }
+
+    /// Writes back the rows lent out of the level's mob column and the bases and synced slots their turn changed.
     fn return_lent_mobs(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1511,7 +1314,13 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
-        for (key, base, written) in working {
+        for Held {
+            key,
+            base,
+            synced,
+            written,
+        } in working
+        {
             if !written {
                 continue;
             }
@@ -1524,7 +1333,7 @@ impl crate::game::ServerGame<'_> {
             {
                 self.commit_base(lp, key, &base);
             }
-            self.sync_and_drain_mob(lp, key);
+            self.write_back_mob(lp, key, Some(&synced));
         }
         for key in spawned_keys {
             self.sync_and_drain_mob(lp, key);
@@ -1593,7 +1402,8 @@ impl crate::game::ServerGame<'_> {
             let rides = self.mob_rides(lp);
             seen_buf.extend(lv.bodies.mobs.iter().filter_map(|(key, m)| {
                 let base = lv.store.base(key)?;
-                Some(m.seen(base, &rides, uuid, items))
+                let synced = mob_synced_ref(&lv.store, key)?;
+                Some(m.seen(base, synced, &rides, uuid, items))
             }));
         }
         for (slot, s) in seen_buf.iter().enumerate() {
@@ -1656,12 +1466,15 @@ impl crate::game::ServerGame<'_> {
         };
         let lv = &lp.common.lv;
         let rides = self.mob_rides(lp);
-        let current = lv
-            .bodies
-            .mobs
-            .get(key)
-            .zip(lv.store.base(key))
-            .map(|(m, base)| m.seen(base, &rides, self.common.level.player_uuid, self.items()));
+        let current = mob_read(&lv.bodies.mobs, &lv.store, key).map(|r| {
+            r.mob.seen(
+                r.base,
+                r.synced,
+                &rides,
+                self.common.level.player_uuid,
+                self.items(),
+            )
+        });
         let creatures = &mut self.common.creatures;
         let Some(row) = creatures.seen_buf.get_mut(slot) else {
             return;
@@ -1909,7 +1722,7 @@ impl crate::game::ServerGame<'_> {
             let mut rows = LentMobs::over(column, &lp.common.lv.store);
             let sampled = rows
                 .row(key)
-                .and_then(|(m, _)| super::super::tick_profile::start_mob(&m.kind));
+                .and_then(|r| super::super::tick_profile::start_mob(&r.mob.kind));
             let run = self.tick_lent_mob(lp, key, st, &mut rows, &mut level, w, &mut pushes);
             super::super::tick_profile::end_mob(level_id, sampled);
             (rows.into_parts(), run)
@@ -1985,10 +1798,10 @@ impl crate::game::ServerGame<'_> {
                 .lan
                 .as_ref()
                 .and_then(|host| host.mob_players.get(&id).copied());
-            let conn = rows.row(key).and_then(|(m, base)| {
+            let conn = rows.row(key).and_then(|r| {
                 super::super::lan_mobs::player_for(
-                    m,
-                    base.position(),
+                    r.mob,
+                    r.base.position(),
                     host_player.as_ref(),
                     &st.guests,
                     bound,
@@ -1999,8 +1812,8 @@ impl crate::game::ServerGame<'_> {
         };
         let controlling_player_movement = rows
             .row(key)
-            .and_then(|(m, _)| {
-                sunrise_sim::mobs::equine::controlled(m).then(|| {
+            .and_then(|r| {
+                sunrise_sim::mobs::equine::controlled(r.mob).then(|| {
                     host_player
                         .as_ref()
                         .filter(|p| p.riding_vehicle == Some(id))
@@ -2045,9 +1858,9 @@ impl crate::game::ServerGame<'_> {
             }
             selection
         } else if mod_api::__private::listened(mod_api::HookId::LivingChangeTarget)
-            || rows.row(key).is_some_and(|(m, _)| {
+            || rows.row(key).is_some_and(|r| {
                 sunrise_sim::mobs::tame::reads_another_player(
-                    m,
+                    r.mob,
                     active_player.as_ref(),
                     seen_guest.and(host_player.as_ref()).into_iter().chain(
                         st.guests
@@ -2099,8 +1912,8 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
-        if let Some((_, base)) = rows.row(key) {
-            let at = base.position();
+        if let Some(r) = rows.row(key) {
+            let at = r.base.position();
             w.difficulty = self.common.local_difficulty(&lp.common, [at.x, at.y, at.z]);
         }
         w.player = active_player;
@@ -2110,12 +1923,12 @@ impl crate::game::ServerGame<'_> {
         if !resuming {
             let writes = lp.common.lv.world.path_writes.as_deref().unwrap_or(&[]);
             let changes = sunrise_sim::mobs::collision_changes(&w, writes);
-            if let Some((m, base)) = rows.row_mut(key) {
-                sunrise_sim::mobs::apply_mob_pushes(m, base, pushes);
-                sunrise_sim::mobs::blocks_changed(m, base, &changes);
+            if let Some(MobTurn { mob, base, .. }) = rows.row_mut(key) {
+                sunrise_sim::mobs::apply_mob_pushes(mob, base, pushes);
+                sunrise_sim::mobs::blocks_changed(mob, base, &changes);
             }
         }
-        let was_removed = rows.row(key).is_some_and(|(m, _)| m.removed);
+        let was_removed = rows.row(key).is_some_and(|r| r.mob.removed);
         let progress =
             std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match st.resume.take() {
                 Some(Pause::Breathing { air, known_speed }) => {
@@ -2228,7 +2041,7 @@ impl crate::game::ServerGame<'_> {
             }));
         if rows
             .row(key)
-            .is_some_and(|(m, _)| m.species() == Species::Villager)
+            .is_some_and(|r| r.mob.species() == Species::Villager)
         {
             for event in st.events.extract_if(from.., |event| {
                 matches!(event, MobEvent::VillagerRestockStep(_))
@@ -2258,8 +2071,8 @@ impl crate::game::ServerGame<'_> {
         let progress = match progress {
             Ok(progress) => progress,
             Err(payload) => {
-                if let Some((m, _)) = rows.row_mut(key) {
-                    m.despawn = mod_api::Despawn::default();
+                if let Some(t) = rows.row_mut(key) {
+                    t.mob.despawn = mod_api::Despawn::default();
                 }
                 sunrise_sim::mobs::take_mob_pushes(&mut st.events, from, pushes);
                 route_player_events(
@@ -2298,7 +2111,7 @@ impl crate::game::ServerGame<'_> {
         let mut lid_push = None;
         if rows
             .row(key)
-            .is_some_and(|(m, _)| m.species() == Species::Shulker)
+            .is_some_and(|r| r.mob.species() == Species::Shulker)
             && let Some(offset) = st.events[from..]
                 .iter()
                 .position(|event| matches!(event, MobEvent::LidPush { .. }))
@@ -2306,7 +2119,7 @@ impl crate::game::ServerGame<'_> {
             lid_push = Some(st.events.remove(from + offset));
         }
         if st.capture
-            && let Some((m, base)) = rows.row(key)
+            && let Some(MobRead { mob: m, base, .. }) = rows.row(key)
         {
             let captured = sunrise_sim::mobs::living::section_writes::drain_for(id, &mut st.moves);
             if kept && !m.removed && captured == 0 && m.previous != base.position() {
@@ -2323,12 +2136,13 @@ impl crate::game::ServerGame<'_> {
         if let Some(connection) = switched {
             st.binding = Some(connection);
         }
-        if let Some((m, _)) = rows.row_mut(key) {
-            m.despawn = mod_api::Despawn::default();
+        if let Some(t) = rows.row_mut(key) {
+            t.mob.despawn = mod_api::Despawn::default();
         }
         sunrise_sim::mobs::take_mob_pushes(&mut st.events, from, pushes);
-        let (removal, poof) = rows.row(key).map_or((None, None), |(m, base)| {
-            if kept || m.removed || m.alive() {
+        let (removal, poof) = rows.row(key).map_or((None, None), |r| {
+            let (m, base) = (r.mob, r.base);
+            if kept || m.removed || r.synced.alive() {
                 return (None, None);
             }
             let split = m.death_time >= 20
@@ -2631,12 +2445,8 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             let lv = &lp.common.lv;
-            let sound = lv
-                .bodies
-                .mobs
-                .get(fish)
-                .zip(lv.store.base(fish))
-                .and_then(|(mob, base)| sting.sound(fish, mob, base));
+            let sound =
+                mob_read(&lv.bodies.mobs, &lv.store, fish).and_then(|r| sting.sound(fish, r));
             if let Some(sound) = sound {
                 let _ = self.handle_mob_events(lp, vec![sound]);
             }
@@ -2680,27 +2490,22 @@ impl crate::game::ServerGame<'_> {
         }
         let dead = {
             let lv = &lp.common.lv;
-            lv.bodies
-                .mobs
-                .get(key)
-                .zip(lv.store.base(key))
-                .filter(|(m, _)| !m.alive() && !m.removed)
-                .map(|(m, base)| (m.clone(), *base))
+            mob_read(&lv.bodies.mobs, &lv.store, key)
+                .filter(|r| !r.synced.alive() && !r.mob.removed)
+                .map(|r| (r.mob.clone(), *r.base))
         }
         .filter(|_| self.server.died.insert(id));
         if let Some(poof) = poof {
             self.emit_death_poofs(lp, [poof]);
         }
+        let mut dead_synced = None;
         if kept {
             self.sync_and_drain_mob(lp, key);
         } else {
-            let killed = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(key)
-                .is_some_and(|m| !m.alive());
+            let killed = mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| !s.alive());
+            if dead.is_some() {
+                dead_synced = lend_mob_synced(&lp.common.lv.store, key);
+            }
             #[cfg_attr(not(feature = "state-digest"), allow(unused_variables))]
             if !was_removed && let Some(m) = lp.common.lv.bodies.mobs.get(key) {
                 crate::game::record_departure!(
@@ -2728,8 +2533,10 @@ impl crate::game::ServerGame<'_> {
             };
             self.remove_mob_row(lp, key, reason);
         }
-        if let Some((body, base)) = dead {
-            self.mob_die(lp, &body, &base);
+        if let Some((body, base)) = dead
+            && let Some(synced) = dead_synced.or_else(|| lend_mob_synced(&lp.common.lv.store, key))
+        {
+            self.mob_die(lp, &body, &base, synced.read());
         }
         self.refresh_seen_slot(lp, key, id, kept);
     }
@@ -2816,6 +2623,13 @@ impl GameMobInsideAccess<'_, '_> {
             .filter(|m| !m.removed)
     }
 
+    /// Runs `f` on the live mob through [`crate::game::ServerGame::with_mob_turn`]; nothing for a removed one.
+    fn with_turn(&mut self, f: impl FnOnce(&mut MobTurn<'_>)) {
+        if self.mob().is_some() {
+            let _ = self.game.with_mob_turn(self.lp, self.key, f);
+        }
+    }
+
     fn set_velocity(&mut self, velocity: Vec3) -> bool {
         if self.mob().is_none() {
             return false;
@@ -2842,7 +2656,8 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
 
     #[inline]
     fn is_alive(&self) -> bool {
-        self.mob().is_some_and(Mob::alive)
+        self.mob().is_some()
+            && mob_synced_ref(&self.lp.common.lv.store, self.key).is_some_and(MobSyncedRef::alive)
     }
 
     #[inline]
@@ -3023,30 +2838,28 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
         match effect {
             mod_api::InsideEffect::Freeze => {
                 let can_freeze = self.mob().is_some_and(|m| self.game.mob_can_freeze(m));
-                if let Some(m) = self.mob_mut() {
-                    m.in_powder_snow = true;
+                self.with_turn(|t| {
+                    t.mob.in_powder_snow = true;
                     if can_freeze {
-                        m.ticks_frozen = (m.ticks_frozen + 1)
-                            .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
+                        t.synced.set_ticks_frozen(
+                            (t.synced.ticks_frozen() + 1)
+                                .min(sunrise_sim::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE),
+                        );
                     }
-                }
+                });
             }
             mod_api::InsideEffect::ClearFreeze => {
-                if let Some(m) = self.mob_mut() {
-                    m.ticks_frozen = 0;
-                }
+                self.with_turn(|t| t.synced.set_ticks_frozen(0));
             }
             mod_api::InsideEffect::FireIgnite => {
-                if let Some(m) = self.mob_mut() {
-                    m.fire_ignite_contact();
-                }
+                self.with_turn(|t| t.mob.fire_ignite_contact(t.synced));
             }
             mod_api::InsideEffect::LavaIgnite => {
-                if let Some(m) = self.mob_mut()
-                    && !m.fire_immune()
-                {
-                    m.ignite_for_ticks(300);
-                }
+                self.with_turn(|t| {
+                    if !t.mob.fire_immune() {
+                        t.mob.ignite_for_ticks(t.synced, 300);
+                    }
+                });
             }
             mod_api::InsideEffect::Extinguish => {
                 if let Some(m) = self.mob_mut() {
@@ -3086,7 +2899,9 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
                 if self.mob().is_some_and(|m| !m.fire_immune())
                     && self.hurt_with_source("minecraft:lava", 4.0, None, None)
                     && let Some(at) = self.base().map(|b| b.position().components())
-                    && let Some(m) = self.mob_mut().filter(|m| !m.silent)
+                    && !mob_synced_ref(&self.lp.common.lv.store, self.key)
+                        .is_some_and(MobSyncedRef::silent)
+                    && let Some(m) = self.mob_mut()
                 {
                     let pitch = 2.0 + m.random.next_float() * 0.4;
                     self.game
@@ -3123,6 +2938,117 @@ mod guest_slot_tests {
             assert_eq!(slots, guest_slot_index(current));
             previous = current;
         }
+    }
+}
+
+#[cfg(test)]
+mod turn_tests {
+    use super::*;
+    use crate::game::native_entity_refs::tests::with_resident_game;
+    use crate::game::server_side::lan::tests::put_mob_key;
+    use mod_api::__private::entity_types as vt;
+    use mod_api::EntityTypeKey;
+    use sunrise_sim::mobs::{Species, cube, phantom, sensor_scan_tests, sniffer};
+    use sunrise_sim::store::classes_generated::MobC;
+
+    fn put_as(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        species: Species,
+        type_key: EntityTypeKey,
+    ) -> EntityKey {
+        let mut mob = Mob::new(sensor_scan_tests::kind(), 0.0);
+        let kind = std::sync::Arc::make_mut(&mut mob.kind);
+        kind.species = species;
+        kind.type_key = type_key;
+        put_mob_key(game, lp, id, type_key, Vec3::new(0.5, 64.0, 0.5), mob)
+    }
+
+    fn settle(lp: &mut crate::game::server_side::ServerTurn, key: EntityKey) {
+        let rest = lp.common.lv.store.level_at_rest().expect("no open edit");
+        lp.common
+            .lv
+            .store
+            .clear_synced_dirty_at_rest(ServerOccupant::Entity(key), &rest);
+    }
+
+    fn dirty_slots(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> Vec<u8> {
+        let mut entries = Vec::new();
+        sunrise_sim::lan::track::pack_entity_dirty(&lp.common.lv.store, key, &mut entries);
+        entries.iter().map(|e| e.index).collect()
+    }
+
+    fn box_size(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> (f64, f64) {
+        let size = lp
+            .common
+            .lv
+            .store
+            .bounds(key)
+            .expect("the mob is live")
+            .size();
+        (size.x, size.y)
+    }
+
+    fn assert_box(lp: &crate::game::server_side::ServerTurn, key: EntityKey, want: (f64, f64)) {
+        let (width, height) = box_size(lp, key);
+        assert!(
+            (width - want.0).abs() < 1e-5 && (height - want.1).abs() < 1e-5,
+            "box {width} x {height}, want {} x {}",
+            want.0,
+            want.1
+        );
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_synced_write_outside_a_turn_reaches_the_wire_without_a_tick() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let key = put_as(game, lp, 1, Species::Cow, vt::COW);
+                settle(lp, key);
+                assert_eq!(dirty_slots(lp, key), Vec::<u8>::new());
+                game.with_mob_synced(lp, key, |work| work.set_no_ai(true))
+                    .expect("the mob is live");
+                assert!(mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.no_ai()));
+                assert!(dirty_slots(lp, key).contains(&MobC::DATA_MOB_FLAGS_ID.index()));
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_size_change_inside_a_turn_moves_the_box_when_the_turn_returns() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let slime = put_as(game, lp, 1, Species::Slime, vt::SLIME);
+                game.with_mob_turn(lp, slime, |t| cube::set_size(t.mob, t.synced, 4))
+                    .expect("the slime is live");
+                assert_box(lp, slime, (2.08, 2.08));
+                assert_eq!(
+                    lp.common
+                        .lv
+                        .store
+                        .body(slime)
+                        .and_then(|body| body.mob_species())
+                        .and_then(|species| species.cube_size()),
+                    Some(4)
+                );
+
+                let phantom_key = put_as(game, lp, 2, Species::Phantom, vt::PHANTOM);
+                game.with_mob_turn(lp, phantom_key, |t| phantom::set_size(t.mob, 3))
+                    .expect("the phantom is live");
+                assert_box(lp, phantom_key, (0.9 * 1.45, 0.5 * 1.45));
+
+                let sniffer_key = put_as(game, lp, 3, Species::Sniffer, vt::SNIFFER);
+                let (width, height) = box_size(lp, sniffer_key);
+                game.with_mob_turn(lp, sniffer_key, |t| {
+                    sniffer::set_state(t.mob, sniffer::DIGGING)
+                })
+                .expect("the sniffer is live");
+                assert_box(lp, sniffer_key, (width, height - 0.4));
+            });
+        });
     }
 }
 

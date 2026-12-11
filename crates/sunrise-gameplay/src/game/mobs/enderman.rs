@@ -5,7 +5,7 @@ use sunrise_core::{
     position::BlockPos,
 };
 use sunrise_game_data::Result;
-use sunrise_sim::mobs::Species;
+use sunrise_sim::mobs::{MobSyncedWork, Species, mob_synced_ref};
 use sunrise_sim::store::{
     key::EntityKey,
     query::{QueryControl, QueryHit, QueryRoute},
@@ -37,10 +37,16 @@ fn carrying_enderman(
     alive: bool,
 ) -> Option<EntityKey> {
     let (key, m, base) = game.mob_and_base(lp, id)?;
+    let synced = mob_synced_ref(&lp.common.lv.store, key)?;
+    let held = synced
+        .species()
+        .and_then(|s| s.carried())
+        .flatten()
+        .map(|s| BlockStateId(s.0 as u32));
     (!base.is_removed()
-        && (!alive || m.alive())
+        && (!alive || synced.alive())
         && m.species() == Species::Enderman
-        && m.extra.carried == Some(carried))
+        && held == Some(carried))
     .then_some(key)
 }
 
@@ -101,13 +107,27 @@ impl ServerGame<'_> {
                     .mobs
                     .iter()
                     .filter_map(|(other, m)| {
-                        Some(m.seen(lv.store.base(other)?, &rides, uuid, self.items()))
+                        Some(m.seen(
+                            lv.store.base(other)?,
+                            mob_synced_ref(&lv.store, other)?,
+                            &rides,
+                            uuid,
+                            self.items(),
+                        ))
                     })
                     .collect()
             } else {
                 Vec::new()
             };
             let Some(mut base) = lv.store.base(key).copied() else {
+                continue;
+            };
+            let Some(mut synced) = lv
+                .store
+                .cold(key)
+                .zip(lv.store.body(key))
+                .and_then(|(cold, body)| MobSyncedWork::lend(&base, cold, body))
+            else {
                 continue;
             };
             // The world is read while the mob moves: take its body out, then put it back.
@@ -128,6 +148,7 @@ impl ServerGame<'_> {
                     sunrise_sim::mobs::shulker::run_pending_teleports(
                         &mut mob,
                         &mut base,
+                        &mut synced,
                         &world,
                         &mut level_random,
                         &mut events,
@@ -136,6 +157,7 @@ impl ServerGame<'_> {
                     sunrise_sim::mobs::enderman::run_pending_teleports(
                         &mut mob,
                         &mut base,
+                        synced.read(),
                         &world,
                         &mut events,
                     );
@@ -145,6 +167,9 @@ impl ServerGame<'_> {
             let to = base.position();
             lp.common.lv.bodies.mobs.insert(key, mob);
             self.commit_base(lp, key, &base);
+            if shulker {
+                self.with_mob_synced(lp, key, |w| *w = synced);
+            }
             // The hurt's teleport (`teleportTo`) is one position update, told at once.
             self.entity_section_moved(lp, id, Some(from.components()), to.components());
             self.handle_mob_events(lp, events)?;
@@ -240,10 +265,12 @@ impl ServerGame<'_> {
             Some(sunrise_sim::mobs::Who::Mob(mob)),
             Some(candidate.state),
         );
-        if let Some(key) = carrying_enderman(self, lp, mob, carried, false)
-            && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
-        {
-            m.extra.carried = None;
+        if let Some(key) = carrying_enderman(self, lp, mob, carried, false) {
+            self.with_mob_synced(lp, key, |w| {
+                if let Some(species) = w.species_mut() {
+                    species.set_carried(None);
+                }
+            });
         }
         self.server_process_level_events(lp)?;
         if changed {

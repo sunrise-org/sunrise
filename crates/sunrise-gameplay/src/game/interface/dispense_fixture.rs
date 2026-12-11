@@ -17,7 +17,7 @@ use sunrise_level::{chunk::Chunk, containers::BlockEntity};
 use sunrise_sim::{
     blocks::BlockFacts,
     mobs::{
-        Mob, Species,
+        Mob, MobSyncedRef, MobSyncedWork, Species, mob_read, mob_synced_ref,
         spawner::{SpawnDataExt, SpawnerExt},
     },
     motion::PlayerMotion,
@@ -25,7 +25,7 @@ use sunrise_sim::{
     store::{
         base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
         cold::ColdBase,
-        entity_store::FamilyBody,
+        entity_store::{FamilyBody, MobSpeciesSlots},
         key::EntityKey,
     },
 };
@@ -1217,9 +1217,9 @@ impl crate::game::ServerGame<'_> {
                     Target::Mob(id) => {
                         let lv = &lp.common.lv;
                         match entity_key(lp, id)
-                            .and_then(|key| Some((lv.bodies.mobs.get(key)?, lv.store.base(key)?)))
+                            .and_then(|key| mob_read(&lv.bodies.mobs, &lv.store, key))
                         {
-                            Some((m, base)) => (num(f64::from(m.health)), base.velocity),
+                            Some(r) => (num(f64::from(r.synced.health())), r.base.velocity),
                             None => continue,
                         }
                     }
@@ -1625,6 +1625,7 @@ impl crate::game::ServerGame<'_> {
             .cloned()
             .ok_or_else(|| format!("no mob type {kind}"))?;
         let mut mob = Mob::new(t, yaw);
+        let mut synced = MobSyncedWork::for_mob(&mob, Some(world_variants!(self)));
         // EntityType.create equips nothing (that is finalizeSpawn's job).
         mob.extra.set_body_stack(None);
         for slot in sunrise_items::equipment::MAINHAND..=sunrise_items::equipment::HEAD {
@@ -1644,16 +1645,20 @@ impl crate::game::ServerGame<'_> {
         if flag("tame") && tamable {
             mob.extra.tame = true;
         }
-        if flag("sheared") && matches!(s, Species::Sheep | Species::Bogged | Species::SnowGolem) {
-            mob.extra.sheared = true;
+        if flag("sheared")
+            && matches!(s, Species::Sheep | Species::Bogged | Species::SnowGolem)
+            && let Some(slots) = synced.species_mut()
+        {
+            slots.set_sheared(true);
         }
         if flag("chest")
             && matches!(
                 s,
                 Species::Donkey | Species::Mule | Species::Llama | Species::TraderLlama
             )
+            && let Some(slots) = synced.species_mut()
         {
-            mob.extra.chested = true;
+            slots.set_chested(true);
         }
         if flag("loot") {
             mob.extra.pick_up_loot = true;
@@ -1661,7 +1666,7 @@ impl crate::game::ServerGame<'_> {
         mob.ground.on_ground = flag("ground");
         if let Some(health) = e["health"].as_f64() {
             mob.attrs.max_health = health as f32;
-            mob.health = health as f32;
+            synced.set_health(health as f32);
         }
         if let Some(resistance) = e["knockback_resistance"].as_f64() {
             mob.attrs.knockback_resistance = resistance;
@@ -1697,7 +1702,7 @@ impl crate::game::ServerGame<'_> {
             );
         }
         let base = target_base(id, mob.kind.type_key, at, yaw);
-        self.admit_new_mob(lp, base, ColdBase::new(), mob);
+        self.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
         Ok(Target::Mob(id))
     }
 
@@ -1788,13 +1793,17 @@ impl crate::game::ServerGame<'_> {
                 else {
                     return line + "removed";
                 };
+                let synced = mob_synced_ref(&lp.common.lv.store, key);
                 let departed = lp.common.lv.store.base(key).is_none_or(|b| b.is_removed());
                 line.push_str(&m.kind.id);
-                if departed || m.removed || !m.alive() {
+                if departed || m.removed || !synced.is_some_and(MobSyncedRef::alive) {
                     line.push_str(" removed");
                 }
                 let s = m.species();
                 let x = &m.extra;
+                let species = synced.and_then(MobSyncedRef::species);
+                let sheared = species.and_then(MobSpeciesSlots::sheared) == Some(true);
+                let chested = species.and_then(MobSpeciesSlots::chested) == Some(true);
                 for (slot, name) in [
                     (Slot::MainHand, "mainhand"),
                     (Slot::OffHand, "offhand"),
@@ -1810,17 +1819,17 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 let ready = match s {
-                    Species::Sheep => Some(!x.sheared && !m.is_baby()),
+                    Species::Sheep => Some(!sheared && !m.is_baby()),
                     Species::Mooshroom => Some(!m.is_baby()),
-                    Species::Bogged => Some(!x.sheared),
-                    Species::SnowGolem => Some(!x.sheared),
+                    Species::Bogged => Some(!sheared),
+                    Species::SnowGolem => Some(!sheared),
                     Species::CopperGolem => Some(self.common.golem_shearable(&lp.common, key)),
                     _ => None,
                 };
                 if let Some(r) = ready {
                     line.push_str(if r { " ready" } else { " unready" });
                 }
-                if x.chested
+                if chested
                     && matches!(
                         s,
                         Species::Donkey | Species::Mule | Species::Llama | Species::TraderLlama

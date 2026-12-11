@@ -285,7 +285,9 @@ impl ServerGame<'_> {
             let Some(base) = lp.common.lv.store.base(key) else {
                 continue;
             };
-            if m.species() != Species::SkeletonHorse || !m.extra.trap || !m.alive() {
+            let alive = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                .is_some_and(|s| s.alive());
+            if m.species() != Species::SkeletonHorse || !m.extra.trap || !alive {
                 continue;
             }
             if !m.persistent {

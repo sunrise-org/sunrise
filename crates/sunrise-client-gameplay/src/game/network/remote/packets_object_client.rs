@@ -315,11 +315,10 @@ impl crate::game::ClientGame<'_> {
             kind,
             duration: p.duration,
         };
-        let mob = self
-            .client
-            .replicas
-            .key_by_wire_i32(p.id)
-            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key));
+        let key = self.client.replicas.key_by_wire_i32(p.id);
+        let mob = key.and_then(|key| lp.common.lv.bodies.mobs.get_mut(key));
+        let synced =
+            key.and_then(|key| sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key));
         if self
             .client
             .remote
@@ -327,8 +326,8 @@ impl crate::game::ClientGame<'_> {
             .is_some_and(|r| r.entity_id == p.id)
         {
             self.swing_hand(lp, hand, animation);
-        } else if let Some(m) = mob {
-            m.swing_hand_modified(hand == Hand::Off, animation);
+        } else if let (Some(m), Some(synced)) = (mob, synced) {
+            m.swing_hand_modified(synced, hand == Hand::Off, animation);
         }
     }
     /// `C::TakeItemEntity`: its arms of `apply_packet`, guard and order kept.

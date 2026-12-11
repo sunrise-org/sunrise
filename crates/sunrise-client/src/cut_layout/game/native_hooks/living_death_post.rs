@@ -127,7 +127,13 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                         .last_hurt_by_player = 100;
                     let mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
                     let base = *lp.common.lv.store.base(key).unwrap();
-                    game.mob_die(lp, &mob, &base);
+                    let synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                        &base,
+                        lp.common.lv.store.cold(key).unwrap(),
+                        lp.common.lv.store.body(key).unwrap(),
+                    )
+                    .unwrap();
+                    game.mob_die(lp, &mob, &base, synced.read());
                     assert_eq!(
                         *heard.lock().unwrap(),
                         ["death", "xp", "loot", "post"],
@@ -164,7 +170,13 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     let key = sheep(game, lp, fall);
                     let mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
                     let base = *lp.common.lv.store.base(key).unwrap();
-                    game.mob_die(lp, &mob, &base);
+                    let synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                        &base,
+                        lp.common.lv.store.cold(key).unwrap(),
+                        lp.common.lv.store.body(key).unwrap(),
+                    )
+                    .unwrap();
+                    game.mob_die(lp, &mob, &base, synced.read());
                     assert_eq!(*heard.lock().unwrap(), ["death", "loot", "post"]);
                     assert_eq!(
                         post.lock().unwrap().damage_type.as_deref(),
@@ -185,7 +197,7 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                             attacker_species: None,
                         },
                     );
-                    lp.common.lv.bodies.mobs.get_mut(key).unwrap().health = 20.0;
+                    game.with_mob_synced(lp, key, |w| w.set_health(20.0));
                     let id = lp.common.lv.store.base(key).unwrap().id.get();
                     // `/kill` replaces the earlier damage source with generic_kill.
                     game.kill_target(
@@ -215,10 +227,18 @@ pub(crate) use sunrise_gameplay::game::server_side::native_hooks_server::living_
                     );
                     let mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
                     let base = *lp.common.lv.store.base(key).unwrap();
-                    game.mob_die(lp, &mob, &base);
+                    let synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                        &base,
+                        lp.common.lv.store.cold(key).unwrap(),
+                        lp.common.lv.store.body(key).unwrap(),
+                    )
+                    .unwrap();
+                    game.mob_die(lp, &mob, &base, synced.read());
                     assert_eq!(*heard.lock().unwrap(), ["death"]);
                     assert_eq!(
-                        lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                            .unwrap()
+                            .health(),
                         0.0,
                         "cancellation alone does not heal the body"
                     );

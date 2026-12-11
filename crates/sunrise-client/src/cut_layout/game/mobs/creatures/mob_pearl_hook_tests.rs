@@ -9,6 +9,7 @@ use sunrise_gameplay::game::server_side::ServerTurn;
 use sunrise_gameplay_common::game::creatures::{
     Arc, Hit, Mob, Projectile, ProjectileKind, Species, Vec3, Who,
 };
+use sunrise_sim::mobs::MobSyncedWork;
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
 use sunrise_sim::store::key::EntityKey;
@@ -148,8 +149,9 @@ pub(crate) fn run_mob_pearls_use_the_hook_and_recheck_listener_writes_without_pl
                         DEFAULT_MAX_AIR,
                     );
                     base.velocity = Vec3::new(0.5, -0.25, 0.75);
-                    let health = mob.health;
-                    game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                    let synced = MobSyncedWork::for_mob(&mob, None);
+                    let health = synced.health();
+                    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                     let pearl = Projectile::new(
                         ProjectileKind::EnderPearl,
                         Vec3::new(6.0, 75.0, 6.0),
@@ -210,7 +212,15 @@ pub(crate) fn run_mob_pearls_use_the_hook_and_recheck_listener_writes_without_pl
                             assert_eq!(m.fall_distance, 0.0);
                             assert_eq!((m.yaw, m.head_pitch), (37.0, -12.0));
                             assert_eq!((m.previous_yaw, m.previous_head_pitch), (37.0, -12.0));
-                            assert_eq!(m.health, health);
+                            assert_eq!(
+                                sunrise_sim::mobs::mob_synced_ref(
+                                    &lp.common.lv.store,
+                                    mob_key.unwrap()
+                                )
+                                .unwrap()
+                                .health(),
+                                health
+                            );
                         }
                         2 => assert_eq!(mob.unwrap().0.position(), Vec3::new(3.0, 70.0, 3.0)),
                         3 => assert!(mob.is_none()),

@@ -19,12 +19,16 @@ impl ClientGame<'_> {
             .collect();
         let store = self.client.replica_store.view();
         for key in keys {
-            let (Some(m), Some(base)) = (lp.common.lv.bodies.mobs.get(key), store.base(key)) else {
+            let (Some(m), Some(base), Some(synced)) = (
+                lp.common.lv.bodies.mobs.get(key),
+                store.base(key),
+                sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key),
+            ) else {
                 continue;
             };
             let p = base.position();
             if m.species() != Species::Breeze
-                || !m.alive()
+                || !synced.alive()
                 || p.distance_squared(camera) > 32.0 * 32.0
             {
                 continue;

@@ -120,8 +120,17 @@ pub(crate) mod wolf_live_anger_tests {
                         entity_uuid_of(&lp.common.lv.store, id),
                         Some([316, 1, 0, number])
                     );
-                    assert_eq!(lp.common.lv.bodies.mobs.get(key).unwrap().health, health);
-                    assert!(lp.common.lv.bodies.mobs.get(key).unwrap().no_ai);
+                    assert_eq!(
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                            .unwrap()
+                            .health(),
+                        health
+                    );
+                    assert!(
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                            .unwrap()
+                            .no_ai()
+                    );
                     assert_eq!(
                         (
                             lp.common.lv.bodies.mobs.get(key).unwrap().invulnerable,
@@ -202,8 +211,8 @@ pub(crate) mod boat_passenger_tree_tests {
                 )
                 .unwrap();
             let ckey = entity_key(lp, child).unwrap();
-            lp.common.lv.bodies.mobs.get_mut(ckey).unwrap().no_ai = true;
-            lp.common.lv.bodies.mobs.get_mut(ckey).unwrap().no_gravity = true;
+            game.with_mob_synced(lp, ckey, |w| w.set_no_ai(true));
+            game.with_mob_synced(lp, ckey, |w| w.set_no_gravity(true));
             assert!(
                 !lp.common.lv.persist.raw.contains_key(&child),
                 "fresh actual runtime child has no raw NBT"
@@ -249,8 +258,8 @@ pub(crate) mod boat_passenger_tree_tests {
                 )
                 .unwrap();
             let dkey = entity_key(lp, control).unwrap();
-            lp.common.lv.bodies.mobs.get_mut(dkey).unwrap().no_ai = true;
-            lp.common.lv.bodies.mobs.get_mut(dkey).unwrap().no_gravity = true;
+            game.with_mob_synced(lp, dkey, |w| w.set_no_ai(true));
+            game.with_mob_synced(lp, dkey, |w| w.set_no_gravity(true));
             assert!(!lp.common.lv.persist.raw.contains_key(&control));
             assert_eq!(lp.common.lv.bodies.mobs.get(dkey).unwrap().extra.anger_end, 0);
             let direct_before = (

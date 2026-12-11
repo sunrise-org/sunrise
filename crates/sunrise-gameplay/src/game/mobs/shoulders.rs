@@ -37,17 +37,19 @@ impl ServerGame<'_> {
         let Some(key) = self.mob_key_by_id(lp, mob) else {
             return;
         };
-        let Some(parrot) = lp.common.lv.bodies.mobs.get(key) else {
+        let Some(parrot) =
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+        else {
             return;
         };
-        if !parrot.alive() || parrot.removed || parrot.species() != Species::Parrot {
+        if !parrot.synced.alive() || parrot.mob.removed || parrot.mob.species() != Species::Parrot {
             return;
         }
         let Some(p) = lp.common.pl.player.as_ref() else {
             return;
         };
         // The acting player must be the saved owner (`getOwner`).
-        if !sunrise_sim::mobs::tame::owned_by(parrot.extra.owner, self.acting_uuid(lp)) {
+        if !sunrise_sim::mobs::tame::owned_by(parrot.mob.extra.owner, self.acting_uuid(lp)) {
             return;
         }
         if self.server_acting_vehicle_id(lp).is_some()
@@ -153,10 +155,14 @@ impl ServerGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter_map(|(key, m)| {
-                let base = lp.common.lv.store.base(key)?;
-                (m.alive() && !m.removed && m.bounds(base).intersects(area))
-                    .then(|| (m.kind.id.as_str(), m.silent))
+            .filter_map(|(key, _)| {
+                let m = sunrise_sim::mobs::mob_read(
+                    &lp.common.lv.bodies.mobs,
+                    &lp.common.lv.store,
+                    key,
+                )?;
+                (m.synced.alive() && !m.mob.removed && m.mob.bounds(m.base).intersects(area))
+                    .then(|| (m.mob.kind.id.as_str(), m.synced.silent()))
             })
             .collect();
         let peaceful = self.common.ui.difficulty == 0;

@@ -228,6 +228,41 @@ fn mob_mut<'a>(
     lp.common.lv.bodies.mobs.get_mut(key).unwrap()
 }
 
+/// Names the replica `wire` and shows its name, through the `SetEntityData` packet a server sends.
+#[cfg(test)]
+pub(in crate::game) fn name_entity(
+    game: &mut crate::game::ClientGame<'_>,
+    lp: &mut crate::game::ClientTurn,
+    wire: i32,
+    name: &str,
+) {
+    use sunrise_protocol::{
+        entity_data::{Value, serializer},
+        packets::play::{self, Clientbound},
+        text::literal,
+    };
+    use sunrise_sim::store::classes_generated::EntityC;
+    game.handle_packet(
+        lp,
+        Clientbound::SetEntityData(play::SetEntityData {
+            id: wire,
+            values: vec![
+                (
+                    EntityC::DATA_CUSTOM_NAME.index(),
+                    serializer::OPTIONAL_COMPONENT,
+                    Value::OptText(Some(literal(name))),
+                ),
+                (
+                    EntityC::DATA_CUSTOM_NAME_VISIBLE.index(),
+                    serializer::BOOLEAN,
+                    Value::Bool(true),
+                ),
+            ],
+        }),
+    )
+    .unwrap();
+}
+
 #[cfg(test)]
 fn events(heard: &Arc<Mutex<Heard>>) -> Vec<String> {
     std::mem::take(&mut heard.lock().unwrap().events)
@@ -653,9 +688,7 @@ fn a_canceled_entity_draws_no_name_tag() {
     let heard: Arc<Mutex<Heard>> = Arc::default();
     with_pair(&heard, |game, lp| {
         spawn_entity(game, lp, "minecraft:zombie", 91, [0.5, 64.0, 0.5], 0);
-        let named = mob_mut(game, lp, 91);
-        named.custom_name = Some("Bob".into());
-        named.name_visible = true;
+        name_entity(game, lp, 91, "Bob");
         let tag = |game: &mut crate::game::ClientGame<'_>, lp: &mut crate::game::ClientTurn| {
             mob_frame(game, lp);
             let (mut out, mut see_through) = (Vec::new(), Vec::new());

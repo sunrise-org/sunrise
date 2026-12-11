@@ -1085,7 +1085,10 @@ impl crate::game::ClientGame<'_> {
                 sunrise_client::shadows::mob_casters(
                     lp.common.lv.bodies.mobs.iter().filter_map(|(key, m)| {
                         let base = self.client.replica_store.base(key)?;
-                        (!self.hides_as_camera(lp, base.id.get())).then(|| (m, base.position()))
+                        let synced =
+                            sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
+                        (!self.hides_as_camera(lp, base.id.get()))
+                            .then(|| (m, synced, base.position()))
                     }),
                     self.client_res().client_mob_models(),
                     a,

@@ -32,19 +32,14 @@ fn a_grazing_horse_clears_eating_haystack_after_51_ticks_while_a_llama_keeps_it(
                 // No old field to copy through: saving must write the live grazing state.
                 let retained = Tag::compound(identity);
                 let scoped_types = [(kind.into(), Arc::new(types.types[kind].clone()))].into();
-                let (base, mob) = mob_from_nbt(&raw, &scoped_types, 1, Some(w.registry)).unwrap();
-                let mut m = TestMob { mob, base };
+                let (base, mob, synced) =
+                    mob_from_nbt(&raw, &scoped_types, 1, Some(w.registry)).unwrap();
+                let mut m = TestMob { mob, base, synced };
                 m.ground.on_ground = true;
                 let mut test_level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 for tick in 1..=51 {
-                    crate::mobs::ai::tick(
-                        &mut m.mob,
-                        &mut m.base,
-                        w,
-                        &mut test_level.level(),
-                        &mut events,
-                    );
+                    crate::mobs::ai::tick(&mut m.turn(), w, &mut test_level.level(), &mut events);
                     let expected = match tick {
                         50 => 1,
                         51 => after_51,
@@ -53,6 +48,7 @@ fn a_grazing_horse_clears_eating_haystack_after_51_ticks_while_a_llama_keeps_it(
                     let saved = mob_to_nbt(
                         &m.mob,
                         &m.base,
+                        m.synced.read(),
                         Some(&retained),
                         Some(w.registry),
                         |_| None,

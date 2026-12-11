@@ -1180,9 +1180,14 @@ pub(crate) mod wind_charge_burst_tests {
                     },
                 )
                 .unwrap();
-                let pig = lp.common.lv.bodies.mobs.get(pig_key).expect("the pig");
-                assert!(!pig.alive(), "a point of damage kills 1 health");
-                let hit = pig.combat.entries.last().expect("the hit").source;
+                let pig = sunrise_sim::mobs::mob_read(
+                    &lp.common.lv.bodies.mobs,
+                    &lp.common.lv.store,
+                    pig_key,
+                )
+                .expect("the pig");
+                assert!(!pig.synced.alive(), "a point of damage kills 1 health");
+                let hit = pig.mob.combat.entries.last().expect("the hit").source;
                 assert_eq!(
                     sunrise_sim::health::attack::source_damage_type(hit),
                     "minecraft:wind_charge"

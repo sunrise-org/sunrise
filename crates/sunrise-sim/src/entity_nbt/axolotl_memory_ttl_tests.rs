@@ -1,4 +1,5 @@
 use super::*;
+use crate::mobs::MobSyncedWork;
 
 fn memory<'a>(tag: &'a Tag, key: &str) -> Option<&'a Tag> {
     tag.get("Brain")?.get("memories")?.get(key)
@@ -35,9 +36,11 @@ fn integer_memory_saves_keep_finite_ttl_and_drop_it_after_a_permanent_write() {
             ty.species = crate::mobs::Species::Axolotl;
             let mut mob = Mob::new(kind, 0.0);
             restore_axolotl_memories(&mut mob, &entity(), &raw);
+            let synced = MobSyncedWork::for_mob(&mob, None);
             let saved = mob_to_nbt(
                 &mob,
                 &entity(),
+                synced.read(),
                 Some(&raw),
                 None,
                 |_| None,
@@ -58,6 +61,7 @@ fn integer_memory_saves_keep_finite_ttl_and_drop_it_after_a_permanent_write() {
             let saved = mob_to_nbt(
                 &mob,
                 &entity(),
+                synced.read(),
                 Some(&raw),
                 None,
                 |_| None,

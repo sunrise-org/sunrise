@@ -54,6 +54,7 @@ pub fn init(m: &mut Mob, game_time: i64, day_time: i64, shuffle_seed: i64) {
 pub struct Bx<'a, 'w, 'l> {
     pub w: &'a MobWorld<'w>,
     pub base: &'a mut EntityBase,
+    pub synced: &'a mut crate::mobs::MobSyncedWork,
     pub level: &'a mut DamageLevel<'l>,
     pub events: &'a mut Vec<MobEvent>,
     pub now: i64,
@@ -74,6 +75,7 @@ pub fn ensure_brain(m: &mut Mob, base: &EntityBase, game_time: i64, day_time: i6
 pub fn tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut crate::mobs::MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -81,11 +83,12 @@ pub fn tick(
     ensure_brain(m, base, w.game_time, w.day_time);
     // forgetOutdatedMemories
     mem(m).tick();
-    tick_sensors(m, base, w, level);
+    tick_sensors(m, base, synced.read(), w, level);
     let mut list = std::mem::take(&mut brain_mut(m).list);
     let mut cx = Bx {
         w,
         base,
+        synced,
         level,
         events,
         now: w.game_time,
@@ -126,6 +129,7 @@ pub fn tick(
 pub fn age_boundary_reached(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut crate::mobs::MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -137,6 +141,7 @@ pub fn age_boundary_reached(
     let mut cx = Bx {
         w,
         base,
+        synced,
         level,
         events,
         now: w.game_time,
@@ -186,7 +191,13 @@ fn sync(m: &mut Mob, now: i64) {
 
 // ---- Sensors ------------------------------------------------------------
 
-fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld, level: &mut DamageLevel<'_>) {
+fn tick_sensors(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    level: &mut DamageLevel<'_>,
+) {
     for i in 0..9 {
         let fire = {
             let b = brain_mut(m);
@@ -203,11 +214,11 @@ fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld, level: &mut Damage
         }
         match i {
             0 => sense_living(m, base, w),
-            1 => sense_players(m, base, w),
+            1 => sense_players(m, base, synced, w),
             2 => brain_mut(m).scan_items = true,
             3 => {
                 if let Ok(lr) = level.random() {
-                    sense_bed(m, base, w, lr);
+                    sense_bed(m, base, synced, w, lr);
                 }
             }
             4 => sense_hurt(m, w),

@@ -41,14 +41,22 @@ fn load(types: &crate::mobs::MobTypes, tag: &Tag) -> crate::mobs::TestMob {
         .iter()
         .map(|(id, kind)| (id.clone(), Arc::new(kind.clone())))
         .collect();
-    let (base, mob) = crate::entity_nbt::mob_from_nbt(tag, &kinds, 1, None).expect("an allay");
-    crate::mobs::TestMob { mob, base }
+    let (base, mob, synced) =
+        crate::entity_nbt::mob_from_nbt(tag, &kinds, 1, None).expect("an allay");
+    crate::mobs::TestMob { mob, base, synced }
 }
 
 /// The saved memory: None when absent, else its value and time to live.
 fn saved_memory(m: &crate::mobs::TestMob, raw: Option<&Tag>) -> Option<(Option<Tag>, Option<i64>)> {
-    let tag =
-        crate::entity_nbt::mob_to_nbt(&m.mob, &m.base, raw, None, |_| None, &Default::default());
+    let tag = crate::entity_nbt::mob_to_nbt(
+        &m.mob,
+        &m.base,
+        m.synced.read(),
+        raw,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let liked = tag
         .get("Brain")
         .and_then(|b| b.get("memories"))
@@ -88,8 +96,7 @@ fn a_loaded_finite_liked_player_saves_its_own_time_to_live() {
             let tag = saved_tag(Some(Some(2)), false);
             let mut m = load(types, &tag);
             crate::mobs::ai::tick(
-                &mut m.mob,
-                &mut m.base,
+                &mut m.turn(),
                 w,
                 &mut crate::health::TestLevel::new(1).level(),
                 &mut Vec::new(),
@@ -120,8 +127,7 @@ fn a_finite_liked_player_expires_only_under_ai() {
                 let mut seen = vec![saved_memory(&m, None).map(|(_, t)| t)];
                 for _ in 0..3 {
                     crate::mobs::ai::tick(
-                        &mut m.mob,
-                        &mut m.base,
+                        &mut m.turn(),
                         w,
                         &mut crate::health::TestLevel::new(1).level(),
                         &mut Vec::new(),
@@ -166,13 +172,22 @@ fn a_given_item_makes_the_liked_player_permanent_again() {
             let mut m = load(types, &tag);
             let actor = [7, 8, 9, 10];
             let stick = crate::items::ItemStack::new("minecraft:stick", 1);
-            assert!(interaction::predict(&mut m, Some(&stick), true, false, actor).is_some());
+            assert!(
+                interaction::predict(
+                    &mut m.mob,
+                    m.synced.read(),
+                    Some(&stick),
+                    true,
+                    false,
+                    actor
+                )
+                .is_some()
+            );
             let mine = Some(Tag::IntArray(actor.to_vec()));
             assert_eq!(saved_memory(&m, Some(&tag)), Some((mine.clone(), None)));
             for _ in 0..4 {
                 crate::mobs::ai::tick(
-                    &mut m.mob,
-                    &mut m.base,
+                    &mut m.turn(),
                     w,
                     &mut crate::health::TestLevel::new(1).level(),
                     &mut Vec::new(),
@@ -183,7 +198,10 @@ fn a_given_item_makes_the_liked_player_permanent_again() {
                 Some((mine, None)),
                 "never expires"
             );
-            assert!(interaction::predict(&mut m, None, true, false, actor).is_some());
+            assert!(
+                interaction::predict(&mut m.mob, m.synced.read(), None, true, false, actor)
+                    .is_some()
+            );
             assert_eq!(saved_memory(&m, Some(&tag)), None, "erased");
         },
     );
@@ -203,8 +221,7 @@ fn never_expiring_readded_and_replaced_liked_players() {
         |w, types| {
             let step = |m: &mut crate::mobs::TestMob| {
                 crate::mobs::ai::tick(
-                    &mut m.mob,
-                    &mut m.base,
+                    &mut m.turn(),
                     w,
                     &mut crate::health::TestLevel::new(1).level(),
                     &mut Vec::new(),
@@ -228,7 +245,17 @@ fn never_expiring_readded_and_replaced_liked_players() {
             assert_eq!(saved_memory(&m, Some(&tag)), None, "expired");
             let stick = crate::items::ItemStack::new("minecraft:stick", 1);
             let readded = [1, 2, 3, 4];
-            assert!(interaction::predict(&mut m, Some(&stick), true, false, readded).is_some());
+            assert!(
+                interaction::predict(
+                    &mut m.mob,
+                    m.synced.read(),
+                    Some(&stick),
+                    true,
+                    false,
+                    readded
+                )
+                .is_some()
+            );
             for _ in 0..3 {
                 step(&mut m);
             }
@@ -240,10 +267,33 @@ fn never_expiring_readded_and_replaced_liked_players() {
             // A finite owner, replaced by another player through take and give.
             let tag = saved_tag(Some(Some(2)), false);
             let mut m = load(types, &tag);
-            assert!(interaction::predict(&mut m, Some(&stick), true, false, OWNER).is_some());
-            assert!(interaction::predict(&mut m, None, true, false, OWNER).is_some());
+            assert!(
+                interaction::predict(
+                    &mut m.mob,
+                    m.synced.read(),
+                    Some(&stick),
+                    true,
+                    false,
+                    OWNER
+                )
+                .is_some()
+            );
+            assert!(
+                interaction::predict(&mut m.mob, m.synced.read(), None, true, false, OWNER)
+                    .is_some()
+            );
             let other = [5, 6, 7, 8];
-            assert!(interaction::predict(&mut m, Some(&stick), true, false, other).is_some());
+            assert!(
+                interaction::predict(
+                    &mut m.mob,
+                    m.synced.read(),
+                    Some(&stick),
+                    true,
+                    false,
+                    other
+                )
+                .is_some()
+            );
             for _ in 0..3 {
                 step(&mut m);
             }

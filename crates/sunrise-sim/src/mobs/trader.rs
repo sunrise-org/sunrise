@@ -187,7 +187,7 @@ impl Goal for TradeWithPlayer {
         // `TradeWithPlayerGoal.canUse`: alive, dry, on the ground, not hurt
         // recently, and within four blocks of the trading player.
         m.extra.flag2
-            && m.alive()
+            && cx.synced.alive()
             && m.hurt_time <= 0
             && !m.fluids.in_water
             && m.ground.on_ground
@@ -275,10 +275,11 @@ impl Goal for WanderToPosition {
                 d[1] / len * 10.0 + from.y,
                 d[2] / len * 10.0 + from.z,
             ];
-            m.nav_move_to(cx.base, cx.w, at, self.speed);
+            m.nav_move_to(cx.base, cx.synced.read(), cx.w, at, self.speed);
         } else {
             m.nav_move_to(
                 cx.base,
+                cx.synced.read(),
                 cx.w,
                 [p[0].floor(), p[1].floor(), p[2].floor()],
                 self.speed,
@@ -353,7 +354,7 @@ impl Goal for MoveTowardsRestriction {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.nav_move_to(cx.base, cx.w, self.wanted, self.speed);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, self.wanted, self.speed);
     }
 }
 /// `WanderingTrader.maybeDespawn` in `aiStep`.
@@ -412,11 +413,13 @@ mod tests {
                                   milk: &mut DrinkItem| {
                     let mut test_level = crate::health::TestLevel::new(1);
                     let mut events = Vec::new();
+                    let mut synced = crate::mobs::MobSyncedWork::for_mob(m, None);
                     let mut cx = Cx {
                         w: world,
                         level: &mut test_level.level(),
                         events: &mut events,
                         base: &mut base,
+                        synced: &mut synced,
                     };
                     let dark = potion.can_use(m, &mut cx);
                     let day = milk.can_use(m, &mut cx);
@@ -487,11 +490,13 @@ mod trade_start_tests {
                 world.player = Some(test_player(Vec3::new(0.5 + distance, 64.0, 0.5)));
                 let mut fixture = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
+                let mut synced = crate::mobs::MobSyncedWork::for_mob(&m, None);
                 let mut cx = Cx {
                     w: &world,
                     level: &mut fixture.level(),
                     events: &mut events,
                     base: &mut base,
+                    synced: &mut synced,
                 };
                 let mut goals = std::mem::take(&mut m.ai.goals);
                 goals.tick(&mut m, &mut cx);
@@ -532,6 +537,7 @@ mod use_overflow_tests {
                 let mut fixture = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut base = test_base(Vec3::new(0.5, 80.0, 0.5));
+                let mut synced = crate::mobs::MobSyncedWork::for_mob(&m, None);
                 goal.start(
                     &mut m,
                     &mut Cx {
@@ -539,6 +545,7 @@ mod use_overflow_tests {
                         level: &mut fixture.level(),
                         events: &mut events,
                         base: &mut base,
+                        synced: &mut synced,
                     },
                 );
                 m.extra.using_item = i32::MAX;

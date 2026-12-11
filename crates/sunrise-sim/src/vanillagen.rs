@@ -564,6 +564,7 @@ impl VanillaTerrain {
             crate::store::base::EntityBase,
             crate::store::cold::ColdBase,
             crate::mobs::Mob,
+            crate::mobs::MobSyncedWork,
         ),
         biome: &str,
         random: &mut dyn PieceRandom,
@@ -572,6 +573,7 @@ impl VanillaTerrain {
             &mut crate::store::base::EntityBase,
             &mut crate::store::cold::ColdBase,
             &mut crate::mobs::Mob,
+            &mut crate::mobs::MobSyncedWork,
             crate::mobs::spawning::LocalDifficulty,
             &mut Option<crate::mobs::finalize::Group>,
         ) -> (

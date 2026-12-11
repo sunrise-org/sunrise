@@ -2,7 +2,7 @@
 //! sitting, following and defending the owner, begging, anger and shaking
 //! off water (`Wolf`, `WolfModel`).
 use super::{
-    Mob, MobEvent, MobWorld, PlayerView, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, PlayerView, Species, Who,
     anim::{Poses, State},
     goals::{
         Breed, Cx, Float, Goal, HurtByTarget, JUMP, LOOK, LeapAtTarget, LookAtPlayer, MOVE,
@@ -196,11 +196,11 @@ pub fn angry(m: &Mob) -> bool {
     m.extra.anger > 0
 }
 /// `TamableAnimal.applyTamingSideEffects` for wolves: 40 health when tame.
-pub fn set_tame(m: &mut Mob, tame: bool) {
+pub fn set_tame(m: &mut Mob, synced: &mut MobSyncedWork, tame: bool) {
     use super::finalize::{Attr, has_base, set_base};
     m.extra.tame = tame;
     if tame {
-        m.health = 40.0;
+        synced.set_health(40.0);
     }
     // `setBaseValue`: the base is stored, so `/attribute` and the next refresh read it. An
     // untamed wolf with no stored base already reads the type's 8.
@@ -449,7 +449,7 @@ impl Goal for AvoidLlamas {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         self.0.start(m, cx)
     }
     #[inline]
@@ -458,7 +458,7 @@ impl Goal for AvoidLlamas {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         self.0.tick(m, cx)
     }
 }
@@ -531,7 +531,14 @@ impl Goal for FollowOwner {
             if far {
                 teleport_to_owner(m, cx.base, cx.w);
             } else {
-                m.nav_move_to_entity(cx.base, cx.w, [at.x, at.y, at.z], 0, self.speed);
+                m.nav_move_to_entity(
+                    cx.base,
+                    cx.synced.read(),
+                    cx.w,
+                    [at.x, at.y, at.z],
+                    0,
+                    self.speed,
+                );
             }
         }
     }
@@ -562,7 +569,7 @@ impl Goal for OwnerHurtBy {
         }
         match (who, cx.w.player_selection) {
             (Who::Mob(id), Some(players)) if players.get(id).is_some() => {
-                wants_to_attack_player(m, cx.base, cx.w, players, owner_id, id)
+                wants_to_attack_player(m, cx.base, cx.synced.read(), cx.w, players, owner_id, id)
             }
             _ => wants_to_attack(m, cx.base, cx.w, who),
         }
@@ -586,12 +593,12 @@ impl Goal for OwnerHurtBy {
         if target == Who::Player {
             m.ai.seen_cache.retain(|(who, _)| *who != Who::Player);
         }
-        m.set_ai_target(cx.base, cx.w, Some(target));
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, Some(target));
         m.ai.owner_hurt_by_timestamp = at;
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
     }
 }
 /// `OwnerHurtTargetGoal`: attack what the owner attacks. Its `timestamp` is
@@ -623,7 +630,9 @@ impl Goal for OwnerHurt {
         }
         self.victim = Some(id);
         match cx.w.player_selection.filter(|s| s.get(id).is_some()) {
-            Some(players) => wants_to_attack_player(m, cx.base, cx.w, players, owner_id, id),
+            Some(players) => {
+                wants_to_attack_player(m, cx.base, cx.synced.read(), cx.w, players, owner_id, id)
+            }
             None => wants_to_attack(m, cx.base, cx.w, Who::Mob(id)),
         }
     }
@@ -647,14 +656,14 @@ impl Goal for OwnerHurt {
             }
             _ => Who::Mob(id),
         };
-        m.set_ai_target(cx.base, cx.w, Some(target));
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, Some(target));
         if let Some((_, at)) = owner_view(m, cx.w).and_then(|p| p.last_hurt) {
             m.ai.owner_hurt_timestamp = at;
         }
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
     }
 }
 /// `Wolf.wantsToAttack`: never creepers, ghasts, tame cats and parrots, or a
@@ -723,6 +732,7 @@ pub fn reads_another_player<'v>(
 fn wants_to_attack_player(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     players: &crate::mobs::player_selection::PlayerSelection,
     owner: Option<u32>,
@@ -748,7 +758,7 @@ fn wants_to_attack_player(
             .position(|(who, _)| *who == Who::Player);
     let kept = cached.map(|i| m.ai.seen_cache.swap_remove(i));
     let attackable = players
-        .peek(victim, || m.can_target_player(base, w, -1.0, true))
+        .peek(victim, || m.can_target_player(base, synced, w, -1.0, true))
         .unwrap_or(false);
     m.ai.seen_cache.retain(|(who, _)| *who != Who::Player);
     m.ai.seen_cache.extend(kept);
@@ -822,13 +832,16 @@ fn stop_being_angry(m: &mut Mob) {
     stop_being_angry_with_world(m, None);
 }
 
-fn stop_being_angry_with_world(m: &mut Mob, world: Option<(&mut EntityBase, &MobWorld)>) {
+fn stop_being_angry_with_world(
+    m: &mut Mob,
+    world: Option<(&mut EntityBase, MobSyncedRef<'_>, &MobWorld)>,
+) {
     // setLastHurtByMob(null) also stamps the time.
     m.ai.last_hurt_by = None;
     m.ai.last_hurt_by_ref = None;
     m.ai.last_hurt_by_time = m.age as i32;
-    if let Some((base, world)) = world {
-        m.set_ai_target(base, world, None);
+    if let Some((base, synced, world)) = world {
+        m.set_ai_target(base, synced, world, None);
     } else {
         m.ai.target = None;
     }
@@ -848,13 +861,18 @@ pub fn forgive_dead_player(m: &mut Mob, _base: &EntityBase) {
 /// `PERSISTENT_ANGER_TIME` (the same for both) start over every tick it is held.
 /// Without a target the anger runs out (`extra.anger` counts down to the end
 /// time), and anger at a mob ends when that mob dies.
-pub(super) fn update_persistent_anger(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
+pub(super) fn update_persistent_anger(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) {
     let angry_at = m.extra.angry_at;
     if let Some(target @ Who::Mob(id)) = m.ai.target
         && w.seen(id).is_none_or(|s| !s.alive)
         && angry_at == Some(target)
     {
-        stop_being_angry_with_world(m, Some((&mut *base, w)));
+        stop_being_angry_with_world(m, Some((&mut *base, synced, w)));
         return;
     }
     // Mob.getTarget: a player in creative or spectator mode is no target.
@@ -874,7 +892,7 @@ pub(super) fn update_persistent_anger(m: &mut Mob, base: &mut EntityBase, w: &Mo
         && m.extra.anger == 0
         && !(target == Some(Who::Player) && valid_player_target(w))
     {
-        stop_being_angry_with_world(m, Some((&mut *base, w)));
+        stop_being_angry_with_world(m, Some((&mut *base, synced, w)));
     }
     // The anger's target as it was when the tick began, once it is found: a
     // player who is not here yet (a reloaded wolf ticks before the player
@@ -883,7 +901,7 @@ pub(super) fn update_persistent_anger(m: &mut Mob, base: &mut EntityBase, w: &Mo
         && w.selected_player()
             .is_some_and(|p| p.creative || p.spectator || w.difficulty.id == 0)
     {
-        stop_being_angry_with_world(m, Some((&mut *base, w)));
+        stop_being_angry_with_world(m, Some((&mut *base, synced, w)));
     }
 }
 /// The part of `Wolf.tick` both sides run: `interestedAngle` eases toward 1
@@ -895,9 +913,15 @@ pub(crate) fn interest_tick(m: &mut Mob) {
     m.anim.v[INTEREST] += (goal - m.anim.v[INTEREST]) * 0.4;
 }
 /// `Wolf.tick` / `aiStep`: anger, begging tilt and shaking off water.
-pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    update_persistent_anger(m, base, w);
-    if !m.alive() {
+pub fn ai_step(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    update_persistent_anger(m, base, synced.read(), w);
+    if !synced.alive() {
         return;
     }
     interest_tick(m);
@@ -919,8 +943,14 @@ pub(crate) fn server_shake(m: &mut Mob, base: &EntityBase, wet: bool, events: &m
 /// `Wolf.tick` for a wolf of a server (`rain` is `isInRain` at the wolf):
 /// a client knows it is wet on its own, starts and cancels the shake from
 /// the server's entity events (`entity_event`) and draws the splashes.
-pub fn client_tick(m: &mut Mob, base: &EntityBase, rain: bool, events: &mut Vec<MobEvent>) {
-    if m.alive() {
+pub fn client_tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    rain: bool,
+    events: &mut Vec<MobEvent>,
+) {
+    if synced.alive() {
         shake_tick(m, base, m.fluids.in_water || rain, false, events);
     }
 }
@@ -1031,12 +1061,12 @@ pub(crate) fn stand_when_hurt(m: &mut Mob) {
     m.extra.sitting = false;
 }
 /// `Wolf.getTailAngle`.
-fn tail_angle(m: &Mob) -> f32 {
+fn tail_angle(m: &Mob, synced: MobSyncedRef<'_>) -> f32 {
     if angry(m) {
         1.539_380_4
     } else if m.extra.tame {
         let max = m.attrs.max_health;
-        let ratio = (max - m.health) / max;
+        let ratio = (max - synced.health()) / max;
         (0.55 - ratio * 0.4) * PI
     } else {
         PI / 5.0
@@ -1048,7 +1078,7 @@ fn body_roll(shake: f32, offset: f32) -> f32 {
     (p * PI).msin() * (p * PI * 11.0).msin() * 0.15 * PI
 }
 /// `WolfModel.setupAnim` with the adult and baby overrides.
-pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
+pub fn anim(m: &Mob, synced: MobSyncedRef<'_>, s: &State, p: &mut Poses) {
     let (pos, speed) = (s.pos, s.speed);
     let baby = m.is_baby();
     if angry(m) {
@@ -1109,7 +1139,7 @@ pub fn anim(m: &Mob, s: &State, p: &mut Poses) {
     }
     p.xrot("head", s.x_rot * DEG_TO_RAD);
     p.yrot("head", s.y_rot * DEG_TO_RAD);
-    p.xrot("tail", tail_angle(m));
+    p.xrot("tail", tail_angle(m, synced));
 }
 /// `Wolf.getWetShade` as a vertex colour.
 pub fn tint(m: &Mob, partial: f32) -> u32 {
@@ -1123,11 +1153,15 @@ pub fn tint(m: &Mob, partial: f32) -> u32 {
 /// `Wolf.getTexture`: resolves the mob's `RegistryRef<WolfVariant>` through the
 /// synced `minecraft:wolf_variant` table. An absent entry yields an empty key
 /// so the renderer draws the missing texture rather than a built-in fallback.
-pub fn texture(m: &Mob, variants: Option<&super::variants::VariantTables>) -> String {
+pub fn texture(
+    m: &Mob,
+    synced: MobSyncedRef<'_>,
+    variants: Option<&super::variants::VariantTables>,
+) -> String {
     let Some(variants) = variants else {
         return String::new();
     };
-    let Some(r) = m.wolf_variant(&variants.wolf) else {
+    let Some(r) = synced.species().and_then(|s| s.wolf_variant()) else {
         return String::new();
     };
     let Some(entry) = variants.wolf.get(r) else {
@@ -1233,11 +1267,13 @@ impl Goal for OcelotTempt {
     // `OcelotTemptGoal.canScare`: `super.canScare() && !isTrusting()`.
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        self.scared_unless_trusting(m, |t, m| t.can_use(m, cx))
+        let trusting = ocelot_trusting(cx.synced.read());
+        self.scared_unless_trusting(m, trusting, |t, m| t.can_use(m, cx))
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        self.scared_unless_trusting(m, |t, m| t.can_continue(m, cx))
+        let trusting = ocelot_trusting(cx.synced.read());
+        self.scared_unless_trusting(m, trusting, |t, m| t.can_continue(m, cx))
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -1253,18 +1289,32 @@ impl Goal for OcelotTempt {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.scared_unless_trusting(m, |t, m| t.tick(m, cx))
+        let trusting = ocelot_trusting(cx.synced.read());
+        self.scared_unless_trusting(m, trusting, |t, m| t.tick(m, cx))
     }
+}
+/// `Ocelot.isTrusting` of the synced slots; false for another kind.
+fn ocelot_trusting(synced: MobSyncedRef<'_>) -> bool {
+    synced.species().and_then(|s| s.trusting()) == Some(true)
+}
+/// `Cat.isRelaxStateOne` of the synced slots; false for another kind.
+fn relax_one(synced: MobSyncedRef<'_>) -> bool {
+    synced.species().and_then(|s| s.relax_one()) == Some(true)
+}
+/// `Cat.setRelaxStateOne`; nothing for another kind.
+fn set_relax_one(synced: &mut MobSyncedWork, v: bool) {
+    let _ = synced.species_mut().is_some_and(|s| s.set_relax_one(v));
 }
 impl OcelotTempt {
     /// Runs `f` with the tempt goal's `can_scare` off for a trusting ocelot.
     fn scared_unless_trusting<R>(
         &mut self,
         m: &mut Mob,
+        trusting: bool,
         f: impl FnOnce(&mut super::goals::Tempt, &mut Mob) -> R,
     ) -> R {
         let scare = self.0.can_scare;
-        self.0.can_scare = scare && !m.extra.trusting;
+        self.0.can_scare = scare && !trusting;
         let result = f(&mut self.0, m);
         self.0.can_scare = scare;
         result
@@ -1296,11 +1346,11 @@ impl Goal for OcelotAvoid {
     // `OcelotAvoidEntityGoal.canUse` and `canContinueToUse`: `!isTrusting() && super`.
     #[inline]
     fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        !m.extra.trusting && self.0.can_use(m, cx)
+        !ocelot_trusting(cx.synced.read()) && self.0.can_use(m, cx)
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        !m.extra.trusting && self.0.can_continue(m, cx)
+        !ocelot_trusting(cx.synced.read()) && self.0.can_continue(m, cx)
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
@@ -1369,7 +1419,8 @@ impl Goal for CatTempt {
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
         // Cat.tick: a wild cat being tempted begs every 100 ticks.
         if m.age.is_multiple_of(100)
-            && let Some(sound) = super::ai::cat_sound(m, cx.w.variant_tables(), "beg_for_food")
+            && let Some(sound) =
+                super::ai::cat_sound(m, cx.synced.read(), cx.w.variant_tables(), "beg_for_food")
         {
             cx.events.push(MobEvent::SoundId(
                 sound.to_owned(),
@@ -1519,6 +1570,7 @@ impl Goal for CatRelaxOnOwner {
             m.extra.sitting_pose = false;
             m.nav_move_to(
                 cx.base,
+                cx.synced.read(),
                 cx.w,
                 [f64::from(g[0]), f64::from(g[1]), f64::from(g[2])],
                 1.1,
@@ -1546,7 +1598,7 @@ impl Goal for CatRelaxOnOwner {
             give_morning_gift(m, cx);
         }
         self.on_bed_ticks = 0;
-        m.extra.relax_one = false;
+        set_relax_one(cx.synced, false);
         m.nav_stop();
     }
     #[inline]
@@ -1557,6 +1609,7 @@ impl Goal for CatRelaxOnOwner {
         m.extra.sitting_pose = false;
         m.nav_move_to(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [f64::from(g[0]), f64::from(g[1]), f64::from(g[2])],
             1.1,
@@ -1565,10 +1618,10 @@ impl Goal for CatRelaxOnOwner {
             self.on_bed_ticks += 1;
             if self.on_bed_ticks > reduced(16) {
                 m.extra.flag = true;
-                m.extra.relax_one = false;
+                set_relax_one(cx.synced, false);
             } else {
                 m.look_at_speed(p.eye, 45.0, 45.0);
-                m.extra.relax_one = true;
+                set_relax_one(cx.synced, true);
             }
         } else {
             m.extra.flag = false;
@@ -1666,7 +1719,7 @@ impl Goal for CatLieOnBlock {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.start(m, cx.base, cx.w);
+        self.0.start(m, cx.base, cx.synced.read(), cx.w);
         m.extra.sitting_pose = false;
     }
     #[inline]
@@ -1679,7 +1732,7 @@ impl Goal for CatLieOnBlock {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.tick(m, cx.base, cx.w);
+        self.0.tick(m, cx.base, cx.synced.read(), cx.w);
         m.extra.sitting_pose = false;
         m.extra.flag = self.0.reached;
     }
@@ -1732,7 +1785,7 @@ impl Goal for CatSitOnBlock {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.start(m, cx.base, cx.w);
+        self.0.start(m, cx.base, cx.synced.read(), cx.w);
         m.extra.sitting_pose = false;
     }
     #[inline]
@@ -1745,7 +1798,7 @@ impl Goal for CatSitOnBlock {
     }
     #[inline]
     fn tick(&mut self, m: &mut Mob, cx: &mut Cx) {
-        self.0.tick(m, cx.base, cx.w);
+        self.0.tick(m, cx.base, cx.synced.read(), cx.w);
         m.extra.sitting_pose = self.0.reached;
     }
 }
@@ -1802,6 +1855,7 @@ impl Goal for OcelotAttack {
         };
         m.nav_move_to_entity(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [t.position.x, t.position.y, t.position.z],
             0,
@@ -1815,11 +1869,17 @@ impl Goal for OcelotAttack {
     }
 }
 /// `Cat.tick`: lying and relaxing amounts and the purr.
-pub fn cat_ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    cat_amounts(m);
-    if (m.extra.flag || m.extra.relax_one) && m.age.is_multiple_of(5) {
+pub fn cat_ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    cat_amounts(m, synced);
+    if (m.extra.flag || relax_one(synced)) && m.age.is_multiple_of(5) {
         let volume = 0.6 + 0.4 * (m.random.next_float() - m.random.next_float());
-        if let Some(sound) = super::ai::cat_sound(m, w.variant_tables(), "purr") {
+        if let Some(sound) = super::ai::cat_sound(m, synced, w.variant_tables(), "purr") {
             events.push(MobEvent::SoundId(
                 sound.to_owned(),
                 m.center(base).components(),
@@ -1831,9 +1891,9 @@ pub fn cat_ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Ve
 }
 /// The lying and relaxing amounts of `Cat.tick` (also a client's, from the
 /// synched flags).
-pub fn cat_amounts(m: &mut Mob) {
+pub fn cat_amounts(m: &mut Mob, synced: MobSyncedRef<'_>) {
     let lying = m.extra.flag;
-    let relaxing = m.extra.relax_one;
+    let relaxing = relax_one(synced);
     let v = &mut m.anim.v;
     if lying {
         v[LIE] = (v[LIE] + 0.15).min(1.0);
@@ -1852,11 +1912,15 @@ pub fn cat_amounts(m: &mut Mob) {
 /// through the synced `minecraft:cat_variant` table. An absent entry yields an
 /// empty key so the renderer draws the missing texture rather than a built-in
 /// fallback.
-pub fn cat_texture(m: &Mob, variants: Option<&super::variants::VariantTables>) -> String {
+pub fn cat_texture(
+    m: &Mob,
+    synced: MobSyncedRef<'_>,
+    variants: Option<&super::variants::VariantTables>,
+) -> String {
     let Some(variants) = variants else {
         return String::new();
     };
-    let Some(r) = m.cat_variant(&variants.cat) else {
+    let Some(r) = synced.species().and_then(|s| s.cat_variant()) else {
         return String::new();
     };
     let Some(entry) = variants.cat.get(r) else {
@@ -1909,21 +1973,21 @@ pub struct Feline {
 /// stalking (the move control's 0.6), sprint while dashing (1.33). Sprinting
 /// adds `LivingEntity.SPEED_MODIFIER_SPRINTING` (`Mob::movement_speed`) to the
 /// move control's tick that follows.
-pub(crate) fn feline_server_ai_step(m: &mut Mob) {
+pub(crate) fn feline_server_ai_step(m: &mut Mob, synced: &mut MobSyncedWork) {
     let speed = m.ai.mov.has_wanted().then_some(m.ai.mov.speed_modifier);
     m.extra.pose = if speed == Some(0.6) {
         super::sync::CROUCHING
     } else {
         super::sync::STANDING
     };
-    m.extra.sprinting = speed == Some(1.33);
+    synced.set_sprinting(speed == Some(1.33));
 }
 /// `AdultFelineModel` / `BabyFelineModel.setupAnim` for cats and ocelots.
-pub(crate) fn cat_anim(m: &Mob, s: &State, p: &mut Poses) {
+pub(crate) fn cat_anim(m: &Mob, synced: MobSyncedRef<'_>, s: &State, p: &mut Poses) {
     // FelineRenderState: Entity.isCrouching (the pose) and isSprinting.
     let st = Feline {
         crouching: m.extra.pose == super::sync::CROUCHING,
-        sprinting: m.extra.sprinting,
+        sprinting: synced.sprinting(),
         sitting: cat_sitting(m),
         lie_down: m.anim.lerp(LIE, s.partial),
         lie_down_tail: m.anim.lerp(LIE_TAIL, s.partial),
@@ -2171,7 +2235,6 @@ mod tests {
         k.id = "minecraft:cat".into();
         k.species = Species::Cat;
         let m = Mob::new(kind, 0.0);
-        assert!(m.extra.cat_variant.is_none());
         let table = super::super::variants::VariantTable::from_entries(vec![
             (
                 ("minecraft".into(), "tabby".into()),
@@ -2190,8 +2253,16 @@ mod tests {
                 },
             ),
         ]);
-        let r = m.cat_variant(&table).expect("default black variant");
-        assert_eq!(table.id(r), Some("minecraft:black"));
+        let tables = super::super::variants::VariantTables {
+            cat: table,
+            ..Default::default()
+        };
+        let synced = MobSyncedWork::for_mob(&m, Some(&tables));
+        let r = synced
+            .species()
+            .and_then(|s| s.cat_variant())
+            .expect("default black variant");
+        assert_eq!(tables.cat.id(r), Some("minecraft:black"));
     }
 
     /// `TamableAnimal.unableToMoveToOwner` (#12939): a pet on a lead, with lead
@@ -2202,7 +2273,7 @@ mod tests {
     fn a_leashed_or_riding_pet_stays_put() {
         let ran = crate::mobs::world::with_test_world(&[], |w, _| {
             let mut m = wolf();
-            set_tame(&mut m, true);
+            set_tame(&mut m.mob, &mut m.synced, true);
             assert!(!unable_to_move_to_owner(&m, w), "a free pet follows");
             m.extra.leash = Some(super::super::leash::Holder::Knot([0, 64, 3]));
             assert!(unable_to_move_to_owner(&m, w), "tied to a fence");
@@ -2226,11 +2297,12 @@ mod tests {
             let mut fixture = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
             let mut m = wolf();
-            set_tame(&mut m, true);
+            set_tame(&mut m.mob, &mut m.synced, true);
             m.extra.flag = true;
             m.extra.sitting = true;
             let mut cx = Cx {
                 base: &mut m.base,
+                synced: &mut m.synced,
                 w,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -2258,7 +2330,13 @@ mod tests {
     fn a_wolf_with_no_sound_variant_table_makes_no_ambient_sound() {
         let mut m = wolf();
         let mut events = Vec::new();
-        super::super::ai::play_wolf_ambient(&mut m.mob, &m.base, None, &mut events);
+        super::super::ai::play_wolf_ambient(
+            &mut m.mob,
+            &m.base,
+            m.synced.read(),
+            None,
+            &mut events,
+        );
         assert!(events.is_empty());
     }
     /// `Cat.getSoundSet`: likewise for a cat's ambient sound, tame or wild.
@@ -2268,7 +2346,13 @@ mod tests {
         for tame in [false, true] {
             let mut m = cat();
             m.extra.tame = tame;
-            super::super::ai::play_cat_ambient(&mut m.mob, &m.base, None, &mut events);
+            super::super::ai::play_cat_ambient(
+                &mut m.mob,
+                &m.base,
+                m.synced.read(),
+                None,
+                &mut events,
+            );
         }
         assert!(events.is_empty());
     }
@@ -2344,22 +2428,28 @@ mod tests {
         let mut m = wolf();
         let mut events = Vec::new();
         m.fluids.in_water = true;
-        client_tick(&mut m.mob, &m.base, false, &mut events);
+        client_tick(&mut m.mob, &m.base, m.synced.read(), false, &mut events);
         // 0.75 of the colour: 191.
         assert_eq!(tint(&m, 1.0), 0xFFBF_BFBF, "wet in water");
         m.fluids.in_water = false;
-        client_tick(&mut m.mob, &m.base, false, &mut events);
+        client_tick(&mut m.mob, &m.base, m.synced.read(), false, &mut events);
         assert_eq!(tint(&m, 1.0), 0xFFBF_BFBF, "still wet before it shakes");
         assert_eq!(m.anim.v[SHAKE], 0.0);
         // Rain wets it as well.
         let mut dry = wolf();
-        client_tick(&mut dry.mob, &dry.base, true, &mut events);
+        client_tick(
+            &mut dry.mob,
+            &dry.base,
+            dry.synced.read(),
+            true,
+            &mut events,
+        );
         assert_ne!(tint(&dry, 1.0), WHITE, "wet in the rain");
 
         crate::mobs::sync::entity_event(&mut m, 8);
         let mut ticks = 0;
         while m.extra.flag2 && ticks < 100 {
-            client_tick(&mut m.mob, &m.base, false, &mut events);
+            client_tick(&mut m.mob, &m.base, m.synced.read(), false, &mut events);
             ticks += 1;
             if ticks == 1 {
                 assert!((m.anim.v[SHAKE] - 0.05).abs() < 1e-6);
@@ -2389,15 +2479,15 @@ mod tests {
         let mut m = wolf();
         let mut events = Vec::new();
         m.fluids.in_water = true;
-        client_tick(&mut m.mob, &m.base, false, &mut events);
+        client_tick(&mut m.mob, &m.base, m.synced.read(), false, &mut events);
         m.fluids.in_water = false;
         crate::mobs::sync::entity_event(&mut m, 8);
         for _ in 0..10 {
-            client_tick(&mut m.mob, &m.base, false, &mut events);
+            client_tick(&mut m.mob, &m.base, m.synced.read(), false, &mut events);
         }
         assert!(m.anim.v[SHAKE] > 0.4);
         m.fluids.in_water = true;
-        client_tick(&mut m.mob, &m.base, false, &mut events);
+        client_tick(&mut m.mob, &m.base, m.synced.read(), false, &mut events);
         assert!(m.extra.counter2 > 0, "only the server cancels");
         crate::mobs::sync::entity_event(&mut m, 56);
         assert_eq!((m.extra.counter2, m.anim.v[SHAKE]), (0, 0.0));
@@ -2514,6 +2604,7 @@ mod tests {
                     let level = &mut test_level.level();
                     let mut cx = Cx {
                         base: &mut seeker.base,
+                        synced: &mut seeker.synced,
                         w,
                         level,
                         events: &mut events,
@@ -2549,7 +2640,11 @@ mod tests {
                 kind.species = Species::Wolf;
                 let mut t =
                     crate::mobs::TestMob::new(1, Arc::new(kind), Vec3::new(0.5, 64.0, 0.5), 0.0);
-                let crate::mobs::TestMob { mob: m, base } = &mut t;
+                let crate::mobs::TestMob {
+                    mob: m,
+                    base,
+                    synced,
+                } = &mut t;
                 m.ai.goals.add(
                     1,
                     super::Beg {
@@ -2561,6 +2656,7 @@ mod tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base,
+                    synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -2602,7 +2698,11 @@ mod tests {
                     Vec3::new(0.5, 64.0, 0.5),
                     0.0,
                 );
-                let crate::mobs::TestMob { mob: wolf, base } = &mut wolf;
+                let crate::mobs::TestMob {
+                    mob: wolf,
+                    base,
+                    synced,
+                } = &mut wolf;
                 wolf.extra.tame = true;
                 wolf.extra.owner = Some(p.uuid);
                 let mut attacker_kind = (*kind()).clone();
@@ -2614,7 +2714,7 @@ mod tests {
                     0.0,
                 );
                 if !alive {
-                    attacker.health = 0.0;
+                    attacker.synced.set_health(0.0);
                 }
                 let seen = [attacker.seen(
                     &crate::mobs::EmptyRides,
@@ -2640,6 +2740,7 @@ mod tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base,
+                    synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -2761,7 +2862,11 @@ mod tests {
                     Vec3::new(0.5, 64.0, 2.5),
                     0.0,
                 );
-                let crate::mobs::TestMob { mob: wolf, base } = &mut wolf;
+                let crate::mobs::TestMob {
+                    mob: wolf,
+                    base,
+                    synced,
+                } = &mut wolf;
                 wolf.extra.tame = true;
                 wolf.extra.owner = Some([0, 0, 0, OWNER as i32]);
                 wolf.ai.targets.add(2, OwnerHurt { victim: None });
@@ -2769,6 +2874,7 @@ mod tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base,
+                    synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -2860,7 +2966,11 @@ mod tests {
                     Vec3::new(0.5, 64.0, 2.5),
                     0.0,
                 );
-                let crate::mobs::TestMob { mob: wolf, base } = &mut wolf;
+                let crate::mobs::TestMob {
+                    mob: wolf,
+                    base,
+                    synced,
+                } = &mut wolf;
                 wolf.extra.tame = true;
                 wolf.extra.owner = Some([0, 0, 0, OWNER as i32]);
                 wolf.ai.targets.add(1, OwnerHurtBy);
@@ -2868,6 +2978,7 @@ mod tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base,
+                    synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -2911,7 +3022,11 @@ mod tests {
                 kind.species = Species::Cat;
                 let mut t =
                     crate::mobs::TestMob::new(1, Arc::new(kind), Vec3::new(0.5, 65.0, 0.5), 0.0);
-                let crate::mobs::TestMob { mob: m, base } = &mut t;
+                let crate::mobs::TestMob {
+                    mob: m,
+                    base,
+                    synced,
+                } = &mut t;
                 m.extra.tame = tame;
                 m.ai.nav.path = Some(Path {
                     nodes: vec![
@@ -2943,6 +3058,7 @@ mod tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base,
+                    synced,
                     w,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -2989,7 +3105,11 @@ mod universal_anger_tests {
                     w.universal_anger = universal_anger;
                     let kind = Arc::new(types.types["minecraft:wolf"].clone());
                     let mut t = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-                    let crate::mobs::TestMob { mob: m, base } = &mut t;
+                    let crate::mobs::TestMob {
+                        mob: m,
+                        base,
+                        synced,
+                    } = &mut t;
                     // `anger_end_time` still running, `angry_at` gone: angry, with
                     // nobody left that it was angered by.
                     m.extra.anger = 600;
@@ -3000,6 +3120,7 @@ mod universal_anger_tests {
                     let level = &mut test_level.level();
                     let mut cx = Cx {
                         base,
+                        synced,
                         w: &w,
                         level,
                         events: &mut events,
@@ -3039,7 +3160,11 @@ mod cat_tempt_tests {
             let kind = Arc::new(types.types["minecraft:cat"].clone());
             let food = kind.food.clone();
             let mut t = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-            let crate::mobs::TestMob { mob: m, base } = &mut t;
+            let crate::mobs::TestMob {
+                mob: m,
+                base,
+                synced,
+            } = &mut t;
             let mut world = w.clone();
             let mut p = test_player(Vec3::new(2.5, 64.0, 0.5));
             p.main_hand = Some("minecraft:cod".into());
@@ -3052,6 +3177,7 @@ mod cat_tempt_tests {
             let mut events = Vec::new();
             let mut cx = Cx {
                 base,
+                synced,
                 w: &world,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -3107,7 +3233,11 @@ mod tamable_panic_tests {
             |w, types| {
                 let kind = Arc::new(types.types[name].clone());
                 let mut t = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-                let crate::mobs::TestMob { mob: m, base } = &mut t;
+                let crate::mobs::TestMob {
+                    mob: m,
+                    base,
+                    synced,
+                } = &mut t;
                 setup(m);
                 m.random.set_seed(99);
                 m.ground.on_ground = true;
@@ -3116,6 +3246,7 @@ mod tamable_panic_tests {
                 let mut test_level = crate::health::TestLevel::new(0);
                 let mut cx = Cx {
                     base,
+                    synced,
                     w,
                     level: &mut test_level.level(),
                     events: &mut events,
@@ -3184,11 +3315,16 @@ mod non_tame_tests {
             ),
         );
         let tick = |t: &mut crate::mobs::TestMob, w: &MobWorld| {
-            let crate::mobs::TestMob { mob: m, base } = t;
+            let crate::mobs::TestMob {
+                mob: m,
+                base,
+                synced,
+            } = t;
             let mut lr = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
             let mut cx = Cx {
                 base,
+                synced,
                 w,
                 level: &mut lr.level(),
                 events: &mut events,

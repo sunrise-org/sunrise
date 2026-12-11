@@ -136,9 +136,10 @@ impl ClientGame<'_> {
             let key = replicas.key_by_wire_i32(h as u32 as i32)?;
             let m = mobs.get(key)?;
             let base = store.base(key)?;
+            let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
             Some(BellEntity {
                 position: [base.position().x, base.position().y, base.position().z],
-                alive: m.alive() && !base.is_removed(),
+                alive: synced.alive() && !base.is_removed(),
                 raider: tags.has_bit(
                     m.kind.flags.entity_tag_slot,
                     sunrise_items::items::EntityTypeTags::RAIDERS,

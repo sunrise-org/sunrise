@@ -111,8 +111,12 @@ pub struct TransferredEntityState {
 
 impl TransferredEntityState {
     /// Move the single accepted-hit owner onto a reconstructed living body.
-    pub fn restore_mob(&mut self, mob: &mut sunrise_sim::mobs::Mob) {
-        if mob.health > 0.0 {
+    pub fn restore_mob(
+        &mut self,
+        mob: &mut sunrise_sim::mobs::Mob,
+        synced: &sunrise_sim::mobs::MobSyncedWork,
+    ) {
+        if synced.health() > 0.0 {
             self.died = false;
         }
         if let Some(hit) = self.accepted_hit.take() {

@@ -36,7 +36,7 @@ fn hit(victim: &mut TestMob, w: &MobWorld, amount: f32, source: Damage) -> Hurt 
     // `HurtByTargetGoal.canUse` refuses a hurt stamped at the goal's own
     // timestamp (0), and a hit records `age` as its time.
     victim.age = 100;
-    let before = victim.health;
+    let before = victim.synced.health();
     let mut test_level = TestLevel::new(0);
     let mut level = test_level.level();
     assert!(victim.damage(&mut level, amount, source), "the hit lands");
@@ -45,12 +45,13 @@ fn hit(victim: &mut TestMob, w: &MobWorld, amount: f32, source: Damage) -> Hurt 
     let mut cx = Cx {
         w,
         base: &mut victim.base,
+        synced: &mut victim.synced,
         level: &mut level,
         events: &mut events,
     };
     targets.tick(&mut victim.mob, &mut cx);
     let hurt = Hurt {
-        lost: before - victim.health,
+        lost: before - victim.synced.health(),
         by: victim.ai.last_hurt_by,
         retaliates: targets.is_running("HurtByTarget"),
         target: victim.ai.target,
@@ -88,6 +89,7 @@ fn a_ram_angers_no_mob_but_a_plain_mob_attack_does() {
                 &mut Cx {
                     w: &scene,
                     base: &mut goat.base,
+                    synced: &mut goat.synced,
                     level: &mut test_level.level(),
                     events: &mut events,
                 },

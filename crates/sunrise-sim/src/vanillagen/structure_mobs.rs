@@ -8,7 +8,7 @@ use crate::{
     fast_hash::{FxHashMap, FxHashSet},
     items::Items,
     mobs::{
-        Mob, MobType, MobTypes,
+        Mob, MobSyncedRef, MobSyncedWork, MobType, MobTypes,
         finalize::{self, Ctx, FinalizeLevel, Group, PendingRide},
         spawn_rules::Reason,
         spawning::{LocalDifficulty, MOON_BRIGHTNESS},
@@ -231,7 +231,11 @@ impl FinalizeLevel for Level<'_> {
     fn halloween(&self) -> bool {
         finalize::is_halloween()
     }
-    fn create(&mut self, kind: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
+    fn create(
+        &mut self,
+        kind: &str,
+        _: Reason,
+    ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
         let t = self.data.types.get(kind)?;
         if self.difficulty == 0 && !t.allowed_in_peaceful() {
             return None;
@@ -248,7 +252,8 @@ impl FinalizeLevel for Level<'_> {
         let mut base = EntityBase::new(id, mob.kind.type_key, uuid, Vec3::ZERO, DEFAULT_MAX_AIR);
         base.yaw = mob.yaw;
         mob.init_positioned(&base);
-        Some((base, ColdBase::new(), mob))
+        let synced = MobSyncedWork::for_mob(&mob, Some(&self.data.variants));
+        Some((base, ColdBase::new(), mob, synced))
     }
     fn spawn_data(&self) -> finalize::SpawnData<'_> {
         finalize::SpawnData {
@@ -264,7 +269,7 @@ fn run<R: RandomSource>(
     level: &mut Level<'_>,
     random: &mut R,
     difficulty: LocalDifficulty,
-    (base, m): (&mut EntityBase, &mut Mob),
+    (base, m, synced): (&mut EntityBase, &mut Mob, &mut MobSyncedWork),
     reason: Reason,
     group: &mut Option<Group>,
 ) -> Finalized {
@@ -276,23 +281,27 @@ fn run<R: RandomSource>(
         rides: Vec::new(),
         jockey_rider: None,
     };
-    *group = cx.finalize(m, base, reason, group.take());
-    if let Some((rider_base, rider)) = cx.jockey_rider {
+    *group = cx.finalize(m, base, synced, reason, group.take());
+    if let Some((rider_base, rider, rider_synced)) = cx.jockey_rider {
         debug_assert_eq!(rider_base.id, base.id);
         *base = rider_base;
         *m = rider;
+        *synced = rider_synced;
     }
     (cx.created, cx.rides)
 }
 
 /// The mobs a finalizeSpawn created and the rides it made.
-type Finalized = (Vec<(EntityBase, ColdBase, Mob)>, Vec<PendingRide>);
+type Finalized = (
+    Vec<(EntityBase, ColdBase, Mob, MobSyncedWork)>,
+    Vec<PendingRide>,
+);
 
 fn run_with_region_random(
     level: &mut Level<'_>,
     random: &mut dyn PieceRandom,
     difficulty: LocalDifficulty,
-    body: (&mut EntityBase, &mut Mob),
+    body: (&mut EntityBase, &mut Mob, &mut MobSyncedWork),
     reason: Reason,
     group: &mut Option<Group>,
 ) -> Option<Finalized> {
@@ -313,6 +322,7 @@ pub struct GeneratedMob {
     /// The provisional id of the vehicle finalizeSpawn seated it on.
     pub mount: Option<u32>,
     pub body: Mob,
+    pub synced: MobSyncedWork,
     pub uuid: [i32; 4],
     pub tag: Compound,
 }
@@ -320,6 +330,7 @@ pub struct GeneratedMob {
 fn saved_mob(
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     raw: Option<&Tag>,
     dimension: &str,
     items: &Items,
@@ -334,6 +345,7 @@ fn saved_mob(
     entity_nbt::write_mob(
         m,
         base,
+        synced,
         &mut out,
         None,
         |_| None,
@@ -365,20 +377,28 @@ fn saved_mob(
 
 /// The saved compound of mob `i` with the mobs riding it under `Passengers`, in ride order.
 fn tree(
-    mobs: &[(EntityBase, Mob, Option<Tag>)],
+    mobs: &[(EntityBase, Mob, MobSyncedWork, Option<Tag>)],
     rides: &[PendingRide],
     i: usize,
     dimension: &str,
     items: &Items,
     variants: &crate::mobs::variants::VariantTables,
 ) -> Compound {
-    let (base, m, raw) = &mobs[i];
-    let mut c = saved_mob(m, base, raw.as_ref(), dimension, items, variants);
+    let (base, m, synced, raw) = &mobs[i];
+    let mut c = saved_mob(
+        m,
+        base,
+        synced.read(),
+        raw.as_ref(),
+        dimension,
+        items,
+        variants,
+    );
     c.remove_str("UUID");
     let riders: Vec<Tag> = rides
         .iter()
         .filter(|r| r.vehicle == base.id.get())
-        .filter_map(|r| mobs.iter().position(|(b, _, _)| b.id.get() == r.rider))
+        .filter_map(|r| mobs.iter().position(|(b, _, _, _)| b.id.get() == r.rider))
         .map(|j| Tag::Compound(tree(mobs, rides, j, dimension, items, variants)))
         .collect();
     if !riders.is_empty() {
@@ -402,7 +422,7 @@ impl StructureMobs for StructureMobFinalizer {
         if let Tag::Compound(c) = &mut raw {
             c.remove_str("sunrise:finalize");
         }
-        let Some(body) =
+        let Some((base, mob, synced)) =
             entity_nbt::mob_from_nbt_with_variants(&raw, &data.types, 1, None, &data.variants)
         else {
             // Not a mob: vanilla finalizes only Mob instances.
@@ -411,7 +431,7 @@ impl StructureMobs for StructureMobFinalizer {
         let reason = Reason::Structure;
         match self.finish(
             data,
-            body,
+            (base, mob, synced),
             Some(raw),
             biome,
             structures,
@@ -453,7 +473,7 @@ impl StructureMobFinalizer {
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_generated(
         &self,
-        (mut base, mut cold, mut mob): (EntityBase, ColdBase, Mob),
+        (mut base, mut cold, mut mob, mut synced): (EntityBase, ColdBase, Mob, MobSyncedWork),
         biome: &str,
         random: &mut dyn PieceRandom,
         group: &mut Option<Group>,
@@ -461,6 +481,7 @@ impl StructureMobFinalizer {
             &mut EntityBase,
             &mut ColdBase,
             &mut Mob,
+            &mut MobSyncedWork,
             LocalDifficulty,
             &mut Option<Group>,
         ) -> (finalize::SpawnEvent, LocalDifficulty),
@@ -472,7 +493,14 @@ impl StructureMobFinalizer {
         // level running position checks and cannot alias a generated passenger.
         level.next_id = 1;
         level.generated = true;
-        let (event, difficulty) = prepare(&mut base, &mut cold, &mut mob, difficulty, group);
+        let (event, difficulty) = prepare(
+            &mut base,
+            &mut cold,
+            &mut mob,
+            &mut synced,
+            difficulty,
+            group,
+        );
         let (created, mut rides) = if event.skip_initialization {
             *group = None;
             (Vec::new(), Vec::new())
@@ -481,36 +509,37 @@ impl StructureMobFinalizer {
                 &mut level,
                 random,
                 difficulty,
-                (&mut base, &mut mob),
+                (&mut base, &mut mob, &mut synced),
                 Reason::ChunkGeneration,
                 group,
             )?
         };
         let primary_id = base.id.get();
-        let mut bodies: Vec<(EntityBase, Mob)> = created
+        let mut bodies: Vec<(EntityBase, Mob, MobSyncedWork)> = created
             .into_iter()
-            .map(|(base, _, mob)| (base, mob))
+            .map(|(base, _, mob, synced)| (base, mob, synced))
             .collect();
         if event.veto_admission {
             rides.retain(|r| r.rider != primary_id && r.vehicle != primary_id);
         } else {
-            bodies.push((base, mob));
+            bodies.push((base, mob, synced));
         }
         let mount_of = |id: u32| rides.iter().find(|r| r.rider == id).map(|r| r.vehicle);
         let mut admitted = Vec::with_capacity(bodies.len());
         while !bodies.is_empty() {
             let index = bodies
                 .iter()
-                .position(|(base, _)| {
+                .position(|(base, _, _)| {
                     mount_of(base.id.get()).is_none_or(|mount| {
-                        !bodies.iter().any(|(other, _)| other.id.get() == mount)
+                        !bodies.iter().any(|(other, _, _)| other.id.get() == mount)
                     })
                 })
                 .expect("finalization creates acyclic mount links");
-            let (base, mut body) = bodies.remove(index);
+            let (base, mut body, synced) = bodies.remove(index);
             let mut tag = saved_mob(
                 &body,
                 &base,
+                synced.read(),
                 None,
                 &self.dimension,
                 &data.items,
@@ -531,6 +560,7 @@ impl StructureMobFinalizer {
                 id: base.id.get(),
                 mount: mount_of(base.id.get()),
                 body,
+                synced,
                 uuid: base.uuid,
                 tag,
             });
@@ -566,7 +596,7 @@ impl StructureMobFinalizer {
     fn finish(
         &self,
         data: &Data,
-        (mut base, mut m): (EntityBase, Mob),
+        (mut base, mut m, mut synced): (EntityBase, Mob, MobSyncedWork),
         raw: Option<Tag>,
         biome: &str,
         structures: &[String],
@@ -577,14 +607,18 @@ impl StructureMobFinalizer {
         // Release the publication lock before any finalize body runs.
         let maps = Arc::clone(&self.mob_maps.read().unwrap());
         let (mut level, difficulty) = self.context(data, &maps, biome, structures);
-        let body = (&mut base, &mut m);
+        let body = (&mut base, &mut m, &mut synced);
         let (created, rides) =
             run_with_region_random(&mut level, random, difficulty, body, reason, group)?;
-        let mut mobs = vec![(base, m, raw)];
-        mobs.extend(created.into_iter().map(|(base, _, m)| (base, m, None)));
+        let mut mobs = vec![(base, m, synced, raw)];
+        mobs.extend(
+            created
+                .into_iter()
+                .map(|(base, _, m, synced)| (base, m, synced, None)),
+        );
         let root = mobs
             .iter()
-            .position(|(base, _, _)| !rides.iter().any(|r| r.rider == base.id.get()))
+            .position(|(base, _, _, _)| !rides.iter().any(|r| r.rider == base.id.get()))
             .unwrap_or(0);
         Some(tree(
             &mobs,
@@ -636,9 +670,10 @@ mod tests {
                 let base =
                     EntityBase::new(id, m.kind.type_key, [0; 4], Vec3::ZERO, DEFAULT_MAX_AIR);
                 m.init_positioned(&base);
-                (base, m)
+                let synced = MobSyncedWork::for_mob(&m, Some(&data.variants));
+                (base, m, synced)
             };
-            let (villager_base, mut villager) = mob(1, "minecraft:villager");
+            let (villager_base, mut villager, villager_synced) = mob(1, "minecraft:villager");
             let Tag::Compound(stack) = Tag::compound([
                 ("id", Tag::String("minecraft:diamond_pickaxe".into())),
                 ("count", Tag::Int(1)),
@@ -678,7 +713,8 @@ mod tests {
                 }],
                 ..Trader::default()
             }));
-            let (mut passenger_base, mut passenger) = mob(2, "minecraft:pillager");
+            let (mut passenger_base, mut passenger, mut passenger_synced) =
+                mob(2, "minecraft:pillager");
             assert!(passenger.extra.equipment.get(MAINHAND).is_none());
             passenger.extra.equipment.set(OFFHAND, Some(tool));
             let maps = crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla();
@@ -690,7 +726,7 @@ mod tests {
                 &mut level,
                 &mut random,
                 difficulty,
-                (&mut passenger_base, &mut passenger),
+                (&mut passenger_base, &mut passenger, &mut passenger_synced),
                 Reason::Structure,
                 &mut None,
             )
@@ -713,8 +749,8 @@ mod tests {
 
             let tag = Tag::Compound(tree(
                 &[
-                    (villager_base, villager, None),
-                    (passenger_base, passenger, None),
+                    (villager_base, villager, villager_synced, None),
+                    (passenger_base, passenger, passenger_synced, None),
                 ],
                 &rides,
                 0,

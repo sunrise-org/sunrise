@@ -2,7 +2,7 @@
 //! target up, cracks as they weaken, iron repairs and poppies for villagers)
 //! and snow golems (snowballs at monsters, the snow trail, melting).
 use super::{
-    Mob, MobEvent, MobWorld, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who,
     anim::{Poses, State},
     goals::{
         Cx, Goal, HurtByTarget, LOOK, LookAtPlayer, MOVE, MeleeAttack, NearestTarget, Prey,
@@ -57,7 +57,7 @@ impl Goal for ResetUniversalAnger {
         self.timestamp = m.ai.last_hurt_by_time;
         // setLastHurtByMob(null) also stamps the time.
         m.ai.forget_hurt_by(m.age as i32);
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         m.extra.angry_at = None;
         // `TimeUtil.rangeOfSeconds(20, 39)`.
         m.extra.anger = 400 + m.random.next_int_bound(381).unwrap_or(0);
@@ -257,7 +257,7 @@ impl Goal for DefendVillage {
         let Some(p) = cx.w.selected_player() else {
             return false;
         };
-        if !p.alive || p.creative || p.spectator || m.spares_players(cx.w) {
+        if !p.alive || p.creative || p.spectator || m.spares_players(cx.synced.read(), cx.w) {
             return false;
         }
         // The box around the golem: 10 across, 8 up and down.
@@ -289,7 +289,7 @@ impl Goal for DefendVillage {
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
-        let spares = m.spares_players(cx.w);
+        let spares = m.spares_players(cx.synced.read(), cx.w);
         m.target_info(cx.w).is_some_and(|t| {
             t.alive
                 && !(t.is_player && (t.creative || spares))
@@ -298,11 +298,11 @@ impl Goal for DefendVillage {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, Some(Who::Player));
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, Some(Who::Player));
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
     }
 }
 /// `MoveTowardsTargetGoal`: close in on a target within range.
@@ -345,7 +345,7 @@ impl Goal for MoveTowardsTarget {
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
         // MoveTowardsTargetGoal.start: `PathNavigation.moveTo(x, y, z, speed)`.
-        m.nav_move_to(cx.base, cx.w, self.wanted, self.speed);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, self.wanted, self.speed);
     }
     #[inline]
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
@@ -523,18 +523,18 @@ pub fn client_tick(m: &mut Mob) {
 /// `IronGolem.aiStep` timers and anger: `updatePersistentAnger(level, true)`,
 /// as a wolf's, so any target (a monster too) restarts the anger timer with a
 /// draw of the golem's random every tick it is held.
-pub fn iron_ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
+pub fn iron_ai_step(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     if m.extra.anim_ticks > 0 {
         m.extra.anim_ticks -= 1;
     }
     if m.extra.counter > 0 {
         m.extra.counter -= 1;
     }
-    super::tame::update_persistent_anger(m, base, w);
+    super::tame::update_persistent_anger(m, base, synced, w);
 }
 /// `Crackiness.GOLEM` texture for the health left.
-pub fn crackiness(m: &Mob) -> Option<&'static str> {
-    let f = m.health / m.attrs.max_health;
+pub fn crackiness(m: &Mob, synced: MobSyncedRef<'_>) -> Option<&'static str> {
+    let f = synced.health() / m.attrs.max_health;
     if f < 0.25 {
         Some("entity/iron_golem/iron_golem_crackiness_high")
     } else if f < 0.5 {
@@ -711,6 +711,9 @@ mod tests {
     fn mob(id: u32, species: Species, at: Vec3) -> TestMob {
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.species = species;
+        if species == Species::IronGolem {
+            kind.type_key = mod_api::__private::entity_types::IRON_GOLEM;
+        }
         TestMob::new(id, Arc::new(kind), at, 0.0)
     }
 
@@ -988,6 +991,7 @@ mod tests {
                 let level = &mut test_level.level();
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &w,
                     level,
                     events: &mut events,
@@ -1027,7 +1031,11 @@ mod tests {
                     let mut w = w.clone();
                     w.universal_anger = rule;
                     let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
-                    let TestMob { mob: golem, base } = &mut t;
+                    let TestMob {
+                        mob: golem,
+                        base,
+                        synced,
+                    } = &mut t;
                     golem.age = 50;
                     golem.ai.target = Some(Who::Mob(2));
                     golem.extra.anger = 5;
@@ -1038,6 +1046,7 @@ mod tests {
                     let mut test_level = crate::health::TestLevel::new(0);
                     let mut cx = Cx {
                         base,
+                        synced,
                         w: &w,
                         level: &mut test_level.level(),
                         events: &mut events,
@@ -1106,13 +1115,18 @@ mod tests {
                 ],
                 |w, _| {
                     let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
-                    let TestMob { mob: golem, base } = &mut t;
+                    let TestMob {
+                        mob: golem,
+                        base,
+                        synced,
+                    } = &mut t;
                     let mut goal = HurtByTarget::new();
                     let mut events = Vec::new();
                     let mut test_level = crate::health::TestLevel::new(0);
                     let level = &mut test_level.level();
                     let mut cx = Cx {
                         base,
+                        synced,
                         w,
                         level,
                         events: &mut events,
@@ -1144,7 +1158,11 @@ mod tests {
                 let mut w = w.clone();
                 w.player = Some(test_player(Vec3::new(3.5, 64.0, 0.5)));
                 let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
-                let TestMob { mob: golem, base } = &mut t;
+                let TestMob {
+                    mob: golem,
+                    base,
+                    synced,
+                } = &mut t;
                 golem.extra.anger = 100;
                 golem.extra.angry_at = Some(Who::Player);
                 let mut events = Vec::new();
@@ -1152,6 +1170,7 @@ mod tests {
                 let level = &mut test_level.level();
                 let mut cx = Cx {
                     base,
+                    synced,
                     w: &w,
                     level,
                     events: &mut events,
@@ -1199,13 +1218,18 @@ mod tests {
                     ..world
                 };
                 let mut t = mob(1, Species::IronGolem, Vec3::new(0.5, 64.0, 0.5));
-                let TestMob { mob: golem, base } = &mut t;
+                let TestMob {
+                    mob: golem,
+                    base,
+                    synced,
+                } = &mut t;
                 golem.ai.targets.add(1, DefendVillage);
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let mut goals = std::mem::take(&mut golem.ai.targets);
                 let mut cx = Cx {
                     base,
+                    synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -1237,11 +1261,12 @@ mod created_golem_tests {
         let mut events = Vec::new();
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
-        let TestMob { mob, base } = t;
+        let TestMob { mob, base, synced } = t;
         let mut goals = std::mem::take(&mut mob.ai.targets);
         {
             let mut cx = Cx {
                 base,
+                synced,
                 w,
                 level,
                 events: &mut events,
@@ -1262,7 +1287,10 @@ mod created_golem_tests {
                 let kind = Arc::new(types.types["minecraft:iron_golem"].clone());
                 let mut m = TestMob::new(id, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 // `CarvedPumpkinBlock.trySpawnGolem`: setPlayerCreated(true).
-                m.extra.player_created = created;
+                m.synced
+                    .species_mut()
+                    .expect("an iron golem has species slots")
+                    .set_player_created(created);
                 // The anger at the player who hit it (`updatePersistentAnger`).
                 m.extra.anger = 400;
                 m.extra.angry_at = Some(Who::Player);
@@ -1352,26 +1380,38 @@ mod crack_sound_tests {
         // Absorption I: max_absorption 4, which a hit clamps the amount to.
         m.add_effect("absorption", 600, 0);
         m.absorption = 4.0;
-        assert!(
-            m.mob
-                .damage(&mut m.base, level, 1.5, Damage::player([0.0, 0.0, 1.0]))
-        );
+        assert!(m.mob.damage(
+            &mut m.base,
+            &mut m.synced,
+            level,
+            1.5,
+            Damage::player([0.0, 0.0, 1.0])
+        ));
         assert_eq!(m.dealt_absorbed, 15);
         m.invulnerable = 0;
-        assert!(
-            m.mob
-                .damage(&mut m.base, level, 10.0, Damage::player([0.0, 0.0, 1.0]))
-        );
+        assert!(m.mob.damage(
+            &mut m.base,
+            &mut m.synced,
+            level,
+            10.0,
+            Damage::player([0.0, 0.0, 1.0])
+        ));
         assert_eq!(m.dealt_absorbed, 15 + 25);
         m.invulnerable = 0;
-        m.mob
-            .damage(&mut m.base, level, 2.0, Damage::player([0.0, 0.0, 1.0]));
+        m.mob.damage(
+            &mut m.base,
+            &mut m.synced,
+            level,
+            2.0,
+            Damage::player([0.0, 0.0, 1.0]),
+        );
         assert_eq!(m.dealt_absorbed, 40);
         let mut other = golem();
         other.add_effect("absorption", 600, 0);
         other.absorption = 4.0;
         other.mob.damage(
             &mut other.base,
+            &mut other.synced,
             level,
             1.5,
             Damage::of(crate::mobs::DamageKind::Generic),
@@ -1383,10 +1423,13 @@ mod crack_sound_tests {
     fn cracks(level: &mut crate::health::DamageLevel<'_>, m: &mut TestMob, amount: f32) -> usize {
         m.outbox.clear();
         m.invulnerable = 0;
-        assert!(
-            m.mob
-                .damage(&mut m.base, level, amount, Damage::player([0.0, 0.0, 1.0]))
-        );
+        assert!(m.mob.damage(
+            &mut m.base,
+            &mut m.synced,
+            level,
+            amount,
+            Damage::player([0.0, 0.0, 1.0])
+        ));
         m.outbox
             .iter()
             .filter(|e| matches!(e, MobEvent::Sound("entity.iron_golem.damage", ..)))

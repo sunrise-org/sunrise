@@ -18,7 +18,7 @@ use mod_api::{EntityRenderState, FrameModel, HookId};
 use std::cell::RefCell;
 use sunrise_client::{block_entity_render::diffuse_lights, mesher::Vertex, mobs::render};
 use sunrise_level::fast_hash::FxHashSet;
-use sunrise_sim::mobs::{Mob, MobRides as _, Species, anim, villager};
+use sunrise_sim::mobs::{Mob, MobRides as _, MobSyncedRef, Species, anim, villager};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 /// What the frame's entity pass decided about the mods' render hooks: whether any mod listens to
@@ -68,6 +68,8 @@ fn render_id(mob_id: u32, local: bool, own_id: i32) -> u32 {
 /// told as entity `id`, riding `vehicle` and carrying a passenger when `ridden`.
 pub(in crate::game) fn mob_render<'a>(
     m: &'a Mob,
+    synced: MobSyncedRef<'_>,
+    custom_name: Option<&'a str>,
     id: u32,
     vehicle: Option<u32>,
     ridden: bool,
@@ -77,11 +79,11 @@ pub(in crate::game) fn mob_render<'a>(
     // The walk cycle, head turn and age as the vanilla models read them:
     // no walking while riding or dead, a baby's legs three times as far
     // (`WalkAnimationState.position(partial)`, `positionScale`).
-    let pose = anim::state(m, vehicle, ridden, partial);
+    let pose = anim::state(m, synced, vehicle, ridden, partial);
     MobRender {
         id,
         kind: &m.kind.id,
-        custom_name: m.custom_name.as_deref(),
+        custom_name,
         baby: m.is_baby(),
         partial,
         age: pose.age,
@@ -117,6 +119,7 @@ pub(in crate::game) fn extract_worn_equipment(
 /// `m`'s render frame at `partial`, told as entity `id`, riding `vehicle`, `ridden` if it carries a passenger.
 pub fn entity_render_state(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     id: u32,
     vehicle: Option<u32>,
     ridden: bool,
@@ -125,9 +128,9 @@ pub fn entity_render_state(
     camera: DVec3,
 ) -> EntityRenderState {
     let body_rot = anim::body_rot(m, vehicle, partial);
-    let anim_pose = anim::state(m, vehicle, ridden, partial);
+    let anim_pose = anim::state(m, synced, vehicle, ridden, partial);
     // `isEntityUpsideDown` turns the head's angles over with the body.
-    let upside_down = anim::upside_down(m);
+    let upside_down = anim::upside_down(synced);
     let flip = if upside_down { -1.0 } else { 1.0 };
     let baby = m.is_baby();
     let feet = pose.old_pos.lerp(pose.pos, f64::from(partial));
@@ -257,6 +260,7 @@ impl crate::game::ClientGame<'_> {
         &'m self,
         lp: &crate::game::ClientTurn,
         mob: &'m Mob,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -278,6 +282,7 @@ impl crate::game::ClientGame<'_> {
         }
         let Some(model) = frame_draw.prepare_with_source(
             mob,
+            synced,
             &crate::game::client_side::ClientAtRef { g: self, lp },
             self.client_res().client_mob_models(),
         ) else {
@@ -290,6 +295,7 @@ impl crate::game::ClientGame<'_> {
             self.mod_entity_draw(
                 lp,
                 mob,
+                synced,
                 wire,
                 pose,
                 local,
@@ -313,6 +319,7 @@ impl crate::game::ClientGame<'_> {
             self.mod_entity_draw(
                 lp,
                 mob,
+                synced,
                 wire,
                 pose,
                 local,
@@ -331,6 +338,7 @@ impl crate::game::ClientGame<'_> {
                 self.mod_entity_draw(
                     lp,
                     mob,
+                    synced,
                     wire,
                     pose,
                     local,
@@ -367,6 +375,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         partial: f32,
@@ -388,6 +397,7 @@ impl crate::game::ClientGame<'_> {
                 owned = self.extract_living_render_state(
                     lp,
                     mob,
+                    synced,
                     wire,
                     pose,
                     partial,
@@ -424,6 +434,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         mob: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -436,8 +447,8 @@ impl crate::game::ClientGame<'_> {
         out: &mut Vec<Vertex>,
     ) -> Option<std::ops::Range<usize>> {
         self.mod_layer_geometry_with_view(
-            lp, mob, base, wire, pose, who, model, layers, stock_ctx, partial, camera, None, light,
-            out,
+            lp, mob, base, synced, wire, pose, who, model, layers, stock_ctx, partial, camera,
+            None, light, out,
         )
     }
 
@@ -448,6 +459,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         mob: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -464,6 +476,7 @@ impl crate::game::ClientGame<'_> {
             lp,
             mob,
             base,
+            synced,
             wire,
             pose,
             who,
@@ -487,6 +500,7 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         mob: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -508,6 +522,7 @@ impl crate::game::ClientGame<'_> {
                 super::native_entity_layers::RegisteredLayerDraw {
                     mob,
                     base,
+                    synced,
                     id,
                     pose,
                     layers: &layers,
@@ -533,6 +548,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         who: Option<PlayerRender<'_>>,
@@ -550,6 +566,7 @@ impl crate::game::ClientGame<'_> {
             self.mod_entity_draw(
                 lp,
                 mob,
+                synced,
                 wire,
                 pose,
                 local,
@@ -566,6 +583,7 @@ impl crate::game::ClientGame<'_> {
             self.mod_entity_draw(
                 lp,
                 mob,
+                synced,
                 wire,
                 pose,
                 local,
@@ -586,6 +604,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        synced: MobSyncedRef<'_>,
         wire: u32,
         pose: &OwnedPose,
         local: bool,
@@ -596,8 +615,13 @@ impl crate::game::ClientGame<'_> {
         hook: impl FnOnce(&MobRender<'_>, &mut BlockEntityDraw<'_>),
     ) {
         let rides = self.mob_rides();
+        let custom_name = synced
+            .custom_name()
+            .map(|tag| sunrise_sim::entity_nbt::name_text(tag).plain());
         let render = mob_render(
             mob,
+            synced,
+            custom_name.as_deref(),
             render_id(wire, local, self.own_entity_id(lp)),
             rides.vehicle(wire),
             rides.passenger_count(wire) > 0,
@@ -690,6 +714,7 @@ impl render::ModelPosed for crate::game::client_side::ClientAtRef<'_, '_> {
         &self,
         mob: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         partial: f32,
         camera: Option<DVec3>,
         layer: &str,
@@ -721,6 +746,7 @@ impl render::ModelPosed for crate::game::client_side::ClientAtRef<'_, '_> {
         let rides = self.g.mob_rides();
         let entity = entity_render_state(
             mob,
+            synced,
             id,
             wire.and_then(|w| rides.vehicle(w)),
             wire.is_some_and(|w| rides.passenger_count(w) > 0),
@@ -783,7 +809,8 @@ mod tests {
         k.anim = sunrise_sim::mobs::anim::Anim::Zombie;
         let mut mob = Mob::new(kind, 0.0);
         let at = standing_at(sunrise_core::geometry::Vec3::ZERO);
-        let bare = entity_render_state(&mob, 11, None, false, &at, 0.0, DVec3::ZERO);
+        let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+        let bare = entity_render_state(&mob, synced.read(), 11, None, false, &at, 0.0, DVec3::ZERO);
         assert!(bare.head_equipment().is_none());
         assert!(bare.chest_equipment().is_none());
         assert!(bare.legs_equipment().is_none());
@@ -803,7 +830,8 @@ mod tests {
                 1,
             )),
         );
-        let equipped = entity_render_state(&mob, 11, None, false, &at, 0.0, DVec3::ZERO);
+        let equipped =
+            entity_render_state(&mob, synced.read(), 11, None, false, &at, 0.0, DVec3::ZERO);
         assert_eq!(
             equipped
                 .head_equipment()
@@ -858,7 +886,17 @@ mod tests {
                     1,
                 )),
             );
-            let state = entity_render_state(&non_hum, 12, None, false, &at, 0.0, DVec3::ZERO);
+            let non_hum_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&non_hum, None);
+            let state = entity_render_state(
+                &non_hum,
+                non_hum_synced.read(),
+                12,
+                None,
+                false,
+                &at,
+                0.0,
+                DVec3::ZERO,
+            );
             assert!(state.head_equipment().is_none(), "{id} head must be None");
             assert!(state.chest_equipment().is_none(), "{id} chest must be None");
             assert!(state.legs_equipment().is_none(), "{id} legs must be None");

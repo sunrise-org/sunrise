@@ -297,6 +297,8 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                     sunrise_core::geometry::Vec3::new(6.0, 64.0, 10.0);
                 let mob = super::native_render_pair_tests::mob_body(game, lp, 77).unwrap();
                 let pose = game.replica_owned_pose(key, mob).unwrap();
+                let synced =
+                    sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, key).unwrap();
                 let renderer = RegisteredEntityRenderer::new(
                     Arc::new(MobObserver {
                         log: entity_observations.clone(),
@@ -307,6 +309,7 @@ fn block_entity_entity_renderer_scene_and_two_view_isolation() {
                     let riding = game.mob_riding(77);
                     let state = entity_render_state(
                         mob,
+                        synced,
                         77,
                         riding.vehicle,
                         riding.ridden,
@@ -436,6 +439,8 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                     let mob = super::native_render_pair_tests::mob_body(game, lp, 88).unwrap();
                     let pose = game.replica_owned_pose(key, mob).unwrap();
                     let base = game.client.replica_store.base(key).unwrap();
+                    let synced =
+                        sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, key).unwrap();
                     let layers = game.mod_layers(mob).expect("zombie layer resolved");
                     let cam_1 = test_camera([0.0, 64.0, 0.0], 0.0, 0.0, 0.0);
                     let view_1 = WorldRenderView::new(
@@ -458,6 +463,7 @@ fn entity_layer_and_scene_entity_receive_their_view_and_placement() {
                         super::native_entity_layers::RegisteredLayerDraw {
                             mob,
                             base,
+                            synced,
                             id: 88,
                             pose: &pose,
                             layers: &layers,

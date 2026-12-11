@@ -7,6 +7,8 @@ use mod_api::EntityId;
 #[cfg(feature = "client")]
 use sunrise_sim::mobs::MobRides as _;
 #[cfg(feature = "client")]
+use sunrise_sim::mobs::{MobSyncedWork, mob_synced_ref};
+#[cfg(feature = "client")]
 use sunrise_sim::store::{
     base::EntityBase,
     classes_generated::EntityC,
@@ -39,6 +41,23 @@ impl crate::game::ClientGame<'_> {
     /// The replica store's base row of `key`, copied.
     fn replica_base(&self, key: EntityKey) -> Option<EntityBase> {
         self.client.replica_store.view().base(key).copied()
+    }
+    /// Clamps a replica's synched health to its maximum after attribute refresh.
+    fn clamp_replica_health(&mut self, key: EntityKey, m: &sunrise_sim::mobs::Mob) {
+        let store = &self.client.replica_store;
+        let (Some(base), Some(cold), Some(body)) =
+            (store.base(key), store.cold(key), store.body(key))
+        else {
+            return;
+        };
+        let Some(mut work) = MobSyncedWork::lend(base, cold, body) else {
+            return;
+        };
+        work.set_health(work.health().min(m.attrs.max_health));
+        let mut edit = self.client.replica_store.edit();
+        if let Some(mut synced) = edit.synced(ClientOccupant(key)) {
+            work.write_back(m, &mut synced);
+        }
     }
     /// Whether entity `id` of the client level rides another: its tick is a ride visit.
     pub(in crate::game) fn client_passenger(&self, id: u32) -> bool {
@@ -778,10 +797,14 @@ impl crate::game::ClientGame<'_> {
             if !sunrise_sim::mobs::anim::extracts_humanoid(m) {
                 continue;
             }
+            let Some(synced) = mob_synced_ref(&self.client.replica_store, key) else {
+                continue;
+            };
+            let using_off_hand = synced.using_off_hand();
             // Extraction also runs while the world is frozen: derive the use
             // animation from the current equipment rather than last tick's state.
             if &*m.kind.id != "minecraft:player" {
-                let slot = if m.extra.using_off_hand {
+                let slot = if using_off_hand {
                     sunrise_items::equipment::OFFHAND
                 } else {
                     sunrise_items::equipment::MAINHAND
@@ -797,9 +820,9 @@ impl crate::game::ClientGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
                 continue;
             };
-            let poses = self.held_arm_poses(lp, wire.get(), m);
+            let poses = self.held_arm_poses(lp, wire.get(), m, synced);
             let charge_duration = (&*m.kind.id != "minecraft:player").then(|| {
-                let using_slot = if m.extra.using_off_hand {
+                let using_slot = if using_off_hand {
                     sunrise_items::equipment::OFFHAND
                 } else {
                     sunrise_items::equipment::MAINHAND
@@ -988,9 +1011,13 @@ impl crate::game::ClientGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
+            let Some(synced) = mob_synced_ref(&self.client.replica_store, key) else {
+                continue;
+            };
             client_fluid_step(
                 m,
                 &base,
+                synced,
                 fluids[i].take(),
                 standings[i].take(),
                 own,
@@ -1054,7 +1081,8 @@ impl crate::game::ClientGame<'_> {
                 lp.common.lv.bodies.mobs.iter().filter_map(move |(key, m)| {
                     let wire = this.client.replicas.wire_of_key(key)?;
                     let id = wire.get() as i32;
-                    if !m.alive()
+                    let synced = mob_synced_ref(&this.client.replica_store, key)?;
+                    if !synced.alive()
                         || !r.level_players.contains_key(&id)
                         || r.remote_player_info_game_mode(id) == Some(SPECTATOR)
                     {
@@ -1169,10 +1197,12 @@ impl crate::game::ClientGame<'_> {
                 }
                 if let Some(base) = self.replica_base(key)
                     && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+                    && let Some(synced) = mob_synced_ref(&self.client.replica_store, key)
                 {
                     client_fluid_step(
                         m,
                         &base,
+                        synced,
                         fluids[slot].take(),
                         standings[slot].take(),
                         own,
@@ -1202,7 +1232,12 @@ impl crate::game::ClientGame<'_> {
             let animation =
                 if player && lp.common.lv.bodies.mobs.get(key).unwrap().extra.using_item > 0 {
                     let extra = &lp.common.lv.bodies.mobs.get(key).unwrap().extra;
-                    let slot = if extra.using_off_hand {
+                    let Some(using_off_hand) = mob_synced_ref(&self.client.replica_store, key)
+                        .map(|synced| synced.using_off_hand())
+                    else {
+                        continue;
+                    };
+                    let slot = if using_off_hand {
                         sunrise_items::equipment::OFFHAND
                     } else {
                         sunrise_items::equipment::MAINHAND
@@ -1235,6 +1270,9 @@ impl crate::game::ClientGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
+            let Some(synced) = mob_synced_ref(&self.client.replica_store, key) else {
+                continue;
+            };
             let section_from = base.position();
             let previous_position = base.position();
             if player {
@@ -1250,7 +1288,7 @@ impl crate::game::ClientGame<'_> {
             m.previous_limb_speed = m.limb_speed;
             m.age += 1;
             if m.species() == sunrise_sim::mobs::Species::Rabbit {
-                sunrise_sim::mobs::rabbit::base_tick(m, &base);
+                sunrise_sim::mobs::rabbit::base_tick(m, &base, synced);
             }
             if sunrise_sim::mobs::equine::is_equine(m.species())
                 && !sunrise_sim::mobs::camel::is_camel(m.species())
@@ -1259,7 +1297,7 @@ impl crate::game::ClientGame<'_> {
                 sunrise_sim::mobs::equine::tail_tick(m);
             }
             if m.species() == sunrise_sim::mobs::Species::Creeper {
-                sunrise_sim::mobs::hostile::creeper_client_tick(m);
+                sunrise_sim::mobs::hostile::creeper_client_tick(m, synced);
             }
             if matches!(
                 m.species(),
@@ -1277,13 +1315,13 @@ impl crate::game::ClientGame<'_> {
                     Species as S, cube, illager, illusioner, nautilus, tame, wither,
                 };
                 match m.species() {
-                    S::Wolf => tame::client_tick(m, &base, rain, &mut mob_fx),
+                    S::Wolf => tame::client_tick(m, &base, synced, rain, &mut mob_fx),
                     S::Slime | S::MagmaCube | S::SulfurCube => {
                         cube::client_tick(m, &base, &mut mob_fx)
                     }
                     S::Nautilus | S::ZombieNautilus => nautilus::client_tick(m, &base, &mut mob_fx),
                     S::Illusioner => {
-                        illusioner::client_tick(m, &base, &mut mob_fx);
+                        illusioner::client_tick(m, &base, synced, &mut mob_fx);
                         illager::cast_particles(m, &base, &mut mob_fx);
                     }
                     S::Evoker => illager::cast_particles(m, &base, &mut mob_fx),
@@ -1304,9 +1342,10 @@ impl crate::game::ClientGame<'_> {
             }
             if m.extra.max_health_dirty {
                 m.extra.max_health_dirty = false;
-                m.health = m.health.min(m.attrs.max_health);
+                self.clamp_replica_health(key, m);
             }
-            if !m.alive() {
+            if mob_synced_ref(&self.client.replica_store, key).is_some_and(|synced| !synced.alive())
+            {
                 m.death_time += 1;
             }
             // LivingEntity.updateSwingTime.
@@ -1342,6 +1381,9 @@ impl crate::game::ClientGame<'_> {
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
+            let Some(synced) = mob_synced_ref(&self.client.replica_store, key) else {
+                continue;
+            };
             // LivingEntity.baseTick's tickEffects, inside this tick (after its Pre, and a
             // player's tick Pre): its effects count down and fade.
             super::super::potions::client_tick_effects(
@@ -1363,7 +1405,7 @@ impl crate::game::ClientGame<'_> {
             // Cat.tick: the lying and relaxing amounts follow the synched flags.
             if m.species() == sunrise_sim::mobs::Species::Cat {
                 m.anim.vo = m.anim.v;
-                sunrise_sim::mobs::tame::cat_amounts(m);
+                sunrise_sim::mobs::tame::cat_amounts(m, synced);
                 sunrise_sim::mobs::tame::cat_lying_on_sleeper(m, &base, &sleepers);
             }
             // Chicken.aiStep: the wings follow the server's on-ground flag.
@@ -1386,7 +1428,7 @@ impl crate::game::ClientGame<'_> {
             }
             if m.extra.using_item > 0 {
                 if player {
-                    let item = if m.extra.using_off_hand {
+                    let item = if synced.using_off_hand() {
                         m.extra.slot_stack(sunrise_items::equipment::OFFHAND)
                     } else {
                         m.extra.slot_stack(sunrise_items::equipment::MAINHAND)
@@ -1408,19 +1450,19 @@ impl crate::game::ClientGame<'_> {
                 m.extra.using_item += 1;
             }
             // Squid.aiStep runs before the body control reads its yaw.
-            sunrise_sim::mobs::aquatic::squid_client_step(m, &mut base, &mut mob_fx);
+            sunrise_sim::mobs::aquatic::squid_client_step(m, &mut base, synced, &mut mob_fx);
             // LivingEntity.tick's tickHeadTurn: a mob's BodyRotationControl, a player's walk and look.
             if player {
                 remote_player_head_turn(m, &base);
                 // LivingEntity.tick: the glide count, wings and swim amount.
-                m.tick_avatar_pose(&base, m.fluids.in_water);
+                m.tick_avatar_pose(&base, synced, m.fluids.in_water);
                 // LivingEntity.tick: a sleeper's xRot is 0.
                 if m.extra.ints[1] != 0 {
                     m.head_pitch = 0.0;
                     m.previous_head_pitch = 0.0;
                 }
-            } else if m.alive()
-                && !sunrise_sim::mobs::ai::client_body_control(m, &base, &self.mob_rides())
+            } else if synced.alive()
+                && !sunrise_sim::mobs::ai::client_body_control(m, &base, synced, &self.mob_rides())
             {
                 remote_player_head_turn(m, &base);
             }
@@ -1446,7 +1488,7 @@ impl crate::game::ClientGame<'_> {
             }
             // The animation states a server computes in its own `ai_step`,
             // and the particles vanilla draws on the client.
-            sunrise_sim::mobs::sync::client_tick(m, &base, game_time, &mut mob_fx);
+            sunrise_sim::mobs::sync::client_tick(m, &base, synced, game_time, &mut mob_fx);
             match m.species() {
                 // WitherBoss.aiStep: the side heads turn toward their targets.
                 sunrise_sim::mobs::Species::Wither => {
@@ -1461,7 +1503,7 @@ impl crate::game::ClientGame<'_> {
                 sunrise_sim::mobs::Species::Hoglin
                 | sunrise_sim::mobs::Species::Piglin
                 | sunrise_sim::mobs::Species::PiglinBrute => {
-                    sunrise_sim::mobs::piglin::client_converting(m, nether);
+                    sunrise_sim::mobs::piglin::client_converting(m, synced, nether);
                 }
                 sunrise_sim::mobs::Species::Panda => {
                     sunrise_sim::mobs::panda::client_tick(m, &mut base, thundering);
@@ -1915,8 +1957,10 @@ impl crate::game::ClientGame<'_> {
                 .bodies
                 .mobs
                 .iter()
-                .filter(|(_, m)| {
-                    matches!(m.species(), Species::Guardian | Species::ElderGuardian) && m.alive()
+                .filter(|(key, m)| {
+                    matches!(m.species(), Species::Guardian | Species::ElderGuardian)
+                        && mob_synced_ref(&self.client.replica_store, *key)
+                            .is_some_and(|synced| synced.alive())
                 })
                 .filter_map(|(key, m)| {
                     let look = match m.ai.target.filter(|_| m.extra.flag) {

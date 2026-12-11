@@ -223,6 +223,7 @@ impl crate::game::ClientGame<'_> {
         &self,
         lp: &crate::game::ClientTurn,
         mob: &Mob,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
         pass: EquipmentPass,
         hidden_layers: StockLayerMask,
     ) -> Vec<sunrise_client::mobs::render::Layer> {
@@ -246,9 +247,12 @@ impl crate::game::ClientGame<'_> {
                 else {
                     continue;
                 };
-                let Some(key) =
-                    render::equipment_model_key(mob, layer, self.client_res().client_mob_models())
-                else {
+                let Some(key) = render::equipment_model_key(
+                    mob,
+                    synced,
+                    layer,
+                    self.client_res().client_mob_models(),
+                ) else {
                     continue;
                 };
                 // The mob renderer resolves CEM textures before applying their emissive overlay.
@@ -774,8 +778,15 @@ mod material_tests {
                 ])),
             );
             horse.extra.set_body_stack(Some(armor));
+            let horse_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&horse, None);
             let layers = game.with_here(|game, lp| {
-                game.mob_equipment_layers(lp, &horse, EquipmentPass::Draw, StockLayerMask::EMPTY)
+                game.mob_equipment_layers(
+                    lp,
+                    &horse,
+                    horse_synced.read(),
+                    EquipmentPass::Draw,
+                    StockLayerMask::EMPTY,
+                )
             });
             assert_eq!(layers.len(), 1);
             assert_eq!(&*layers[0].model, "horse_armor#main");

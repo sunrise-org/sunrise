@@ -1,6 +1,6 @@
 //! Who may hurt a mob: `LivingEntity.isInvulnerableTo`'s `Entity.isInvulnerableToBase` term,
 //! and the dead-or-removed guard every damage hook runs after (`LivingIncomingDamageEvent`).
-use super::{Damage, Mob, Who};
+use super::{Damage, Mob, MobSyncedRef, Who};
 use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 
 impl Mob {
@@ -27,9 +27,14 @@ impl Mob {
     /// `LivingEntity.isInvulnerableTo` and dead or removed: only #bypasses_invulnerability or a
     /// creative player's blow gets past the flag. The guard every damage hook runs after
     /// (`LivingIncomingDamageEvent`).
-    pub fn refuses_damage(&self, source: &Damage, tags: &TagGeneration) -> bool {
+    pub fn refuses_damage(
+        &self,
+        synced: MobSyncedRef<'_>,
+        source: &Damage,
+        tags: &TagGeneration,
+    ) -> bool {
         self.extra.client_side
-            || !self.alive()
+            || !synced.alive()
             || self.removed
             || self.is_invulnerable_to(source, tags)
             || (source.has(DamageTypeTag::IsFire, tags) && self.fire_immune())

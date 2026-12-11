@@ -5,7 +5,26 @@ use sunrise_gameplay_common::game::entity::Entity;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_sim::store::{column::SlotColumn, family::Family};
 
-/// Touches the box of every entity in `column` that triggers blocks, sweeps them and ticks in a chunk `entity_ticking` accepts.
+/// Touches the box of `entity` when it triggers blocks, sweeps them and ticks in a chunk `entity_ticking` accepts.
+fn touch_entity<E: Entity>(
+    store: LevelEntities<'_>,
+    key: sunrise_sim::store::key::EntityKey,
+    entity: &E,
+    entity_ticking: &impl Fn(i32, i32) -> bool,
+    touch: &mut impl FnMut(Aabb),
+) {
+    let Some(base) = store.base(key) else {
+        return;
+    };
+    if entity.triggers_blocks(base) && entity.sweeps_blocks_inside() {
+        let at = base.position();
+        if entity_ticking(at.x.floor() as i32, at.z.floor() as i32) {
+            touch(entity.bounds(base));
+        }
+    }
+}
+
+/// Touches every entity in `column` through [`touch_entity`].
 fn touch_triggering<E: Entity>(
     store: LevelEntities<'_>,
     column: &SlotColumn<E>,
@@ -13,15 +32,7 @@ fn touch_triggering<E: Entity>(
     touch: &mut impl FnMut(Aabb),
 ) {
     for (key, entity) in column.iter() {
-        let Some(base) = store.base(key) else {
-            continue;
-        };
-        if entity.triggers_blocks(base) && entity.sweeps_blocks_inside() {
-            let at = base.position();
-            if entity_ticking(at.x.floor() as i32, at.z.floor() as i32) {
-                touch(entity.bounds(base));
-            }
-        }
+        touch_entity(store, key, entity, entity_ticking, touch);
     }
 }
 
@@ -192,8 +203,14 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
             };
-            let (store, bodies) = (level.store, &*level.bodies);
-            touch_triggering(store, &bodies.mobs, &entity_ticking, &mut touch);
+            let (store, bodies) = (level.store, &mut *level.bodies);
+            for (key, mob) in bodies.mobs.iter_mut() {
+                let Some(synced) = store.mob_synced(key) else {
+                    continue;
+                };
+                let entity = sunrise_sim::mobs::MobEntityMut { mob, synced };
+                touch_entity(store, key, &entity, &entity_ticking, &mut touch);
+            }
             touch_triggering(store, &bodies.items, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.boats, &entity_ticking, &mut touch);
             touch_triggering(store, &bodies.carts, &entity_ticking, &mut touch);

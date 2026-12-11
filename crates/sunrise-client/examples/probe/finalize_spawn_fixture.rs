@@ -18,7 +18,7 @@ use sunrise_client::{
     enchant::Enchantments,
     items::Items,
     mobs::{
-        Mob, MobTypes, Species,
+        Mob, MobSyncedWork, MobTypes, Species,
         data::MobData,
         finalize::{self, Attr, Ctx, FinalizeLevel, SpawnData},
         gear,
@@ -131,7 +131,11 @@ impl FinalizeLevel for Level<'_> {
     fn halloween(&self) -> bool {
         self.halloween
     }
-    fn create(&mut self, kind: &str, _reason: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
+    fn create(
+        &mut self,
+        kind: &str,
+        _reason: Reason,
+    ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
         let t = self.types.types.get(kind)?;
         if self.peaceful && !t.allowed_in_peaceful() {
             return None;
@@ -148,7 +152,8 @@ impl FinalizeLevel for Level<'_> {
         );
         let mut m = Mob::new(t, 0.0);
         m.random.set_seed(self.eseed.wrapping_add(index as i64));
-        Some((base, ColdBase::default(), m))
+        let synced = MobSyncedWork::for_mob(&m, Some(self.variants));
+        Some((base, ColdBase::default(), m, synced))
     }
     fn spawn_data(&self) -> SpawnData<'_> {
         SpawnData {
@@ -199,18 +204,24 @@ const MEMORIES: [&str; 7] = [
     "home",
 ];
 
-fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v: &mut Vec<String>) {
+fn variant(
+    m: &Mob,
+    synced: &MobSyncedWork,
+    variants: &sunrise_client::mobs::variants::VariantTables,
+    v: &mut Vec<String>,
+) {
     use Species as S;
+    let slots = synced.species();
     let s = m.species();
     match s {
         S::Pig => {
-            let var = m
-                .pig_variant(&variants.pig)
+            let var = slots
+                .and_then(|sp| sp.pig_variant())
                 .and_then(|r| variants.pig.id(r))
                 .unwrap_or("minecraft:temperate")
                 .to_owned();
-            let snd = m
-                .pig_sound_variant(&variants.pig_sound)
+            let snd = slots
+                .and_then(|sp| sp.pig_sound_variant())
                 .and_then(|r| variants.pig_sound.id(r))
                 .unwrap_or("minecraft:classic")
                 .to_owned();
@@ -218,13 +229,13 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
             v.push(snd);
         }
         S::Cow => {
-            let var = m
-                .cow_variant(&variants.cow)
+            let var = slots
+                .and_then(|sp| sp.cow_variant())
                 .and_then(|r| variants.cow.id(r))
                 .unwrap_or("minecraft:temperate")
                 .to_owned();
-            let snd = m
-                .cow_sound_variant(&variants.cow_sound)
+            let snd = slots
+                .and_then(|sp| sp.cow_sound_variant())
                 .and_then(|r| variants.cow_sound.id(r))
                 .unwrap_or("minecraft:classic")
                 .to_owned();
@@ -233,13 +244,13 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
         }
         S::Mooshroom => v.push(if m.extra.variant == 0 { "red" } else { "brown" }.into()),
         S::Chicken => {
-            let var = m
-                .chicken_variant(&variants.chicken)
+            let var = slots
+                .and_then(|sp| sp.chicken_variant())
                 .and_then(|r| variants.chicken.id(r))
                 .unwrap_or("minecraft:temperate")
                 .to_owned();
-            let snd = m
-                .chicken_sound_variant(&variants.chicken_sound)
+            let snd = slots
+                .and_then(|sp| sp.chicken_sound_variant())
                 .and_then(|r| variants.chicken_sound.id(r))
                 .unwrap_or("minecraft:classic")
                 .to_owned();
@@ -248,13 +259,13 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
             v.push(format!("jockey={}", m.extra.jockey));
         }
         S::Cat => {
-            let var = m
-                .cat_variant(&variants.cat)
+            let var = slots
+                .and_then(|sp| sp.cat_variant())
                 .and_then(|r| variants.cat.id(r))
                 .unwrap_or("minecraft:black")
                 .to_owned();
-            let snd = m
-                .cat_sound_variant(&variants.cat_sound)
+            let snd = slots
+                .and_then(|sp| sp.cat_sound_variant())
                 .and_then(|r| variants.cat_sound.id(r))
                 .unwrap_or("minecraft:classic")
                 .to_owned();
@@ -262,13 +273,13 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
             v.push(snd);
         }
         S::Wolf => {
-            let var = m
-                .wolf_variant(&variants.wolf)
+            let var = slots
+                .and_then(|sp| sp.wolf_variant())
                 .and_then(|r| variants.wolf.id(r))
                 .unwrap_or("minecraft:pale")
                 .to_owned();
-            let snd = m
-                .wolf_sound_variant(&variants.wolf_sound)
+            let snd = slots
+                .and_then(|sp| sp.wolf_sound_variant())
                 .and_then(|r| variants.wolf_sound.id(r))
                 .unwrap_or("minecraft:classic")
                 .to_owned();
@@ -276,16 +287,16 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
             v.push(snd);
         }
         S::Frog => {
-            let var = m
-                .frog_variant(&variants.frog)
+            let var = slots
+                .and_then(|sp| sp.frog_variant())
                 .and_then(|r| variants.frog.id(r))
                 .unwrap_or("minecraft:temperate")
                 .to_owned();
             v.push(var);
         }
         S::ZombieNautilus => {
-            let var = m
-                .zombie_nautilus_variant(&variants.zombie_nautilus)
+            let var = slots
+                .and_then(|sp| sp.zombie_nautilus_variant())
                 .and_then(|r| variants.zombie_nautilus.id(r))
                 .unwrap_or("minecraft:temperate")
                 .to_owned();
@@ -321,10 +332,14 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
             GENES[m.extra.variant as usize % 7],
             GENES[m.extra.variant2 as usize % 7]
         )),
-        S::Goat => v.push(format!(
-            "scream={} horns={},{}",
-            m.extra.screaming, !m.extra.lost_horns[0], !m.extra.lost_horns[1]
-        )),
+        S::Goat => {
+            let goat = slots.expect("a goat has species slots");
+            let [left, right] = goat.horns().expect("a goat has horns");
+            v.push(format!(
+                "scream={} horns={left},{right}",
+                goat.screaming().expect("a goat has screaming")
+            ));
+        }
         S::Slime | S::MagmaCube | S::SulfurCube => v.push(format!("size={}", m.extra.size.max(1))),
         S::Villager => v.push(format!(
             "minecraft:{}/minecraft:{}/{}",
@@ -344,7 +359,7 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
                 .home
                 .map_or("-".into(), |h| format!("{},{},{}", h[0], h[1], h[2]))
         )),
-        S::Dolphin => v.push(format!("air={}", m.air)),
+        S::Dolphin => v.push(format!("air={}", synced.air())),
         _ => {}
     }
     if matches!(
@@ -370,7 +385,8 @@ fn variant(m: &Mob, variants: &sunrise_client::mobs::variants::VariantTables, v:
 fn describe(
     id: u32,
     m: &Mob,
-    all: &[(EntityBase, Mob)],
+    synced: &MobSyncedWork,
+    all: &[(EntityBase, Mob, MobSyncedWork)],
     rides: &[sunrise_client::mobs::finalize::PendingRide],
     variants: &sunrise_client::mobs::variants::VariantTables,
 ) -> String {
@@ -379,7 +395,7 @@ fn describe(
         .iter()
         .rev()
         .find(|r| r.rider == id)
-        .and_then(|r| all.iter().position(|(b, _)| b.id.get() == r.vehicle))
+        .and_then(|r| all.iter().position(|(b, _, _)| b.id.get() == r.vehicle))
         .map_or("-".to_owned(), |i| i.to_string());
     t.push(format!("veh={vehicle}"));
     if finalize::ageable(m.species()) {
@@ -387,8 +403,8 @@ fn describe(
     } else {
         t.push(format!("baby={}", m.is_baby()));
     }
-    t.push(format!("hp={}", hex32(m.health)));
-    t.push(format!("lh={}", m.extra.left_handed));
+    t.push(format!("hp={}", hex32(synced.health())));
+    t.push(format!("lh={}", synced.left_handed()));
     t.push(format!("loot={}", m.can_pick_up_loot()));
     t.push(format!("persist={}", m.persistent));
     let mut eq = Vec::new();
@@ -500,7 +516,7 @@ fn describe(
         t.push(format!("mem={}", mem.join(",")));
     }
     let mut v = Vec::new();
-    variant(m, variants, &mut v);
+    variant(m, synced, variants, &mut v);
     if !v.is_empty() {
         t.push(format!("v={}", v.join(" ").replace(' ', "_")));
     }
@@ -606,14 +622,16 @@ pub fn main() -> sunrise_client::Result<()> {
             chickens: Vec::new(),
             rides: Vec::new(),
         };
-        let mut all: Vec<(EntityBase, Mob)> = Vec::new();
+        let mut all: Vec<(EntityBase, Mob, MobSyncedWork)> = Vec::new();
         let mut all_rides = Vec::new();
         let chickens: usize = get("chickens", "0").parse().unwrap_or(0);
         for i in 0..chickens {
-            if let Some((base, _, chicken)) = level.create("minecraft:chicken", Reason::Load) {
+            if let Some((base, _, chicken, synced)) =
+                level.create("minecraft:chicken", Reason::Load)
+            {
                 let base = placed(&base, Vec3::new(pos.x + i as f64, pos.y, pos.z));
                 level.chickens.push((base.id, chicken.bounds(&base), false));
-                all.push((base, chicken));
+                all.push((base, chicken, synced));
             }
         }
         let kind = get("type", "minecraft:pig");
@@ -622,7 +640,7 @@ pub fn main() -> sunrise_client::Result<()> {
         let mut random = LegacyRandom::new(get("seed", "0").parse().unwrap_or(0));
         let mut group = None;
         for _ in 0..pack {
-            let Some((base, _, mut mob)) = level.create(&kind, reason) else {
+            let Some((base, _, mut mob, mut synced)) = level.create(&kind, reason) else {
                 break;
             };
             let mut base = placed(&base, pos);
@@ -636,23 +654,31 @@ pub fn main() -> sunrise_client::Result<()> {
                 rides: Vec::new(),
                 jockey_rider: None,
             };
-            group = finalize::finalize(&mut cx, &mut base, &mut cold, &mut mob, reason, group);
+            group = finalize::finalize(
+                &mut cx,
+                &mut base,
+                &mut cold,
+                &mut mob,
+                &mut synced,
+                reason,
+                group,
+            );
             let created = std::mem::take(&mut cx.created);
             all_rides.extend(cx.rides);
-            all.push((base, mob));
-            all.extend(created.into_iter().map(|(b, _, m)| (b, m)));
+            all.push((base, mob, synced));
+            all.extend(created.into_iter().map(|(b, _, m, s)| (b, m, s)));
         }
         for chicken in std::mem::take(&mut level.rides) {
-            if let Some((_, c)) = all.iter_mut().find(|(b, _)| b.id.get() == chicken.get()) {
+            if let Some((_, c, _)) = all.iter_mut().find(|(b, _, _)| b.id.get() == chicken.get()) {
                 c.extra.jockey = true;
             }
         }
-        all.sort_by_key(|(b, _)| b.id.get());
+        all.sort_by_key(|(b, _, _)| b.id.get());
         let mut parts: Vec<String> = all
             .iter()
-            .map(|(b, m)| describe(b.id.get(), m, &all, &all_rides, &variants))
+            .map(|(b, m, s)| describe(b.id.get(), m, s, &all, &all_rides, &variants))
             .collect();
-        for (_, m) in &mut all {
+        for (_, m, _) in &mut all {
             parts.push(format!("rng {}", m.random.next_long()));
         }
         parts.push(format!("next {}", random.next_long()));

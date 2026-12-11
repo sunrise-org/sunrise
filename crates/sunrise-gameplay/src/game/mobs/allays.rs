@@ -3,6 +3,7 @@
 //! and the hand-over interaction (`Allay.mobInteract`).
 
 use super::level_sounds_common::LevelSound;
+use crate::game::server_side::creatures_server::borrowed_tick::mob_read;
 use mod_api::SoundSource;
 use sunrise_gameplay::allays::{AllayLevel, AllayPlayer, SightView};
 use {
@@ -34,17 +35,11 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         item: Option<&ItemStack>,
     ) -> bool {
-        let Some((m, base)) = lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .get(key)
-            .zip(lp.common.lv.store.base(key))
-        else {
+        let Some(read) = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key) else {
             return false;
         };
-        if m.species() != Species::Allay || !m.alive() {
+        let (m, base) = (read.mob, read.base);
+        if m.species() != Species::Allay || !read.synced.alive() {
             return false;
         }
         let id = base.id.get();

@@ -19,7 +19,7 @@ use sunrise_gameplay_common::game::creatures::SpawnReason;
 use sunrise_gameplay_common::game::native_hooks::spawner_active::GameHooks as _;
 use sunrise_level::{containers::BlockEntity, world::loan::RandomLoan};
 use sunrise_sim::mobs::{
-    Mob, Who,
+    Mob, MobSyncedWork, Who,
     spawner::{
         SpawnAttempt, SpawnDataExt as _, Spawner, SpawnerAdded, SpawnerEvent, SpawnerExt,
         SpawnerSpawn,
@@ -73,6 +73,7 @@ fn fresh_new_mob(
     kind: &std::sync::Arc<sunrise_sim::mobs::MobType>,
     position: Vec3,
     yaw: f32,
+    variants: &sunrise_sim::mobs::variants::VariantTables,
 ) -> NewMob {
     let uuid = sunrise_sim::save::random_uuid();
     let mut base = EntityBase::new(
@@ -83,10 +84,13 @@ fn fresh_new_mob(
         DEFAULT_MAX_AIR,
     );
     base.yaw = yaw;
+    let mob = Mob::new(kind.clone(), yaw);
+    let synced = MobSyncedWork::for_mob(&mob, Some(variants));
     NewMob {
         base,
         cold: ColdBase::new(),
-        mob: Mob::new(kind.clone(), yaw),
+        mob,
+        synced,
         rides: Vec::new(),
     }
 }
@@ -370,10 +374,14 @@ impl crate::game::ServerGame<'_> {
         // Real ids in spawn order with riding links rewritten: the map the events resolve with.
         let mut ids = self.resolve_spawn_ids(lp, [&mut finalized, &mut created], &rides);
         for NewMob {
-            base, cold, mob, ..
+            base,
+            cold,
+            mob,
+            synced,
+            ..
         } in finalized.into_iter().chain(created)
         {
-            self.admit_new_mob(lp, base, cold, mob);
+            self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
         }
         self.seat_spawn_rides(lp, &rides, &ids);
         for (tree, key) in loads {
@@ -428,7 +436,7 @@ impl crate::game::ServerGame<'_> {
                 Some(new) => new,
                 None => {
                     let [x, y, z] = r.position;
-                    fresh_new_mob(l, kind, Vec3::new(x, y, z), r.yaw)
+                    fresh_new_mob(l, kind, Vec3::new(x, y, z), r.yaw, self.world_variants())
                 }
             };
             Planned::Finalized(Box::new(new))
@@ -440,17 +448,21 @@ impl crate::game::ServerGame<'_> {
             };
             Planned::Loaded(tree, key)
         };
-        let (base, cold, mob, tag) = match &mut plan {
+        let (base, cold, mob, synced, tag) = match &mut plan {
             Planned::Finalized(new) => {
                 let NewMob {
-                    base, cold, mob, ..
+                    base,
+                    cold,
+                    mob,
+                    synced,
+                    ..
                 } = &mut **new;
-                (base, cold, mob, None)
+                (base, cold, mob, synced, None)
             }
             Planned::Loaded(tree, key) => {
-                let (base, cold, mob, tag) = tree.root_mob_mut()?;
+                let (base, cold, mob, synced, tag) = tree.root_mob_mut()?;
                 base.id = *key;
-                (base, cold, mob, Some(tag))
+                (base, cold, mob, synced, Some(tag))
             }
         };
         let reason = if r.trial {
@@ -475,7 +487,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut group = None;
         let (decision, difficulty) =
-            self.finalize_spawn_event(lp, base, cold, mob, reason, source, &mut group);
+            self.finalize_spawn_event(lp, base, cold, mob, synced, reason, source, &mut group);
         // The event always runs for a spawner, even when vanilla initialization is skipped.
         if r.finalize && !decision.skip_initialization {
             let mut level = super::natural_spawning::PassLevel::new(lp, l);
@@ -487,7 +499,7 @@ impl crate::game::ServerGame<'_> {
                 rides: Vec::new(),
                 jockey_rider: None,
             };
-            sunrise_sim::mobs::finalize::finalize(&mut cx, base, cold, mob, reason, group);
+            sunrise_sim::mobs::finalize::finalize(&mut cx, base, cold, mob, synced, reason, group);
             if decision.veto_admission {
                 l.rides.borrow_mut().retain(|&(_, rider)| rider != base.id);
             } else {
@@ -501,11 +513,12 @@ impl crate::game::ServerGame<'_> {
                     }
                 }
                 drop(pending);
-                for (base, cold, mob) in cx.created {
+                for (base, cold, mob, synced) in cx.created {
                     let new = NewMob {
                         base,
                         cold,
                         mob,
+                        synced,
                         rides: Vec::new(),
                     };
                     l.record_pending(&new);

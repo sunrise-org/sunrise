@@ -7,7 +7,7 @@ use std::sync::{
 };
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay_common::game::{TryIntoApi as _, chat_common::ChatCommonGameExt1 as _};
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -347,9 +347,11 @@ pub(crate) fn pig_ticks(replace_cancels: bool) -> TickCalls {
         with_two_pigs(|game| {
             game.with_turn(|game, lp| {
                 let first = entity_key(lp, 71).unwrap();
+                game.with_mob_synced(lp, first, |w| {
+                    w.set_no_ai(false);
+                    w.set_no_gravity(false);
+                });
                 let mob = lp.common.lv.bodies.mobs.get_mut(first).unwrap();
-                mob.no_ai = false;
-                mob.no_gravity = false;
                 mob.ground.on_ground = false;
                 // Already falling, so the first tick moves it.
                 let mut base = *lp.common.lv.store.base(first).unwrap();
@@ -372,9 +374,11 @@ fn lethal_burning_applies_totem_effects_before_the_effect_pass() {
             let mut base = *lp.common.lv.store.base(key).unwrap();
             base.fire_ticks = 20;
             game.commit_base(lp, key, &base);
+            game.with_mob_turn(lp, key, |t| {
+                t.synced.set_health(1.0);
+                t.mob.add_effect(t.synced, "minecraft:poison", 25, 0);
+            });
             let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-            mob.health = 1.0;
-            mob.add_effect("minecraft:poison", 25, 0);
             mob.extra
                 .set_main_hand_stack(Some(sunrise_items::items::ItemStack::new(
                     "minecraft:totem_of_undying",
@@ -388,7 +392,11 @@ fn lethal_burning_applies_totem_effects_before_the_effect_pass() {
                 .mobs
                 .get(entity_key(lp, 71).unwrap())
                 .unwrap();
-            assert!(mob.alive());
+            assert!(
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, 71).unwrap())
+                    .unwrap()
+                    .alive()
+            );
             assert!(mob.extra.main_hand_stack().is_none());
             assert!(!mob.has_effect("minecraft:poison"));
             assert_eq!(
@@ -430,9 +438,10 @@ fn trader_milk_finishes_before_its_own_entity_tick_post() {
                 game.entity_discard(lp, pig);
                 game.native_removals_flush(lp);
                 let mut trader = Mob::new(kind, 0.0);
-                trader.no_gravity = true;
                 trader.ground.on_ground = true;
-                trader.add_effect("minecraft:invisibility", 3600, 0);
+                let mut trader_synced = MobSyncedWork::for_mob(&trader, None);
+                trader_synced.set_no_gravity(true);
+                trader.add_effect(&mut trader_synced, "minecraft:invisibility", 3600, 0);
                 let base = EntityBase::new(
                     EntityId::new(71).unwrap(),
                     trader.kind.type_key,
@@ -440,7 +449,7 @@ fn trader_milk_finishes_before_its_own_entity_tick_post() {
                     at,
                     DEFAULT_MAX_AIR,
                 );
-                game.admit_new_mob(lp, base, ColdBase::new(), trader);
+                game.admit_new_mob_with_synced(lp, base, ColdBase::new(), trader, &trader_synced);
                 // Start the actual daylight drink goal, whose first tick still precedes completion.
                 game.tick_creature_entities(lp).unwrap();
                 let trader_key = entity_key(lp, 71).unwrap();

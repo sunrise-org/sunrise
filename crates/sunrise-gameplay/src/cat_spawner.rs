@@ -7,7 +7,7 @@ use sunrise_core::{
 };
 use sunrise_level::chunk_map::ChunkMap;
 use sunrise_sim::{
-    mobs::{Mob, Species, spawn_rules::Reason},
+    mobs::{Mob, MobSyncedRef, Species, mob_synced_ref, spawn_rules::Reason},
     store::{column::SlotColumn, entity_store::EntityStore, occupant::ServerOccupant},
 };
 
@@ -126,7 +126,7 @@ pub fn village_takes_cat(
         .iter()
         .filter(|(key, m)| {
             m.species() == Species::Villager
-                && m.alive()
+                && mob_synced_ref(store, *key).is_some_and(MobSyncedRef::alive)
                 && !store.base(*key).is_none_or(|b| b.is_removed())
         })
         .filter_map(|(_, m)| m.extra.bed)
@@ -164,7 +164,7 @@ pub fn cats_near(
     mobs.iter()
         .filter(|(key, m)| {
             m.species() == Species::Cat
-                && m.alive()
+                && mob_synced_ref(store, *key).is_some_and(MobSyncedRef::alive)
                 && !store.base(*key).is_none_or(|b| b.is_removed())
                 && store
                     .bounds(*key)

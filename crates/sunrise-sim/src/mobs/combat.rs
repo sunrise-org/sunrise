@@ -63,7 +63,7 @@ pub fn do_hurt_target_any(m: &mut Mob, who: Who, cx: &mut Cx) -> Option<bool> {
     match m.species() {
         Species::Creeper => return Some(true),
         Species::Warden => {
-            super::warden::do_hurt_target(m, cx.base, who, cx.w, cx.level, cx.events)
+            super::warden::do_hurt_target(m, cx.base, cx.synced, who, cx.w, cx.level, cx.events)
         }
         _ => do_hurt_target(m, who, cx),
     }
@@ -221,14 +221,19 @@ pub fn do_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
     }
     // Mob.doHurtTarget ends with playAttackSound once the hit landed.
     if super::creaking::is_creaking(m) {
-        m.voice(cx.base, "entity.creaking.attack", cx.events);
+        m.voice(
+            cx.base,
+            cx.synced.read(),
+            "entity.creaking.attack",
+            cx.events,
+        );
     }
     // Rabbit.playAttackSound: only the killer bunny.
     if m.species() == Species::Rabbit {
-        super::rabbit::attack_sound(m, cx.base, cx.events);
+        super::rabbit::attack_sound(m, cx.base, cx.synced.read(), cx.events);
     }
     // Panda.playAttackSound: playSound(PANDA_BITE, 1.0, 1.0).
-    if m.species() == Species::Panda && !m.silent {
+    if m.species() == Species::Panda && !cx.synced.silent() {
         let at = [
             cx.base.position().x,
             cx.base.position().y,
@@ -238,7 +243,7 @@ pub fn do_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
             .push(MobEvent::Sound("entity.panda.bite", at, 1.0, 1.0));
     }
     // Axolotl.playAttackSound: playSound(AXOLOTL_ATTACK, 1.0, 1.0).
-    if m.species() == Species::Axolotl && !m.silent {
+    if m.species() == Species::Axolotl && !cx.synced.silent() {
         let at = [
             cx.base.position().x,
             cx.base.position().y,
@@ -250,7 +255,7 @@ pub fn do_hurt_target(m: &mut Mob, who: Who, cx: &mut Cx) {
     // Dolphin.playAttackSound: playSound(DOLPHIN_ATTACK, 1.0, 1.0), once
     // the blow landed. A dolphin that is hurt takes its attacker as a target
     // and strikes with the melee goal, so its bite is heard as it lands.
-    if m.species() == Species::Dolphin && !m.silent {
+    if m.species() == Species::Dolphin && !cx.synced.silent() {
         let at = [
             cx.base.position().x,
             cx.base.position().y,

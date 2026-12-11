@@ -479,12 +479,12 @@ impl crate::game::ServerGame<'_> {
         use sunrise_gameplay::dispense_rules::{Slot as Equip, mob_can_use_slot};
         use sunrise_items::equipment::{BODY, CHEST, FEET, LEGS, MAINHAND, SADDLE, SLOT_NAMES};
         use sunrise_sim::entities::ArmorStand;
-        use sunrise_sim::mobs::{Mob, Species, sulfur_cube};
+        use sunrise_sim::mobs::{MobRead, Species, sulfur_cube};
         // Whose `canUseSlot` decides; a stale id has no slot to use.
         #[derive(Clone, Copy)]
         enum Holder<'a> {
             Stand(Option<&'a ArmorStand>),
-            Mob(Option<&'a Mob>),
+            Mob(Option<MobRead<'a>>),
             Every,
         }
         let (index, holder) = match slot {
@@ -502,10 +502,8 @@ impl crate::game::ServerGame<'_> {
             Slot::Mob(id, key) => match SLOT_NAMES.iter().position(|n| n == key) {
                 Some(index) => (
                     index,
-                    Holder::Mob(super::body_by_id(
-                        &lp.common.lv.store,
-                        &lp.common.lv.bodies.mobs,
-                        *id,
+                    Holder::Mob(crate::game::server_side::native_mob_refs::mob_read_row(
+                        lp, *id,
                     )),
                 ),
                 None => return true,
@@ -518,8 +516,8 @@ impl crate::game::ServerGame<'_> {
         }
         // SulfurCube.getEquipmentSlotForItem: a swallowable item is a body item.
         if let Holder::Mob(Some(m)) = holder
-            && m.species() == Species::SulfurCube
-            && sulfur_cube::swallowable(m, &stack.item)
+            && m.mob.species() == Species::SulfurCube
+            && sulfur_cube::swallowable(m.mob, &stack.item)
         {
             return index == BODY;
         }
@@ -527,7 +525,7 @@ impl crate::game::ServerGame<'_> {
             Holder::Stand(Some(a)) => {
                 !matches!(s, Equip::Body | Equip::Saddle) && !a.is_disabled(s as usize)
             }
-            Holder::Mob(Some(m)) => mob_can_use_slot(m, s),
+            Holder::Mob(Some(m)) => mob_can_use_slot(m.mob, m.synced, s),
             Holder::Stand(None) | Holder::Mob(None) => false,
             Holder::Every => true,
         };

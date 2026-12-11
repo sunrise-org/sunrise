@@ -252,6 +252,10 @@ impl crate::game::ServerGame<'_> {
         let lend_key = lend_mob;
         let mut lend_base = lend_mob.and_then(|key| lp.common.lv.store.base(key).copied());
         let victim_base = victim_mob.and_then(|key| lp.common.lv.store.base(key));
+        let lend_synced =
+            lend_key.and_then(|key| sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key));
+        let victim_synced =
+            victim_mob.and_then(|key| sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key));
         let (victim_mob, lend_mob) = match (victim_mob, lend_mob) {
             (Some(v), Some(l)) => {
                 let (v, l) = lp
@@ -298,12 +302,13 @@ impl crate::game::ServerGame<'_> {
                 Some(body),
                 lend_mob
                     .zip(lend_base.as_mut())
-                    .and_then(|(mob, base)| HitLend::mob(mob, base))
+                    .zip(lend_synced)
+                    .and_then(|((mob, base), synced)| HitLend::mob(mob, base, synced))
                     .or_else(parked),
             )
         } else {
-            let lend = match lend_mob.zip(lend_base.as_mut()) {
-                Some((mob, base)) => HitLend::mob(mob, base),
+            let lend = match lend_mob.zip(lend_base.as_mut()).zip(lend_synced) {
+                Some(((mob, base), synced)) => HitLend::mob(mob, base, synced),
                 None => original_lend
                     .and_then(|id| {
                         HitLend::attacking_player(
@@ -317,7 +322,8 @@ impl crate::game::ServerGame<'_> {
             };
             let victim = victim_mob
                 .zip(victim_base)
-                .map(|(mob, base)| LivingBody::Mob(mob, base))
+                .zip(victim_synced)
+                .map(|((mob, base), synced)| LivingBody::Mob(mob, base, synced))
                 .or_else(|| {
                     dragon_victim
                         .and_then(|key| lp.common.lv.bodies.dragons.get(key))

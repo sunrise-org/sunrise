@@ -6,7 +6,7 @@ use crate::settings::Settings;
 use std::sync::Arc;
 use sunrise_core::nbt::{Tag, parse_snbt};
 use sunrise_gameplay::game::server_side::ServerTurn;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedRef, mob_synced_ref};
 use {
     crate::game::*,
     sunrise_gameplay_common::game::{Options, Progress, Resources, execution_role},
@@ -69,27 +69,20 @@ fn snbt(text: &str) -> Tag {
     parse_snbt(text).unwrap().0
 }
 
+fn mob_key(lp: &ServerTurn, id: u32) -> sunrise_sim::store::key::EntityKey {
+    sunrise_gameplay_common::game::commands_common::entity_key_of(&lp.common.lv.store, id).unwrap()
+}
+
 fn mob(lp: &ServerTurn, id: u32) -> &Mob {
-    let key = lp
-        .common
-        .lv
-        .store
-        .by_id(mod_api::EntityId::new(id).unwrap())
-        .unwrap()
-        .entity_key()
-        .unwrap();
-    lp.common.lv.bodies.mobs.get(key).unwrap()
+    lp.common.lv.bodies.mobs.get(mob_key(lp, id)).unwrap()
+}
+
+fn mob_synced(lp: &ServerTurn, id: u32) -> MobSyncedRef<'_> {
+    mob_synced_ref(&lp.common.lv.store, mob_key(lp, id)).unwrap()
 }
 
 fn mob_mut(lp: &mut ServerTurn, id: u32) -> &mut Mob {
-    let key = lp
-        .common
-        .lv
-        .store
-        .by_id(mod_api::EntityId::new(id).unwrap())
-        .unwrap()
-        .entity_key()
-        .unwrap();
+    let key = mob_key(lp, id);
     lp.common.lv.bodies.mobs.get_mut(key).unwrap()
 }
 
@@ -187,42 +180,39 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
             &format!("{flags},main_hand:\"right\""),
         );
         let m = mob(lp, mannequin);
+        let s = mob_synced(lp, mannequin);
         assert_eq!(
-            (
-                m.no_ai,
-                m.persistent,
-                m.extra.pick_up_loot,
-                m.extra.left_handed
-            ),
+            (s.no_ai(), m.persistent, m.extra.pick_up_loot, s.left_handed()),
             (false, false, false, false),
             "the Mob flags are not a mannequin's"
         );
         assert!(
-            !m.extra.main_hand_left && !m.main_arm_left(),
+            !s.main_hand_left() && !s.main_arm_left(),
             "main_hand, not LeftHanded"
         );
         let left = summon(game, lp, "mannequin", 2, "LeftHanded:0b,main_hand:\"left\"");
-        assert!(mob(lp, left).extra.main_hand_left);
+        assert!(mob_synced(lp, left).main_hand_left());
         let bogus = summon(game, lp, "mannequin", 3, "hidden_layers:[\"hat\",\"bogus\"]");
         assert_eq!(
-            mob(lp, bogus).extra.hidden_model_parts,
+            mob_synced(lp, bogus).hidden_model_parts(),
             0,
             "the whole list fails"
         );
         let pig = summon(game, lp, "pig", 4, flags);
         let p = mob(lp, pig);
+        let ps = mob_synced(lp, pig);
         assert_eq!(
-            (p.no_ai, p.persistent, p.extra.left_handed),
+            (ps.no_ai(), p.persistent, ps.left_handed()),
             (true, true, true)
         );
         // The live state is what it saves: no loaded compound, then a stale one.
         let id = mannequin;
-        {
-            let m = mob_mut(lp, id);
-            m.extra.avatar_pose = sunrise_sim::pose::Pose::Crouching;
-            m.extra.main_hand_left = true;
-            m.extra.hidden_model_parts = 1 | 1 << 6;
-        }
+        mob_mut(lp, id).extra.avatar_pose = sunrise_sim::pose::Pose::Crouching;
+        let key = mob_key(lp, id);
+        game.with_mob_synced(lp, key, |w| {
+            w.set_main_hand_left(true);
+            w.set_hidden_model_parts(1 | 1 << 6);
+        });
         let stale = snbt(
             "{pose:\"sleeping\",main_hand:\"right\",hidden_layers:[\"jacket\"],NoAI:1b,PersistenceRequired:1b,LeftHanded:1b,drop_chances:{},keep:1b}",
         );
@@ -248,18 +238,18 @@ fn a_mannequin_reads_and_saves_from_its_own_state() {
             assert!(tag.get("Health").is_some() && tag.get("UUID").is_some());
         }
         // A copy carries the state; a merge reaches it.
-        let copy = mob(lp, mannequin).clone();
+        let copy = mob_synced(lp, mannequin);
         assert_eq!(
-            (copy.extra.main_hand_left, copy.extra.hidden_model_parts),
+            (copy.main_hand_left(), copy.hidden_model_parts()),
             (true, 1 | 1 << 6)
         );
         assert!(game.run_command(
             lp,
             "data merge entity 00000141-0000-0000-0000-000000000001 {hidden_layers:[\"right_sleeve\"],main_hand:\"right\"}"
         ));
-        let m = mob(lp, id);
+        let m = mob_synced(lp, id);
         assert_eq!(
-            (m.extra.hidden_model_parts, m.extra.main_hand_left),
+            (m.hidden_model_parts(), m.main_hand_left()),
             (1 << 3, false)
         );
         // The pig's save keeps its Mob fields.

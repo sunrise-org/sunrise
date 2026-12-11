@@ -500,10 +500,14 @@ impl ServerGame<'_> {
                 let Some(mut base) = lp.common.lv.store.base(key).copied() else {
                     return;
                 };
+                let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                else {
+                    return;
+                };
                 // Breeze.isInvulnerableTo: its own kind's charges. A refused hit does
                 // not get kill credit, but `wind_charge_hit` still makes the burst.
                 if (owner_breeze && m.species() == Species::Breeze)
-                    || sunrise_sim::mobs::wither::armor_refuses(m, &p.kind)
+                    || sunrise_sim::mobs::wither::armor_refuses(m, synced, &p.kind)
                 {
                     return;
                 }
@@ -519,11 +523,20 @@ impl ServerGame<'_> {
                     crate::game::server_side::entity_server::causer_decision!(lp; self, causing);
                 let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                 let hit_dim = lp.common.lv.dim();
+                let Some(mut synced) =
+                    crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced(
+                        &lp.common.lv.store,
+                        key,
+                    )
+                else {
+                    return;
+                };
                 crate::game::server_side::entity_server::victim_and_causer!(lp;
                     self, key, causing, decision => victim, lend
                 );
                 let hurt = victim.damage(
                     &mut base,
+                    &mut synced,
                     crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                         self,
                         lp.pl.combat.0.attack(),
@@ -534,6 +547,7 @@ impl ServerGame<'_> {
                     source,
                 );
                 self.commit_base(lp, key, &base);
+                self.write_back_mob(lp, key, Some(&synced));
                 let Some((key, hurt)) = self.complete_mob_hurt(lp, key, hurt) else {
                     return;
                 };
@@ -752,10 +766,14 @@ impl ServerGame<'_> {
             let feet = base.position();
             let bodies = &lp.common.lv.bodies;
             let rule = match family {
-                Family::Mob => bodies
-                    .mobs
-                    .get(key)
-                    .and_then(|e| wind_rule(e, base, &burst)),
+                Family::Mob => lp.common.lv.bodies.mobs.get_mut(key).and_then(|mob| {
+                    let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)?;
+                    wind_rule(
+                        &sunrise_sim::mobs::turn::MobEntityMut { mob, synced },
+                        base,
+                        &burst,
+                    )
+                }),
                 Family::Item => bodies
                     .items
                     .get(key)

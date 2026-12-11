@@ -7,7 +7,7 @@ use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_gameplay_common::game::side_ops::player::PlayerSideGameExt as _;
-use sunrise_sim::mobs::{Who, leash::Holder};
+use sunrise_sim::mobs::{MobRead, Who, leash::Holder, mob_read};
 use sunrise_sim::projectiles::ProjectileKind;
 use sunrise_sim::store::{base::EntityBase, column::SlotColumn, key::EntityKey};
 
@@ -28,6 +28,11 @@ pub(crate) fn live<'a, T>(
 ) -> Option<(&'a EntityBase, &'a T)> {
     let key = entity_key(lp, id)?;
     Some((lp.common.lv.store.base(key)?, column.get(key)?))
+}
+
+fn live_mob(lp: &Turn, id: u32) -> Option<MobRead<'_>> {
+    let key = entity_key(lp, id)?;
+    mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
 }
 
 pub(crate) fn newest_id<T>(lp: &Turn, column: &SlotColumn<T>) -> u32 {
@@ -605,7 +610,7 @@ pub(crate) fn run_witness_wind_charge_end_crystal_121() {
                 break;
             }
             if let Some(pid) = pig_id {
-                let hp = live(lp, &lp.common.lv.bodies.mobs, pid).map_or(0.0, |(_, m)| m.health);
+                let hp = live_mob(lp, pid).map_or(0.0, |r| r.synced.health());
                 if hp.to_bits() != exp.pig_health.to_bits() {
                     failures.push(format!(
                         "{label} t={}: pig_health expected {} got {hp}",
@@ -763,11 +768,12 @@ pub(crate) fn run_witness_trident_enderman_dodge_122() {
                     break;
                 }
             }
-            let (target_base, target) = live(lp, &lp.common.lv.bodies.mobs, target_id).unwrap();
-            if target.health.to_bits() != exp.target_health.to_bits() {
+            let target = live_mob(lp, target_id).unwrap();
+            let (target_base, target_hp) = (target.base, target.synced.health());
+            if target_hp.to_bits() != exp.target_health.to_bits() {
                 failures.push(format!(
                     "{label} t={}: target_health expected {} got {}",
-                    exp.tick, exp.target_health, target.health
+                    exp.tick, exp.target_health, target_hp
                 ));
                 break;
             }
@@ -790,7 +796,7 @@ pub(crate) fn run_witness_trident_enderman_dodge_122() {
                 break;
             }
             let behind_hp =
-                live(lp, &lp.common.lv.bodies.mobs, behind_id).map_or(0.0, |(_, m)| m.health);
+                live_mob(lp, behind_id).map_or(0.0, |r| r.synced.health());
             if behind_hp.to_bits() != exp.behind_pig_health.to_bits() {
                 failures.push(format!(
                     "{label} t={}: behind_pig_health expected {} got {behind_hp}",
@@ -874,9 +880,10 @@ pub(crate) fn run_witness_trident_enderman_dodge_122() {
             ));
             break;
         }
-        let (em_base, em) = live(lp, &lp.common.lv.bodies.mobs, enderman_id).unwrap();
+        let em = live_mob(lp, enderman_id).unwrap();
+        let (em_base, em_hp) = (em.base, em.synced.health());
         let behind_hp =
-            live(lp, &lp.common.lv.bodies.mobs, behind_id).map_or(0.0, |(_, m)| m.health);
+            live_mob(lp, behind_id).map_or(0.0, |r| r.synced.health());
         let hit_snd = sounds
             .get("minecraft:item.trident.hit")
             .copied()
@@ -895,7 +902,7 @@ pub(crate) fn run_witness_trident_enderman_dodge_122() {
             failures.push(format!("122 mob_trident t={}: {msg}", exp.tick));
             break;
         }
-        if em.health.to_bits() != exp.target_health.to_bits()
+        if em_hp.to_bits() != exp.target_health.to_bits()
             || teleported != exp.target_teleported
             || behind_hp.to_bits() != exp.behind_pig_health.to_bits()
             || hit_snd != 0
@@ -903,7 +910,7 @@ pub(crate) fn run_witness_trident_enderman_dodge_122() {
         {
             failures.push(format!(
                 "122 mob_trident t={}: em_hp={} tp={teleported} behind_hp={behind_hp} snd={hit_snd} tp_ev={got_tp}",
-                exp.tick, em.health
+                exp.tick, em_hp
             ));
             break;
         }
@@ -1093,8 +1100,8 @@ pub(crate) fn run_witness_piercing_arrow_multihit_123() {
             let mut target_err = false;
             for (k, ((is_mob, tid), exp_t)) in tracked_mobs.iter().zip(&exp.targets).enumerate() {
                 let (alive, hp) = if *is_mob {
-                    match live(lp, &lp.common.lv.bodies.mobs, *tid) {
-                        Some((_, m)) => (m.alive(), m.health),
+                    match live_mob(lp, *tid) {
+                        Some(r) => (r.synced.alive(), r.synced.health()),
                         None => (false, 0.0),
                     }
                 } else {
@@ -1294,9 +1301,9 @@ pub(crate) fn check_review_entity(
     };
     match tracked {
         ReviewTracked::Mob(id) => {
-            let live = live(lp, &lp.common.lv.bodies.mobs, id).filter(|(_, m)| !m.removed);
+            let live = live_mob(lp, id).filter(|r| !r.mob.removed);
             let present = live.is_some();
-            let alive = live.is_some_and(|(_, m)| m.alive());
+            let alive = live.is_some_and(|r| r.synced.alive());
             if present != exp.present || alive != exp.alive {
                 failures.push(format!(
                     "{label} t={tick} {key}: mob present/alive expected {}/{} got {present}/{alive}",
@@ -1304,13 +1311,14 @@ pub(crate) fn check_review_entity(
                 ));
                 return false;
             }
-            if let Some((base, m)) = live {
+            if let Some(r) = live {
+                let (base, m) = (r.base, r.mob);
                 if let Some(exp_hp) = exp.health
-                    && m.health.to_bits() != exp_hp.to_bits()
+                    && r.synced.health().to_bits() != exp_hp.to_bits()
                 {
                     failures.push(format!(
                         "{label} t={tick} {key}: health expected {exp_hp} got {}",
-                        m.health
+                        r.synced.health()
                     ));
                     return false;
                 }

@@ -2087,7 +2087,8 @@ impl crate::game::ServerGame<'_> {
                 sunrise_sim::mobs::ai::is_monster(m.species())
                     && (m.species() != sunrise_sim::mobs::Species::ZombifiedPiglin
                         || (m.extra.anger > 0 && m.ai.target.is_some()))
-                    && m.alive()
+                    && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .is_some_and(|s| s.alive())
                     && (at.x - position.x).abs() < 8.0
                     && (at.y - position.y).abs() < 5.0
                     && (at.z - position.z).abs() < 8.0

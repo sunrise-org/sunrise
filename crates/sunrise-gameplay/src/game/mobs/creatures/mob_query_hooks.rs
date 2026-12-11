@@ -63,12 +63,13 @@ impl sunrise_sim::mobs::MobHooks for crate::game::server_side::ServerAtRef<'_, '
         &self,
         mob: &mut Mob,
         base: &mut EntityBase,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
         world: &MobWorld<'_>,
         is_brain: bool,
         target: Option<Who>,
     ) -> sunrise_sim::mobs::TargetChange {
         self.g
-            .native_mob_change_target_in_tick(self.lp, mob, base, world, is_brain, target)
+            .native_mob_change_target_in_tick(self.lp, mob, base, synced, world, is_brain, target)
     }
 
     fn enderman_anger_suppressed(&self, enderman: u32, player: &PlayerView) -> bool {

@@ -846,19 +846,23 @@ fn collect_members(
     let bodies = &lp.common.lv.bodies;
     let out = &mut members;
 
-    walk.column(out, &bodies.mobs, Target::Mob, |w, id, base, e| Member {
-        motion: Some(base.velocity),
-        rot: Some([e.yaw, e.head_pitch]),
-        ground: Some(e.ground.on_ground),
-        tick_count: Some(e.age as i32),
-        fall_distance: Some(e.fall_distance),
-        fire: Some(e.fire_ticks),
-        air: Some(e.air),
-        invulnerable_time: Some(e.invulnerable_time),
-        no_gravity: Some(e.no_gravity),
-        random: Some(random_pair(&e.random)),
-        health: Health::Living(e.health),
-        ..w.member(id, mob_kind(e), base.position())
+    walk.column(out, &bodies.mobs, Target::Mob, |w, id, base, e| {
+        let synced =
+            sunrise_sim::mobs::mob_synced_ref(&w.lp.common.lv.store, base.key()).expect(NO_RECORD);
+        Member {
+            motion: Some(base.velocity),
+            rot: Some([e.yaw, e.head_pitch]),
+            ground: Some(e.ground.on_ground),
+            tick_count: Some(e.age as i32),
+            fall_distance: Some(e.fall_distance),
+            fire: Some(e.fire_ticks),
+            air: Some(synced.air()),
+            invulnerable_time: Some(e.invulnerable_time),
+            no_gravity: Some(synced.no_gravity()),
+            random: Some(random_pair(&e.random)),
+            health: Health::Living(synced.health()),
+            ..w.member(id, mob_kind(e), base.position())
+        }
     });
 
     walk.column(out, &bodies.items, Target::Item, |w, id, base, e| Member {

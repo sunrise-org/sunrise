@@ -203,6 +203,23 @@ mod tests {
         lp.common.lv.bodies.mobs.get_mut(key).unwrap()
     }
 
+    fn health_of(lp: &ServerTurn, id: u32) -> f32 {
+        let key = entity_key(lp, id).unwrap();
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+            .unwrap()
+            .health()
+    }
+
+    fn lend_synced(lp: &ServerTurn, key: EntityKey) -> sunrise_sim::mobs::MobSyncedWork {
+        let store = &lp.common.lv.store;
+        sunrise_sim::mobs::MobSyncedWork::lend(
+            store.base(key).unwrap(),
+            store.cold(key).unwrap(),
+            store.body(key).unwrap(),
+        )
+        .unwrap()
+    }
+
     #[cfg(feature = "client")]
     #[test]
     #[ignore = "daily"]
@@ -288,7 +305,7 @@ mod tests {
                     ),
                     Some(true)
                 );
-                assert_eq!(mob_of(lp, 300001).health, 8.0);
+                assert_eq!(health_of(lp, 300001), 8.0);
                 assert_eq!(
                     control.hurt(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -299,7 +316,7 @@ mod tests {
                     ),
                     Some(true)
                 );
-                assert_eq!(mob_of(lp, 300002).health, 8.0);
+                assert_eq!(health_of(lp, 300002), 8.0);
 
                 // A stronger hit lands even inside the first hit's cooldown.
                 assert_eq!(
@@ -313,10 +330,12 @@ mod tests {
                     Some(true)
                 );
                 let dead_key = entity_key(lp, 300001).unwrap();
+                let dead_synced = lend_synced(lp, dead_key);
                 let dead = lp.common.lv.bodies.mobs.remove(dead_key).unwrap();
-                assert_eq!(dead.health, 0.0);
+                assert_eq!(dead_synced.health(), 0.0);
                 assert_eq!(
-                    game.mob_death_message(lp, &dead, None).component()["translate"],
+                    game.mob_death_message(lp, &dead, dead_synced.read(), None)
+                        .component()["translate"],
                     "death.attack.testmod.matter_cannon"
                 );
             });
@@ -341,7 +360,7 @@ mod tests {
                     ),
                     Some(false)
                 );
-                assert_eq!(mob_of(lp, 300001).health, 10.0);
+                assert_eq!(health_of(lp, 300001), 10.0);
             });
         });
     }
@@ -485,10 +504,12 @@ mod tests {
                         Some(true)
                     );
                     let dead_key = entity_key(lp, 300001).unwrap();
+                    let dead_synced = lend_synced(lp, dead_key);
                     let dead = lp.common.lv.bodies.mobs.remove(dead_key).unwrap();
-                    assert_eq!(dead.health, 0.0);
+                    assert_eq!(dead_synced.health(), 0.0);
                     assert_eq!(
-                        game.mob_death_message(lp, &dead, None).component()["translate"],
+                        game.mob_death_message(lp, &dead, dead_synced.read(), None)
+                            .component()["translate"],
                         "death.attack.dragonBreath"
                     );
                 });
@@ -528,7 +549,7 @@ mod tests {
                         Some(true)
                     );
                     assert_eq!(
-                        mob_of(lp, 300001).health,
+                        health_of(lp, 300001),
                         5.0,
                         "the pig took it (10 max health, no armor)"
                     );
@@ -544,7 +565,7 @@ mod tests {
                         ),
                         Some(false)
                     );
-                    assert_eq!(mob_of(lp, 300001).health, 5.0, "the window held");
+                    assert_eq!(health_of(lp, 300001), 5.0, "the window held");
                     // The flag refuses all but what bypasses it, and the query
                     // answers the same decision the hit ran.
                     assert!(game.entity_set_invulnerable(lp, victim, true));
@@ -584,7 +605,7 @@ mod tests {
                         Some(true),
                         "and so does the hit"
                     );
-                    assert!(mob_of(lp, 300001).health <= 0.0);
+                    assert!(health_of(lp, 300001) <= 0.0);
                     // The piercing query follows the flag.
                     assert_eq!(
                         victim.invulnerable_to_piercing_weapon(
@@ -874,12 +895,13 @@ mod tests {
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                     mob_of(lp, 30),
                     lp.common.lv.store.base(zombie_key).unwrap(),
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombie_key).unwrap(),
                     None,
                     None,
                     |_| None,
                     &Default::default(),
                 );
-                let (_, back) =
+                let (_, back, _) =
                     sunrise_sim::entity_nbt::mob_from_nbt(&tag, game.res.mob_types(), 30, None)
                         .unwrap();
                 assert!(back.invulnerable_flag);
@@ -1207,8 +1229,12 @@ mod tests {
                 let valid_target = |game: &ServerGame<'_>, lp: &ServerTurn| {
                     game.native_mob_valid_target(
                         lp,
-                        mob_of(lp, 300001),
-                        lp.common.lv.store.base(zombie_key).unwrap(),
+                        sunrise_sim::mobs::mob_read(
+                            &lp.common.lv.bodies.mobs,
+                            &lp.common.lv.store,
+                            zombie_key,
+                        )
+                        .unwrap(),
                         Target::Player,
                     )
                 };

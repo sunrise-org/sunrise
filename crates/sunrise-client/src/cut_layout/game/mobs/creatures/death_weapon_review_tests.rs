@@ -7,7 +7,10 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::mobs::Damage;
 use sunrise_sim::mobs::DamageKind;
 use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::MobSyncedRef;
+use sunrise_sim::mobs::MobSyncedWork;
 use sunrise_sim::mobs::Who;
+use sunrise_sim::mobs::mob_synced_ref;
 use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::projectiles::ProjectileKind;
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
@@ -40,6 +43,21 @@ fn mob_body(lp: &ServerTurn, id: u32) -> &Mob {
 fn mob_body_mut(lp: &mut ServerTurn, id: u32) -> &mut Mob {
     let key = entity_key(lp, id).unwrap();
     lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
+fn mob_synced(lp: &ServerTurn, id: u32) -> MobSyncedRef<'_> {
+    mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap()).unwrap()
+}
+
+fn owned_synced(lp: &ServerTurn, id: u32) -> MobSyncedWork {
+    let store = &lp.common.lv.store;
+    let key = entity_key(lp, id).unwrap();
+    MobSyncedWork::lend(
+        store.base(key).unwrap(),
+        store.cold(key).unwrap(),
+        store.body(key).unwrap(),
+    )
+    .unwrap()
 }
 
 fn base_of(lp: &ServerTurn, id: u32) -> EntityBase {
@@ -146,11 +164,12 @@ fn death_weapon_immune_crossbow_cannot_replace_accepted_crossbow() {
                 target.extra.set_body(Some("minecraft:stone".into()));
                 let (shot, projectile) = arrow(game, lp, Some(ItemStack::new("minecraft:bow", 1)));
                 assert!(hit(game, lp, shot, &projectile, 2.0));
-                let mut dead = mob_body(lp, 70).clone();
+                let dead = mob_body(lp, 70).clone();
                 assert_eq!(dead.last_damage.unwrap().1, committed.1);
-                dead.health = 0.0;
+                let mut dead_synced = owned_synced(lp, 70);
+                dead_synced.set_health(0.0);
                 let base = base_of(lp, 70);
-                game.mob_die(lp, &dead, &base);
+                game.mob_die(lp, &dead, &base, dead_synced.read());
             });
         });
     });
@@ -174,7 +193,7 @@ fn death_weapon_refused_crossbow_cannot_replace_accepted_longbow() {
                 let (shot, first) = arrow(game, lp, Some(bow));
                 assert!(hit(game, lp, shot, &first, 100.0));
                 let victim = mob_body(lp, 70);
-                assert_eq!(victim.health, 0.0);
+                assert_eq!(mob_synced(lp, 70).health(), 0.0);
                 assert!(victim.invulnerable > 0);
                 let committed = victim.last_damage;
                 let (second_shot, second) =
@@ -252,11 +271,12 @@ fn death_weapon_riptide_iii_uses_spin_trident() {
                 motion.auto_spin_attack_item = Some(trident);
                 let mut dead = victim(game);
                 dead.last_damage = Some((Damage::player([0.0; 3]), 0));
-                dead.health = 0.0;
                 dead.ai.last_hurt_by_player = 100;
+                let mut dead_synced = MobSyncedWork::for_mob(&dead, None);
+                dead_synced.set_health(0.0);
                 game.remember_mob_player_credit(lp, 70);
                 let base = victim_base(&dead);
-                game.mob_die(lp, &dead, &base);
+                game.mob_die(lp, &dead, &base, dead_synced.read());
             });
         });
     });
@@ -277,10 +297,17 @@ fn death_weapon_harming_potion_does_not_read_thrower_sword() {
             player(game, lp);
             lp.common.pl.inventory[lp.common.pl.selected] =
                 Some(ItemStack::new("minecraft:diamond_sword", 1));
-            let mut target = victim(game);
-            target.health = 1.0;
+            let target = victim(game);
             let at = victim_base(&target).position();
-            admit_victim(game, lp, target);
+            let mut target_synced = MobSyncedWork::for_mob(&target, None);
+            target_synced.set_health(1.0);
+            game.admit_new_mob_with_synced(
+                lp,
+                victim_base(&target),
+                ColdBase::new(),
+                target,
+                &target_synced,
+            );
             let mut potion = ItemStack::new("minecraft:splash_potion", 1);
             potion.data_mut().potion = Some("minecraft:harming".into());
             let owner = game.potion_owner(lp, Some(Who::Player));
@@ -297,7 +324,7 @@ fn death_weapon_harming_potion_does_not_read_thrower_sword() {
                 Vec3::ZERO,
             );
             let dead = mob_body(lp, 70);
-            assert_eq!(dead.health, 0.0);
+            assert_eq!(mob_synced(lp, 70).health(), 0.0);
             assert_eq!(dead.last_direct, Some("minecraft:splash_potion"));
         });
     });
@@ -318,9 +345,10 @@ fn death_weapon_different_killing_source_discards_projectile() {
             assert!(mob_body(lp, 70).accepted_hit.is_some());
             let mut dead = mob_body(lp, 70).clone();
             dead.last_damage = Some((Damage::of(DamageKind::Fall), i64::from(dead.age) + 1));
-            dead.health = 0.0;
+            let mut dead_synced = owned_synced(lp, 70);
+            dead_synced.set_health(0.0);
             let base = base_of(lp, 70);
-            game.mob_die(lp, &dead, &base);
+            game.mob_die(lp, &dead, &base, dead_synced.read());
             assert!(mob_body(lp, 70).accepted_hit.is_none());
         });
     });
@@ -371,7 +399,8 @@ fn death_weapon_removal_clears_capture_and_vehicle_transfer_keeps_its_owner() {
                         "the transfer token took ownership"
                     );
                     mob_body_mut(lp, 70).last_damage = None;
-                    state.restore_mob(mob_body_mut(lp, 70));
+                    let synced = owned_synced(lp, 70);
+                    state.restore_mob(mob_body_mut(lp, 70), &synced);
                     assert!(
                         mob_body(lp, 70)
                             .accepted_hit
@@ -385,10 +414,11 @@ fn death_weapon_removal_clears_capture_and_vehicle_transfer_keeps_its_owner() {
                 }
                 assert_eq!(mob_body(lp, 70).accepted_hit.is_some(), transfer);
             }
-            let mut dead = victim(game);
-            dead.health = 0.0;
+            let dead = victim(game);
+            let mut dead_synced = MobSyncedWork::for_mob(&dead, None);
+            dead_synced.set_health(0.0);
             let base = victim_base(&dead);
-            game.mob_die(lp, &dead, &base);
+            game.mob_die(lp, &dead, &base, dead_synced.read());
         });
     });
 }
@@ -411,7 +441,7 @@ fn death_weapon_same_tick_stronger_arrow_replaces_weapon() {
                 let first = mob_body(lp, 70).last_damage;
                 let (shot, projectile) = arrow(game, lp, Some(expected.clone()));
                 assert!(hit(game, lp, shot, &projectile, 2.0));
-                let mut dead = mob_body(lp, 70).clone();
+                let dead = mob_body(lp, 70).clone();
                 assert_eq!(
                     dead.last_damage, first,
                     "equal source values still commit a new hit"
@@ -420,9 +450,10 @@ fn death_weapon_same_tick_stronger_arrow_replaces_weapon() {
                     dead.accepted_hit.as_ref().unwrap().weapon,
                     Some(expected.clone())
                 );
-                dead.health = 0.0;
+                let mut dead_synced = owned_synced(lp, 70);
+                dead_synced.set_health(0.0);
                 let base = base_of(lp, 70);
-                game.mob_die(lp, &dead, &base);
+                game.mob_die(lp, &dead, &base, dead_synced.read());
             });
         });
     });

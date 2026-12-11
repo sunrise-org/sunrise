@@ -106,6 +106,28 @@ fn replica_key(
     game.client.replicas.key_by_wire_i32(id as i32)
 }
 
+/// Applies `f` to replica `key`'s synced slots and writes them back as a server sync lands.
+fn write_replica_synced(
+    game: &mut sunrise_client_gameplay::game::ClientGame<'_>,
+    lp: &sunrise_client_gameplay::game::ClientTurn,
+    key: sunrise_sim::store::key::EntityKey,
+    f: impl FnOnce(&mut sunrise_sim::mobs::MobSyncedWork),
+) {
+    let store = &game.client.replica_store;
+    let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+        store.base(key).unwrap(),
+        store.cold(key).unwrap(),
+        store.body(key).unwrap(),
+    )
+    .unwrap();
+    f(&mut work);
+    let mut edit = game.client.replica_store.edit();
+    let mut synced = edit
+        .synced(sunrise_sim::store::occupant::ClientOccupant(key))
+        .unwrap();
+    work.write_back(lp.common.lv.bodies.mobs.get(key).unwrap(), &mut synced);
+}
+
 /// `EntityRef::tick_count` of entity `id`, read through a client host.
 pub(in crate::game) fn tick_count(
     game: &sunrise_client_gameplay::game::ClientGame<'_>,
@@ -641,13 +663,8 @@ fn a_dying_mount_stays_the_jumpable_vehicle() {
                     .unwrap();
                     let horse = game.entity(lp, 30);
                     assert!(horse.is_some());
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get_mut(replica_key(game, 30).unwrap())
-                        .unwrap()
-                        .health = 0.0;
+                    let key = replica_key(game, 30).unwrap();
+                    write_replica_synced(game, lp, key, |w| w.set_health(0.0));
                     assert_eq!(
                         (&sunrise_client_gameplay::game::client_side::ClientAtRef {
                             g: &*game,

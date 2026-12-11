@@ -89,6 +89,20 @@ fn admit_mob(
     game.admit_new_mob(lp, base, ColdBase::new(), mob)
 }
 
+fn admit_inert_mob(
+    game: &mut sunrise_gameplay::game::ServerGame<'_>,
+    lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+    mob: Mob,
+) -> EntityKey {
+    let key = admit_mob(game, lp, id, mob);
+    game.with_mob_synced(lp, key, |w| {
+        w.set_no_ai(true);
+        w.set_no_gravity(true);
+    });
+    key
+}
+
 #[cfg(test)]
 #[path = "inventory_changed_tests.rs"]
 pub(crate) mod inventory_changed_tests;
@@ -225,17 +239,16 @@ pub(crate) mod tests {
                 ),
             ] {
                 let text = sunrise_game_data::scoreboard::comp_text(&name);
-                let mob = lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap();
-                mob.custom_name = Some(text.plain());
-                mob.custom_name_text = Some(text);
+                let tag = sunrise_game_data::scoreboard::component_tag(&text.component());
+                game.with_mob_synced(lp, mob_key, |w| {
+                    w.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(tag)));
+                });
                 for key in ["components", "minecraft:components"] {
                     assert!(matches(game, lp, key, name.clone()), "{key}: {name}");
                     assert!(!matches(game, lp, key, unequal.clone()), "{key}: {unequal}");
                 }
             }
-            let mob = lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap();
-            mob.custom_name = None;
-            mob.custom_name_text = None;
+            game.with_mob_synced(lp, mob_key, |w| w.set_custom_name(None));
             for key in ["components", "minecraft:components"] {
                 assert!(!matches(game, lp, key, serde_json::json!("Bob")));
             }
@@ -280,13 +293,8 @@ pub(crate) mod tests {
         game.with_turn(|game, lp| {
             game.build_registries();
             let kind = game.res.mob_types()["minecraft:zombie"].clone();
-            let actor = || {
-                let mut mob = Mob::new(kind.clone(), 0.0);
-                mob.no_ai = true;
-                mob.no_gravity = true;
-                mob
-            };
-            let mob_key = admit_mob(game, lp, 32300, actor());
+            let actor = || Mob::new(kind.clone(), 0.0);
+            let mob_key = admit_inert_mob(game, lp, 32300, actor());
             let matches = |game: &sunrise_gameplay::game::ServerGame<'_>,
                            lp: &sunrise_gameplay::game::server_side::ServerTurn,
                            id,
@@ -302,13 +310,10 @@ pub(crate) mod tests {
             };
             let speed_two = serde_json::json!({"minecraft:speed": {"amplifier": 2}});
             assert!(!matches(game, lp, 32300, speed_two.clone()));
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(mob_key)
-                .unwrap()
-                .add_effect_with("minecraft:speed", -1, 2, false, false);
+            game.with_mob_turn(lp, mob_key, |t| {
+                t.mob
+                    .add_effect_with(t.synced, "minecraft:speed", -1, 2, false, false)
+            });
             // Vanilla's five-argument effect constructor uses particle visibility for the icon.
             let mut hidden_speed = sunrise_sim::mobs::StoredEffect::new("minecraft:speed", -1, 2);
             hidden_speed.show_icon = false;
@@ -327,13 +332,10 @@ pub(crate) mod tests {
                 32300,
                 serde_json::json!({"minecraft:speed": {"amplifier": 5}})
             ));
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(mob_key)
-                .unwrap()
-                .add_effect("minecraft:fire_resistance", 400, 0);
+            game.with_mob_turn(lp, mob_key, |t| {
+                t.mob
+                    .add_effect(t.synced, "minecraft:fire_resistance", 400, 0)
+            });
             assert!(matches(
                 game,
                 lp,
@@ -343,9 +345,10 @@ pub(crate) mod tests {
                     "minecraft:fire_resistance": {"amplifier": 0, "duration": 400}
                 })
             ));
-            let mut finite = actor();
-            finite.add_effect("minecraft:speed", 400, 0);
-            admit_mob(game, lp, 32301, finite);
+            let finite = admit_inert_mob(game, lp, 32301, actor());
+            game.with_mob_turn(lp, finite, |t| {
+                t.mob.add_effect(t.synced, "minecraft:speed", 400, 0)
+            });
             assert!(matches(
                 game,
                 lp,
@@ -691,7 +694,11 @@ pub(crate) mod custom_data_equipment_tests {
                 assert!(game.run_command(lp, &format!("execute as {actor} if entity @s[type=pig,nbt={{UUID:[I;289,1,0,{i}],NoAI:1b,Health:10f,Pos:[{x}d,200d,4.5d]}}]")));
                 let id = lp.common.lv.store.iter_live_bases().find(|(_, b)| b.uuid == uuid).map(|(_, b)| b.id.get()).expect("actual admitted UUID");
                 let mob = lp.common.lv.bodies.mobs.get(entity_key(lp, id).unwrap()).unwrap();
-                assert!(mob.no_ai);
+                assert!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap())
+                        .unwrap()
+                        .no_ai()
+                );
                 let stack = finalize::item_stack(mob, finalize::MAINHAND)
                     .expect("actual loaded equipment stack");
                 assert_eq!((&*stack.item, stack.count), ("minecraft:stick", 1));
@@ -736,7 +743,12 @@ pub(crate) mod custom_data_equipment_tests {
                     .store
                     .base(entity_key(lp, id).unwrap())
                     .unwrap();
-                let view = game.mob_entity(lp, mob, mob_base);
+                let synced = sunrise_sim::mobs::mob_synced_ref(
+                    &lp.common.lv.store,
+                    entity_key(lp, id).unwrap(),
+                )
+                .unwrap();
+                let view = game.mob_entity(lp, mob, mob_base, synced);
                 assert_eq!(
                     (
                         &*view.equipment[0].as_ref().unwrap().id,
@@ -859,7 +871,8 @@ pub(crate) mod movement_predicate_tests {
         let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
         assert_eq!(lp.common.lv.store.base(key).unwrap().velocity, Vec3::ZERO);
         assert_eq!(mob.fall_distance, 0.0);
-        assert!(mob.no_ai && mob.no_gravity);
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+        assert!(synced.no_ai() && synced.no_gravity());
         assert!(
             lp.common
                 .lv

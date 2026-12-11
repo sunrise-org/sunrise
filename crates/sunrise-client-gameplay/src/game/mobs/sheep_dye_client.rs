@@ -19,7 +19,11 @@ impl ClientGame<'_> {
         let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
             return false;
         };
-        sheep_dye::interact(&mut mob.clone(), &mut stack, true)
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+        else {
+            return false;
+        };
+        sheep_dye::interact(&mut mob.clone(), synced, &mut stack, true)
     }
 
     /// Client-side sheep dyeing prediction: plays local sound and leaves wool/dye to server sync.
@@ -35,7 +39,11 @@ impl ClientGame<'_> {
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return false;
         };
-        if !sheep_dye::interact(mob, &mut stack, true) {
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+        else {
+            return false;
+        };
+        if !sheep_dye::interact(mob, synced, &mut stack, true) {
             return false;
         }
         let Some(base) = self.client.replica_store.base(key) else {

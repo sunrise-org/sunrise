@@ -110,8 +110,7 @@ fn spawn(
 ) {
     lp.common.lv.bodies.mobs = Default::default();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
-    let mut m = Mob::new(kind, 0.0);
-    m.health = m.attrs.max_health;
+    let m = Mob::new(kind, 0.0);
     let base = EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
         m.kind.type_key,

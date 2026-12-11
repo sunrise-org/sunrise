@@ -12,6 +12,7 @@ impl Mob {
     pub fn knockback(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         power: f64,
         xd: f64,
@@ -19,7 +20,7 @@ impl Mob {
         source: &Damage,
         damage: f32,
     ) -> bool {
-        self.knockback_full(base, level, power, xd, zd, source, damage, false)
+        self.knockback_full(base, synced, level, power, xd, zd, source, damage, false)
     }
     /// `getAttributeValue(KNOCKBACK_RESISTANCE)` at the time of the push: the mob's attribute as
     /// it stands now, with the modifiers its gear granted at the last equipment check
@@ -43,6 +44,7 @@ impl Mob {
     pub fn knockback_full(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         power: f64,
         xd: f64,
@@ -58,6 +60,7 @@ impl Mob {
             sulfur_cube::knockback(
                 self,
                 base,
+                synced.read(),
                 (xd, zd),
                 source.from,
                 damage,
@@ -74,7 +77,7 @@ impl Mob {
             x: xd,
             z: zd,
         };
-        let pushed = crate::health::Hurting::Mob(self, base, source);
+        let pushed = crate::health::Hurting::Mob(self, base, synced.read(), source);
         if level.knockback_canceled(pushed, &mut knock) {
             return false;
         }

@@ -4,7 +4,7 @@ use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_items::items::ItemStack;
 use sunrise_sim::{
     entities::ItemEntity,
-    mobs::{Mob, Species, allay},
+    mobs::{Mob, Species, allay, mob_read},
     store::{
         column::SlotColumn, entity_store::EntityStore, key::EntityKey, occupant::ServerOccupant,
     },
@@ -71,10 +71,11 @@ pub fn tick_allays(level: &mut impl AllayLevel) {
     for key in allays {
         let (id, pos, held, loots, no_ai, bounds, eye_y) = {
             let p = level.parts();
-            let (Some(m), Some(base)) = (p.mobs.get(key), p.store.base(key)) else {
+            let Some(r) = mob_read(p.mobs, p.store, key) else {
                 continue;
             };
-            if !m.alive() || !p.ticked.contains(&base.id.get()) {
+            let (m, base) = (r.mob, r.base);
+            if !r.synced.alive() || !p.ticked.contains(&base.id.get()) {
                 continue;
             }
             (
@@ -82,7 +83,7 @@ pub fn tick_allays(level: &mut impl AllayLevel) {
                 base.position(),
                 m.extra.main_hand_stack().cloned(),
                 m.can_pick_up_loot(),
-                m.no_ai,
+                r.synced.no_ai(),
                 m.bounds(base),
                 m.eye_y(base),
             )

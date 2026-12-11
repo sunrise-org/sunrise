@@ -19,7 +19,8 @@ use sunrise_client::mesher::Vertex;
 use sunrise_client_gameplay::game::native_entity_layers::{LayerRegistration, StockLayerContext};
 use sunrise_client_gameplay::game::native_entity_renderers::RegisteredEntityRenderer;
 use sunrise_gameplay_common::game::entity_type_rows::EntityTypeRows;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
+use sunrise_sim::store::occupant::ClientOccupant;
 
 /// A load's entity types: a boat, a zombie, an armour stand, the ender dragon, the player and a mod's
 /// living type.
@@ -445,12 +446,14 @@ fn layer_frame(
         .key_by_wire(mod_api::EntityId::new(WIRE).unwrap())
         .unwrap();
     let base = game.client.replica_store.base(key).unwrap();
+    let synced = sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, key).unwrap();
     let layers = game.mod_layers(&mob);
     let ctx = StockLayerContext::none(1.0, CAMERA, LIGHT);
     game.mod_layer_geometry(
         lp,
         &mob,
         base,
+        synced,
         WIRE,
         &pose_of(&mob),
         None,
@@ -667,12 +670,15 @@ fn this_windows_player_is_told_its_own_entity_id() {
                     .key_by_wire(mod_api::EntityId::new(own).unwrap())
                     .unwrap();
                 let own_base = game.client.replica_store.base(own_key).unwrap();
+                let own_synced =
+                    sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, own_key).unwrap();
                 let mut out = Vec::new();
                 let ctx = StockLayerContext::none(1.0, CAMERA, LIGHT);
                 game.mod_layer_geometry(
                     lp,
                     &model,
                     own_base,
+                    own_synced,
                     0,
                     &pose_of(&model),
                     Some(who),
@@ -698,10 +704,14 @@ fn this_windows_player_is_told_its_own_entity_id() {
                     .key_by_wire(mod_api::EntityId::new(WIRE).unwrap())
                     .unwrap();
                 let other_base = game.client.replica_store.base(other_key).unwrap();
+                let other_synced =
+                    sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, other_key)
+                        .unwrap();
                 game.mod_layer_geometry(
                     lp,
                     &other,
                     other_base,
+                    other_synced,
                     WIRE,
                     &pose_of(&other),
                     Some(who),
@@ -857,6 +867,7 @@ struct Placed {
     wire: u32,
     kind: &'static str,
     mob: Mob,
+    synced: Option<Box<dyn FnOnce(&mut MobSyncedWork)>>,
 }
 
 fn draw_single_mob(
@@ -872,6 +883,21 @@ fn draw_single_mob(
         .key_by_wire_i32(placed.wire as i32)
         .unwrap();
     lp.common.lv.bodies.mobs.insert(key, placed.mob);
+    if let Some(write) = placed.synced {
+        let store = &game.client.replica_store;
+        let mut work = MobSyncedWork::lend(
+            store.base(key).unwrap(),
+            store.cold(key).unwrap(),
+            store.body(key).unwrap(),
+        )
+        .unwrap();
+        write(&mut work);
+        let mut edit = game.client.replica_store.edit();
+        if let Some(mut synced) = edit.synced(ClientOccupant(key)) {
+            work.write_back(lp.common.lv.bodies.mobs.get(key).unwrap(), &mut synced);
+        }
+        edit.commit();
+    }
     game.prepare_entity_culling(lp);
     let mut out = Vec::new();
     game.mob_geometry(lp, CAMERA, 1.0, &mut out);
@@ -917,6 +943,7 @@ fn wide_player(
         wire: id,
         kind: "minecraft:player",
         mob: m,
+        synced: None,
     }
 }
 
@@ -929,12 +956,14 @@ fn hiding_snow_golem_head_removes_the_carved_pumpkin_and_lists_it() {
             game.with_here(|game, lp| {
                 let snow_golem = |game: &sunrise_client_gameplay::game::ClientGame<'_>,
                                   sheared: bool| {
-                    let mut m = mob(game, "minecraft:snow_golem", false);
-                    m.extra.sheared = sheared;
+                    let m = mob(game, "minecraft:snow_golem", false);
                     Placed {
                         wire: WIRE,
                         kind: "minecraft:snow_golem",
                         mob: m,
+                        synced: Some(Box::new(move |w: &mut MobSyncedWork| {
+                            w.species_mut().unwrap().set_sheared(sheared);
+                        })),
                     }
                 };
                 let with_pumpkin = draw_single_mob(game, lp, snow_golem(game, false));

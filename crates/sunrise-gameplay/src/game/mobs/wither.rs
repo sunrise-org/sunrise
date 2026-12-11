@@ -1,13 +1,14 @@
 //! The wither on the game side: building it (`WitherSkullBlock.checkSpawn`),
 //! its boss bar, and its skulls hitting and exploding.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use sunrise_core::{geometry::Direction, position::BlockPos};
 use sunrise_gameplay_common::game::dragon_common::SPECIAL;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::block_pattern::{BlockPattern, PatternMatch, WITHER_FULL};
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::{
-    mobs::{Damage, DamageKind, Species, Who},
+    mobs::{Damage, DamageKind, Species, Who, mob_read, mob_synced_ref},
     projectiles::Projectile,
 };
 use sunrise_world::registry::BlockStateId;
@@ -49,8 +50,9 @@ impl ServerGame<'_> {
     }
     /// `getKillCredit` naming a wither that is still in the level.
     fn is_wither(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> bool {
-        self.mob_object(lp, id)
-            .is_some_and(|o| o.alive() && o.species() == Species::Wither)
+        self.mob_key_by_id(lp, id)
+            .and_then(|key| mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key))
+            .is_some_and(|r| r.synced.alive() && r.mob.species() == Species::Wither)
     }
     fn create_wither_rose_at(
         &mut self,
@@ -199,9 +201,11 @@ impl ServerGame<'_> {
             90.0
         };
         let id = self.create_triggered(lp, "minecraft:wither", at, yaw);
-        if let Some(m) = id.and_then(|id| self.mob_object_mut(lp, id)) {
-            m.persistent = true;
-            sunrise_sim::mobs::wither::make_invulnerable(m);
+        if let Some(key) = id.and_then(|id| self.mob_key_by_id(lp, id)) {
+            self.with_mob_turn(lp, key, |t| {
+                t.mob.persistent = true;
+                sunrise_sim::mobs::wither::make_invulnerable(t.mob, t.synced);
+            });
         }
         // SUMMONED_ENTITY for each player within 50 blocks of the wither's box.
         self.trigger_summoned(lp, id, 50.0);
@@ -339,11 +343,17 @@ impl ServerGame<'_> {
                             crate::game::entity_server::causer_decision!(lp; self, causing);
                         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
                         let hit_dim = lp.common.lv.dim();
+                        let Some(mut victim_synced) =
+                            lend_mob_synced(&lp.common.lv.store, victim_key)
+                        else {
+                            return Ok(());
+                        };
                         crate::game::entity_server::victim_and_causer!(lp;
                             self, victim_key, causing, decision => victim, lend
                         );
                         let hit = victim.damage(
                             &mut victim_base,
+                            &mut victim_synced,
                             crate::game::entity_server::damage_level_at!(hit_dim; lp;
                                 self,
                                 lp.pl.combat.0.attack(),
@@ -354,18 +364,14 @@ impl ServerGame<'_> {
                             source,
                         );
                         self.commit_base(lp, victim_key, &victim_base);
+                        self.write_back_mob(lp, victim_key, Some(&victim_synced));
                         let Some((victim_key, hit)) = self.complete_mob_hurt(lp, victim_key, hit)
                         else {
                             return Ok(());
                         };
                         self.finish_mob_damage_at(lp, victim_key);
-                        let alive = lp
-                            .common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get(victim_key)
-                            .is_some_and(|m| m.alive());
+                        let alive = mob_synced_ref(&lp.common.lv.store, victim_key)
+                            .is_some_and(|synced| synced.alive());
                         survived_hit = hit && alive;
                         hit && !alive
                     }
@@ -488,15 +494,19 @@ impl ServerGame<'_> {
             Some(Who::Mob(id)) => {
                 let key = self.mob_key_by_id(lp, id);
                 if let Some(key) = key
-                    && let Some(w) = lp.common.lv.bodies.mobs.get_mut(key).filter(|m| m.alive())
+                    && let Some(mut synced) =
+                        lend_mob_synced(&lp.common.lv.store, key).filter(|s| s.alive())
+                    && let Some(w) = lp.common.lv.bodies.mobs.get_mut(key)
                     && let Some(base) = lp.common.lv.store.base(key)
                 {
                     w.heal(
                         base,
+                        &mut synced,
                         &self.common.loop_context,
                         &|| crate::game::entity_server::hit_reads_of!(lp; self),
                         5.0,
                     );
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
             }
             // The player (or the guest acting now) who owns the skull.

@@ -9,7 +9,10 @@ use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
 };
-use sunrise_sim::{mobs::Mob, raid::Status};
+use sunrise_sim::{
+    mobs::{Mob, MobSyncedWork},
+    raid::Status,
+};
 
 #[test]
 #[ignore = "daily"]
@@ -103,7 +106,8 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
             .unwrap()
             .clone();
         let mut villager = Mob::new(kind, 0.0);
-        villager.no_ai = true;
+        let mut synced = MobSyncedWork::for_mob(&villager, Some(game.world_variants()));
+        synced.set_no_ai(true);
         // The full Game/Java fixture proves real AI acquisition; this unit starts
         // from that claimed-bed state and exercises production raid/wave dispatch.
         villager.extra.bed = Some([2, 200, 1]);
@@ -114,7 +118,8 @@ fn admitted_raid_loses_removed_loaded_bed_without_erasing_memory() {
             Vec3::new(3.5, 200.0, 2.5),
             DEFAULT_MAX_AIR,
         );
-        let villager_key = game.admit_new_mob(lp, base, ColdBase::new(), villager);
+        let villager_key =
+            game.admit_new_mob_with_synced(lp, base, ColdBase::new(), villager, &synced);
         assert_eq!(
             level.is_village(
                 &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp },

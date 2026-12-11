@@ -3,7 +3,7 @@
 //! tendril animations, the model and its emissive layers. Its brain
 //! (`WardenAi`) is in `warden_brain`.
 use super::{
-    Damage, Mob, MobEvent, MobWorld, Species, TargetChange, Who,
+    Damage, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, TargetChange, Who,
     anim::{Poses, State},
     body_anim::Animations,
     path::PathType,
@@ -411,8 +411,6 @@ pub struct Warden {
     pub anger: AngerManagement,
     pub vibration: sculk::Data,
     pub brain: Brain,
-    /// `getClientAngerLevel`, synchronised once a second.
-    pub client_anger: i32,
     /// Attackers noted by `hurtServer` and not yet reacted to.
     hurt_by: Vec<(Option<AttackTarget>, bool)>,
 }
@@ -470,7 +468,13 @@ pub fn init_brain(m: &mut Mob, seed: i64) {
 }
 /// `Warden.finalizeSpawn`: a minute until it digs back down; a summoned
 /// warden climbs out of the ground first.
-pub fn finalize(m: &mut Mob, base: &EntityBase, triggered: bool, events: &mut Vec<MobEvent>) {
+pub fn finalize(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    triggered: bool,
+    events: &mut Vec<MobEvent>,
+) {
     if m.extra.warden.is_none() {
         return;
     }
@@ -482,7 +486,7 @@ pub fn finalize(m: &mut Mob, base: &EntityBase, triggered: bool, events: &mut Ve
         warden_brain::mem(m)
             .is_emerging
             .set_ttl((), EMERGE_DURATION);
-        sound(m, base, "entity.warden.agitated", 5.0, 1.0, events);
+        sound(base, synced, "entity.warden.agitated", 5.0, 1.0, events);
     }
 }
 fn at(base: &EntityBase) -> [f64; 3] {
@@ -490,14 +494,14 @@ fn at(base: &EntityBase) -> [f64; 3] {
 }
 /// `Entity.playSound`: nothing from a silent warden.
 fn sound(
-    m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     name: &'static str,
     volume: f32,
     pitch: f32,
     events: &mut Vec<MobEvent>,
 ) {
-    if !m.silent {
+    if !synced.silent() {
         events.push(MobEvent::Sound(name, at(base), volume, pitch));
     }
 }
@@ -528,8 +532,8 @@ pub fn heard_by(ctx: Context, teams: TeamsView<'_>, warden: u32) -> Context {
 
 /// The mob part of `Warden.canTargetEntity` that a `GameEvent.Context`'s
 /// `targetable` flag carries: alive, not a warden, not invulnerable.
-pub fn can_be_targeted(m: &Mob) -> bool {
-    m.alive() && m.species() != Species::Warden && !m.is_invulnerable()
+pub fn can_be_targeted(m: &Mob, synced: MobSyncedRef<'_>) -> bool {
+    synced.alive() && m.species() != Species::Warden && !m.is_invulnerable()
 }
 
 /// `Warden.canTargetEntity`: living, neither creative nor spectator, not a
@@ -558,6 +562,7 @@ fn position_of(w: &MobWorld, who: Who) -> Option<Vec3> {
 pub(super) fn increase_anger(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     who: Option<Who>,
     amount: i32,
@@ -565,7 +570,7 @@ pub(super) fn increase_anger(
     events: &mut Vec<MobEvent>,
 ) {
     let Some(who) = who else { return };
-    if m.no_ai || !can_target(w, base.id.get(), who) {
+    if synced.no_ai() || !can_target(w, base.id.get(), who) {
         return;
     }
     warden_brain::set_dig_cooldown(m);
@@ -585,14 +590,14 @@ pub(super) fn increase_anger(
         && maybe_switch
         && AngerLevel::by_anger(new).is_angry()
         && warden_brain::mem(m).attack_target.present()
-        && let TargetChange::Set(target) = w.change_target(m, base, true, None)
+        && let TargetChange::Set(target) = w.change_target(m, base, synced, true, None)
     {
         warden_brain::mem(m).set_target(target, w.selected_player_identity().map(|(_, id)| id));
     }
     if play_sound && pose(m) != Pose::Roaring {
         let level = anger_level(m);
         let pitch = m.voice_pitch();
-        sound(m, base, level.listening_sound(), 10.0, pitch, events);
+        sound(base, synced, level.listening_sound(), 10.0, pitch, events);
     }
 }
 /// `Warden.getEntityAngryAt`.
@@ -618,8 +623,13 @@ pub(crate) fn accepts_damage(m: &Mob, source: &Damage, tags: &TagGeneration) -> 
     !(digging_or_emerging(m) && !source.has(DamageTypeTag::BypassesInvulnerability, tags))
 }
 /// `Warden.hurtServer`'s reaction, handled at the warden's next tick.
-pub fn hurt(m: &mut Mob, source: &Damage, attack: &crate::health::Attack) {
-    if m.no_ai || digging_or_emerging(m) {
+pub fn hurt(
+    m: &mut Mob,
+    synced: MobSyncedRef<'_>,
+    source: &Damage,
+    attack: &crate::health::Attack,
+) {
+    if synced.no_ai() || digging_or_emerging(m) {
         return;
     }
     let direct = attack.is_direct(source);
@@ -634,7 +644,13 @@ pub fn hurt(m: &mut Mob, source: &Damage, attack: &crate::health::Attack) {
     }
 }
 /// The rest of `Warden.hurtServer`.
-pub fn handle_hurt(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn handle_hurt(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     let hurt = m
         .extra
         .warden
@@ -645,6 +661,7 @@ pub fn handle_hurt(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mu
         increase_anger(
             m,
             base,
+            synced,
             w,
             attacker.map(|target| target.who),
             AngerLevel::Angry.minimum() + ON_HURT_ANGER_BOOST,
@@ -656,7 +673,7 @@ pub fn handle_hurt(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mu
             && let Some(p) = position_of(w, target.who)
             && (direct || m.distance_sqr(base, p) < 25.0)
         {
-            warden_brain::set_attack_target(m, base, w, target);
+            warden_brain::set_attack_target(m, base, synced, w, target);
         }
     }
 }
@@ -664,15 +681,16 @@ pub fn handle_hurt(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mu
 pub fn do_push(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     who: Who,
     events: &mut Vec<MobEvent>,
 ) {
-    if m.no_ai || m.extra.warden.is_none() || warden_brain::mem(m).touch_cooldown.present() {
+    if synced.no_ai() || m.extra.warden.is_none() || warden_brain::mem(m).touch_cooldown.present() {
         return;
     }
     warden_brain::mem(m).touch_cooldown.set_ttl((), 20);
-    increase_anger(m, base, w, Some(who), DEFAULT_ANGER, true, events);
+    increase_anger(m, base, synced, w, Some(who), DEFAULT_ANGER, true, events);
     if let Some(t) = w.target_info(who) {
         let block = [
             t.position.x.floor() as i32,
@@ -687,6 +705,7 @@ pub fn do_push(
 pub(super) fn do_hurt_target(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     target: Who,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
@@ -700,9 +719,16 @@ pub(super) fn do_hurt_target(
         at: at(base),
     });
     let pitch = m.voice_pitch();
-    sound(m, base, "entity.warden.attack_impact", 10.0, pitch, events);
+    sound(
+        base,
+        synced.read(),
+        "entity.warden.attack_impact",
+        10.0,
+        pitch,
+        events,
+    );
     warden_brain::mem(m).sonic_boom_cooldown.set_ttl((), 40);
-    let mut cx = warden_brain::cx(base, w, level, events);
+    let mut cx = warden_brain::cx(base, synced, w, level, events);
     super::ai::do_hurt_target(m, target, &mut cx);
 }
 
@@ -720,12 +746,17 @@ pub fn brain_target_id(m: &Mob) -> Option<u32> {
 // ---- vibrations ----
 
 /// `Warden.VibrationUser.canReceiveVibration`.
-pub(crate) fn can_receive_vibration(m: &Mob, _now: i64, ctx: &Context) -> bool {
+pub(crate) fn can_receive_vibration(
+    m: &Mob,
+    synced: MobSyncedRef<'_>,
+    _now: i64,
+    ctx: &Context,
+) -> bool {
     let Some(st) = m.extra.warden.as_ref() else {
         return false;
     };
-    !m.no_ai
-        && m.alive()
+    !synced.no_ai()
+        && synced.alive()
         && !st.brain.mem.vibration_cooldown.present()
         && !digging_or_emerging(m)
         && (!ctx.living || ctx.targetable)
@@ -737,6 +768,7 @@ pub(crate) fn can_receive_vibration(m: &Mob, _now: i64, ctx: &Context) -> bool {
 pub fn listen(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     now: i64,
     event: &'static str,
     pos: [f64; 3],
@@ -769,7 +801,7 @@ pub fn listen(
         return true;
     }
     if !sculk::valid_vibration(tags, listens, event, ctx)
-        || !can_receive_vibration(m, i64::from(m.age), ctx)
+        || !can_receive_vibration(m, synced, i64::from(m.age), ctx)
         || occluded(pos, eye)
     {
         return false;
@@ -802,9 +834,9 @@ pub fn hear_mob_events(
     tags: &sculk::EventTags,
 ) {
     let mut wardens = Vec::new();
-    mobs.for_each(&mut |m, base| {
-        if m.extra.warden.is_some() {
-            wardens.push(base.key());
+    mobs.for_each(&mut |r| {
+        if r.mob.extra.warden.is_some() {
+            wardens.push(r.base.key());
         }
     });
     for e in &events[from..] {
@@ -817,10 +849,12 @@ pub fn hear_mob_events(
         else {
             continue;
         };
-        let who = mobs
-            .key_of(source)
-            .and_then(|key| mobs.row(key))
-            .map(|(m, _)| (m.species() == Species::Warden, can_be_targeted(m)));
+        let who = mobs.key_of(source).and_then(|key| mobs.row(key)).map(|r| {
+            (
+                r.mob.species() == Species::Warden,
+                can_be_targeted(r.mob, r.synced),
+            )
+        });
         let name = &w.facts.get(state).name;
         let ctx = Context {
             source: Some(Who::Mob(source).into()),
@@ -832,19 +866,29 @@ pub fn hear_mob_events(
             ..Context::default()
         };
         for &key in &wardens {
-            let Some((m, base)) = mobs.row_mut(key) else {
+            let Some(t) = mobs.row_mut(key) else {
                 continue;
             };
-            let ctx = heard_by(ctx, w.teams, base.id.get());
-            listen(m, base, w.game_time, event, at, &ctx, tags, |a, b| {
-                sculk::is_occluded(a, b, |p| {
-                    let block = w.world.block(p.x, p.y, p.z);
-                    w.has_tag(
-                        "minecraft:occludes_vibration_signals",
-                        &w.facts.get(block).name,
-                    )
-                })
-            });
+            let ctx = heard_by(ctx, w.teams, t.base.id.get());
+            listen(
+                t.mob,
+                t.base,
+                t.synced.read(),
+                w.game_time,
+                event,
+                at,
+                &ctx,
+                tags,
+                |a, b| {
+                    sculk::is_occluded(a, b, |p| {
+                        let block = w.world.block(p.x, p.y, p.z);
+                        w.has_tag(
+                            "minecraft:occludes_vibration_signals",
+                            &w.facts.get(block).name,
+                        )
+                    })
+                },
+            );
         }
     }
 }
@@ -852,11 +896,12 @@ pub fn hear_mob_events(
 fn receive_vibration(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     info: Info,
     events: &mut Vec<MobEvent>,
 ) {
-    if !m.alive() {
+    if !synced.alive() {
         return;
     }
     warden_brain::mem(m).vibration_cooldown.set_ttl((), 40);
@@ -868,7 +913,14 @@ fn receive_vibration(
         at: at(base),
     });
     let pitch = m.voice_pitch();
-    sound(m, base, "entity.warden.tendril_clicks", 5.0, pitch, events);
+    sound(
+        base,
+        synced,
+        "entity.warden.tendril_clicks",
+        5.0,
+        pitch,
+        events,
+    );
     let origin = [
         info.pos[0].floor() as i32,
         info.pos[1].floor() as i32,
@@ -889,9 +941,18 @@ fn receive_vibration(
                         t.position.z.floor() as i32,
                     ];
                 }
-                increase_anger(m, base, w, Some(owner), DEFAULT_ANGER, true, events);
+                increase_anger(m, base, synced, w, Some(owner), DEFAULT_ANGER, true, events);
             } else {
-                increase_anger(m, base, w, Some(owner), PROJECTILE_ANGER, true, events);
+                increase_anger(
+                    m,
+                    base,
+                    synced,
+                    w,
+                    Some(owner),
+                    PROJECTILE_ANGER,
+                    true,
+                    events,
+                );
             }
         }
         warden_brain::mem(m).recent_projectile.set_ttl((), 100);
@@ -899,6 +960,7 @@ fn receive_vibration(
         increase_anger(
             m,
             base,
+            synced,
             w,
             info.source.and_then(|s| s.actor()),
             DEFAULT_ANGER,
@@ -923,7 +985,13 @@ fn receive_vibration(
 
 /// `Warden.tick` before `super.tick()`: the vibration ticker, and
 /// persistence keeping the dig cooldown.
-pub fn pre_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+pub fn pre_tick(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if m.extra.warden.is_none() {
         return;
     }
@@ -952,9 +1020,9 @@ pub fn pre_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut V
         });
     }
     if let Some(info) = tick.received {
-        receive_vibration(m, base, w, info, events);
+        receive_vibration(m, base, synced, w, info, events);
     }
-    if m.persistent || super::ai::requires_custom_persistence(base.id.get(), m, w.rides) {
+    if m.persistent || super::ai::requires_custom_persistence(base.id.get(), m, synced, w.rides) {
         warden_brain::set_dig_cooldown(m);
     }
 }
@@ -963,6 +1031,7 @@ pub fn pre_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut V
 pub fn server_ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -970,8 +1039,8 @@ pub fn server_ai_step(
     if m.extra.warden.is_none() {
         return;
     }
-    handle_hurt(m, base, w, events);
-    warden_brain::tick(m, base, w, level, events);
+    handle_hurt(m, base, synced.read(), w, events);
+    warden_brain::tick(m, base, synced, w, level, events);
     if (i64::from(m.age) + i64::from(base.id.get())) % 120 == 0 {
         events.push(MobEvent::Darkness {
             at: at(base),
@@ -985,19 +1054,25 @@ pub fn server_ai_step(
             |who| can_target(w, base.id.get(), who),
             |uuid| w.who_by_uuid(uuid),
         );
-        st.client_anger = st.anger.active_anger(st.target());
+        let anger = st.anger.active_anger(st.target());
+        if let Some(slots) = synced.species_mut() {
+            slots.set_client_anger(anger);
+        }
     }
     let target_change = m.extra.warden.as_ref().and_then(|st| {
         st.brain
             .will_clear_attack_target()
             .then(|| st.brain.mem.attack_target.value())
     });
-    let target_change = target_change.map(|original| match w.change_target(m, base, true, None) {
-        TargetChange::Keep => original,
-        TargetChange::Set(target) => {
-            target.map(|who| AttackTarget::new(who, w.selected_player_identity().map(|(_, id)| id)))
-        }
-    });
+    let target_change =
+        target_change.map(
+            |original| match w.change_target(m, base, synced.read(), true, None) {
+                TargetChange::Keep => original,
+                TargetChange::Set(target) => target.map(|who| {
+                    AttackTarget::new(who, w.selected_player_identity().map(|(_, id)| id))
+                }),
+            },
+        );
     if let Some(st) = m.extra.warden.as_mut() {
         st.brain.update_activity();
         if let Some(target) = target_change {
@@ -1010,6 +1085,7 @@ pub fn server_ai_step(
 pub(super) fn tick_sonic_boom(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
@@ -1057,7 +1133,7 @@ pub(super) fn tick_sonic_boom(
             count: 0,
         });
     }
-    sound(m, base, "entity.warden.sonic_boom", 3.0, 1.0, events);
+    sound(base, synced, "entity.warden.sonic_boom", 3.0, 1.0, events);
     let event = MobEvent::SonicBoom {
         target,
         attacker: base.id.get(),
@@ -1075,17 +1151,25 @@ pub(super) fn tick_sonic_boom(
 /// sound is `playLocalSound` in the client branch, which a server never runs
 /// or sends, so nothing is played or drawn from the random here: the window's
 /// own `client_tick` plays it.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
-    heartbeat(m);
+pub fn ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
+    heartbeat(m, synced);
     animate(m, base, events);
 }
 /// The heart's beat on its clock, from the client's anger level: whether
 /// this tick has one (its sound is the caller's).
-fn heartbeat(m: &mut Mob) -> bool {
-    let Some(st) = m.extra.warden.as_ref() else {
+fn heartbeat(m: &mut Mob, synced: MobSyncedRef<'_>) -> bool {
+    if m.extra.warden.is_none() {
+        return false;
+    }
+    let Some(client_anger) = synced.species().and_then(|s| s.client_anger()) else {
         return false;
     };
-    let delay = heart_beat_delay(st.client_anger);
+    let delay = heart_beat_delay(client_anger);
     let beat = i64::from(m.age) % i64::from(delay) == 0;
     if beat {
         m.anim.v[HEART] = 10.0;
@@ -1097,9 +1181,14 @@ fn heartbeat(m: &mut Mob) -> bool {
 /// `playLocalSound`, so the server never sends it and each client plays its
 /// own; `Warden.clientDiggingParticles` is the client's own work too, so the
 /// events are handed back to the caller.
-pub fn client_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn client_tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     m.anim.vo = m.anim.v;
-    if heartbeat(m) && !m.silent {
+    if heartbeat(m, synced) && !synced.silent() {
         let pitch = m.voice_pitch();
         events.push(MobEvent::LocalSound(
             "entity.warden.heartbeat",
@@ -1314,9 +1403,10 @@ mod tests {
             let mut m = Mob::new(crate::mobs::sensor_scan_tests::kind(), 0.0);
             let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
             register(&mut m);
-            m.silent = silent;
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            synced.set_silent(silent);
             let mut events = Vec::new();
-            finalize(&mut m, &base, true, &mut events);
+            finalize(&mut m, &base, synced.read(), true, &mut events);
             events
                 .iter()
                 .filter(|e| matches!(e, MobEvent::Sound(..)))
@@ -1524,7 +1614,8 @@ mod tests {
             let mut m = Mob::new(Arc::new(kind), 0.0);
             let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
             register(&mut m);
-            (m, base)
+            let synced = MobSyncedWork::for_mob(&m, None);
+            (m, base, synced)
         };
         let mob_projectile = DamageKind::Named(NamedDamage::new("minecraft:mob_projectile"));
 
@@ -1542,7 +1633,7 @@ mod tests {
             DamageKind::MobAttack,
             DamageKind::Generic,
         ] {
-            let (mut m, mut base) = warden();
+            let (mut m, mut base, mut synced) = warden();
             let source = Damage {
                 kind,
                 attacker: Some(Who::Mob(5)),
@@ -1553,6 +1644,7 @@ mod tests {
             };
             assert!(m.damage(
                 &mut base,
+                &mut synced,
                 &mut test_level.level().attacked_by(&same_mob),
                 1.0,
                 source
@@ -1586,7 +1678,7 @@ mod tests {
             (&indirect_player, player, DamageKind::PlayerAttack),
             (&indirect_player, player, DamageKind::MaceSmash),
         ] {
-            let (mut m, mut base) = warden();
+            let (mut m, mut base, mut synced) = warden();
             let source = Damage {
                 kind,
                 attacker: Some(target.who),
@@ -1597,6 +1689,7 @@ mod tests {
             };
             assert!(m.damage(
                 &mut base,
+                &mut synced,
                 &mut test_level.level().attacked_by(attack),
                 1.0,
                 source
@@ -1609,10 +1702,10 @@ mod tests {
         }
 
         // 3. Hurt cooldown rejection still runs Warden.hurtServer's reaction.
-        let (mut m, mut base) = warden();
+        let (mut m, mut base, mut synced) = warden();
         m.invulnerable = 20;
         m.last_hurt = 10.0;
-        let before = m.health;
+        let before = synced.health();
         let source = Damage {
             kind: mob_projectile,
             attacker: Some(Who::Mob(5)),
@@ -1624,13 +1717,14 @@ mod tests {
         assert!(
             !m.damage(
                 &mut base,
+                &mut synced,
                 &mut test_level.level().attacked_by(&same_mob),
                 1.0,
                 source
             ),
             "hit within hurt cooldown should return false"
         );
-        assert_eq!(m.health, before);
+        assert_eq!(synced.health(), before);
         assert_eq!(
             m.extra.warden.as_ref().unwrap().hurt_by,
             [(Some(mob), true)],
@@ -1645,7 +1739,7 @@ mod digging_tests {
     use crate::mobs::MobTypes;
     use std::sync::Arc;
 
-    fn mob(kind: &str) -> Option<(Mob, EntityBase)> {
+    fn mob(kind: &str) -> Option<(Mob, EntityBase, MobSyncedWork)> {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../.local/sunrise-client")
             .join(sunrise_core::VANILLA_VERSION);
@@ -1656,7 +1750,8 @@ mod digging_tests {
         let kind = Arc::new(data.types.get(kind)?.clone());
         let m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.0, 4.0, 0.0));
-        Some((m, base))
+        let synced = MobSyncedWork::for_mob(&m, None);
+        Some((m, base, synced))
     }
 
     /// `Warden.clientDiggingParticles` (#8614): while the emerging or digging
@@ -1665,18 +1760,18 @@ mod digging_tests {
     /// dropping it.
     #[test]
     fn an_emerging_warden_hands_its_digging_particles_back() {
-        let Some((mut m, base)) = mob("minecraft:warden") else {
+        let Some((mut m, base, synced)) = mob("minecraft:warden") else {
             return;
         };
         let mut out = Vec::new();
         // The client moves the age on before it ticks (`tickCount++`), so a
         // warden's first client tick is never at age 0, a heartbeat tick.
         m.age += 1;
-        client_tick(&mut m, &base, &mut out);
+        client_tick(&mut m, &base, synced.read(), &mut out);
         assert!(out.is_empty(), "a standing warden digs nothing: {out:?}");
 
         set_pose(&mut m, Pose::Emerging);
-        client_tick(&mut m, &base, &mut out);
+        client_tick(&mut m, &base, synced.read(), &mut out);
         assert!(
             out.iter()
                 .any(|e| matches!(e, MobEvent::DigParticles { .. })),
@@ -1686,7 +1781,7 @@ mod digging_tests {
         // Past 4500 ms the animation has played out.
         m.age += 20 * 5;
         out.clear();
-        client_tick(&mut m, &base, &mut out);
+        client_tick(&mut m, &base, synced.read(), &mut out);
         assert!(
             !out.iter()
                 .any(|e| matches!(e, MobEvent::DigParticles { .. })),

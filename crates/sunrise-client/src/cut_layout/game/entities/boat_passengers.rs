@@ -53,10 +53,6 @@ fn admit_mob(
     game.admit_new_mob(lp, base, ColdBase::new(), mob);
 }
 
-fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
-    let key = entity_key(lp, id).unwrap();
-    lp.common.lv.bodies.mobs.get_mut(key).unwrap()
-}
 #[cfg(test)]
 pub(crate) mod tests {
 
@@ -269,7 +265,9 @@ pub(crate) mod tests {
             game.native_removals_flush(lp);
             board(game, lp, 2, 101);
             board(game, lp, 4, 102);
-            mob_mut(lp, 4).health = 0.0;
+            let key = entity_key(lp, 4).unwrap();
+            game.with_mob_synced(lp, key, |w| w.set_health(0.0))
+                .unwrap();
             let after = [none, (true, vec![second]), (true, vec![])];
             assert_eq!(riders(&*game, lp), after);
             game.vehicles_ticking(lp, false);

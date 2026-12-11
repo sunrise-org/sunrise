@@ -657,12 +657,18 @@ impl crate::game::ServerGame<'_> {
         let Some(mut base) = lp.common.lv.store.base(key).copied() else {
             return false;
         };
+        let Some(mut synced) =
+            crate::game::creatures_server::borrowed_tick::lend_mob_synced(&lp.common.lv.store, key)
+        else {
+            return false;
+        };
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return false;
         };
-        let (queued, old_health) = (mob.outbox.len(), mob.health);
+        let (queued, old_health) = (mob.outbox.len(), synced.health());
         let hurt = mob.damage(
             &mut base,
+            &mut synced,
             crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                 self,
                 attack,
@@ -674,17 +680,13 @@ impl crate::game::ServerGame<'_> {
         );
         drop(credit);
         self.commit_base(lp, key, &base);
+        self.write_back_mob(lp, key, Some(&synced));
         let Some((key, hurt)) = self.complete_mob_hurt(lp, key, hurt) else {
             return false;
         };
         let health_changed = hurt
-            && lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(key)
-                .is_some_and(|m| m.health != old_health);
+            && sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                .is_some_and(|r| r.synced.health() != old_health);
         let reinforcements = match lp.common.lv.bodies.mobs.get_mut(key) {
             Some(mob) if hurt => take_new_reinforcements(&mut mob.outbox, queued),
             _ => Vec::new(),
@@ -1099,9 +1101,11 @@ pub mod datapack_damage_tests {
             at,
             DEFAULT_MAX_AIR,
         );
-        let mut pig = Mob::new(kind, 0.0);
-        pig.no_ai = true;
-        game.admit_new_mob(lp, base, ColdBase::new(), pig);
+        let pig = Mob::new(kind, 0.0);
+        let mut synced =
+            sunrise_sim::mobs::MobSyncedWork::for_mob(&pig, Some(world_variants!(game)));
+        synced.set_no_ai(true);
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), pig, &synced);
     }
 }
 

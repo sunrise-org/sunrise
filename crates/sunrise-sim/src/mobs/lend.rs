@@ -1,6 +1,6 @@
 //! The body a heal or movement hook lends its listeners, held on the mob side so the damage
 //! module lends it without naming a mob's concrete type.
-use super::Mob;
+use super::{Mob, MobSyncedRef};
 use crate::health::{Attributes, HitReads, LivingBody, PlayerBody};
 use crate::store::base::EntityBase;
 use sunrise_world::{
@@ -12,7 +12,7 @@ use sunrise_world::{
 /// and UUID come from the reads (as a hit's player victim's do, [`PlayerBody::in_place`]).
 #[derive(Clone, Copy)]
 pub enum LendBody<'a> {
-    Mob(&'a Mob, &'a EntityBase),
+    Mob(&'a Mob, &'a EntityBase, MobSyncedRef<'a>),
     Player {
         id: i32,
         attributes: &'a Attributes,
@@ -33,10 +33,11 @@ impl<'a> LivingLend<'a> {
     pub fn mob(
         mob: &'a Mob,
         base: &'a EntityBase,
+        synced: MobSyncedRef<'a>,
         reads: &'a dyn Fn() -> Option<HitReads<'a>>,
     ) -> Self {
         Self {
-            body: LendBody::Mob(mob, base),
+            body: LendBody::Mob(mob, base, synced),
             reads,
         }
     }
@@ -61,21 +62,21 @@ impl<'a> LivingLend<'a> {
     /// The entity's id (`Entity.getId`).
     pub fn id(&self) -> u32 {
         match self.body {
-            LendBody::Mob(_, base) => base.id.get(),
+            LendBody::Mob(_, base, _) => base.id.get(),
             LendBody::Player { id, .. } => id as u32,
         }
     }
     /// The entity's type name.
     pub fn kind(&self) -> &'a str {
         match self.body {
-            LendBody::Mob(m, _) => &m.kind.id,
+            LendBody::Mob(m, _, _) => &m.kind.id,
             LendBody::Player { .. } => "minecraft:player",
         }
     }
     /// The body its reads read, completed from `reads`.
     pub fn living_body(&self, reads: &HitReads<'a>) -> LivingBody<'a> {
         match self.body {
-            LendBody::Mob(m, base) => LivingBody::Mob(m, base),
+            LendBody::Mob(m, base, synced) => LivingBody::Mob(m, base, synced),
             LendBody::Player {
                 id,
                 attributes,

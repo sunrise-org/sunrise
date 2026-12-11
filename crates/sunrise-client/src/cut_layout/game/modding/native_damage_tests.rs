@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 use sunrise_command::args::GameMode;
 use sunrise_core::geometry::Vec3;
 use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::{Damage, DamageKind, Mob};
+use sunrise_sim::mobs::{Damage, DamageKind, Mob, MobSyncedRef, MobSyncedWork};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
@@ -112,8 +112,8 @@ fn brainless_villager_wakes_before_damage_listeners() {
                     "damage @e[type=villager,limit=1] 2 minecraft:generic at 2.5 100 4.5"
                 ));
                 assert_eq!(&*heard.lock().unwrap(), &["pre", "post"]);
+                assert_eq!(mob_synced(lp, id).health(), 18.0);
                 let mob = mob_mut(lp, id);
-                assert_eq!(mob.health, 18.0);
                 assert!(!villager::sleeping(mob));
                 assert!(villager::ext(mob).unwrap().brain.is_none());
 
@@ -322,6 +322,10 @@ fn mob_ref(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &Mo
 fn mob_mut(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> &mut Mob {
     let key = entity_key(lp, id).unwrap();
     lp.common.lv.bodies.mobs.get_mut(key).unwrap()
+}
+
+fn mob_synced(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> MobSyncedRef<'_> {
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap()).unwrap()
 }
 
 fn admit_shot(
@@ -624,7 +628,7 @@ fn post_fires_once_for_a_killing_blow_on_a_mob() {
                     ),
                     Some(true),
                 );
-                assert_eq!(mob_ref(lp, 225016).health, 0.0);
+                assert_eq!(mob_synced(lp, 225016).health(), 0.0);
                 assert_eq!(log.lock().unwrap().post, [(225016, 100.0)]);
                 game.tick_creature_entities(lp).unwrap();
                 assert_eq!(log.lock().unwrap().post, [(225016, 100.0)]);
@@ -765,7 +769,7 @@ fn killing_blow(cancel: bool) -> (Vec<(&'static str, i64)>, f32) {
                 );
                 game.tick_creature_entities(lp).unwrap();
                 game.tick_creature_entities(lp).unwrap();
-                health = mob_ref(lp, 225017).health;
+                health = mob_synced(lp, 225017).health();
             });
         });
     });
@@ -912,10 +916,17 @@ fn a_sweep_finishes_its_lethal_hit_before_the_next_hit() {
                 game.hold_console_body(lp, Box::new(player));
                 lp.common.pl.inventory[lp.common.pl.selected] =
                     Some(ItemStack::new("minecraft:iron_sword", 1));
-                let (mut first, first_base) = mob(game, 225031, "minecraft:pig");
-                first.health = 0.5;
+                let (first, first_base) = mob(game, 225031, "minecraft:pig");
+                let mut first_synced = MobSyncedWork::for_mob(&first, None);
+                first_synced.set_health(0.5);
                 let (second, second_base) = mob(game, 225032, "minecraft:pig");
-                game.admit_new_mob(lp, first_base, ColdBase::new(), first);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    first_base,
+                    ColdBase::new(),
+                    first,
+                    &first_synced,
+                );
                 game.admit_new_mob(lp, second_base, ColdBase::new(), second);
                 let area = sunrise_core::geometry::Aabb::new(
                     Vec3::new(-1.0, -1.0, -1.0),
@@ -977,9 +988,16 @@ fn projectile_killing_hit_posts_before_its_follow_up() {
                 );
                 let center = Vec3::new(4.5, 80.0, 4.5);
                 let (direct, blast) = (225034, 225035);
-                let (mut target, target_base) = mob_at(game, direct, "minecraft:pig", center);
-                target.health = 0.5;
-                game.admit_new_mob(lp, target_base, ColdBase::new(), target);
+                let (target, target_base) = mob_at(game, direct, "minecraft:pig", center);
+                let mut target_synced = MobSyncedWork::for_mob(&target, None);
+                target_synced.set_health(0.5);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    target_base,
+                    ColdBase::new(),
+                    target,
+                    &target_synced,
+                );
                 let (bystander, bystander_base) = mob_at(
                     game,
                     blast,
@@ -1048,7 +1066,9 @@ fn mounted_fall_posts_before_the_next_rider() {
         with_game(|game| {
             game.with_turn(|game, lp| {
                 let (horse, _packets) = guest_horse_at_start_of_fall(game, lp);
-                mob_mut(lp, horse).health = 0.5;
+                let horse_key = entity_key(lp, horse).unwrap();
+                game.with_mob_synced(lp, horse_key, |w| w.set_health(0.5))
+                    .unwrap();
                 let (rider, rider_key) = game
                     .server
                     .lan
@@ -1100,7 +1120,7 @@ fn mounted_fall_posts_before_the_next_rider() {
                 let rider_body = game.server.players.get(rider_key).unwrap().body_view();
                 assert_eq!(rider_body.body.health(), 5.0);
                 let horse = u32::try_from(horse).unwrap();
-                assert_eq!(mob_ref(lp, horse).health, 5.0);
+                assert_eq!(mob_synced(lp, horse).health(), 5.0);
                 assert_eq!(mob_ref(lp, horse).fall_distance, 0.0);
             });
         });
@@ -1125,10 +1145,17 @@ fn splash_water_finishes_a_lethal_hit_before_the_next_target() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                let (mut first, first_base) = mob(game, 225041, "minecraft:blaze");
-                first.health = 0.5;
+                let (first, first_base) = mob(game, 225041, "minecraft:blaze");
+                let mut first_synced = MobSyncedWork::for_mob(&first, None);
+                first_synced.set_health(0.5);
                 let (second, second_base) = mob(game, 225042, "minecraft:blaze");
-                game.admit_new_mob(lp, first_base, ColdBase::new(), first);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    first_base,
+                    ColdBase::new(),
+                    first,
+                    &first_synced,
+                );
                 game.admit_new_mob(lp, second_base, ColdBase::new(), second);
                 let water =
                     ItemStack::new("minecraft:splash_potion", 1).with_potion("minecraft:water");
@@ -1169,9 +1196,16 @@ fn squid_finishes_the_lethal_hit_its_subclass_reports_false() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                let (mut squid, squid_base) = mob(game, 225045, "minecraft:squid");
-                squid.health = 0.5;
-                game.admit_new_mob(lp, squid_base, ColdBase::new(), squid);
+                let (squid, squid_base) = mob(game, 225045, "minecraft:squid");
+                let mut squid_synced = MobSyncedWork::for_mob(&squid, None);
+                squid_synced.set_health(0.5);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    squid_base,
+                    ColdBase::new(),
+                    squid,
+                    &squid_synced,
+                );
                 assert!(!game.mob_hits_mob(lp, 225045, 1.0, Damage::of(DamageKind::Magic)));
                 assert_eq!(
                     *trace.heard.lock().unwrap(),
@@ -1235,10 +1269,17 @@ fn a_death_listener_without_post_runs_before_the_next_hurt() {
                     .world
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
-                let (mut squid, squid_base) = mob(game, 225046, "minecraft:squid");
-                squid.health = 0.5;
+                let (squid, squid_base) = mob(game, 225046, "minecraft:squid");
+                let mut squid_synced = MobSyncedWork::for_mob(&squid, None);
+                squid_synced.set_health(0.5);
                 let (pig, pig_base) = mob(game, 225047, "minecraft:pig");
-                game.admit_new_mob(lp, squid_base, ColdBase::new(), squid);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    squid_base,
+                    ColdBase::new(),
+                    squid,
+                    &squid_synced,
+                );
                 game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
                 let source = Damage::of(DamageKind::Magic);
                 // The squid can return false after its superclass accepted the hit.
@@ -1277,10 +1318,17 @@ fn a_falling_block_finishes_each_hit_before_the_next_victim() {
                     .chunks
                     .insert((0, 0), Arc::new(sunrise_level::chunk::Chunk::empty(0, 0)));
                 let at = Vec3::new(0.5, 64.0, 0.5);
-                let (mut first, first_base) = mob_at(game, 225048, "minecraft:pig", at);
-                first.health = 0.5;
+                let (first, first_base) = mob_at(game, 225048, "minecraft:pig", at);
+                let mut first_synced = MobSyncedWork::for_mob(&first, None);
+                first_synced.set_health(0.5);
                 let (second, second_base) = mob_at(game, 225049, "minecraft:pig", at);
-                game.admit_new_mob(lp, first_base, ColdBase::new(), first);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    first_base,
+                    ColdBase::new(),
+                    first,
+                    &first_synced,
+                );
                 game.admit_new_mob(lp, second_base, ColdBase::new(), second);
                 let anvil_base = EntityBase::new(
                     EntityId::new(225050).unwrap(),
@@ -1467,19 +1515,27 @@ fn borrowed_pufferfish_posts_before_poison_and_the_next_sting() {
                     Vec3::new(1.5, 80.0, 1.5),
                 );
                 puffer.extra.size = 2;
-                puffer.no_ai = true;
-                puffer.no_gravity = true;
                 let age = puffer.age;
-                game.admit_new_mob(lp, puffer_base, ColdBase::new(), puffer);
+                let mut puffer_synced = MobSyncedWork::for_mob(&puffer, None);
+                puffer_synced.set_no_ai(true);
+                puffer_synced.set_no_gravity(true);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    puffer_base,
+                    ColdBase::new(),
+                    puffer,
+                    &puffer_synced,
+                );
                 for (id, x) in [(first, 1.25), (second, 1.75)] {
-                    let (mut pig, pig_base) =
+                    let (pig, pig_base) =
                         mob_at(game, id, "minecraft:pig", Vec3::new(x, 80.0, 1.5));
-                    pig.no_ai = true;
-                    pig.no_gravity = true;
+                    let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
+                    pig_synced.set_no_ai(true);
+                    pig_synced.set_no_gravity(true);
                     if id == first {
-                        pig.health = 0.5;
+                        pig_synced.set_health(0.5);
                     }
-                    game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
+                    game.admit_new_mob_with_synced(lp, pig_base, ColdBase::new(), pig, &pig_synced);
                 }
 
                 game.tick_creature_entities(lp).unwrap();
@@ -1496,8 +1552,10 @@ fn borrowed_pufferfish_posts_before_poison_and_the_next_sting() {
                         FishTickPost(vec![(120, 0)])
                     ]
                 );
-                let revived = mob_ref(lp, first);
-                assert!(revived.alive(), "the death veto revived the first victim");
+                assert!(
+                    mob_synced(lp, first).alive(),
+                    "the death veto revived the first victim"
+                );
                 let puffer = mob_ref(lp, fish);
                 assert_eq!(
                     puffer.age,
@@ -1634,7 +1692,8 @@ fn borrowed_bee_posts_at_both_server_ai_hurts() {
                 lp.common.lv.world.set(1, 80, 1, water).unwrap();
                 let (mut body, body_base) =
                     mob_at(game, id, "minecraft:bee", Vec3::new(1.5, 80.0, 1.5));
-                body.health = 0.5;
+                let mut body_synced = MobSyncedWork::for_mob(&body, None);
+                body_synced.set_health(0.5);
                 body.ai.goals.clear();
                 body.ai.targets.clear();
                 bee::set_has_stung(&mut body, !snapshot);
@@ -1647,9 +1706,9 @@ fn borrowed_bee_posts_at_both_server_ai_hurts() {
                     let departed = Some(Who::Mob(id + 1));
                     bee.angry_at = departed;
                     bee.anger_end = game.level_data.game_time + 100;
-                    body.set_target(&body_base, departed);
+                    body.set_target(&body_base, body_synced.read(), departed);
                 }
-                game.admit_new_mob(lp, body_base, ColdBase::new(), body);
+                game.admit_new_mob_with_synced(lp, body_base, ColdBase::new(), body, &body_synced);
                 game.entity_section_joined(lp, id, [1.5, 80.0, 1.5]);
 
                 game.tick_creature_entities(lp).unwrap();
@@ -1734,13 +1793,15 @@ fn borrowed_base_tick_damage_settles_before_the_next_mob_tick() {
                         },
                         first_at,
                     );
-                    let (mut second, second_base) =
+                    let (second, second_base) =
                         mob_at(game, 225044, "minecraft:axolotl", Vec3::new(3.0, 80.0, 1.0));
-                    first.health = 0.5;
+                    let mut first_synced = MobSyncedWork::for_mob(&first, None);
+                    let mut second_synced = MobSyncedWork::for_mob(&second, None);
+                    first_synced.set_health(0.5);
                     match hazard {
                         "burn" => first_base.fire_ticks = 20,
-                        "effect" => first.add_effect("wither", 40, 0),
-                        "contact" => first.no_ai = true,
+                        "effect" => first.add_effect(&mut first_synced, "wither", 40, 0),
+                        "contact" => first_synced.set_no_ai(true),
                         "dolphin dry-out" => {
                             let stone = game
                                 .pack
@@ -1752,15 +1813,27 @@ fn borrowed_base_tick_damage_settles_before_the_next_mob_tick() {
                             // Travel lands on stone before dry-out, with no gravity
                             // or AI speed to change the settled velocity again.
                             first_base.velocity = Vec3::new(0.0, -0.1, 0.0);
-                            first.no_gravity = true;
+                            first_synced.set_no_gravity(true);
                             first.attrs.speed = 0.0;
                             first.extra.counter = 1;
                         }
-                        _ => first.air = -19,
+                        _ => first_synced.set_air(-19),
                     }
-                    second.air = -19;
-                    game.admit_new_mob(lp, first_base, ColdBase::new(), first);
-                    game.admit_new_mob(lp, second_base, ColdBase::new(), second);
+                    second_synced.set_air(-19);
+                    game.admit_new_mob_with_synced(
+                        lp,
+                        first_base,
+                        ColdBase::new(),
+                        first,
+                        &first_synced,
+                    );
+                    game.admit_new_mob_with_synced(
+                        lp,
+                        second_base,
+                        ColdBase::new(),
+                        second,
+                        &second_synced,
+                    );
                     game.tick_creature_entities(lp).unwrap();
                     assert_eq!(
                         *trace.heard.lock().unwrap(),
@@ -2129,19 +2202,27 @@ fn borrowed_mob_landing_posts_before_the_travel_tail() {
                     mob_at(game, id, "minecraft:pig", Vec3::new(1.5, 64.125, 1.5));
                 pig_base.velocity.y = -0.5;
                 pig.fall_distance = 6.0;
-                pig.health = 0.5;
                 pig.ai.goals = Default::default();
                 pig.ai.targets = Default::default();
-                game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
+                let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
+                pig_synced.set_health(0.5);
+                game.admit_new_mob_with_synced(lp, pig_base, ColdBase::new(), pig, &pig_synced);
                 game.entity_section_joined(lp, id, [1.5, 64.125, 1.5]);
-                let (mut drying, drying_base) = mob_at(
+                let (drying, drying_base) = mob_at(
                     game,
                     next_hit,
                     "minecraft:axolotl",
                     Vec3::new(3.5, 64.125, 1.5),
                 );
-                drying.air = -19;
-                game.admit_new_mob(lp, drying_base, ColdBase::new(), drying);
+                let mut drying_synced = MobSyncedWork::for_mob(&drying, None);
+                drying_synced.set_air(-19);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    drying_base,
+                    ColdBase::new(),
+                    drying,
+                    &drying_synced,
+                );
 
                 game.tick_creature_entities(lp).unwrap();
 
@@ -2337,11 +2418,12 @@ fn a_dolphin_goal_move_posts_before_the_next_goal() {
                 let (mut mover, mut mover_base) = mob_at(game, id, kind, Vec3::new(1.5, 80.0, 1.5));
                 mover_base.velocity.y = -0.5;
                 mover.fall_distance = 6.0;
-                mover.health = 0.5;
+                let mut mover_synced = MobSyncedWork::for_mob(&mover, None);
+                mover_synced.set_health(0.5);
                 mover.ai.goals.clear();
                 mover.ai.targets.clear();
                 if breath {
-                    mover.air = 20;
+                    mover_synced.set_air(20);
                     if !target {
                         mover.ai.goals.add(0, BreathAir::default());
                     }
@@ -2358,7 +2440,13 @@ fn a_dolphin_goal_move_posts_before_the_next_goal() {
                         target: false,
                     },
                 );
-                game.admit_new_mob(lp, mover_base, ColdBase::new(), mover);
+                game.admit_new_mob_with_synced(
+                    lp,
+                    mover_base,
+                    ColdBase::new(),
+                    mover,
+                    &mover_synced,
+                );
                 game.entity_section_joined(lp, id, [1.5, 80.0, 1.5]);
                 if target {
                     let handle = game.mob(lp, game.entity(lp, id).unwrap()).unwrap();
@@ -2844,9 +2932,9 @@ fn arrow_hits_name_the_projectile_on_players_mobs_and_the_dragon() {
                     }
                     Who::Mob(_) => {
                         if owner.is_some() && !gone {
-                            assert_eq!(mob_ref(lp, 43).health, 9.0);
+                            assert_eq!(mob_synced(lp, 43).health(), 9.0);
                         } else {
-                            assert!(mob_ref(lp, 43).health < 9.0);
+                            assert!(mob_synced(lp, 43).health() < 9.0);
                         }
                     }
                 }
@@ -2950,7 +3038,7 @@ fn guest_projectile_uses_current_main_hand_or_none_after_departure() {
                         },
                     )
                     .unwrap();
-                    let health = mob_ref(lp, 43).health;
+                    let health = mob_synced(lp, 43).health();
                     if gone {
                         assert!(health < 9.0);
                     } else {
@@ -3073,7 +3161,7 @@ fn a_mob_blast_keeps_its_direct_entity_and_centre() {
             game.explode(lp, Some(42), [0.0, 0.0, 0.0], 3.0, blast)
                 .unwrap();
             lp.pl.combat.0.explosion_source = None;
-            assert!(mob_ref(lp, 43).health < 10.0);
+            assert!(mob_synced(lp, 43).health() < 10.0);
         });
     });
     assert_eq!(

@@ -103,7 +103,9 @@ fn drop_pig(x: f64) -> (f32, Option<[i32; 3]>, f64) {
             .expect("the pig");
         assert!(pig.ground.on_ground, "the pig has landed");
         let support = pig.ground.supporting_block.map(|p| [p.x, p.y, p.z]);
-        let health = pig.health;
+        let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+            .unwrap()
+            .health();
         let base = lp.common.lv.store.base(pig_key).unwrap();
         let (y, id) = (base.position().y, base.id.get());
         let handle = game.entity(lp, id).expect("the landed pig's live handle");

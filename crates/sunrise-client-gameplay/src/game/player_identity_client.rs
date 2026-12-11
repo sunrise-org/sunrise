@@ -5,6 +5,7 @@ impl ClientGame<'_> {
     pub fn remove_local_player_body(&mut self, lp: &mut crate::game::ClientTurn) {
         self.side_remove_local_player_body(lp);
         self.client.player_model = None;
+        self.client.player_model_synced = None;
     }
 }
 

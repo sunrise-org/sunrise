@@ -7,7 +7,7 @@ use sunrise_core::{
     random::{EntityRandom, LegacyRandom, RandomSource},
 };
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::mobs::{Mob, MobEvent};
+use sunrise_sim::mobs::{Mob, MobEvent, MobSyncedWork};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -221,7 +221,8 @@ fn an_infested_endermans_silverfish_come_out_where_it_was_hurt() {
     game.with_turn(|game, lp| {
         let hurt = |seed| {
             let mut mob = enderman(game, seed);
-            mob.add_effect("minecraft:infested", 200, 0);
+            let mut synced = MobSyncedWork::for_mob(&mob, None);
+            mob.add_effect(&mut synced, "minecraft:infested", 200, 0);
             let mut level = sunrise_sim::health::TestLevel::new(0);
             let mut base = EntityBase::new(
                 EntityId::new(1).unwrap(),
@@ -232,22 +233,30 @@ fn an_infested_endermans_silverfish_come_out_where_it_was_hurt() {
             );
             mob.damage(
                 &mut base,
+                &mut synced,
                 &mut level.level(),
                 1.0,
                 sunrise_sim::mobs::Damage::of(sunrise_sim::mobs::DamageKind::Generic),
             );
-            mob
+            (mob, synced)
         };
-        let mob = (0..10_000)
+        let (mob, synced) = (0..10_000)
             .map(hurt)
-            .find(|m| {
+            .find(|(m, _)| {
                 m.extra.counter2 == 1
                     && m.outbox
                         .iter()
                         .any(|e| matches!(e, MobEvent::Infested { .. }))
             })
             .expect("no seed spawns silverfish and teleports");
-        admit_mob(game, lp, 600, at, mob);
+        let base = EntityBase::new(
+            EntityId::new(600).unwrap(),
+            mob.kind.type_key,
+            [0, 0, 0, 600],
+            at,
+            DEFAULT_MAX_AIR,
+        );
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
         game.settle_hurt_teleports(lp).unwrap();
         assert!(
             position_of(lp, 600).distance(at) > 3.0,
@@ -436,6 +445,7 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
         let mut mob = shulker(game, seed);
         // What `after_hurt` leaves for a low-health teleport.
         mob.extra.flag = true;
+        let mut synced = MobSyncedWork::for_mob(&mob, None);
         let uuid = game.level.player_uuid;
         let rides = sunrise_gameplay::game::server_side::ServerAtRef {
             g: &*game,
@@ -449,9 +459,11 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
             .iter()
             .filter_map(|(key, m)| {
                 let base = lp.common.lv.store.base(key)?;
+                let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)?;
                 Some(sunrise_gameplay_common::game::creatures::seen(
                     m,
                     base,
+                    synced,
                     &rides,
                     uuid,
                     game.items(),
@@ -473,6 +485,7 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
             sunrise_sim::mobs::shulker::run_pending_teleports(
                 &mut mob,
                 &mut base,
+                &mut synced,
                 &world,
                 &mut level_random,
                 &mut events,
@@ -511,7 +524,7 @@ fn a_teleporting_shulker_posts_teleport_where_it_stood() {
             sound < teleport && teleport < level,
             "seed {seed}: the game event is not between the sound and level event: {events:?}"
         );
-        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
         sunrise_gameplay_common::game::side_ops::events::TEST_POSTED_EVENTS
             .with(|events| *events.borrow_mut() = Some(Vec::new()));
         game.handle_mob_events(lp, events).unwrap();

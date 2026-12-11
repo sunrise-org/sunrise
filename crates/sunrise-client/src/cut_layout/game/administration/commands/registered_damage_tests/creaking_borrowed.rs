@@ -9,8 +9,9 @@ use sunrise_core::random::{LegacyRandom, RandomSource};
 use sunrise_gameplay_common::game::GameGameExt1;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 use sunrise_level::{brewing, containers::BlockEntity};
-use sunrise_sim::mobs::{Who, creaking};
+use sunrise_sim::mobs::{MobSyncedRef, Who, creaking, mob_synced_ref};
 use sunrise_sim::store::base::EntityBase;
+use sunrise_sim::store::key::EntityKey;
 use {
     sunrise_gameplay::game::native_entity_refs::tests::run_fresh_cases,
     sunrise_gameplay::game::native_entity_refs::tests::with_game,
@@ -25,6 +26,17 @@ const FINAL_HURT: &str = "watch:final_hurt";
 fn base_of(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<&EntityBase> {
     let key = lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()?;
     lp.common.lv.store.base(key)
+}
+
+fn key_of(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> Option<EntityKey> {
+    lp.common.lv.store.by_id(EntityId::new(id)?)?.entity_key()
+}
+
+fn synced_of(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    id: u32,
+) -> Option<MobSyncedRef<'_>> {
+    mob_synced_ref(&lp.common.lv.store, key_of(lp, id)?)
 }
 
 #[derive(Clone, Copy)]
@@ -282,9 +294,12 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 let peer = game
                     .spawn_mob_raw(lp, "minecraft:pig", [5.65, 64.0, 4.5], true)
                     .unwrap();
-                let pig = game.mob_object_mut(lp, peer).unwrap();
-                pig.no_ai = true;
-                pig.no_gravity = true;
+                let peer_key = key_of(lp, peer).unwrap();
+                game.with_mob_synced(lp, peer_key, |w| {
+                    w.set_no_ai(true);
+                    w.set_no_gravity(true);
+                })
+                .unwrap();
                 let pig_bounds = game
                     .mob_object(lp, peer)
                     .unwrap()
@@ -307,10 +322,10 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                     .unwrap();
                 let creaking = game.mob_object_mut(lp, mob).unwrap();
                 creaking.random = LegacyRandom::new(seed);
-                // Keep authoritative travel but skip brain/navigation draws so
-                // the ambient and cramming rolls are the only mob RNG work.
-                creaking.no_ai = false;
+                // Keep authoritative travel but skip brain/navigation draws so the cramming rolls are the only RNG work.
                 creaking.ai.ai_paused = true;
+                let creaking_key = key_of(lp, mob).unwrap();
+                game.with_mob_synced(lp, creaking_key, |w| w.set_no_ai(false)).unwrap();
                 game.entity(lp, mob)
                     .unwrap()
                     .set_delta_movement(
@@ -320,14 +335,17 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                     .unwrap();
                 Some(peer)
             } else if let Some(edit) = effect_edit {
-                let creaking = game.mob_object_mut(lp, mob).unwrap();
-                creaking.add_effect("minecraft:speed", 40, 0);
-                if matches!(edit, EffectEdit::ReplaceRegistered) {
-                    creaking.add_effect(FINAL_HURT, 1, 3);
-                } else {
-                    creaking.add_effect("minecraft:instant_damage", 1, 0);
-                }
-                creaking.add_effect("minecraft:fire_resistance", 40, 0);
+                let creaking_key = key_of(lp, mob).unwrap();
+                game.with_mob_turn(lp, creaking_key, |t| {
+                    t.mob.add_effect(t.synced, "minecraft:speed", 40, 0);
+                    if matches!(edit, EffectEdit::ReplaceRegistered) {
+                        t.mob.add_effect(t.synced, FINAL_HURT, 1, 3);
+                    } else {
+                        t.mob.add_effect(t.synced, "minecraft:instant_damage", 1, 0);
+                    }
+                    t.mob.add_effect(t.synced, "minecraft:fire_resistance", 40, 0);
+                })
+                .unwrap();
                 None
             } else if case == "sting" {
                 for command in [
@@ -423,7 +441,7 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                 base_of(lp, mob).unwrap().position(),
                 base_of(lp, mob).unwrap().velocity
             );
-            assert_eq!(creaking.alive(), case != "mismatched_protector");
+            assert_eq!(synced_of(lp, mob).unwrap().alive(), case != "mismatched_protector");
             if let Some(edit) = effect_edit {
                 let duration = |id| {
                     creaking
@@ -475,10 +493,13 @@ pub(crate) fn run_borrowed_creaking_hurt_finishes_before_the_tick_continues() {
                     game.mob_object(lp,game.mob_by_uuid(lp, [86, 0, 0, uuid]).unwrap())
                         .unwrap()
                 };
-                assert_eq!(pig(3).health, 10.0, "the newly allied pig is not stung");
+                let pig_synced = |uuid| {
+                    synced_of(lp, game.mob_by_uuid(lp, [86, 0, 0, uuid]).unwrap()).unwrap()
+                };
+                assert_eq!(pig_synced(3).health(), 10.0, "the newly allied pig is not stung");
                 assert_eq!(poison(pig(3)), None);
                 assert_eq!(
-                    pig(4).health,
+                    pig_synced(4).health(),
                     8.0,
                     "the later touch reads the new puff state"
                 );

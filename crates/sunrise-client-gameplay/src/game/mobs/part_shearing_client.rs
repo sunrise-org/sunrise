@@ -22,7 +22,7 @@ impl ClientGame<'_> {
         shears: &ItemStack,
     ) -> Option<((usize, usize), bool)> {
         let mob = lp.common.lv.bodies.mobs.get(key)?;
-        if !mob.alive() {
+        if !sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?.alive() {
             return None;
         }
         let kind = std::sync::Arc::clone(&mob.kind);

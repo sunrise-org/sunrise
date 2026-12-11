@@ -1,5 +1,5 @@
 //! `LivingEntity.die`'s drops around the game's loot rolls: `death_prelude` before them, `finish_death` after.
-use super::{Mob, Species, equine, gear, raider};
+use super::{Mob, MobSyncedWork, Species, equine, gear, raider};
 use crate::items::ItemStack;
 use std::sync::Arc;
 use sunrise_core::{
@@ -314,6 +314,7 @@ pub struct EquipmentChoice<'a> {
 /// `LivingEntity.die` after the loot rolls: `out` holds the prelude's and the tables' drops. `Mob.dropCustomDeathLoot` (each slot's chance, roll and clear, in order) runs when a table rolled, then the species' extra item drops. Experience is independent of loot (`experience_reward`).
 pub fn finish_death(
     m: &mut Mob,
+    synced: &mut MobSyncedWork,
     prelude: DeathPrelude,
     mut out: Vec<Drop>,
     table_rolled: bool,
@@ -362,9 +363,13 @@ pub fn finish_death(
         }
         // Enderman.dropCustomDeathLoot: after Monster's, the carried block.
         if s == Species::Enderman
-            && let Some(state) = m.extra.carried
+            && let Some(state) = synced
+                .read()
+                .species()
+                .and_then(|slots| slots.carried())
+                .flatten()
         {
-            out.push(Drop::CarriedBlock(state));
+            out.push(Drop::CarriedBlock(BlockStateId(state.0 as u32)));
         }
         // WitherBoss.dropCustomDeathLoot: the star is spawned, then `setExtendedLifetime` gives it `age = -6000`, so it outlives the 6000-tick age discard by another 6000 ticks.
         if s == Species::Wither {
@@ -406,9 +411,11 @@ pub fn finish_death(
                 .cloned()
                 .map(Drop::Item),
         );
-        if m.extra.chested {
+        if synced.read().species().and_then(|slots| slots.chested()) == Some(true) {
             out.push(Drop::Item(ItemStack::new("minecraft:chest", 1)));
-            m.extra.chested = false;
+            if let Some(slots) = synced.species_mut() {
+                slots.set_chested(false);
+            }
         }
     }
     out
@@ -516,9 +523,19 @@ mod tests {
     }
 
     fn dies(m: &mut Mob, player_killed: bool, equipment: &mut Plain) -> Vec<Drop> {
+        let mut synced = MobSyncedWork::for_mob(m, None);
         let mut prelude = death_prelude(m);
         let out = std::mem::take(&mut prelude.drops);
-        finish_death(m, prelude, out, true, player_killed, false, equipment)
+        finish_death(
+            m,
+            &mut synced,
+            prelude,
+            out,
+            true,
+            player_killed,
+            false,
+            equipment,
+        )
     }
 
     fn dropped(out: &[Drop], item: &str) -> bool {

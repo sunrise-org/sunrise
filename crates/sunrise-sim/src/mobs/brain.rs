@@ -157,12 +157,12 @@ impl Sink {
             f64::from(target.pos[1]),
             f64::from(target.pos[2]) + 0.5,
         ];
-        let mut moving = m.nav_move_to(cx.base, cx.w, at, target.speed);
+        let mut moving = m.nav_move_to(cx.base, cx.synced.read(), cx.w, at, target.speed);
         if !moving {
             // A partial step toward it (`DefaultRandomPos.getPosTowards`).
             moving = m
                 .default_random_pos_towards(cx.base, cx.w, 10, 7, at, std::f64::consts::FRAC_PI_2)
-                .is_some_and(|p| m.nav_move_to(cx.base, cx.w, p, target.speed));
+                .is_some_and(|p| m.nav_move_to(cx.base, cx.synced.read(), cx.w, p, target.speed));
         }
         if moving {
             self.until = Some(now + duration(m, self.min, self.max));

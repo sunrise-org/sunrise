@@ -170,13 +170,26 @@ fn spectated_player_fov_uses_their_own_attributes_and_item_use() {
         sync_spectated_movement_speed(game, lp);
         let key = game.client.replicas.key_by_wire_i32(31).unwrap();
         let m = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-        m.extra.sprinting = true;
         m.extra.using_item = 11;
-        m.extra.using_off_hand = true;
         m.set_equipment_stack(
             sunrise_items::equipment::OFFHAND,
             Some(ItemStack::new("minecraft:spyglass", 1)),
         );
+        let store = &game.client.replica_store;
+        let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+            store.base(key).unwrap(),
+            store.cold(key).unwrap(),
+            store.body(key).unwrap(),
+        )
+        .unwrap();
+        work.set_sprinting(true);
+        work.set_using_off_hand(true);
+        let mut edit = game.client.replica_store.edit();
+        let mut synced = edit
+            .synced(sunrise_sim::store::occupant::ClientOccupant(key))
+            .unwrap();
+        work.write_back(lp.common.lv.bodies.mobs.get(key).unwrap(), &mut synced);
+        edit.commit();
 
         game.client.view.fov_modifier = 1.0;
         game.client.camera_type = CameraType::FirstPerson;

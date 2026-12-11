@@ -59,13 +59,9 @@ fn loaded_mob_arrow_predicate_survives_model_and_controls_actual_block_hit() {
             .find(|&id| sunrise_gameplay_common::game::commands_common::entity_uuid_of(&lp.common.lv.store, id) == Some([197, 0, 0, 1]))
             .unwrap();
         assert_eq!(
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get(entity_key(lp, owner).unwrap())
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, owner).unwrap())
                 .unwrap()
-                .health,
+                .health(),
             10.0
         );
         let clock = game.level_data.game_time;

@@ -13,7 +13,7 @@
 //! `RunOne` shuffles with a random of its own, seeded with the brain's
 //! shuffle seed.
 use super::{
-    Mob, MobEvent, MobWorld, TargetChange, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, TargetChange, Who,
     brain::Timed,
     goals::Cx,
     path::Path,
@@ -382,6 +382,7 @@ fn activities(seed: i64) -> Vec<Entry> {
 /// What behaviours read and emit during a brain tick.
 pub struct Bx<'a, 'w, 'l> {
     pub base: &'a mut EntityBase,
+    pub synced: &'a mut MobSyncedWork,
     pub w: &'a MobWorld<'w>,
     pub level: &'a mut DamageLevel<'l>,
     pub events: &'a mut Vec<MobEvent>,
@@ -416,6 +417,7 @@ pub(super) fn mem_ref(m: &Mob) -> Option<&Memories> {
 pub fn tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -425,13 +427,14 @@ pub fn tick(
     }
     // forgetOutdatedMemories
     mem(m).tick();
-    tick_sensors(m, base, w);
+    tick_sensors(m, base, synced.read(), w);
     let Some(st) = m.extra.warden.as_mut() else {
         return;
     };
     let mut list = std::mem::take(&mut st.brain.list);
     let mut cx = Bx {
         base,
+        synced,
         w,
         level,
         events,
@@ -459,7 +462,7 @@ pub fn tick(
 
 // ---- Sensors ------------------------------------------------------------
 
-fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn tick_sensors(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     for i in 0..2 {
         let fire = {
             let b = &mut m.extra.warden.as_mut().expect("a warden").brain;
@@ -473,7 +476,7 @@ fn tick_sensors(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
         };
         if fire {
             if i == 0 {
-                sense_players(m, base, w);
+                sense_players(m, base, synced, w);
             } else {
                 sense_entities(m, base, w);
             }
@@ -495,7 +498,7 @@ fn targetable(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     }
 }
 /// `PlayerSensor`.
-fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn sense_players(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
         .selected_player()
@@ -509,7 +512,7 @@ fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     let attackable: Vec<Who> = visible
         .iter()
         .copied()
-        .filter(|_| m.can_target_player(base, w, range, true))
+        .filter(|_| m.can_target_player(base, synced, w, range, true))
         .collect();
     let mm = mem(m);
     mm.nearest_players.set_list(players);
@@ -625,11 +628,12 @@ pub(super) fn set_disturbance(m: &mut Mob, base: &EntityBase, w: &MobWorld, posi
 pub(super) fn set_attack_target(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     target: warden::AttackTarget,
 ) {
     let before = w.selected_player_identity();
-    let TargetChange::Set(chosen) = w.change_target(m, base, true, Some(target.who)) else {
+    let TargetChange::Set(chosen) = w.change_target(m, base, synced, true, Some(target.who)) else {
         return;
     };
     let after = w.selected_player_identity();
@@ -669,14 +673,14 @@ fn same_path(a: Option<&Path>, b: Option<&Path>) -> bool {
 }
 /// `Entity.playSound`: nothing from a silent warden.
 fn sound(
-    m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     name: &'static str,
     volume: f32,
     pitch: f32,
     events: &mut Vec<MobEvent>,
 ) {
-    if !m.silent {
+    if !synced.silent() {
         events.push(MobEvent::Sound(
             name,
             base.position().components(),
@@ -791,7 +795,7 @@ impl B {
                 let Ok(random) = cx.level.random() else {
                     return false;
                 };
-                e.try_start(m, cx.base, cx.w, random, cx.now)
+                e.try_start(m, cx.base, cx.synced.read(), cx.w, random, cx.now)
             }
             B::Swim(t) => {
                 if !swim_condition(m) {
@@ -841,7 +845,17 @@ impl B {
                 };
                 let reached = reached(m, cx.base, cx.w, &walk);
                 if !reached
-                    && compute_path(m, cx.base, cx.w, cx.now, &walk, path, speed, cant_reach)
+                    && compute_path(
+                        m,
+                        cx.base,
+                        cx.synced.read(),
+                        cx.w,
+                        cx.now,
+                        &walk,
+                        path,
+                        speed,
+                        cant_reach,
+                    )
                 {
                     *last_target = walk.target.block(cx.w);
                     if !cx.begin(t) {
@@ -868,7 +882,14 @@ impl B {
                     return false;
                 }
                 warden::set_pose(m, Pose::Emerging);
-                sound(m, cx.base, "entity.warden.emerge", 5.0, 1.0, cx.events);
+                sound(
+                    cx.base,
+                    cx.synced.read(),
+                    "entity.warden.emerge",
+                    5.0,
+                    1.0,
+                    cx.events,
+                );
                 true
             }
             // ForceUnmount: `Warden.canRide` is false, but `/ride` and a
@@ -905,9 +926,23 @@ impl B {
                 }
                 if m.ground.on_ground {
                     warden::set_pose(m, Pose::Digging);
-                    sound(m, cx.base, "entity.warden.dig", 5.0, 1.0, cx.events);
+                    sound(
+                        cx.base,
+                        cx.synced.read(),
+                        "entity.warden.dig",
+                        5.0,
+                        1.0,
+                        cx.events,
+                    );
                 } else {
-                    sound(m, cx.base, "entity.warden.agitated", 5.0, 1.0, cx.events);
+                    sound(
+                        cx.base,
+                        cx.synced.read(),
+                        "entity.warden.agitated",
+                        5.0,
+                        1.0,
+                        cx.events,
+                    );
                     // `stop` without `doStop`: discarded, still running.
                     m.removed = true;
                 }
@@ -1024,7 +1059,14 @@ impl B {
                 if !cx.begin(t) {
                     return false;
                 }
-                sound(m, cx.base, "entity.warden.sniff", 5.0, 1.0, cx.events);
+                sound(
+                    cx.base,
+                    cx.synced.read(),
+                    "entity.warden.sniff",
+                    5.0,
+                    1.0,
+                    cx.events,
+                );
                 true
             }
             B::Roar(t) => {
@@ -1044,7 +1086,16 @@ impl B {
                 // BehaviorUtils.lookAtEntity
                 mm.look_target.set(Tracker::Entity(target, true));
                 warden::set_pose(m, Pose::Roaring);
-                warden::increase_anger(m, cx.base, cx.w, Some(target), 20, false, cx.events);
+                warden::increase_anger(
+                    m,
+                    cx.base,
+                    cx.synced.read(),
+                    cx.w,
+                    Some(target),
+                    20,
+                    false,
+                    cx.events,
+                );
                 true
             }
             B::DigCooldownSetter(r) => one(r, || {
@@ -1061,7 +1112,9 @@ impl B {
                 if can && alive && angry {
                     return true;
                 }
-                if let TargetChange::Set(replacement) = cx.w.change_target(m, cx.base, true, None) {
+                if let TargetChange::Set(replacement) =
+                    cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
+                {
                     // WardenAi.onTargetInvalid
                     if !can && let Some(st) = m.extra.warden.as_mut() {
                         st.anger.clear(target);
@@ -1101,7 +1154,7 @@ impl B {
                 let in_reach = mem(m).visible_mobs.present()
                     && visible_contains(m, base, w, target)
                     && w.target_info(target)
-                        .is_some_and(|t| m.within_melee_range(base, w, &t));
+                        .is_some_and(|t| m.within_melee_range(base, cx.synced.read(), w, &t));
                 let mm = mem(m);
                 if in_reach {
                     mm.walk_target.clear();
@@ -1144,8 +1197,8 @@ impl B {
                     at: cx.base.position().components(),
                 });
                 sound(
-                    m,
                     cx.base,
+                    cx.synced.read(),
                     "entity.warden.sonic_charge",
                     3.0,
                     1.0,
@@ -1165,14 +1218,14 @@ impl B {
                 let Some(info) = w.target_info(target) else {
                     return false;
                 };
-                if !(m.within_melee_range(cx.base, w, &info)
+                if !(m.within_melee_range(cx.base, cx.synced.read(), w, &info)
                     && visible_contains(m, cx.base, w, target))
                 {
                     return false;
                 }
                 mem(m).look_target.set(Tracker::Entity(target, true));
                 m.swing();
-                warden::do_hurt_target(m, cx.base, target, w, cx.level, cx.events);
+                warden::do_hurt_target(m, cx.base, cx.synced, target, w, cx.level, cx.events);
                 mem(m)
                     .attack_cooling_down
                     .set_ttl(true, MELEE_ATTACK_COOLDOWN);
@@ -1185,7 +1238,7 @@ impl B {
     fn tick_or_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
         let now = cx.now;
         match self {
-            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.w, cx.now),
+            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.synced.read(), cx.w, cx.now),
             B::Swim(t) => {
                 if now > t.end || !swim_condition(m) {
                     self.do_stop(m, cx);
@@ -1234,7 +1287,17 @@ impl B {
                     && let Some(walk) = mem(m).walk_target.value()
                     && let Some(now_target) = walk.target.block(cx.w)
                     && dist_sqr(now_target, last) > 4
-                    && compute_path(m, cx.base, cx.w, cx.now, &walk, path, speed, cant_reach)
+                    && compute_path(
+                        m,
+                        cx.base,
+                        cx.synced.read(),
+                        cx.w,
+                        cx.now,
+                        &walk,
+                        path,
+                        speed,
+                        cant_reach,
+                    )
                 {
                     *last_target = Some(now_target);
                     mem(m).path.set_opt(path.clone());
@@ -1278,7 +1341,14 @@ impl B {
                 if !mm.roar_sound_delay.present() && !mm.roar_sound_cooldown.present() {
                     mm.roar_sound_cooldown
                         .set_ttl((), i64::from(ROAR_DURATION) - ROAR_SOUND_DELAY);
-                    sound(m, cx.base, "entity.warden.roar", 3.0, 1.0, cx.events);
+                    sound(
+                        cx.base,
+                        cx.synced.read(),
+                        "entity.warden.roar",
+                        3.0,
+                        1.0,
+                        cx.events,
+                    );
                 }
             }
             B::SonicBoom(t) => {
@@ -1286,7 +1356,7 @@ impl B {
                     self.do_stop(m, cx);
                     return;
                 }
-                warden::tick_sonic_boom(m, cx.base, cx.w, cx.events);
+                warden::tick_sonic_boom(m, cx.base, cx.synced.read(), cx.w, cx.events);
             }
             // OneShot.tickOrStop: they stop the tick they ran.
             _ => self.do_stop(m, cx),
@@ -1296,7 +1366,7 @@ impl B {
     /// `BehaviorControl.doStop`.
     fn do_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
         match self {
-            B::Mod(e) => e.do_stop(m, cx.base, cx.w),
+            B::Mod(e) => e.do_stop(m, cx.base, cx.synced.read(), cx.w),
             B::Swim(t) | B::ForceUnmount(t) | B::DoNothing(t) => t.running = false,
             B::LookAtTargetSink(t) => {
                 t.running = false;
@@ -1349,7 +1419,16 @@ impl B {
                     && let Some(info) = w.target_info(entity)
                 {
                     if closer_than(cx.base, info.position, 6.0, 20.0) {
-                        warden::increase_anger(m, cx.base, w, Some(entity), 35, true, cx.events);
+                        warden::increase_anger(
+                            m,
+                            cx.base,
+                            cx.synced.read(),
+                            w,
+                            Some(entity),
+                            35,
+                            true,
+                            cx.events,
+                        );
                     }
                     if !mem(m).disturbance_location.present() {
                         set_disturbance(m, cx.base, w, block_of(info.position));
@@ -1366,6 +1445,7 @@ impl B {
                     set_attack_target(
                         m,
                         cx.base,
+                        cx.synced.read(),
                         cx.w,
                         warden::AttackTarget::new(target, player_id),
                     );
@@ -1406,12 +1486,14 @@ fn swim_condition(m: &Mob) -> bool {
 /// The `Cx` the mob library's attacks take.
 pub(super) fn cx<'a, 'w, 'l>(
     base: &'a mut EntityBase,
+    synced: &'a mut MobSyncedWork,
     w: &'a MobWorld<'w>,
     level: &'a mut DamageLevel<'l>,
     events: &'a mut Vec<MobEvent>,
 ) -> Cx<'a, 'w, 'l> {
     Cx {
         base,
+        synced,
         w,
         level,
         events,
@@ -1637,8 +1719,8 @@ mod warden_owned_memory_tests {
                 (3, [Some(i64::MAX), Some(i64::MAX)]),
             ] {
                 let raw = input(no_ai, form);
-                let (base, m) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
-                assert_eq!(m.no_ai, no_ai);
+                let (base, m, synced) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
+                assert_eq!(synced.no_ai(), no_ai);
                 assert_eq!(slot_state(&m), expected, "form={form}");
                 let mut stale = raw.clone();
                 put(
@@ -1657,7 +1739,15 @@ mod warden_owned_memory_tests {
                     ]),
                 );
                 for source in [None, Some(&raw), Some(&stale)] {
-                    let saved = mob_to_nbt(&m, &base, source, None, |_| None, &Default::default());
+                    let saved = mob_to_nbt(
+                        &m,
+                        &base,
+                        synced.read(),
+                        source,
+                        None,
+                        |_| None,
+                        &Default::default(),
+                    );
                     assert_saved(&saved, expected);
                     if source.is_some() {
                         assert_eq!(saved.get("audit:keep"), Some(&Tag::Int(42)));
@@ -1688,13 +1778,21 @@ mod warden_owned_memory_tests {
                 "Brain",
                 Tag::compound([("memories", Tag::compound([(key, unit)]))]),
             );
-            let (base, mut mob) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
+            let (base, mut mob, synced) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
             let saved = |mob: &Mob, base: &EntityBase| {
-                mob_to_nbt(mob, base, Some(&raw), None, |_| None, &Default::default())
-                    .get("Brain")
-                    .and_then(|b| b.get("memories"))
-                    .and_then(|b| b.get(key))
-                    .cloned()
+                mob_to_nbt(
+                    mob,
+                    base,
+                    synced.read(),
+                    Some(&raw),
+                    None,
+                    |_| None,
+                    &Default::default(),
+                )
+                .get("Brain")
+                .and_then(|b| b.get("memories"))
+                .and_then(|b| b.get(key))
+                .cloned()
             };
             assert_eq!(saved(&mob, &base), Some(entry(loaded)));
             for expected in if loaded.is_some() {
@@ -1711,13 +1809,21 @@ mod warden_owned_memory_tests {
     #[test]
     fn owned_memory_mutations_remove_stale_raw_without_replacing_the_brain() {
         let raw = input(true, 2);
-        let (base, mut m) = mob_from_nbt(&raw, &types(), 92, None).unwrap();
+        let (base, mut m, synced) = mob_from_nbt(&raw, &types(), 92, None).unwrap();
         let listener = m.extra.warden.as_ref().unwrap().vibration.to_nbt();
         let mem = &mut m.extra.warden.as_mut().unwrap().brain.mem;
         mem.is_emerging.clear();
         mem.dig_cooldown.set_ttl((), 7);
         mem.sniff_cooldown.set_ttl((), 17);
-        let saved = mob_to_nbt(&m, &base, Some(&raw), None, |_| None, &Default::default());
+        let saved = mob_to_nbt(
+            &m,
+            &base,
+            synced.read(),
+            Some(&raw),
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert_saved(&saved, [None, Some(7)]);
         assert_eq!(
             saved.get("Brain").and_then(|b| b.get("audit:brain")),
@@ -1749,7 +1855,15 @@ mod warden_owned_memory_tests {
         mem.is_emerging.set(());
         mem.dig_cooldown.clear();
         assert_saved(
-            &mob_to_nbt(&m, &base, Some(&raw), None, |_| None, &Default::default()),
+            &mob_to_nbt(
+                &m,
+                &base,
+                synced.read(),
+                Some(&raw),
+                None,
+                |_| None,
+                &Default::default(),
+            ),
             [Some(i64::MAX), None],
         );
     }
@@ -1775,7 +1889,7 @@ mod warden_owned_memory_tests {
             for no_ai in [false, true] {
                 let mut raw = input(no_ai, 4);
                 put(&mut raw, "Health", Tag::Float(500f32.to_bits()));
-                let (_, mut m) = mob_from_nbt(&raw, &types, 93, None).unwrap();
+                let (_, mut m, mut synced) = mob_from_nbt(&raw, &types, 93, None).unwrap();
                 let mut base = EntityBase::new(
                     mod_api::EntityId::new(93).unwrap(),
                     m.kind.type_key,
@@ -1787,7 +1901,7 @@ mod warden_owned_memory_tests {
                 let mut fixture = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 for tick in 1..=5 {
-                    assert!(m.tick(&mut base, w, &mut fixture.level(), &mut events));
+                    assert!(m.tick(&mut base, &mut synced, w, &mut fixture.level(), &mut events));
                     assert_eq!(m.age, tick as u32);
                     let expected = if no_ai {
                         [Some(2), Some(17)]
@@ -1796,10 +1910,18 @@ mod warden_owned_memory_tests {
                     };
                     assert_eq!(slot_state(&m), expected, "actual tick={tick},NoAI={no_ai}");
                     assert_saved(
-                        &mob_to_nbt(&m, &base, None, None, |_| None, &Default::default()),
+                        &mob_to_nbt(
+                            &m,
+                            &base,
+                            synced.read(),
+                            None,
+                            None,
+                            |_| None,
+                            &Default::default(),
+                        ),
                         expected,
                     );
-                    assert_eq!(m.health, 500.0);
+                    assert_eq!(synced.health(), 500.0);
                 }
                 assert_eq!(loaded, [Some(2), Some(17)]);
             }
@@ -1822,7 +1944,11 @@ mod tests {
             let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
             let mut t =
                 crate::mobs::TestMob::new(1, crate::mobs::sensor_scan_tests::kind(), at, 0.0);
-            let crate::mobs::TestMob { mob: m, base } = &mut t;
+            let crate::mobs::TestMob {
+                mob: m,
+                base,
+                synced,
+            } = &mut t;
             warden::register(m);
             let (mut fixture, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             let mut b = B::ForceUnmount(Timed::new(60, 60));
@@ -1834,6 +1960,7 @@ mod tests {
             {
                 let mut cx = Bx {
                     base,
+                    synced,
                     w,
                     level: &mut fixture.level(),
                     events: &mut events,

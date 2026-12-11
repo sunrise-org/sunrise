@@ -225,9 +225,10 @@ pub mod fake_action_tests {
         lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> f32 {
-        crate::game::native_mob_refs::mob_body(lp, id)
+        crate::game::native_mob_refs::mob_read_row(lp, id)
             .unwrap()
-            .health
+            .synced
+            .health()
     }
     #[cfg(test)]
     #[test]

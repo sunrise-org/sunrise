@@ -706,8 +706,11 @@ pub(crate) mod h255_mob_piston_ground_tests {
                 assert_eq!(lp.common.lv.store.base(main).unwrap().id.get(), id);
                 assert_eq!(game.uuid_for(lp, id), [255, 1, 0, 1]);
                 assert_eq!(lp.common.lv.bodies.mobs.get(main).unwrap().age, age + tick);
-                assert!(lp.common.lv.bodies.mobs.get(main).unwrap().no_ai);
-                assert_eq!(lp.common.lv.bodies.mobs.get(main).unwrap().health, 10.0);
+                assert!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, main).unwrap().no_ai());
+                assert_eq!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, main).unwrap().health(),
+                    10.0
+                );
                 assert_eq!(lp.common.lv.store.base(main).unwrap().velocity, Vec3::ZERO);
                 if lp.common.lv.bodies.mobs.get(main).unwrap().ground.on_ground {
                     failures.push(format!("tick{tick}: actual Mob still grounded"));
@@ -755,7 +758,12 @@ pub(crate) mod h255_mob_piston_ground_tests {
             i32::from(no_ai)
         )));
         let i = mob_key(game, lp, n);
-        assert_eq!(lp.common.lv.bodies.mobs.get(i).unwrap().no_ai, no_ai);
+        assert_eq!(
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, i)
+                .unwrap()
+                .no_ai(),
+            no_ai
+        );
         assert!(lp.common.lv.bodies.mobs.get(i).unwrap().ground.on_ground);
         let id = lp.common.lv.store.base(i).unwrap().id.get();
         assert_eq!(game.uuid_for(lp, id), [255, 1, 0, n]);

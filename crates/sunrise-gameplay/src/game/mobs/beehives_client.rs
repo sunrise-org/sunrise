@@ -1,9 +1,10 @@
 use crate::game::server_side::beehives::GameHive;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use sunrise_core::nbt::Tag;
 use sunrise_core::random::LevelRandom;
 use sunrise_sim::{
     beehive::HiveHost,
-    mobs::{Mob, bee},
+    mobs::{Mob, MobSyncedWork, bee},
     store::{
         base::{EntityBase, RemovalReason},
         cold::ColdBase,
@@ -43,7 +44,7 @@ impl HiveHost for GameHive<'_, '_> {
             let _ = self.game.level_set(&mut *self.lp, at, state);
         }
     }
-    fn load(&mut self, tag: &Tag) -> Option<(EntityBase, Mob)> {
+    fn load(&mut self, tag: &Tag) -> Option<(EntityBase, Mob, MobSyncedWork)> {
         let kind = sunrise_sim::entity_nbt::kind(tag)?;
         if !self.game.items().entity_type_tags.has_flag(
             &kind,
@@ -54,15 +55,16 @@ impl HiveHost for GameHive<'_, '_> {
         let id = self.game.load_mob(&mut *self.lp, tag.clone(), None)?;
         let key = self.game.mob_key_by_id(&*self.lp, id)?;
         let base = *self.lp.common.lv.store.base(key)?;
+        let synced = lend_mob_synced(&self.lp.common.lv.store, key)?;
         self.game
             .edit_server(&mut *self.lp)
             .remove(key, RemovalReason::Discarded);
         let mob = self.lp.common.lv.bodies.mobs.remove(key)?;
-        Some((base, mob))
+        Some((base, mob, synced))
     }
-    fn add(&mut self, base: EntityBase, m: Mob) -> bool {
+    fn add(&mut self, base: EntityBase, m: Mob, synced: MobSyncedWork) -> bool {
         self.game
-            .admit_new_mob(&mut *self.lp, base, ColdBase::new(), m);
+            .admit_new_mob_with_synced(&mut *self.lp, base, ColdBase::new(), m, &synced);
         true
     }
     fn sound(&mut self, name: &'static str, at: [f64; 3]) {

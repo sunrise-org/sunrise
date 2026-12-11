@@ -17,6 +17,7 @@ impl crate::game::ServerGame<'_> {
         from_key: EntityKey,
         from: &Mob,
         from_base: &EntityBase,
+        from_synced: &sunrise_sim::mobs::MobSyncedWork,
         kind: &str,
         params: conversion::Params,
         after: conversion::After,
@@ -31,7 +32,7 @@ impl crate::game::ServerGame<'_> {
             kind,
             params,
             after.pre_checked(),
-            before_travel.then_some((from, from_base)),
+            before_travel.then_some((from, from_base, from_synced.read())),
             |_, _lp, _| {},
         );
     }

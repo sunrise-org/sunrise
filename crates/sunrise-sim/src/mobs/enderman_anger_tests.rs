@@ -41,6 +41,7 @@ fn look_goal_starts(m: &mut crate::mobs::TestMob, world: &MobWorld) -> bool {
     let mut events = Vec::new();
     let mut cx = Cx {
         base: &mut m.base,
+        synced: &mut m.synced,
         w: world,
         level: &mut lr.level(),
         events: &mut events,
@@ -65,11 +66,23 @@ fn an_angry_enderman_takes_its_player_back_on_sight_without_a_stare() {
         let world = world_with_player(w, &m, Vec3::new(6.5, 64.0, 0.5));
         let mut events = Vec::new();
         m.ai.target = Some(Who::Player);
-        ai_step(&mut m.mob, &mut m.base, &world, &mut events);
+        ai_step(
+            &mut m.mob,
+            &mut m.base,
+            m.synced.read(),
+            &world,
+            &mut events,
+        );
         let held = (m.extra.angry_at, m.extra.anger);
         m.ai.target = None;
         for _ in 0..10 {
-            ai_step(&mut m.mob, &mut m.base, &world, &mut events);
+            ai_step(
+                &mut m.mob,
+                &mut m.base,
+                m.synced.read(),
+                &world,
+                &mut events,
+            );
         }
         let after_loss = (m.extra.angry_at, m.extra.anger);
         let angry_retargets = look_goal_starts(&mut m, &world);
@@ -103,7 +116,13 @@ fn an_enderman_calms_down_when_its_anger_runs_out() {
         let world = world_with_player(w, &m, Vec3::new(6.5, 64.0, 0.5));
         m.extra.angry_at = Some(Who::Player);
         m.extra.anger = 1;
-        ai_step(&mut m.mob, &mut m.base, &world, &mut Vec::new());
+        ai_step(
+            &mut m.mob,
+            &mut m.base,
+            m.synced.read(),
+            &world,
+            &mut Vec::new(),
+        );
         out = Some((m.extra.angry_at, look_goal_starts(&mut m, &world)));
     }) {
         return;
@@ -129,6 +148,7 @@ fn an_enderman_keeps_a_target_beyond_its_follow_range() {
         let mut events = Vec::new();
         let mut cx = Cx {
             base: &mut m.base,
+            synced: &mut m.synced,
             w: &world,
             level: &mut lr.level(),
             events: &mut events,

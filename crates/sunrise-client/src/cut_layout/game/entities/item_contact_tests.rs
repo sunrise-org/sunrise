@@ -1354,9 +1354,10 @@ fn step_on_can_hurt_only_living_bodies_on_the_same_block() {
 
                         let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                         let mut pig = sunrise_sim::mobs::Mob::new(kind, 0.0);
-                        pig.no_ai = true;
                         pig.ground.on_ground = true;
-                        let pig_health = pig.health;
+                        let mut pig_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&pig, None);
+                        pig_synced.set_no_ai(true);
+                        let pig_health = pig_synced.health();
                         let pig_base = EntityBase::new(
                             mod_api::EntityId::new(77).unwrap(),
                             pig.kind.type_key,
@@ -1364,7 +1365,13 @@ fn step_on_can_hurt_only_living_bodies_on_the_same_block() {
                             Vec3::new(4.5, 64.0, 4.5),
                             DEFAULT_MAX_AIR,
                         );
-                        let pig_key = game.admit_new_mob(lp, pig_base, ColdBase::new(), pig);
+                        let pig_key = game.admit_new_mob_with_synced(
+                            lp,
+                            pig_base,
+                            ColdBase::new(),
+                            pig,
+                            &pig_synced,
+                        );
                         let spawned = spawn_lent(
                             game,
                             lp,
@@ -1391,7 +1398,9 @@ fn step_on_can_hurt_only_living_bodies_on_the_same_block() {
                             "item contact: {seen:?}"
                         );
                         assert_eq!(
-                            lp.common.lv.bodies.mobs.get(pig_key).unwrap().health,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key)
+                                .unwrap()
+                                .health(),
                             pig_health - 1.0
                         );
                         assert_eq!(item.item.health, item_health);
@@ -1613,8 +1622,9 @@ fn contact_hurt_uses_the_world_damage_type_tags_and_death_message() {
                             game.res.mob_types().get(kind).unwrap().clone(),
                             0.0,
                         );
-                        mob.no_ai = true;
                         mob.ground.on_ground = true;
+                        let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+                        synced.set_no_ai(true);
                         let mut base = EntityBase::new(
                             mod_api::EntityId::new(id).unwrap(),
                             mob.kind.type_key,
@@ -1633,18 +1643,15 @@ fn contact_hurt_uses_the_world_damage_type_tags_and_death_message() {
                                 )
                             );
                         }
-                        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                     }
                     let health = |_game: &sunrise_gameplay::game::ServerGame<'_>,
                                   lp: &sunrise_gameplay::game::server_side::ServerTurn,
                                   id| {
-                        lp.common
-                            .lv
-                            .bodies
-                            .mobs
-                            .get(entity_key(lp, id).unwrap())
+                        let key = entity_key(lp, id).unwrap();
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
                             .unwrap()
-                            .health
+                            .health()
                     };
                     game.tick_mobs(lp).unwrap();
                     assert_eq!(health(game, lp, 71), 20.0, "hot floor is fire damage");
@@ -1682,17 +1689,18 @@ fn contact_hurt_uses_the_world_damage_type_tags_and_death_message() {
                         )
                         .unwrap();
                     game.tick_mobs(lp).unwrap();
-                    let dead = lp
-                        .common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 73).unwrap())
-                        .unwrap()
-                        .clone();
-                    assert_eq!(dead.health, 0.0);
+                    let dead_key = entity_key(lp, 73).unwrap();
+                    let dead = lp.common.lv.bodies.mobs.get(dead_key).unwrap().clone();
+                    let dead_synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                        lp.common.lv.store.base(dead_key).unwrap(),
+                        lp.common.lv.store.cold(dead_key).unwrap(),
+                        lp.common.lv.store.body(dead_key).unwrap(),
+                    )
+                    .unwrap();
+                    assert_eq!(dead_synced.health(), 0.0);
                     assert_eq!(
-                        game.mob_death_message(lp, &dead, None).component()["translate"],
+                        game.mob_death_message(lp, &dead, dead_synced.read(), None)
+                            .component()["translate"],
                         "death.attack.stove_burn"
                     );
                 });

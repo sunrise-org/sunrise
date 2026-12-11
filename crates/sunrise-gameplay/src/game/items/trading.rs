@@ -3,10 +3,11 @@
 //! buttons, payment slots, the result slot's `onTake`, villager experience and
 //! level-ups with new offers from the next trade set.
 use crate::game::ServerGame;
-use sunrise_game_data::text::Text;
+use crate::game::server_side::creatures_server::borrowed_tick::{mob_read, mob_synced_ref};
 use sunrise_gameplay_common::game::stations_common::{Kind, Station};
 use sunrise_gameplay_common::game::trading_common::MerchantState;
 use sunrise_items::{items::ItemStack, random_sequences::RandomSequences};
+use sunrise_sim::entity_nbt::decode_custom_name_text;
 use sunrise_sim::merchant::{self, MerchantOffer, TradeContext, TradeFeedback};
 use sunrise_sim::mobs::{
     Mob, MobEvent, Species,
@@ -45,8 +46,12 @@ pub(in crate::game) fn mob_ref(
 fn unhappy_events(lp: &mut crate::game::server_side::ServerTurn, key: EntityKey) -> Vec<MobEvent> {
     let lv = &mut lp.common.lv;
     let mut events = Vec::new();
-    if let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) {
-        villager::set_unhappy(m, base, &mut events);
+    if let (Some(m), Some(base), Some(synced)) = (
+        lv.bodies.mobs.get_mut(key),
+        lv.store.base(key),
+        mob_synced_ref(&lv.store, key),
+    ) {
+        villager::set_unhappy(m, base, synced, &mut events);
     }
     events
 }
@@ -320,12 +325,13 @@ impl ServerGame<'_> {
         key: EntityKey,
         item: &str,
     ) -> sunrise_game_data::Result<bool> {
-        let Some((m, _)) = mob_body(lp, key) else {
+        let Some(read) = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key) else {
             return Ok(false);
         };
+        let m = read.mob;
         let species = m.species();
         if !matches!(species, Species::Villager | Species::WanderingTrader)
-            || !m.alive()
+            || !read.synced.alive()
             || item == "minecraft:villager_spawn_egg"
             || lp.common.pl.station.is_some()
             || m.extra.flag2
@@ -356,9 +362,10 @@ impl ServerGame<'_> {
             return Ok(true);
         }
         self.ensure_offers(lp, key);
-        let Some((m, base)) = mob_body(lp, key) else {
+        let Some(read) = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key) else {
             return Ok(false);
         };
+        let (m, base) = (read.mob, read.base);
         let trade = m.extra.trade.as_deref().cloned().unwrap_or_default();
         if trade.offers.is_empty() {
             if species == Species::Villager {
@@ -399,11 +406,7 @@ impl ServerGame<'_> {
         session.origin = [at.x, at.y, at.z];
         let (id, name) = (
             base.id.get(),
-            m.custom_name.as_ref().map(|plain| {
-                m.custom_name_text
-                    .clone()
-                    .unwrap_or_else(|| Text::literal(plain))
-            }),
+            read.synced.custom_name().and_then(decode_custom_name_text),
         );
         if villager {
             session.reputation = self.villager_reputation(lp, id);
@@ -603,13 +606,15 @@ impl ServerGame<'_> {
         if let Some(id) = mob {
             self.journal_merchant_mob(lp, id);
         }
-        let mut silent = false;
+        let silent = mob
+            .and_then(|id| mob_key(lp, id))
+            .and_then(|key| mob_synced_ref(&lp.common.lv.store, key))
+            .is_some_and(|s| s.silent());
         if let Some(m) = mob
             .and_then(|id| mob_key(lp, id))
             .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
         {
             session.give_mob_clock(m);
-            silent = m.silent;
             if villager {
                 m.extra.villager_level = session.level.max(1);
             }
@@ -724,7 +729,11 @@ impl ServerGame<'_> {
         if let Some(id) = mob {
             self.journal_merchant_mob(lp, id);
             self.villager_trade_pending(lp, id);
-            if let Some(villager) = mob_ref(lp, id).map(|(m, base)| self.mob_entity(lp, m, base)) {
+            if let Some(key) = mob_key(lp, id)
+                && let Some((m, base)) = mob_body(lp, key)
+                && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
+            {
+                let villager = self.mob_entity(lp, m, base, synced);
                 self.trigger_trade(lp, &villager, result);
             }
         }

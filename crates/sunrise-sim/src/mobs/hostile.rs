@@ -1,7 +1,7 @@
 //! Creepers (swelling, explosions) and spiders (wall climbing, daylight
 //! neutrality, leaping).
 use super::{
-    Damage, DamageKind, Mob, MobEvent, MobWorld, Species, Who,
+    Damage, DamageKind, Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who,
     goals::{
         Avoid, AvoidEntity, ClimbOnTopOfPowderSnow, Cx, Float, Goal, HurtByTarget, LeapAtTarget,
         LookAtPlayer, MOVE, MeleeAttack, NearestTarget, RandomLookAround, Stroll, goal_clone,
@@ -298,7 +298,7 @@ impl Goal for SpiderAttack {
     fn can_continue(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         if mob_brightness(m, cx.base, cx.w) >= 0.5 && m.random.next_int_bound(100).unwrap_or(1) == 0
         {
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
             return false;
         }
         self.0.can_continue(m, cx)
@@ -372,8 +372,8 @@ impl Goal for Swell {
 /// Creeper.tick on a client of a server: the synced fuse direction
 /// (DATA_SWELL_DIR, DATA_IS_IGNITED) swells the creeper the renderer draws;
 /// the server explodes it.
-pub fn creeper_client_tick(m: &mut Mob) {
-    if !m.alive() {
+pub fn creeper_client_tick(m: &mut Mob, synced: MobSyncedRef<'_>) {
+    if !synced.alive() {
         return;
     }
     m.previous_swell = m.swell;
@@ -383,8 +383,13 @@ pub fn creeper_client_tick(m: &mut Mob) {
     m.swell = (m.swell + m.extra.counter).max(0).min(m.max_swell);
 }
 /// Creeper.tick: advance the fuse and explode at maxSwell.
-pub fn creeper_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
-    if !m.alive() {
+pub fn creeper_tick(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
+    if !synced.alive() {
         return;
     }
     if m.extra.flag {
@@ -413,8 +418,11 @@ pub fn creeper_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) 
         m.swell = m.max_swell;
         // explodeCreeper: `explosionRadius * (isPowered() ? 2.0F : 1.0F)`.
         let radius = f32::from(m.extra.explosion_radius) * if m.extra.charged { 2.0 } else { 1.0 };
-        let name = match &m.custom_name {
-            Some(name) => crate::text::Text::literal(name.clone()),
+        let name = match synced
+            .custom_name()
+            .and_then(crate::entity_nbt::decode_custom_name_text)
+        {
+            Some(text) => crate::text::Text::literal(text.plain()),
             None => crate::text::Text::translate(
                 &format!("entity.{}", m.kind.id.replace(':', ".")),
                 &[],
@@ -427,7 +435,7 @@ pub fn creeper_tick(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) 
             in_water: m.fluids.in_water,
             kind: m.kind.id.clone(),
         });
-        events.push(MobEvent::Explode(at, radius, m.species(), m.silent));
+        events.push(MobEvent::Explode(at, radius, m.species(), synced.silent()));
         // Creeper.spawnLingeringCloud: copy the active instances, not their weaker chains.
         if !m.extra.effects.is_empty() {
             events.push(MobEvent::LingeringCloud {
@@ -485,6 +493,7 @@ mod spider_vehicle_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut t.base,
+                    synced: &mut t.synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,

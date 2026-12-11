@@ -67,7 +67,12 @@ impl crate::game::ServerGame<'_> {
                 let victims: Vec<_> = hit
                     .into_iter()
                     .filter(|&mob| {
-                        lp.common.lv.bodies.mobs.get(mob).is_some_and(|m| m.alive())
+                        sunrise_sim::mobs::mob_read(
+                            &lp.common.lv.bodies.mobs,
+                            &lp.common.lv.store,
+                            mob,
+                        )
+                        .is_some_and(|read| read.synced.alive())
                             && lp
                                 .common
                                 .lv
@@ -103,9 +108,18 @@ impl crate::game::ServerGame<'_> {
                     let Some(mut base) = lp.common.lv.store.base(mob).copied() else {
                         continue;
                     };
+                    let Some(mut synced) =
+                        crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced(
+                            &lp.common.lv.store,
+                            mob,
+                        )
+                    else {
+                        continue;
+                    };
                     if let Some(victim) = lp.common.lv.bodies.mobs.get_mut(mob) {
                         victim.damage(
                             &mut base,
+                            &mut synced,
                             crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                 self,
                                 &attack,
@@ -117,6 +131,7 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                     self.commit_base(lp, mob, &base);
+                    self.write_back_mob(lp, mob, Some(&synced));
                     self.finish_mob_damage_at(lp, mob);
                 }
                 // Enderman.hurtServer: a falling block is no living attacker.

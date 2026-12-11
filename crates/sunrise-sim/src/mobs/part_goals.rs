@@ -10,7 +10,7 @@
 //! the game host behind the tick. The engine's own goals are
 //! untouched, and a mob whose type no mod attached a part to pays nothing.
 use super::{
-    Mob, MobWorld,
+    Mob, MobRead, MobSyncedRef, MobWorld,
     goals::{Cx, Goal as EngineGoal, GoalSelector},
 };
 use crate::store::base::EntityBase;
@@ -57,13 +57,13 @@ pub trait GoalHost {
         &self,
         vehicle: Option<(&Mob, &EntityBase)>,
         vehicle_id: u32,
-        rider: Option<(&Mob, &EntityBase)>,
+        rider: Option<MobRead<'_>>,
         passenger: mod_api::EntityRef,
     ) -> Option<[f64; 3]>;
     /// The game's complete portal eligibility, including player passengers.
-    fn mob_can_use_portal(&self, mob: &Mob, base: &EntityBase) -> bool;
+    fn mob_can_use_portal(&self, mob: MobRead<'_>) -> bool;
     /// Compute climbing from the game's collision and climbing registry.
-    fn mob_is_climbing(&self, mob: &Mob, base: &EntityBase) -> bool;
+    fn mob_is_climbing(&self, mob: MobRead<'_>) -> bool;
     /// The raw `setLastHurtMob` record (target id, holder tick) of a living holder that
     /// resolves in the ordinary game view during the tick: a player, or an armor stand or the
     /// dragon of this level. Its target is resolved in the tick's view, where a lent mob is visible.
@@ -80,40 +80,30 @@ pub trait GoalHost {
     /// Read a lent mob's current target with the game's target validation.
     fn mob_target(
         &self,
-        mob: &Mob,
-        base: &EntityBase,
-        actor: &Mob,
-        actor_base: &EntityBase,
+        mob: MobRead<'_>,
+        actor: MobRead<'_>,
         world: &MobWorld<'_>,
     ) -> Option<mod_api::LivingRef>;
     /// Saved tags borrowed from the host for a mob currently lent to the tick.
     fn mob_tags(&self, mob: &Mob, base: &EntityBase) -> Option<mod_api::EntityTags<'_>>;
     /// Display name of a mob currently lent to the tick.
-    fn mob_name(
-        &self,
-        mob: &Mob,
-        base: &EntityBase,
-        actor: &Mob,
-        actor_base: &EntityBase,
-        world: &MobWorld<'_>,
-    ) -> String;
+    fn mob_name(&self, mob: MobRead<'_>, actor: MobRead<'_>, world: &MobWorld<'_>) -> String;
     /// Whether a mob currently lent to the tick has joined its level.
     fn mob_added_to_level(&self, mob: &Mob, base: &EntityBase) -> bool;
     /// Portal cooldown of a mob currently lent to the tick.
     fn mob_portal_cooldown(&self, mob: &Mob, base: &EntityBase) -> i32;
     /// Whether a mob currently lent to the tick refuses a damage type.
-    fn mob_invulnerable_to_damage(&self, mob: &Mob, base: &EntityBase, damage_type: &str) -> bool;
+    fn mob_invulnerable_to_damage(&self, mob: MobRead<'_>, damage_type: &str) -> bool;
     /// A lent mob's supporting block, or the block just below its feet.
     fn mob_on_block(&self, mob: &Mob, base: &EntityBase) -> [i32; 3];
     /// Whether two validated entities may damage each other through teams.
     fn entities_team_damage_allowed(
         &self,
         entity: mod_api::EntityRef,
-        entity_mob: Option<(&Mob, &EntityBase)>,
+        entity_mob: Option<MobRead<'_>>,
         source: mod_api::EntityRef,
-        source_mob: Option<(&Mob, &EntityBase)>,
-        actor: &Mob,
-        actor_base: &EntityBase,
+        source_mob: Option<MobRead<'_>>,
+        actor: MobRead<'_>,
         world: &MobWorld<'_>,
     ) -> Option<bool>;
     /// Run `goal`'s `op` on the mob in hand with the tick's `MobWorld`, naming
@@ -123,6 +113,7 @@ pub trait GoalHost {
         goal: &mut Box<dyn mod_api::Goal>,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld<'_>,
         op: GoalOp,
         mod_id: &'static str,
@@ -136,6 +127,7 @@ pub trait GoalHost {
         behavior: &mut Box<dyn mod_api::Behavior>,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld<'_>,
         op: BehaviorOp,
         mod_id: &'static str,
@@ -294,8 +286,16 @@ impl ModGoal {
     /// there).
     fn run(&mut self, m: &mut Mob, cx: &mut Cx, op: GoalOp) -> Option<bool> {
         let goal = self.goal.as_mut()?;
-        cx.w.goal_host?
-            .run_goal(goal, m, cx.base, cx.w, op, self.mod_id, self.part)
+        cx.w.goal_host?.run_goal(
+            goal,
+            m,
+            cx.base,
+            cx.synced.read(),
+            cx.w,
+            op,
+            self.mod_id,
+            self.part,
+        )
     }
 }
 

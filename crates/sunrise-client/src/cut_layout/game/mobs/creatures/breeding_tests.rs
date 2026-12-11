@@ -2,7 +2,7 @@ use sunrise_gameplay_common::game::creatures::{Mob, MobWorld, Species, Vec3, bre
 
 use sunrise_core::random::LegacyRandom;
 use sunrise_sim::mobs::{
-    BreedExperience, EmptyRides,
+    BreedExperience, EmptyRides, MobSyncedWork,
     goals::{Breed, Cx, Goal},
 };
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
@@ -34,6 +34,7 @@ impl Goal for SeededBreed {
 }
 pub(crate) struct Bred {
     pub(crate) child: Mob,
+    pub(crate) child_synced: MobSyncedWork,
     pub(crate) next_random: i32,
     pub(crate) experience: BreedExperience,
 }
@@ -138,7 +139,12 @@ fn wolf_breeding_selects_either_coat_from_the_parent_stream() {
             ] {
                 let result =
                     tick_breeding(game, lp, "minecraft:wolf", "minecraft:wolf", seed, true);
-                let variant = result.child.extra.wolf_variant.unwrap();
+                let variant = result
+                    .child_synced
+                    .read()
+                    .species()
+                    .and_then(|s| s.wolf_variant())
+                    .unwrap();
                 assert_eq!(game.world_variants().wolf.id(variant), Some(coat));
                 assert_eq!(result.experience, BreedExperience::Drawn(Some(xp)));
                 assert_eq!(result.next_random, next);
@@ -187,7 +193,14 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
                 DEFAULT_MAX_AIR,
             );
             mate.extra.in_love = 600;
-            let others = [mate.seen(&mate_base, &EmptyRides, None, game.items())];
+            let mate_synced = MobSyncedWork::for_mob(&mate, None);
+            let others = [mate.seen(
+                &mate_base,
+                mate_synced.read(),
+                &EmptyRides,
+                None,
+                game.items(),
+            )];
             let run = || {
                 let at = sunrise_gameplay::game::server_side::ServerAtRef {
                     g: &*game,
@@ -206,6 +219,7 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
                 parent.ai.targets.clear();
                 parent.ai.goals.clear();
                 parent.ai.goals.add(2, Breed::new(1.0));
+                let mut parent_synced = MobSyncedWork::for_mob(&parent, None);
                 let mut events = Vec::new();
                 let mut test_level = sunrise_sim::health::TestLevel::new(321);
                 let level = &mut test_level.level();
@@ -218,7 +232,13 @@ fn first_chicken_breed_matches_without_mods_and_with_an_empty_mod() {
                         Vec3::new(0.0, 64.0, 0.0),
                         DEFAULT_MAX_AIR,
                     );
-                    parent.tick(&mut parent_base, &world, level, &mut events);
+                    parent.tick(
+                        &mut parent_base,
+                        &mut parent_synced,
+                        &world,
+                        level,
+                        &mut events,
+                    );
                     if let Some(xp) = events.iter().find_map(|event| match event {
                         MobEvent::Breed {
                             experience: BreedExperience::Drawn(Some(xp)),

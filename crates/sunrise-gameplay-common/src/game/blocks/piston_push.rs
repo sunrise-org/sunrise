@@ -177,7 +177,11 @@ impl crate::game::CommonGame<'_> {
             };
         }
         match store_family(view.base(key)?.kind)? {
-            Family::Mob => facts!(mobs),
+            Family::Mob => bodies.mobs.get(key).map(|row| PushFacts {
+                step_height: crate::game::entity::mob_step_height(row),
+                piston_reaction: crate::game::entity::MOB_PISTON_PUSH_REACTION,
+                supporting_block: row.ground.supporting_block,
+            }),
             Family::Item => facts!(items),
             Family::Orb => facts!(orbs),
             Family::Projectile => facts!(projectiles),

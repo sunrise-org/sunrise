@@ -181,7 +181,7 @@ impl ServerGame<'_> {
                 ) else {
                     return Held::Gone;
                 };
-                if !m.alive() {
+                if !sunrise_sim::mobs::mob_synced_ref(store, key).is_some_and(|s| s.alive()) {
                     return Held::Gone;
                 }
                 let (lo, hi) = (bounds.min_position(), bounds.max_position());

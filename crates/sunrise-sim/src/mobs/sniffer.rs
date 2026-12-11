@@ -3,7 +3,7 @@
 //! digging up a seed, the explored positions, laying eggs when bred, and
 //! `SnifferModel`'s keyframe animations.
 use super::{
-    Mob, MobEvent,
+    Mob, MobEvent, MobSyncedRef,
     anim::{Poses, State},
     keyframes::Animation,
 };
@@ -80,7 +80,12 @@ pub fn head_block(m: &Mob, base: &EntityBase) -> [i32; 3] {
 }
 /// `Sniffer.tick` and `Sniffer.aiStep` additions: the animation states,
 /// the dropped seed and the water malus.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     use super::path::PathType;
     let current = state(m);
     animate(m);
@@ -92,7 +97,7 @@ pub fn ai_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
             at: [f64::from(h[0]), f64::from(h[1]), f64::from(h[2])],
         });
         // Sniffer.dropSeed's this.playSound: silence mutes it.
-        if !m.silent {
+        if !synced.silent() {
             let c = m.center(base);
             events.push(MobEvent::Sound(
                 "entity.sniffer.drop_seed",

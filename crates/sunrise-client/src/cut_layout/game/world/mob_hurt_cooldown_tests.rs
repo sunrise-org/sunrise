@@ -70,7 +70,7 @@ fn pig(
     lp: &sunrise_gameplay::game::server_side::ServerTurn,
     n: i32,
 ) -> (f32, i32, f32) {
-    let (_, m) = lp
+    let (key, m) = lp
         .common
         .lv
         .bodies
@@ -84,7 +84,10 @@ fn pig(
                 .is_some_and(|base| base.uuid == [0, 248, 0, n])
         })
         .unwrap();
-    (m.health, m.invulnerable, m.last_hurt)
+    let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+        .unwrap()
+        .health();
+    (health, m.invulnerable, m.last_hurt)
 }
 fn summon(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,

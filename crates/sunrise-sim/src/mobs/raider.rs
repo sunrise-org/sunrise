@@ -3,7 +3,7 @@
 //! distance patrol and hold-ground goals, the ominous banner a patrol leader
 //! wears, and the saved fields.
 use super::{
-    Mob, MobEvent, MobWorld, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who,
     goals::{Cx, Goal, LOOK, MOVE, goal_clone},
 };
 use crate::store::base::EntityBase;
@@ -73,8 +73,8 @@ pub fn next_hurt_seq() -> u64 {
 }
 /// `Raider.hurtServer`: a raider in an active raid asks its raid to update
 /// the bar with the health it has before this hit.
-pub fn note_hurt(m: &mut Mob) {
-    let health = m.health;
+pub fn note_hurt(m: &mut Mob, synced: MobSyncedRef<'_>) {
+    let health = synced.health();
     if let Some(s) = m.extra.raider.as_deref_mut()
         && s.raid_id.is_some()
         && s.active_raid
@@ -343,7 +343,7 @@ impl Goal for LongDistancePatrol {
                 self.speed
             };
             let to = [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])];
-            if !m.nav_move_to(cx.base, cx.w, to, speed) {
+            if !m.nav_move_to(cx.base, cx.synced.read(), cx.w, to, speed) {
                 self.move_randomly(m, cx);
                 state_mut(m).patrol_cooldown_until = cx.w.game_time + 200;
             } else if leader {
@@ -366,6 +366,7 @@ impl LongDistancePatrol {
         let at = heightmap_pos(cx.w, x, z);
         m.nav_move_to(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [f64::from(at[0]), f64::from(at[1]), f64::from(at[2])],
             self.speed,
@@ -412,7 +413,7 @@ impl Goal for ObtainBanner {
             return false;
         };
         // A banner with no path to it is skipped for 600 ticks.
-        let path = m.create_path_to_entity(cx.base, cx.w, at, 1);
+        let path = m.create_path_to_entity(cx.base, cx.synced.read(), cx.w, at, 1);
         if path.as_ref().is_some_and(|p| p.reached) {
             self.path_to_banner = path;
             return true;
@@ -481,7 +482,7 @@ impl Goal for PathfindToRaid {
             if let Some(at) =
                 m.default_random_pos_towards(cx.base, cx.w, 15, 4, to, std::f64::consts::FRAC_PI_2)
             {
-                m.nav_move_to(cx.base, cx.w, at, 1.0);
+                m.nav_move_to(cx.base, cx.synced.read(), cx.w, at, 1.0);
             }
         }
     }
@@ -551,6 +552,7 @@ impl Goal for MoveThroughVillage {
         if let Some(p) = self.poi {
             m.nav_move_to(
                 cx.base,
+                cx.synced.read(),
                 cx.w,
                 [f64::from(p[0]), f64::from(p[1]), f64::from(p[2])],
                 self.speed,
@@ -584,7 +586,7 @@ impl Goal for MoveThroughVillage {
             });
         match next {
             Some(at) => {
-                m.nav_move_to(cx.base, cx.w, at, self.speed);
+                m.nav_move_to(cx.base, cx.synced.read(), cx.w, at, self.speed);
             }
             None => self.stuck = true,
         }
@@ -601,8 +603,8 @@ impl Goal for Celebration {
         MOVE
     }
     #[inline]
-    fn can_use(&mut self, m: &mut Mob, _cx: &mut Cx) -> bool {
-        m.alive()
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
+        cx.synced.alive()
             && m.ai.target.is_none()
             && state(m).is_some_and(|s| s.raid_loss && s.raid_id.is_some())
     }
@@ -628,7 +630,7 @@ impl Goal for Celebration {
                 Species::Ravager => "entity.ravager.celebrate",
                 _ => "entity.witch.celebrate",
             };
-            m.voice(cx.base, sound, cx.events);
+            m.voice(cx.base, cx.synced.read(), sound, cx.events);
         }
         // Raider.RaiderCelebration.tick: a raider riding a ravager (or any
         // vehicle) does not jump. The roll is skipped too, as in vanilla.
@@ -680,12 +682,12 @@ impl Goal for HoldGroundAttack {
         MOVE | LOOK
     }
     #[inline]
-    fn can_use(&mut self, m: &mut Mob, _cx: &mut Cx) -> bool {
+    fn can_use(&mut self, m: &mut Mob, cx: &mut Cx) -> bool {
         let Some(s) = state(m) else { return false };
         s.raid_id.is_none()
             && s.patrolling
             && m.ai.target.is_some()
-            && !m.ai.aggressive
+            && !cx.synced.aggressive()
             && m.ai.last_hurt_by != Some(Who::Player)
     }
     #[inline]
@@ -711,7 +713,7 @@ impl Goal for HoldGroundAttack {
                     aggressive: true,
                 });
             }
-            m.ai.aggressive = true;
+            cx.synced.set_aggressive(true);
         }
     }
     #[inline]
@@ -726,11 +728,11 @@ impl Goal for HoldGroundAttack {
             if m.random.next_int_bound(50).unwrap_or(1) == 0 {
                 let sound = m.kind.sounds[0];
                 if !sound.is_empty() {
-                    m.voice(cx.base, sound, cx.events);
+                    m.voice(cx.base, cx.synced.read(), sound, cx.events);
                 }
             }
         } else {
-            m.ai.aggressive = true;
+            cx.synced.set_aggressive(true);
         }
     }
 }
@@ -875,8 +877,15 @@ mod tests {
                 .is_some_and(|d| d.ominous_banner)
         );
         assert!(is_captain(&m));
-        let saved =
-            crate::entity_nbt::mob_to_nbt(&m, &m.base, None, None, |_| None, &Default::default());
+        let saved = crate::entity_nbt::mob_to_nbt(
+            &m,
+            &m.base,
+            m.synced.read(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         let chances = saved.get("drop_chances").unwrap();
         assert_eq!(
             chances.get("head"),
@@ -934,6 +943,7 @@ mod tests {
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         w: &w,
                         level: &mut test_level.level(),
                         events: &mut events,
@@ -1007,6 +1017,7 @@ mod tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w,
                     level: &mut lr.level(),
                     events: &mut events,

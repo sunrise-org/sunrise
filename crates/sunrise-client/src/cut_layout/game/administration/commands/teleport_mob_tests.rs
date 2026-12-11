@@ -96,8 +96,8 @@ fn command_stops_navigation_and_dismounts() {
                     .first_passenger(ServerOccupant::Entity(vehicle))
                     .is_none()
             );
+            game.with_mob_synced(lp, zombie, |w| w.set_fall_flying(true));
             let mob = lp.common.lv.bodies.mobs.get_mut(zombie).unwrap();
-            mob.extra.fall_flying = true;
             mob.ground.on_ground = false;
             set_velocity(game, lp, zombie, Vec3::new(1.0, -3.0, 2.0));
             assert!(game.run_command(lp, "tp @e[type=minecraft:zombie] ~ 70 ~"));
@@ -113,14 +113,7 @@ fn command_stops_navigation_and_dismounts() {
                 lp.common.lv.store.base(zombie).unwrap().velocity,
                 Vec3::new(0.0, -3.0, 0.0)
             );
-            lp.common
-                .lv
-                .bodies
-                .mobs
-                .get_mut(zombie)
-                .unwrap()
-                .extra
-                .fall_flying = false;
+            game.with_mob_synced(lp, zombie, |w| w.set_fall_flying(false));
             assert!(game.run_command(lp, "tp @e[type=minecraft:zombie] ~ ~ ~"));
             assert_eq!(lp.common.lv.store.base(zombie).unwrap().velocity.y, 0.0);
             assert!(

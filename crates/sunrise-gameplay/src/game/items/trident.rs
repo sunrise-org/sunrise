@@ -28,7 +28,9 @@ use sunrise_sim::{
 };
 
 use super::deflect::{ARROW_FLAG_NO_PHYSICS, with_flag};
-use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
+use crate::game::server_side::creatures_server::borrowed_tick::{
+    drain_effect_latches, lend_mob_synced, mob_read, mob_synced_ref,
+};
 use sunrise_gameplay::trident::breeze_deflect;
 use sunrise_sim::thrown_trident::ThrownTrident;
 
@@ -821,12 +823,10 @@ impl crate::game::ServerGame<'_> {
                 let breeze = match who {
                     Who::Mob(mob) => Self::live_key(lp, mob)
                         .filter(|k| {
-                            lp.common
-                                .lv
-                                .bodies
-                                .mobs
-                                .get(*k)
-                                .is_some_and(|m| m.alive() && m.species() == Species::Breeze)
+                            mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, *k)
+                                .is_some_and(|r| {
+                                    r.synced.alive() && r.mob.species() == Species::Breeze
+                                })
                         })
                         .and_then(|k| lp.common.lv.store.base(k))
                         .map(|b| (b.id.get(), b.position())),
@@ -959,7 +959,11 @@ impl crate::game::ServerGame<'_> {
                                 .filter(|k| lp.common.lv.bodies.mobs.contains(*k));
                             let mob_base =
                                 mob_key.and_then(|k| lp.common.lv.store.base(k)).copied();
-                            if let (Some(mob_key), Some(mut base)) = (mob_key, mob_base) {
+                            let mob_synced =
+                                mob_key.and_then(|k| lend_mob_synced(&lp.common.lv.store, k));
+                            if let (Some(mob_key), Some(mut base), Some(mut synced)) =
+                                (mob_key, mob_base, mob_synced)
+                            {
                                 let plan = self
                                     .prepare_knockback_credit(lp, mob as i32, owner_who, &attack);
                                 // The hit's causing entity, lent to its listeners beside the victim.
@@ -975,6 +979,7 @@ impl crate::game::ServerGame<'_> {
                                 );
                                 let hurt = victim.damage_projectile(
                                     &mut base,
+                                    &mut synced,
                                     crate::game::entity_server::damage_level_at!(hit_dim; lp;
                                         self,
                                         &attack,
@@ -995,6 +1000,7 @@ impl crate::game::ServerGame<'_> {
                                     [vel.x, vel.z],
                                 );
                                 self.commit_base(lp, mob_key, &base);
+                                self.write_back_mob(lp, mob_key, Some(&synced));
                                 if let Some((mob_key, hurt)) =
                                     self.complete_mob_hurt(lp, mob_key, hurt)
                                 {
@@ -1082,9 +1088,10 @@ impl crate::game::ServerGame<'_> {
                         && Self::live_key(lp, hit) == Some(hit_key)
                         && let Some(m) = lp.common.lv.bodies.mobs.get(hit_key)
                         && let Some(base) = lp.common.lv.store.base(hit_key)
+                        && let Some(synced) = mob_synced_ref(&lp.common.lv.store, hit_key)
                     {
                         // LivingEntity.hurtServer: PLAYER_HURT_ENTITY.
-                        let victim = self.mob_entity(lp, m, base);
+                        let victim = self.mob_entity(lp, m, base, synced);
                         let direct = sunrise_sim::advancements::EntityView {
                             kind: "minecraft:trident".into(),
                             position: [pos.x, pos.y, pos.z],

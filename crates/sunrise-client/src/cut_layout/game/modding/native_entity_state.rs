@@ -1542,7 +1542,8 @@ pub(crate) mod tests {
                 admit_mob(game, lp, 500, zombie, at);
                 let mob = game.entity(lp, 500).unwrap();
                 assert_eq!(read(game, lp, mob), Some(MainHand::Right));
-                mob_of_mut(lp, 500).extra.left_handed = true;
+                let key = entity_key(lp, 500).unwrap();
+                game.with_mob_synced(lp, key, |w| w.set_left_handed(true));
                 assert_eq!(read(game, lp, mob), Some(MainHand::Left));
             });
         });

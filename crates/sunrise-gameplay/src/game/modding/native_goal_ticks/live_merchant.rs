@@ -6,7 +6,8 @@ use sunrise_sim::store::base::EntityBase;
 
 impl GoalCx<'_, '_> {
     fn lent_merchant(&self, merchant: MerchantRef) -> Option<(&Mob, &EntityBase)> {
-        let (mob, base) = self.entity_row(merchant.entity())?;
+        let read = self.entity_row(merchant.entity())?;
+        let (mob, base) = (read.mob, read.base);
         (self.w.goal_host?.merchant_is_live(mob)
             && matches!(mob.species(), Species::Villager | Species::WanderingTrader))
         .then_some((mob, base))

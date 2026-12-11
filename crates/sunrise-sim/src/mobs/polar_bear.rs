@@ -9,7 +9,7 @@
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 
 use super::{
-    EntityBase, Mob, MobWorld, Species, Who,
+    EntityBase, Mob, MobSyncedRef, MobWorld, Species, Who,
     goals::{
         Cx, Float, FollowParent, Goal, HurtByTarget, LookAtPlayer, MOVE, MeleeAttack,
         NearestTarget, Panic, RandomLookAround, Stroll, goal_clone,
@@ -110,7 +110,12 @@ pub fn set_standing(m: &mut Mob, standing: bool) {
 /// `PolarBear.playWarningSound`.
 fn play_warning_sound(m: &mut Mob, cx: &mut Cx) {
     if m.extra.counter <= 0 {
-        m.voice(cx.base, "entity.polar_bear.warning", cx.events);
+        m.voice(
+            cx.base,
+            cx.synced.read(),
+            "entity.polar_bear.warning",
+            cx.events,
+        );
         m.extra.counter = 40;
     }
 }
@@ -125,7 +130,10 @@ pub fn check_and_perform_attack(
     t: &TargetInfo,
     cx: &mut Cx,
 ) {
-    if *until_attack <= 0 && m.within_melee_range(cx.base, cx.w, t) && m.sees(cx.base, cx.w, who) {
+    if *until_attack <= 0
+        && m.within_melee_range(cx.base, cx.synced.read(), cx.w, t)
+        && m.sees(cx.base, cx.w, who)
+    {
         *until_attack = cooldown;
         super::ai::do_hurt_target(m, who, cx);
         set_standing(m, false);
@@ -174,7 +182,7 @@ pub fn stand_box_scale(m: &Mob) -> f32 {
 
 /// `PolarBear.tick`: the stand animation, the warning sound's delay and
 /// `NeutralMob.updatePersistentAnger`.
-pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
+pub fn ai_step(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     client_tick(m);
     if m.extra.counter > 0 {
         m.extra.counter -= 1;
@@ -187,7 +195,7 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
     } else if m.extra.anger > 0 {
         m.extra.anger -= 1;
         if m.extra.anger == 0 {
-            stop_being_angry_with_world(m, Some((&mut *base, w)));
+            stop_being_angry_with_world(m, Some((&mut *base, synced, w)));
         }
     }
     // A player in creative or spectator mode is forgiven at once.
@@ -195,7 +203,7 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
         && w.selected_player()
             .is_some_and(|p| p.creative || p.spectator)
     {
-        stop_being_angry_with_world(m, Some((&mut *base, w)));
+        stop_being_angry_with_world(m, Some((&mut *base, synced, w)));
     }
 }
 /// `NeutralMob.playerDied`: a bear angry at the player (its target, kept in
@@ -210,11 +218,14 @@ fn stop_being_angry(m: &mut Mob) {
     stop_being_angry_with_world(m, None);
 }
 
-fn stop_being_angry_with_world(m: &mut Mob, world: Option<(&mut EntityBase, &MobWorld)>) {
+fn stop_being_angry_with_world(
+    m: &mut Mob,
+    world: Option<(&mut EntityBase, MobSyncedRef<'_>, &MobWorld)>,
+) {
     m.ai.last_hurt_by = None;
     m.ai.last_hurt_by_ref = None;
-    if let Some((base, world)) = world {
-        m.set_ai_target(base, world, None);
+    if let Some((base, synced, world)) = world {
+        m.set_ai_target(base, synced, world, None);
     } else {
         m.ai.target = None;
     }

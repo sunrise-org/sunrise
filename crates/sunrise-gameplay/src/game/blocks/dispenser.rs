@@ -7,6 +7,7 @@
 use super::{Dim, item_abilities::ability};
 use crate::game::loot_facts::{level_id_for_loan, loot_operands};
 use crate::game::server_side::acting_state::mob_key_of;
+use crate::game::server_side::creatures_server::borrowed_tick::{lend_mob_synced, mob_synced_ref};
 #[allow(unused_imports)]
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use crate::game::server_side::level_loan::LevelLoanScope;
@@ -1006,6 +1007,9 @@ impl crate::game::ServerGame<'_> {
         let Some(base) = lp.common.lv.store.base(key).copied() else {
             return Ok(());
         };
+        let Some(synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+            return Ok(());
+        };
         let Some(mut mob) = lp.common.lv.bodies.mobs.remove(key) else {
             return Ok(());
         };
@@ -1016,7 +1020,7 @@ impl crate::game::ServerGame<'_> {
                 lp: &*lp,
             };
             let w = mob_at.mob_world_base(&[]);
-            sunrise_sim::mobs::ai::ambient_sound(&mut mob, &base, &w, &mut events);
+            sunrise_sim::mobs::ai::ambient_sound(&mut mob, &base, synced.read(), &w, &mut events);
         }
         lp.common.lv.bodies.mobs.insert(key, mob);
         self.handle_mob_events(lp, events)
@@ -1036,18 +1040,27 @@ impl crate::game::ServerGame<'_> {
         let variants = world_variants!(self);
         let key = mob_key_of(lp, id);
         let lv = &mut lp.common.lv;
+        let mut written = None;
         if let Some(key) = key
-            && let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
+            && let (Some(m), Some(base), Some(mut synced)) = (
+                lv.bodies.mobs.get_mut(key),
+                lv.store.base(key),
+                lend_mob_synced(&lv.store, key),
+            )
         {
             m.persistent = false;
-            sunrise_sim::entity_nbt::apply_item_components(m, base, stack);
-            sunrise_sim::entity_nbt::apply_item_variant_components(m, stack, variants);
+            sunrise_sim::entity_nbt::apply_item_components(m, base, &mut synced, stack);
+            sunrise_sim::entity_nbt::apply_item_variant_components(m, &mut synced, stack, variants);
             match m.species() {
                 Species::Cod
                 | Species::Salmon
                 | Species::Pufferfish
                 | Species::TropicalFish
-                | Species::Axolotl => m.extra.from_bucket = true,
+                | Species::Axolotl => {
+                    if let Some(species) = synced.species_mut() {
+                        species.set_from_bucket(true);
+                    }
+                }
                 Species::SulfurCube => {
                     // SulfurCube.loadFromBucketTag: its own lowercase keys, 0
                     // and false when absent, whatever `Age` the data holds.
@@ -1056,12 +1069,17 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|c| c.other("minecraft:bucket_entity_data"));
                     let age = data.and_then(|d| sunrise_sim::save::number(d.get("age")));
                     m.extra.age = age.unwrap_or(0) as i32;
-                    m.extra.age_locked =
-                        data.is_some_and(|d| sunrise_sim::entity_nbt::flag(d, "age_locked"));
+                    synced.set_age_locked(
+                        data.is_some_and(|d| sunrise_sim::entity_nbt::flag(d, "age_locked")),
+                    );
                     m.extra.scratch[3] = 1;
                 }
                 _ => {}
             }
+            written = Some((key, synced));
+        }
+        if let Some((key, synced)) = written {
+            self.write_back_mob(lp, key, Some(&synced));
         }
         self.mob_ambient(lp, id)
     }
@@ -1089,15 +1107,29 @@ impl crate::game::ServerGame<'_> {
         let variants = world_variants!(self);
         let key = mob_key_of(lp, id);
         let lv = &mut lp.common.lv;
+        let mut written = None;
         if let Some(key) = key
-            && let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
+            && let (Some(m), Some(base), Some(mut synced)) = (
+                lv.bodies.mobs.get_mut(key),
+                lv.store.base(key),
+                lend_mob_synced(&lv.store, key),
+            )
         {
             // SpawnEggItemBehavior's `EntityType.spawn` never calls
             // `setPersistenceRequired`, as a spawn egg used by hand doesn't;
             // only the elder guardian's and copper golem's constructors do.
             m.persistent = matches!(m.species(), Species::ElderGuardian | Species::CopperGolem);
-            sunrise_sim::entity_nbt::apply_item_components(m, base, &stack);
-            sunrise_sim::entity_nbt::apply_item_variant_components(m, &stack, variants);
+            sunrise_sim::entity_nbt::apply_item_components(m, base, &mut synced, &stack);
+            sunrise_sim::entity_nbt::apply_item_variant_components(
+                m,
+                &mut synced,
+                &stack,
+                variants,
+            );
+            written = Some((key, synced));
+        }
+        if let Some((key, synced)) = written {
+            self.write_back_mob(lp, key, Some(&synced));
         }
         // EntityType.updateCustomEntityTag: a configured egg
         // (`/give @s pig_spawn_egg[minecraft:entity_data={…}]`) spawns the mob
@@ -1326,15 +1358,25 @@ impl crate::game::ServerGame<'_> {
         let front = offset(pos, facing);
         for target in self.targets_at(lp, front) {
             let Target::Mob(key) = target else { continue };
-            let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
+                continue;
+            };
+            let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) else {
                 continue;
             };
             if sunrise_sim::mobs::equine::is_chested(m.species())
-                && m.alive()
+                && synced.alive()
                 && m.extra.tame
-                && !m.extra.chested
+                && synced
+                    .species()
+                    .and_then(|species| species.chested())
+                    .is_some_and(|chested| !chested)
             {
-                m.extra.chested = true;
+                self.with_mob_synced(lp, key, |w| {
+                    if let Some(species) = w.species_mut() {
+                        species.set_chested(true);
+                    }
+                });
                 set_success("chest", true);
                 return (shrink(stack), CLICK);
             }
@@ -1541,8 +1583,9 @@ impl crate::game::ServerGame<'_> {
             .find_map(|t| match t {
                 Target::Mob(key) => {
                     let m = lp.common.lv.bodies.mobs.get(key)?;
+                    let synced = mob_synced_ref(&lp.common.lv.store, key)?;
                     (m.species() == Species::SulfurCube
-                        && m.alive()
+                        && synced.alive()
                         && !sulfur_cube::primed(m)
                         && sulfur_cube::archetype(m).is_some_and(|a| a.explosion.is_some()))
                     .then_some(key)
@@ -1558,8 +1601,12 @@ impl crate::game::ServerGame<'_> {
                 .ui
                 .rules
                 .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES)
-                && let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
-                && sulfur_cube::prime(m, base, false)
+                && let (Some(m), Some(base), Some(synced)) = (
+                    lv.bodies.mobs.get_mut(key),
+                    lv.store.base(key),
+                    mob_synced_ref(&lv.store, key),
+                )
+                && sulfur_cube::prime(m, base, synced, false)
             {
                 // primeTime's sound and PRIME_FUSE, which the priming queued.
                 let events = std::mem::take(&mut m.outbox);
@@ -2439,12 +2486,15 @@ impl crate::game::ServerGame<'_> {
                     && stand.equipment[s].is_none()
             }),
             Target::Mob(key) => {
-                let (Some(m), Some(id)) = (lp.common.lv.bodies.mobs.get(key), key_id(lp, key))
-                else {
+                let (Some(m), Some(id), Some(synced)) = (
+                    lp.common.lv.bodies.mobs.get(key),
+                    key_id(lp, key),
+                    mob_synced_ref(&lp.common.lv.store, key),
+                ) else {
                     return false;
                 };
-                m.alive()
-                    && mob_can_use_slot(m, slot)
+                synced.alive()
+                    && mob_can_use_slot(m, synced, slot)
                     && allows(id, &m.kind.id)
                     && mob_slot_item(m, slot).is_none()
                     && mob_can_dispenser_equip(m, slot)
@@ -2497,16 +2547,22 @@ impl crate::game::ServerGame<'_> {
                 (key_position(lp, key), sound)
             }
             Target::Mob(key) => {
-                let sound = lp.common.lv.bodies.mobs.get_mut(key).and_then(|m| {
-                    mob_set_slot(m, slot, one);
-                    // setGuaranteedDrop / setPersistenceRequired.
-                    m.persistent = true;
-                    if m.silent {
-                        None
-                    } else {
-                        equip_sound(m, slot, sound)
-                    }
-                });
+                let lv = &mut lp.common.lv;
+                let sound = lv
+                    .bodies
+                    .mobs
+                    .get_mut(key)
+                    .zip(mob_synced_ref(&lv.store, key))
+                    .and_then(|(m, synced)| {
+                        mob_set_slot(m, slot, one);
+                        // setGuaranteedDrop / setPersistenceRequired.
+                        m.persistent = true;
+                        if synced.silent() {
+                            None
+                        } else {
+                            equip_sound(m, slot, sound)
+                        }
+                    });
                 (key_position(lp, key), sound)
             }
         };
@@ -2754,6 +2810,18 @@ impl crate::game::ServerGame<'_> {
         self.post_block_game_event(lp, "minecraft:shear", p, None, None);
         Ok(true)
     }
+    /// `Sheep.setSheared` / `Bogged.setSheared` / `SnowGolem.setPumpkin(false)`: the mob's sheared slot.
+    fn mark_sheared(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: sunrise_sim::store::key::EntityKey,
+    ) {
+        self.with_mob_synced(lp, key, |w| {
+            if let Some(species) = w.species_mut() {
+                species.set_sheared(true);
+            }
+        });
+    }
     /// `ShearsDispenseItemBehavior.tryShearEntity`: the first live, ready
     /// `Shearable` in the block is sheared (an entity part's `IShearable` answer comes first).
     pub fn shear_entity(
@@ -2775,9 +2843,13 @@ impl crate::game::ServerGame<'_> {
             let (Some(at), Some(entity_id)) = (key_position(lp, key), key_id(lp, key)) else {
                 continue;
             };
-            if !m.alive() || part.is_some_and(|(_, shearable)| !shearable) {
+            let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
+            if !synced.alive() || part.is_some_and(|(_, shearable)| !shearable) {
                 continue;
             }
+            let unsheared = synced.species().and_then(|species| species.sheared()) == Some(false);
             let kind = m.kind.id.clone();
             // shear(level, BLOCKS, tool): level.playSound(null, this, sound, BLOCKS, 1, 1).
             let shear_sound = |name: &'static str| {
@@ -2817,7 +2889,7 @@ impl crate::game::ServerGame<'_> {
                         1.0,
                     );
                 }
-                Species::Sheep if !m.extra.sheared && !m.is_baby() => {
+                Species::Sheep if unsheared && !m.is_baby() => {
                     let color = sunrise_level::dyes::DYE_NAMES[m.extra.color as usize & 15];
                     self.play_bound_sound(
                         shear_sound("minecraft:entity.sheep.shear"),
@@ -2859,11 +2931,9 @@ impl crate::game::ServerGame<'_> {
                             }
                         }
                     }
-                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                        m.extra.sheared = true;
-                    }
+                    self.mark_sheared(lp, key);
                 }
-                Species::Bogged if !m.extra.sheared => {
+                Species::Bogged if unsheared => {
                     let height = f64::from(m.height());
                     self.play_bound_sound(
                         shear_sound("minecraft:entity.bogged.shear"),
@@ -2879,20 +2949,16 @@ impl crate::game::ServerGame<'_> {
                     for stack in drops {
                         self.spawn_at_location(lp, at, height, stack);
                     }
-                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                        m.extra.sheared = true;
-                    }
+                    self.mark_sheared(lp, key);
                 }
-                Species::SnowGolem if !m.extra.sheared => {
+                Species::SnowGolem if unsheared => {
                     let eye = m.eye_height();
                     self.play_bound_sound(
                         shear_sound("minecraft:entity.snow_golem.shear"),
                         entity_id,
                         None,
                     );
-                    if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                        m.extra.sheared = true;
-                    }
+                    self.mark_sheared(lp, key);
                     let drops = self.sequence_loot(
                         lp,
                         "minecraft:shearing/snow_golem",

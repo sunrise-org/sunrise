@@ -20,7 +20,7 @@ fn a_follow_mob_goal_ignores_an_invisible_mob() {
             target_kind.species = Species::Cow;
             let mut m = TestMob::new(1, Arc::new(follower_kind), Vec3::new(0.5, 64.0, 0.5), 0.0);
             let mut target = TestMob::new(2, Arc::new(target_kind), Vec3::new(1.5, 64.0, 0.5), 0.0);
-            target.invisible = invisible;
+            target.synced.set_invisible(invisible);
             let seen = [target.seen(
                 &crate::mobs::EmptyRides,
                 None,
@@ -38,6 +38,7 @@ fn a_follow_mob_goal_ignores_an_invisible_mob() {
             let mut cx = Cx {
                 w: &world,
                 base: &mut m.base,
+                synced: &mut m.synced,
                 level: &mut lr.level(),
                 events: &mut events,
             };

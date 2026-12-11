@@ -10,15 +10,12 @@ use sunrise_sim::lan::{GuestRead, PlayerBodies as _, PlayerProgress as _, Player
 fn live_mob(
     lp: &crate::game::server_side::ServerTurn,
     id: u32,
-) -> Option<(
-    &sunrise_sim::store::base::EntityBase,
-    &sunrise_sim::mobs::Mob,
-)> {
+) -> Option<sunrise_sim::mobs::MobRead<'_>> {
     let store = &lp.common.lv.store;
     match store.by_id(mod_api::EntityId::new(id)?)? {
         sunrise_sim::store::occupant::ServerOccupant::Entity(key) => {
-            let base = store.base(key).filter(|base| !base.is_removed())?;
-            lp.common.lv.bodies.mobs.get(key).map(|mob| (base, mob))
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, store, key)
+                .filter(|read| !read.base.is_removed())
         }
         sunrise_sim::store::occupant::ServerOccupant::Player(_) => None,
     }
@@ -166,7 +163,9 @@ impl crate::game::ServerGame<'_> {
                             ..Default::default()
                         }
                     })
-                    .or_else(|| live_mob(lp, id).map(|(base, m)| self.mob_entity(lp, m, base)))
+                    .or_else(|| {
+                        live_mob(lp, id).map(|r| self.mob_entity(lp, r.mob, r.base, r.synced))
+                    })
             }
         });
         let projectile = match damage.as_str() {
@@ -619,7 +618,7 @@ impl crate::game::ServerGame<'_> {
                 input_sneak: g.input & 32 != 0,
                 ..Default::default()
             }),
-            None => live_mob(lp, id).map(|(base, m)| self.mob_entity(lp, m, base)),
+            None => live_mob(lp, id).map(|r| self.mob_entity(lp, r.mob, r.base, r.synced)),
         }
     }
     /// The type of the entity a dying guest's combat record credits with the
@@ -638,8 +637,8 @@ impl crate::game::ServerGame<'_> {
         if self.combat_player(lp, id).is_some() {
             return Some("minecraft:player".into());
         }
-        if let Some((_, m)) = live_mob(lp, id) {
-            return Some(m.kind.id.clone());
+        if let Some(r) = live_mob(lp, id) {
+            return Some(r.mob.kind.id.clone());
         }
         // A mob that blew up this tick has left the list, but vanilla's player
         // dies inside that blast, before the source is discarded.

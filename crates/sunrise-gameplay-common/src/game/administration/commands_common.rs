@@ -1070,8 +1070,11 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
                 .command_guest(conn)
                 .map_or_else(Text::empty, |g| Text::literal(&g.name)),
             Target::Mob(id) => key(id)
-                .and_then(|key| bodies.mobs.get(key))
-                .map_or_else(|| Text::translate("entity.", &[]), |m| m.command_name()),
+                .and_then(|key| Some((bodies.mobs.get(key)?, self.side_mob_synced(lp, key)?)))
+                .map_or_else(
+                    || Text::translate("entity.", &[]),
+                    |(m, synced)| m.command_name(synced),
+                ),
             // ItemEntity.getName: its CustomName, else the stack's item name
             // (`getItemName`: a mod item's Part, else the item's own `getName`).
             Target::Item(id) => {
@@ -1133,10 +1136,11 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
 
     /// `Entity.getDisplayName` for the mob `id`.
     fn mob_command_name(&self, lp: &crate::game::Turn<Self::TurnSide>, id: u32) -> Text {
-        let Some((m, base)) = self.side_entity_key_of_wire(lp, id).and_then(|key| {
+        let Some((m, base, synced)) = self.side_entity_key_of_wire(lp, id).and_then(|key| {
             Some((
                 lp.common.lv.bodies.mobs.get(key)?,
                 self.side_entity_base(lp, key)?,
+                self.side_mob_synced(lp, key)?,
             ))
         }) else {
             return Text::translate("entity.", &[]);
@@ -1146,7 +1150,7 @@ pub trait CommandsCommonGameExt2<'__sg>: crate::game::SideGame<'__sg> {
             id,
             &m.kind.id,
             self.mob_team_of(lp, m, base),
-            m.command_name(),
+            m.command_name(synced),
         )
     }
 

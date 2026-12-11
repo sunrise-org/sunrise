@@ -67,8 +67,7 @@ use sunrise_gameplay_common::game::dragon_common::DragonCommonGameExt1 as _;
 mod projection_tests {
     use super::*;
     use sunrise_core::geometry::Vec3;
-    use sunrise_gameplay_common::game::entity::ProjectedBody;
-    use sunrise_sim::mobs::Mob;
+    use sunrise_sim::mobs::{Mob, MobRead, MobSyncedWork};
     use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
     #[test]
@@ -79,7 +78,12 @@ mod projection_tests {
         let base = EntityBase::new(id, kind.type_key, [0; 4], position, DEFAULT_MAX_AIR);
         let mut mob = Mob::new(kind, 90.0);
         mob.head_pitch = -12.0;
-        let projected = ProjectedBody::new(&mob, &base);
+        let synced = MobSyncedWork::for_mob(&mob, None);
+        let projected = MobRead {
+            mob: &mob,
+            base: &base,
+            synced: synced.read(),
+        };
         assert_eq!(projected.projected_position(), position);
         assert_eq!(
             projected.projected_rotation(),

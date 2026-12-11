@@ -3,7 +3,7 @@ use super::GoalCx;
 use crate::game::native_entity_riding::visit_passenger_tree;
 use mod_api::{EntityReadError, EntityRef, LivingRef};
 use std::ops::ControlFlow;
-use sunrise_sim::mobs::{Mob, part_goals::GoalHost};
+use sunrise_sim::mobs::{MobRead, part_goals::GoalHost};
 
 impl GoalCx<'_, '_> {
     pub(super) fn r_entity_dismount_location(
@@ -17,7 +17,7 @@ impl GoalCx<'_, '_> {
             return None;
         }
         self.w.goal_host?.mob_dismount_location(
-            self.entity_row(vehicle),
+            self.entity_row(vehicle).map(|read| (read.mob, read.base)),
             vehicle.id().get(),
             self.entity_row(passenger.entity()),
             passenger.entity(),
@@ -57,7 +57,10 @@ impl GoalCx<'_, '_> {
         Some(self.scoped_root_vehicle(entity)? == self.scoped_root_vehicle(other)?)
     }
 
-    fn passenger_loan(&self, entity: EntityRef) -> Result<(&Mob, &dyn GoalHost), EntityReadError> {
+    fn passenger_loan(
+        &self,
+        entity: EntityRef,
+    ) -> Result<(MobRead<'_>, &dyn GoalHost), EntityReadError> {
         let host = self.w.goal_host.ok_or(EntityReadError::Unavailable)?;
         let vehicle = self.live_entity_for_read(entity)?;
         self.w.live_mobs.ok_or(EntityReadError::Unavailable)?;
@@ -117,17 +120,17 @@ impl GoalCx<'_, '_> {
         let first = self.scoped_passengers(entity.id().get(), host).next()?;
         if let Some(rider) = self.entity_mob(first) {
             let tagged = self.w.entity_tag_bit(
-                &rider.kind,
+                &rider.mob.kind,
                 sunrise_items::items::EntityTypeTags::NON_CONTROLLING_RIDER,
             );
-            return (!vehicle.no_ai && !tagged).then(|| LivingRef::new(first));
+            return (!vehicle.synced.no_ai() && !tagged).then(|| LivingRef::new(first));
         }
         // The game only lets a player control this kind when the relevant
         // saddle, steering item or harness is present.
         if self.host.mob(first).is_some() || self.host.living(first).is_none() {
             return None;
         }
-        host.mob_player_controls(vehicle, first.id().get())
+        host.mob_player_controls(vehicle.mob, first.id().get())
             .then(|| LivingRef::new(first))
     }
 }

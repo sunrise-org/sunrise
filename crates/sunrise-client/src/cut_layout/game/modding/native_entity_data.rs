@@ -286,7 +286,12 @@ mod tests {
                     .unwrap()
                     .entity_key()
                     .unwrap();
-                lp.common.lv.bodies.mobs.get_mut(key).unwrap().custom_name = Some("Plain".into());
+                game.with_mob_synced(lp, key, |w| {
+                    w.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+                        Tag::String("Plain".into()),
+                    )))
+                })
+                .unwrap();
                 assert_eq!(
                     mob.custom_name(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -438,16 +443,14 @@ mod tests {
                 // The saved data loads back with the styled name and the flag.
                 let t = game.native_entity_target(lp, mob).unwrap();
                 game.apply_entity_nbt(lp, t, Tag::Compound(saved)).unwrap();
-                let key = lp
-                    .common
-                    .lv
-                    .store
-                    .by_id(mod_api::EntityId::new(12).unwrap())
-                    .unwrap()
-                    .entity_key()
-                    .unwrap();
-                let m = lp.common.lv.bodies.mobs.get(key).unwrap();
-                assert_eq!(m.custom_name_text.as_ref(), Some(&name));
+                assert_eq!(
+                    mob.custom_name(&sunrise_gameplay::game::server_side::ServerAtRef {
+                        g: game,
+                        lp: &*lp
+                    })
+                    .unwrap(),
+                    Some(name.try_into_api().unwrap())
+                );
                 assert_eq!(
                     mob.name(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,

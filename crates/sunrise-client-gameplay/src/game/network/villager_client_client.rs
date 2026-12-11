@@ -51,12 +51,12 @@ pub(in crate::game) fn receive(
     builtin: &Builtin,
     entity: i32,
     table: &ResolvedProfessions,
-) -> Option<[f64; 3]> {
-    let sound = super::remote_mob_data::apply(m, base, values, builtin, entity);
+) {
+    super::remote_mob_data::apply(m, base, values, builtin, entity);
     let index = match m.species() {
         Species::Villager => 19,
         Species::ZombieVillager => 20,
-        _ => return sound,
+        _ => return,
     };
     for (field, _, value) in values {
         if *field == index
@@ -69,5 +69,4 @@ pub(in crate::game) fn receive(
                 .unwrap_or_default();
         }
     }
-    sound
 }

@@ -795,7 +795,8 @@ impl crate::game::ClientGame<'_> {
                 let key = self.pick_family_key(lp, kind, id)?;
                 let m = b.mobs.get(key)?;
                 let bounds = self.pick_bounds(key)?;
-                m.is_pickable().then_some((id, bounds, 0.0))
+                (!m.removed && !(&*m.kind.id == "minecraft:player" && m.extra.spectator))
+                    .then_some((id, bounds, 0.0))
             }
             PickKind::Boat
             | PickKind::Cart

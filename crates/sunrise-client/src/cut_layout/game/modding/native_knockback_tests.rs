@@ -11,7 +11,7 @@ use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::server_side::entity_server::damage_level_of;
 use sunrise_items::items::ItemStack;
 use sunrise_sim::health::{Attack, NO_ATTACK};
-use sunrise_sim::mobs::{Mob, MobEvent, Who};
+use sunrise_sim::mobs::{Mob, MobEvent, MobSyncedWork, Who};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -808,7 +808,9 @@ fn callable_knockback_respects_the_hook_and_resistance_without_dealing_damage() 
                 .unwrap()
                 .ground
                 .on_ground = true;
-            let health = lp.common.lv.bodies.mobs.get(zombie).unwrap().health;
+            let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombie)
+                .unwrap()
+                .health();
             log.lock().unwrap().set_strength = Some(1.0);
 
             // The listener flips X and sets strength to 1. Resistance halves it to 0.5.
@@ -849,7 +851,12 @@ fn callable_knockback_respects_the_hook_and_resistance_without_dealing_damage() 
                 [1.0, 0.0]
             ));
             assert_eq!(lp.common.lv.store.base(zombie).unwrap().velocity, after);
-            assert_eq!(lp.common.lv.bodies.mobs.get(zombie).unwrap().health, health);
+            assert_eq!(
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombie)
+                    .unwrap()
+                    .health(),
+                health
+            );
         });
     });
     assert_eq!(heard.knocks, vec![(0, None, None); 3]);
@@ -939,9 +946,10 @@ pub(crate) fn credit_pig(
         }));
     assert!(game.entity_ticking_area(lp)(0, 0));
     let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
-    let mut pig = Mob::new(kind, 0.0);
-    pig.no_ai = true;
-    pig.no_gravity = true;
+    let pig = Mob::new(kind, 0.0);
+    let mut synced = MobSyncedWork::for_mob(&pig, None);
+    synced.set_no_ai(true);
+    synced.set_no_gravity(true);
     let base = EntityBase::new(
         EntityId::new(100).unwrap(),
         pig.kind.type_key,
@@ -949,7 +957,7 @@ pub(crate) fn credit_pig(
         Vec3::ZERO,
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), pig);
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), pig, &synced);
 }
 
 #[cfg(any())]
@@ -1157,12 +1165,17 @@ fn borrowed_rider_environmental_damage_never_dispatches_a_living_push() {
             credit_pig(game, lp);
             let pig = entity_key(lp, 100).unwrap();
             lp.common.lv.bodies.mobs.get_mut(pig).unwrap().fire_ticks = 40;
-            let health = lp.common.lv.bodies.mobs.get(pig).unwrap().health;
+            let health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig)
+                .unwrap()
+                .health();
             for _ in 0..20 {
                 game.tick_creature_entities(lp).unwrap();
             }
             assert!(
-                lp.common.lv.bodies.mobs.get(pig).unwrap().health < health,
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig)
+                    .unwrap()
+                    .health()
+                    < health,
                 "the borrowed damage path was not exercised"
             );
         });
@@ -1183,11 +1196,12 @@ pub(crate) fn sword_evoker(
         .unwrap()
         .clone();
     let mut evoker = Mob::new(kind, 0.0);
-    evoker.no_ai = true;
-    evoker.no_gravity = true;
     evoker
         .extra
         .set_main_hand_stack(Some(ItemStack::new("minecraft:iron_sword", 1)));
+    let mut synced = MobSyncedWork::for_mob(&evoker, None);
+    synced.set_no_ai(true);
+    synced.set_no_gravity(true);
     let base = EntityBase::new(
         EntityId::new(50).unwrap(),
         evoker.kind.type_key,
@@ -1195,7 +1209,7 @@ pub(crate) fn sword_evoker(
         Vec3::new(5.0, 0.0, 0.0),
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), evoker);
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), evoker, &synced);
 }
 
 /// The listener heard the evoker and its sword as the credit, and its halving reached the

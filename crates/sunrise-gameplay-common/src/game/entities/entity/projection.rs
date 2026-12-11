@@ -20,7 +20,7 @@ use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_sim::{
     entities::{ArmorStand, Cushion, ExperienceOrb, ItemEntity, ItemFrame, Painting},
     lan::GuestRead,
-    mobs::Mob,
+    mobs::{MobRead, mob_read},
     motion::PlayerMotion,
     projectiles::Projectile,
     store::base::EntityBase,
@@ -120,7 +120,6 @@ macro_rules! impl_vanilla_typed_projection {
 }
 
 impl_vanilla_typed_projection!(
-    Mob => |body, _base| [body.yaw, body.head_pitch],
     ItemEntity => |_body, base| [base.yaw, base.pitch],
     ExperienceOrb => |_body, base| [base.yaw, base.pitch],
     Boat => |body, _base| [body.yaw, body.pitch],
@@ -133,6 +132,21 @@ impl_vanilla_typed_projection!(
     ThrownTrident => |body, _base| [body.yaw, body.pitch],
     GeneralRow => |body, _base| body.rotation,
 );
+
+impl EntityProjection for MobRead<'_> {
+    #[inline(always)]
+    fn projected_position(&self) -> Vec3 {
+        self.base.position()
+    }
+    #[inline(always)]
+    fn projected_rotation(&self) -> Option<[f32; 2]> {
+        Some([self.mob.yaw, self.mob.head_pitch])
+    }
+    #[inline(always)]
+    fn projected_bounds(&self) -> Option<Aabb> {
+        Some(self.mob.bounds(self.base))
+    }
+}
 
 impl EntityProjection for Painting {
     #[inline(always)]
@@ -372,7 +386,7 @@ pub fn with_common_entity_projection<R>(
     }
     match target {
         Target::Player => lp.pl.player.as_ref().map(|p| visit(p)),
-        Target::Mob(id) => based!(bodies.mobs, id),
+        Target::Mob(id) => mob_read(&bodies.mobs, &lp.lv.store, key(id)?).map(|mob| visit(&mob)),
         Target::Item(id) => based!(bodies.items, id),
         Target::Orb(id) => based!(bodies.orbs, id),
         Target::Projectile(id) => based!(bodies.projectiles, id),

@@ -160,7 +160,8 @@ fn golem_dies(
         &mut golem,
         Some(ItemStack::new("minecraft:diamond", 1)),
     );
-    golem.health = 0.0;
+    let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&golem, None);
+    synced.set_health(0.0);
     let base = EntityBase::new(
         EntityId::new(id).unwrap(),
         golem.kind.type_key,
@@ -168,7 +169,7 @@ fn golem_dies(
         position,
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), golem.clone());
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), golem.clone(), &synced);
     let before: Vec<EntityKey> = lp
         .common
         .lv
@@ -177,7 +178,7 @@ fn golem_dies(
         .iter()
         .map(|(key, _)| key)
         .collect();
-    game.mob_die(lp, &golem, &base);
+    game.mob_die(lp, &golem, &base, synced.read());
     lp.common
         .lv
         .bodies

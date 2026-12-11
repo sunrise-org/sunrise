@@ -1,6 +1,6 @@
 //! Target writes and the species-specific side effects of `setTarget`.
 use super::{
-    Mob, MobEvent, Species, Who, enderman,
+    Mob, MobEvent, MobSyncedRef, Species, Who, enderman,
     finalize::{self, Attr, Op},
     fox,
 };
@@ -10,13 +10,13 @@ use sunrise_core::random::RandomSource;
 impl Mob {
     /// `Mob.setTarget` and the fox, enderman and zombified piglin overrides.
     /// The caller validates the target before invoking this setter.
-    pub fn set_target(&mut self, base: &EntityBase, target: Option<Who>) {
+    pub fn set_target(&mut self, base: &EntityBase, synced: MobSyncedRef<'_>, target: Option<Who>) {
         match self.species() {
             Species::Fox if target.is_none() => fox::set_flag(self, fox::DEFENDING, false),
             Species::Enderman => {
                 if self.extra.flag != target.is_some()
                     && self.extra.flag2
-                    && let Some(at) = enderman::stare_sound(self, base)
+                    && let Some(at) = enderman::stare_sound(self, base, synced)
                 {
                     self.outbox
                         .push(MobEvent::LocalSound("entity.enderman.stare", at, 2.5, 1.0));

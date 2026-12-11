@@ -1,7 +1,7 @@
 //! `LivingEntityRenderer.submit` for an invisible body its viewer still sees.
 use super::{
-    Atlas, FrameDraw, Mob, RenderDataSource, Species, WornLayer, base_transform, body_color,
-    render_visible, render_with_frame,
+    Atlas, FrameDraw, Mob, MobSyncedRef, RenderDataSource, Species, WornLayer, base_transform,
+    body_color, render_visible, render_with_frame,
 };
 use crate::mesher::Vertex;
 use sunrise_sim::store::base::EntityBase;
@@ -17,6 +17,7 @@ use sunrise_sim::store::base::EntityBase;
 pub fn render_seen_invisible(
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     alpha: f32,
     camera: glam::DVec3,
     atlas: Atlas,
@@ -30,7 +31,7 @@ pub fn render_seen_invisible(
     // draws its mirrors in the normal render type, not a translucent body.
     if m.species() == Species::Illusioner {
         render_with_frame(
-            m, base, alpha, camera, atlas, light, data, extra, frame, out,
+            m, base, synced, alpha, camera, atlas, light, data, extra, frame, out,
         );
         return;
     }
@@ -38,11 +39,13 @@ pub fn render_seen_invisible(
     render_visible(
         m,
         base,
+        synced,
         alpha,
         Some(camera),
         [base_transform(
             m,
             base,
+            synced,
             data.riding(base.id.get()),
             alpha,
             camera,

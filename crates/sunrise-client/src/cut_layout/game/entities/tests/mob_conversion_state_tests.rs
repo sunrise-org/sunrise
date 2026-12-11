@@ -104,19 +104,26 @@ fn a_struck_pig_leaves_a_zombified_piglin_that_keeps_its_state() {
                 .all(|(_, m)| m.species() != Species::Pig || m.removed),
             "the pig is gone"
         );
-        let zombified = lp
+        let (zombified_key, zombified) = lp
             .common
             .lv
             .bodies
             .mobs
             .iter()
-            .map(|(_, m)| m)
-            .find(|m| m.species() == Species::ZombifiedPiglin)
+            .find(|(_, m)| m.species() == Species::ZombifiedPiglin)
             .expect("the pig became a zombified piglin");
-        assert_eq!(zombified.custom_name.as_deref(), Some("Bolt"));
+        let zombified_synced =
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombified_key).unwrap();
+        assert_eq!(
+            zombified_synced
+                .custom_name()
+                .map(|name| sunrise_protocol::text::plain(name, &Default::default()))
+                .as_deref(),
+            Some("Bolt")
+        );
         assert!(zombified.is_baby(), "the baby pig stays a baby (#7510)");
-        assert!(zombified.silent, "the silence is carried over");
-        assert!(zombified.no_ai, "the no-AI flag is carried over");
+        assert!(zombified_synced.silent(), "the silence is carried over");
+        assert!(zombified_synced.no_ai(), "the no-AI flag is carried over");
         assert_eq!(
             zombified
                 .extra
@@ -182,9 +189,16 @@ fn a_sheared_mooshroom_leaves_a_cow_that_keeps_its_state() {
             .iter()
             .find(|(_, m)| m.species() == Species::Cow)
             .expect("the mooshroom became a cow");
-        assert_eq!(cow.custom_name.as_deref(), Some("Bessie"));
-        assert!(cow.silent, "the silence is carried over");
-        assert!(cow.no_ai, "the no-AI flag is carried over");
+        let cow_synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, cow_key).unwrap();
+        assert_eq!(
+            cow_synced
+                .custom_name()
+                .map(|name| sunrise_protocol::text::plain(name, &Default::default()))
+                .as_deref(),
+            Some("Bessie")
+        );
+        assert!(cow_synced.silent(), "the silence is carried over");
+        assert!(cow_synced.no_ai(), "the no-AI flag is carried over");
         assert!(!cow.persistent, "the summoned mooshroom was not persistent");
         assert_eq!(
             lp.common.lv.store.base(cow_key).unwrap().position(),
@@ -221,17 +235,24 @@ fn a_struck_villager_leaves_a_witch_that_keeps_its_state() {
         for key in bolts {
             game.tick_bolt_body(lp, key).unwrap();
         }
-        let witch = lp
+        let (witch_key, witch) = lp
             .common
             .lv
             .bodies
             .mobs
             .iter()
-            .map(|(_, m)| m)
-            .find(|m| m.species() == Species::Witch)
+            .find(|(_, m)| m.species() == Species::Witch)
             .expect("the villager became a witch");
-        assert_eq!(witch.custom_name.as_deref(), Some("Elder"));
-        assert!(witch.silent, "the silence is carried over");
+        let witch_synced =
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, witch_key).unwrap();
+        assert_eq!(
+            witch_synced
+                .custom_name()
+                .map(|name| sunrise_protocol::text::plain(name, &Default::default()))
+                .as_deref(),
+            Some("Elder")
+        );
+        assert!(witch_synced.silent(), "the silence is carried over");
         assert!(witch.persistent, "Villager.thunderHit makes it persistent");
         // `Raider.finalizeSpawn`: a witch made by a conversion can join a raid.
         assert!(
@@ -262,6 +283,14 @@ fn a_zombifying_piglin_leaves_a_nauseous_zombified_piglin() {
             .expect("the piglin was summoned");
         let from = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
         let from_base = Box::new(*lp.common.lv.store.base(key).unwrap());
+        let from_synced = Box::new(
+            sunrise_sim::mobs::MobSyncedWork::lend(
+                lp.common.lv.store.base(key).unwrap(),
+                lp.common.lv.store.cold(key).unwrap(),
+                lp.common.lv.store.body(key).unwrap(),
+            )
+            .unwrap(),
+        );
         lp.common.lv.bodies.mobs.get_mut(key).unwrap().removed = true;
         game.handle_mob_events(
             lp,
@@ -269,6 +298,7 @@ fn a_zombifying_piglin_leaves_a_nauseous_zombified_piglin() {
                 key,
                 from: Box::new(from),
                 from_base,
+                from_synced,
                 kind: "minecraft:zombified_piglin",
                 params: sunrise_sim::mobs::conversion::Params::KEEP_ALL,
                 after: sunrise_sim::mobs::conversion::After::Nausea,

@@ -43,11 +43,11 @@ impl crate::game::ServerGame<'_> {
             .and_then(|entity| self.living(lp, entity))?;
         self.ask_breath(lp, living, pause.step.vanilla, |_, lp| {
             lp.common.lv.bodies.mobs.iter().any(|(key, m)| {
-                lp.common
-                    .lv
-                    .store
+                let store = &lp.common.lv.store;
+                store
                     .base(key)
-                    .is_some_and(|base| pause.still_valid(m, base))
+                    .zip(sunrise_sim::mobs::mob_synced_ref(store, key))
+                    .is_some_and(|(base, synced)| pause.still_valid(m, base, synced))
             })
         })
     }

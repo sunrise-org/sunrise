@@ -432,12 +432,13 @@ pub(crate) mod loot_kill_target_tests {
                 .unwrap();
             let base = lp.common.lv.store.base(key).unwrap();
             let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
             assert_eq!(mob.kind.id, "minecraft:sheep");
-            assert_eq!(mob.health, 8.0);
-            assert!(mob.no_ai && mob.no_gravity);
+            assert_eq!(synced.health(), 8.0);
+            assert!(synced.no_ai() && synced.no_gravity());
             assert_eq!(mob.extra.color, color);
-            assert_eq!(mob.extra.sheared, sheared);
-            let before = (base.id, base.position(), base.velocity, mob.health);
+            assert_eq!(synced.species().and_then(|s| s.sheared()), Some(sheared));
+            let before = (base.id, base.position(), base.velocity, synced.health());
             let x = 2 + n * 3;
             assert!(game.run_command(lp, &format!(
                 "setblock {x} 200 8 chest[facing=north,type=single,waterlogged=false] strict"
@@ -469,7 +470,8 @@ pub(crate) mod loot_kill_target_tests {
             }
             let mob = lp.common.lv.bodies.mobs.get(key).unwrap();
             let base = lp.common.lv.store.base(key).unwrap();
-            assert_eq!((base.id, base.position(), base.velocity, mob.health), before);
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+            assert_eq!((base.id, base.position(), base.velocity, synced.health()), before);
             assert_eq!(
                 lp.common
                     .lv
@@ -478,7 +480,13 @@ pub(crate) mod loot_kill_target_tests {
                     .and_then(|occupant| occupant.entity_key()),
                 Some(key)
             );
-            assert_eq!((mob.extra.color, mob.extra.sheared), (color, sheared));
+            assert_eq!(
+                (
+                    mob.extra.color,
+                    synced.species().and_then(|s| s.sheared())
+                ),
+                (color, Some(sheared))
+            );
         }
         assert_eq!(game.level_data.game_time, clock);
         assert!(

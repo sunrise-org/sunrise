@@ -18,7 +18,7 @@ fn mob(types: &crate::mobs::MobTypes, name: &str) -> crate::mobs::TestMob {
         Vec3::new(0.5, 64.0, 0.5),
         0.0,
     );
-    m.no_gravity = true;
+    m.synced.set_no_gravity(true);
     m
 }
 
@@ -31,13 +31,7 @@ fn no_action_times(types: &crate::mobs::MobTypes, w: &MobWorld<'_>, name: &str) 
     let mut seen = Vec::with_capacity(201);
     for _ in 0..201 {
         assert!(
-            tick(
-                &mut m.mob,
-                &mut m.base,
-                w,
-                &mut test_level.level(),
-                &mut events
-            ),
+            tick(&mut m.turn(), w, &mut test_level.level(), &mut events),
             "{name} went away"
         );
         seen.push(m.ai.no_action_time);

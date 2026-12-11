@@ -2,10 +2,11 @@
 //! `Llama.handleEating` (wheat and hay), chests, carpets, shearing a carpet
 //! off and riding.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use crate::game::server_side::trading::mob_body;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::item_abilities::ability;
-use sunrise_sim::mobs::{equine, llama};
+use sunrise_sim::mobs::{equine, llama, mob_synced_ref};
 use sunrise_sim::store::key::EntityKey;
 
 impl ServerGame<'_> {
@@ -25,6 +26,9 @@ impl ServerGame<'_> {
             return false;
         };
         let id = base.id.get();
+        let Some(mut work) = lend_mob_synced(&lp.common.lv.store, key) else {
+            return false;
+        };
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return false;
         };
@@ -37,9 +41,10 @@ impl ServerGame<'_> {
             used = true;
             loved = true;
         }
-        if m.health < m.attrs.max_health {
+        if work.health() < m.attrs.max_health {
             m.heal(
                 base,
+                &mut work,
                 &self.common.loop_context,
                 &|| crate::game::entity_server::hit_reads_of!(lp; self),
                 heal,
@@ -47,7 +52,7 @@ impl ServerGame<'_> {
             used = true;
         }
         let mut happy = false;
-        if m.is_baby() && !m.extra.age_locked {
+        if m.is_baby() && !work.age_locked() {
             m.extra.age = (m.extra.age + age_up * 20).min(0);
             used = true;
             happy = true;
@@ -56,6 +61,7 @@ impl ServerGame<'_> {
             equine::modify_temper(m, temper);
             used = true;
         }
+        self.write_back_mob(lp, key, Some(&work));
         if happy {
             // AbstractHorse.handleEating: one at rest about the body.
             self.common.particles_around_mob(
@@ -118,7 +124,9 @@ impl ServerGame<'_> {
             return false;
         };
         let id = base.id.get();
-        if !m.alive() || Some(id) == self.server_acting_vehicle_id(lp) {
+        if !mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
+            || Some(id) == self.server_acting_vehicle_id(lp)
+        {
             return false;
         }
         let sneaking = self.server_acting_sneak(lp);
@@ -131,17 +139,25 @@ impl ServerGame<'_> {
             if !tamed {
                 let mut events = Vec::new();
                 let lv = &mut lp.common.lv;
-                if let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) {
-                    equine::make_mad(m, base, &mut events);
+                if let (Some(m), Some(base), Some(synced)) = (
+                    lv.bodies.mobs.get_mut(key),
+                    lv.store.base(key),
+                    mob_synced_ref(&lv.store, key),
+                ) {
+                    equine::make_mad(m, base, synced, &mut events);
                 }
                 let _ = self.handle_mob_events(lp, events);
                 return true;
             }
             if item == "minecraft:chest"
-                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
-                && !m.extra.chested
+                && mob_synced_ref(&lp.common.lv.store, key)
+                    .is_some_and(|s| !s.species().and_then(|sp| sp.chested()).unwrap_or(false))
             {
-                m.extra.chested = true;
+                self.with_mob_synced(lp, key, |w| {
+                    if let Some(species) = w.species_mut() {
+                        species.set_chested(true);
+                    }
+                });
                 self.llama_sound(lp, key, "entity.llama.chest", 1.0);
                 self.consume_held(lp);
                 return true;

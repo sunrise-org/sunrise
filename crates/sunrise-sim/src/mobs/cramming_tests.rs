@@ -16,8 +16,8 @@ fn a_ridden_horse_is_not_counted_for_cramming() {
         let base = w.clone();
         let mob = |id: u32, kind: &str, at: Vec3| {
             let mut m = TestMob::new(id, std::sync::Arc::new(types.types[kind].clone()), at, 0.0);
-            m.no_ai = true;
-            m.no_gravity = true;
+            m.synced.set_no_ai(true);
+            m.synced.set_no_gravity(true);
             m
         };
         let pig = |id: u32, x: f64| mob(id, "minecraft:pig", Vec3::new(x, 1.0, 0.5));
@@ -68,11 +68,12 @@ fn a_ridden_horse_is_not_counted_for_cramming() {
             };
             let mut m = pig(99, 0.5);
             m.random = LegacyRandom::new(1234567);
-            let full = m.health;
+            let full = m.synced.health();
             let mut events = Vec::new();
             push_entities(
                 &mut m.mob,
                 &mut m.base,
+                &mut m.synced,
                 &w,
                 &mut crate::health::TestLevel::new(0).level(),
                 &mut events,
@@ -83,7 +84,7 @@ fn a_ridden_horse_is_not_counted_for_cramming() {
                 "{name}"
             );
             assert_eq!(
-                m.health,
+                m.synced.health(),
                 if hurt { full - 6.0 } else { full },
                 "{name}: cramming damage"
             );

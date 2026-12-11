@@ -2,7 +2,7 @@
 //! bound origin, charging at their target, and wasting away after their
 //! limited life.
 use super::{
-    Damage, DamageKind, Mob, MobEvent, Species, Who,
+    Damage, DamageKind, Mob, MobEvent, MobSyncedRef, MobSyncedWork, Species, Who,
     anim::{Poses, State},
     control::Operation,
     goals::{
@@ -207,7 +207,7 @@ impl Goal for CopyOwnerTarget {
                 .find(|s| s.id == owner)
                 .and_then(|s| s.target)
         });
-        m.set_ai_target(cx.base, cx.w, target);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, target);
     }
 }
 /// `TargetingConditions.test` for the owner's target: `canBeSeenByAnyone`
@@ -255,7 +255,7 @@ pub fn move_control(m: &mut Mob, base: &mut EntityBase) {
 /// moved velocity's y, then the `0.91F`/`0.98F` drags widen from float. While
 /// the `NoGravity` of the tick's end stands, `effective_gravity` is 0 and the
 /// vex keeps gliding (`Vex.tick` sets the flag only after `super.tick()`).
-pub fn travel(m: &mut Mob, base: &mut EntityBase, w: &super::MobWorld) {
+pub fn travel(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &super::MobWorld) {
     let from = base.position();
     let new_position = base.position().add_vector(base.velocity);
     crate::mobs::set_base_position(base, new_position);
@@ -266,7 +266,7 @@ pub fn travel(m: &mut Mob, base: &mut EntityBase, w: &super::MobWorld) {
         base.position(),
         w.section_writer.clone(),
     );
-    let y = base.velocity.y - m.effective_gravity(base);
+    let y = base.velocity.y - m.effective_gravity(base, synced);
     m.set_velocity(
         base,
         Vec3::new(
@@ -281,6 +281,7 @@ pub fn travel(m: &mut Mob, base: &mut EntityBase, w: &super::MobWorld) {
 pub fn ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &super::MobWorld,
     level: &mut DamageLevel<'_>,
 ) {
@@ -291,7 +292,7 @@ pub fn ai_step(
         m.extra.egg_time -= 1;
         if m.extra.egg_time == 0 {
             m.extra.egg_time = 20;
-            m.damage(base, level, 1.0, Damage::of(DamageKind::Generic));
+            m.damage(base, synced, level, 1.0, Damage::of(DamageKind::Generic));
         }
     }
 }
@@ -408,21 +409,22 @@ mod owner_save_tests {
     /// when an evoker summons it.
     const EVOKER: u32 = 7;
 
-    fn vex() -> (Mob, EntityBase) {
+    fn vex() -> (Mob, EntityBase, MobSyncedWork) {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let ty = Arc::make_mut(&mut kind);
         ty.id = "minecraft:vex".into();
         ty.species = Species::Vex;
         let m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
-        (m, base)
+        let synced = MobSyncedWork::for_mob(&m, None);
+        (m, base, synced)
     }
 
     /// The `Vex` constructor leaves `DATA_NO_GRAVITY` at its default, false:
     /// only the end of `Vex.tick` sets it.
     #[test]
     fn a_new_vex_has_gravity_until_its_first_tick() {
-        assert!(!vex().0.no_gravity);
+        assert!(!vex().2.read().no_gravity());
     }
 
     /// The first tick of a vex with AI (`travel` runs only under
@@ -441,10 +443,10 @@ mod owner_save_tests {
         use crate::mobs::world::with_test_world;
         with_test_world(&[], |w, _| {
             for with_gravity in [true, false] {
-                let (mut vex, mut vex_base) = vex();
+                let (mut vex, mut vex_base, mut vex_synced) = vex();
                 register(&mut vex);
-                vex.no_gravity = !with_gravity;
-                travel(&mut vex, &mut vex_base, w);
+                vex_synced.set_no_gravity(!with_gravity);
+                travel(&mut vex, &mut vex_base, vex_synced.read(), w);
                 if with_gravity {
                     // The moved velocity was 0, so the first tick has not
                     // moved it yet, and `travelInAir` leaves the gravity
@@ -461,20 +463,34 @@ mod owner_save_tests {
             }
             // One whole tick saves the flag: the vex's own ai tick, whose
             // end is `Vex.tick`'s setNoGravity(true) (AI or not).
-            let (mut vex, mut vex_base) = vex();
+            let (mut vex, mut vex_base, mut vex_synced) = vex();
             register(&mut vex);
             vex.persistent = true;
             let mut test_level = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
             crate::mobs::ai::tick(
-                &mut vex,
-                &mut vex_base,
+                &mut crate::mobs::MobTurn {
+                    mob: &mut vex,
+                    base: &mut vex_base,
+                    synced: &mut vex_synced,
+                },
                 w,
                 &mut test_level.level(),
                 &mut events,
             );
-            assert!(vex.no_gravity, "the tick's end set the flag");
-            let saved = mob_to_nbt(&vex, &vex_base, None, None, |_| None, &Default::default());
+            assert!(
+                vex_synced.read().no_gravity(),
+                "the tick's end set the flag"
+            );
+            let saved = mob_to_nbt(
+                &vex,
+                &vex_base,
+                vex_synced.read(),
+                None,
+                None,
+                |_| None,
+                &Default::default(),
+            );
             assert_eq!(saved.get("NoGravity"), Some(&Tag::Byte(1)));
         });
     }
@@ -503,7 +519,7 @@ mod owner_save_tests {
     #[test]
     fn a_vexs_owner_uuid_survives_the_chunk_save() {
         let evoker_uuid = [3, 1, 4, 1];
-        let (mut summoned, summoned_base) = vex();
+        let (mut summoned, summoned_base, summoned_synced) = vex();
         assert_eq!(owner(&summoned, None), None, "a vex nobody summoned");
         summoned.extra.counter2 = EVOKER as i32;
         assert_eq!(owner(&summoned, None), Some(EVOKER), "the evoker's id");
@@ -511,6 +527,7 @@ mod owner_save_tests {
         let saved = mob_to_nbt(
             &summoned,
             &summoned_base,
+            summoned_synced.read(),
             None,
             None,
             uuid_of,
@@ -523,7 +540,7 @@ mod owner_save_tests {
         // The loaded vex knows the UUID: no id survives a save, and its owner
         // is found again only through the level (`EntityReference.getEntity`).
         let types = [("minecraft:vex".into(), summoned.kind.clone())].into();
-        let (back_base, back) = mob_from_nbt(&saved, &types, 2, None).unwrap();
+        let (back_base, back, back_synced) = mob_from_nbt(&saved, &types, 2, None).unwrap();
         assert_eq!(back.extra.owner, Some(evoker_uuid));
         assert_eq!(back.extra.counter2, 0);
         let level = Level(HashMap::from([(evoker_uuid, Who::Mob(42))]));
@@ -536,7 +553,15 @@ mod owner_save_tests {
         assert_eq!(owner(&back, None), None, "a level with no UUIDs");
         // A save read again keeps the reference even when nothing in the level
         // answers for it, as `EntityReference` does.
-        let again = mob_to_nbt(&back, &back_base, None, None, |_| None, &Default::default());
+        let again = mob_to_nbt(
+            &back,
+            &back_base,
+            back_synced.read(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert_eq!(
             again.get("owner"),
             Some(&Tag::IntArray(evoker_uuid.to_vec()))
@@ -548,7 +573,7 @@ mod owner_save_tests {
     /// compound carried nor an id left over may stand.
     #[test]
     fn a_vex_with_no_owner_saves_no_owner_key() {
-        let (mut loose, loose_base) = vex();
+        let (mut loose, loose_base, loose_synced) = vex();
         let stale = Tag::compound([
             ("id", Tag::String("minecraft:vex".into())),
             (
@@ -562,13 +587,14 @@ mod owner_save_tests {
             ("owner", Tag::IntArray(vec![9, 9, 9, 9])),
         ]);
         let types = [("minecraft:vex".into(), loose.kind.clone())].into();
-        let (_, loaded) = mob_from_nbt(&stale, &types, 3, None).unwrap();
+        let (_, loaded, _) = mob_from_nbt(&stale, &types, 3, None).unwrap();
         assert_eq!(loaded.extra.owner, Some([9, 9, 9, 9]));
         loose.extra.owner = None;
         loose.extra.counter2 = 0;
         let saved = mob_to_nbt(
             &loose,
             &loose_base,
+            loose_synced.read(),
             Some(&stale),
             None,
             |_| None,
@@ -591,22 +617,26 @@ mod owner_save_tests {
                 let mut owner = Mob::new(Arc::new(owner_kind), 0.0);
                 let owner_base =
                     crate::mobs::living::test_base(&owner, 2, Vec3::new(1.5, 64.0, 0.5));
+                let owner_synced = MobSyncedWork::for_mob(&owner, None);
                 owner.ai.target = Some(Who::Mob(3));
                 let mut target_kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
                 target_kind.species = Species::Cow;
-                let mut target = Mob::new(Arc::new(target_kind), 0.0);
+                let target = Mob::new(Arc::new(target_kind), 0.0);
                 let target_base =
                     crate::mobs::living::test_base(&target, 3, Vec3::new(2.5, 64.0, 0.5));
-                target.health = if alive { target.health } else { 0.0 };
+                let mut target_synced = MobSyncedWork::for_mob(&target, None);
+                target_synced.set_health(if alive { target_synced.health() } else { 0.0 });
                 let seen = [
                     owner.seen(
                         &owner_base,
+                        owner_synced.read(),
                         &crate::mobs::EmptyRides,
                         None,
                         &crate::items::Items::empty(),
                     ),
                     target.seen(
                         &target_base,
+                        target_synced.read(),
                         &crate::mobs::EmptyRides,
                         None,
                         &crate::items::Items::empty(),
@@ -618,7 +648,7 @@ mod owner_save_tests {
                     others: &seen,
                     ..w.clone()
                 };
-                let (mut vex, mut vex_base) = vex();
+                let (mut vex, mut vex_base, mut vex_synced) = vex();
                 crate::mobs::set_base_position(&mut vex_base, Vec3::new(0.5, 64.0, 0.5));
                 vex.extra.counter2 = 2;
                 vex.ai.targets.add(2, CopyOwnerTarget);
@@ -626,6 +656,7 @@ mod owner_save_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut vex_base,
+                    synced: &mut vex_synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,

@@ -122,12 +122,19 @@ impl ServerGame<'_> {
                 .iter()
                 .filter_map(|(key, m)| {
                     let base = lv.store.base(key)?;
-                    Some(m.seen(base, &rides, self.common.level.player_uuid, self.items()))
+                    let synced = sunrise_sim::mobs::mob_synced_ref(&lv.store, key)?;
+                    Some(m.seen(
+                        base,
+                        synced,
+                        &rides,
+                        self.common.level.player_uuid,
+                        self.items(),
+                    ))
                 })
                 .collect()
         };
         self.with_lent_mobs(lp, |game, lp, lifted| {
-            let pos = lifted.row(key).ok_or(AttackRefused::Stale)?.1.position();
+            let pos = lifted.row(key).ok_or(AttackRefused::Stale)?.base.position();
             let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world)
                 .map_err(|_| AttackRefused::Busy)?;
             let mob_at = crate::game::server_side::ServerAtRef {
@@ -151,14 +158,15 @@ impl ServerGame<'_> {
                 )
                 .with_variants(world_variants!(game))
                 .with_reads(crate::game::entity_server::hit_reads_of!(lp; game));
-                let answer = lifted.row_mut(key).map(|(mob, base)| {
+                let answer = lifted.row_mut(key).map(|t| {
                     let mut cx = Cx {
                         w: &w,
                         level: &mut level,
                         events: &mut events,
-                        base,
+                        base: t.base,
+                        synced: t.synced,
                     };
-                    mobs::combat::do_hurt_target_any(mob, who, &mut cx)
+                    mobs::combat::do_hurt_target_any(t.mob, who, &mut cx)
                 });
                 mobs::apply_brain_events(lifted, &mut level, &mut events, 0, w.teams);
                 answer
@@ -173,7 +181,7 @@ impl ServerGame<'_> {
 
 #[cfg(test)]
 mod tests {
-    use super::{ServerGame, mob_body};
+    use super::{ServerGame, mob_key};
     use crate::game::server_side::ServerTurn;
     use mod_api::{AttackRefused, EntityId, EntityRef, Incarnation};
     use sunrise_gameplay_common::game::SideGame as _;
@@ -240,7 +248,12 @@ mod tests {
                 let player = game.player_body(lp, player).unwrap().entity();
                 let mob =
                     |game: &ServerGame<'_>, lp: &ServerTurn, entity| game.mob(lp, entity).unwrap();
-                let health = |lp: &ServerTurn, id| mob_body(lp, id).unwrap().health;
+                let health = |lp: &ServerTurn, id| {
+                    let key = mob_key(lp, id).unwrap();
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .health()
+                };
                 let striker = mob(game, lp, zombie);
                 assert_eq!(striker.do_hurt_target(&mut game.at(lp), player), Ok(true));
                 assert_eq!(

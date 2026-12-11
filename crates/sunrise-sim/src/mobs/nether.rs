@@ -114,7 +114,7 @@ impl Goal for BlazeAttack {
                     let sqd = d2.sqrt().sqrt() * 0.5;
                     // LevelEvent 1018 at the blaze's block: the client plays the
                     // shot (volume 2, its own pitch); nothing is drawn here.
-                    if !m.silent {
+                    if !cx.synced.silent() {
                         let p = cx.base.position();
                         cx.events.push(MobEvent::LevelEventSound {
                             sound: "entity.blaze.shoot",
@@ -395,7 +395,7 @@ impl Goal for GhastShoot {
             self.charge += 1;
             if self.charge == 10 {
                 // LevelEvent 1015: the warning cry, its pitch the client's.
-                if !m.silent {
+                if !cx.synced.silent() {
                     cx.events.push(MobEvent::LevelEventSound {
                         sound: "entity.ghast.warn",
                         at: m.center(cx.base).components(),
@@ -415,7 +415,7 @@ impl Goal for GhastShoot {
                     t.position.z - (cx.base.position().z + view[1] * 4.0),
                 ];
                 // LevelEvent 1016: the shot, its pitch the client's.
-                if !m.silent {
+                if !cx.synced.silent() {
                     cx.events.push(MobEvent::LevelEventSound {
                         sound: "entity.ghast.shoot",
                         at: m.center(cx.base).components(),

@@ -9,6 +9,7 @@ use sunrise_core::position::ChunkPos;
 use sunrise_gameplay_common::game::commands_common::entity_key_of;
 use sunrise_gameplay_common::game::{Options, Progress, execution_role};
 use sunrise_level::chunk::Chunk;
+use sunrise_sim::mobs::mob_synced_ref;
 use sunrise_sim::store::key::EntityKey;
 
 const EDIT: &str = "00006095-0000-0000-0000-000000000002";
@@ -79,7 +80,7 @@ fn health(
     match target {
         sunrise_gameplay_common::game::commands_common::Target::Mob(id) => {
             let key = entity_key_of(&lp.common.lv.store, id).unwrap();
-            lp.common.lv.bodies.mobs.get(key).unwrap().health
+            mob_synced_ref(&lp.common.lv.store, key).unwrap().health()
         }
         other => panic!("{other:?}"),
     }
@@ -197,7 +198,7 @@ fn the_hurt_cooldown_and_invulnerable_time_are_separate_fields() {
         // Both positive: even a stronger hit is refused (the cooldown alone would let 2 through).
         assert!(!game.run_command(lp, &format!("damage {EDIT} 4 minecraft:generic")));
         assert_eq!(
-            lp.common.lv.bodies.mobs.get(i).unwrap().health,
+            mob_synced_ref(&lp.common.lv.store, i).unwrap().health(),
             18.0,
             "refused while invulnerable_time > 0"
         );
@@ -225,7 +226,7 @@ fn the_hurt_cooldown_and_invulnerable_time_are_separate_fields() {
         // At 0 the cooldown rules alone: a stronger hit deals the difference.
         assert!(game.run_command(lp, &format!("damage {EDIT} 4 minecraft:generic")));
         assert_eq!(
-            lp.common.lv.bodies.mobs.get(i).unwrap().health,
+            mob_synced_ref(&lp.common.lv.store, i).unwrap().health(),
             16.0,
             "the cooldown alone"
         );

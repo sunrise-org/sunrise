@@ -15,7 +15,7 @@ use sunrise_gameplay::game::{
     },
 };
 use sunrise_mod_runtime::attachments::Attachments;
-use sunrise_sim::mobs::{Mob, finalize};
+use sunrise_sim::mobs::{Mob, MobSyncedWork, finalize};
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
 
@@ -34,13 +34,15 @@ fn initial(
         Vec3::new(f64::from(id), 64.0, 8.5),
         DEFAULT_MAX_AIR,
     );
+    let mut synced = MobSyncedWork::for_mob(&mob, None);
     if breeding {
-        finalize::set_baby(&mut mob, &mut base, true);
+        finalize::set_baby(&mut mob, &mut base, &mut synced, true);
     }
     PendingMob {
         mob,
         base,
         cold: ColdBase::new(),
+        synced,
         uuid: Some([1, 2, 3, id as i32]),
         attachments: Attachments::default(),
         initialized: false,
@@ -588,9 +590,9 @@ fn pending_editor_and_owned_mob_forward_no_ai_and_invulnerable() {
                 assert_eq!(detached.set_invulnerable(true), Ok(()));
                 list.push(detached).unwrap();
             }
-            assert!(pending[0].mob.no_ai);
+            assert!(pending[0].synced.no_ai());
             assert!(pending[0].mob.invulnerable_flag);
-            assert!(pending[1].mob.no_ai);
+            assert!(pending[1].synced.no_ai());
             assert!(pending[1].mob.invulnerable_flag);
         });
     });

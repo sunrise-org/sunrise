@@ -91,7 +91,8 @@ fn an_equine_and_a_flying_monster_are_never_on_a_climbable() {
             let at = Vec3::new(1.5, 2.0, 1.5);
             let mob =
                 |id: &str| crate::mobs::TestMob::new(1, Arc::new(types.types[id].clone()), at, 0.0);
-            let on_climbable = |m: &crate::mobs::TestMob| m.mob.on_climbable(&m.base, w);
+            let on_climbable =
+                |m: &crate::mobs::TestMob| m.mob.on_climbable(&m.base, m.synced.read(), w);
             // The control: a cow's block is a vine, so it is on a climbable.
             assert!(
                 on_climbable(&mob("minecraft:cow")),
@@ -129,13 +130,12 @@ fn a_horse_in_vines_is_still_pushable() {
                 m.ground.on_ground = true;
                 let mut events = Vec::new();
                 crate::mobs::ai::tick(
-                    &mut m.mob,
-                    &mut m.base,
+                    &mut m.turn(),
                     w,
                     &mut crate::health::TestLevel::new(1).level(),
                     &mut events,
                 );
-                (m.on_climbable, m.pushable(1, w.rides))
+                (m.on_climbable, m.mob.pushable(m.synced.read(), 1, w.rides))
             };
             let cow = pushable_after_a_tick("minecraft:cow");
             assert_eq!(cow, (true, false), "a cow in vines is held by them");
@@ -168,6 +168,7 @@ fn a_horse_falls_through_vines_at_full_speed() {
                 let before = m.base.position().y;
                 m.mob.travel(
                     &mut m.base,
+                    &mut m.synced,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     Vec3::ZERO,
@@ -223,6 +224,7 @@ fn a_horse_pressed_into_a_ladder_gains_no_height() {
                 for _ in 0..10 {
                     m.mob.travel(
                         &mut m.base,
+                        &mut m.synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         Vec3::new(0.0, 0.0, 1.0),

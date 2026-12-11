@@ -220,13 +220,17 @@ pub(in crate::game) mod tests {
         for (pig, baby) in [(&adult_pig, false), (&baby_pig, true)] {
             let mut zombified = Mob::new(Arc::new(kind.clone()), 0.0);
             let mut zombified_base = base_of(&zombified, 2);
+            let mut zombified_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&zombified, None);
             let mut pig = pig.clone();
             let pig_base = base_of(&pig, 1);
+            let pig_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&pig, None);
             sunrise_sim::mobs::conversion::single(
                 &pig,
                 &pig_base,
+                pig_synced.read(),
                 &mut zombified,
                 &mut zombified_base,
+                &mut zombified_synced,
                 params,
             );
             sunrise_sim::mobs::conversion::pig_thunder_hit(&mut pig, &mut zombified);

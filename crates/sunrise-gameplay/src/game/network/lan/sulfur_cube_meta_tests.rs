@@ -82,8 +82,10 @@ fn a_sulfur_cube_sends_its_fuse_at_19_and_from_bucket_at_20() {
 
             // A saved cube, out of a bucket and primed with 40 ticks to go.
             let saved = Tag::compound([("from_bucket", Tag::Byte(1)), ("fuse", Tag::Int(40))]);
-            let cube = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-            sunrise_sim::mobs::sulfur_cube::from_nbt(cube, &saved);
+            game.with_mob_turn(lp, key, |t| {
+                sunrise_sim::mobs::sulfur_cube::from_nbt(t.mob, t.synced, &saved)
+            })
+            .unwrap();
             game.sync_and_drain_mob(lp, key);
             let (meta, _) = cube_wire(lp, key);
             assert!(
@@ -204,7 +206,7 @@ pub(in crate::game::server_side) fn run_a_loaded_sulfur_cube_fuse_matches_the_pi
                     "absent" => None,
                     value => Some(value),
                 };
-                let (base, cube) = load(fuse, invulnerable);
+                let (base, cube, synced) = load(fuse, invulnerable);
                 let loaded = (
                     sulfur_cube::fuse(&cube),
                     sulfur_cube::max_fuse(&cube),
@@ -214,6 +216,7 @@ pub(in crate::game::server_side) fn run_a_loaded_sulfur_cube_fuse_matches_the_pi
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                     &cube,
                     &base,
+                    synced.read(),
                     None,
                     None,
                     |_| None,
@@ -230,8 +233,10 @@ pub(in crate::game::server_side) fn run_a_loaded_sulfur_cube_fuse_matches_the_pi
                 let key = put(game, lp, cube);
                 let (first, _) = cube_wire(lp, key);
                 for _ in 0..3 {
-                    let cube = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-                    sulfur_cube::tick_fuse(cube, &base, &mut Vec::new());
+                    game.with_mob_turn(lp, key, |t| {
+                        sulfur_cube::tick_fuse(t.mob, &base, t.synced.read(), &mut Vec::new())
+                    })
+                    .unwrap();
                 }
                 game.sync_and_drain_mob(lp, key);
                 let (ticked, defaults) = cube_wire(lp, key);

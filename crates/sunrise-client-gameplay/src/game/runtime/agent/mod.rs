@@ -575,9 +575,10 @@ impl crate::game::ClientGame<'_> {
         let entity = self.mob_hit(lp).and_then(|(k, d, _)| {
             let m = lp.common.lv.bodies.mobs.get(k)?;
             let base = self.client.replica_store.base(k)?;
+            let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, k)?;
             let p = base.position();
             Some(
-                json!({ "id": base.id.get(), "type": m.kind.id, "health": m.health, "distance": d,
+                json!({ "id": base.id.get(), "type": m.kind.id, "health": synced.health(), "distance": d,
                     "pos": [p.x, p.y, p.z] }),
             )
         });
@@ -862,7 +863,11 @@ impl crate::game::ClientGame<'_> {
             else {
                 continue;
             };
-            let mut v = json!({ "id": base.id.get(), "kind": "mob", "health": m.health, "baby": m.is_baby(), "hurt_time": m.hurt_time });
+            let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, k)
+            else {
+                continue;
+            };
+            let mut v = json!({ "id": base.id.get(), "kind": "mob", "health": synced.health(), "baby": m.is_baby(), "hurt_time": m.hurt_time });
             // VillagerData as this game knows it: on a client, what the
             // server's synched data says.
             if matches!(m.species(), Species::Villager | Species::ZombieVillager) {
@@ -1590,7 +1595,8 @@ impl crate::game::ClientGame<'_> {
                 }
                 let target = self.mob_hit(lp).and_then(|(k, _, _)| {
                     let base = self.client.replica_store.base(k)?;
-                    Some((base.id.get(), lp.common.lv.bodies.mobs.get(k)?.health))
+                    let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, k)?;
+                    Some((base.id.get(), synced.health()))
                 });
                 self.agent_mouse(lp, MouseButton::Left, true)?;
                 self.agent_mouse(lp, MouseButton::Left, false)?;
@@ -2486,7 +2492,9 @@ impl crate::game::ClientGame<'_> {
                     *aimed = Some(AttackAim::Clicked { ahead });
                     let target = self.mob_hit(lp).and_then(|(k, _, _)| {
                         let base = self.client.replica_store.base(k)?;
-                        Some((base.id.get(), lp.common.lv.bodies.mobs.get(k)?.health))
+                        let synced =
+                            sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, k)?;
+                        Some((base.id.get(), synced.health()))
                     });
                     if target.map(|t| t.0) != *id {
                         return Some(
@@ -2528,14 +2536,14 @@ impl crate::game::ClientGame<'_> {
                         .client
                         .replicas
                         .key_by_wire(mod_api::EntityId::new(id)?)?;
-                    lp.common.lv.bodies.mobs.get(key)
+                    sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
                 });
                 Some(json!({
                     "ok": true,
                     "target": id,
                     "health_before": health,
-                    "health": now.map(|m| m.health),
-                    "alive": now.is_some_and(|m| m.alive()),
+                    "health": now.map(|s| s.health()),
+                    "alive": now.is_some_and(|s| s.alive()),
                     "hit": id.is_some(),
                 }))
             }

@@ -1300,13 +1300,18 @@ impl crate::game::ServerGame<'_> {
                 near.iter()
                     .copied()
                     .filter(|&mob| {
-                        let (Some(m), Some(base)) =
-                            (lp.common.lv.bodies.mobs.get(mob), store.base(mob))
-                        else {
+                        let (Some(m), Some(base), Some(synced)) = (
+                            lp.common.lv.bodies.mobs.get(mob),
+                            store.base(mob),
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, mob),
+                        ) else {
                             return false;
                         };
-                        offered_pickup(m.pushable(base.id.get(), &rides), m.species(), m.alive())
-                            && pushable_by(own, teams.of(Who::Mob(base.id.get())), true)
+                        offered_pickup(
+                            m.pushable(synced, base.id.get(), &rides),
+                            m.species(),
+                            synced.alive(),
+                        ) && pushable_by(own, teams.of(Who::Mob(base.id.get())), true)
                     })
                     .collect()
             }
@@ -1358,13 +1363,10 @@ impl crate::game::ServerGame<'_> {
                 let now = cart_velocity(lp, key);
                 self.put_body_velocity(lp, key, now.subtract(v));
             }
-            let pushable = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(mob)
-                .is_some_and(|m| m.pushable(mob_id.get(), &self.mob_rides(lp)));
+            let pushable = lp.common.lv.bodies.mobs.get(mob).is_some_and(|m| {
+                let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, mob);
+                synced.is_some_and(|s| m.pushable(s, mob_id.get(), &self.mob_rides(lp)))
+            });
             if pushable {
                 let now = lp
                     .common
@@ -1570,7 +1572,7 @@ impl crate::game::ServerGame<'_> {
                 .iter()
                 .filter_map(|(key, m)| {
                     let base = store.base(key).filter(|b| !b.is_removed())?;
-                    (m.alive()
+                    (sunrise_sim::mobs::mob_synced_ref(store, key).is_some_and(|s| s.alive())
                         && m.species() != Species::Bat
                         && pushable_by(teams.of(Who::Mob(base.id.get())), None, true))
                     .then(|| (key, base.position(), m.bounds(base)))
@@ -1612,13 +1614,10 @@ impl crate::game::ServerGame<'_> {
         let carries = store.riding().has_passengers(mob_at);
         let (cart_velocity, mob_velocity, mob_id) =
             (cart_base.velocity, mob_base.velocity, mob_base.id.get());
-        let pushable = lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .get(mob)
-            .is_some_and(|m| m.pushable(mob_id, &self.mob_rides(lp)));
+        let pushable = lp.common.lv.bodies.mobs.get(mob).is_some_and(|m| {
+            let synced = sunrise_sim::mobs::mob_synced_ref(store, mob);
+            synced.is_some_and(|s| m.pushable(s, mob_id, &self.mob_rides(lp)))
+        });
         self.put_body_velocity(
             lp,
             cart,

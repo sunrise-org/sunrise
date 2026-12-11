@@ -1,6 +1,7 @@
 //! A player's melee attack (`Player.attack`): the attack strength, critical and sweep attacks, and
 //! what a hit on a target that is not a mob does.
 use super::*;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use sunrise_sim::store::key::EntityKey;
 
 /// Whether `key` still names a mob the level holds, not yet removed.
@@ -272,7 +273,10 @@ impl crate::game::ServerGame<'_> {
         if knockback_attack && let Some(at) = from {
             self.server_play_sound("minecraft:entity.player.attack.knockback", at, 1.0, 1.0);
         }
-        let Some(old_health) = lp.common.lv.bodies.mobs.get(key).map(|mob| mob.health) else {
+        let Some(old_health) =
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                .map(|r| r.synced.health())
+        else {
             return;
         };
         let source = match from {
@@ -287,13 +291,9 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         if landed {
-            let lv = &lp.common.lv;
-            let victim = lv
-                .bodies
-                .mobs
-                .get(key)
-                .zip(lv.store.base(key))
-                .map(|(mob, base)| self.mob_entity(lp, mob, base));
+            let victim =
+                sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                    .map(|r| self.mob_entity(lp, r.mob, r.base, r.synced));
             if let Some(victim) = victim {
                 self.player_hit(
                     lp,
@@ -304,13 +304,9 @@ impl crate::game::ServerGame<'_> {
                 );
             }
         }
-        let Some((alive, health)) = lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .get(key)
-            .map(|mob| (mob.alive(), mob.health))
+        let Some((alive, health)) =
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                .map(|r| (r.synced.alive(), r.synced.health()))
         else {
             return;
         };
@@ -340,16 +336,20 @@ impl crate::game::ServerGame<'_> {
                 if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
                     mob.attacker_aim = aim;
                 }
+                let lent = lend_mob_synced(&lp.common.lv.store, key);
                 crate::game::server_side::entity_server::damage_level_of!(lp;
                     self,
                     &attack,
                     &mut credit,
                     None => level
                 );
-                if let Some(mut base) = lp.common.lv.store.base(key).copied() {
+                if let Some(mut base) = lp.common.lv.store.base(key).copied()
+                    && let Some(mut synced) = lent
+                {
                     if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
                         mob.knockback_full(
                             &mut base,
+                            &mut synced,
                             level,
                             f64::from(knockback),
                             xd,
@@ -361,15 +361,20 @@ impl crate::game::ServerGame<'_> {
                         mob.attacker_aim = None;
                     }
                     self.commit_base(lp, key, &base);
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
                 self.common
                     .stop_sprint_after_extra_knockback(&mut lp.common);
             }
             let lv = &lp.common.lv;
-            let (Some(mob), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+            let (Some(mob), Some(base), Some(health)) = (
+                lv.bodies.mobs.get(key),
+                lv.store.base(key),
+                sunrise_sim::mobs::mob_synced_ref(&lv.store, key).map(|s| s.health()),
+            ) else {
                 return;
             };
-            let actual = old_health - mob.health; // Player.damageStatsAndHearts
+            let actual = old_health - health; // Player.damageStatsAndHearts
             // Player.attack: crit emitter and damage indicator hearts.
             let at = base.position();
             let (feet, width, height) = ([at.x, at.y, at.z], mob.kind.width, mob.kind.height);

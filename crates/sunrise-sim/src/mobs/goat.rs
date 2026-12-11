@@ -6,7 +6,7 @@
 //! on a log, stone or ore. Both are one goal here. The long jump activity is
 //! the frog's goal (frog.rs) with the goat's numbers.
 use super::{
-    Damage, DamageKind, EntityBase, Mob, MobEvent, MobWorld, Who,
+    Damage, DamageKind, EntityBase, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Who,
     goals::{Cx, Goal, LOOK, MOVE, goal_clone},
 };
 use mod_api::SoundSource;
@@ -168,8 +168,22 @@ fn lower_head(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>, lower:
 fn between(m: &mut Mob, (min, max): (i32, i32)) -> i32 {
     m.random.next_int_between_inclusive(min, max).unwrap_or(min)
 }
-fn rams(m: &Mob) -> (i32, i32) {
-    if m.extra.screaming {
+/// `Goat.isScreamingGoat`.
+fn screaming(synced: MobSyncedRef<'_>) -> bool {
+    synced
+        .species()
+        .and_then(|s| s.screaming())
+        .unwrap_or(false)
+}
+/// `Goat.hasLeftHorn` and `hasRightHorn`; a goat starts with both.
+fn horns(synced: MobSyncedRef<'_>) -> [bool; 2] {
+    synced
+        .species()
+        .and_then(|s| s.horns())
+        .unwrap_or([true; 2])
+}
+fn rams(synced: MobSyncedRef<'_>) -> (i32, i32) {
+    if screaming(synced) {
         RAMS_SCREAMER
     } else {
         RAMS
@@ -198,6 +212,7 @@ fn walkable(m: &Mob, w: &MobWorld, p: [i32; 3]) -> bool {
 fn ramming_start(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     target: [i32; 3],
 ) -> Option<[i32; 3]> {
@@ -229,12 +244,12 @@ fn ramming_start(
     };
     starts.sort_by_key(sqr);
     starts.into_iter().find(|&p| {
-        m.create_path_to(base, w, p, 0)
+        m.create_path_to(base, synced, w, p, 0)
             .is_some_and(|path| path.reached)
     })
 }
 /// `PrepareRamNearestTarget.chooseRamPosition`.
-fn choose(m: &mut Mob, base: &EntityBase, w: &MobWorld, target: Who) {
+fn choose(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld, target: Who) {
     let g = &mut m.extra.goat;
     g.reached_at = None;
     let Some(t) = w.target_info(target) else {
@@ -242,7 +257,7 @@ fn choose(m: &mut Mob, base: &EntityBase, w: &MobWorld, target: Who) {
         return;
     };
     let target_pos = block_of(t.position);
-    m.extra.goat.candidate = ramming_start(m, base, w, target_pos).map(|start| Candidate {
+    m.extra.goat.candidate = ramming_start(m, base, synced, w, target_pos).map(|start| Candidate {
         start,
         target_pos,
         target,
@@ -324,7 +339,7 @@ impl Goal for Ram {
         m.extra.goat.reached_at = None;
         m.extra.goat.candidate = None;
         if let Some(target) = nearest_target(m, cx.base, cx.w) {
-            choose(m, cx.base, cx.w, target);
+            choose(m, cx.base, cx.synced.read(), cx.w, target);
         }
     }
     #[inline]
@@ -334,11 +349,11 @@ impl Goal for Ram {
             // up and the cooldown starts.
             Phase::Prepare => {
                 lower_head(m, cx.base, cx.events, false);
-                let wait = rams(m).0;
+                let wait = rams(cx.synced.read()).0;
                 set_ram_cooldown(m, wait);
             }
             // RamTarget.finishRam (also what its timeout leaves undone).
-            Phase::RamStart | Phase::Ram => finish_ram(m, cx.base, cx.events),
+            Phase::RamStart | Phase::Ram => finish_ram(m, cx.base, cx.synced.read(), cx.events),
             Phase::Done => {}
         }
         m.extra.goat.phase = Phase::Done;
@@ -367,7 +382,14 @@ impl Goal for Ram {
                 m.extra.goat.ram_direction = d.normalize();
                 m.extra.goat.phase = Phase::Ram;
                 m.extra.goat.time = 0;
-                m.nav_move_to_entity(cx.base, cx.w, [target.x, target.y, target.z], 0, 3.0);
+                m.nav_move_to_entity(
+                    cx.base,
+                    cx.synced.read(),
+                    cx.w,
+                    [target.x, target.y, target.z],
+                    0,
+                    3.0,
+                );
                 ram_tick(m, cx);
             }
             Phase::Ram => ram_tick(m, cx),
@@ -391,13 +413,13 @@ fn prepare_tick(m: &mut Mob, cx: &mut Cx) {
         f64::from(c.start[2]) + 0.5,
     ];
     if m.ai.nav.is_done() && block_of(cx.base.position()) != c.start {
-        m.nav_move_to_entity(cx.base, cx.w, at, 0, 1.25);
+        m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, 1.25);
     }
     if block_of(t.position) != c.target_pos {
         // The target moved: the head comes up and a new spot is chosen.
         lower_head(m, cx.base, cx.events, false);
         m.nav_stop();
-        choose(m, cx.base, cx.w, c.target);
+        choose(m, cx.base, cx.synced.read(), cx.w, c.target);
     } else if block_of(cx.base.position()) == c.start {
         lower_head(m, cx.base, cx.events, true);
         let since = *m.extra.goat.reached_at.get_or_insert(now);
@@ -412,7 +434,7 @@ fn prepare_tick(m: &mut Mob, cx: &mut Cx) {
                     + 0.5 * f64::from(sign(c.target_pos[2] - c.start[2])),
             );
             m.extra.goat.ram_target = Some(Vec3::new(x, f64::from(c.target_pos[1]), z));
-            let sound = if m.extra.screaming {
+            let sound = if screaming(cx.synced.read()) {
                 "entity.goat.screaming.prepare_ram"
             } else {
                 "entity.goat.prepare_ram"
@@ -429,7 +451,7 @@ fn sign(v: i32) -> i32 {
 }
 /// `RamTarget.tick`.
 fn ram_tick(m: &mut Mob, cx: &mut Cx) {
-    let impact = if m.extra.screaming {
+    let impact = if screaming(cx.synced.read()) {
         "entity.goat.screaming.ram_impact"
     } else {
         "entity.goat.ram_impact"
@@ -488,17 +510,17 @@ fn ram_tick(m: &mut Mob, cx: &mut Cx) {
         } else {
             event
         });
-        finish_ram(m, cx.base, cx.events);
+        finish_ram(m, cx.base, cx.synced.read(), cx.events);
         play(cx.base, cx.events, impact, 1.0);
     } else if rammed_horn_block(m, cx.base, cx.w) {
         play(cx.base, cx.events, impact, 1.0);
-        if drop_horn(m, cx.base, cx.events) {
+        if drop_horn(m, cx.base, cx.synced, cx.events) {
             play(cx.base, cx.events, "entity.goat.horn_break", 1.0);
         }
-        finish_ram(m, cx.base, cx.events);
+        finish_ram(m, cx.base, cx.synced.read(), cx.events);
     } else if m.ai.nav.is_done() || m.extra.goat.ram_target.is_none() {
         // The walk target is gone: the charge ended where it could.
-        finish_ram(m, cx.base, cx.events);
+        finish_ram(m, cx.base, cx.synced.read(), cx.events);
     }
 }
 /// The first living thing in the goat's box that `RAM_TARGET_CONDITIONS`
@@ -535,11 +557,17 @@ fn rammed_horn_block(_m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
     snaps(at) || snaps([at[0], at[1] + 1, at[2]])
 }
 /// `Goat.dropHorn`: one of the horns it still has comes off and drops.
-fn drop_horn(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) -> bool {
+fn drop_horn(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: &mut MobSyncedWork,
+    events: &mut Vec<MobEvent>,
+) -> bool {
     if m.is_baby() {
         return false;
     }
-    let [left_lost, right_lost] = m.extra.lost_horns;
+    let mut kept = horns(synced.read());
+    let [left_lost, right_lost] = kept.map(|has| !has);
     if left_lost && right_lost {
         return false;
     }
@@ -550,13 +578,16 @@ fn drop_horn(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) -> bool
     } else {
         m.random.next_boolean()
     };
-    m.extra.lost_horns[usize::from(!lose_left)] = true;
+    kept[usize::from(!lose_left)] = false;
+    if let Some(slots) = synced.species_mut() {
+        slots.set_horns(kept);
+    }
     // `Mth.randomBetween(this.random, ..)` for the push, drawn after createHorn.
     let mut between = |min: f32, max: f32| f64::from(m.random.next_float() * (max - min) + min);
     let motion = [between(-0.2, 0.2), between(0.3, 0.7), between(-0.2, 0.2)];
     events.push(MobEvent::DropGoatHorn {
         mob: base.id.get(),
-        screaming: m.extra.screaming,
+        screaming: screaming(synced.read()),
         at: base.position().components(),
         motion,
     });
@@ -585,9 +616,14 @@ pub fn create_horn(uuid: [i32; 4], screaming: bool) -> &'static str {
     list[random.next_int_bound(list.len() as i32).unwrap_or(0) as usize]
 }
 /// `RamTarget.finishRam`.
-fn finish_ram(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+fn finish_ram(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     lower_head(m, base, events, false);
-    let wait = rams(m);
+    let wait = rams(synced);
     let cooldown = between(m, wait);
     set_ram_cooldown(m, cooldown);
     m.extra.goat.ram_target = None;
@@ -597,15 +633,15 @@ fn finish_ram(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
 /// `Goat.addAdditionalSaveData` and the `GoatAi` brain memory Sunrise writes
 /// with it: the screaming flag, the missing horns and the long jump cooldown
 /// (`LONG_JUMP_COOLDOWN_TICKS`, an integer memory in the brain).
-pub fn write_nbt(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
+pub fn write_nbt(m: &Mob, synced: MobSyncedRef<'_>, map: &mut crate::entity_nbt::EntityTagWriter) {
     use sunrise_core::nbt::Tag;
     map.insert(
         "IsScreamingGoat".into(),
-        Tag::Byte(i8::from(m.extra.screaming)),
+        Tag::Byte(i8::from(screaming(synced))),
     );
-    let [left, right] = m.extra.lost_horns;
-    map.insert("HasLeftHorn".into(), Tag::Byte(i8::from(!left)));
-    map.insert("HasRightHorn".into(), Tag::Byte(i8::from(!right)));
+    let [left, right] = horns(synced);
+    map.insert("HasLeftHorn".into(), Tag::Byte(i8::from(left)));
+    map.insert("HasRightHorn".into(), Tag::Byte(i8::from(right)));
     let brain = map
         .entry("Brain".into())
         .or_insert_with(|| Tag::Compound(Default::default()));
@@ -637,10 +673,12 @@ pub fn write_nbt(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
 
 /// `Goat.readAdditionalSaveData` and `Brain.Packed`'s memory: the three own
 /// fields and the ticks left of the long jump cooldown.
-pub fn read_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
-    m.extra.screaming = crate::entity_nbt::flag(tag, "IsScreamingGoat");
-    let horn = |key| !crate::entity_nbt::flag_or(tag, key, true);
-    m.extra.lost_horns = [horn("HasLeftHorn"), horn("HasRightHorn")];
+pub fn read_nbt(m: &mut Mob, synced: &mut MobSyncedWork, tag: &sunrise_core::nbt::Tag) {
+    if let Some(slots) = synced.species_mut() {
+        slots.set_screaming(crate::entity_nbt::flag(tag, "IsScreamingGoat"));
+        let horn = |key| crate::entity_nbt::flag_or(tag, key, true);
+        slots.set_horns([horn("HasLeftHorn"), horn("HasRightHorn")]);
+    }
     let cooldown = tag
         .get("Brain")
         .and_then(|b| b.get("memories"))
@@ -662,6 +700,7 @@ mod long_jump_save_tests {
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:goat".into();
         k.species = crate::mobs::Species::Goat;
+        k.type_key = mod_api::__private::entity_types::GOAT;
         TestMob::new(7, kind, Vec3::new(0.5, 0.0, 0.5), 0.0)
     }
 
@@ -675,7 +714,15 @@ mod long_jump_save_tests {
         let mut m = goat();
         assert_eq!(crate::mobs::frog::jump_cooldown(&m), None);
         crate::mobs::frog::set_jump_cooldown(&mut m, Some(57));
-        let saved = mob_to_nbt(&m.mob, &m.base, None, None, |_| None, &Default::default());
+        let saved = mob_to_nbt(
+            &m.mob,
+            &m.base,
+            m.synced.read(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert_eq!(
             saved
                 .get("Brain")
@@ -685,7 +732,7 @@ mod long_jump_save_tests {
             "the save names the ticks left"
         );
         let types = std::collections::HashMap::from([(m.kind.id.clone(), m.kind.clone())]);
-        let (_, back) = mob_from_nbt(&saved, &types, 2, None).unwrap();
+        let (_, back, _) = mob_from_nbt(&saved, &types, 2, None).unwrap();
         assert_eq!(
             crate::mobs::frog::jump_cooldown(&back),
             Some(57),
@@ -696,6 +743,7 @@ mod long_jump_save_tests {
         let saved = mob_to_nbt(
             &cooled_off.mob,
             &cooled_off.base,
+            cooled_off.synced.read(),
             Some(&saved),
             None,
             |_| None,
@@ -724,7 +772,7 @@ mod sound_tests {
         k.id = "minecraft:goat".into();
         k.species = super::super::Species::Goat;
         let mut goat = TestMob::new(37, kind, Vec3::new(0.123456789, 64.0, -3.25), 0.0);
-        goat.silent = true;
+        goat.synced.set_silent(true);
         let mut expected = goat.random.clone();
         let mut events = Vec::new();
         play(&goat.base, &mut events, "entity.goat.ram_impact", 1.0);
@@ -784,12 +832,13 @@ mod ram_tests {
             let mut events = Vec::new();
             let mut goat = TestMob::new(7, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
             let mut due = |goat: &mut TestMob, w: &MobWorld| {
-                let TestMob { mob, base } = goat;
+                let TestMob { mob, base, synced } = goat;
                 Ram.can_use(
                     mob,
                     &mut Cx {
                         w,
                         base,
+                        synced,
                         level: &mut damage.level(),
                         events: &mut events,
                     },
@@ -836,6 +885,7 @@ mod ram_tests {
                 &mut Cx {
                     w: &w,
                     base: &mut goat.base,
+                    synced: &mut goat.synced,
                     level: &mut damage.level(),
                     events: &mut events,
                 },

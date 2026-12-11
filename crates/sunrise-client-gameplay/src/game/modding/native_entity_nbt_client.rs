@@ -14,7 +14,10 @@ use sunrise_items::item_nbt::item_to_nbt;
 use sunrise_sim::{
     entity_nbt::{self, Base, EntityTagWriter, MobSave},
     lan::playerdata::uuid_ints,
-    mobs::leash::{self, Holder},
+    mobs::{
+        leash::{self, Holder},
+        mob_synced_ref,
+    },
     store::occupant::ClientOccupant,
 };
 
@@ -134,6 +137,7 @@ impl ClientGame<'_> {
             Some(Target::Mob(_)) => {
                 let m = lp.common.lv.bodies.mobs.get(key)?;
                 let base = self.client.replica_store.base(key)?;
+                let synced = mob_synced_ref(&self.client.replica_store, key)?;
                 let mut out = EntityTagWriter::new(None);
                 if let Some(value) = m.extra.leash.and_then(holder_tag) {
                     out.insert("leash".into(), value);
@@ -141,6 +145,7 @@ impl ClientGame<'_> {
                 entity_nbt::write_mob(
                     m,
                     base,
+                    synced,
                     &mut out,
                     Some(registry),
                     stored_uuid,

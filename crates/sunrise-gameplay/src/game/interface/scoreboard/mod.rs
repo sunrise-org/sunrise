@@ -11,7 +11,6 @@ use sunrise_gameplay_common::game::scoreboard_common::{
     Recorded, pet_team, root_owner, tame_owner,
 };
 use sunrise_gameplay_common::stats::{StatScoreChange, StatScoreOp};
-use sunrise_sim::store::base::EntityBase;
 #[allow(unused_imports)]
 use {
     sunrise_command::Context, sunrise_command::args::IntRange, sunrise_command::args::Selector,
@@ -650,18 +649,18 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn mob_team_scoped(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        (m, m_base): (&sunrise_sim::mobs::Mob, &EntityBase),
-        (actor, actor_base): (&sunrise_sim::mobs::Mob, &EntityBase),
+        m: sunrise_sim::mobs::MobRead<'_>,
+        actor: sunrise_sim::mobs::MobRead<'_>,
         world: &sunrise_sim::mobs::MobWorld<'_>,
     ) -> Option<&sb::Team> {
         if self.common.score.board.teams().is_empty() {
             return None;
         }
-        let own = self.scoreboard_name(m_base.id.get(), m_base.uuid);
+        let own = self.scoreboard_name(m.base.id.get(), m.base.uuid);
         if let Some(team) = self.common.score.board.players_team(&own) {
             return Some(team);
         }
-        let owner = tame_owner(m)?;
+        let owner = tame_owner(m.mob)?;
         let loaned = |uuid: [i32; 4]| {
             let id = lp
                 .common
@@ -672,26 +671,26 @@ impl crate::game::ServerGame<'_> {
                 .and_then(|key| lp.common.lv.store.base(key))?
                 .id
                 .get();
-            if id == actor_base.id.get() {
-                (!actor.removed).then_some((actor, actor_base))
+            if id == actor.base.id.get() {
+                (!actor.mob.removed).then_some(actor)
             } else {
                 world
                     .live_mobs
                     .and_then(|mobs| mobs.find(id))
-                    .filter(|(mob, _)| !mob.removed)
+                    .filter(|r| !r.mob.removed)
             }
         };
         let root = root_owner(owner, |uuid| {
-            if let Some((mob, _)) = loaned(uuid) {
-                return tame_owner(mob);
+            if let Some(r) = loaned(uuid) {
+                return tame_owner(r.mob);
             }
             let Target::Mob(id) = self.target_by_uuid(lp, ints_uuid(uuid))? else {
                 return None;
             };
             self.mob_object(lp, id).and_then(tame_owner)
         });
-        let owner_name = if let Some((_, base)) = loaned(root) {
-            self.scoreboard_name(base.id.get(), root)
+        let owner_name = if let Some(r) = loaned(root) {
+            self.scoreboard_name(r.base.id.get(), root)
         } else {
             match self.target_by_uuid(lp, ints_uuid(root))? {
                 Target::Player => self.acting_player_name(lp).to_owned(),

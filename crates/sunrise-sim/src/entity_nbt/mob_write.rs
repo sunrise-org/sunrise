@@ -304,6 +304,7 @@ impl crate::store::codec::FamilyCodec<MobFields> for MobCodec {
 pub fn mob_to_nbt(
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     raw: Option<&Tag>,
     registry: Option<&BlockRegistry>,
     uuid_of: impl FnMut(u32) -> Option<[i32; 4]>,
@@ -318,6 +319,7 @@ pub fn mob_to_nbt(
     write_mob(
         m,
         base,
+        synced,
         &mut out,
         registry,
         uuid_of,
@@ -348,6 +350,7 @@ impl Default for MobSave<'_> {
 pub fn write_mob(
     m: &Mob,
     entity: &EntityBase,
+    synced: MobSyncedRef<'_>,
     map: &mut EntityTagWriter,
     registry: Option<&BlockRegistry>,
     mut uuid_of: impl FnMut(u32) -> Option<[i32; 4]>,
@@ -372,16 +375,17 @@ pub fn write_mob(
     // `Entity.saveWithoutId` consumes these live values in its own order.
     map.saved
         .insert("Fire".into(), Tag::Short(entity.fire_ticks as i16));
-    map.saved.insert("Air".into(), Tag::Short(m.air as i16));
+    map.saved
+        .insert("Air".into(), Tag::Short(synced.air() as i16));
     map.saved.insert(
         "Invulnerable".into(),
         Tag::Byte(i8::from(m.invulnerable_flag)),
     );
     for (key, on) in [
-        ("CustomNameVisible", m.name_visible),
-        ("Silent", m.silent),
-        ("NoGravity", m.no_gravity),
-        ("Glowing", m.glowing),
+        ("CustomNameVisible", synced.name_visible()),
+        ("Silent", synced.silent()),
+        ("NoGravity", synced.no_gravity()),
+        ("Glowing", m.has_glowing_tag),
     ] {
         if on {
             map.saved.insert(key.into(), Tag::Byte(1));
@@ -389,14 +393,18 @@ pub fn write_mob(
             map.saved.remove(&key.into());
         }
     }
-    if m.custom_name_changed(map.saved.get_str("CustomName"))
-        && let Some(name) = m.custom_name_tag()
+    // A save keeps its own `CustomName` while it still reads as this name, style included.
+    if let Some(name) = synced.custom_name()
+        && map
+            .saved
+            .get_str("CustomName")
+            .is_none_or(|saved| name_text(saved) != name_text(name))
     {
-        map.saved.insert("CustomName".into(), name);
+        map.saved.insert("CustomName".into(), name.clone());
     }
     for (key, time) in [
         ("invulnerable_time", m.invulnerable_time),
-        ("TicksFrozen", m.ticks_frozen),
+        ("TicksFrozen", synced.ticks_frozen()),
     ] {
         if time > 0 {
             map.saved.insert(key.into(), Tag::Int(time));
@@ -407,7 +415,7 @@ pub fn write_mob(
     base.write(map, include_id);
 
     // LivingEntity.addAdditionalSaveData.
-    mob_death::write(m, map);
+    mob_death::write(m, synced, map);
     map.insert(
         "AbsorptionAmount".into(),
         Tag::Float(m.absorption.to_bits()),
@@ -512,7 +520,7 @@ pub fn write_mob(
     }
     map.insert(
         "FallFlying".into(),
-        Tag::Byte(i8::from(m.extra.fall_flying)),
+        Tag::Byte(i8::from(synced.fall_flying())),
     );
     if m.species() == S::Villager {
         if let Some(pos) = crate::mobs::villager::sleeping_pos(m) {
@@ -589,7 +597,7 @@ pub fn write_mob(
         }
         map.insert(
             "LeftHanded".into(),
-            Tag::Byte(i8::from(m.extra.left_handed)),
+            Tag::Byte(i8::from(synced.left_handed())),
         );
         // Mob.addAdditionalSaveData: the death loot table, and its seed when set.
         if let Some(table) = &m.extra.death_loot_table {
@@ -601,7 +609,7 @@ pub fn write_mob(
                 Tag::Long(m.extra.death_table_seed),
             );
         }
-        if m.no_ai {
+        if synced.no_ai() {
             map.insert("NoAI".into(), Tag::Byte(1));
         } else {
             map.remove(&"NoAI".into());
@@ -628,20 +636,19 @@ pub fn write_mob(
     // is `immovable`, and its description (the default is not written; none is `hide_description`).
     if m.species() == crate::mobs::Species::Mannequin {
         // The empty static profile (`DEFAULT_PROFILE`) when it has none.
-        let profile = m
-            .profile
-            .as_ref()
+        let profile = synced
+            .profile()
             .map_or_else(|| Tag::Compound(Compound::new()), profile_nbt);
         map.insert(("profile").into(), profile);
         // `LAYERS_CODEC`: the hidden layers, in `PlayerModelPart` order.
         let hidden = MODEL_PARTS
             .iter()
             .enumerate()
-            .filter(|(bit, _)| m.extra.hidden_model_parts & (1 << bit) != 0)
+            .filter(|(bit, _)| synced.hidden_model_parts() & (1 << bit) != 0)
             .map(|(_, part)| string(part))
             .collect();
         map.insert(("hidden_layers").into(), Tag::List(hidden));
-        let hand = if m.extra.main_hand_left {
+        let hand = if synced.main_hand_left() {
             "left"
         } else {
             "right"
@@ -655,14 +662,17 @@ pub fn write_mob(
             _ => "standing",
         };
         map.insert(("pose").into(), string(pose));
-        map.insert(("immovable").into(), Tag::Byte(i8::from(m.extra.immovable)));
-        match &m.extra.description {
-            crate::mobs::MannequinDescription::Default => {}
-            crate::mobs::MannequinDescription::Hidden => {
+        map.insert(
+            ("immovable").into(),
+            Tag::Byte(i8::from(synced.immovable())),
+        );
+        match synced.description() {
+            None | Some(crate::mobs::MannequinDescription::Default) => {}
+            Some(crate::mobs::MannequinDescription::Hidden) => {
                 map.insert(("hide_description").into(), Tag::Byte(1));
             }
-            crate::mobs::MannequinDescription::Custom(component) => {
-                map.insert(("description").into(), component.clone());
+            Some(crate::mobs::MannequinDescription::Custom(component)) => {
+                map.insert(("description").into(), component);
             }
         }
     }
@@ -670,7 +680,7 @@ pub fn write_mob(
     // Tadpole.fromBucket is always true, and its setter ignores loaded input.
     let from_bucket = match m.species() {
         S::Tadpole => Some(true),
-        S::Cod | S::Salmon | S::Pufferfish | S::TropicalFish => Some(m.extra.from_bucket),
+        S::Cod | S::Salmon | S::Pufferfish | S::TropicalFish => Some(saved_from_bucket(synced)),
         _ => None,
     };
     if let Some(value) = from_bucket {
@@ -687,7 +697,7 @@ pub fn write_mob(
         if species != S::Tadpole {
             map.insert("ForcedAge".into(), Tag::Int(m.extra.forced_age));
         }
-        map.insert("AgeLocked".into(), Tag::Byte(i8::from(m.extra.age_locked)));
+        map.insert("AgeLocked".into(), Tag::Byte(i8::from(synced.age_locked())));
     } else if crate::mobs::finalize::ageable(species) {
         // AgeableMob.addAdditionalSaveData writes nothing when canBeABaby is
         // false — the frog, the parrot, the zombie nautilus, the camel husk,
@@ -772,7 +782,7 @@ pub fn write_mob(
     match species {
         S::Wolf => {
             if let Some(variants) = variants
-                && let Some(r) = m.wolf_variant(&variants.wolf)
+                && let Some(r) = synced.species().and_then(|s| s.wolf_variant())
                 && let Some(id) = variants.wolf.id(r)
             {
                 map.insert("variant".into(), string(id));
@@ -780,7 +790,7 @@ pub fn write_mob(
         }
         S::Cat => {
             if let Some(variants) = variants
-                && let Some(r) = m.cat_variant(&variants.cat)
+                && let Some(r) = synced.species().and_then(|s| s.cat_variant())
                 && let Some(id) = variants.cat.id(r)
             {
                 map.insert("variant".into(), string(id));
@@ -788,7 +798,7 @@ pub fn write_mob(
         }
         S::Pig => {
             if let Some(variants) = variants
-                && let Some(r) = m.pig_variant(&variants.pig)
+                && let Some(r) = synced.species().and_then(|s| s.pig_variant())
                 && let Some(id) = variants.pig.id(r)
             {
                 map.insert("variant".into(), string(id));
@@ -796,7 +806,7 @@ pub fn write_mob(
         }
         S::Cow => {
             if let Some(variants) = variants
-                && let Some(r) = m.cow_variant(&variants.cow)
+                && let Some(r) = synced.species().and_then(|s| s.cow_variant())
                 && let Some(id) = variants.cow.id(r)
             {
                 map.insert("variant".into(), string(id));
@@ -804,7 +814,7 @@ pub fn write_mob(
         }
         S::Chicken => {
             if let Some(variants) = variants
-                && let Some(r) = m.chicken_variant(&variants.chicken)
+                && let Some(r) = synced.species().and_then(|s| s.chicken_variant())
                 && let Some(id) = variants.chicken.id(r)
             {
                 map.insert("variant".into(), string(id));
@@ -812,7 +822,7 @@ pub fn write_mob(
         }
         S::Frog => {
             if let Some(variants) = variants
-                && let Some(r) = m.frog_variant(&variants.frog)
+                && let Some(r) = synced.species().and_then(|s| s.frog_variant())
                 && let Some(id) = variants.frog.id(r)
             {
                 map.insert("variant".into(), string(id));
@@ -824,7 +834,7 @@ pub fn write_mob(
         S::Wolf => {
             write_persistent_anger(m, map, &mut uuid_of);
             if let Some(variants) = variants
-                && let Some(r) = m.wolf_sound_variant(&variants.wolf_sound)
+                && let Some(r) = synced.species().and_then(|s| s.wolf_sound_variant())
                 && let Some(id) = variants.wolf_sound.id(r)
             {
                 map.insert("sound_variant".into(), string(id));
@@ -832,7 +842,7 @@ pub fn write_mob(
         }
         S::Cat => {
             if let Some(variants) = variants
-                && let Some(r) = m.cat_sound_variant(&variants.cat_sound)
+                && let Some(r) = synced.species().and_then(|s| s.cat_sound_variant())
                 && let Some(id) = variants.cat_sound.id(r)
             {
                 map.insert("sound_variant".into(), string(id));
@@ -840,7 +850,7 @@ pub fn write_mob(
         }
         S::Pig => {
             if let Some(variants) = variants
-                && let Some(r) = m.pig_sound_variant(&variants.pig_sound)
+                && let Some(r) = synced.species().and_then(|s| s.pig_sound_variant())
                 && let Some(id) = variants.pig_sound.id(r)
             {
                 map.insert("sound_variant".into(), string(id));
@@ -848,7 +858,7 @@ pub fn write_mob(
         }
         S::Cow => {
             if let Some(variants) = variants
-                && let Some(r) = m.cow_sound_variant(&variants.cow_sound)
+                && let Some(r) = synced.species().and_then(|s| s.cow_sound_variant())
                 && let Some(id) = variants.cow_sound.id(r)
             {
                 map.insert("sound_variant".into(), string(id));
@@ -856,7 +866,7 @@ pub fn write_mob(
         }
         S::Chicken => {
             if let Some(variants) = variants
-                && let Some(r) = m.chicken_sound_variant(&variants.chicken_sound)
+                && let Some(r) = synced.species().and_then(|s| s.chicken_sound_variant())
                 && let Some(id) = variants.chicken_sound.id(r)
             {
                 map.insert("sound_variant".into(), string(id));
@@ -871,7 +881,7 @@ pub fn write_mob(
             map.insert(
                 "Trusted".into(),
                 Tag::List(
-                    crate::mobs::fox::trusted_entities(m)
+                    crate::mobs::fox::trusted_entities(synced)
                         .map(|uuid| Tag::IntArray(uuid.to_vec()))
                         .collect(),
                 ),
@@ -925,7 +935,7 @@ pub fn write_mob(
                 Tag::Int(m.extra.more_carrot_ticks),
             );
         }
-        "minecraft:goat" => crate::mobs::goat::write_nbt(m, map),
+        "minecraft:goat" => crate::mobs::goat::write_nbt(m, synced, map),
         "minecraft:creeper" => {
             map.insert("powered".into(), Tag::Byte(i8::from(m.extra.charged)));
             map.insert("Fuse".into(), Tag::Short(m.max_swell as i16));
@@ -937,7 +947,11 @@ pub fn write_mob(
         }
         // `Ocelot.addAdditionalSaveData`.
         "minecraft:ocelot" => {
-            map.insert("Trusting".into(), Tag::Byte(i8::from(m.extra.trusting)));
+            let trusting = synced.species().and_then(|s| s.trusting());
+            map.insert(
+                "Trusting".into(),
+                Tag::Byte(i8::from(trusting.unwrap_or(false))),
+            );
         }
         "minecraft:cat" => {
             map.insert("CollarColor".into(), Tag::Byte(m.extra.color as i8));
@@ -1024,10 +1038,11 @@ pub fn write_mob(
             }
             let llama = crate::mobs::llama::is_llama(m.species());
             // Only llamas, donkeys and mules carry chests.
+            let chested = synced.species().and_then(|s| s.chested()).unwrap_or(false);
             if llama || matches!(id, "minecraft:donkey" | "minecraft:mule") {
-                map.insert("ChestedHorse".into(), Tag::Byte(i8::from(m.extra.chested)));
+                map.insert("ChestedHorse".into(), Tag::Byte(i8::from(chested)));
             }
-            if !camel && m.extra.chested && !m.extra.items.is_empty() {
+            if !camel && chested && !m.extra.items.is_empty() {
                 map.insert(
                     "Items".into(),
                     crate::save::encode_items(&m.extra.items, items),
@@ -1044,7 +1059,8 @@ pub fn write_mob(
         }
         "minecraft:bat" => {
             // Bat.addAdditionalSaveData: the whole DATA_ID_FLAGS byte.
-            let flags = m.extra.bat_flags | u8::from(m.extra.flag);
+            let flags =
+                synced.species().and_then(|s| s.bat_flags()).unwrap_or(0) | u8::from(m.extra.flag);
             map.insert("BatFlags".into(), Tag::Byte(flags as i8));
         }
         "minecraft:turtle" => {
@@ -1099,7 +1115,7 @@ pub fn write_mob(
             );
             map.insert(
                 "FromBucket".into(),
-                Tag::Byte(i8::from(m.extra.from_bucket)),
+                Tag::Byte(i8::from(saved_from_bucket(synced))),
             );
         }
         "minecraft:parrot" => {
@@ -1187,7 +1203,7 @@ pub fn write_mob(
             );
         }
         "minecraft:nautilus" | "minecraft:zombie_nautilus" => {
-            crate::mobs::nautilus::to_nbt(m, map, variants);
+            crate::mobs::nautilus::to_nbt(m, synced, map, variants);
         }
         "minecraft:sulfur_cube" => crate::mobs::sulfur_cube::to_nbt(m, map),
         "minecraft:bee" => crate::mobs::bee::to_nbt(m, map, &mut uuid_of),
@@ -1197,9 +1213,10 @@ pub fn write_mob(
         }
         // IronGolem.addAdditionalSaveData.
         "minecraft:iron_golem" => {
+            let player_created = synced.species().and_then(|s| s.player_created());
             map.insert(
                 "PlayerCreated".into(),
-                Tag::Byte(i8::from(m.extra.player_created)),
+                Tag::Byte(i8::from(player_created.unwrap_or(false))),
             );
             write_persistent_anger(m, map, &mut uuid_of);
         }
@@ -1208,7 +1225,10 @@ pub fn write_mob(
         }
         // SnowGolem.addAdditionalSaveData: whether it still wears its pumpkin.
         "minecraft:snow_golem" => {
-            map.insert("Pumpkin".into(), Tag::Byte(i8::from(!m.extra.sheared)));
+            map.insert(
+                "Pumpkin".into(),
+                Tag::Byte(i8::from(!saved_sheared(synced))),
+            );
         }
         // `Warden.addAdditionalSaveData`: the anger - one `{uuid, anger}` pair
         // per suspect - and the vibration listener, and nothing else. A warden
@@ -1245,9 +1265,13 @@ pub fn write_mob(
         // Enderman.addAdditionalSaveData: the block it carries, saved only
         // while it carries one.
         "minecraft:enderman" => {
-            match (m.extra.carried, registry) {
+            let carried = synced.species().and_then(|s| s.carried()).flatten();
+            match (carried, registry) {
                 (Some(state), Some(registry)) => {
-                    map.insert("carriedBlockState".into(), state_to_nbt(registry, state));
+                    map.insert(
+                        "carriedBlockState".into(),
+                        state_to_nbt(registry, BlockStateId(state.0 as u32)),
+                    );
                 }
                 // Nothing carries a block state out without the registry, and a
                 // caller without one keeps what the loaded compound had, so the
@@ -1308,7 +1332,7 @@ pub fn write_mob(
         }
         // Sheep.addAdditionalSaveData: its wool as it is now.
         "minecraft:sheep" => {
-            map.insert("Sheared".into(), Tag::Byte(i8::from(m.extra.sheared)));
+            map.insert("Sheared".into(), Tag::Byte(i8::from(saved_sheared(synced))));
             map.insert("Color".into(), Tag::Byte((m.extra.color & 15) as i8));
         }
         // CopperGolem.addAdditionalSaveData.
@@ -1330,7 +1354,7 @@ pub fn write_mob(
     }
     // Bogged.addAdditionalSaveData: whether its mushrooms were sheared.
     if m.species() == S::Bogged {
-        map.insert("sheared".into(), Tag::Byte(i8::from(m.extra.sheared)));
+        map.insert("sheared".into(), Tag::Byte(i8::from(saved_sheared(synced))));
     }
     // SpellcasterIllager.addAdditionalSaveData: save the live casting timer,
     // including zero and negative values, rather than stale loaded NBT.
@@ -1349,6 +1373,17 @@ pub fn write_mob(
     if m.death_canceled {
         map.insert("sunrise:death_canceled".into(), Tag::Byte(1));
     }
+}
+/// `AbstractFish` / `Axolotl.fromBucket`.
+fn saved_from_bucket(synced: MobSyncedRef<'_>) -> bool {
+    synced
+        .species()
+        .and_then(|s| s.from_bucket())
+        .unwrap_or(false)
+}
+/// A sheep's or bogged's sheared flag, or a snow golem without its pumpkin.
+fn saved_sheared(synced: MobSyncedRef<'_>) -> bool {
+    synced.species().and_then(|s| s.sheared()).unwrap_or(false)
 }
 /// `NeutralMob.addPersistentAngerSaveData` at the class's own save slot.
 fn write_persistent_anger(

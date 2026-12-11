@@ -79,8 +79,11 @@ mod tests {
             game.options.player_name = Some("SteveSecret".into());
             let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
             let at = sunrise_core::geometry::Vec3::new(0.5, 4.0, 0.5);
-            let mut cow = sunrise_sim::mobs::Mob::new(kind, 0.0);
-            cow.custom_name = Some("Zorblax".into());
+            let cow = sunrise_sim::mobs::Mob::new(kind, 0.0);
+            let mut cow_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&cow, None);
+            cow_synced.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+                sunrise_protocol::text::literal("Zorblax"),
+            )));
             let base = sunrise_sim::store::base::EntityBase::new(
                 mod_api::EntityId::new(1).unwrap(),
                 cow.kind.type_key,
@@ -88,7 +91,13 @@ mod tests {
                 at,
                 sunrise_sim::store::base::DEFAULT_MAX_AIR,
             );
-            game.admit_new_mob(lp, base, sunrise_sim::store::cold::ColdBase::new(), cow);
+            game.admit_new_mob_with_synced(
+                lp,
+                base,
+                sunrise_sim::store::cold::ColdBase::new(),
+                cow,
+                &cow_synced,
+            );
             let sign = SignData {
                 front: SignText {
                     lines: [

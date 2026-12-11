@@ -4,9 +4,10 @@
 //! `onSyncedDataUpdated`) and `targetChangeTime` (`setTarget`).
 use super::*;
 use crate::mobs::world::{with_built_test_world, with_test_world};
+use crate::store::synced::types::SlotBlockState;
 use std::sync::Arc;
 use sunrise_core::random::LegacyRandom;
-use sunrise_world::registry::{BlockRegistry, BlockStateId};
+use sunrise_world::registry::BlockRegistry;
 
 /// The vanilla enderman type, from the extracted data.
 fn enderman_kind() -> Option<Arc<crate::mobs::MobType>> {
@@ -42,6 +43,7 @@ fn tick_at(
         &mut m.mob,
         &mut Cx {
             base: &mut m.base,
+            synced: &mut m.synced,
             w,
             level: &mut lr.level(),
             events: &mut events,
@@ -58,7 +60,10 @@ fn the_enderman_itself_never_blocks_a_placement() {
     let Some(kind) = enderman_kind() else { return };
     let at = Vec3::new(0.5, 0.0, 0.5);
     let mut m = crate::mobs::TestMob::new(1, kind.clone(), at, 0.0);
-    m.extra.carried = Some(BlockStateId(1));
+    m.synced
+        .species_mut()
+        .unwrap()
+        .set_carried(Some(SlotBlockState(1)));
     let other = crate::mobs::TestMob::new(2, kind, at, 0.0);
     // EndermanLeaveBlockGoal.tick: x - 1 + 2d, y + 2d, z - 1 + 2d.
     let pick = |p: Vec3, d: [f64; 3]| {
@@ -168,7 +173,15 @@ fn take_block_reach_stops_at_outline_shapes() {
                 let at = Vec3::new(f64::from(column[0]) + 0.5, 0.0, f64::from(column[1]) + 0.5);
                 let mut m = crate::mobs::TestMob::new(1, kind.clone(), at, 0.0);
                 tick_at(&mut m, w, pumpkin, pick, &mut TakeBlock);
-                assert_eq!(m.extra.carried.is_some(), taken, "{between:?}");
+                assert_eq!(
+                    m.synced
+                        .species()
+                        .and_then(|s| s.carried())
+                        .flatten()
+                        .is_some(),
+                    taken,
+                    "{between:?}"
+                );
             }),
             "vanilla data is missing"
         );
@@ -187,6 +200,7 @@ fn step(
     let mut lr = crate::health::TestLevel::new(0);
     let mut cx = Cx {
         base: &mut m.base,
+        synced: &mut m.synced,
         w,
         level: &mut lr.level(),
         events: &mut events,
@@ -264,10 +278,10 @@ fn the_stare_sound_is_throttled_silenced_and_at_the_eyes() {
             assert!(step(&mut hit, w, 150, calm).is_empty(), "no stare");
 
             let mut silent = crate::mobs::TestMob::new(3, kind.clone(), Vec3::ZERO, 0.0);
-            silent.silent = true;
+            silent.synced.set_silent(true);
             assert!(step(&mut silent, w, 100, stare_anger).is_empty(), "Silent");
             step(&mut silent, w, 150, calm);
-            silent.silent = false;
+            silent.synced.set_silent(false);
             assert!(
                 step(&mut silent, w, 200, stare_anger).is_empty(),
                 "the silent one stamped it"

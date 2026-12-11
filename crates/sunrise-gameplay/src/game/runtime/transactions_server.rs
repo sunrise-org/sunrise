@@ -1,5 +1,6 @@
 //! Server-side transaction close: nested merge, commit in place, physical restore, and journal handlers.
 use super::{BlockEntity, lan_menu_data::MountClickWindow};
+use crate::game::server_side::creatures_server::borrowed_tick::{lend_mob_synced, mob_synced_ref};
 use crate::game::server_side::levels::{NotEntered, PhysicalLevel};
 use crate::game::server_side::players::{Home, Players, ServerPlayers, turn_view};
 use mod_api::TransactionLifecycle;
@@ -28,8 +29,11 @@ use sunrise_level::{
 use sunrise_mod_runtime::attachments::Holder;
 use sunrise_sim::{
     lan::{PlayerData, PlayerPartsRef, PlayerRecords as _, guest::Guest},
-    mobs::Mob,
-    store::{base::RemovalReason, level_lifetime::LevelRegistryPin as _},
+    mobs::{Mob, MobSyncedWork},
+    store::{
+        base::RemovalReason, classes_generated::LivingEntityC,
+        level_lifetime::LevelRegistryPin as _, occupant::ServerOccupant,
+    },
 };
 use sunrise_world::registry::BlockStateId;
 
@@ -192,6 +196,7 @@ fn apply_body_rows(
     catalog: &Arc<sunrise_world::attributes::entity::Catalog>,
     id: u32,
     rows: BodyRows,
+    health: &mut Vec<(sunrise_sim::store::key::EntityKey, f32)>,
 ) {
     if let Some(kept) = rows.equipment {
         match kept {
@@ -243,9 +248,10 @@ fn apply_body_rows(
         mob.extra.items.truncate(len);
     }
     if let Some(kept) = rows.health
+        && let Some(key) = entity_key_of(&level.store, id)
         && let Some(mob) = mob_mut(level, id, false)
     {
-        mob.health = kept.health;
+        health.push((key, kept.health));
         mob.absorption = kept.absorption;
         mob.needs_sync = kept.needs_sync;
         mob.death_time = kept.death_time;
@@ -254,6 +260,34 @@ fn apply_body_rows(
             died.insert(id);
         } else {
             died.remove(&id);
+        }
+    }
+}
+
+fn write_restored_health(
+    level: &mut sunrise_gameplay_common::game::CommonLevel,
+    directory: &mut sunrise_sim::store::owner::ServerDirectory,
+    lives: &sunrise_sim::store::level_lifetime::LevelLives,
+    health: &[(sunrise_sim::store::key::EntityKey, f32)],
+) {
+    if health.is_empty() {
+        return;
+    }
+    match lives.pin(level.store.lifetime()) {
+        Ok(pin) => {
+            let mut edit = level.store.edit_server_direct(directory, pin);
+            for &(key, value) in health {
+                if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+                    && let Some(mut living) = synced.view::<LivingEntityC>()
+                {
+                    let _ = living.set(LivingEntityC::DATA_HEALTH_ID, value.max(0.0));
+                }
+            }
+        }
+        Err(why) => {
+            log::error!(
+                "Sunrise: an aborted transaction could not pin its level to restore mob health: {why}"
+            );
         }
     }
 }
@@ -966,13 +1000,16 @@ impl crate::game::ServerGame<'_> {
         let Some(journal) = self.common.transactions.level_mut(key) else {
             return;
         };
-        if let Some(mob) = entity_key_of(&lp.common.lv.store, id)
-            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-            .filter(|mob| !mob.removed)
+        if let Some((mob, synced)) = entity_key_of(&lp.common.lv.store, id)
+            .and_then(|key| {
+                let mob = lp.common.lv.bodies.mobs.get(key)?;
+                Some((mob, mob_synced_ref(&lp.common.lv.store, key)?))
+            })
+            .filter(|(mob, _)| !mob.removed)
         {
             journal.mob_health.entry(id).or_insert(
                 sunrise_gameplay_common::game::transactions::KeptMobHealth {
-                    health: mob.health,
+                    health: synced.health(),
                     absorption: mob.absorption,
                     needs_sync: mob.needs_sync,
                     death_time: mob.death_time,
@@ -989,10 +1026,12 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         effect: Option<&'static str>,
-        mutate: impl FnOnce(&mut Mob) -> R,
+        mutate: impl FnOnce(&mut Mob, &mut MobSyncedWork) -> R,
     ) -> Option<R> {
         let key = LevelKey::of(&lp.common.lv);
         self.journal_mob_health(lp, id);
+        let mob_key = entity_key_of(&lp.common.lv.store, id)?;
+        let mut synced = lend_mob_synced(&lp.common.lv.store, mob_key)?;
         let mob = mob_mut(&mut lp.common.lv, id, true)?;
         let invalidation = if !self.common.transactions.is_empty() {
             self.common.transactions.writes = self.common.transactions.writes.wrapping_add(1);
@@ -1027,7 +1066,7 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
-        let result = mutate(mob);
+        let result = mutate(mob, &mut synced);
         if let Some(changes) = invalidation
             && mob.extra.live.is_invalidated()
         {
@@ -1035,6 +1074,7 @@ impl crate::game::ServerGame<'_> {
                 .transactions
                 .journal_modifier_changes(key, id, changes);
         }
+        self.write_back_mob(lp, mob_key, Some(&synced));
         Some(result)
     }
 
@@ -1933,10 +1973,19 @@ impl crate::game::ServerGame<'_> {
         }
         let catalog = self.common.motion.attributes().clone();
         for (target, id, rows) in carried {
-            if let Some(PhysicalLevel { level, .. }) =
-                self.server.levels.0.physical_level(lp, target)
+            if let Some((PhysicalLevel { level, .. }, directory, lives)) =
+                self.server.levels.0.physical_level_edit(lp, target)
             {
-                apply_body_rows(level, &mut self.server.died, &catalog, id, rows);
+                let mut health = Vec::new();
+                apply_body_rows(
+                    level,
+                    &mut self.server.died,
+                    &catalog,
+                    id,
+                    rows,
+                    &mut health,
+                );
+                write_restored_health(level, directory, lives, &health);
             }
         }
         for (journal, out) in journals.iter_mut().zip(&mut restored) {
@@ -2180,15 +2229,24 @@ impl crate::game::ServerGame<'_> {
         for (id, kept) in journal.mob_health.drain() {
             rows.entry(id).or_default().health = Some(kept);
         }
+        let mut health = Vec::new();
         for (id, body) in rows {
             if !has_body(level, id)
                 && let Some(&(target, arrived)) = travelled_ids.get(&id)
             {
                 carried.push((target, arrived, body));
             } else {
-                apply_body_rows(level, &mut self.server.died, &catalog, id, body);
+                apply_body_rows(
+                    level,
+                    &mut self.server.died,
+                    &catalog,
+                    id,
+                    body,
+                    &mut health,
+                );
             }
         }
+        write_restored_health(level, directory, lives, &health);
         let mut velocities = Vec::new();
         for (key, kept) in journal.item_entities.drain() {
             if let Some(item) = level.bodies.items.get_mut(key) {

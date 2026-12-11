@@ -9,10 +9,11 @@
 //! handle, on a client, and for a kind Sunrise keeps no such state for (each
 //! doc says which).
 use super::commands::Target;
-use super::native_mob_refs::mob_body_mut;
+use super::native_mob_refs::{mob_body_mut, mob_key};
 use mod_api::{Identifier, LivingRef};
 use sunrise_sim::lan::waypoints::Icon;
 use sunrise_sim::mobs::stuck::Stuck;
+use sunrise_sim::store::key::EntityKey;
 use {sunrise_sim::first_person_sim::Hand, sunrise_sim::first_person_sim::SwingAnimation};
 
 impl crate::game::ServerGame<'_> {
@@ -40,7 +41,7 @@ impl crate::game::ServerGame<'_> {
         self.native_as_player(lp, uuid, |game, lp| out = Some(f(game, lp)));
         out
     }
-    /// What is stuck in the player or the mob a handle names.
+    /// What is stuck in the player a handle names; a mob's counts are synced slots.
     pub(in crate::game::server_side) fn native_living_stuck<'a>(
         &'a mut self,
         lp: &'a mut crate::game::server_side::ServerTurn,
@@ -59,7 +60,18 @@ impl crate::game::ServerGame<'_> {
                     .start()
                     .stuck,
             ),
-            Target::Mob(id) => mob_body_mut(lp, id).map(|m| &mut m.extra.stuck),
+            _ => None,
+        }
+    }
+
+    /// The store key of the mob a handle names.
+    fn native_living_mob_key(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        living: LivingRef,
+    ) -> Option<EntityKey> {
+        match self.native_living_target(lp, living)? {
+            Target::Mob(id) => mob_key(lp, id),
             _ => None,
         }
     }
@@ -79,8 +91,19 @@ impl crate::game::ServerGame<'_> {
         send_to_self: bool,
     ) -> bool {
         match self.native_living_target(lp, living) {
-            Some(Target::Mob(id)) => mob_body_mut(lp, id)
-                .is_some_and(|m| m.swing_hand_modified(hand == Hand::Off, SwingAnimation::DEFAULT)),
+            Some(Target::Mob(id)) => {
+                let Some(key) = mob_key(lp, id) else {
+                    return false;
+                };
+                self.with_mob_turn(lp, key, |t| {
+                    t.mob.swing_hand_modified(
+                        t.synced.read(),
+                        hand == Hand::Off,
+                        SwingAnimation::DEFAULT,
+                    )
+                })
+                .unwrap_or(false)
+            }
             Some(Target::Player | Target::Guest(_)) => {
                 let Some(uuid) = self.native_living_player(lp, living) else {
                     return false;
@@ -120,6 +143,9 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
     ) -> Option<i32> {
+        if let Some(key) = self.native_living_mob_key(lp, living) {
+            return sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).map(|s| s.arrows());
+        }
         Some(self.native_living_stuck(lp, living)?.arrows)
     }
     /// `LivingEntity.setArrowCount`: players around see the arrows (vanilla
@@ -130,6 +156,11 @@ impl crate::game::ServerGame<'_> {
         living: LivingRef,
         count: i32,
     ) -> bool {
+        if let Some(key) = self.native_living_mob_key(lp, living) {
+            return self
+                .with_mob_synced(lp, key, |w| w.set_arrows(count))
+                .is_some();
+        }
         self.native_living_stuck(lp, living)
             .map(|s| s.arrows = count)
             .is_some()
@@ -141,6 +172,10 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         living: LivingRef,
     ) -> Option<i32> {
+        if let Some(key) = self.native_living_mob_key(lp, living) {
+            return sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                .map(|s| s.stingers());
+        }
         Some(self.native_living_stuck(lp, living)?.stingers)
     }
     /// `LivingEntity.setStingerCount`: players around see the stingers. False
@@ -151,6 +186,11 @@ impl crate::game::ServerGame<'_> {
         living: LivingRef,
         count: i32,
     ) -> bool {
+        if let Some(key) = self.native_living_mob_key(lp, living) {
+            return self
+                .with_mob_synced(lp, key, |w| w.set_stingers(count))
+                .is_some();
+        }
         self.native_living_stuck(lp, living)
             .map(|s| s.stingers = count)
             .is_some()
@@ -164,9 +204,15 @@ impl crate::game::ServerGame<'_> {
         living: LivingRef,
         ticks: i32,
     ) -> bool {
-        self.native_living_stuck(lp, living)
-            .map(|s| s.remove_arrow_time = ticks)
-            .is_some()
+        match self.native_living_target(lp, living) {
+            Some(Target::Mob(id)) => mob_body_mut(lp, id)
+                .map(|m| m.extra.stuck.remove_arrow_time = ticks)
+                .is_some(),
+            _ => self
+                .native_living_stuck(lp, living)
+                .map(|s| s.remove_arrow_time = ticks)
+                .is_some(),
+        }
     }
     /// `LivingEntity.removeStingerTime`, as `set_arrow_removal_ticks` for the
     /// stingers.
@@ -176,9 +222,15 @@ impl crate::game::ServerGame<'_> {
         living: LivingRef,
         ticks: i32,
     ) -> bool {
-        self.native_living_stuck(lp, living)
-            .map(|s| s.remove_stinger_time = ticks)
-            .is_some()
+        match self.native_living_target(lp, living) {
+            Some(Target::Mob(id)) => mob_body_mut(lp, id)
+                .map(|m| m.extra.stuck.remove_stinger_time = ticks)
+                .is_some(),
+            _ => self
+                .native_living_stuck(lp, living)
+                .map(|s| s.remove_stinger_time = ticks)
+                .is_some(),
+        }
     }
 
     /// `LivingEntity.getUseItemRemainingTicks`: the ticks left of the item a
@@ -835,7 +887,13 @@ pub(in crate::game) mod tests {
                     assert_eq!(game.living_used_item_hand(lp, zombie), Some(hand));
                     // Its clients are told through the counter and the hand.
                     assert_eq!(mob_at(lp, 12).extra.using_item, 1);
-                    assert_eq!(mob_at(lp, 12).extra.using_off_hand, hand == Hand::Off);
+                    let zombie_key = super::mob_key(lp, 12).unwrap();
+                    assert_eq!(
+                        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, zombie_key)
+                            .unwrap()
+                            .using_off_hand(),
+                        hand == Hand::Off
+                    );
                     // A bow is used for 72000 ticks, and a write moves the counter
                     // to where 100 are left of them.
                     assert_eq!(game.living_item_use_remaining(lp, zombie), Some(72_000));

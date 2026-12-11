@@ -14,7 +14,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
 };
 use sunrise_client::mesher::Vertex;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 
 /// What the scene's mod heard, in order, and the entities whose `render_living_pre` it cancels.
 #[derive(Default)]
@@ -304,8 +304,17 @@ fn a_screens_entity_keeps_the_layers_beside_a_registered_renderer() {
                     at,
                     sunrise_sim::store::base::DEFAULT_MAX_AIR,
                 );
+                let synced = MobSyncedWork::for_mob(&zombie, None);
                 let mut out = Vec::new();
-                game.gui_entity_geometry(lp, &zombie, &base, 93, &pose_of(&zombie, at), &mut out);
+                game.gui_entity_geometry(
+                    lp,
+                    &zombie,
+                    &base,
+                    synced.read(),
+                    93,
+                    &pose_of(&zombie, at),
+                    &mut out,
+                );
                 // Seen from its feet: the renderer's quad 100 up, then the layer's 200 up.
                 let heights: Vec<f32> = out
                     .chunks(4)
@@ -391,8 +400,10 @@ fn a_sleeping_or_baby_frame_reads_as_the_model_lays_it() {
         // A baby asleep in a bed facing east.
         villager.extra.age = -24000;
         villager.extra.ints[1] = 4;
+        let synced = MobSyncedWork::for_mob(&villager, None);
         let state = sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
             &villager,
+            synced.read(),
             94,
             None,
             false,
@@ -424,8 +435,10 @@ fn own_yaw_is_independent_of_body_rotation_across_a_wrap() {
         mob.body_yaw = 50.0;
         mob.previous_head_yaw = 70.0;
         mob.head_yaw = 90.0;
+        let synced = MobSyncedWork::for_mob(&mob, None);
         let state = sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
             &mob,
+            synced.read(),
             95,
             None,
             false,
@@ -456,10 +469,14 @@ fn extracted_living_signs_death_time_and_hurt_overlay_are_literal() {
         mob.previous_head_yaw = 50.0;
         mob.head_pitch = 15.0;
         mob.previous_head_pitch = 15.0;
-        mob.custom_name = Some("Dinnerbone".into());
+        let mut synced = MobSyncedWork::for_mob(&mob, None);
+        synced.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+            sunrise_protocol::text::literal("Dinnerbone"),
+        )));
         let frame = |mob: &Mob| {
             sunrise_client_gameplay::game::native_mob_draw::entity_render_state(
                 mob,
+                synced.read(),
                 96,
                 None,
                 false,

@@ -90,6 +90,14 @@ pub(crate) mod tests {
         lp.common.lv.store.base(mob_key(lp, id)).unwrap()
     }
 
+    #[cfg(test)]
+    fn mob_synced(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        id: u32,
+    ) -> sunrise_sim::mobs::MobSyncedRef<'_> {
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, mob_key(lp, id)).unwrap()
+    }
+
     #[test]
     #[ignore = "daily"]
     fn start_gliding_sets_the_live_flag_and_refuses_other_kinds() {
@@ -98,7 +106,7 @@ pub(crate) mod tests {
                 let mob = cow(game, lp, 12);
                 assert_eq!(game.living_is_gliding(lp, mob), Some(false));
                 assert!(game.living_start_gliding(lp, mob));
-                assert!(mob_body(lp, 12).extra.fall_flying);
+                assert!(mob_synced(lp, 12).fall_flying());
                 assert_eq!(game.living_is_gliding(lp, mob), Some(true));
                 // An armor stand has no glide state, so the write changes nothing.
                 game.admit_new_armor_stand(
@@ -161,7 +169,7 @@ pub(crate) mod tests {
                 let mob_ref = game.mob(lp, game.entity(lp, 12).unwrap()).unwrap();
                 assert_eq!(game.mob_no_ai(lp, mob_ref), Some(false));
                 assert!(game.mob_set_no_ai(lp, mob_ref, true));
-                assert!(mob_body(lp, 12).no_ai);
+                assert!(mob_synced(lp, 12).no_ai());
                 assert_eq!(game.mob_no_ai(lp, mob_ref), Some(true));
                 assert_eq!(game.mob_persistence_required(lp, mob_ref), Some(false));
                 assert_eq!(
@@ -178,12 +186,14 @@ pub(crate) mod tests {
                 assert_eq!(game.living_baby(lp, mob), Some(true));
                 let _ = &mob_ref;
                 // The glide flag clears the way the game's own glide end does.
-                mob_body_mut(lp, 12).extra.fall_flying = true;
+                let key = mob_key(lp, 12);
+                game.with_mob_synced(lp, key, |w| w.set_fall_flying(true))
+                    .unwrap();
                 mob_body_mut(lp, 12).extra.fall_fly_ticks = 9;
                 assert_eq!(game.living_is_gliding(lp, mob), Some(true));
                 assert_eq!(game.living_gliding_ticks(lp, mob), Some(9));
                 assert!(game.living_stop_gliding(lp, mob));
-                assert!(!mob_body(lp, 12).extra.fall_flying);
+                assert!(!mob_synced(lp, 12).fall_flying());
                 // A villager's bed helpers answer for an awake cow.
                 assert!(!villager::sleeping(mob_body(lp, 12)));
                 assert_eq!(game.living_is_sleeping(lp, mob), Some(false));
@@ -194,19 +204,20 @@ pub(crate) mod tests {
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                     mob_body(lp, 12),
                     mob_base(lp, 12),
+                    mob_synced(lp, 12),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,
                     &Default::default(),
                 );
-                let (_, restored) = sunrise_sim::entity_nbt::mob_from_nbt(
+                let (_, restored, restored_synced) = sunrise_sim::entity_nbt::mob_from_nbt(
                     &tag,
                     game.res.mob_types(),
                     7,
                     Some(game.pack.assets.registry),
                 )
                 .unwrap();
-                assert!(restored.no_ai && restored.persistent);
+                assert!(restored_synced.no_ai() && restored.persistent);
                 assert_eq!(restored.extra.age, -24000);
                 // A zombie keeps its flags through the same cycle (its age
                 // never saves, as vanilla's zombie baby never grows).
@@ -231,19 +242,20 @@ pub(crate) mod tests {
                 let tag = sunrise_sim::entity_nbt::mob_to_nbt(
                     mob_body(lp, 13),
                     mob_base(lp, 13),
+                    mob_synced(lp, 13),
                     None,
                     Some(game.pack.assets.registry),
                     |_| None,
                     &Default::default(),
                 );
-                let (_, restored) = sunrise_sim::entity_nbt::mob_from_nbt(
+                let (_, restored, restored_synced) = sunrise_sim::entity_nbt::mob_from_nbt(
                     &tag,
                     game.res.mob_types(),
                     8,
                     Some(game.pack.assets.registry),
                 )
                 .unwrap();
-                assert!(restored.persistent && restored.no_ai);
+                assert!(restored.persistent && restored_synced.no_ai());
                 // A grown-up cow reads back as one, too.
                 assert!(game.mob_set_baby(lp, mob_ref, false));
                 assert_eq!(mob_body(lp, 12).extra.age, 0);
@@ -302,7 +314,7 @@ pub(crate) mod tests {
                             .unwrap();
                         let m = mob_body(lp, id);
                         assert!(m.persistent, "the join hook's write survives");
-                        assert!(m.no_ai && m.is_baby());
+                        assert!(mob_synced(lp, id).no_ai() && m.is_baby());
                     });
                 });
             },
@@ -955,7 +967,9 @@ pub(crate) mod tests {
             game.entity_set_pos(lp, mob_entity, [3.0, 64.0, 5.0])
                 .unwrap();
             assert_eq!(game.living_is_climbing(lp, mob), Some(true));
-            mob_body_mut(lp, 20).extra.fall_flying = true;
+            let key = mob_key(lp, 20);
+            game.with_mob_synced(lp, key, |w| w.set_fall_flying(true))
+                .unwrap();
             assert_eq!(game.living_is_climbing(lp, mob), Some(false));
             let ladder = game
                 .pack
@@ -1095,6 +1109,7 @@ pub(crate) mod tests {
                     let before = sunrise_sim::entity_nbt::mob_to_nbt(
                         mob_body(lp, 20),
                         mob_base(lp, 20),
+                        mob_synced(lp, 20),
                         None,
                         Some(game.pack.assets.registry),
                         |_| None,
@@ -1105,6 +1120,7 @@ pub(crate) mod tests {
                         sunrise_sim::entity_nbt::mob_to_nbt(
                             mob_body(lp, 20),
                             mob_base(lp, 20),
+                            mob_synced(lp, 20),
                             None,
                             Some(game.pack.assets.registry),
                             |_| None,
@@ -1172,6 +1188,7 @@ pub(crate) mod tests {
                           id: u32| {
                     mob_body(lp, id).on_climbable(
                         mob_base(lp, id),
+                        mob_synced(lp, id),
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp }
                             .mob_world_base(&[]),
                     )
@@ -1444,6 +1461,7 @@ pub(crate) mod tests {
                         assert_eq!(
                             mob_body(lp, 40).on_climbable(
                                 mob_base(lp, 40),
+                                mob_synced(lp, 40),
                                 &sunrise_gameplay::game::server_side::ServerAtRef {
                                     g: &*game,
                                     lp: &*lp

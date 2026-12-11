@@ -4,6 +4,7 @@
 //! caches, the renderer's bookkeeping and the GPU allocator's resources by
 //! label say where it goes. `unattributed_mb` is what the named parts leave.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::mob_synced_ref;
 use std::collections::BTreeMap;
 use std::mem::size_of;
 use std::sync::Arc;
@@ -28,6 +29,13 @@ pub(in crate::game::server_side) fn vec_bytes<T>(v: &Vec<T>) -> usize {
 
 pub(in crate::game::server_side) fn string_bytes(s: &Option<String>) -> usize {
     s.as_ref().map_or(0, String::capacity)
+}
+
+fn custom_name_bytes(name: Option<&sunrise_core::nbt::Tag>) -> usize {
+    match name {
+        Some(sunrise_core::nbt::Tag::String(text)) => text.0.capacity() * size_of::<u16>(),
+        _ => 0,
+    }
 }
 
 /// The `limit` rows with the biggest key first, ties by name.
@@ -139,13 +147,14 @@ impl ServerGame<'_> {
             size_of::<sunrise_gameplay_common::game::boats_common::Boat>(),
         ];
         let mut by_type: BTreeMap<String, (usize, usize)> = BTreeMap::new(); // LOOKUP
-        let mut level = |mobs: &sunrise_sim::store::column::SlotColumn<sunrise_sim::mobs::Mob>,
-                         loose: [usize; 5]| {
-            for m in mobs.iter().map(|(_, m)| m).filter(|m| !m.removed) {
+        let mut level = |lv: &sunrise_gameplay_common::game::CommonLevel, loose: [usize; 5]| {
+            for (key, m) in lv.bodies.mobs.iter().filter(|(_, m)| !m.removed) {
+                let custom_name =
+                    mob_synced_ref(&lv.store, key).and_then(|synced| synced.custom_name());
                 let bytes = size_of::<sunrise_sim::mobs::Mob>()
                     + size_of_val(&*m.ai)
                     + vec_bytes(&m.outbox)
-                    + string_bytes(&m.custom_name)
+                    + custom_name_bytes(custom_name)
                     + string_bytes(&m.standing_on)
                     + string_bytes(&m.skin)
                     + string_bytes(&m.cape);
@@ -164,7 +173,7 @@ impl ServerGame<'_> {
             }
         };
         level(
-            &lp.common.lv.bodies.mobs,
+            &lp.common.lv,
             crate::game::server_side::levels::entity_counts(&lp.common.lv).loose(),
         );
         for (dim, home) in self.server.levels.0.iter_home() {
@@ -174,7 +183,7 @@ impl ServerGame<'_> {
                 .0
                 .home_entity_counts(dim)
                 .unwrap_or_default();
-            level(&home.common.bodies.mobs, loose);
+            level(&home.common, loose);
         }
         let count = by_type.values().map(|r| r.0).sum(); // ORDER-FREE: sorted keys
         let bytes = by_type.values().map(|r| r.1).sum(); // ORDER-FREE: sorted keys

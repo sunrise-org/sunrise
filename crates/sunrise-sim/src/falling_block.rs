@@ -3,7 +3,7 @@
 use crate::health::DamageLevel;
 use crate::motion::BubbleColumn;
 use crate::{
-    mobs::{Damage as MobDamage, DamageKind, Mob},
+    mobs::{Damage as MobDamage, DamageKind, Mob, MobSyncedWork},
     save::{float, number, put},
     store::base::EntityBase,
 };
@@ -295,7 +295,7 @@ fn inside_blocks(
 }
 pub fn hurt_mobs<'a>(
     level: &mut DamageLevel<'_>,
-    mobs: impl IntoIterator<Item = (&'a mut Mob, &'a mut EntityBase)>,
+    mobs: impl IntoIterator<Item = (&'a mut Mob, &'a mut EntityBase, &'a mut MobSyncedWork)>,
     position: Vec3,
     amount: f32,
 ) {
@@ -304,7 +304,7 @@ pub fn hurt_mobs<'a>(
 
 pub fn hurt_mobs_with_kind<'a>(
     level: &mut DamageLevel<'_>,
-    mobs: impl IntoIterator<Item = (&'a mut Mob, &'a mut EntityBase)>,
+    mobs: impl IntoIterator<Item = (&'a mut Mob, &'a mut EntityBase, &'a mut MobSyncedWork)>,
     position: Vec3,
     amount: f32,
     kind: DamageKind,
@@ -321,11 +321,11 @@ pub fn hurt_mobs_with_kind<'a>(
         direct_on_fire: false,
         attacker_species: None,
     };
-    for (mob, base) in mobs
+    for (mob, base, synced) in mobs
         .into_iter()
-        .filter(|(m, base)| m.alive() && bounds.intersects(m.bounds(base)))
+        .filter(|(m, base, synced)| synced.alive() && bounds.intersects(m.bounds(base)))
     {
-        mob.damage(base, level, amount, source);
+        mob.damage(base, synced, level, amount, source);
     }
 }
 
@@ -543,16 +543,17 @@ mod tests {
             sunrise_items::equipment::HEAD,
             Some("minecraft:carved_pumpkin".into()),
         );
-        let initial = mobs.iter().map(|m| m.health).collect::<Vec<_>>();
+        let initial = mobs.iter().map(|m| m.synced.health()).collect::<Vec<_>>();
         hurt_mobs(
             level,
-            mobs.iter_mut().map(|t| (&mut t.mob, &mut t.base)),
+            mobs.iter_mut()
+                .map(|t| (&mut t.mob, &mut t.base, &mut t.synced)),
             Vec3::ZERO,
             Damage::anvil().impact(5.0).unwrap().amount,
         );
-        assert_eq!(mobs[0].health, initial[0] - 8.0);
-        assert_eq!(mobs[1].health, initial[1]);
-        assert_eq!(mobs[2].health, initial[2]);
-        assert_eq!(mobs[3].health, initial[3] - 6.0);
+        assert_eq!(mobs[0].synced.health(), initial[0] - 8.0);
+        assert_eq!(mobs[1].synced.health(), initial[1]);
+        assert_eq!(mobs[2].synced.health(), initial[2]);
+        assert_eq!(mobs[3].synced.health(), initial[3] - 6.0);
     }
 }

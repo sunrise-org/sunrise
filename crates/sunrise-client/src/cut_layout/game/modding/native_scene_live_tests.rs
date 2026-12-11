@@ -634,7 +634,22 @@ fn scene_entities_are_drawn_and_refused_as_draw_context_entity_refuses_them() {
             .unwrap()
             .entity_key()
             .unwrap();
-        lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().invisible = true;
+        {
+            let store = &game.client.replica_store;
+            let mob = lp.common.lv.bodies.mobs.get(pig_key).unwrap();
+            let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+                store.base(pig_key).unwrap(),
+                store.cold(pig_key).unwrap(),
+                store.body(pig_key).unwrap(),
+            )
+            .unwrap();
+            work.set_invisible(true);
+            let mut edit = game.client.replica_store.edit();
+            let mut synced = edit
+                .synced(sunrise_sim::store::occupant::ClientOccupant(pig_key))
+                .unwrap();
+            work.write_back(mob, &mut synced);
+        }
         game.client.frames += 1;
         let mut next_mixed = mixed_scene.clone();
         next_mixed.clock.as_mut().unwrap().tick = 1;

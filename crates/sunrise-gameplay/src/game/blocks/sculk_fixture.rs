@@ -545,10 +545,14 @@ impl crate::game::ServerGame<'_> {
             base.yaw = spec.yaw;
             let mut m = Mob::new(kind, spec.yaw);
             m.previous = position;
+            let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(
+                &m,
+                Some(world_variants!(game)),
+            );
             for flag in &spec.flags {
                 match flag.as_str() {
                     "persistent" => m.persistent = true,
-                    "noai" => m.no_ai = true,
+                    "noai" => synced.set_no_ai(true),
                     _ => {}
                 }
             }
@@ -558,11 +562,17 @@ impl crate::game::ServerGame<'_> {
                 m.extra.set_slot_stack(slot, None);
             }
             if s.trace_events {
-                sunrise_sim::mobs::warden::finalize(&mut m, &base, false, &mut Vec::new());
+                sunrise_sim::mobs::warden::finalize(
+                    &mut m,
+                    &base,
+                    synced.read(),
+                    false,
+                    &mut Vec::new(),
+                );
             }
             names.insert(id, format!("m{}", sources.len()));
             sources.push(id);
-            game.admit_new_mob(lp, base, ColdBase::new(), m);
+            game.admit_new_mob_with_synced(lp, base, ColdBase::new(), m, &synced);
         }
         game.server.next_entity = game.server.next_entity.max(200_000);
         game.set_day_time(&lp.common.lv, 6000);
@@ -842,6 +852,11 @@ impl crate::game::ServerGame<'_> {
                     if let Some(key) = victim_key
                         && let Some(mut base) = lp.common.lv.store.base(key).copied()
                         && lp.common.lv.bodies.mobs.contains(key)
+                        && let Some(mut synced) =
+                            crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced(
+                                &lp.common.lv.store,
+                                key,
+                            )
                     {
                         let victim = lp
                             .common
@@ -852,6 +867,7 @@ impl crate::game::ServerGame<'_> {
                             .expect("the victim's body is present");
                         victim.damage(
                             &mut base,
+                            &mut synced,
                             crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                 self,
                                 &attack,
@@ -863,6 +879,7 @@ impl crate::game::ServerGame<'_> {
                         );
                         drop(credit);
                         self.commit_base(lp, key, &base);
+                        self.write_back_mob(lp, key, Some(&synced));
                         self.remember_mob_player_credit(lp, id);
                         self.finish_mob_damage_at(lp, key);
                     }
@@ -875,15 +892,17 @@ impl crate::game::ServerGame<'_> {
                         .ok_or("no such mob")?;
                     let mut events = Vec::new();
                     if let Some(key) = self.mob_key_by_id(lp, id)
-                        && let Some(mut base) = lp.common.lv.store.base(key).copied()
-                        && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+                        && lp.common.lv.bodies.mobs.contains(key)
                     {
                         if words[0] == "ignite" {
-                            m.extra.flag = true;
+                            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                                m.extra.flag = true;
+                            }
                         } else {
                             // Mob.ate.
-                            sunrise_sim::mobs::ai::ate(m, &mut base, &mut events);
-                            self.commit_base(lp, key, &base);
+                            self.with_mob_turn(lp, key, |t| {
+                                sunrise_sim::mobs::ai::ate(t.mob, t.base, t.synced, &mut events);
+                            });
                         }
                     }
                     self.handle_mob_events(lp, events)?;

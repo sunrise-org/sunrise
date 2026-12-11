@@ -45,16 +45,32 @@ fn entity_base(id: u32, kind: &str, at: Vec3) -> EntityBase {
     )
 }
 
-fn admit_mob(game: &mut Game<'_>, lp: &mut Turn, id: u32, mob: Mob, at: Vec3) -> EntityKey {
+fn mob_base(game: &mut Game<'_>, id: u32, mob: &Mob, at: Vec3) -> EntityBase {
     game.server.next_entity = game.server.next_entity.max(id);
-    let base = EntityBase::new(
+    EntityBase::new(
         mod_api::EntityId::new(id).unwrap(),
         mob.kind.type_key,
         [160, 0, 0, id as i32],
         at,
         DEFAULT_MAX_AIR,
-    );
+    )
+}
+
+fn admit_mob(game: &mut Game<'_>, lp: &mut Turn, id: u32, mob: Mob, at: Vec3) -> EntityKey {
+    let base = mob_base(game, id, &mob, at);
     game.admit_new_mob(lp, base, ColdBase::new(), mob)
+}
+
+fn admit_mob_with_synced(
+    game: &mut Game<'_>,
+    lp: &mut Turn,
+    id: u32,
+    mob: Mob,
+    synced: &sunrise_sim::mobs::MobSyncedWork,
+    at: Vec3,
+) -> EntityKey {
+    let base = mob_base(game, id, &mob, at);
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, synced)
 }
 
 fn admit_boat(game: &mut Game<'_>, lp: &mut Turn, id: u32, boat: Boat, at: Vec3) -> EntityKey {
@@ -1761,15 +1777,32 @@ pub(crate) mod rider_walk_tests {
                 game.with_turn(|game, lp| {
                     tick_area(game, lp);
                     let kind = game.res.mob_types().get("minecraft:cow").unwrap().clone();
-                    let mut vehicle = Mob::new(kind.clone(), 0.0);
-                    let mut rider = Mob::new(kind, 0.0);
+                    let vehicle = Mob::new(kind.clone(), 0.0);
+                    let rider = Mob::new(kind, 0.0);
+                    let mut vehicle_synced =
+                        sunrise_sim::mobs::MobSyncedWork::for_mob(&vehicle, None);
+                    let mut rider_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&rider, None);
                     if dying_vehicle {
-                        vehicle.health = 0.0;
+                        vehicle_synced.set_health(0.0);
                     } else {
-                        rider.health = 0.0;
+                        rider_synced.set_health(0.0);
                     }
-                    admit_mob(game, lp, 161, vehicle, Vec3::new(4.5, 64.0, 4.5));
-                    admit_mob(game, lp, 162, rider, Vec3::new(4.5, 64.0, 4.5));
+                    admit_mob_with_synced(
+                        game,
+                        lp,
+                        161,
+                        vehicle,
+                        &vehicle_synced,
+                        Vec3::new(4.5, 64.0, 4.5),
+                    );
+                    admit_mob_with_synced(
+                        game,
+                        lp,
+                        162,
+                        rider,
+                        &rider_synced,
+                        Vec3::new(4.5, 64.0, 4.5),
+                    );
                     seat(game, lp, 162, 161);
                     game.tick_entities_walk(lp, true).unwrap();
                     assert_eq!(

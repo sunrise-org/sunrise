@@ -24,8 +24,8 @@ fn types(id: &str, species: Species, defaults: &[(&str, f64)]) -> HashMap<String
 fn loaded(id: &str, species: Species, defaults: &[(&str, f64)], extra: &str) -> (TestMob, Tag) {
     let snbt = format!(r#"{{id:"{id}",Pos:[0.5d,200d,0.5d]{extra}}}"#);
     let input = parse_snbt(&snbt).unwrap().0;
-    let (base, mob) = mob_from_nbt(&input, &types(id, species, defaults), 1, None).unwrap();
-    (TestMob { mob, base }, input)
+    let (base, mob, synced) = mob_from_nbt(&input, &types(id, species, defaults), 1, None).unwrap();
+    (TestMob { mob, base, synced }, input)
 }
 
 /// The saved `attributes`, as (id, base) sorted by id: `AttributeMap` is a hash map, so its list has no fixed order.
@@ -33,7 +33,15 @@ fn loaded(id: &str, species: Species, defaults: &[(&str, f64)], extra: &str) -> 
 fn saved(m: &TestMob, input: &Tag) -> Vec<(String, f64)> {
     let mut out: Option<Vec<(String, f64)>> = None;
     for raw in [None, Some(input)] {
-        let tag = mob_to_nbt(&m.mob, &m.base, raw, None, |_| None, &Default::default());
+        let tag = mob_to_nbt(
+            &m.mob,
+            &m.base,
+            m.synced.read(),
+            raw,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         let Some(Tag::List(list)) = tag.get("attributes") else {
             panic!("no attributes list");
         };
@@ -102,10 +110,10 @@ fn a_wolf_loaded_without_an_owner_makes_its_health_instance() {
 fn a_wolf_tamed_in_game_saves_its_forty_health() {
     // Wolf.applyTamingSideEffects (setTame(true, true)) sets the base to 40.
     let (mut m, input) = loaded("minecraft:wolf", Species::Wolf, &[(HEALTH, 8.0)], "");
-    crate::mobs::tame::set_tame(&mut m, true);
+    crate::mobs::tame::set_tame(&mut m.mob, &mut m.synced, true);
     assert_eq!(saved(&m, &input), [(HEALTH.to_owned(), 40.0)]);
     // And back: 8 again.
-    crate::mobs::tame::set_tame(&mut m, false);
+    crate::mobs::tame::set_tame(&mut m.mob, &mut m.synced, false);
     assert_eq!(saved(&m, &input), [(HEALTH.to_owned(), 8.0)]);
 }
 
@@ -116,14 +124,14 @@ fn a_wolf_with_no_stored_base_reads_forty_health_once_tamed() {
     let (mut m, _) = loaded("minecraft:wolf", Species::Wolf, &[(HEALTH, 8.0)], "");
     m.extra.attributes = None;
     assert_eq!(base_value(&m, Attr::MaxHealth), 8.0);
-    crate::mobs::tame::set_tame(&mut m, true);
+    crate::mobs::tame::set_tame(&mut m.mob, &mut m.synced, true);
     assert_eq!(base_value(&m, Attr::MaxHealth), 40.0);
     assert_eq!(value(&m, Attr::MaxHealth), 40.0);
     assert_eq!(m.attrs.max_health, 40.0);
     refresh(&mut m, Attr::MaxHealth);
     assert_eq!(m.attrs.max_health, 40.0);
     // And back: 8 again.
-    crate::mobs::tame::set_tame(&mut m, false);
+    crate::mobs::tame::set_tame(&mut m.mob, &mut m.synced, false);
     assert_eq!(base_value(&m, Attr::MaxHealth), 8.0);
     assert_eq!(value(&m, Attr::MaxHealth), 8.0);
     refresh(&mut m, Attr::MaxHealth);
@@ -135,12 +143,16 @@ fn a_wolf_tamed_under_health_boost_loses_the_bonus_when_it_ends() {
     // Health Boost II is +8 on top of the base 40; when it ends the maximum is 40 again.
     let (mut m, _) = loaded("minecraft:wolf", Species::Wolf, &[(HEALTH, 8.0)], "");
     m.extra.attributes = None;
-    m.add_effect("minecraft:health_boost", 600, 1);
-    crate::mobs::tame::set_tame(&mut m, true);
+    m.mob
+        .add_effect(&mut m.synced, "minecraft:health_boost", 600, 1);
+    crate::mobs::tame::set_tame(&mut m.mob, &mut m.synced, true);
     assert_eq!(m.attrs.max_health, 48.0);
-    assert!(m.retain_effects(|e| e.id != "minecraft:health_boost"));
+    assert!(
+        m.mob
+            .retain_effects(&mut m.synced, |e| e.id != "minecraft:health_boost")
+    );
     assert_eq!(m.attrs.max_health, 40.0);
-    assert_eq!(m.health, 40.0);
+    assert_eq!(m.synced.health(), 40.0);
 }
 
 #[test]
@@ -207,14 +219,15 @@ fn a_wolf_with_a_health_modifier_keeps_its_taming_base() {
             tag = mob_to_nbt(
                 &m.mob,
                 &m.base,
+                m.synced.read(),
                 Some(&tag),
                 None,
                 |_| None,
                 &Default::default(),
             );
-            let (base, mob) =
+            let (base, mob, synced) =
                 mob_from_nbt(&tag, &types("minecraft:wolf", Species::Wolf, &d), 1, None).unwrap();
-            m = TestMob { mob, base };
+            m = TestMob { mob, base, synced };
         }
     }
 }
@@ -258,18 +271,26 @@ fn a_loaded_health_is_clamped_to_the_loaded_max_health() {
         let mut mob_types = types(entity, species, &[(HEALTH, default_max)]);
         Arc::make_mut(mob_types.get_mut(entity).unwrap()).max_health = default_max as f32;
         let input = parse_snbt(snbt).unwrap().0;
-        let (base, mob) = mob_from_nbt(&input, &mob_types, 1, None).unwrap();
+        let (base, mob, synced) = mob_from_nbt(&input, &mob_types, 1, None).unwrap();
         assert_eq!(
             mob.attrs.max_health.to_bits(),
             expected_max,
             "{name}: loaded max_health bits"
         );
         assert_eq!(
-            mob.health.to_bits(),
+            synced.health().to_bits(),
             expected_health,
             "{name}: loaded health bits"
         );
-        let saved_tag = mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default());
+        let saved_tag = mob_to_nbt(
+            &mob,
+            &base,
+            synced.read(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert_eq!(
             saved_tag.get("Health"),
             Some(&Tag::Float(expected_saved)),

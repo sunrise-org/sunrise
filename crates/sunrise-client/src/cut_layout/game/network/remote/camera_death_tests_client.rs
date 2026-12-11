@@ -69,11 +69,26 @@ pub(in crate::game) fn run_a_spectated_dying_living_entity_squeezes_the_fov_26_3
             };
             let bits = |s: &str| u32::from_str_radix(s, 16).unwrap();
             let key = game.client.replicas.key_by_wire_i32(31).unwrap();
-            let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
-            (mob.health, mob.death_time) = match dead {
+            let (health, death_time) = match dead {
                 "none" => (20.0, 0),
                 n => (0.0, n.parse().unwrap()),
             };
+            lp.common.lv.bodies.mobs.get_mut(key).unwrap().death_time = death_time;
+            {
+                let store = &game.client.replica_store;
+                let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+                    store.base(key).unwrap(),
+                    store.cold(key).unwrap(),
+                    store.body(key).unwrap(),
+                )
+                .unwrap();
+                work.set_health(health);
+                let mut edit = game.client.replica_store.edit();
+                let mut synced = edit
+                    .synced(sunrise_sim::store::occupant::ClientOccupant(key))
+                    .unwrap();
+                work.write_back(lp.common.lv.bodies.mobs.get(key).unwrap(), &mut synced);
+            }
             game.client.view = Default::default();
             for _ in 0..8 {
                 game.tick_fov(lp);

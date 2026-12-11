@@ -101,6 +101,30 @@ mod tests {
         lp.common.lv.bodies.mobs.get_mut(key).unwrap()
     }
 
+    fn synced_health(lp: &sunrise_gameplay::game::server_side::ServerTurn, handle: MobRef) -> f32 {
+        let key = entity_key(lp, handle.entity().id().get()).unwrap();
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+            .unwrap()
+            .health()
+    }
+
+    fn synced_no_ai(lp: &sunrise_gameplay::game::server_side::ServerTurn, handle: MobRef) -> bool {
+        let key = entity_key(lp, handle.entity().id().get()).unwrap();
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+            .unwrap()
+            .no_ai()
+    }
+
+    fn set_synced_health(
+        game: &mut sunrise_gameplay::game::ServerGame<'_>,
+        lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
+        handle: MobRef,
+        health: f32,
+    ) {
+        let key = entity_key(lp, handle.entity().id().get()).unwrap();
+        game.with_mob_synced(lp, key, |w| w.set_health(health));
+    }
+
     fn tick(
         game: &mut sunrise_gameplay::game::ServerGame<'_>,
         lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
@@ -370,8 +394,8 @@ mod tests {
                     state.pickup_cooldown = Some(5);
                     m.extra.ints[2] = 7;
                     m.extra.egg_time = 40;
-                    m.health = 8.0;
                 }
+                set_synced_health(game, lp, allay, 8.0);
                 {
                     let m = mob_mut(game, lp, thinking[0]);
                     allay::like_player(m, LIKED_PLAYER);
@@ -421,7 +445,7 @@ mod tests {
                 assert_eq!(held.item.as_ref(), "minecraft:diamond");
                 assert_eq!(held.count, 1);
                 assert_eq!(m.extra.egg_time, 30, "duplication is passive");
-                assert_eq!(m.health, 9.0, "passive healing continues");
+                assert_eq!(synced_health(lp, allay), 9.0, "passive healing continues");
                 assert_eq!(
                     thinking_observed(),
                     [1, 11, 0],
@@ -657,7 +681,7 @@ mod tests {
                     Some(false),
                     "no refusal paused it"
                 );
-                assert!(!mob(game, lp, pig).no_ai);
+                assert!(!synced_no_ai(lp, pig));
             });
         });
     }

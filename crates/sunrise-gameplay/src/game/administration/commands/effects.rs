@@ -75,15 +75,15 @@ impl crate::game::ServerGame<'_> {
                 (Target::Player | Target::Guest(_), Some(e)) => self
                     .for_player(lp, t, |g, lp| g.remove_player_effects(lp, Some(e.index)))
                     .unwrap_or(false),
-                (Target::Mob(id), e) => {
-                    let lv = &mut lp.common.lv;
-                    match super::body_by_id_mut(&lv.store, &mut lv.bodies.mobs, id) {
-                        Some(m) => {
-                            m.retain_effects(|x| e.is_some_and(|e| x.id != namespaced(e.id)))
-                        }
-                        None => false,
-                    }
-                }
+                (Target::Mob(id), e) => super::entity_key_of(&lp.common.lv.store, id)
+                    .and_then(|key| {
+                        self.with_mob_turn(lp, key, |t| {
+                            t.mob.retain_effects(t.synced, |x| {
+                                e.is_some_and(|e| x.id != namespaced(e.id))
+                            })
+                        })
+                    })
+                    .unwrap_or(false),
                 _ => continue,
             };
             tracker.track(t, changed);

@@ -13,7 +13,7 @@ use mod_api::{
 use std::sync::Mutex;
 use sunrise_gameplay_common::game::creatures;
 use sunrise_sim::health::DamageLevel;
-use sunrise_sim::mobs::{self, Mob, MobWorld};
+use sunrise_sim::mobs::{self, Mob, MobSyncedWork, MobWorld};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey};
 
 // The journals and registration plan below are shared across these tests.
@@ -127,15 +127,32 @@ fn mob_mut_of(lp: &mut sunrise_gameplay::game::server_side::ServerTurn, id: u32)
     lp.common.lv.bodies.mobs.get_mut(key).unwrap()
 }
 
-/// The runner-test mob shape (#1077): mob, base, world with goal host, and level random.
+/// The mob's synced slots lent from the store, for a test turn.
+fn lend_synced(
+    lp: &sunrise_gameplay::game::server_side::ServerTurn,
+    key: EntityKey,
+    base: &EntityBase,
+) -> MobSyncedWork {
+    let store = &lp.common.lv.store;
+    MobSyncedWork::lend(base, store.cold(key).unwrap(), store.body(key).unwrap()).unwrap()
+}
+
+/// The runner-test mob shape (#1077): mob, base, synced slots, world with goal host, and level random.
 fn with_mob_world(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
-    drive: impl FnOnce(&mut Mob, &mut EntityBase, &MobWorld<'_>, &mut DamageLevel<'_>),
+    drive: impl FnOnce(
+        &mut Mob,
+        &mut EntityBase,
+        &mut MobSyncedWork,
+        &MobWorld<'_>,
+        &mut DamageLevel<'_>,
+    ),
 ) {
     game.options.dedicated = Some(Vec::new());
     let key = key_of(lp, 8);
     let mut base = *lp.common.lv.store.base(key).unwrap();
+    let mut synced = lend_synced(lp, key, &base);
     let mut mobs = std::mem::take(&mut lp.common.lv.bodies.mobs);
     let at = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
@@ -147,6 +164,7 @@ fn with_mob_world(
             creatures::seen(
                 m,
                 lp.common.lv.store.base(k).unwrap(),
+                mobs::mob_synced_ref(&lp.common.lv.store, k).unwrap(),
                 &at,
                 game.level.player_uuid,
                 game.items(),
@@ -157,9 +175,16 @@ fn with_mob_world(
     w.goal_host = Some(&at);
     let mut test_level = sunrise_sim::health::TestLevel::new(0);
     let mut level = test_level.level();
-    drive(mobs.get_mut(key).unwrap(), &mut base, &w, &mut level);
+    drive(
+        mobs.get_mut(key).unwrap(),
+        &mut base,
+        &mut synced,
+        &w,
+        &mut level,
+    );
     lp.common.lv.bodies.mobs = mobs;
     game.commit_base(lp, key, &base);
+    game.write_back_mob(lp, key, Some(&synced));
 }
 
 /// The level random's state, for the draw assertions.
@@ -244,9 +269,9 @@ fn a_start_that_passes_its_checks_draws_once_and_runs() {
         game.with_turn(|game, lp| {
             zombie(game, lp, 8, [3.5, 65.0, 3.5]);
             let mut probe = wrapped(3, 3, Box::new(Probe::still_for(10)));
-            with_mob_world(game, lp, |mob, base, w, level| {
+            with_mob_world(game, lp, |mob, base, synced, w, level| {
                 let before = random_of(level);
-                assert!(probe.try_start(mob, base, w, level.random().unwrap(), 0));
+                assert!(probe.try_start(mob, base, synced.read(), w, level.random().unwrap(), 0));
                 assert_ne!(random_of(level), before, "the duration is one draw");
             });
             assert!(probe.running());
@@ -274,9 +299,9 @@ fn a_failed_entry_condition_draws_nothing_and_calls_nothing() {
                 entry: &[(BrainMemory::WalkTarget, MemoryStatus::Present)],
                 behavior: Box::new(Probe::still_for(10)),
             });
-            with_mob_world(game, lp, |mob, base, w, level| {
+            with_mob_world(game, lp, |mob, base, synced, w, level| {
                 let before = random_of(level);
-                assert!(!probe.try_start(mob, base, w, level.random().unwrap(), 0));
+                assert!(!probe.try_start(mob, base, synced.read(), w, level.random().unwrap(), 0));
                 assert_eq!(random_of(level), before, "a failed start draws nothing");
             });
             assert!(!probe.running());
@@ -301,13 +326,13 @@ fn the_duration_ends_it_and_can_still_use_keeps_it() {
             // A fixed window of 3: `end = 0 + 3`, stopped at the first tick
             // past it.
             let mut probe = wrapped(3, 3, Box::new(Probe::still_for(10)));
-            with_mob_world(game, lp, |mob, base, w, level| {
-                assert!(probe.try_start(mob, base, w, level.random().unwrap(), 0));
-                probe.tick_or_stop(mob, base, w, 1);
-                probe.tick_or_stop(mob, base, w, 2);
-                probe.tick_or_stop(mob, base, w, 3);
+            with_mob_world(game, lp, |mob, base, synced, w, level| {
+                assert!(probe.try_start(mob, base, synced.read(), w, level.random().unwrap(), 0));
+                probe.tick_or_stop(mob, base, synced.read(), w, 1);
+                probe.tick_or_stop(mob, base, synced.read(), w, 2);
+                probe.tick_or_stop(mob, base, synced.read(), w, 3);
                 assert!(probe.running(), "timestamp > end is the stop");
-                probe.tick_or_stop(mob, base, w, 4);
+                probe.tick_or_stop(mob, base, synced.read(), w, 4);
             });
             assert!(!probe.running());
             assert_eq!(
@@ -336,9 +361,9 @@ fn without_can_still_use_it_lives_one_brain_tick() {
             // `still_for(0)`: `can_still_use` answers false the first time, as
             // a behavior that does not override it does.
             let mut probe = wrapped(60, 60, Box::new(Probe::still_for(0)));
-            with_mob_world(game, lp, |mob, base, w, level| {
-                assert!(probe.try_start(mob, base, w, level.random().unwrap(), 0));
-                probe.tick_or_stop(mob, base, w, 0);
+            with_mob_world(game, lp, |mob, base, synced, w, level| {
+                assert!(probe.try_start(mob, base, synced.read(), w, level.random().unwrap(), 0));
+                probe.tick_or_stop(mob, base, synced.read(), w, 0);
             });
             assert!(!probe.running());
             assert_eq!(
@@ -360,13 +385,13 @@ fn a_panic_is_contained_and_the_behavior_is_done() {
             let mut panicking = Probe::still_for(10);
             panicking.panic_in_start = true;
             let mut probe = wrapped(3, 3, Box::new(panicking));
-            with_mob_world(game, lp, |mob, base, w, level| {
+            with_mob_world(game, lp, |mob, base, synced, w, level| {
                 // The start itself panics; the runner contains it, so the call
                 // returns (as a failed start) instead of unwinding.
-                assert!(!probe.try_start(mob, base, w, level.random().unwrap(), 0));
+                assert!(!probe.try_start(mob, base, synced.read(), w, level.random().unwrap(), 0));
                 assert!(!probe.running());
                 // The behavior is gone: no further call reaches it.
-                assert!(!probe.try_start(mob, base, w, level.random().unwrap(), 1));
+                assert!(!probe.try_start(mob, base, synced.read(), w, level.random().unwrap(), 1));
             });
             assert_eq!(*CALLS.lock().unwrap(), ["probe/check", "probe/start"]);
         });
@@ -469,6 +494,7 @@ fn with_brain_tick(
     f: impl FnOnce(
         &mut Mob,
         &mut EntityBase,
+        &mut MobSyncedWork,
         &MobWorld<'_>,
         &mut DamageLevel<'_>,
         &mut Vec<mobs::MobEvent>,
@@ -478,8 +504,9 @@ fn with_brain_tick(
     game.level_data.game_time = game_time;
     game.set_day_time(&lp.common.lv, day_time);
     let key = key_of(lp, id);
-    // The base runs on a copy, written back through `commit_base`.
+    // The base and synced slots run on copies, written back through `commit_base` and `write_back_mob`.
     let mut base = *lp.common.lv.store.base(key).unwrap();
+    let mut synced = lend_synced(lp, key, &base);
     let mut mobs = std::mem::take(&mut lp.common.lv.bodies.mobs);
     let at = sunrise_gameplay::game::server_side::ServerAtRef {
         g: &*game,
@@ -491,6 +518,7 @@ fn with_brain_tick(
             creatures::seen(
                 m,
                 lp.common.lv.store.base(k).unwrap(),
+                mobs::mob_synced_ref(&lp.common.lv.store, k).unwrap(),
                 &at,
                 game.level.player_uuid,
                 game.items(),
@@ -503,12 +531,14 @@ fn with_brain_tick(
     f(
         mobs.get_mut(key).unwrap(),
         &mut base,
+        &mut synced,
         &w,
         level,
         &mut events,
     );
     lp.common.lv.bodies.mobs = mobs;
     game.commit_base(lp, key, &base);
+    game.write_back_mob(lp, key, Some(&synced));
     game.flush_resident_mob_parts(lp, id);
 }
 
@@ -537,8 +567,8 @@ fn villager_tick(
         game_time,
         day_time,
         level,
-        |m, base, w, level, events| {
-            mobs::villager_brain::tick(m, base, w, level, events);
+        |m, base, synced, w, level, events| {
+            mobs::villager_brain::tick(m, base, synced, w, level, events);
         },
     );
 }
@@ -766,8 +796,8 @@ fn refresh_stops_a_running_behavior_and_the_rebuild_is_fresh() {
                 101,
                 3000,
                 &mut level,
-                |m, base, w, level, events| {
-                    mobs::villager_brain::age_boundary_reached(m, base, w, level, events);
+                |m, base, synced, w, level, events| {
+                    mobs::villager_brain::age_boundary_reached(m, base, synced, w, level, events);
                 },
             );
             assert_eq!(
@@ -885,8 +915,8 @@ fn animal_tick(
         game_time,
         day_time,
         level,
-        |m, base, w, level, events| {
-            mobs::animal_brain::tick(m, base, w, level, events);
+        |m, base, synced, w, level, events| {
+            mobs::animal_brain::tick(m, base, synced, w, level, events);
         },
     );
 }
@@ -1013,16 +1043,10 @@ fn grown_up_stops_a_running_ghastling_behavior() {
     with_game(|game| {
         game.with_turn(|game, lp| {
             mob_of(game, lp, "minecraft:happy_ghast", 8, [3.5, 70.0, 3.5]);
-            {
-                let key = key_of(lp, 8);
-                let mut base = *lp.common.lv.store.base(key).unwrap();
-                mobs::finalize::set_baby(
-                    lp.common.lv.bodies.mobs.get_mut(key).unwrap(),
-                    &mut base,
-                    true,
-                );
-                game.commit_base(lp, key, &base);
-            }
+            let key = key_of(lp, 8);
+            game.with_mob_turn(lp, key, |t| {
+                mobs::finalize::set_baby(t.mob, t.base, t.synced, true);
+            });
             let mut test_level = sunrise_sim::health::TestLevel::new(0);
             let mut level = test_level.level();
             animal_tick(game, lp, 8, 100, 3000, &mut level);
@@ -1043,8 +1067,8 @@ fn grown_up_stops_a_running_ghastling_behavior() {
                 101,
                 3000,
                 &mut level,
-                |m, base, w, _level, _events| {
-                    mobs::animal_brain::grown_up(m, base, w);
+                |m, base, synced, w, _level, _events| {
+                    mobs::animal_brain::grown_up(m, base, synced.read(), w);
                 },
             );
             let calls = CALLS
@@ -1090,8 +1114,8 @@ fn monster_tick(
         game_time,
         day_time,
         level,
-        |m, base, w, level, events| {
-            mobs::monster_brain::tick(m, base, w, level, events);
+        |m, base, synced, w, level, events| {
+            mobs::monster_brain::tick(m, base, synced, w, level, events);
         },
     );
 }
@@ -1113,8 +1137,8 @@ fn warden_tick(
         game_time,
         day_time,
         level,
-        |m, base, w, level, events| {
-            mobs::warden_brain::tick(m, base, w, level, events);
+        |m, base, synced, w, level, events| {
+            mobs::warden_brain::tick(m, base, synced, w, level, events);
         },
     );
 }
@@ -1272,9 +1296,10 @@ fn a_panicking_behavior_leaves_the_rest_of_the_tick_working() {
                 101,
                 3000,
                 &mut level,
-                |m, base, w, level, events| {
+                |m, base, synced, w, level, events| {
                     let mut cx = mobs::goals::Cx {
                         base,
+                        synced,
                         w,
                         level,
                         events,

@@ -13,11 +13,12 @@ use super::*;
 pub(super) fn update_fall_flying(
     m: &mut Mob,
     base: &EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
     use sunrise_core::equipment_slot::EquipmentSlot;
-    if !m.extra.fall_flying {
+    if !synced.fall_flying() {
         return;
     }
     crate::mobs::leash::check_fall_distance(m, base);
@@ -37,7 +38,7 @@ pub(super) fn update_fall_flying(
         || m.has_effect("minecraft:levitation")
         || gliders.is_empty()
     {
-        m.extra.fall_flying = false;
+        synced.set_fall_flying(false);
         return;
     }
     let ticks = m.extra.fall_fly_ticks + 1;

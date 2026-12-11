@@ -5,7 +5,7 @@
 //! knockback, sounds, contact damage, a TNT fuse), shearing the block out,
 //! buckets, and the outer/inner models and their render scale.
 use super::{
-    Damage, Mob, MobEvent, MobWorld,
+    Damage, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld,
     control::MoveKind,
     goals::{Cx, Goal, JUMP, LOOK, MOVE, goal_clone},
 };
@@ -581,6 +581,7 @@ mod knockback_sync_tests {
                 let mut goals = std::mem::take(&mut m.ai.goals);
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -882,6 +883,7 @@ mod burning_arrow_tests {
         let _ = accepts_damage(
             &mut m.mob,
             &mut m.base,
+            &mut m.synced,
             &mut test_level.level(),
             &burning_arrow_damage(),
             2.0,
@@ -981,13 +983,14 @@ mod burning_arrow_tests {
             // `/summon sulfur_cube` without Size or Age: an adult of size 1.
             let mut adult = cube(None);
             from_nbt(
-                &mut adult,
+                &mut adult.mob,
+                &mut adult.synced,
                 &sunrise_core::nbt::Tag::Compound(Default::default()),
             );
             // A split of a size-4 cube: a baby of size 2.
             let mut baby = cube(None);
             baby.extra.age = -24000;
-            set_size(&mut baby, 2, true);
+            set_size(&mut baby.mob, &mut baby.synced, 2, true);
             for tick in 1..=40 {
                 adult.age = tick;
                 baby.age = tick;
@@ -1000,9 +1003,15 @@ mod burning_arrow_tests {
             // The baby boundary: a cub of size 1 that grows up is size 2.
             let mut cub = cube(None);
             cub.extra.age = -1;
-            set_size(&mut cub, 1, true);
-            crate::mobs::finalize::set_age(&mut cub.mob, &mut cub.base, 0, Some(w));
-            assert_eq!((cub.extra.size, cub.health), (2, 8.0));
+            set_size(&mut cub.mob, &mut cub.synced, 1, true);
+            crate::mobs::finalize::set_age(
+                &mut cub.mob,
+                &mut cub.base,
+                &mut cub.synced,
+                0,
+                Some(w),
+            );
+            assert_eq!((cub.extra.size, cub.synced.health()), (2, 8.0));
         });
         if !ran {
             eprintln!("skipped: needs the prepared 26.3 data");
@@ -1014,8 +1023,8 @@ mod burning_arrow_tests {
 pub fn client_tick(m: &mut Mob) {
     m.extra.sulfur_fuse.count_down();
 }
-fn can_explode(m: &Mob) -> bool {
-    archetype(m).is_some_and(|a| a.explosion.is_some()) && m.alive() && !primed(m)
+fn can_explode(m: &Mob, synced: MobSyncedRef<'_>) -> bool {
+    archetype(m).is_some_and(|a| a.explosion.is_some()) && synced.alive() && !primed(m)
 }
 
 #[cfg(test)]
@@ -1049,13 +1058,13 @@ mod immune_tests {
             DamageKind::WindCharge,
         ] {
             let mut m = cube(Some("minecraft:dirt"));
-            let health = m.health;
+            let health = m.synced.health();
             // `SulfurCube.hurtServer` returns true for these, though no health is lost.
             assert!(m.damage(level, 1.0, Damage::of(kind)), "{kind:?}");
-            assert_eq!(m.health, health, "{kind:?}");
+            assert_eq!(m.synced.health(), health, "{kind:?}");
             let mut m = cube(None);
             assert!(m.damage(level, 1.0, Damage::of(kind)), "{kind:?}");
-            assert_eq!(m.health, health - 1.0, "{kind:?}");
+            assert_eq!(m.synced.health(), health - 1.0, "{kind:?}");
         }
     }
 
@@ -1096,9 +1105,9 @@ mod immune_tests {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();
         let mut m = cube(Some("minecraft:dirt"));
-        let health = m.health;
+        let health = m.synced.health();
         assert!(m.damage(level, 1.0, Damage::of(DamageKind::Magic)));
-        assert_eq!(m.health, health - 1.0);
+        assert_eq!(m.synced.health(), health - 1.0);
     }
 }
 pub fn register(m: &mut Mob) {
@@ -1112,13 +1121,22 @@ pub fn register(m: &mut Mob) {
     m.ai.nav.can_float = true;
     m.extra.vector[0] = f64::from(180.0 * m.yaw / std::f32::consts::PI);
     // Created at size 1 (finalizeSpawn sizes it); not made a baby here.
-    set_size(m, 1, false);
-    m.health = m.attrs.max_health;
+    apply_size(m, 1);
 }
 /// `setSize`: the max health (`setCubeMobHealth`, 4 per size) and movement
 /// speed (0.2 + 0.1 * size, in floats) bases, which the save then holds;
 /// size 1 makes an adult a baby.
-pub fn set_size(m: &mut Mob, size: i32, update_health: bool) {
+pub fn set_size(m: &mut Mob, synced: &mut MobSyncedWork, size: i32, update_health: bool) {
+    let size = apply_size(m, size);
+    if update_health {
+        synced.set_health(m.attrs.max_health);
+        if size == 1 && !m.is_baby() {
+            m.extra.age = -24000;
+        }
+    }
+}
+/// The clamped size and its max health and movement speed bases, without the health reset.
+fn apply_size(m: &mut Mob, size: i32) -> i32 {
     use super::finalize::{Attr, set_base};
     let size = size.clamp(*super::cube::SIZES.start(), *super::cube::SIZES.end());
     m.extra.size = size;
@@ -1128,17 +1146,12 @@ pub fn set_size(m: &mut Mob, size: i32, update_health: bool) {
         Attr::MovementSpeed,
         f64::from(0.2f32 + 0.1f32 * size as f32),
     );
-    if update_health {
-        m.health = m.attrs.max_health;
-        if size == 1 && !m.is_baby() {
-            m.extra.age = -24000;
-        }
-    }
+    size
 }
 /// `setSpawnSize`: babies are size 1, adults size 2.
-pub fn finalize(m: &mut Mob) {
+pub fn finalize(m: &mut Mob, synced: &mut MobSyncedWork) {
     let size = if m.is_baby() { 1 } else { 2 };
-    set_size(m, size, true);
+    set_size(m, synced, size, true);
 }
 /// `getSplitCount`: two babies, none from a primed cube.
 pub fn split_count(m: &Mob) -> i32 {
@@ -1191,17 +1204,23 @@ pub fn set_tnt_explodes(on: bool) {
 }
 /// `primeTime`: light the fuse (short when an explosion did it), only
 /// while `tnt_explodes` is on.
-pub fn prime(m: &mut Mob, base: &EntityBase, imminent: bool) -> bool {
+pub fn prime(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, imminent: bool) -> bool {
     let Some((fuse, _, _)) = archetype(m).and_then(|a| a.explosion) else {
         return false;
     };
-    prime_with_fuse(m, base, imminent, fuse)
+    prime_with_fuse(m, base, synced, imminent, fuse)
 }
 /// `primeTime` with the fuse of the cached `explosionData` (the body
 /// `collectEquipmentChanges` last adopted), which is not the live body's
 /// when the body changed since.
-pub fn prime_with_fuse(m: &mut Mob, base: &EntityBase, imminent: bool, fuse: i32) -> bool {
-    if !m.alive() || !TNT_EXPLODES.get() || primed(m) {
+pub fn prime_with_fuse(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    imminent: bool,
+    fuse: i32,
+) -> bool {
+    if !synced.alive() || !TNT_EXPLODES.get() || primed(m) {
         return false;
     }
     let t = if imminent {
@@ -1214,7 +1233,7 @@ pub fn prime_with_fuse(m: &mut Mob, base: &EntityBase, imminent: bool, fuse: i32
     // `makeSound(TNT_PRIMED)` and `gameEvent(PRIME_FUSE)`, there and then: inside the damage or
     // the use that primed it, not at the next AI step (#6471).
     let mut events = std::mem::take(&mut m.outbox);
-    m.voice(base, "entity.tnt.primed", &mut events);
+    m.voice(base, synced, "entity.tnt.primed", &mut events);
     let p = base.position();
     events.push(MobEvent::GameEvent {
         event: "minecraft:prime_fuse",
@@ -1236,6 +1255,7 @@ pub fn immune_to(source: &Damage, tags: &TagGeneration) -> bool {
 pub fn accepts_damage(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     level: &mut DamageLevel<'_>,
     source: &Damage,
     amount: f32,
@@ -1247,17 +1267,17 @@ pub fn accepts_damage(
     // entity that is a burning arrow-type projectile (an arrow or a trident), lights the long
     // fuse; an explosion lights the short one (#6475).
     let tags = level.damage_tags();
-    if can_explode(m) && !primed(m) {
+    if can_explode(m, synced.read()) && !primed(m) {
         if source.has(DamageTypeTag::IsFire, tags) || source.direct_on_fire {
-            prime(m, base, false);
+            prime(m, base, synced.read(), false);
         } else if source.has(DamageTypeTag::IsExplosion, tags) {
-            prime(m, base, true);
+            prime(m, base, synced.read(), true);
         }
     }
     if immune_to(source, tags) {
         // `dealDefaultKnockback`, unless the damage type is tagged no_knockback.
         if !source.has(DamageTypeTag::NoKnockback, tags) {
-            deal_default_knockback(m, base, level, source, amount);
+            deal_default_knockback(m, base, synced, level, source, amount);
         }
         return false;
     }
@@ -1403,6 +1423,7 @@ fn launch(
 fn deal_default_knockback(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     level: &mut DamageLevel<'_>,
     source: &Damage,
     damage: f32,
@@ -1416,13 +1437,23 @@ fn deal_default_knockback(
             (f[0] - p.x, f[2] - p.z)
         }),
     };
-    m.knockback(base, level, f64::from(0.4_f32), xd, zd, source, damage);
+    m.knockback(
+        base,
+        synced,
+        level,
+        f64::from(0.4_f32),
+        xd,
+        zd,
+        source,
+        damage,
+    );
 }
 /// `SulfurCube.knockback` with a body item and a causing entity: the launch powers, turned by
 /// where the blow came from and by the entity's aim (`Mob::attacker_aim`, from the game).
 pub(super) fn knockback(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     direction: (f64, f64),
     from: Option<[f64; 3]>,
     damage: f32,
@@ -1466,12 +1497,17 @@ pub(super) fn knockback(
     m.needs_sync = true;
     // `Entity.playSound(hitSound.value())`: at the cube's feet, nothing while silent.
     let mut events = std::mem::take(&mut m.outbox);
-    m.sound(base, hit_sound, &mut events);
+    m.sound(base, synced, hit_sound, &mut events);
     m.outbox = events;
 }
 /// `SulfurCube.tickFuse`: count down and discard at zero before the living
 /// tick, including NoAI cubes. Pickup and push cooldowns belong to AI instead.
-pub fn tick_fuse(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn tick_fuse(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     m.extra.sulfur_fuse.count_down();
     if fuse(m) == 0
         && let Some((_, power, _)) = archetype(m).and_then(|a| a.explosion)
@@ -1480,8 +1516,11 @@ pub fn tick_fuse(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
         if TNT_EXPLODES.get() {
             // `level.explode(this, ..., TNT)`: the cube is the blast's source and its
             // causing entity, so its entity query leaves it out.
-            let name = match &m.custom_name {
-                Some(name) => crate::text::Text::literal(name.clone()),
+            let name = match synced
+                .custom_name()
+                .and_then(crate::entity_nbt::decode_custom_name_text)
+            {
+                Some(text) => crate::text::Text::literal(text.plain()),
                 None => crate::text::Text::translate("entity.minecraft.sulfur_cube", &[]),
             };
             events.push(MobEvent::ExplosionSource {
@@ -1496,7 +1535,7 @@ pub fn tick_fuse(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
                 [p.x, p.y + 0.0625, p.z],
                 power,
                 m.species(),
-                m.silent,
+                synced.silent(),
             ));
         }
         m.removed = true;
@@ -1776,7 +1815,7 @@ pub fn to_nbt(m: &Mob, map: &mut crate::entity_nbt::EntityTagWriter) {
     map.insert("fuse".into(), Tag::Int(fuse(m)));
 }
 /// `SulfurCube.readAdditionalSaveData`: size precedes the living health default.
-pub fn from_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
+pub fn from_nbt(m: &mut Mob, synced: &mut MobSyncedWork, tag: &sunrise_core::nbt::Tag) {
     use sunrise_core::nbt::Tag;
     let int = |k: &str| match tag.get(k) {
         Some(Tag::Int(v)) => Some(*v),
@@ -1784,8 +1823,8 @@ pub fn from_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
         _ => None,
     };
     m.extra.age = int("Age").unwrap_or(0);
-    m.extra.age_locked = int("AgeLocked").unwrap_or(0) != 0;
-    set_size(m, int("Size").unwrap_or(0) + 1, false);
+    synced.set_age_locked(int("AgeLocked").unwrap_or(0) != 0);
+    set_size(m, synced, int("Size").unwrap_or(0) + 1, false);
     // LivingEntity's load applies the saved bases after the size, so they win.
     if let Some(Tag::List(saved)) = tag.get("attributes") {
         use super::finalize::{Attr, set_base};
@@ -1801,7 +1840,10 @@ pub fn from_nbt(m: &mut Mob, tag: &sunrise_core::nbt::Tag) {
         }
     }
     // The saved Health, clamped to the sized maximum: vanilla sizes the cube before `setHealth`.
-    m.health = crate::entity_nbt::loaded_health(m, crate::save::float(tag.get("Health")));
+    synced.set_health(crate::entity_nbt::loaded_health(
+        m,
+        crate::save::float(tag.get("Health")),
+    ));
     m.extra.flag2 = int("wasOnGround").unwrap_or(0) != 0;
     m.extra.ints[3] = int("pickup_timer").unwrap_or(0);
     m.extra.scratch[3] = int("from_bucket").unwrap_or(0);
@@ -1865,7 +1907,7 @@ mod tnt_rule_tests {
                 value => format!("{{fuse:{value}}}"),
             };
             let tag = parse_snbt(&snbt).unwrap().0;
-            from_nbt(&mut m, &tag);
+            from_nbt(&mut m.mob, &mut m.synced, &tag);
             assert_eq!(fuse(&m), expected_fuse, "{line}");
             assert_eq!(max_fuse(&m), expected_max, "{line}");
             assert_eq!(m.invulnerable_flag, expected_inv, "{line}");
@@ -1890,8 +1932,8 @@ mod tnt_rule_tests {
         crate::mobs::world::with_test_world(&[], |w, _| {
             for no_ai in [true, false] {
                 let mut m = tnt_cube();
-                m.no_ai = no_ai;
-                m.no_gravity = true;
+                m.synced.set_no_ai(no_ai);
+                m.synced.set_no_gravity(true);
                 m.persistent = true;
                 m.extra.sulfur_fuse = Fuse::set(3);
                 m.extra.ints[3] = 100;
@@ -1945,6 +1987,7 @@ mod tnt_rule_tests {
         assert!(accepts_damage(
             &mut untagged.mob,
             &mut untagged.base,
+            &mut untagged.synced,
             level,
             &source("example:plain"),
             5.0
@@ -1954,6 +1997,7 @@ mod tnt_rule_tests {
         assert!(!accepts_damage(
             &mut tagged.mob,
             &mut tagged.base,
+            &mut tagged.synced,
             level,
             &source("example:hit"),
             5.0,
@@ -1971,12 +2015,12 @@ mod tnt_rule_tests {
         let state = m.random.state();
         set_tnt_explodes(false);
         m.damage(level, 5.0, Damage::of(DamageKind::Explosion));
-        let lit = prime(&mut m.mob, &m.base, true);
+        let lit = prime(&mut m.mob, &m.base, m.synced.read(), true);
         let (unprimed, vulnerable) = (!primed(&m), !m.invulnerable_flag);
         set_tnt_explodes(true);
         assert!(!lit && unprimed && vulnerable);
         assert_eq!(m.random.state(), state);
-        assert!(prime(&mut m.mob, &m.base, false));
+        assert!(prime(&mut m.mob, &m.base, m.synced.read(), false));
         assert!(m.invulnerable_flag);
     }
 
@@ -1988,10 +2032,10 @@ mod tnt_rule_tests {
         let mut events = Vec::new();
         let ran = crate::mobs::world::with_test_world(&[], |_, _| {
             let mut m = tnt_cube();
-            assert!(prime(&mut m.mob, &m.base, false));
+            assert!(prime(&mut m.mob, &m.base, m.synced.read(), false));
             m.extra.sulfur_fuse = Fuse::set(1); // 0 after this tick
             set_tnt_explodes(false);
-            tick_fuse(&mut m.mob, &m.base, &mut events);
+            tick_fuse(&mut m.mob, &m.base, m.synced.read(), &mut events);
             set_tnt_explodes(true);
             assert!(m.removed);
         });
@@ -2029,12 +2073,12 @@ mod fuse_anim_tests {
         test_archetype_items();
         let mut m = cube();
         m.extra.set_body(Some("minecraft:tnt".into()));
-        assert!(prime(&mut m.mob, &m.base, false));
+        assert!(prime(&mut m.mob, &m.base, m.synced.read(), false));
         assert!(m.invulnerable_flag);
-        let (health, fuse_left) = (m.health, fuse(&m));
+        let (health, fuse_left) = (m.synced.health(), fuse(&m));
         m.damage(level, 5.0, crate::mobs::Damage::player([2.0, 0.0, 0.0]));
         assert!(m.base.velocity.x < 0.0, "velocity {:?}", m.base.velocity);
-        assert_eq!(m.health, health);
+        assert_eq!(m.synced.health(), health);
         assert_eq!(fuse(&m), fuse_left);
     }
 
@@ -2065,16 +2109,16 @@ mod fuse_anim_tests {
         assert!(!source.has(DamageTypeTag::NoKnockback, level.damage_tags()));
         let mut m = cube();
         m.extra.set_body(Some("minecraft:tnt".into()));
-        let health = m.health;
+        let health = m.synced.health();
         m.damage(level, 7.0, source);
         assert!((15..45).contains(&fuse(&m)), "fuse {}", fuse(&m));
-        assert_eq!(m.health, health);
+        assert_eq!(m.synced.health(), health);
         assert!(m.base.velocity.x < 0.0);
         // Without a block it takes the hit, records it and is knocked away
         // from the rocket.
         let mut m = cube();
         m.damage(level, 1.0, source);
-        assert_eq!(m.health, health - 1.0);
+        assert_eq!(m.synced.health(), health - 1.0);
         assert_eq!(
             m.last_damage.map(|(d, _)| d.kind),
             Some(DamageKind::Fireworks)
@@ -2102,6 +2146,7 @@ mod fuse_anim_tests {
         knockback(
             &mut m.mob,
             &mut m.base,
+            m.synced.read(),
             (1.0, 0.0),
             Some([2.0, 2.0, 3.0]),
             4.0,
@@ -2116,6 +2161,7 @@ mod fuse_anim_tests {
         knockback(
             &mut m.mob,
             &mut m.base,
+            m.synced.read(),
             (1.0, 0.0),
             Some([2.0, 2.0, 3.0]),
             4.0,
@@ -2131,10 +2177,11 @@ mod fuse_anim_tests {
         );
 
         m.outbox.clear();
-        m.silent = true;
+        m.synced.set_silent(true);
         knockback(
             &mut m.mob,
             &mut m.base,
+            m.synced.read(),
             (1.0, 0.0),
             Some([2.0, 2.0, 3.0]),
             4.0,
@@ -2333,7 +2380,7 @@ mod mob_contact_tests {
         let victim = |id: u32, at: Vec3, alive: bool| {
             let mut m = TestMob::new(id, crate::mobs::sensor_scan_tests::kind(), at, 0.0);
             if !alive {
-                m.health = 0.0;
+                m.synced.set_health(0.0);
             }
             m.seen(
                 &crate::mobs::EmptyRides,
@@ -2359,8 +2406,8 @@ mod mob_contact_tests {
                         Vec3::ZERO,
                         0.0,
                     );
-                    m.no_ai = no_ai;
-                    m.no_gravity = true;
+                    m.synced.set_no_ai(no_ai);
+                    m.synced.set_no_gravity(true);
                     m.persistent = true;
                     m.extra.set_body(body.map(Into::into));
                     let mut events = Vec::new();

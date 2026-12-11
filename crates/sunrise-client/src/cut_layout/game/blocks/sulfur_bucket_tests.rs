@@ -9,7 +9,7 @@ use sunrise_core::nbt::Tag;
 use sunrise_gameplay_common::game::{InteractTarget, Options, Progress, Resources};
 use sunrise_items::items::ItemStack;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::motion::PlayerMotion;
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
@@ -72,13 +72,14 @@ fn mob(
     game: &mut sunrise_gameplay::game::ServerGame<'_>,
     lp: &mut sunrise_gameplay::game::server_side::ServerTurn,
     kind: &str,
-    edit: impl FnOnce(&mut Mob),
+    edit: impl FnOnce(&mut Mob, &mut MobSyncedWork),
 ) -> u32 {
     lp.common.lv.bodies.mobs = Default::default();
     let kind = game.res.mob_types().get(kind).unwrap().clone();
     let mut m = Mob::new(kind, 0.0);
-    m.no_ai = true;
-    edit(&mut m);
+    let mut synced = MobSyncedWork::for_mob(&m, None);
+    synced.set_no_ai(true);
+    edit(&mut m, &mut synced);
     let base = EntityBase::new(
         mod_api::EntityId::new(42).unwrap(),
         m.kind.type_key,
@@ -86,7 +87,7 @@ fn mob(
         Vec3::new(0.5, 64.0, 2.5),
         DEFAULT_MAX_AIR,
     );
-    game.admit_new_mob(lp, base, ColdBase::new(), m);
+    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), m, &synced);
     42
 }
 
@@ -139,7 +140,7 @@ fn an_empty_bucket_picks_up_an_adult_sulfur_cube() {
     let mut game = game(&mut game_resources);
     // Survival, two buckets: one is filled, the other stays in the hand.
     game.with_turn(|game, lp| {
-        let id = mob(game, lp, "minecraft:sulfur_cube", |_| {});
+        let id = mob(game, lp, "minecraft:sulfur_cube", |_, _| {});
         assert_eq!(
             click(game, lp, id, 0, "minecraft:bucket", 2),
             (
@@ -149,13 +150,13 @@ fn an_empty_bucket_picks_up_an_adult_sulfur_cube() {
             )
         );
         // The last bucket becomes the filled one.
-        let id = mob(game, lp, "minecraft:sulfur_cube", |_| {});
+        let id = mob(game, lp, "minecraft:sulfur_cube", |_, _| {});
         assert_eq!(
             click(game, lp, id, 0, "minecraft:bucket", 1),
             (true, false, owned(&[("minecraft:sulfur_cube_bucket", 1)]))
         );
         // Creative keeps its bucket and gets the filled one.
-        let id = mob(game, lp, "minecraft:sulfur_cube", |_| {});
+        let id = mob(game, lp, "minecraft:sulfur_cube", |_, _| {});
         assert_eq!(
             click(game, lp, id, 1, "minecraft:bucket", 1),
             (
@@ -172,11 +173,11 @@ fn an_empty_bucket_picks_up_an_adult_sulfur_cube() {
 fn no_pickup_without_an_empty_bucket_or_of_a_baby_or_primed_cube() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
-    fn plain(_: &mut Mob) {}
-    fn baby(m: &mut Mob) {
+    fn plain(_: &mut Mob, _: &mut MobSyncedWork) {}
+    fn baby(m: &mut Mob, _: &mut MobSyncedWork) {
         m.extra.age = -24000;
     }
-    fn primed(m: &mut Mob) {
+    fn primed(m: &mut Mob, synced: &mut MobSyncedWork) {
         m.extra.set_body(Some("minecraft:tnt".into()));
         let base = EntityBase::new(
             mod_api::EntityId::new(42).unwrap(),
@@ -185,9 +186,14 @@ fn no_pickup_without_an_empty_bucket_or_of_a_baby_or_primed_cube() {
             Vec3::new(0.5, 64.0, 2.5),
             DEFAULT_MAX_AIR,
         );
-        assert!(sunrise_sim::mobs::sulfur_cube::prime(m, &base, false));
+        assert!(sunrise_sim::mobs::sulfur_cube::prime(
+            m,
+            &base,
+            synced.read(),
+            false
+        ));
     }
-    let cases: [(&str, fn(&mut Mob), &str); 3] = [
+    let cases: [(&str, fn(&mut Mob, &mut MobSyncedWork), &str); 3] = [
         ("water bucket", plain, "minecraft:water_bucket"),
         ("baby", baby, "minecraft:bucket"),
         ("primed", primed, "minecraft:bucket"),
@@ -200,7 +206,7 @@ fn no_pickup_without_an_empty_bucket_or_of_a_baby_or_primed_cube() {
             assert_eq!(held, owned(&[(item, 1)]), "{case}: the hand is unchanged");
         }
         // A cod still takes a water bucket.
-        let id = mob(game, lp, "minecraft:cod", |_| {});
+        let id = mob(game, lp, "minecraft:cod", |_, _| {});
         assert_eq!(
             click(game, lp, id, 0, "minecraft:water_bucket", 1),
             (true, false, owned(&[("minecraft:cod_bucket", 1)]))
@@ -242,11 +248,11 @@ fn the_sulfur_bucket_carries_the_live_cube_s_age_lock_and_body() {
     let mut game_resources = None;
     let mut game = game(&mut game_resources);
     game.with_turn(|game, lp| {
-        let id = mob(game, lp, "minecraft:sulfur_cube", |m| {
+        let id = mob(game, lp, "minecraft:sulfur_cube", |m, synced| {
             m.extra.age = 1200;
-            m.extra.age_locked = true;
+            synced.set_age_locked(true);
             m.extra.set_body(Some("minecraft:oak_planks".into()));
-            m.health = 3.0;
+            synced.set_health(3.0);
         });
         assert!(click(game, lp, id, 0, "minecraft:bucket", 1).0);
         let bucket = filled(game, lp, "minecraft:sulfur_cube_bucket");
@@ -260,7 +266,7 @@ fn the_sulfur_bucket_carries_the_live_cube_s_age_lock_and_body() {
             Some(Tag::String("minecraft:oak_planks".into()))
         );
         // No body, no content; an unlocked adult.
-        let id = mob(game, lp, "minecraft:sulfur_cube", |_| {});
+        let id = mob(game, lp, "minecraft:sulfur_cube", |_, _| {});
         assert!(click(game, lp, id, 0, "minecraft:bucket", 1).0);
         let bucket = filled(game, lp, "minecraft:sulfur_cube_bucket");
         let data = component(&bucket, "minecraft:bucket_entity_data");
@@ -270,7 +276,7 @@ fn the_sulfur_bucket_carries_the_live_cube_s_age_lock_and_body() {
         );
         assert_eq!(component(&bucket, "minecraft:sulfur_cube_content"), None);
         // A cod's bucket has no sulfur fields.
-        let id = mob(game, lp, "minecraft:cod", |_| {});
+        let id = mob(game, lp, "minecraft:cod", |_, _| {});
         assert!(click(game, lp, id, 0, "minecraft:water_bucket", 1).0);
         let bucket = filled(game, lp, "minecraft:cod_bucket");
         let data = component(&bucket, "minecraft:bucket_entity_data");

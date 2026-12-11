@@ -294,7 +294,12 @@ mod tests {
                 assert!(!mob.set_navigation_speed(&mut ServerAt { g: game, lp }, f64::NAN));
                 assert_eq!(mob_body(lp, 99).ai.nav.speed_modifier, 1.25);
                 // Not the movement-speed attribute.
-                let attribute = mob_body(lp, 99).movement_speed();
+                let synced = sunrise_sim::mobs::mob_synced_ref(
+                    &lp.common.lv.store,
+                    entity_key(lp, 99).unwrap(),
+                )
+                .unwrap();
+                let attribute = mob_body(lp, 99).movement_speed(synced);
                 assert_ne!(attribute, 1.25);
                 let stale = MobRef::new(EntityRef::new(
                     WorldEpoch::new(entity.epoch().get() + 1),

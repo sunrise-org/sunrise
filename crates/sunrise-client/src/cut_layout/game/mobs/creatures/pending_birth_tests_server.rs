@@ -73,9 +73,9 @@ fn panicking_spawn_listeners_lose_cancellation_but_keep_direct_child_edits() {
         },
         |game| {
             game.with_turn(|game, lp| {
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, dying_synced) = cube(game, "minecraft:slime", 4, SEED);
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, dying_synced.read());
                 assert_eq!(mob_count(lp), 2, "the cancellation was not applied");
                 assert_eq!(mobs_placed(lp)[0].yaw, 1.0);
                 assert_eq!(mobs_placed(lp)[1].yaw, YAWS[2]);
@@ -195,10 +195,10 @@ fn cancelled_split_spawns_nothing_but_keeps_the_construction_draws() {
         |_, _| Flow::Cancel,
         |game| {
             game.with_turn(|game, lp| {
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, dying_synced) = cube(game, "minecraft:slime", 4, SEED);
                 let next_id = game.server.next_entity;
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, dying_synced.read());
                 assert_eq!(mob_count(lp), 0, "a cancelled split spawns no child");
                 assert_eq!(
                     game.server.next_entity,
@@ -317,10 +317,10 @@ fn edit_remove_push_commits_a_c_d_once() {
         ],
         |game| {
             game.with_turn(|game, lp| {
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, dying_synced) = cube(game, "minecraft:slime", 4, SEED);
                 let first = game.server.next_entity + 1;
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, dying_synced.read());
                 let kids = spawned(game, lp);
                 // [A, C, D]: A with yaw 90, C the vanilla third child, D pushed.
                 assert_eq!(kids.len(), 3);
@@ -369,10 +369,10 @@ fn no_listener_split_is_exactly_vanilla() {
     mod_platform::testing::with_mods(mods, || {
         with_game(|game| {
             game.with_turn(|game, lp| {
-                let mut dying = cube(game, "minecraft:slime", 4, SEED);
+                let (mut dying, dying_synced) = cube(game, "minecraft:slime", 4, SEED);
                 let first = game.server.next_entity + 1;
                 let base = dying_base(game, &dying);
-                game.split_cube_children(lp, &mut dying, &base);
+                game.split_cube_children(lp, &mut dying, &base, dying_synced.read());
                 assert_vanilla_children(&spawned(game, lp), "minecraft:slime", first);
                 assert_eq!(dying.random.next_int(), NEXT_INT);
             });
@@ -411,10 +411,10 @@ fn size_four_slime_and_magma_split_three_children_and_draw_the_vanilla_yaws() {
             },
             |game| {
                 game.with_turn(|game, lp| {
-                    let mut dying = cube(game, kind, 4, SEED);
+                    let (mut dying, dying_synced) = cube(game, kind, 4, SEED);
                     let first = game.server.next_entity + 1;
                     let base = dying_base(game, &dying);
-                    game.split_cube_children(lp, &mut dying, &base);
+                    game.split_cube_children(lp, &mut dying, &base, dying_synced.read());
                     assert_vanilla_children(&spawned(game, lp), kind, first);
                     assert_eq!(dying.random.next_int(), NEXT_INT);
                 });

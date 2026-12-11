@@ -191,7 +191,15 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
         ProfessionState::Registered { .. }
     ));
     let expected_offers = mob.extra.trade.as_ref().unwrap().offers.clone();
-    let first = mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default());
+    let first = mob_to_nbt(
+        &mob,
+        &base,
+        mob.synced.read(),
+        None,
+        None,
+        |_| None,
+        &Default::default(),
+    );
     let name = |tag: &sunrise_core::nbt::Tag| {
         crate::save::text(
             tag.get("VillagerData")
@@ -200,7 +208,7 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
         .unwrap()
     };
     assert_eq!(name(&first), "test:engineer");
-    let (_, mut loaded) = mob_from_nbt(&first, &kinds, 72, None).unwrap();
+    let (_, mut loaded, loaded_synced) = mob_from_nbt(&first, &kinds, 72, None).unwrap();
     let table = if missing { &vanilla } else { &modded };
     table.resolve_loaded(&mut loaded);
     assert_eq!(loaded.extra.profession.id(), "test:engineer");
@@ -221,6 +229,7 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
     let second = mob_to_nbt(
         &loaded,
         &base,
+        loaded_synced.read(),
         Some(&first),
         None,
         |_| None,
@@ -228,7 +237,7 @@ fn save_cycle(species: crate::mobs::Species, id: &str, missing: bool) {
     );
     assert_eq!(name(&second), "test:engineer");
     assert_eq!(second.get("Offers"), first.get("Offers"));
-    let (_, mut restored) = mob_from_nbt(&second, &kinds, 73, None).unwrap();
+    let (_, mut restored, _) = mob_from_nbt(&second, &kinds, 73, None).unwrap();
     modded.resolve_loaded(&mut restored);
     assert!(matches!(
         restored.extra.profession,
@@ -344,7 +353,7 @@ fn villager_reports_registered_and_unresolved_names() {
         mob.extra.profession = state;
         assert_eq!(reported_profession(&mob), "test:engineer");
         assert_eq!(
-            command_name(&mob),
+            command_name(&mob, mob.synced.read()),
             crate::text::Text::translate("entity.minecraft.villager.test:engineer", &[])
         );
     }

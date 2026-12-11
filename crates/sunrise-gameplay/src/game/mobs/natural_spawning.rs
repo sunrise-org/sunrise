@@ -27,9 +27,10 @@ use sunrise_level::{
     world::loan::RandomLoan,
 };
 use sunrise_sim::mobs::{
-    Mob, MobType, MobWorld, Species,
+    Mob, MobSyncedWork, MobType, MobWorld, Species,
     data::{self, MobData},
     finalize::PendingRide,
+    mob_synced_ref,
     seen_grid::SeenGrid,
     spawn_rules::{Reason, SpawnLevel},
     spawn_selection::{
@@ -42,6 +43,7 @@ use sunrise_sim::save::ownership::Uuid;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
     cold::ColdBase,
+    entity_store::FamilyBody,
     key::EntityKey,
     occupant::ServerOccupant,
 };
@@ -77,6 +79,7 @@ pub struct NewMob {
     pub base: EntityBase,
     pub cold: ColdBase,
     pub mob: Mob,
+    pub synced: MobSyncedWork,
     /// finalizeSpawn's `startRiding`s that wait for this mob's admission; the admitting site seats them.
     pub rides: Vec<PendingRide>,
 }
@@ -84,7 +87,7 @@ pub struct NewMob {
 /// finalizeSpawn's rides between the bodies one call made (`primary` and `created`); one onto a mob already in the level (a free chicken jockey) goes through [`GameLevel::rides`].
 pub(in crate::game) fn rides_among_made(
     primary: EntityId,
-    created: &[(EntityBase, ColdBase, Mob)],
+    created: &[(EntityBase, ColdBase, Mob, MobSyncedWork)],
     rides: Vec<PendingRide>,
 ) -> Vec<PendingRide> {
     let made =
@@ -141,10 +144,12 @@ impl NewMob {
             DEFAULT_MAX_AIR,
         );
         base.yaw = yaw;
+        let mob = Mob::new(Arc::clone(kind), yaw);
         Self {
             base,
             cold: ColdBase::new(),
-            mob: Mob::new(Arc::clone(kind), yaw),
+            synced: MobSyncedWork::for_mob(&mob, None),
+            mob,
             rides: Vec::new(),
         }
     }
@@ -164,6 +169,7 @@ impl NewMob {
         Some(Self {
             base,
             cold: ColdBase::with_random(EntityRandom::own(mob.random.clone())),
+            synced: MobSyncedWork::for_mob(&mob, None),
             mob,
             rides: Vec::new(),
         })
@@ -180,6 +186,7 @@ pub(in crate::game) struct DetachedNaturalCandidate {
     base: EntityBase,
     cold: ColdBase,
     mob: Box<Mob>,
+    synced: MobSyncedWork,
     level: Dim,
 }
 
@@ -202,8 +209,8 @@ impl DetachedNaturalCandidate {
     }
 
     #[allow(dead_code)]
-    pub(in crate::game) fn into_parts(self) -> (EntityBase, ColdBase, Mob) {
-        (self.base, self.cold, *self.mob)
+    pub(in crate::game) fn into_parts(self) -> (EntityBase, ColdBase, Mob, MobSyncedWork) {
+        (self.base, self.cold, *self.mob, self.synced)
     }
 }
 
@@ -625,12 +632,17 @@ fn live_mob_boxes(
 ) -> impl Iterator<Item = MobBox> + '_ {
     lv.bodies.mobs.iter().filter_map(|(key, mob)| {
         lv.store.base(key).filter(|b| !b.is_removed())?;
-        Some((key, lv.store.bounds(key)?, mob_collidable_for_spawn(mob)))
+        let synced = mob_synced_ref(&lv.store, key)?;
+        Some((
+            key,
+            lv.store.bounds(key)?,
+            mob_collidable_for_spawn(mob, synced),
+        ))
     })
 }
 /// `canBeCollidedWith(null)` is distinct from pushing and from blocksBuilding.
-fn mob_collidable_for_spawn(mob: &Mob) -> bool {
-    mob.alive()
+fn mob_collidable_for_spawn(mob: &Mob, synced: sunrise_sim::mobs::MobSyncedRef<'_>) -> bool {
+    synced.alive()
         && match mob.species() {
             Species::Shulker => true,
             Species::HappyGhast => sunrise_sim::mobs::happy_ghast::on_still_timeout(mob),
@@ -798,14 +810,14 @@ impl<'g> GameLevel<'g, '_> {
     /// Vanilla adds the mob before checking another position, even when our
     /// pass defers insertion. Keep its current box and collision predicate.
     pub(in crate::game::server_side) fn record_pending(&self, mob: &NewMob) {
-        self.record_pending_parts(&mob.base, &mob.mob);
+        self.record_pending_parts(&mob.base, &mob.mob, &mob.synced);
     }
-    fn record_pending_parts(&self, base: &EntityBase, mob: &Mob) {
+    fn record_pending_parts(&self, base: &EntityBase, mob: &Mob, synced: &MobSyncedWork) {
         if !base.is_removed() {
             self.pending.borrow_mut().push(PendingMob {
                 kind: mob.kind.clone(),
                 bounds: mob.bounds_at(base.position()),
-                collidable: mob_collidable_for_spawn(mob),
+                collidable: mob_collidable_for_spawn(mob, synced.read()),
             });
         }
     }
@@ -842,8 +854,8 @@ impl<'g> GameLevel<'g, '_> {
         }) {
             return false;
         }
-        for (base, mob) in tree.resident_mobs() {
-            self.record_pending_parts(base, mob);
+        for (base, mob, synced) in tree.resident_mobs() {
+            self.record_pending_parts(base, mob, synced);
         }
         true
     }
@@ -931,6 +943,7 @@ impl<'g> GameLevel<'g, '_> {
             &mut mob.base,
             &mut mob.cold,
             &mut mob.mob,
+            &mut mob.synced,
             r.reason,
             None,
             &mut group,
@@ -952,16 +965,22 @@ impl<'g> GameLevel<'g, '_> {
                 &mut mob.base,
                 &mut mob.cold,
                 &mut mob.mob,
+                &mut mob.synced,
                 r.reason,
                 group,
             );
             mob.rides = rides_among_made(mob.base.id, &cx.created, std::mem::take(&mut cx.rides));
-            passengers.extend(cx.created.into_iter().map(|(base, cold, mob)| NewMob {
-                base,
-                cold,
-                mob,
-                rides: Vec::new(),
-            }));
+            passengers.extend(
+                cx.created
+                    .into_iter()
+                    .map(|(base, cold, mob, synced)| NewMob {
+                        base,
+                        cold,
+                        mob,
+                        synced,
+                        rides: Vec::new(),
+                    }),
+            );
         }
         Some(NaturalSpawn {
             primary: mob,
@@ -997,11 +1016,12 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
         &mut self,
         base: &mut EntityBase,
         mob: &mut Mob,
+        synced: &mut MobSyncedWork,
         reason: sunrise_sim::mobs::spawn_rules::Reason,
     ) -> sunrise_sim::mobs::finalize::SpawnEvent {
         self.l
             .game
-            .finalize_spawn_event_result(self.lp, base, mob, reason)
+            .finalize_spawn_event_result(self.lp, base, mob, synced, reason)
     }
     fn biome(&self, pos: [i32; 3]) -> String {
         // A spawn site without its chunk (a loaded marker mob) is neutral.
@@ -1076,7 +1096,7 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
         &mut self,
         kind: &str,
         _: sunrise_sim::mobs::spawn_rules::Reason,
-    ) -> Option<(EntityBase, ColdBase, Mob)> {
+    ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
         use sunrise_world::food::Difficulty;
         let t = self.l.game.res.mob_types().get(kind)?;
         if self.l.game.level_data.health_rules.difficulty == Difficulty::Peaceful
@@ -1091,7 +1111,7 @@ impl sunrise_sim::mobs::finalize::FinalizeLevel for PassLevel<'_, '_, '_> {
         } else {
             NewMob::fresh(id, t, Vec3::ZERO, 0.0)
         }?;
-        Some((created.base, created.cold, created.mob))
+        Some((created.base, created.cold, created.mob, created.synced))
     }
     fn spawn_data(&self) -> sunrise_sim::mobs::finalize::SpawnData<'_> {
         self.l.game.finalize_spawn_data()
@@ -1267,8 +1287,10 @@ impl NaturalLevel for GameLevel<'_, '_> {
             *self.checked.borrow_mut() = Some(Checked { body, provisional });
             return result;
         }
-        let (base, mob) = match &body {
-            CheckedBody::Fresh(mob) | CheckedBody::Identified(mob) => (&mob.base, &mob.mob),
+        let (base, mob, synced) = match &body {
+            CheckedBody::Fresh(mob) | CheckedBody::Identified(mob) => {
+                (&mob.base, &mob.mob, &mob.synced)
+            }
             CheckedBody::Configured(tree) => match tree.root_mob() {
                 Some(root) => root,
                 None => return SpawnCheck::Fail,
@@ -1277,7 +1299,9 @@ impl NaturalLevel for GameLevel<'_, '_> {
         let level = self.level_ref(self.lp);
         let position = base.position();
         let at = [position.x, position.y, position.z];
-        let borrowed = self.game.borrowed_unspawned_mob(entity, at, Some(mob));
+        let borrowed = self
+            .game
+            .borrowed_unspawned_mob(entity, at, Some((mob, synced.read())));
         self.game.native_mob_spawn_position_check(
             self.lp,
             mod_api::__private::MobSpawnPositionCheckCall {
@@ -1844,10 +1868,11 @@ impl<'a> crate::game::ServerGame<'a> {
             base,
             cold,
             mob,
+            synced,
             rides: made,
         } in pending.into_iter().chain(created)
         {
-            self.admit_new_mob(lp, base, cold, mob);
+            self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
             made_rides.extend(made.into_iter().map(|ride| relink_ride(&links, ride)));
         }
         self.seat_spawn_rides(lp, &rides, &links);
@@ -2160,6 +2185,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 .iter_live_bases()
                 .filter_map(|(key, base)| {
                     let m = lv.bodies.mobs.get(key)?;
+                    let synced = mob_synced_ref(&lv.store, key)?;
                     let at = base.position();
                     Some(Counted {
                         entity: &m.kind.id,
@@ -2174,6 +2200,7 @@ impl<'a> crate::game::ServerGame<'a> {
                             || sunrise_sim::mobs::ai::requires_custom_persistence(
                                 base.id.get(),
                                 m,
+                                synced,
                                 &rides,
                             ),
                     })
@@ -2351,6 +2378,16 @@ impl<'a> crate::game::ServerGame<'a> {
         let Some(cold) = lp.common.lv.store.cold(key).and_then(candidate_cold) else {
             return false;
         };
+        let Some(synced) = lp
+            .common
+            .lv
+            .store
+            .cold(key)
+            .zip(lp.common.lv.store.body(key))
+            .and_then(|(cold, body)| MobSyncedWork::lend(&base, cold, body))
+        else {
+            return false;
+        };
         let spawn_tags = self.tags_of(lp, Target::Mob(id.get()));
         self.ensure_host_store_scope(lp);
         let pin = self
@@ -2374,6 +2411,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 base,
                 cold,
                 mob: Box::new(mob),
+                synced,
                 level: lp.common.lv.dim(),
             }));
         true
@@ -2429,6 +2467,7 @@ impl<'a> crate::game::ServerGame<'a> {
                     mut base,
                     cold,
                     mob,
+                    synced,
                     ..
                 },
             ) in std::iter::once(mob).chain(passengers).enumerate()
@@ -2449,11 +2488,12 @@ impl<'a> crate::game::ServerGame<'a> {
                             base,
                             cold,
                             mob: Box::new(mob),
+                            synced,
                             level: lp.common.lv.dim(),
                         }));
                     continue;
                 }
-                let Some(key) = self.spawn_natural_body(lp, base, cold, mob) else {
+                let Some(key) = self.spawn_natural_body(lp, base, cold, mob, &synced) else {
                     continue;
                 };
                 if turn == 0 {
@@ -2528,11 +2568,14 @@ impl<'a> crate::game::ServerGame<'a> {
     fn spawn_natural_body(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        base: EntityBase,
-        cold: ColdBase,
+        mut base: EntityBase,
+        mut cold: ColdBase,
         mob: Mob,
+        synced: &MobSyncedWork,
     ) -> Option<EntityKey> {
         let bounds = mob.bounds_at(base.position());
+        let mut body = FamilyBody::for_kind(base.kind);
+        synced.install(&mob, &mut base, &mut cold, &mut body);
         self.ensure_host_store_scope(lp);
         let pin = self
             .server
@@ -2545,7 +2588,7 @@ impl<'a> crate::game::ServerGame<'a> {
             .lv
             .store
             .edit_server_direct(self.server.levels.0.directory_mut(), pin)
-            .spawn(base, cold, bounds, true);
+            .spawn_with_body(base, cold, bounds, body, true);
         match spawned {
             Ok(key) => {
                 lp.common.lv.bodies.mobs.insert(key, mob);
@@ -2625,7 +2668,11 @@ impl<'a> crate::game::ServerGame<'a> {
                     .zoomed_biome(lp, bx, by, bz)
                     .map_or("", |b| b.name.as_str());
                 let Some(NewMob {
-                    base, cold, mob, ..
+                    base,
+                    cold,
+                    mob,
+                    synced,
+                    ..
                 }) = (match l.checked.take().map(|c| c.body) {
                     Some(CheckedBody::Identified(mob)) => Some(mob),
                     _ => l.identified_candidate(r.entity, r.position, r.yaw),
@@ -2634,16 +2681,17 @@ impl<'a> crate::game::ServerGame<'a> {
                     return false;
                 };
                 match terrain.spawn_generated(
-                    (base, cold, mob),
+                    (base, cold, mob, synced),
                     biome,
                     region,
                     &mut group,
-                    |base, cold, mob, difficulty, group| {
+                    |base, cold, mob, synced, difficulty, group| {
                         l.game.finalize_spawn_with_difficulty(
                             lp,
                             base,
                             cold,
                             mob,
+                            synced,
                             Reason::ChunkGeneration,
                             None,
                             difficulty,
@@ -4216,19 +4264,23 @@ mod tests {
                     assert_eq!(lp.common.lv.store.len(), uuid_count);
                 } else {
                     assert_eq!(lp.common.lv.bodies.mobs.iter().len(), before.len() + 1);
-                    let mob = lp
+                    let key = lp
                         .common
                         .lv
                         .bodies
                         .mobs
                         .iter()
                         .find(|(key, _)| !before.contains(key))
-                        .map(|(_, mob)| mob)
+                        .map(|(key, _)| key)
                         .expect("the configured mob joined");
-                    assert_eq!(mob.custom_name.as_deref(), Some("edited"));
+                    let synced = mob_synced_ref(&lp.common.lv.store, key).unwrap();
+                    assert_eq!(
+                        synced.custom_name(),
+                        Some(&sunrise_core::nbt::Tag::String("edited".into()))
+                    );
                     // No `Size`: AbstractCubeMob.readAdditionalSaveData sets size 1, whose maximum
                     // health of 4 clamps the saved 5 (LivingEntity.setHealth).
-                    assert_eq!(mob.health.to_bits(), 4.0_f32.to_bits());
+                    assert_eq!(synced.health().to_bits(), 4.0_f32.to_bits());
                 }
             });
         });
@@ -4691,7 +4743,9 @@ mod tests {
                         let mut player = mob_at;
                         player.x += 40.0;
                         world.nearest_player = Some(player);
-                        let kept = sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, &world);
+                        let synced = mob_synced_ref(&lp.common.lv.store, key).unwrap();
+                        let kept =
+                            sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, synced, &world);
                         let untouched_random =
                             mob.random.next_int_bound(1 << 30) == untouched.next_int_bound(1 << 30);
                         (kept, untouched_random)
@@ -4760,7 +4814,8 @@ mod tests {
                 let mut player = base.position();
                 player.x += 40.0;
                 world.nearest_player = Some(player);
-                sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, &world);
+                let synced = mob_synced_ref(&lp.common.lv.store, key).unwrap();
+                sunrise_sim::mobs::ai::despawn_check(&mut mob, &base, synced, &world);
                 assert_eq!(mob.despawn, mod_api::Despawn::Default);
                 assert_ne!(
                     mob.random.next_int_bound(1 << 30),
@@ -5413,9 +5468,16 @@ mod tests {
                     let at = Vec3::new(f64::from(i % 8) * 3.0, 64.0, f64::from(i / 8) * 3.0);
                     let id = EntityId::new(1_000_000 + i).unwrap();
                     let NewMob {
-                        base, cold, mob, ..
+                        base,
+                        cold,
+                        mob,
+                        synced,
+                        ..
                     } = NewMob::fresh(id, kind.clone(), at, 0.0).unwrap();
-                    keys.push(game.spawn_natural_body(lp, base, cold, mob).unwrap());
+                    keys.push(
+                        game.spawn_natural_body(lp, base, cold, mob, &synced)
+                            .unwrap(),
+                    );
                 }
                 for &key in keys.iter().step_by(7) {
                     discard_mob(game, lp, key);
@@ -5493,9 +5555,16 @@ mod tests {
                 let id = EntityId::new(1_000_100).unwrap();
                 let at = Vec3::new(6.0, 64.0, 6.0);
                 let NewMob {
-                    base, cold, mob, ..
+                    base,
+                    cold,
+                    mob,
+                    synced,
+                    ..
                 } = NewMob::fresh(id, kind, at, 0.0).unwrap();
-                live.push(game.spawn_natural_body(lp, base, cold, mob).unwrap());
+                live.push(
+                    game.spawn_natural_body(lp, base, cold, mob, &synced)
+                        .unwrap(),
+                );
                 let lv = &lp.common.lv;
                 let pooled = PooledMobBoxes::new(&pool);
                 let box_queries = std::cell::Cell::new(0);

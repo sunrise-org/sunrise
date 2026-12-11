@@ -132,10 +132,12 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let stack = item.stack.clone();
-        let Some((m, base)) = crate::game::server_side::trading::mob_body(lp, mob_key) else {
+        let Some(r) =
+            sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, mob_key)
+        else {
             return;
         };
-        let target = self.mob_entity(lp, m, base);
+        let target = self.mob_entity(lp, r.mob, r.base, r.synced);
         self.for_each_player(lp, |g, lp| {
             if g.acting_uuid(lp) == owner {
                 g.trigger_item_entity(

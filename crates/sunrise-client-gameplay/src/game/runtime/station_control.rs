@@ -307,14 +307,22 @@ impl crate::game::ClientGame<'_> {
                         .tame = true;
                 }
                 if flag("chest") {
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get_mut(key)
-                        .ok_or("no horse around")?
-                        .extra
-                        .chested = true;
+                    let store = &self.client.replica_store;
+                    let mob = lp.common.lv.bodies.mobs.get(key).ok_or("no horse around")?;
+                    let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+                        store.base(key).ok_or("no horse around")?,
+                        store.cold(key).ok_or("no horse around")?,
+                        store.body(key).ok_or("no horse around")?,
+                    )
+                    .ok_or("no horse around")?;
+                    if let Some(species) = work.species_mut() {
+                        species.set_chested(true);
+                    }
+                    let mut edit = self.client.replica_store.edit();
+                    let mut synced = edit
+                        .synced(sunrise_sim::store::occupant::ClientOccupant(key))
+                        .ok_or("no horse around")?;
+                    work.write_back(mob, &mut synced);
                 }
                 let tags = self
                     .client

@@ -1045,15 +1045,21 @@ pub(crate) mod tests {
                 let pig_key = entity_key(lp, pig).unwrap();
                 let mut actor = lp.common.lv.bodies.mobs.get(pig_key).unwrap().clone();
                 let mut actor_base = *lp.common.lv.store.base(pig_key).unwrap();
-                game.in_goal_view(lp, &mut actor, &mut actor_base, |view| {
-                    assert_eq!(living.kill_credit(view), Some(credit));
-                    assert_eq!(
-                        credit.kind(view),
-                        mod_api::__private::resolved_entity_type_key("minecraft:zombie")
-                    );
-                    // `uuid` takes a `ServerHost`, which a goal view is not.
-                    assert_eq!(credit.level(view), nether);
-                });
+                game.in_goal_view(
+                    lp,
+                    &mut actor,
+                    &mut actor_base,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, pig_key).unwrap(),
+                    |view| {
+                        assert_eq!(living.kill_credit(view), Some(credit));
+                        assert_eq!(
+                            credit.kind(view),
+                            mod_api::__private::resolved_entity_type_key("minecraft:zombie")
+                        );
+                        // `uuid` takes a `ServerHost`, which a goal view is not.
+                        assert_eq!(credit.level(view), nether);
+                    },
+                );
             });
         });
     }
@@ -1744,7 +1750,7 @@ pub(crate) mod tests {
                 }
                 // Dying, mid death animation: not removed, but not alive.
                 let mob_key = entity_key(lp, 12).unwrap();
-                lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap().health = 0.0;
+                game.with_mob_synced(lp, mob_key, |w| w.set_health(0.0));
                 lp.common
                     .pl
                     .player
@@ -2558,13 +2564,13 @@ pub(crate) mod tests {
                     assert_eq!(near.can_use_portal(host), Some(true));
                 }
                 let near_key = entity_key(lp, 30).unwrap();
-                lp.common.lv.bodies.mobs.get_mut(near_key).unwrap().health = 0.0;
+                game.with_mob_synced(lp, near_key, |w| w.set_health(0.0));
                 {
                     let host: &dyn Host =
                         &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
                     assert_eq!(near.can_use_portal(host), Some(false));
                 }
-                lp.common.lv.bodies.mobs.get_mut(near_key).unwrap().health = 20.0;
+                game.with_mob_synced(lp, near_key, |w| w.set_health(20.0));
 
                 // `LivingEntity.canUsePortal`'s sleep half: a villager asleep in
                 // its bed does not travel, awake again it does.
@@ -2837,17 +2843,43 @@ pub(crate) mod tests {
                 for name in ["minecraft:fox", "minecraft:bat", "minecraft:cat"] {
                     let kind = game.res.mob_types().get(name).unwrap().clone();
                     let mut mob = Mob::new(kind, 0.0);
-                    assert!(sunrise_sim::mobs::mob_can_use_portal(&mob));
+                    let base = EntityBase::new(
+                        EntityId::new(40).unwrap(),
+                        mob.kind.type_key,
+                        [0, 0, 0, 40],
+                        Vec3::ZERO,
+                        DEFAULT_MAX_AIR,
+                    );
+                    let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+                    assert!(sunrise_sim::mobs::mob_can_use_portal(
+                        sunrise_sim::mobs::MobRead {
+                            mob: &mob,
+                            base: &base,
+                            synced: sunrise_sim::mobs::MobSyncedRef::Working(&synced),
+                        }
+                    ));
                     if name == "minecraft:fox" {
                         mob.extra.ints[0] |= sunrise_sim::mobs::fox::SLEEPING;
-                        assert!(!sunrise_sim::mobs::mob_can_use_portal(&mob));
+                        assert!(!sunrise_sim::mobs::mob_can_use_portal(
+                            sunrise_sim::mobs::MobRead {
+                                mob: &mob,
+                                base: &base,
+                                synced: sunrise_sim::mobs::MobSyncedRef::Working(&synced),
+                            }
+                        ));
                     }
                 }
-                assert!(!game.mob_portal_eligible(
-                    lp,
-                    lp.common.lv.bodies.mobs.get(villager_key).unwrap(),
-                    lp.common.lv.store.base(villager_key).unwrap()
-                ));
+                assert!(
+                    !game.mob_portal_eligible(
+                        lp,
+                        sunrise_sim::mobs::mob_read(
+                            &lp.common.lv.bodies.mobs,
+                            &lp.common.lv.store,
+                            villager_key
+                        )
+                        .unwrap()
+                    )
+                );
                 lp.common.lv.bodies.mobs = Default::default();
                 let host: &dyn Host =
                     &sunrise_gameplay::game::server_side::ServerAtRef { g: game, lp: &*lp };
@@ -3049,7 +3081,7 @@ pub(crate) mod tests {
                 assert_eq!(game.server.pending_sounds.len(), 1);
                 assert!(game.living_set_equipment(lp, living, EquipmentSlot::Head, Some(helmet)));
                 assert_eq!(game.server.pending_sounds.len(), 1);
-                lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap().silent = true;
+                game.with_mob_synced(lp, mob_key, |w| w.set_silent(true));
                 assert!(game.living_set_equipment(
                     lp,
                     living,
@@ -3057,7 +3089,7 @@ pub(crate) mod tests {
                     Some(ItemStack::new("minecraft:diamond_helmet", 1))
                 ));
                 assert!(game.living_set_equipment(lp, living, EquipmentSlot::Head, None));
-                lp.common.lv.bodies.mobs.get_mut(mob_key).unwrap().silent = false;
+                game.with_mob_synced(lp, mob_key, |w| w.set_silent(false));
                 assert!(game.living_set_equipment(
                     lp,
                     living,

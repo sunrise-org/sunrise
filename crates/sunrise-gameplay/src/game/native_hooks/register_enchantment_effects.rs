@@ -26,7 +26,17 @@ mod tests {
     use sunrise_gameplay_common::game::Dim;
     use sunrise_gameplay_common::game::tables::GameItems as _;
     use sunrise_items::items::ItemStack;
-    use sunrise_sim::{mobs::Mob, motion::PlayerMotion, store::base::RemovalReason};
+    use sunrise_sim::{
+        mobs::{Mob, mob_synced_ref},
+        motion::PlayerMotion,
+        store::{base::RemovalReason, key::EntityKey},
+    };
+
+    fn health_of(lp: &crate::game::server_side::ServerTurn, key: EntityKey) -> f32 {
+        mob_synced_ref(&lp.common.lv.store, key)
+            .expect("the mob has synced slots")
+            .health()
+    }
 
     type Observations = Arc<Mutex<Vec<(u32, f32)>>>;
     type Hits = Arc<Mutex<Vec<(String, u32, u32)>>>;
@@ -332,8 +342,8 @@ mod tests {
                     victim
                         .extra
                         .set_slot_stack(sunrise_items::equipment::FEET, Some(boots));
-                    let health = victim.health;
                     let victim_key = admit(game, lp, 22, Vec3::new(1.5, 64.0, 0.0), victim);
+                    let health = health_of(lp, victim_key);
                     let mut weapon = ItemStack::new("minecraft:stick", 1);
                     weapon.damage = 11;
                     weapon.enchant("damage_test:sweep", 1);
@@ -342,17 +352,11 @@ mod tests {
 
                     cancel.store(true, Ordering::Relaxed);
                     game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
-                    assert_eq!(
-                        lp.common.lv.bodies.mobs.get(victim_key).unwrap().health,
-                        health
-                    );
+                    assert_eq!(health_of(lp, victim_key), health);
                     assert!(hits.lock().unwrap().is_empty());
                     cancel.store(false, Ordering::Relaxed);
                     game.sweep_damage(lp, primary, Spared::Mob(21), 1.0);
-                    assert_eq!(
-                        health - lp.common.lv.bodies.mobs.get(victim_key).unwrap().health,
-                        2.0
-                    );
+                    assert_eq!(health - health_of(lp, victim_key), 2.0);
                     assert_eq!(*reads.lock().unwrap(), [(1, 1.0), (1, 1.0)]);
                     assert_eq!(
                         *hits.lock().unwrap(),
@@ -395,8 +399,6 @@ mod tests {
                 assert!(game.entity_ticking_area(lp)(1, 0));
                 let kind = game.res.mob_types().get("minecraft:pig").unwrap().clone();
                 let mut mob = Mob::new(kind, 0.0);
-                mob.no_ai = true;
-                mob.no_gravity = true;
                 mob.ground.on_ground = true;
                 for (slot, id) in [
                     (sunrise_items::equipment::FEET, "damage_test:tick_feet"),
@@ -407,7 +409,12 @@ mod tests {
                     stack.enchant(id, 1);
                     mob.extra.set_slot_stack(slot, Some(stack));
                 }
-                admit(game, lp, 71, Vec3::new(1.0, 80.0, 0.5), mob);
+                let key = admit(game, lp, 71, Vec3::new(1.0, 80.0, 0.5), mob);
+                game.with_mob_synced(lp, key, |synced| {
+                    synced.set_no_ai(true);
+                    synced.set_no_gravity(true);
+                })
+                .expect("the admitted mob has synced slots");
                 for _ in 0..2 {
                     game.tick_creature_entities(lp).unwrap();
                     assert_eq!(
@@ -582,9 +589,9 @@ mod tests {
                                     .collect();
                                 lp.common.pl.inventory[lp.common.pl.selected] = Some(weapon);
                                 lp.pl.attack_ticks = 100;
-                                let before = lp.common.lv.bodies.mobs.get(key).unwrap().health;
+                                let before = health_of(lp, key);
                                 game.attack_mob(lp, key);
-                                before - lp.common.lv.bodies.mobs.get(key).unwrap().health
+                                before - health_of(lp, key)
                             };
                             let sharpness = ("minecraft:sharpness", 3);
                             let force = ("damage_test:force", 2);

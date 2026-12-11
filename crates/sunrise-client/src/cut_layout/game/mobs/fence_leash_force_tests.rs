@@ -219,7 +219,8 @@ fn a_fence_leash_pulls_a_pig_as_vanilla_does() {
         let velocity = lp.common.lv.store.base(key).unwrap().velocity;
         assert_eq!(m.extra.leash_pending, Some(Pending::Knot(fence)), "pending");
         assert_eq!(m.extra.leash, None, "not live yet");
-        assert!(m.no_ai && !m.no_gravity);
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+        assert!(synced.no_ai() && !synced.no_gravity());
         assert_eq!(
             ([velocity.x, velocity.y, velocity.z], m.yaw),
             ([0.0; 3], 0.0)

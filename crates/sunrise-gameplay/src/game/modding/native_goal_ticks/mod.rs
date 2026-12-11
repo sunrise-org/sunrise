@@ -19,7 +19,7 @@ use mod_api::{
 use sunrise_core::geometry::{Axis, Vec3};
 use sunrise_core::random::RandomSource as EngineRandom;
 use sunrise_sim::mobs::{
-    self, Mob, MobWorld, Seen, TargetInfo, Who,
+    self, Mob, MobRead, MobSyncedRef, MobWorld, Seen, TargetInfo, Who,
     part_goals::{BehaviorOp, GoalOp},
 };
 use sunrise_sim::store::base::EntityBase;
@@ -36,10 +36,11 @@ mod live_vehicle;
 /// What a mod goal runs with: the mob in hand, the tick's `MobWorld` (the
 /// [`mobs::part_goals::GoalHost`], the snapshot and the player view ride on
 /// it) and the game host behind the tick, for the reads that are the level's
-/// own. The writes apply to the mob itself.
+/// own. The writes apply to the mob itself; the synced slots are read as the tick holds them.
 pub struct GoalCx<'a, 'w> {
     pub m: &'a mut Mob,
     pub base: &'a mut EntityBase,
+    pub synced: MobSyncedRef<'a>,
     pub w: &'a MobWorld<'w>,
     pub host: &'a dyn Host,
 }
@@ -51,7 +52,7 @@ pub struct GoalCx<'a, 'w> {
 pub enum Resolved<'a> {
     Own,
     Player,
-    Live(&'a Mob, &'a EntityBase),
+    Live(MobRead<'a>),
     Seen(&'a Seen),
     Dragon(TargetInfo),
     /// Removed, or a mob outside the snapshot-only view (for example a spawn
@@ -106,8 +107,8 @@ impl GoalCx<'_, '_> {
             // When the tick has a live view, it is authoritative. Falling
             // back to an older snapshot here would resurrect a stale handle.
             return match mobs.find(id) {
-                Some((mob, _)) if mob.removed => Some(Resolved::Unavailable),
-                Some((mob, base)) => Some(Resolved::Live(mob, base)),
+                Some(read) if read.mob.removed => Some(Resolved::Unavailable),
+                Some(read) => Some(Resolved::Live(read)),
                 None => None,
             };
         }
@@ -131,6 +132,15 @@ impl GoalCx<'_, '_> {
     }
 
     // --- the entity lookups the generated Host impl forwards to ----------
+
+    /// The ticking mob in hand beside its base and synced slots.
+    pub(super) fn own(&self) -> MobRead<'_> {
+        MobRead {
+            mob: &*self.m,
+            base: &*self.base,
+            synced: self.synced,
+        }
+    }
 
     /// The ticking mob's own handle, as both the goal and the behavior
     /// context build it: the goal host's epoch around the mob in hand.
@@ -211,7 +221,7 @@ impl GoalCx<'_, '_> {
     fn position(&self, entity: EntityRef) -> Option<sunrise_core::geometry::Vec3> {
         match self.resolve(entity)? {
             Resolved::Own => Some(self.base.position()),
-            Resolved::Live(_, base) => Some(base.position()),
+            Resolved::Live(read) => Some(read.base.position()),
             Resolved::Player => self.w.selected_player().map(|p| p.position),
             Resolved::Seen(seen) => Some(seen.position),
             Resolved::Dragon(info) => Some(info.position),
@@ -233,7 +243,7 @@ impl GoalCx<'_, '_> {
     fn r_entity_delta_movement(&self, entity: EntityRef) -> Option<[f64; 3]> {
         match self.resolve(entity)? {
             Resolved::Own => Some(self.base.velocity),
-            Resolved::Live(_, base) => Some(base.velocity),
+            Resolved::Live(read) => Some(read.base.velocity),
             Resolved::Player => self.w.selected_player().map(|p| p.velocity),
             Resolved::Seen(seen) => Some(seen.velocity),
             Resolved::Dragon(_) => None,
@@ -247,7 +257,7 @@ impl GoalCx<'_, '_> {
             // `getYRot` and `getXRot`: the snapshot carries no pitch and a
             // player's view no pitch either, so only the mob in hand answers.
             Resolved::Own => Some([self.m.yaw, self.m.head_pitch]),
-            Resolved::Live(mob, _) => Some([mob.yaw, mob.head_pitch]),
+            Resolved::Live(read) => Some([read.mob.yaw, read.mob.head_pitch]),
             _ => None,
         }
     }
@@ -255,7 +265,7 @@ impl GoalCx<'_, '_> {
     fn r_entity_head_yaw(&self, entity: EntityRef) -> Option<f32> {
         match self.resolve(entity)? {
             Resolved::Own => Some(self.m.head_yaw),
-            Resolved::Live(mob, _) => Some(mob.head_yaw),
+            Resolved::Live(read) => Some(read.mob.head_yaw),
             Resolved::Player => self.w.selected_player().map(|p| p.yaw),
             // `Seen::yaw` is the body's, not the head's.
             Resolved::Seen(_) | Resolved::Dragon(_) | Resolved::Unavailable => None,
@@ -265,7 +275,7 @@ impl GoalCx<'_, '_> {
     fn r_entity_body_yaw(&self, entity: EntityRef) -> Option<f32> {
         match self.resolve(entity)? {
             Resolved::Own if !self.m.removed => Some(self.m.body_yaw),
-            Resolved::Live(mob, _) => Some(mob.body_yaw),
+            Resolved::Live(read) => Some(read.mob.body_yaw),
             Resolved::Player | Resolved::Dragon(_) => entity.body_yaw(self.host),
             _ => None,
         }
@@ -274,7 +284,7 @@ impl GoalCx<'_, '_> {
     fn r_entity_bounding_box(&self, entity: EntityRef) -> Option<[[f64; 3]; 2]> {
         let bounds = match self.resolve(entity)? {
             Resolved::Own => self.m.bounds(self.base),
-            Resolved::Live(mob, base) => mob.bounds(base),
+            Resolved::Live(read) => read.mob.bounds(read.base),
             Resolved::Player => self.w.selected_player().map(|p| p.bounds)?,
             Resolved::Seen(seen) => seen.bounds,
             Resolved::Dragon(info) => info.bounds,
@@ -287,7 +297,7 @@ impl GoalCx<'_, '_> {
     fn r_entity_eye_height(&self, entity: EntityRef) -> Option<f64> {
         match self.resolve(entity)? {
             Resolved::Own => Some(self.m.eye_y(self.base) - self.base.position().y),
-            Resolved::Live(mob, base) => Some(mob.eye_y(base) - base.position().y),
+            Resolved::Live(read) => Some(read.mob.eye_y(read.base) - read.base.position().y),
             Resolved::Player => self.w.selected_player().map(|p| p.eye[1] - p.position.y),
             Resolved::Seen(seen) => Some(seen.eye_y - seen.position.y),
             Resolved::Dragon(info) => Some(info.eye_y - info.position.y),
@@ -302,9 +312,11 @@ impl GoalCx<'_, '_> {
                 Some([self.base.position().x, y, self.base.position().z])
             }
             Resolved::Player => self.w.selected_player().map(|p| p.eye),
-            Resolved::Live(mob, base) => {
-                Some([base.position().x, mob.eye_y(base), base.position().z])
-            }
+            Resolved::Live(read) => Some([
+                read.base.position().x,
+                read.mob.eye_y(read.base),
+                read.base.position().z,
+            ]),
             Resolved::Seen(seen) => Some([seen.position.x, seen.eye_y, seen.position.z]),
             Resolved::Dragon(info) => Some([info.position.x, info.eye_y, info.position.z]),
             Resolved::Unavailable => None,
@@ -322,7 +334,7 @@ impl GoalCx<'_, '_> {
     fn r_entity_on_ground(&self, entity: EntityRef) -> Option<bool> {
         match self.resolve(entity)? {
             Resolved::Own => Some(self.m.ground.on_ground),
-            Resolved::Live(mob, _) => Some(mob.ground.on_ground),
+            Resolved::Live(read) => Some(read.mob.ground.on_ground),
             // Not carried by the snapshot or a player's view.
             _ => None,
         }
@@ -332,15 +344,15 @@ impl GoalCx<'_, '_> {
         match self.resolve(entity)? {
             // The snapshot carries the species, not its type id.
             Resolved::Own => mod_api::__private::resolved_entity_type_key(&self.m.kind.id),
-            Resolved::Live(mob, _) => mod_api::__private::resolved_entity_type_key(&mob.kind.id),
+            Resolved::Live(read) => mod_api::__private::resolved_entity_type_key(&read.mob.kind.id),
             _ => None,
         }
     }
 
     fn r_living_health(&self, living: LivingRef) -> Option<f32> {
         match self.resolve(living.entity())? {
-            Resolved::Own => Some(self.m.health),
-            Resolved::Live(mob, _) => Some(mob.health),
+            Resolved::Own => Some(self.synced.health()),
+            Resolved::Live(read) => Some(read.synced.health()),
             Resolved::Seen(seen) => Some(seen.health),
             // A player's view carries no health.
             _ => None,
@@ -350,7 +362,7 @@ impl GoalCx<'_, '_> {
     fn r_living_max_health(&self, living: LivingRef) -> Option<f32> {
         match self.resolve(living.entity())? {
             Resolved::Own => Some(self.m.attrs.max_health),
-            Resolved::Live(mob, _) => Some(mob.attrs.max_health),
+            Resolved::Live(read) => Some(read.mob.attrs.max_health),
             // Not carried by the snapshot.
             _ => None,
         }
@@ -358,8 +370,8 @@ impl GoalCx<'_, '_> {
 
     fn r_living_alive(&self, living: LivingRef) -> Option<bool> {
         match self.resolve(living.entity())? {
-            Resolved::Own => Some(self.m.alive()),
-            Resolved::Live(mob, _) => Some(mob.alive()),
+            Resolved::Own => Some(self.synced.alive()),
+            Resolved::Live(read) => Some(read.synced.alive()),
             Resolved::Player => self.w.selected_player().map(|p| p.alive),
             Resolved::Seen(seen) => Some(seen.alive),
             Resolved::Dragon(info) => Some(info.alive),
@@ -413,7 +425,8 @@ impl GoalCxBackend for GoalCx<'_, '_> {
         if !super::native_mob_navigation::navigation_move_accepts(at, speed) {
             return false;
         }
-        self.m.nav_move_to(self.base, self.w, at, speed)
+        self.m
+            .nav_move_to(self.base, self.synced, self.w, at, speed)
     }
 
     fn move_to_path(
@@ -428,7 +441,7 @@ impl GoalCxBackend for GoalCx<'_, '_> {
         let nodes: Vec<[f64; 3]> = path.iter().map(|n| [n.x, n.y, n.z]).collect();
         let followed = self
             .m
-            .nav_move_to_supplied(self.base, self.w, &nodes, speed);
+            .nav_move_to_supplied(self.base, self.synced, self.w, &nodes, speed);
         super::native_mob_navigation::supplied_path_refusal(followed)
     }
 
@@ -458,11 +471,12 @@ impl GoalCxBackend for GoalCx<'_, '_> {
                     // mob itself included: the same facts, from the mob in
                     // hand.
                     if !self.m.valid_target(
+                        self.synced,
                         self.w,
                         &mobs::goals::TargetFacts::Mob {
                             id: self.base.id.get(),
                             species: self.m.species(),
-                            alive: self.m.alive(),
+                            alive: self.synced.alive(),
                             invulnerable: self.m.invulnerable_flag,
                             baby: self.m.is_baby(),
                         },
@@ -478,6 +492,7 @@ impl GoalCxBackend for GoalCx<'_, '_> {
                         return false;
                     };
                     if !self.m.valid_target(
+                        self.synced,
                         self.w,
                         &mobs::goals::TargetFacts::Player {
                             alive: p.alive,
@@ -495,6 +510,7 @@ impl GoalCxBackend for GoalCx<'_, '_> {
                     // `asValidTarget` over the snapshot's facts of the target,
                     // the same rule set the write handle asks.
                     if !self.m.valid_target(
+                        self.synced,
                         self.w,
                         &mobs::goals::TargetFacts::Mob {
                             id: seen.id,
@@ -508,26 +524,27 @@ impl GoalCxBackend for GoalCx<'_, '_> {
                     }
                     Some(Who::Mob(seen.id))
                 }
-                Some(Resolved::Live(mob, base)) => {
+                Some(Resolved::Live(read)) => {
                     if !self.m.valid_target(
+                        self.synced,
                         self.w,
                         &mobs::goals::TargetFacts::Mob {
-                            id: base.id.get(),
-                            species: mob.species(),
-                            alive: mob.alive(),
-                            invulnerable: mob.invulnerable_flag,
-                            baby: mob.is_baby(),
+                            id: read.base.id.get(),
+                            species: read.mob.species(),
+                            alive: read.synced.alive(),
+                            invulnerable: read.mob.invulnerable_flag,
+                            baby: read.mob.is_baby(),
                         },
                     ) {
                         return false;
                     }
-                    Some(Who::Mob(base.id.get()))
+                    Some(Who::Mob(read.base.id.get()))
                 }
                 Some(Resolved::Dragon(_) | Resolved::Unavailable) | None => return false,
             },
         };
         matches!(
-            self.m.set_ai_target(self.base, self.w, who),
+            self.m.set_ai_target(self.base, self.synced, self.w, who),
             mobs::TargetChange::Set(_)
         )
     }
@@ -599,7 +616,7 @@ impl BehaviorCxBackend for GoalCx<'_, '_> {
             Resolved::Unavailable => None,
             Resolved::Own
             | Resolved::Player
-            | Resolved::Live(..)
+            | Resolved::Live(_)
             | Resolved::Seen(_)
             | Resolved::Dragon(_) => Some(LivingRef::new(entity)),
         }
@@ -614,7 +631,7 @@ impl BehaviorCxBackend for GoalCx<'_, '_> {
                 Some(Resolved::Own) => Some(Who::Mob(self.base.id.get())),
                 Some(Resolved::Player) => Some(Who::Player),
                 Some(Resolved::Seen(seen)) => Some(Who::Mob(seen.id)),
-                Some(Resolved::Live(_, base)) => Some(Who::Mob(base.id.get())),
+                Some(Resolved::Live(read)) => Some(Who::Mob(read.base.id.get())),
                 Some(Resolved::Dragon(_) | Resolved::Unavailable) | None => return false,
             },
         };
@@ -688,7 +705,7 @@ macro_rules! impl_goal_host {
                 &self,
                 vehicle: Option<(&Mob, &EntityBase)>,
                 vehicle_id: u32,
-                rider: Option<(&Mob, &EntityBase)>,
+                rider: Option<MobRead<'_>>,
                 passenger: EntityRef,
             ) -> Option<[f64; 3]> {
                 self.g
@@ -718,20 +735,15 @@ macro_rules! impl_goal_host {
 
             fn mob_name(
                 &self,
-                mob: &Mob,
-                base: &EntityBase,
-                actor: &Mob,
-                actor_base: &EntityBase,
+                mob: MobRead<'_>,
+                actor: MobRead<'_>,
                 world: &MobWorld<'_>,
             ) -> String {
-                let name =
-                    match self
-                        .g
-                        .mob_team_scoped(&*self.lp, (mob, base), (actor, actor_base), world)
-                    {
-                        Some(team) => team.formatted_name(mob.command_name()),
-                        None => mob.command_name(),
-                    };
+                let command_name = mob.mob.command_name(mob.synced);
+                let name = match self.g.mob_team_scoped(&*self.lp, mob, actor, world) {
+                    Some(team) => team.formatted_name(command_name),
+                    None => command_name,
+                };
                 name.plain()
             }
 
@@ -754,22 +766,17 @@ macro_rules! impl_goal_host {
                     .map_or(0, |p| p.cooldown)
             }
 
-            fn mob_invulnerable_to_damage(
-                &self,
-                mob: &Mob,
-                base: &EntityBase,
-                damage_type: &str,
-            ) -> bool {
+            fn mob_invulnerable_to_damage(&self, mob: MobRead<'_>, damage_type: &str) -> bool {
                 self.g
-                    .mob_query_invulnerable(&*self.lp, mob, base, damage_type)
+                    .mob_query_invulnerable(&*self.lp, mob.mob, mob.base, mob.synced, damage_type)
             }
 
-            fn mob_can_use_portal(&self, mob: &Mob, base: &EntityBase) -> bool {
-                self.g.mob_portal_eligible(&*self.lp, mob, base)
+            fn mob_can_use_portal(&self, mob: MobRead<'_>) -> bool {
+                self.g.mob_portal_eligible(&*self.lp, mob)
             }
 
-            fn mob_is_climbing(&self, mob: &Mob, base: &EntityBase) -> bool {
-                self.g.native_mob_is_climbing(&*self.lp, mob, base)
+            fn mob_is_climbing(&self, mob: MobRead<'_>) -> bool {
+                self.g.native_mob_is_climbing(&*self.lp, mob)
             }
 
             fn mob_attacker_elsewhere(&self, attacker: u32) -> Option<EntityRef> {
@@ -802,25 +809,21 @@ macro_rules! impl_goal_host {
 
             fn mob_target(
                 &self,
-                mob: &Mob,
-                base: &EntityBase,
-                actor: &Mob,
-                actor_base: &EntityBase,
+                mob: MobRead<'_>,
+                actor: MobRead<'_>,
                 world: &MobWorld<'_>,
             ) -> Option<LivingRef> {
-                if mob.species() == mobs::Species::Warden {
-                    let (id, _) = self.g.warden_attack_target(
-                        &*self.lp,
-                        mob,
-                        base,
-                        Some((actor, actor_base, world)),
-                    )?;
+                let base = mob.base;
+                if mob.mob.species() == mobs::Species::Warden {
+                    let (id, _) =
+                        self.g
+                            .warden_attack_target(&*self.lp, mob, Some((actor, world)))?;
                     return Some(LivingRef::new(entity_handle(
                         self.g.common.native_lifecycle.epoch()?,
                         id,
                     )?));
                 }
-                let target = mobs::ai::brain_target(mob, base).unwrap_or(mob.ai.target)?;
+                let target = mobs::ai::brain_target(mob.mob, base).unwrap_or(mob.mob.ai.target)?;
                 match target {
                     Who::Player => {
                         // Preserve the game's per-mob guest binding: the selected
@@ -830,7 +833,7 @@ macro_rules! impl_goal_host {
                         let redirected = world
                             .player_selection
                             .filter(|selection| {
-                                base.id == actor_base.id && selection.has_switched()
+                                base.id == actor.base.id && selection.has_switched()
                             })
                             .and_then(|selection| selection.selected())
                             .map(|player| player.entity_id);
@@ -849,7 +852,6 @@ macro_rules! impl_goal_host {
                             .native_mob_valid_target(
                                 &*self.lp,
                                 mob,
-                                base,
                                 self.g.native_entity_target(&*self.lp, entity)?,
                             )
                             .then(|| self.g.living(&*self.lp, entity))?
@@ -857,22 +859,23 @@ macro_rules! impl_goal_host {
                     Who::Mob(id) => {
                         // Mob tick temporarily lends the list, so the regular game
                         // lookup cannot see it. The disjoint loan holds live mobs.
-                        let (other, _) = if id == base.id.get() {
-                            (mob, base)
+                        let other = if id == base.id.get() {
+                            mob
                         } else {
                             world.live_mobs?.find(id)?
                         };
-                        if other.removed {
+                        if other.mob.removed {
                             return None;
                         }
-                        let valid = mob.valid_target(
+                        let valid = mob.mob.valid_target(
+                            mob.synced,
                             world,
                             &mobs::goals::TargetFacts::Mob {
                                 id,
-                                species: other.species(),
-                                alive: other.alive(),
-                                invulnerable: other.invulnerable_flag,
-                                baby: other.is_baby(),
+                                species: other.mob.species(),
+                                alive: other.synced.alive(),
+                                invulnerable: other.mob.invulnerable_flag,
+                                baby: other.mob.is_baby(),
                             },
                         );
                         let epoch = self.g.common.native_lifecycle.epoch()?;
@@ -893,26 +896,21 @@ macro_rules! impl_goal_host {
             fn entities_team_damage_allowed(
                 &self,
                 entity: EntityRef,
-                entity_mob: Option<(&Mob, &EntityBase)>,
+                entity_mob: Option<MobRead<'_>>,
                 source: EntityRef,
-                source_mob: Option<(&Mob, &EntityBase)>,
-                actor: &Mob,
-                actor_base: &EntityBase,
+                source_mob: Option<MobRead<'_>>,
+                actor: MobRead<'_>,
                 world: &MobWorld<'_>,
             ) -> Option<bool> {
                 let own = match entity_mob {
-                    Some(mob) => self
-                        .g
-                        .mob_team_scoped(&*self.lp, mob, (actor, actor_base), world),
+                    Some(mob) => self.g.mob_team_scoped(&*self.lp, mob, actor, world),
                     None => self.g.native_target_team(
                         &*self.lp,
                         self.g.native_entity_target(&*self.lp, entity)?,
                     )?,
                 };
                 let other = match source_mob {
-                    Some(mob) => self
-                        .g
-                        .mob_team_scoped(&*self.lp, mob, (actor, actor_base), world),
+                    Some(mob) => self.g.mob_team_scoped(&*self.lp, mob, actor, world),
                     None => self.g.native_target_team(
                         &*self.lp,
                         self.g.native_entity_target(&*self.lp, source)?,
@@ -928,6 +926,7 @@ macro_rules! impl_goal_host {
                 goal: &mut Box<dyn mod_api::Goal>,
                 m: &mut Mob,
                 base: &mut EntityBase,
+                synced: MobSyncedRef<'_>,
                 w: &MobWorld<'_>,
                 op: GoalOp,
                 mod_id: &'static str,
@@ -943,6 +942,7 @@ macro_rules! impl_goal_host {
                 let mut gcx = GoalCx {
                     m,
                     base,
+                    synced,
                     w,
                     host: self,
                 };
@@ -975,6 +975,7 @@ macro_rules! impl_goal_host {
                 behavior: &mut Box<dyn mod_api::Behavior>,
                 m: &mut Mob,
                 base: &mut EntityBase,
+                synced: MobSyncedRef<'_>,
                 w: &MobWorld<'_>,
                 op: BehaviorOp,
                 mod_id: &'static str,
@@ -994,6 +995,7 @@ macro_rules! impl_goal_host {
                 let mut gcx = GoalCx {
                     m,
                     base,
+                    synced,
                     w,
                     host: self,
                 };
@@ -1040,6 +1042,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         world: &MobWorld<'_>,
         dimension: &str,
         entity: MobRef,
@@ -1056,6 +1059,7 @@ impl crate::game::ServerGame<'_> {
         let context = GoalCx {
             m: mob,
             base,
+            synced,
             w: &world,
             host: &at,
         };
@@ -1069,6 +1073,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         read: impl FnOnce(&GoalCx<'_, '_>) -> R,
     ) -> R {
         let at = crate::game::server_side::ServerAtRef { g: self, lp };
@@ -1077,6 +1082,7 @@ impl crate::game::ServerGame<'_> {
         read(&GoalCx {
             m: mob,
             base,
+            synced,
             w: &world,
             host: &at,
         })
@@ -1089,6 +1095,7 @@ impl crate::game::ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         mob: &mut Mob,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         world: &MobWorld<'_>,
         is_brain: bool,
         target: Option<Who>,
@@ -1126,6 +1133,7 @@ impl crate::game::ServerGame<'_> {
         let context = GoalCx {
             m: mob,
             base,
+            synced,
             w: world,
             host: &at,
         };
@@ -1156,7 +1164,7 @@ impl crate::game::ServerGame<'_> {
             && selection.get(target.entity().id().get()).is_some()
             && let Some(player) = self.native_entity_target(lp, target.entity())
             && self.native_player_facts(lp, player).is_some()
-            && self.native_mob_valid_target(lp, context.m, context.base, player)
+            && self.native_mob_valid_target(lp, context.own(), player)
             && selection.select(target.entity().id().get())
         {
             return mobs::TargetChange::Set(Some(Who::Player));
@@ -1164,7 +1172,9 @@ impl crate::game::ServerGame<'_> {
         match context.resolve(target.entity()) {
             Some(Resolved::Player) => mobs::TargetChange::Set(Some(Who::Player)),
             Some(Resolved::Own) => mobs::TargetChange::Set(Some(Who::Mob(context.base.id.get()))),
-            Some(Resolved::Live(_, base)) => mobs::TargetChange::Set(Some(Who::Mob(base.id.get()))),
+            Some(Resolved::Live(read)) => {
+                mobs::TargetChange::Set(Some(Who::Mob(read.base.id.get())))
+            }
             Some(Resolved::Seen(seen)) => mobs::TargetChange::Set(Some(Who::Mob(seen.id))),
             Some(Resolved::Dragon(_) | Resolved::Unavailable) | None => mobs::TargetChange::Keep,
         }

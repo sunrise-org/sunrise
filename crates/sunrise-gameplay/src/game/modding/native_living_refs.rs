@@ -9,7 +9,7 @@
 //! refuse with a typed error rather than returning `None`.
 use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of, items::Owner};
 use super::living_attributes::AttributeWrite;
-use super::native_living_flags::{live_mob, live_mob_mut};
+use super::native_living_flags::live_mob;
 use super::native_mob_refs::{mob_body, mob_body_mut, mob_key, mob_row};
 use crate::game::ServerGame;
 use mod_api::Hand;
@@ -26,10 +26,26 @@ use sunrise_items::items::{EntityTypeTags, ItemStack};
 use sunrise_sim::health::{Attack, DamageLevel, HitEffects, Hurting, Knock, NO_ATTACK};
 use sunrise_sim::mobs::Who;
 use sunrise_sim::mobs::{
-    Mob,
+    Mob, MobRead,
     finalize::{self, EquipmentRead},
 };
 use sunrise_world::attributes::Operation;
+
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
+
+/// The mob of wire id `id` beside its base and stored synced slots, removed or not.
+fn mob_read_of(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<MobRead<'_>> {
+    sunrise_sim::mobs::mob_read(
+        &lp.common.lv.bodies.mobs,
+        &lp.common.lv.store,
+        mob_key(lp, id)?,
+    )
+}
+
+/// [`mob_read_of`] for a mob that is not removed.
+fn live_mob_read(lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<MobRead<'_>> {
+    mob_read_of(lp, id).filter(|r| !r.base.is_removed())
+}
 
 /// A player's armour slots (`armor`, head first) by equipment slot.
 pub(in crate::game::server_side) fn armor_index(slot: EquipmentSlot) -> Option<usize> {
@@ -143,6 +159,9 @@ impl ServerGame<'_> {
                 let Some(mut base) = lp.common.lv.store.base(key).copied() else {
                     return false;
                 };
+                let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                    return false;
+                };
                 let knocked = {
                     let plan = self.prepare_knockback_credit(lp, id.get() as i32, None, &NO_ATTACK);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
@@ -155,6 +174,7 @@ impl ServerGame<'_> {
                     lp.common.lv.bodies.mobs.get_mut(key).map(|mob| {
                         mob.knockback(
                             &mut base,
+                            &mut synced,
                             level,
                             strength,
                             x,
@@ -168,6 +188,7 @@ impl ServerGame<'_> {
                     return false;
                 };
                 self.commit_base(lp, key, &base);
+                self.write_back_mob(lp, key, Some(&synced));
                 knocked
             }
             Target::Stand(id) => self.knock_back_armor_stand(lp, id, knock, SOURCE, &NO_ATTACK),
@@ -561,9 +582,8 @@ impl ServerGame<'_> {
                 ))
             }
             Target::Mob(id) => {
-                let m = live_mob(lp, id)?;
-                let (_, base) = mob_row(lp, id)?;
-                Some(self.mob_portal_eligible(lp, m, base))
+                let m = live_mob_read(lp, id)?;
+                Some(self.mob_portal_eligible(lp, m))
             }
             _ => None,
         }
@@ -584,7 +604,11 @@ impl ServerGame<'_> {
         let Target::Mob(id) = self.native_living_read_target(lp, living)? else {
             return None;
         };
-        let m = live_mob(lp, id)?;
+        let sunrise_sim::mobs::MobRead {
+            mob: m,
+            base,
+            synced,
+        } = live_mob_read(lp, id)?;
         let [min, max] = self.entity_bounding_box(lp, target)?;
         let bounds = sunrise_core::geometry::Aabb::new(
             sunrise_core::geometry::Vec3::new(min[0], min[1], min[2]),
@@ -592,8 +616,7 @@ impl ServerGame<'_> {
         );
         let mob_at = crate::game::server_side::ServerAtRef { g: self, lp };
         let w = mob_at.mob_world_base(&[]);
-        let (_, base) = mob_row(lp, id)?;
-        Some(m.melee_reaches(base, &w, bounds))
+        Some(m.melee_reaches(base, synced, &w, bounds))
     }
 
     /// `LivingEntity.canFreeze`: the decision the freeze tick itself runs — a
@@ -722,16 +745,25 @@ impl ServerGame<'_> {
                 .is_some(),
             Some(Target::Mob(id)) => {
                 self.journal_mob_health(lp, id);
-                let Some(m) = live_mob_mut(lp, id) else {
+                let Some(key) = live_mob_read(lp, id).and_then(|_| mob_key(lp, id)) else {
                     return false;
                 };
-                let revived =
-                    m.death_canceled && m.health <= 0.0 && health.min(m.attrs.max_health) > 0.0;
-                m.health = health.clamp(0.0, m.attrs.max_health);
-                m.needs_sync = true;
+                let revived = self.with_mob_turn(lp, key, |t| {
+                    let max = t.mob.attrs.max_health;
+                    let revived =
+                        t.mob.death_canceled && t.synced.health() <= 0.0 && health.min(max) > 0.0;
+                    t.synced.set_health(health.clamp(0.0, max));
+                    t.mob.needs_sync = true;
+                    if revived {
+                        t.mob.death_canceled = false;
+                        t.mob.death_time = 0;
+                    }
+                    revived
+                });
+                let Some(revived) = revived else {
+                    return false;
+                };
                 if revived {
-                    m.death_canceled = false;
-                    m.death_time = 0;
                     self.server.died.remove(&id);
                 }
                 true
@@ -763,10 +795,13 @@ impl ServerGame<'_> {
                 })
                 .is_some(),
             Some(Target::Mob(id)) => {
-                let Some(key) = live_mob(lp, id).and_then(|_| mob_key(lp, id)) else {
+                let Some(key) = live_mob_read(lp, id).and_then(|_| mob_key(lp, id)) else {
                     return false;
                 };
                 let Some(base) = lp.common.lv.store.base(key).copied() else {
+                    return false;
+                };
+                let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
                     return false;
                 };
                 let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
@@ -774,11 +809,13 @@ impl ServerGame<'_> {
                 };
                 m.heal(
                     &base,
+                    &mut synced,
                     &self.common.loop_context,
                     &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     amount,
                 );
                 m.needs_sync = true;
+                self.write_back_mob(lp, key, Some(&synced));
                 true
             }
             _ => false,
@@ -996,8 +1033,8 @@ impl ServerGame<'_> {
         let body = match target {
             // A removed mob still lends what it wears.
             Target::Mob(id) => {
-                let (mob, base) = mob_row(lp, id)?;
-                sunrise_sim::health::LivingBody::Mob(mob, base)
+                let sunrise_sim::mobs::MobRead { mob, base, synced } = mob_read_of(lp, id)?;
+                sunrise_sim::health::LivingBody::Mob(mob, base, synced)
             }
             target => self.native_living_body(lp, target)?,
         };
@@ -1232,6 +1269,9 @@ impl ServerGame<'_> {
             let Some(at) = mob_row(lp, id).map(|(_, base)| base.position()) else {
                 return false;
             };
+            let Some(silent) = mob_read_of(lp, id).map(|r| r.synced.silent()) else {
+                return false;
+            };
             let Some(mob) = mob_body_mut(lp, id) else {
                 return false;
             };
@@ -1254,7 +1294,7 @@ impl ServerGame<'_> {
             }
             if changed && !mob.first_tick {
                 let sound = equippable.as_ref().and_then(|(equip_slot, sound)| {
-                    (!mob.silent && *equip_slot as usize == slot as usize)
+                    (!silent && *equip_slot as usize == slot as usize)
                         .then(|| {
                             super::dispenser::equip_sound(mob, *equip_slot, Some(sound.clone()))
                         })

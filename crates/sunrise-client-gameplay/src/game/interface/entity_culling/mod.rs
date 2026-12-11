@@ -443,7 +443,7 @@ mod precheck_envelope_tests {
     use sunrise_client::mobs::render;
     use sunrise_client::mobs_render::{ClientMobData, ClientMobModels, ClientMobRender};
     use sunrise_core::geometry::Vec3;
-    use sunrise_sim::mobs::{Mob, MobTypes, Species};
+    use sunrise_sim::mobs::{Mob, MobSyncedWork, MobTypes, Species};
     use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
 
     #[test]
@@ -496,11 +496,14 @@ mod precheck_envelope_tests {
                     }
                     _ => mob.extra.size,
                 };
+                let mut synced = MobSyncedWork::for_mob(&mob, None);
                 if sample % 3 == 1 {
-                    mob.custom_name = Some("Dinnerbone".into());
+                    synced.set_custom_name(Some(sunrise_sim::store::synced::types::SlotComponent(
+                        sunrise_core::nbt::Tag::String("Dinnerbone".into()),
+                    )));
                 }
                 for partial in [0.0, 0.4, 1.0] {
-                    let bounds = mob_render_bounds(&mob, &models, base.position())
+                    let bounds = mob_render_bounds(&mob, synced.read(), &models, base.position())
                         .unwrap_or_else(|| panic!("missing visual for {}", kind.id));
                     let lo = bounds.min_position();
                     let hi = bounds.max_position();
@@ -510,6 +513,7 @@ mod precheck_envelope_tests {
                     render::render_with(
                         &mob,
                         &base,
+                        synced.read(),
                         partial,
                         camera,
                         &|_| Some([0.0, 0.0, 1.0, 1.0]),

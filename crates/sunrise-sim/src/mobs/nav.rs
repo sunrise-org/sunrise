@@ -2,7 +2,7 @@
 //! amphibious variants: path creation, waypoint following, corner cutting,
 //! stuck detection and path timeouts.
 use super::{
-    Mob, MobWorld,
+    Mob, MobSyncedRef, MobWorld,
     path::{Evaluator, Finder, Path, PathMob, PathNode, PathType},
 };
 use crate::items::BlockTagFlags;
@@ -148,7 +148,7 @@ fn comfortable_fall_distance(f: f32) -> i32 {
     (f + 3.0).floor() as i32
 }
 impl Mob {
-    pub fn path_mob(&self, base: &EntityBase) -> PathMob {
+    pub fn path_mob(&self, base: &EntityBase, synced: MobSyncedRef<'_>) -> PathMob {
         if let Some(redirect) = &self.ai.navigation_redirect {
             return redirect.body.clone();
         }
@@ -159,7 +159,7 @@ impl Mob {
             on_ground: self.ground.on_ground,
             in_water: self.fluids.in_water,
             max_up_step: self.kind.step_height as f32,
-            max_fall_distance: self.max_fall_distance(),
+            max_fall_distance: self.max_fall_distance(synced),
             malus: self.ai.malus,
             can_float: self.ai.nav.can_float,
             can_open_doors: self.ai.nav.can_open_doors,
@@ -171,14 +171,14 @@ impl Mob {
     /// `Mob.getMaxFallDistance` (normal difficulty), with `Creeper`'s
     /// override: a creeper that has a target falls by its own health, so a
     /// full-health one walks off a 22-block drop instead of 3.
-    pub(crate) fn max_fall_distance(&self) -> i32 {
+    pub(crate) fn max_fall_distance(&self, synced: MobSyncedRef<'_>) -> i32 {
         if self.ai.target.is_none() {
             return comfortable_fall_distance(0.0);
         }
         if self.species() == super::Species::Creeper {
-            return comfortable_fall_distance(self.health - 1.0);
+            return comfortable_fall_distance(synced.health() - 1.0);
         }
-        let mut sacrifice = (self.health - self.attrs.max_health * 0.33) as i32;
+        let mut sacrifice = (synced.health() - self.attrs.max_health * 0.33) as i32;
         sacrifice -= 4;
         comfortable_fall_distance(sacrifice.max(0) as f32)
     }
@@ -318,6 +318,7 @@ impl Mob {
     pub(super) fn create_path_raw(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         targets: &[[i32; 3]],
         reach: i32,
@@ -335,7 +336,7 @@ impl Mob {
         {
             return Some(path.clone());
         }
-        let pm = self.path_mob(base);
+        let pm = self.path_mob(base, synced);
         let max_visited =
             (self.ai.nav.max_visited_nodes as f32 * self.ai.nav.max_visited_multiplier) as i32;
         let finder = Finder::new(w, &pm, self.ai.nav.evaluator());
@@ -351,6 +352,7 @@ impl Mob {
     pub fn create_path_to(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         mut p: [i32; 3],
         reach: i32,
@@ -370,24 +372,26 @@ impl Mob {
             _ => {}
         }
         let max = self.max_path_length();
-        self.create_path_raw(base, w, &[p], reach, max)
+        self.create_path_raw(base, synced, w, &[p], reach, max)
     }
     /// PathNavigation.createPath(Set<BlockPos>, reach): the nearest of
     /// several targets, without the ground surface search.
     pub(crate) fn create_path_to_any(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         targets: &[[i32; 3]],
         reach: i32,
     ) -> Option<Path> {
         let max = self.max_path_length();
-        self.create_path_raw(base, w, targets, reach, max)
+        self.create_path_raw(base, synced, w, targets, reach, max)
     }
     /// PathNavigation.createPath(Entity, reach).
     pub(crate) fn create_path_to_entity(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         at: [f64; 3],
         reach: i32,
@@ -397,7 +401,7 @@ impl Mob {
             at[1].floor() as i32,
             at[2].floor() as i32,
         ];
-        self.create_path_to(base, w, p, reach)
+        self.create_path_to(base, synced, w, p, reach)
     }
     /// `PathNavigation.moveTo(Path, speed)`: `trimPath` runs before the
     /// node count is checked, so a path the trim empties is refused.
@@ -441,6 +445,7 @@ impl Mob {
     pub fn nav_move_to_supplied(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         nodes: &[[f64; 3]],
         speed: f64,
@@ -463,17 +468,23 @@ impl Mob {
             dist_to_target: 0.0,
             reached: true,
         };
-        self.classify_path_nodes(base, w, &mut path);
+        self.classify_path_nodes(base, synced, w, &mut path);
         self.nav_move_to_path(base, w, Some(path), speed)
     }
     /// Classify every node of a supplied path, through this mob's navigation
     /// evaluator and the world's cached classification. The result is
     /// information for the follower (the corner-cut rule), never a filter.
-    fn classify_path_nodes(&self, base: &EntityBase, w: &MobWorld, path: &mut Path) {
+    fn classify_path_nodes(
+        &self,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        path: &mut Path,
+    ) {
         if path.nodes.is_empty() {
             return;
         }
-        let body = self.path_mob(base);
+        let body = self.path_mob(base, synced);
         let finder = Finder::new(w, &body, self.ai.nav.evaluator());
         for node in &mut path.nodes {
             node.kind = finder.path_type_at(node.x, node.y, node.z);
@@ -483,6 +494,7 @@ impl Mob {
     pub fn nav_move_to(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         at: [f64; 3],
         speed: f64,
@@ -492,18 +504,19 @@ impl Mob {
             at[1].floor() as i32,
             at[2].floor() as i32,
         ];
-        let path = self.create_path_to(base, w, p, 1);
+        let path = self.create_path_to(base, synced, w, p, 1);
         self.nav_move_to_path(base, w, path, speed)
     }
     pub(crate) fn nav_move_to_entity(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         at: [f64; 3],
         reach: i32,
         speed: f64,
     ) -> bool {
-        let path = self.create_path_to_entity(base, w, at, reach);
+        let path = self.create_path_to_entity(base, synced, w, at, reach);
         if self.ai.nav.kind == NavKind::WallClimber && path.is_none() {
             // WallClimberNavigation.moveTo(Entity): climb straight towards it.
             self.ai.nav.climb_to = Some([
@@ -520,7 +533,7 @@ impl Mob {
         self.ai.nav.path = None;
     }
     /// `PathNavigation.recomputePath`.
-    fn recompute_path(&mut self, base: &EntityBase, w: &MobWorld) {
+    fn recompute_path(&mut self, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
         if w.game_time - self.ai.nav.time_last_recompute <= 20
             || !self.can_update_path(w.rides.vehicle(base.id.get()).is_some())
         {
@@ -528,7 +541,7 @@ impl Mob {
         } else if let Some(t) = self.ai.nav.target_pos {
             self.ai.nav.path = None;
             let reach = self.ai.nav.reach_range;
-            self.ai.nav.path = self.create_path_to(base, w, t, reach);
+            self.ai.nav.path = self.create_path_to(base, synced, w, t, reach);
             self.ai.nav.time_last_recompute = w.game_time;
             self.ai.nav.delayed_recompute = false;
         }
@@ -585,25 +598,25 @@ impl Mob {
         self.ai.nav.pending_recompute = true;
     }
     /// Tick the private field while goal access is redirected to the vehicle.
-    pub fn nav_tick(&mut self, base: &EntityBase, w: &MobWorld) {
+    pub fn nav_tick(&mut self, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
         let mut redirect = self.ai.navigation_redirect.take();
         if let Some(r) = &mut redirect {
             std::mem::swap(&mut self.ai.nav, &mut r.own);
         }
-        self.tick_own_navigation(base, w);
+        self.tick_own_navigation(base, synced, w);
         if let Some(r) = &mut redirect {
             std::mem::swap(&mut self.ai.nav, &mut r.own);
         }
         self.ai.navigation_redirect = redirect;
     }
     /// PathNavigation.tick.
-    fn tick_own_navigation(&mut self, base: &EntityBase, w: &MobWorld) {
+    fn tick_own_navigation(&mut self, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
         self.ai.nav.tick += 1;
         if std::mem::take(&mut self.ai.nav.pending_recompute) {
-            self.recompute_path(base, w);
+            self.recompute_path(base, synced, w);
         }
         if self.ai.nav.delayed_recompute {
-            self.recompute_path(base, w);
+            self.recompute_path(base, synced, w);
         }
         if self.ai.nav.kind == NavKind::WallClimber && self.ai.nav.is_done() {
             if let Some(t) = self.ai.nav.climb_to {
@@ -992,12 +1005,20 @@ mod tests {
         crate::mobs::world::with_test_world(&[], |_, types| {
             let kind = std::sync::Arc::new(types.types["minecraft:creeper"].clone());
             let mut m = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-            assert_eq!(m.max_fall_distance(), 3, "no target");
+            assert_eq!(m.max_fall_distance(m.synced.read()), 3, "no target");
             m.ai.target = Some(crate::mobs::Who::Player);
-            m.health = 20.0;
-            assert_eq!(m.max_fall_distance(), 22, "full health, has a target");
-            m.health = 4.0;
-            assert_eq!(m.max_fall_distance(), 6, "hurt, has a target");
+            m.synced.set_health(20.0);
+            assert_eq!(
+                m.max_fall_distance(m.synced.read()),
+                22,
+                "full health, has a target"
+            );
+            m.synced.set_health(4.0);
+            assert_eq!(
+                m.max_fall_distance(m.synced.read()),
+                6,
+                "hurt, has a target"
+            );
         });
     }
 
@@ -1044,6 +1065,7 @@ mod supplied_path_tests {
             assert!(m.ai.nav.is_done(), "no path");
             assert!(m.mob.nav_move_to_supplied(
                 &m.base,
+                m.synced.read(),
                 w,
                 &[[0.5, 64.0, 0.5], [1.9, 64.0, 0.5], [2.9, 64.0, 0.5]],
                 0.75
@@ -1067,7 +1089,7 @@ mod supplied_path_tests {
             );
             for (index, x) in [0.5, 1.5, 2.5].into_iter().enumerate() {
                 crate::mobs::set_base_position(&mut m.base, Vec3::new(x, 64.0, 0.5));
-                m.mob.nav_tick(&m.base, w);
+                m.mob.nav_tick(&m.base, m.synced.read(), w);
                 assert_eq!(m.ai.nav.path.as_ref().unwrap().next, index + 1);
             }
             assert_eq!(m.ai.nav.path.as_ref().unwrap().next, 3);
@@ -1084,10 +1106,13 @@ mod supplied_path_tests {
         with_test_world(&[], |w, types| {
             let mut m = crate::mobs::TestMob::new(1, cow(types), Vec3::new(0.5, 64.0, 0.5), 0.0);
             m.ground.on_ground = true;
-            assert!(
-                m.mob
-                    .nav_move_to_supplied(&m.base, w, &[[1.0e9, 1.0e9, 1.0e9]], 0.5)
-            );
+            assert!(m.mob.nav_move_to_supplied(
+                &m.base,
+                m.synced.read(),
+                w,
+                &[[1.0e9, 1.0e9, 1.0e9]],
+                0.5
+            ));
             assert!(
                 m.ai.nav.path.as_ref().is_some_and(|p| p.nodes[0]
                     == PathNode {
@@ -1127,6 +1152,7 @@ mod supplied_path_tests {
                 m.ground.on_ground = true;
                 assert!(m.mob.nav_move_to_supplied(
                     &m.base,
+                    m.synced.read(),
                     w,
                     &[[0.5, 64.0, 0.5], [1.5, 64.0, 0.5], [2.5, 64.0, 0.5]],
                     0.5
@@ -1163,6 +1189,7 @@ mod supplied_path_tests {
                 m.ground.on_ground = true;
                 assert!(m.mob.nav_move_to_supplied(
                     &m.base,
+                    m.synced.read(),
                     w,
                     &[[0.5, 63.0, 0.5], [1.5, 63.0, 0.5], [2.5, 63.0, 0.5]],
                     0.5
@@ -1213,6 +1240,7 @@ mod supplied_path_tests {
                 m.ai.nav.avoid_sun = true;
                 assert!(m.mob.nav_move_to_supplied(
                     &m.base,
+                    m.synced.read(),
                     w,
                     &[
                         [0.5, 64.0, 0.5],
@@ -1245,10 +1273,13 @@ mod supplied_path_tests {
             let mut m = crate::mobs::TestMob::new(1, cow(types), Vec3::new(0.5, 64.0, 0.5), 0.0);
             m.ground.on_ground = true;
             let nodes: Vec<[f64; 3]> = (0..20).map(|x| [f64::from(x) + 0.5, 64.0, 0.5]).collect();
-            assert!(m.mob.nav_move_to_supplied(&m.base, w, &nodes, 0.5));
+            assert!(
+                m.mob
+                    .nav_move_to_supplied(&m.base, m.synced.read(), w, &nodes, 0.5)
+            );
             // A block on the path changed: the tick asks for a recompute.
             m.queue_path_recompute();
-            m.mob.nav_tick(&m.base, w);
+            m.mob.nav_tick(&m.base, m.synced.read(), w);
             let path = m.ai.nav.path.as_ref().expect("the supplied path is kept");
             assert_eq!(path.nodes.len(), 20);
             assert_eq!(path.target, [19, 64, 0]);
@@ -1281,19 +1312,21 @@ mod supplied_path_tests {
                     crate::mobs::TestMob::new(1, cow(types), Vec3::new(0.5, 64.0, 0.5), 0.0);
                 m.ground.on_ground = true;
                 assert!(
-                    m.mob.nav_move_to(&m.base, w, [10.5, 64.0, 0.5], 1.0),
+                    m.mob
+                        .nav_move_to(&m.base, m.synced.read(), w, [10.5, 64.0, 0.5], 1.0),
                     "the search found a path"
                 );
                 assert_eq!(m.ai.nav.path.as_ref().unwrap().target, [10, 64, 0]);
                 assert!(m.mob.nav_move_to_supplied(
                     &m.base,
+                    m.synced.read(),
                     w,
                     &[[0.5, 64.0, 2.5], [1.5, 64.0, 2.5], [2.5, 64.0, 2.5]],
                     0.5
                 ));
                 assert_eq!(m.ai.nav.path.as_ref().unwrap().target, [2, 64, 2]);
                 m.queue_path_recompute();
-                m.mob.nav_tick(&m.base, w);
+                m.mob.nav_tick(&m.base, m.synced.read(), w);
                 let path = m.ai.nav.path.as_ref().expect("a search ran in its place");
                 assert_eq!(path.target, [10, 64, 0], "to the last searched target");
                 assert!(m.ai.nav.is_in_progress());
@@ -1311,9 +1344,12 @@ mod supplied_path_tests {
             m.ground.on_ground = true;
             m.ai.speed = 0.3;
             let nodes: Vec<[f64; 3]> = (0..200).map(|x| [f64::from(x) + 0.5, 64.0, 0.5]).collect();
-            assert!(m.mob.nav_move_to_supplied(&m.base, w, &nodes, 0.5));
+            assert!(
+                m.mob
+                    .nav_move_to_supplied(&m.base, m.synced.read(), w, &nodes, 0.5)
+            );
             for _ in 0..=100 {
-                m.mob.nav_tick(&m.base, w);
+                m.mob.nav_tick(&m.base, m.synced.read(), w);
             }
             assert!(m.ai.nav.stuck, "the 100-tick check found no progress");
             assert!(m.ai.nav.path.is_none(), "the stuck check dropped the path");
@@ -1333,6 +1369,7 @@ mod supplied_path_tests {
             m.ai.speed = 0.5;
             assert!(m.mob.nav_move_to_supplied(
                 &m.base,
+                m.synced.read(),
                 w,
                 &[[50.5, 64.0, 0.5], [51.5, 64.0, 0.5]],
                 0.5
@@ -1378,6 +1415,7 @@ mod supplied_path_tests {
                 assert!(
                     m.mob.nav_move_to_supplied(
                         &m.base,
+                        m.synced.read(),
                         w,
                         &[[i32::MAX as f64, 64.0, i32::MAX as f64]],
                         0.5
@@ -1397,7 +1435,7 @@ mod supplied_path_tests {
                 );
                 // The follow arithmetic reads the same extreme block: one tick
                 // classifies nothing new and must not overflow either.
-                m.mob.nav_tick(&m.base, w);
+                m.mob.nav_tick(&m.base, m.synced.read(), w);
                 assert!(m.ai.nav.path.is_some(), "the path survives its follow tick");
                 assert!(!m.ai.nav.is_done(), "the node is still to reach");
             },
@@ -1417,6 +1455,7 @@ mod supplied_path_tests {
             assert!(
                 m.mob.nav_move_to_supplied(
                     &m.base,
+                    m.synced.read(),
                     w,
                     &[[i32::MAX as f64, 64.0, i32::MAX as f64]],
                     0.5
@@ -1434,7 +1473,7 @@ mod supplied_path_tests {
                 PathType::Open,
                 "a fly classifier classified the extreme node itself"
             );
-            m.mob.nav_tick(&m.base, w);
+            m.mob.nav_tick(&m.base, m.synced.read(), w);
             assert!(m.ai.nav.path.is_some(), "the path survives its follow tick");
             assert!(!m.ai.nav.is_done(), "the node is still to reach");
         });

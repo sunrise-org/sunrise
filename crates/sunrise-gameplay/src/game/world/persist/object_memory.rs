@@ -7,6 +7,7 @@ use sunrise_core::{
     random::{EntityRandom, LegacyRandom},
 };
 use sunrise_gameplay_common::game::resident_state::LevelBodies;
+use sunrise_sim::mobs::{MobSyncedWork, mob_synced_ref};
 use sunrise_sim::store::{
     base::EntityBase,
     codec::{BaseCodec as _, EntityBaseCodec, FamilyCodec as _},
@@ -166,8 +167,8 @@ impl crate::game::ServerGame<'_> {
         uuid: [i32; 4],
         random: LegacyRandom,
         deferred: bool,
-    ) -> Option<(EntityBase, ColdBase, Mob)> {
-        let (base, mob) = if deferred {
+    ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
+        let (base, mob, synced) = if deferred {
             let kind = self
                 .common
                 .res
@@ -181,14 +182,14 @@ impl crate::game::ServerGame<'_> {
                 entity_nbt::position(tag).unwrap_or(Vec3::ZERO),
                 DEFAULT_MAX_AIR,
             );
-            let mob = entity_nbt::mob_from_nbt_deferred(
+            let (mob, synced) = entity_nbt::mob_from_nbt_deferred(
                 tag,
                 kind,
                 &mut base,
                 self.common.pack.assets.registry,
                 random,
             );
-            (base, mob)
+            (base, mob, synced)
         } else {
             entity_nbt::mob_from_nbt_with_random(
                 tag,
@@ -200,19 +201,31 @@ impl crate::game::ServerGame<'_> {
         };
         let (base, cold) =
             Self::loaded_mob_parts(tag, id, base, uuid, EntityRandom::own(mob.random.clone()))?;
-        Some((base, cold, mob))
+        Some((base, cold, mob, synced))
     }
 
     /// Admit a decoded body into the level's store with its synced slots published; a refused one leaves no record behind.
     fn admit_loaded_object(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
+        parts: (EntityBase, ColdBase),
+        bounds: Aabb,
+        insert: impl FnOnce(&mut LevelBodies, EntityKey),
+    ) -> Option<EntityKey> {
+        let body = FamilyBody::for_kind(parts.0.kind);
+        self.admit_loaded_with_body(lp, parts, body, bounds, insert)
+    }
+
+    /// [`Self::admit_loaded_object`] for a family body the caller already filled (a loaded mob's installed synced slots).
+    fn admit_loaded_with_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         (base, cold): (EntityBase, ColdBase),
+        body: FamilyBody,
         bounds: Aabb,
         insert: impl FnOnce(&mut LevelBodies, EntityKey),
     ) -> Option<EntityKey> {
         let id = base.id.get();
-        let body = FamilyBody::for_kind(base.kind);
         let Some(key) =
             entity_io::admit_loaded_body(self, lp, base, cold, bounds, body, &[], true, insert)
         else {
@@ -797,8 +810,15 @@ impl crate::game::ServerGame<'_> {
         let (own, fresh) = sunrise_sim::mobs::living_random();
         let uuid = uuid.unwrap_or(fresh);
         let id = self.server.next_entity;
-        let (base, cold, mob) = self.decode_loaded_mob(&tag, id, uuid, own, false)?;
-        let id = self.install_loaded_mob(lp, id, (base, cold, mob, uuid), tag, mount, finalize)?;
+        let (base, cold, mob, synced) = self.decode_loaded_mob(&tag, id, uuid, own, false)?;
+        let id = self.install_loaded_mob(
+            lp,
+            id,
+            (base, cold, mob, synced, uuid),
+            tag,
+            mount,
+            finalize,
+        )?;
         self.load_passengers(lp, id, riders);
         Some(id)
     }
@@ -807,14 +827,20 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        (mut base, cold, mut m, uuid): (EntityBase, ColdBase, Mob, [i32; 4]),
+        (mut base, cold, mut m, mut synced, uuid): (
+            EntityBase,
+            ColdBase,
+            Mob,
+            MobSyncedWork,
+            [i32; 4],
+        ),
         tag: Tag,
         mount: Option<u32>,
         finalize: bool,
     ) -> Option<u32> {
         base.id = EntityId::new(id)?;
         self.resolve_loaded_profession(&base, &mut m);
-        entity_nbt::read_mob_variants(&mut m, &tag, self.world_variants());
+        entity_nbt::read_mob_variants(&m, &mut synced, &tag, self.world_variants());
         if sunrise_sim::mobs::camel::is_camel(m.species()) {
             sunrise_sim::mobs::camel::finish_load(&mut m, self.level_data.game_time);
         }
@@ -840,13 +866,14 @@ impl crate::game::ServerGame<'_> {
             && self.common.is_logical_server()
             && self.common.native_lifecycle.epoch().is_some();
         m.extra.passenger = mount.is_some();
-        let (base, cold, mut m, rides) = if finalize {
+        let (mut base, mut cold, mut m, synced, rides) = if finalize {
             let at = base.position();
             let difficulty = self.common.local_difficulty(&lp.common, [at.x, at.y, at.z]);
             let mut new_mob = NewMob {
                 base,
                 cold,
                 mob: m,
+                synced,
                 rides: Vec::new(),
             };
             self.finalize_plain(
@@ -855,19 +882,27 @@ impl crate::game::ServerGame<'_> {
                 &difficulty,
                 sunrise_sim::mobs::spawn_rules::Reason::Structure,
             );
-            (new_mob.base, new_mob.cold, new_mob.mob, new_mob.rides)
+            (
+                new_mob.base,
+                new_mob.cold,
+                new_mob.mob,
+                new_mob.synced,
+                new_mob.rides,
+            )
         } else {
-            (base, cold, m, Vec::new())
+            (base, cold, m, synced, Vec::new())
         };
         sunrise_sim::mobs::armor::prepare(&m, self.common.motion.attributes());
         let bounds = m.bounds_at(base.position());
-        if m.health <= 0.0 {
+        if synced.health() <= 0.0 {
             // A saved dying body has already passed die; loading only resumes tickDeath.
             self.server.died.insert(id);
         }
         self.remember(lp, id, Some(uuid), tag);
         self.bind_saved_entity_attachments(lp, id, &mut m.attachment_lifetime);
-        let key = self.admit_loaded_object(lp, (base, cold), bounds, |bodies, key| {
+        let mut body = FamilyBody::for_kind(base.kind);
+        synced.install(&m, &mut base, &mut cold, &mut body);
+        let key = self.admit_loaded_with_body(lp, (base, cold), body, bounds, |bodies, key| {
             bodies.mobs.insert(key, m);
         })?;
         self.flush_resident_mob_parts(lp, id);
@@ -1003,7 +1038,10 @@ impl crate::game::ServerGame<'_> {
         let anger = self.mob_at(lp, object).extra.anger;
         if sunrise_sim::mobs::persistent_anger(self.mob_at(lp, object).species()) {
             let game_time = self.level_data.game_time;
-            sunrise_sim::mobs::settle_anger_end(self.mob_at_mut(lp, object), game_time);
+            let lv = &mut lp.common.lv;
+            let synced = mob_synced_ref(&lv.store, object).expect("mob object synced slots");
+            let mob = lv.bodies.mobs.get_mut(object).expect("mob object slot");
+            sunrise_sim::mobs::settle_anger_end(mob, synced, game_time);
         } else {
             self.mob_at_mut(lp, object).extra.anger_end = if anger > 0 {
                 self.level_data.game_time + i64::from(anger)
@@ -1046,6 +1084,7 @@ impl crate::game::ServerGame<'_> {
         entity_nbt::write_mob(
             self.mob_at(lp, object),
             lp.common.lv.store.base(object).expect("mob base"),
+            mob_synced_ref(&lp.common.lv.store, object).expect("mob object synced slots"),
             &mut out,
             Some(self.common.pack.assets.registry),
             |other| {

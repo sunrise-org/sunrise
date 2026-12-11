@@ -65,11 +65,15 @@ impl ServerGame<'_> {
                 .collect();
             for key in sniffers {
                 let lv = &lp.common.lv;
-                let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+                let (Some(m), Some(base), Some(synced)) = (
+                    lv.bodies.mobs.get(key),
+                    lv.store.base(key),
+                    sunrise_sim::mobs::mob_synced_ref(&lv.store, key),
+                ) else {
                     continue;
                 };
                 let pos = base.position();
-                if !m.alive()
+                if !synced.alive()
                     || !players
                         .iter()
                         .any(|p| pos.distance_squared(p.position) <= 32.0 * 32.0)

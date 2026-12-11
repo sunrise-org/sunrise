@@ -5,7 +5,7 @@ pub(crate) mod allay_owner_damage_tests {
     use sunrise_core::geometry::Vec3;
     use sunrise_gameplay::game::native_entity_refs::tests::with_game_at;
     use sunrise_gameplay_common::game::chat_common::ChatCommonGameExt1;
-    use sunrise_sim::mobs::{Damage, Mob};
+    use sunrise_sim::mobs::{Damage, Mob, MobSyncedWork};
     use sunrise_sim::store::{
         base::{DEFAULT_MAX_AIR, EntityBase},
         cold::ColdBase,
@@ -56,10 +56,11 @@ pub(crate) mod allay_owner_damage_tests {
                         let id = next_id;
                         next_id += 1;
                         let mut mob = Mob::new(kind.clone(), 0.0);
-                        mob.no_ai = true;
                         mob.extra.tame = liked.is_some();
                         mob.extra.owner = liked;
-                        assert_eq!((mob.health, mob.hurt_time), (20.0, 0));
+                        let mut synced = MobSyncedWork::for_mob(&mob, None);
+                        synced.set_no_ai(true);
+                        assert_eq!((synced.health(), mob.hurt_time), (20.0, 0));
                         let base = EntityBase::new(
                             EntityId::new(id).unwrap(),
                             mob.kind.type_key,
@@ -67,7 +68,8 @@ pub(crate) mod allay_owner_damage_tests {
                             Vec3::new(22.5, 101.0, 22.5),
                             DEFAULT_MAX_AIR,
                         );
-                        let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+                        let key =
+                            game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
                         let source = Damage::player([20.5, 102.0, 20.5]);
                         let accepted = if melee {
                             game.hurt_by_player(lp, key, 2.0, source).0
@@ -81,7 +83,9 @@ pub(crate) mod allay_owner_damage_tests {
                         let expected = liked != Some(actual);
                         assert_eq!(accepted, expected, "melee={melee}, liked={liked:?}");
                         let landed = lp.common.lv.bodies.mobs.get(key).unwrap();
-                        assert_eq!(landed.health, if expected { 18.0 } else { 20.0 });
+                        let landed_synced =
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+                        assert_eq!(landed_synced.health(), if expected { 18.0 } else { 20.0 });
                         assert_eq!(landed.extra.owner, liked);
                         assert_eq!(game.level_data.game_time, before);
                     }
@@ -152,13 +156,14 @@ pub(crate) mod datapack_damage_tests {
                 ));
                 assert_eq!(lp.common.lv.bodies.crystals.iter().len(), 0);
                 assert_eq!(
-                    lp.common
-                        .lv
-                        .bodies
-                        .mobs
-                        .get(entity_key(lp, 1).unwrap())
-                        .unwrap()
-                        .health,
+                    sunrise_sim::mobs::mob_read(
+                        &lp.common.lv.bodies.mobs,
+                        &lp.common.lv.store,
+                        entity_key(lp, 1).unwrap()
+                    )
+                    .unwrap()
+                    .synced
+                    .health(),
                     10.0,
                     "no blast"
                 );
@@ -175,8 +180,12 @@ pub(crate) mod datapack_damage_tests {
                 assert_eq!(lp.common.lv.bodies.crystals.iter().len(), 0);
                 assert!(
                     entity_key(lp, 1)
-                        .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-                        .is_none_or(|pig| pig.health < 10.0),
+                        .and_then(|key| sunrise_sim::mobs::mob_read(
+                            &lp.common.lv.bodies.mobs,
+                            &lp.common.lv.store,
+                            key
+                        ))
+                        .is_none_or(|pig| pig.synced.health() < 10.0),
                     "the crystal's blast"
                 );
 

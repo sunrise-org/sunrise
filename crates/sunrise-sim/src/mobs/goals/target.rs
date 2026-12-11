@@ -141,7 +141,7 @@ pub fn target_continue(st: &mut TargetState, must_see: bool, m: &mut Mob, cx: &m
     if !t.alive
         || !t.can_be_seen_as_enemy
         || (t.is_player && t.creative)
-        || m.spares_target(cx.w, who)
+        || m.spares_target(cx.synced.read(), cx.w, who)
     {
         return false;
     }
@@ -159,7 +159,7 @@ pub fn target_continue(st: &mut TargetState, must_see: bool, m: &mut Mob, cx: &m
             }
         }
     }
-    m.set_ai_target(cx.base, cx.w, Some(who));
+    m.set_ai_target(cx.base, cx.synced.read(), cx.w, Some(who));
     true
 }
 impl Goal for NearestTarget {
@@ -194,7 +194,7 @@ impl Goal for NearestTarget {
         // to TargetGoal.canContinueToUse and canAttack.
         match &self.prey {
             Prey::Player => {
-                if m.can_target_player(cx.base, cx.w, range, true) {
+                if m.can_target_player(cx.base, cx.synced.read(), cx.w, range, true) {
                     self.found = Some(Who::Player);
                 }
             }
@@ -233,12 +233,12 @@ impl Goal for NearestTarget {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, self.found);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, self.found);
         self.target_goal.unseen = 0;
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
     }
 }
 /// HurtByTargetGoal (optionally alerting others of the same species).
@@ -347,7 +347,7 @@ impl Goal for HurtByTarget {
             && t.can_be_seen_as_enemy
             && !(t.is_player && t.creative)
             // HurtByTargetGoal.canUse ends with canAttack(lastHurtByMob).
-            && !m.spares_target(cx.w, by)
+            && !m.spares_target(cx.synced.read(), cx.w, by)
             // TargetGoal.canAttack: Mob.isWithinHome(target.blockPosition()).
             && m.within_home_at(t.position)
     }
@@ -360,7 +360,7 @@ impl Goal for HurtByTarget {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, m.ai.last_hurt_by);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, m.ai.last_hurt_by);
         self.timestamp = m.ai.last_hurt_by_time;
         self.st.unseen_memory = 300;
         self.st.unseen = 0;
@@ -421,12 +421,12 @@ impl Goal for HurtByTarget {
             }
         }
         if cub {
-            m.set_ai_target(cx.base, cx.w, None);
+            m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
         }
     }
     #[inline]
     fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.set_ai_target(cx.base, cx.w, None);
+        m.set_ai_target(cx.base, cx.synced.read(), cx.w, None);
     }
 }
 /// What an AvoidEntityGoal flees from.
@@ -446,7 +446,7 @@ pub struct AvoidEntity {
     pub when: Option<fn(&Mob) -> bool>,
     /// Extra condition on the player or mob avoided (`AvoidEntityGoal`'s
     /// predicate: a sneaking player, a tame wolf).
-    pub player_when: Option<fn(&Mob, &super::PlayerView) -> bool>,
+    pub player_when: Option<fn(&Mob, MobSyncedRef<'_>, &super::PlayerView) -> bool>,
     pub seen_when: Option<fn(&Seen) -> bool>,
     from: Vec3,
     /// The mob being avoided (`toAvoid`), when it is one.
@@ -470,7 +470,10 @@ impl AvoidEntity {
         self.when = Some(f);
         self
     }
-    pub fn player_when(mut self, f: fn(&Mob, &super::PlayerView) -> bool) -> Self {
+    pub fn player_when(
+        mut self,
+        f: fn(&Mob, MobSyncedRef<'_>, &super::PlayerView) -> bool,
+    ) -> Self {
         self.player_when = Some(f);
         self
     }
@@ -490,11 +493,11 @@ impl AvoidEntity {
         let max = f64::from(self.max_dist);
         if matches!(self.what, Avoid::Player) {
             let wanted = cx.w.selected_player().is_none_or(|p| {
-                self.player_when.is_none_or(|f| f(m, p))
+                self.player_when.is_none_or(|f| f(m, cx.synced.read(), p))
                     && (p.position.y - cx.base.position().y).abs() <= max + 3.0
             });
             // `can_target_player` refuses a player in Peaceful (`spares_players`).
-            if !wanted || !m.can_target_player(cx.base, cx.w, max, true) {
+            if !wanted || !m.can_target_player(cx.base, cx.synced.read(), cx.w, max, true) {
                 return None;
             }
             return cx.w.selected_player().map(|p| p.position);
@@ -555,6 +558,7 @@ impl Goal for AvoidEntity {
         self.from = from;
         let path = m.create_path_to(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [
                 pos[0].floor() as i32,

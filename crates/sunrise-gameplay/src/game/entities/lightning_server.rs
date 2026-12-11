@@ -1,4 +1,7 @@
 use super::{commands::Target, minecarts_server::CartHit};
+use crate::game::server_side::creatures_server::borrowed_tick::{
+    lend_mob_synced, mob_read, mob_synced_ref,
+};
 use mod_api::EntityId;
 use sunrise_core::{
     fast_hash::FxHashMap,
@@ -211,7 +214,7 @@ impl crate::game::ServerGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter(|(_, m)| m.alive())
+            .filter(|(key, _)| mob_synced_ref(&lp.common.lv.store, *key).is_some_and(|s| s.alive()))
             .filter_map(|(key, _)| lp.common.lv.store.base(key))
             .map(|base| {
                 let p = base.position();
@@ -573,14 +576,16 @@ impl crate::game::ServerGame<'_> {
             .bodies
             .mobs
             .iter()
-            .filter(|(_, m)| m.alive())
-            .filter_map(|(key, m)| Some((m, store.base(key)?)))
-            .filter(|(_, base)| !hit.contains(&base.id.get()))
-            .filter(|(_, base)| {
+            .filter_map(|(key, m)| {
+                let synced = mob_synced_ref(store, key).filter(|s| s.alive())?;
+                Some((m, store.base(key)?, synced))
+            })
+            .filter(|(_, base, _)| !hit.contains(&base.id.get()))
+            .filter(|(_, base, _)| {
                 let p = base.position();
                 in_viewer_box(at, [p.x, p.y, p.z])
             })
-            .map(|(m, base)| self.mob_entity(lp, m, base))
+            .map(|(m, base, synced)| self.mob_entity(lp, m, base, synced))
             .collect();
         // The item entities in the box are viewers too (`getEntities` is every entity).
         let mut viewers = viewers;
@@ -777,12 +782,14 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             let id = base.id.get();
-            let Some(mob) = lp.common.lv.bodies.mobs.get(key).filter(|m| m.alive()) else {
+            let Some(mob) = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                .filter(|m| m.synced.alive())
+            else {
                 continue;
             };
-            struck.push(self.mob_entity(lp, mob, &base));
+            struck.push(self.mob_entity(lp, mob.mob, &base, mob.synced));
             // LivingConversionEvent.Pre: a canceled conversion leaves the mob to the lightning's fire and damage, as `super.thunderHit`.
-            let outcome = match mob.species() {
+            let outcome = match mob.mob.species() {
                 Species::Pig if !peaceful => Some("minecraft:zombified_piglin"),
                 Species::Villager if !peaceful => Some("minecraft:witch"),
                 _ => None,
@@ -809,6 +816,9 @@ impl crate::game::ServerGame<'_> {
             let Some(mut base) = lp.common.lv.store.base(key).copied() else {
                 continue;
             };
+            let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                continue;
+            };
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 continue;
             };
@@ -830,6 +840,7 @@ impl crate::game::ServerGame<'_> {
                 Species::Turtle => {
                     m.damage(
                         &mut base,
+                        &mut synced,
                         crate::game::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &sunrise_sim::health::NO_ATTACK,
@@ -840,6 +851,7 @@ impl crate::game::ServerGame<'_> {
                         damage,
                     );
                     self.commit_base(lp, key, &base);
+                    self.write_back_mob(lp, key, Some(&synced));
                     self.finish_mob_damage_at(lp, key);
                     continue;
                 }
@@ -862,12 +874,13 @@ impl crate::game::ServerGame<'_> {
             if !m.mod_fire_immune {
                 m.fire_ticks += 1;
                 if m.fire_ticks == 0 {
-                    m.ignite_for_ticks(160);
+                    m.ignite_for_ticks(&mut synced, 160);
                 }
             }
 
             m.damage(
                 &mut base,
+                &mut synced,
                 crate::game::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &sunrise_sim::health::NO_ATTACK,
@@ -878,6 +891,7 @@ impl crate::game::ServerGame<'_> {
                 damage,
             );
             self.commit_base(lp, key, &base);
+            self.write_back_mob(lp, key, Some(&synced));
             self.finish_mob_damage_at(lp, key);
         }
         for entity in powered {

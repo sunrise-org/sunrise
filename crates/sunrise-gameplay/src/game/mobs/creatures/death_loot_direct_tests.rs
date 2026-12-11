@@ -17,8 +17,9 @@ fn a_blast_records_the_entity_that_went_off() {
                          lp: &mut crate::game::server_side::ServerTurn,
                          id: u32,
                          source: ExplosionSource| {
-                let mut target = sunrise_sim::mobs::Mob::new(pig.clone(), 0.0);
-                target.health = 1000.0;
+                let target = sunrise_sim::mobs::Mob::new(pig.clone(), 0.0);
+                let mut synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&target, None);
+                synced.set_health(1000.0);
                 let base = EntityBase::new(
                     mod_api::EntityId::new(id).unwrap(),
                     target.kind.type_key,
@@ -26,7 +27,8 @@ fn a_blast_records_the_entity_that_went_off() {
                     sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5),
                     DEFAULT_MAX_AIR,
                 );
-                let key = game.admit_new_mob(lp, base, ColdBase::new(), target);
+                let key =
+                    game.admit_new_mob_with_synced(lp, base, ColdBase::new(), target, &synced);
                 game.server_explode_from(
                     lp,
                     [0.5, 64.5, 2.0],

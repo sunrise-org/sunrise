@@ -303,7 +303,11 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
             for invalid in ["dead", "removed", "riding", "wrong_id", "empty", "zero"] {
                 let zombie = setup(game, lp, &probe, "minecraft:zombie", 42);
                 match invalid {
-                    "dead" => lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().health = 0.0,
+                    "dead" => game
+                        .with_mob_synced(lp, zombie, |w| {
+                            w.set_health(0.0);
+                        })
+                        .unwrap(),
                     "removed" => assert!(game.entity(lp, 42).unwrap().remove(
                         &mut ServerAt { g: game, lp },
                         mod_api::RemovalReason::Discarded
@@ -324,7 +328,10 @@ fn actual_item_interact_mob_fallback_priority_and_filters_isolated() {
                 assert!(probe.calls.lock().unwrap().is_empty(), "{invalid}");
             }
             let zombie = setup(game, lp, &probe, "minecraft:zombie", 42);
-            lp.common.lv.bodies.mobs.get_mut(zombie).unwrap().health = 0.0;
+            game.with_mob_synced(lp, zombie, |w| {
+                w.set_health(0.0);
+            })
+            .unwrap();
             assert!(!game.interact_entity(lp, None).unwrap());
             assert!(probe.calls.lock().unwrap().is_empty());
 

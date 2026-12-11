@@ -160,6 +160,7 @@ fn displaced_elders(xs: &[f64]) -> Option<Vec<(bool, Option<[i32; 3]>)>> {
                 &mut m.mob,
                 &mut Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w,
                     level: &mut test_level.level(),
                     events: &mut events,
@@ -167,13 +168,7 @@ fn displaced_elders(xs: &[f64]) -> Option<Vec<(bool, Option<[i32; 3]>)>> {
             );
             m.set_position(Vec3::new(x, 62.0, 0.5));
             m.previous = m.base.position();
-            crate::mobs::ai::tick(
-                &mut m.mob,
-                &mut m.base,
-                w,
-                &mut test_level.level(),
-                &mut events,
-            );
+            crate::mobs::ai::tick(&mut m.turn(), w, &mut test_level.level(), &mut events);
             out.push((
                 m.ai.goals.is_running("MoveTowardsRestriction"),
                 m.ai.nav.target_pos,

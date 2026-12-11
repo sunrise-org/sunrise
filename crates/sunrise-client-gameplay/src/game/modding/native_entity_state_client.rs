@@ -171,7 +171,7 @@ impl crate::game::ClientGame<'_> {
         entity: EntityRef,
     ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
-            Body::Mob(mob) => mob.sitting(),
+            Body::Mob(mob, _) => mob.sitting(),
             Body::Player(_) | Body::Other(_) => None,
         }
     }
@@ -230,13 +230,11 @@ impl crate::game::ClientGame<'_> {
         let target = self.native_client_entity_target(lp, entity)?;
         let left = match target {
             Target::Player => self.client.settings.main_hand_left,
-            Target::Mob(_) => lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(self.client_live_key(entity)?)?
-                .main_arm_left(),
+            Target::Mob(_) => sunrise_sim::mobs::mob_synced_ref(
+                &self.client.replica_store,
+                self.client_live_key(entity)?,
+            )?
+            .main_arm_left(),
             Target::Stand(_) | Target::Dragon(_) => false,
             _ => return None,
         };
@@ -308,7 +306,7 @@ impl crate::game::ClientGame<'_> {
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => player_pose(p.pose),
-                Body::Mob(m) => POSES[synced_pose(m) as usize],
+                Body::Mob(m, _) => POSES[synced_pose(m) as usize],
                 Body::Other(_) => POSES[0],
             },
         )
@@ -333,7 +331,7 @@ impl crate::game::ClientGame<'_> {
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(player) => player.sprinting,
-                Body::Mob(mob) => mob.extra.sprinting,
+                Body::Mob(_, synced) => synced.sprinting(),
                 Body::Other(_) => false,
             },
         )
@@ -346,7 +344,7 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(player) => Some(player.is_in_lava()),
-            Body::Mob(mob) => Some(mob.fluids.in_lava),
+            Body::Mob(mob, _) => Some(mob.fluids.in_lava),
             Body::Other(Target::General(_)) => Some(
                 lp.common
                     .lv

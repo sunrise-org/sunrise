@@ -10,7 +10,7 @@
 //! random of its own, seeded with the brain's `shuffle_seed` when it is
 //! built.
 use super::{
-    Mob, MobEvent, MobWorld, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     brain::{Timed, living_near},
     path::{Path, PathNode},
     sniffer,
@@ -450,7 +450,7 @@ pub fn set_transport_cooldown(m: &mut Mob, ticks: i32) {
 /// longer ticks. A running mod behavior stops with its `stop` callback,
 /// as `Brain.stopAll` reaches every running behavior's (#824); the
 /// vanilla entries keep the port's own state reset.
-pub fn grown_up(m: &mut Mob, base: &mut EntityBase, w: &MobWorld<'_>) {
+pub fn grown_up(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld<'_>) {
     let Some(b) = m.extra.animal_brain.as_deref_mut() else {
         return;
     };
@@ -458,7 +458,7 @@ pub fn grown_up(m: &mut Mob, base: &mut EntityBase, w: &MobWorld<'_>) {
     for e in list.iter_mut() {
         if let B::Mod(mod_e) = &mut e.b {
             if mod_e.running() {
-                mod_e.do_stop(m, base, w);
+                mod_e.do_stop(m, base, synced, w);
             }
             mod_e.reset();
         } else {
@@ -520,6 +520,7 @@ pub fn lock_gaze(m: &mut Mob, partner: u32) {
 pub struct Bx<'a, 'w, 'l> {
     pub w: &'a MobWorld<'w>,
     pub base: &'a mut EntityBase,
+    pub synced: &'a mut MobSyncedWork,
     pub level: &'a mut DamageLevel<'l>,
     pub events: &'a mut Vec<MobEvent>,
     pub now: i64,
@@ -540,17 +541,19 @@ impl Bx<'_, '_, '_> {
 pub fn tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
-    let _ = tick_until_birth(m, base, w, level, events, false);
+    let _ = tick_until_birth(m, base, synced, w, level, events, false);
 }
 
 /// `Brain.tick` then `updateActivity` (from `customServerAiStep`).
 pub(super) fn tick_until_birth(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -563,11 +566,12 @@ pub(super) fn tick_until_birth(
     }
     // forgetOutdatedMemories
     mem(m).tick();
-    tick_sensors(m, base, w, level.damage_tags());
+    tick_sensors(m, base, synced.read(), w, level.damage_tags());
     let mut list = std::mem::take(&mut brain_mut(m).list);
     let mut cx = Bx {
         w,
         base,
+        synced,
         level,
         events,
         now: w.game_time,
@@ -588,6 +592,7 @@ pub(super) struct BrainBreed(usize);
 pub(super) fn resume_after_birth(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -598,6 +603,7 @@ pub(super) fn resume_after_birth(
         &mut Bx {
             w,
             base,
+            synced,
             level,
             events,
             now: w.game_time,
@@ -630,7 +636,7 @@ fn tick_running(
         }
     }
     brain_mut(m).list = list;
-    update_activity(m, cx.base, cx.w);
+    update_activity(m, cx.base, cx.synced.read(), cx.w);
     m.ai.panicking = is_panicking(m);
     if m.species() == Species::Axolotl {
         m.extra.axolotl.playing_dead = mem(m)
@@ -644,13 +650,13 @@ fn tick_running(
 
 /// `SnifferAi.updateActivity` / `HappyGhastAi.updateActivity`:
 /// `setActiveActivityToFirstValid`.
-fn update_activity(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
+fn update_activity(m: &mut Mob, base: &mut EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     if brain_mut(m).kind == Kind::Axolotl {
         let target = mem(m).attack_target.value();
         let clearing = brain_mut(m).activity == Act::Fight
             && mem(m).play_dead_ticks.present()
             && target.is_some();
-        let change = clearing.then(|| w.change_target(m, base, true, None));
+        let change = clearing.then(|| w.change_target(m, base, synced, true, None));
         update_axolotl_activity(brain_mut(m));
         if let Some(change) = change {
             let target = match change {
@@ -710,6 +716,7 @@ const EXPLORED_MAX: usize = 20;
 fn tick_sensors(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     tags: &sunrise_game_data::tags::TagGeneration,
 ) {
@@ -741,7 +748,7 @@ fn tick_sensors(
                 mem(m).nearest_visible_adult.set_opt(found);
             }
             Sensor::HurtBy => sense_hurt(m, w, tags),
-            Sensor::Players => sense_players(m, base, w),
+            Sensor::Players => sense_players(m, base, synced, w),
             Sensor::Tempting => sense_tempting(m, base, w),
             Sensor::AdultAnyType => sense_adult(m, base, w),
         }
@@ -818,7 +825,7 @@ fn visible_contains(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> b
     listed && visible_test(m, base, w, who)
 }
 /// `PlayerSensor`.
-fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn sense_players(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
         .selected_player()
@@ -832,7 +839,7 @@ fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     let attackable: Vec<Who> = visible
         .iter()
         .copied()
-        .filter(|_| m.can_target_player(base, w, range, true))
+        .filter(|_| m.can_target_player(base, synced, w, range, true))
         .collect();
     let mm = mem(m);
     mm.nearest_players.set_list(players);
@@ -1203,7 +1210,7 @@ impl B {
                 let Ok(random) = cx.level.random() else {
                     return false;
                 };
-                e.try_start(m, cx.base, cx.w, random, cx.now)
+                e.try_start(m, cx.base, cx.synced.read(), cx.w, random, cx.now)
             }
             B::PlayDead(t) => {
                 if !m.fluids.in_water
@@ -1217,7 +1224,7 @@ impl B {
                 }
                 mem(m).walk_target.clear();
                 mem(m).look_target.clear();
-                m.add_effect("minecraft:regeneration", 200, 0);
+                m.add_effect(cx.synced, "minecraft:regeneration", 200, 0);
                 true
             }
             B::Swim(t) => {
@@ -1672,7 +1679,7 @@ impl B {
                 }
             }
             B::Gate(g) => g.tick_or_stop(m, cx),
-            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.w, cx.now),
+            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.synced.read(), cx.w, cx.now),
             B::Swim(t) => {
                 if t.timed_out(now) || !swim_condition(m) {
                     self.do_stop(m, cx);
@@ -1792,7 +1799,7 @@ impl B {
                     let listened_birth = cx.w.asks_live_birth(m.species());
                     if !listened_birth {
                         m.extra.in_love = 0;
-                        super::finalize::set_age(m, cx.base, 6000, Some(cx.w));
+                        super::finalize::set_age(m, cx.base, cx.synced, 6000, Some(cx.w));
                     }
                     cx.events.push(MobEvent::Breed {
                         parent: cx.base.id.get(),
@@ -1879,7 +1886,7 @@ impl B {
             }
             B::Digging(t) => {
                 let ok = mem(m).sniffer_digging.present()
-                    && can_dig(m, cx.base, cx.w)
+                    && can_dig(m, cx.base, cx.synced.read(), cx.w)
                     && m.extra.in_love <= 0;
                 if t.timed_out(now) || !ok {
                     self.do_stop(m, cx);
@@ -1934,7 +1941,7 @@ impl B {
             B::AxolotlAction { .. } => {}
             B::PlayDead(t) => t.running = false,
             B::Gate(g) => g.do_stop(m, cx),
-            B::Mod(e) => e.do_stop(m, cx.base, cx.w),
+            B::Mod(e) => e.do_stop(m, cx.base, cx.synced.read(), cx.w),
             B::Swim(t) | B::DoNothing(t) => t.running = false,
             B::AnimalPanic { t, .. } => {
                 t.running = false;
@@ -2018,7 +2025,7 @@ impl B {
             }
             B::Searching(t) => {
                 t.running = false;
-                if can_dig(m, cx.base, cx.w) && can_sniff(m) {
+                if can_dig(m, cx.base, cx.synced.read(), cx.w) && can_sniff(m) {
                     mem(m).sniffer_digging.set(true);
                 }
                 let mm = mem(m);
@@ -2033,7 +2040,7 @@ impl B {
                 t.running = false;
                 let finished = t.timed_out(now);
                 transition(m, cx, sniffer::IDLING);
-                if finished && let Some(p) = dig_position(m, cx.base, cx.w) {
+                if finished && let Some(p) = dig_position(m, cx.base, cx.synced.read(), cx.w) {
                     let mm = mem(m);
                     mm.sniffer_sniffing_target.set(p);
                     mm.walk_target.set(WalkTarget {
@@ -2097,7 +2104,7 @@ fn compute_path(
     let Some(target) = walk.target.block(cx.w) else {
         return false;
     };
-    *path = m.create_path_to(cx.base, cx.w, target, 0);
+    *path = m.create_path_to(cx.base, cx.synced.read(), cx.w, target, 0);
     *speed = walk.speed;
     if reached(cx.base, cx.w, walk) {
         mem(m).cant_reach_walk_target_since.clear();
@@ -2130,7 +2137,7 @@ fn compute_path(
                 step[1].floor() as i32,
                 step[2].floor() as i32,
             ];
-            *path = m.create_path_to(cx.base, cx.w, p, 0);
+            *path = m.create_path_to(cx.base, cx.synced.read(), cx.w, p, 0);
             return path.is_some();
         }
     }
@@ -2196,7 +2203,7 @@ fn breed_partner(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<Who> {
 /// `Sniffer.transitionTo`: the state and its sound (`this.playSound`, muted by silence).
 pub(crate) fn transition(m: &mut Mob, cx: &mut Bx, to: u8) {
     let p = cx.base.position();
-    let (at, silent) = ([p.x, p.y, p.z], m.silent);
+    let (at, silent) = ([p.x, p.y, p.z], cx.synced.silent());
     let sound = |n: &'static str, p: f32| (!silent).then_some(MobEvent::Sound(n, at, 1.0, p));
     match to {
         sniffer::FEELING_HAPPY => cx.events.extend(sound("entity.sniffer.happy", 1.0)),
@@ -2230,16 +2237,22 @@ fn can_sniff(m: &Mob) -> bool {
         && m.extra.leash.is_none()
 }
 /// `Sniffer.canDig(BlockPos)`: diggable, unexplored and reachable.
-fn can_dig_at(m: &mut Mob, base: &EntityBase, w: &MobWorld, p: [i32; 3]) -> bool {
+fn can_dig_at(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    p: [i32; 3],
+) -> bool {
     w.has_tag(
         "minecraft:sniffer_diggable_block",
         w.block_name(p[0], p[1], p[2]),
     ) && !m.extra.positions.contains(&p)
-        && m.create_path_to(base, w, p, 1)
+        && m.create_path_to(base, synced, w, p, 1)
             .is_some_and(|path| path.reached)
 }
 /// `Sniffer.canDig()`.
-fn can_dig(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
+fn can_dig(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) -> bool {
     if is_panicking(m)
         || is_tempted(m)
         || m.is_baby()
@@ -2250,11 +2263,16 @@ fn can_dig(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
         return false;
     }
     let head = sniffer::head_block(m, base);
-    can_dig_at(m, base, w, [head[0], head[1] - 1, head[2]])
+    can_dig_at(m, base, synced, w, [head[0], head[1] - 1, head[2]])
 }
 /// `Sniffer.calculateDigPosition`: the first of five ever wider land
 /// positions whose block below can be dug.
-fn dig_position(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<[i32; 3]> {
+fn dig_position(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> Option<[i32; 3]> {
     for idx in 0..5 {
         let Some(p) = m.land_random_pos(base, w, 10 + 2 * idx, 3) else {
             continue;
@@ -2264,7 +2282,7 @@ fn dig_position(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<[i32; 3]
             p[1].floor() as i32 - 1,
             p[2].floor() as i32,
         ];
-        if can_dig_at(m, base, w, below) {
+        if can_dig_at(m, base, synced, w, below) {
             return Some(below);
         }
     }
@@ -2619,7 +2637,7 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                 return false;
             }
             let super::TargetChange::Set(Some(target)) =
-                cx.w.change_target(m, cx.base, true, Some(target))
+                cx.w.change_target(m, cx.base, cx.synced.read(), true, Some(target))
             else {
                 return false;
             };
@@ -2644,7 +2662,8 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                         Who::Player => true,
                     };
             if (tired || !valid)
-                && let super::TargetChange::Set(next) = cx.w.change_target(m, cx.base, true, None)
+                && let super::TargetChange::Set(next) =
+                    cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
             {
                 if next != Some(target) {
                     super::axolotl::on_stop_attacking(m, cx.base, cx.w, target, cx.events);
@@ -2662,7 +2681,7 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
             if cx
                 .w
                 .target_info(target)
-                .is_some_and(|t| m.within_melee_range(cx.base, cx.w, &t))
+                .is_some_and(|t| m.within_melee_range(cx.base, cx.synced.read(), cx.w, &t))
                 && visible_contains(m, cx.base, cx.w, target)
             {
                 mem(m).walk_target.clear();
@@ -2689,7 +2708,7 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                 || !cx
                     .w
                     .target_info(target)
-                    .is_some_and(|t| m.within_melee_range(cx.base, cx.w, &t))
+                    .is_some_and(|t| m.within_melee_range(cx.base, cx.synced.read(), cx.w, &t))
             {
                 return false;
             }
@@ -2700,6 +2719,7 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                 target,
                 &mut super::goals::Cx {
                     base: &mut *cx.base,
+                    synced: &mut *cx.synced,
                     w: cx.w,
                     level: cx.level,
                     events: cx.events,
@@ -2713,7 +2733,9 @@ fn axolotl_action(m: &mut Mob, cx: &mut Bx, action: AxolotlAction, until: &mut i
                 return false;
             }
             if matches!(action, EraseAttackBreeding) {
-                if let super::TargetChange::Set(next) = cx.w.change_target(m, cx.base, true, None) {
+                if let super::TargetChange::Set(next) =
+                    cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
+                {
                     mem(m).attack_target.set_opt(next);
                     m.ai.target = next;
                 }
@@ -3393,9 +3415,13 @@ mod brain_tick_count_tests {
                         Vec3::new(0.5, 80.0, 0.5),
                         0.0,
                     );
-                    let TestMob { mob: m, base } = &mut test_mob;
+                    let TestMob {
+                        mob: m,
+                        base,
+                        synced,
+                    } = &mut test_mob;
                     if baby {
-                        crate::mobs::finalize::set_baby(m, base, true);
+                        crate::mobs::finalize::set_baby(m, base, synced, true);
                         assert!(m.is_baby(), "{kind}");
                     }
                     ensure_brain(m, base);
@@ -3405,7 +3431,10 @@ mod brain_tick_count_tests {
                     let mut fixture = crate::health::TestLevel::new(0);
                     let mut events = Vec::new();
                     for tick in 1..=3 {
-                        assert!(m.tick(base, w, &mut fixture.level(), &mut events), "{kind}");
+                        assert!(
+                            m.tick(base, synced, w, &mut fixture.level(), &mut events),
+                            "{kind}"
+                        );
                         assert_eq!(
                             mem(m).sniff_cooldown.ttl(),
                             100 - tick,

@@ -18,7 +18,10 @@ impl ServerGame<'_> {
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return false;
         };
-        if !sheep_dye::interact(m, &mut stack, false) {
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+            return false;
+        };
+        if !sheep_dye::interact(m, synced, &mut stack, false) {
             return false;
         }
         self.play_mob_bound_sound(lp, key, "minecraft:item.dye.use", 7, 1.0, 1.0, true);

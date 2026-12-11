@@ -88,6 +88,13 @@ impl SideOps for crate::game::server_side::ServerState {
     ) -> Option<&'a EntityBase> {
         lp.common.lv.store.base(key)
     }
+    fn side_mob_synced<'a>(
+        lp: &'a crate::game::server_side::ServerTurn,
+        _game: &'a Self::Game<'_>,
+        key: EntityKey,
+    ) -> Option<sunrise_sim::mobs::MobSyncedRef<'a>> {
+        sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+    }
     fn side_entity_key_of_wire(
         lp: &crate::game::server_side::ServerTurn,
         game: &Self::Game<'_>,

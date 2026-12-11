@@ -209,7 +209,8 @@ mod tests {
             }
             fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
                 m.extra.followers = cx.w.others.len() as i32;
-                m.health = cx.level.random().unwrap().next_int_bound(1000).unwrap() as f32;
+                cx.synced
+                    .set_health(cx.level.random().unwrap().next_int_bound(1000).unwrap() as f32);
             }
         }
         with_resident_game(|game| {
@@ -231,6 +232,7 @@ mod tests {
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
                             base,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                             &rides,
                             game.level.player_uuid,
                             game.items(),
@@ -240,6 +242,12 @@ mod tests {
                 let key = entity_key(lp, 99).unwrap();
                 let mut mob = lp.common.lv.bodies.mobs.remove(key).unwrap();
                 let mut base = *lp.common.lv.store.base(key).unwrap();
+                let mut synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                    &base,
+                    lp.common.lv.store.cold(key).unwrap(),
+                    lp.common.lv.store.body(key).unwrap(),
+                )
+                .unwrap();
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
@@ -254,6 +262,7 @@ mod tests {
                     let world = at.mob_world_base(&snapshot);
                     let mut cx = Cx {
                         base: &mut base,
+                        synced: &mut synced,
                         w: &world,
                         level: &mut level,
                         events: &mut events,
@@ -263,6 +272,7 @@ mod tests {
                 mob.ai.goals = selector;
                 lp.common.lv.bodies.mobs.insert(key, mob);
                 game.commit_base(lp, key, &base);
+                game.with_mob_synced(lp, key, |w| *w = synced);
                 let mut expected = lp.common.lv.world.random.get().clone();
                 let draw = expected.next_int_bound(1000).unwrap();
                 let next = expected.next_int_bound(1000).unwrap();
@@ -279,7 +289,9 @@ mod tests {
                     2
                 );
                 assert_eq!(
-                    lp.common.lv.bodies.mobs.get(key).unwrap().health,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .health(),
                     draw as f32
                 );
                 assert_eq!(
@@ -328,6 +340,7 @@ mod tests {
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
                             base,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                             &rides,
                             game.level.player_uuid,
                             game.items(),
@@ -337,10 +350,17 @@ mod tests {
                 snapshot.push(sunrise_gameplay_common::game::creatures::seen(
                     &mob,
                     &base,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                     &rides,
                     game.level.player_uuid,
                     game.items(),
                 ));
+                let mut synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                    &base,
+                    lp.common.lv.store.cold(key).unwrap(),
+                    lp.common.lv.store.body(key).unwrap(),
+                )
+                .unwrap();
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
@@ -355,6 +375,7 @@ mod tests {
                     let world = at.mob_world_base(&snapshot);
                     let mut cx = Cx {
                         base: &mut base,
+                        synced: &mut synced,
                         w: &world,
                         level: &mut level,
                         events: &mut events,
@@ -365,6 +386,7 @@ mod tests {
                 mob.ai.goals = selector;
                 lp.common.lv.bodies.mobs.insert(key, mob);
                 game.commit_base(lp, key, &base);
+                game.with_mob_synced(lp, key, |w| *w = synced);
                 assert_eq!(
                     handle.remove_goal(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
@@ -373,7 +395,11 @@ mod tests {
                     Some(1)
                 );
                 let key = entity_key(lp, 100).unwrap();
-                assert!(lp.common.lv.bodies.mobs.get(key).unwrap().ai.aggressive);
+                assert!(
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .aggressive()
+                );
                 assert_eq!(
                     lp.common.lv.bodies.mobs.get(key).unwrap().ai.target,
                     Some(Who::Player)
@@ -418,6 +444,7 @@ mod tests {
                         sunrise_gameplay_common::game::creatures::seen(
                             m,
                             base,
+                            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                             &rides,
                             game.level.player_uuid,
                             game.items(),
@@ -427,10 +454,17 @@ mod tests {
                 snapshot.push(sunrise_gameplay_common::game::creatures::seen(
                     &mob,
                     &base,
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap(),
                     &rides,
                     game.level.player_uuid,
                     game.items(),
                 ));
+                let mut synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                    &base,
+                    lp.common.lv.store.cold(key).unwrap(),
+                    lp.common.lv.store.body(key).unwrap(),
+                )
+                .unwrap();
                 let mut test_level = sunrise_sim::health::TestLevel::new(0);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
@@ -445,6 +479,7 @@ mod tests {
                     let world = at.mob_world_base(&snapshot);
                     let mut context = Cx {
                         base: &mut base,
+                        synced: &mut synced,
                         w: &world,
                         level: &mut level,
                         events: &mut events,
@@ -459,6 +494,7 @@ mod tests {
                 mob.ai.goals = selector;
                 lp.common.lv.bodies.mobs.insert(key, mob);
                 game.commit_base(lp, key, &base);
+                game.with_mob_synced(lp, key, |w| *w = synced);
                 assert_eq!(
                     follower.remove_goal(
                         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },

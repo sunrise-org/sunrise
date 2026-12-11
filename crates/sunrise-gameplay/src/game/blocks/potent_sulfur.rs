@@ -118,7 +118,7 @@ impl ServerGame<'_> {
                 return false;
             };
             let at = base.position();
-            mob.alive()
+            sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
                 && can_be_reached_by_noxious_gas(
                     &level,
                     source,
@@ -291,7 +291,9 @@ impl ServerGame<'_> {
                 let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
                     continue;
                 };
-                if !mob.alive() {
+                if !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .is_some_and(|s| s.alive())
+                {
                     continue;
                 }
                 // Entity.checkFallDistanceAccumulation.

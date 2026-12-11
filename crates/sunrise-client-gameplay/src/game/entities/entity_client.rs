@@ -8,7 +8,7 @@ use sunrise_gameplay_common::game::{
     minecarts::Minecart,
 };
 use sunrise_sim::entities::{ArmorStand, Cushion, ItemEntity, ItemFrame, Painting};
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedRef};
 use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::family::Family;
 use sunrise_sim::store::key::EntityKey;
@@ -22,6 +22,7 @@ pub(in crate::game) trait RenderEntityBounds {
 #[cfg(feature = "client")]
 pub(in crate::game) fn mob_render_bounds(
     mob: &Mob,
+    synced: MobSyncedRef<'_>,
     models: &sunrise_client::mobs_render::ClientMobModels,
     at: Vec3,
 ) -> Option<Aabb> {
@@ -41,7 +42,7 @@ pub(in crate::game) fn mob_render_bounds(
     let mut horizontal = (width * 2.0).max(height * 1.5).max(3.5);
     let mut vertical_below = height * 3.0 + 0.5;
     let mut vertical_above = vertical_below;
-    if mob.species() == Species::Illusioner && mob.is_invisible() {
+    if mob.species() == Species::Illusioner && synced.invisible() {
         use sunrise_sim::mobs::illusioner;
         // Mirror images scatter up to `MAX_HORIZONTAL_SCATTER` in +/-X/Z and up to
         // `MAX_VERTICAL_SCATTER` above the body (+Y only), plus wobble on each axis.
@@ -316,8 +317,11 @@ impl ClientGame<'_> {
                     let Some(base) = store.base(key) else {
                         continue;
                     };
+                    let Some(synced) = sunrise_sim::mobs::mob_synced_ref(store, key) else {
+                        continue;
+                    };
                     if m.bounds(base).intersects(area) {
-                        let cand = m.solid_candidate(base, self);
+                        let cand = m.solid_candidate(base, synced, self);
                         if solids.accepts(&cand, || None) {
                             each(&cand, Some(key));
                         }
@@ -338,8 +342,11 @@ impl ClientGame<'_> {
                     let Some(base) = store.base(key) else {
                         continue;
                     };
+                    let Some(synced) = sunrise_sim::mobs::mob_synced_ref(store, key) else {
+                        continue;
+                    };
                     if !m.removed && m.bounds(base).intersects(area) {
-                        let cand = m.solid_candidate(base, self);
+                        let cand = m.solid_candidate(base, synced, self);
                         if solids.accepts(&cand, || {
                             self.client_boat_collision_root(
                                 base.id.get(),

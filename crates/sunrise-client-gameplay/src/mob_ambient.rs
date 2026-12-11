@@ -6,16 +6,22 @@ use std::f32::consts::PI;
 use sunrise_client::mobs::{Mob, MobEvent, Species, bee};
 use sunrise_core::geometry::trig::Mth;
 use sunrise_core::random::RandomSource;
+use sunrise_sim::mobs::MobSyncedRef;
 use sunrise_sim::store::base::EntityBase;
 
 /// `Enderman.aiStep`, `Endermite.aiStep` and `Blaze.aiStep` on a client:
 /// two portal particles a tick around endermen and endermites; two large
 /// smoke particles a tick around blazes and, one tick in 24, their burn.
 /// Also `Dolphin.tick`'s trail on a client.
-pub fn client_ai_step(m: &mut Mob, base: &EntityBase, out: &mut Vec<MobEvent>) {
+pub fn client_ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    out: &mut Vec<MobEvent>,
+) {
     let species = m.species();
     if species == Species::Dolphin {
-        dolphin_trail(m, base, out);
+        dolphin_trail(m, base, synced, out);
         return;
     }
     if !matches!(
@@ -26,7 +32,10 @@ pub fn client_ai_step(m: &mut Mob, base: &EntityBase, out: &mut Vec<MobEvent>) {
     }
     let (w, h) = (f64::from(m.width()), f64::from(m.height()));
     let p = base.position();
-    if species == Species::Blaze && m.random.next_int_bound(24).unwrap_or(1) == 0 && !m.silent {
+    if species == Species::Blaze
+        && m.random.next_int_bound(24).unwrap_or(1) == 0
+        && !synced.silent()
+    {
         let volume = 1.0 + m.random.next_float();
         let pitch = m.random.next_float() * 0.7 + 0.3;
         out.push(MobEvent::LocalSound(
@@ -65,8 +74,13 @@ pub fn client_ai_step(m: &mut Mob, base: &EntityBase, out: &mut Vec<MobEvent>) {
 /// `Dolphin.tick` on a client: a dolphin that swims fast in water (squared
 /// speed over 0.03) leaves four dolphin particles a tick behind it, two on
 /// each side, set back along its view by a distance from its own random.
-fn dolphin_trail(m: &mut Mob, base: &EntityBase, out: &mut Vec<MobEvent>) {
-    if m.no_ai || !m.fluids.in_water || base.velocity.length_squared() <= 0.03 {
+fn dolphin_trail(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    out: &mut Vec<MobEvent>,
+) {
+    if synced.no_ai() || !m.fluids.in_water || base.velocity.length_squared() <= 0.03 {
         return;
     }
     // Entity.getViewVector(0).
@@ -162,9 +176,10 @@ mod tests {
     use mod_api::EntityId;
     use sunrise_client::mobs::sensor_scan_tests::kind;
     use sunrise_core::geometry::Vec3;
+    use sunrise_sim::mobs::MobSyncedWork;
     use sunrise_sim::store::base::DEFAULT_MAX_AIR;
 
-    fn dolphin() -> (Mob, EntityBase) {
+    fn dolphin() -> (Mob, EntityBase, MobSyncedWork) {
         let mut kind = kind();
         let k = std::sync::Arc::make_mut(&mut kind);
         k.id = "minecraft:dolphin".into();
@@ -179,12 +194,13 @@ mod tests {
             DEFAULT_MAX_AIR,
         );
         base.velocity = Vec3::new(0.0, 0.0, 0.2);
-        (m, base)
+        let synced = MobSyncedWork::for_mob(&m, None);
+        (m, base, synced)
     }
 
-    fn trail(m: &mut Mob, base: &EntityBase) -> Vec<[f64; 3]> {
+    fn trail(m: &mut Mob, base: &EntityBase, synced: &MobSyncedWork) -> Vec<[f64; 3]> {
         let mut out = Vec::new();
-        client_ai_step(m, base, &mut out);
+        client_ai_step(m, base, synced.read(), &mut out);
         out.into_iter()
             .map(|e| match e {
                 MobEvent::ParticleAt { kind, at, velocity } => {
@@ -201,8 +217,8 @@ mod tests {
     /// 0.5 to 1.2 behind it on the same height.
     #[test]
     fn a_swimming_dolphin_leaves_four_trail_particles_behind_it() {
-        let (mut m, base) = dolphin();
-        let at = trail(&mut m, &base);
+        let (mut m, base, synced) = dolphin();
+        let at = trail(&mut m, &base, &synced);
         assert_eq!(at.len(), 4);
         let back = 20.0 - at[0][2];
         assert!((0.5..=1.2).contains(&back), "set back {back}");
@@ -216,14 +232,14 @@ mod tests {
     /// No trail out of water, at a squared speed of 0.03 or less, or with NoAI.
     #[test]
     fn a_slow_dry_or_no_ai_dolphin_leaves_no_trail() {
-        let (mut m, base) = dolphin();
+        let (mut m, base, synced) = dolphin();
         m.fluids.in_water = false;
-        assert!(trail(&mut m, &base).is_empty());
-        let (mut m, mut base) = dolphin();
+        assert!(trail(&mut m, &base, &synced).is_empty());
+        let (mut m, mut base, synced) = dolphin();
         base.velocity = Vec3::new(0.0, 0.0, 0.17);
-        assert!(trail(&mut m, &base).is_empty());
-        let (mut m, base) = dolphin();
-        m.no_ai = true;
-        assert!(trail(&mut m, &base).is_empty());
+        assert!(trail(&mut m, &base, &synced).is_empty());
+        let (mut m, base, mut synced) = dolphin();
+        synced.set_no_ai(true);
+        assert!(trail(&mut m, &base, &synced).is_empty());
     }
 }

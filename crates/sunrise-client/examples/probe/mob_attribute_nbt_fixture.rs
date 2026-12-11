@@ -169,7 +169,8 @@ pub fn main() -> sunrise_client::Result<()> {
                 entity_nbt::armor_stand_to_nbt(&stand, &base, None, &Default::default()),
             )
         } else {
-            let (base, mut mob) = entity_nbt::mob_from_nbt(&tag, &mobs, 1, None).ok_or("mob")?;
+            let (base, mut mob, synced) =
+                entity_nbt::mob_from_nbt(&tag, &mobs, 1, None).ok_or("mob")?;
             let mut live = std::mem::take(&mut mob.extra.live);
             let mut equipment = std::mem::take(&mut mob.extra.equipment);
             run(&mut live, &mut equipment, &|| mob_seed(&mob));
@@ -187,8 +188,16 @@ pub fn main() -> sunrise_client::Result<()> {
                 .unwrap_or_else(|| f64::from(mob.kind.max_health));
             (
                 reads,
-                (mob.health, mob.attrs.max_health, default_max),
-                entity_nbt::mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default()),
+                (synced.health(), mob.attrs.max_health, default_max),
+                entity_nbt::mob_to_nbt(
+                    &mob,
+                    &base,
+                    synced.read(),
+                    None,
+                    None,
+                    |_| None,
+                    &Default::default(),
+                ),
             )
         };
         append_reads(&mut row, "read", read_names, reads);
@@ -222,7 +231,7 @@ pub fn main() -> sunrise_client::Result<()> {
                     entity_nbt::armor_stand_to_nbt(&stand, &base, None, &Default::default()),
                 )
             } else {
-                let (base, mob) =
+                let (base, mob, synced) =
                     entity_nbt::mob_from_nbt(&saved_tag, &mobs, 1, None).ok_or("mob")?;
                 let reads: Vec<Option<(f64, f64)>> = read_names
                     .iter()
@@ -230,7 +239,15 @@ pub fn main() -> sunrise_client::Result<()> {
                     .collect();
                 (
                     reads,
-                    entity_nbt::mob_to_nbt(&mob, &base, None, None, |_| None, &Default::default()),
+                    entity_nbt::mob_to_nbt(
+                        &mob,
+                        &base,
+                        synced.read(),
+                        None,
+                        None,
+                        |_| None,
+                        &Default::default(),
+                    ),
                 )
             };
             append_reads(&mut row, "reload_read", read_names, reload_reads);

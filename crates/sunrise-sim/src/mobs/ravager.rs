@@ -2,7 +2,7 @@
 //! get stunned by a raised shield half the time and answer with a roar
 //! that hurts and flings everything within 4 blocks.
 use super::{
-    Damage, Mob, MobEvent, MobWorld, Species, Who,
+    Damage, Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who,
     anim::{Poses, State},
     goals::{Float, HurtByTarget, LookAtPlayer, MeleeAttack, NearestTarget, Stroll},
     path::PathType,
@@ -97,8 +97,14 @@ pub fn blocked(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) -> bo
 }
 /// `Ravager.aiStep`: speed toward 0.35 while hunting, leaf and crop trampling, and
 /// the bite, stun and roar clocks.
-pub fn ai_step(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    if !m.alive() {
+pub fn ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    if !synced.alive() {
         return;
     }
     // The speed lives in the attribute's base, which the save writes and the
@@ -225,8 +231,8 @@ pub fn entity_event(m: &mut Mob, event: u8) {
 /// `Ravager.aiStep`'s clocks on a client: the bite and roar run down, and
 /// the end of the stun starts the roar (the sounds, particles and the roar's
 /// damage are the server's).
-pub fn client_tick(m: &mut Mob) {
-    if !m.alive() {
+pub fn client_tick(m: &mut Mob, synced: MobSyncedRef<'_>) {
+    if !synced.alive() {
         return;
     }
     if m.extra.anim_ticks > 0 {
@@ -381,7 +387,13 @@ mod tests {
             mob.ground.horizontal_collision = true;
             mob.ground.on_ground = true;
             let mut events = Vec::new();
-            ai_step(&mut mob.mob, &mob.base, &world, &mut events);
+            ai_step(
+                &mut mob.mob,
+                &mob.base,
+                mob.synced.read(),
+                &world,
+                &mut events,
+            );
             assert!(mob.ai.jumping);
             assert!(!events.iter().any(|e| matches!(e, MobEvent::IfBroke { .. })));
         }));
@@ -416,7 +428,13 @@ mod tests {
                         0.0,
                     );
                     let mut events = Vec::new();
-                    ai_step(&mut mob.mob, &mob.base, &world, &mut events);
+                    ai_step(
+                        &mut mob.mob,
+                        &mob.base,
+                        mob.synced.read(),
+                        &world,
+                        &mut events,
+                    );
                     assert!(events.iter().any(|e| matches!(
                         e,
                         MobEvent::BreakBlock {
@@ -478,7 +496,7 @@ mod tests {
                     let tramples = |world: &MobWorld<'_>| {
                         let mut events = Vec::new();
                         let mut m = ravager();
-                        ai_step(&mut m.mob, &m.base, world, &mut events);
+                        ai_step(&mut m.mob, &m.base, m.synced.read(), world, &mut events);
                         events.iter().any(|e| {
                             matches!(
                                 e,
@@ -530,7 +548,13 @@ mod tests {
                 mob.ground.horizontal_collision = true;
                 mob.ground.on_ground = true;
                 let mut events = Vec::new();
-                ai_step(&mut mob.mob, &mob.base, &world, &mut events);
+                ai_step(
+                    &mut mob.mob,
+                    &mob.base,
+                    mob.synced.read(),
+                    &world,
+                    &mut events,
+                );
                 assert!(!mob.ai.jumping);
                 assert!(
                     events
@@ -548,7 +572,13 @@ mod tests {
                 mob.ground.horizontal_collision = true;
                 mob.ground.on_ground = true;
                 let mut events = Vec::new();
-                ai_step(&mut mob.mob, &mob.base, &world, &mut events);
+                ai_step(
+                    &mut mob.mob,
+                    &mob.base,
+                    mob.synced.read(),
+                    &world,
+                    &mut events,
+                );
                 assert!(
                     !events
                         .iter()

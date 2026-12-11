@@ -13,6 +13,7 @@ use super::{Dim, InteractTarget, view_vector};
 use crate::game::server_side::entity_server::ProjectileMotion;
 use crate::game::server_side::lan_entities::commit_next_entity_id;
 use crate::game::server_side::natural_spawning::NewMob;
+use borrowed_tick::{lend_mob_synced, mob_read, mob_synced_ref};
 use mod_api::{EquipmentSlot, LootDrops, SoundSource};
 use std::{borrow::Cow, sync::Arc};
 use sunrise_core::{
@@ -48,6 +49,7 @@ use sunrise_gameplay_common::game::item_abilities::ability;
 use sunrise_gameplay_common::game::level_sounds_common::LevelSound;
 use sunrise_gameplay_common::projectile_world::ProjWorld;
 use sunrise_sim::health::source_damage_type;
+use sunrise_sim::mobs::{MobRead, MobSyncedRef, MobSyncedWork};
 use sunrise_sim::store::{base::EntityBase, key::EntityKey, occupant::ServerOccupant};
 use {
     sunrise_game_data::Result, sunrise_items::items::ItemStack,
@@ -330,25 +332,68 @@ impl crate::game::ServerGame<'_> {
         Some((key, lv.bodies.mobs.get(key)?, lv.store.base(key)?))
     }
 
-    /// Admits a server-built mob into store, directory, mob column, and flushes staged mod parts.
+    /// Ignites `target` for `seconds`; a creative player is not set on fire.
+    fn ignite(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        target: Who,
+        seconds: i32,
+    ) -> Result<()> {
+        match target {
+            Who::Player => self.common.ignite_player(&mut lp.common, seconds),
+            Who::Mob(id) => {
+                if let Some(key) = self.mob_key_by_id(lp, id) {
+                    self.with_mob_turn(lp, key, |t| t.mob.ignite_for_ticks(t.synced, seconds * 20));
+                }
+                Ok(())
+            }
+        }
+    }
+
+    /// The mob with wire id `id` beside its base and stored synced slots, removed or not.
+    pub(in crate::game) fn mob_read_by_id<'l>(
+        &self,
+        lp: &'l crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<MobRead<'l>> {
+        let key = self.mob_key_by_id(lp, id)?;
+        mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+    }
+
+    /// Admits a server-built mob with its kind's default synced slots; see [`Self::admit_new_mob_with_synced`].
     pub fn admit_new_mob(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         base: EntityBase,
         cold: sunrise_sim::store::cold::ColdBase,
+        mob: Mob,
+    ) -> EntityKey {
+        let synced = MobSyncedWork::for_mob(&mob, Some(world_variants!(self)));
+        self.admit_new_mob_with_synced(lp, base, cold, mob, &synced)
+    }
+
+    /// Admits a server-built mob with `synced` installed into store, directory, mob column, and flushes staged mod parts.
+    pub fn admit_new_mob_with_synced(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        mut base: EntityBase,
+        mut cold: sunrise_sim::store::cold::ColdBase,
         mut mob: Mob,
+        synced: &MobSyncedWork,
     ) -> EntityKey {
         mob.init_positioned(&base);
         let bounds = mob.bounds_at(base.position());
         let kind = base.kind;
         let id = base.id.get();
+        let mut body = sunrise_sim::store::entity_store::FamilyBody::for_kind(kind);
+        synced.install(&mob, &mut base, &mut cold, &mut body);
         let key = super::entity_io::admit_loaded_body(
             self,
             lp,
             base,
             cold,
             bounds,
-            sunrise_sim::store::entity_store::FamilyBody::for_kind(kind),
+            body,
             &[],
             true,
             move |bodies, key| {
@@ -549,8 +594,9 @@ impl crate::game::ServerGame<'_> {
                     if hurt
                         && let Some((key, m)) = same_target_of(lp, target_key)
                         && let Some(base) = lp.common.lv.store.base(key)
+                        && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
                     {
-                        let victim = self.mob_entity(lp, m, base);
+                        let victim = self.mob_entity(lp, m, base, synced);
                         let direct = sunrise_sim::advancements::EntityView {
                             kind: if arrow.is_spectral_arrow() {
                                 "minecraft:spectral_arrow"
@@ -566,9 +612,10 @@ impl crate::game::ServerGame<'_> {
                     if hurt
                         && let Some((key, m)) = same_target_of(lp, target_key)
                         && let Some(base) = lp.common.lv.store.base(key)
+                        && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
                     {
-                        let dead = !m.alive();
-                        let victim = self.mob_entity(lp, m, base);
+                        let dead = !synced.alive();
+                        let victim = self.mob_entity(lp, m, base, synced);
                         let piercing = arrow.arrow.as_ref().is_some_and(|a| (a.pierce as i8) > 0);
                         if piercing {
                             if dead && let Some(a) = arrow.arrow.as_mut() {
@@ -743,7 +790,11 @@ impl crate::game::ServerGame<'_> {
         let p_key = self.mob_key_by_id(lp, parent)?;
         let p_base = *lp.common.lv.store.base(p_key)?;
         let p = lp.common.lv.bodies.mobs.get(p_key).cloned()?;
+        let p_synced = lend_mob_synced(&lp.common.lv.store, p_key)?;
         let q = self.mob_object(lp, partner).cloned();
+        let q_synced = self
+            .mob_key_by_id(lp, partner)
+            .and_then(|key| lend_mob_synced(&lp.common.lv.store, key));
         if p.species() == Species::Sniffer {
             self.finalize_breeding(
                 lp,
@@ -834,29 +885,40 @@ impl crate::game::ServerGame<'_> {
             SpawnSite::Raw,
             Some(0.0),
         );
-        if let Some(NewMob { mob: child, .. }) = child.as_mut() {
+        if let Some(NewMob {
+            mob: child,
+            synced: child_synced,
+            ..
+        }) = child.as_mut()
+        {
+            let other_synced = q_synced.as_ref().unwrap_or(&p_synced);
+            let coin_synced = if coin { &p_synced } else { other_synced };
             'offspring: {
-                spawning::bred_offspring(child);
+                spawning::bred_offspring(child, child_synced);
                 if p.species() == Species::Fox {
                     child.extra.set_main_hand(None);
                 }
                 if p.species() == Species::Goat {
-                    child.extra.lost_horns = [false; 2];
+                    if let Some(species) = child_synced.species_mut() {
+                        species.set_horns([true; 2]);
+                    }
                     sunrise_sim::mobs::finalize::goat_init_memories(
                         child,
                         lp.common.lv.world.random.get_mut(),
                     );
                     let pick_parent = lp.common.lv.world.random.get_mut().next_boolean();
-                    let parent_screams = if pick_parent {
-                        p.extra.screaming
-                    } else {
-                        q.as_ref().unwrap_or(&p).extra.screaming
-                    };
-                    child.extra.screaming =
+                    let parent_screams = if pick_parent { &p_synced } else { other_synced }
+                        .species()
+                        .and_then(|s| s.screaming())
+                        .unwrap_or(false);
+                    let screaming =
                         parent_screams || lp.common.lv.world.random.get_mut().next_double() < 0.02;
+                    if let Some(species) = child_synced.species_mut() {
+                        species.set_screaming(screaming);
+                    }
                 }
                 if let Some(o) = equine {
-                    sunrise_sim::mobs::equine::apply_offspring(child, &o);
+                    sunrise_sim::mobs::equine::apply_offspring(child, child_synced, &o);
                     break 'offspring;
                 }
                 if sunrise_sim::mobs::camel::is_camel(p.species()) {
@@ -864,11 +926,12 @@ impl crate::game::ServerGame<'_> {
                 }
                 if p.species() == Species::Cat {
                     let other = q.as_ref().unwrap_or(&p);
-                    child.extra.cat_variant = if coin {
-                        p.extra.cat_variant
-                    } else {
-                        other.extra.cat_variant
-                    };
+                    if let (Some(v), Some(species)) = (
+                        coin_synced.species().and_then(|s| s.cat_variant()),
+                        child_synced.species_mut(),
+                    ) {
+                        species.set_cat_variant(v);
+                    }
                     if p.extra.tame {
                         child.extra.tame = true;
                         child.extra.owner = p.extra.owner;
@@ -885,13 +948,14 @@ impl crate::game::ServerGame<'_> {
                 }
                 if p.species() == Species::Wolf {
                     let other = q.as_ref().unwrap_or(&p);
-                    child.extra.wolf_variant = if coin {
-                        p.extra.wolf_variant
-                    } else {
-                        other.extra.wolf_variant
-                    };
+                    if let (Some(v), Some(species)) = (
+                        coin_synced.species().and_then(|s| s.wolf_variant()),
+                        child_synced.species_mut(),
+                    ) {
+                        species.set_wolf_variant(v);
+                    }
                     if p.extra.tame {
-                        sunrise_sim::mobs::tame::set_tame(child, true);
+                        sunrise_sim::mobs::tame::set_tame(child, child_synced, true);
                         child.extra.owner = p.extra.owner;
                         let mixed = dye_mix(
                             &self.common.loop_context,
@@ -902,12 +966,21 @@ impl crate::game::ServerGame<'_> {
                         );
                         child.extra.color = mixed;
                     }
-                    child.extra.wolf_sound_variant =
-                        wolf_voice.or_else(|| self.bred_wolf_voice(lp, parent));
+                    if let (Some(v), Some(species)) = (
+                        wolf_voice.or_else(|| self.bred_wolf_voice(lp, parent)),
+                        child_synced.species_mut(),
+                    ) {
+                        species.set_wolf_sound_variant(v);
+                    }
                     break 'offspring;
                 }
                 if p.species() == Species::Panda {
-                    sunrise_sim::mobs::panda::inherit(child, &p, q.as_ref().unwrap_or(&p));
+                    sunrise_sim::mobs::panda::inherit(
+                        child,
+                        child_synced,
+                        &p,
+                        q.as_ref().unwrap_or(&p),
+                    );
                     break 'offspring;
                 }
                 if let Some(variant) = axolotl {
@@ -922,28 +995,28 @@ impl crate::game::ServerGame<'_> {
                 }
                 match p.species() {
                     Species::Pig => {
-                        let other = q.as_ref().unwrap_or(&p);
-                        child.extra.pig_variant = if coin {
-                            p.extra.pig_variant
-                        } else {
-                            other.extra.pig_variant
-                        };
+                        if let (Some(v), Some(species)) = (
+                            coin_synced.species().and_then(|s| s.pig_variant()),
+                            child_synced.species_mut(),
+                        ) {
+                            species.set_pig_variant(v);
+                        }
                     }
                     Species::Cow => {
-                        let other = q.as_ref().unwrap_or(&p);
-                        child.extra.cow_variant = if coin {
-                            p.extra.cow_variant
-                        } else {
-                            other.extra.cow_variant
-                        };
+                        if let (Some(v), Some(species)) = (
+                            coin_synced.species().and_then(|s| s.cow_variant()),
+                            child_synced.species_mut(),
+                        ) {
+                            species.set_cow_variant(v);
+                        }
                     }
                     Species::Chicken => {
-                        let other = q.as_ref().unwrap_or(&p);
-                        child.extra.chicken_variant = if coin {
-                            p.extra.chicken_variant
-                        } else {
-                            other.extra.chicken_variant
-                        };
+                        if let (Some(v), Some(species)) = (
+                            coin_synced.species().and_then(|s| s.chicken_variant()),
+                            child_synced.species_mut(),
+                        ) {
+                            species.set_chicken_variant(v);
+                        }
                     }
                     _ => {
                         child.extra.variant = p.extra.variant;
@@ -1009,14 +1082,12 @@ impl crate::game::ServerGame<'_> {
                         let Some(key) = self.mob_key_by_id(lp, id) else {
                             continue;
                         };
-                        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
-                            continue;
-                        };
-                        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                            sunrise_sim::mobs::finalize::set_age(m, &mut base, 6000, None);
-                            m.extra.in_love = 0;
-                            self.commit_base(lp, key, &base);
-                        }
+                        self.with_mob_turn(lp, key, |t| {
+                            sunrise_sim::mobs::finalize::set_age(
+                                t.mob, t.base, t.synced, 6000, None,
+                            );
+                            t.mob.extra.in_love = 0;
+                        });
                     }
                     return None;
                 }
@@ -1052,7 +1123,7 @@ impl crate::game::ServerGame<'_> {
                 .copied()
                 .and_then(|conn| self.killer_uuid(lp, conn));
             sunrise_sim::mobs::fox::trust_breeders(
-                &mut pending.mob,
+                &mut pending.synced,
                 parent_cause.map(sunrise_sim::lan::playerdata::uuid_ints),
                 partner_cause.map(sunrise_sim::lan::playerdata::uuid_ints),
             );
@@ -1062,14 +1133,14 @@ impl crate::game::ServerGame<'_> {
                 &live_parent,
                 &live_base,
                 partner,
-                Some((&pending.mob, &pending.base)),
+                Some((&pending.mob, &pending.base, pending.synced.read())),
                 order,
                 listened || at_tick_boundary,
             );
         }
         let child = &mut pending.mob;
         let child_base = &mut pending.base;
-        sunrise_sim::mobs::finalize::set_baby(child, child_base, true);
+        sunrise_sim::mobs::finalize::set_baby(child, child_base, &mut pending.synced, true);
         sunrise_sim::mobs::living::teleports::snap_to(child, child_base, live_base.position());
         child_base.yaw = 0.0;
         child_base.pitch = 0.0;
@@ -1088,7 +1159,7 @@ impl crate::game::ServerGame<'_> {
                 &live_parent,
                 &live_base,
                 partner,
-                Some((&pending.mob, &pending.base)),
+                Some((&pending.mob, &pending.base, pending.synced.read())),
                 order,
                 listened || at_tick_boundary,
             );
@@ -1158,10 +1229,12 @@ impl crate::game::ServerGame<'_> {
                 .lent_attacker
                 .and_then(|id| super::native_mob_refs::mob_key(lp, id as u32));
             let mut lent_base = lent_key.and_then(|k| lp.common.lv.store.base(k).copied());
+            let mut synced = lend_mob_synced(&lp.common.lv.store, key)?;
             let hit_dim = lp.common.lv.dim();
             let (mob, lend) = if let Some((other, other_base)) =
                 lent_key.zip(lent_base.as_mut()).filter(|&(k, _)| k != key)
             {
+                let other_synced = mob_synced_ref(&lp.common.lv.store, other);
                 let (mob, attacker) = lp
                     .common
                     .lv
@@ -1169,7 +1242,10 @@ impl crate::game::ServerGame<'_> {
                     .mobs
                     .get_pair_mut(key, other)
                     .expect("distinct hit and attacker");
-                (mob, HitLend::mob(attacker, other_base))
+                (
+                    mob,
+                    other_synced.and_then(|s| HitLend::mob(attacker, other_base, s)),
+                )
             } else {
                 (
                     lp.common.lv.bodies.mobs.get_mut(key)?,
@@ -1185,6 +1261,7 @@ impl crate::game::ServerGame<'_> {
             };
             hurt = mob.resume_hurt(
                 &mut base,
+                &mut synced,
                 crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &attack,
@@ -1196,6 +1273,7 @@ impl crate::game::ServerGame<'_> {
             );
             drop((credit, breach));
             self.commit_base(lp, key, &base);
+            self.write_back_mob(lp, key, Some(&synced));
             if let Some((other, other_base)) = lent_key.zip(lent_base).filter(|&(k, _)| k != key) {
                 self.commit_base(lp, other, &other_base);
             }
@@ -1214,7 +1292,7 @@ impl crate::game::ServerGame<'_> {
         kind: &str,
         params: sunrise_sim::mobs::conversion::Params,
         pre_checked: bool,
-        at_conversion: Option<(&Mob, &EntityBase)>,
+        at_conversion: Option<(&Mob, &EntityBase, MobSyncedRef<'_>)>,
         after: impl FnOnce(&mut Self, &mut crate::game::server_side::ServerTurn, &mut Mob),
     ) -> Option<u32> {
         let from_id = lp.common.lv.store.base(from_key)?.id.get();
@@ -1240,8 +1318,16 @@ impl crate::game::ServerGame<'_> {
         }
         let mut from = lp.common.lv.bodies.mobs.get(from_key)?.clone();
         let mut from_base = *lp.common.lv.store.base(from_key)?;
-        if let Some((at, at_base)) = at_conversion {
-            sunrise_sim::mobs::conversion::motion_at(&mut from, &mut from_base, at, at_base);
+        let mut from_synced = lend_mob_synced(&lp.common.lv.store, from_key)?;
+        if let Some((at, at_base, at_synced)) = at_conversion {
+            sunrise_sim::mobs::conversion::motion_at(
+                &mut from,
+                &mut from_base,
+                &mut from_synced,
+                at,
+                at_base,
+                at_synced,
+            );
         }
         let id = commit_next_entity_id(&mut self.server.next_entity);
         let mut new = Self::unadmitted_mob(
@@ -1250,11 +1336,14 @@ impl crate::game::ServerGame<'_> {
             from_base.position(),
             Mob::new(t, from.yaw),
         )?;
+        new.synced = MobSyncedWork::for_mob(&new.mob, Some(world_variants!(self)));
         sunrise_sim::mobs::conversion::single(
             &from,
             &from_base,
+            from_synced.read(),
             &mut new.mob,
             &mut new.base,
+            &mut new.synced,
             params,
         );
         self.transfer_conversion_identity(lp, from_id, id, new.base.uuid);
@@ -1263,6 +1352,7 @@ impl crate::game::ServerGame<'_> {
             let special = self.common.local_difficulty(&lp.common, at).special();
             sunrise_sim::mobs::finalize::zombie_attributes(
                 &mut new.mob,
+                &mut new.synced,
                 special,
                 sunrise_sim::mobs::spawn_rules::Reason::Conversion,
             );
@@ -1291,9 +1381,10 @@ impl crate::game::ServerGame<'_> {
             base,
             cold,
             mob,
+            synced,
             rides,
         } = new;
-        let key = self.admit_new_mob(lp, base, cold, mob);
+        let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
         self.seat_pending_rides(lp, &rides);
         self.copy_conversion_attachments(lp, from_id, id, kind);
         if !self.announce_fresh_join(lp, key, id) {
@@ -1337,10 +1428,12 @@ impl crate::game::ServerGame<'_> {
             sunrise_sim::store::base::DEFAULT_MAX_AIR,
         );
         base.yaw = mob.yaw;
+        let synced = MobSyncedWork::for_mob(&mob, None);
         Some(NewMob {
             base,
             cold: sunrise_sim::store::cold::ColdBase::new(),
             mob,
+            synced,
             rides: Vec::new(),
         })
     }
@@ -1379,6 +1472,7 @@ impl crate::game::ServerGame<'_> {
             Vec3::new(at[0], at[1], at[2]),
             Mob::with_random(t, yaw, own),
         )?;
+        new.synced = MobSyncedWork::for_mob(&new.mob, Some(world_variants!(self)));
         // `EntityType.create` constructs the mob before `finalizeSpawn`.
         self.initialize_unpublished_mob(lp, id, &kind);
         self.flush_unjoined_mob_parts(lp, id, &mut new.mob);
@@ -1544,8 +1638,8 @@ impl crate::game::ServerGame<'_> {
             for (hit_who, hit_at) in batch {
                 if let Who::Mob(id) = hit_who
                     && self
-                        .mob_object(lp, id)
-                        .is_some_and(|m| m.alive() && m.species() == Species::Breeze)
+                        .mob_read_by_id(lp, id)
+                        .is_some_and(|r| r.synced.alive() && r.mob.species() == Species::Breeze)
                 {
                     if arrow.last_deflected_by != Some(id) {
                         super::wind::reverse(&mut arrow, &mut vel, &mut random);
@@ -1881,18 +1975,22 @@ impl crate::game::ServerGame<'_> {
         };
         self.lan_entity_event(lp, id as i32, 35, base.position().components());
         let variants = world_variants!(self);
-        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
+        let (Some(mob), Some(synced)) = (
+            lp.common.lv.bodies.mobs.get_mut(key),
+            mob_synced_ref(&lp.common.lv.store, key),
+        ) else {
             return;
         };
-        hit.before_post(mob, &base, Some(variants));
+        hit.before_post(mob, &base, synced, Some(variants));
         if let Some(post) = hit.post.take() {
             let kind = mob.kind.clone();
             self.finish_damage_post(lp, id as i32, &kind.id, post);
         }
         if let Some(mut base) = same_mob(lp)
             && let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key)
+            && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
         {
-            hit.after_post(mob, &mut base);
+            hit.after_post(mob, &mut base, synced);
             self.commit_base(lp, key, &base);
         }
     }
@@ -1932,9 +2030,11 @@ impl crate::game::ServerGame<'_> {
         };
         // Keep the hit apart from the body: the death hooks may remove or revive it.
         let kind = hit.post.as_ref().map(|_| mob.kind.clone());
-        if self.server.died.insert(id) {
+        if self.server.died.insert(id)
+            && let Some(synced) = lend_mob_synced(&lp.common.lv.store, key)
+        {
             let death = mob.clone();
-            self.mob_die(lp, &death, &base);
+            self.mob_die(lp, &death, &base, synced.read());
         }
         if let Some((post, kind)) = hit.post.zip(kind) {
             self.finish_damage_post(lp, id as i32, &kind.id, post);
@@ -2246,13 +2346,20 @@ impl crate::game::ServerGame<'_> {
                     // as a magma cube's froglight, and experience) before
                     // `eatEntity` removes it: a removed mob never reaches the
                     // next tick's deaths, so it dies here first.
-                    if let Some((m, base)) = self
+                    if let Some((m, base, synced)) = self
                         .mob_and_base(lp, target)
-                        .filter(|(_, m, _)| !m.alive() && !m.removed)
-                        .map(|(_, m, base)| (m.clone(), *base))
+                        .filter(|(key, m, _)| {
+                            !m.removed
+                                && mob_synced_ref(&lp.common.lv.store, *key)
+                                    .is_some_and(|s| !s.alive())
+                        })
+                        .and_then(|(key, m, base)| {
+                            let synced = lend_mob_synced(&lp.common.lv.store, key)?;
+                            Some((m.clone(), *base, synced))
+                        })
                     {
                         if self.server.died.insert(target) {
-                            self.mob_die(lp, &m, &base);
+                            self.mob_die(lp, &m, &base, synced.read());
                         }
                         self.remove_mob_now(lp, target, false);
                     }
@@ -2503,7 +2610,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
                         let at = m.center(base);
-                        if !m.silent {
+                        if !mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.silent()) {
                             self.handle_mob_events(
                                 lp,
                                 vec![MobEvent::Sound(
@@ -2535,7 +2642,7 @@ impl crate::game::ServerGame<'_> {
                     {
                         let pitch = (m.random.next_float() - m.random.next_float()) * 0.2 + 1.0;
                         let at = m.center(base);
-                        if !m.silent {
+                        if !mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.silent()) {
                             self.handle_mob_events(
                                 lp,
                                 vec![MobEvent::Sound(
@@ -2602,10 +2709,13 @@ impl crate::game::ServerGame<'_> {
                 }
                 MobEvent::FinishAdmiring { mob } => self.finish_admiring(lp, mob),
                 MobEvent::Hiss { mob } => {
-                    if let Some((_, m, base)) = self.mob_and_base(lp, mob) {
+                    if let Some((key, m, base)) = self.mob_and_base(lp, mob)
+                        && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
+                    {
                         let at = m.center(base);
                         let sound = sunrise_sim::mobs::ai::cat_sound(
                             m,
+                            synced,
                             Some(self.world_variants()),
                             "hiss",
                         )
@@ -2726,10 +2836,12 @@ impl crate::game::ServerGame<'_> {
                     let hit_dim = lp.common.lv.dim();
                     if let Some(key) = key
                         && let Some(mut base) = lp.common.lv.store.base(key).copied()
+                        && let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
                         && let Some(victim) = lp.common.lv.bodies.mobs.get_mut(key)
                     {
                         victim.damage(
                             &mut base,
+                            &mut synced,
                             crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                                 self,
                                 lp.pl.combat.0.attack(),
@@ -2741,6 +2853,7 @@ impl crate::game::ServerGame<'_> {
                         );
                         drop(credit);
                         self.commit_base(lp, key, &base);
+                        self.write_back_mob(lp, key, Some(&synced));
                         self.finish_mob_damage_at(lp, key);
                     }
                 }
@@ -2846,13 +2959,13 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                 }
-                MobEvent::Spawn { mob, at } => {
+                MobEvent::Spawn { mob, synced, at } => {
                     let id = commit_next_entity_id(&mut self.server.next_entity);
                     if let Some(NewMob {
                         base, cold, mob, ..
                     }) = Self::unadmitted_mob(id, sunrise_sim::save::random_uuid(), at, *mob)
                     {
-                        let key = self.admit_new_mob(lp, base, cold, mob);
+                        let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
                         self.announce_fresh_join(lp, key, id);
                     }
                 }
@@ -2870,17 +2983,17 @@ impl crate::game::ServerGame<'_> {
                             )
                         },
                     ) && let Some(key) = self.mob_key_by_id(lp, id)
-                        && let Some(mut base) = lp.common.lv.store.base(key).copied()
-                        && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                     {
-                        sunrise_gameplay_common::game::creatures::apply_setup(m, &mut base, &setup);
-                        self.commit_base(lp, key, &base);
+                        self.with_mob_turn(lp, key, |t| {
+                            sunrise_gameplay_common::game::creatures::apply_setup(t, &setup);
+                        });
                     }
                 }
                 MobEvent::Convert {
                     key,
                     from,
                     from_base,
+                    from_synced,
                     kind,
                     params,
                     after,
@@ -2890,6 +3003,7 @@ impl crate::game::ServerGame<'_> {
                     key,
                     &from,
                     &from_base,
+                    &from_synced,
                     kind,
                     params,
                     after,
@@ -3026,8 +3140,12 @@ impl crate::game::ServerGame<'_> {
                     {
                         let air = lp.common.lv.world.air;
                         self.level_set(lp, pos, air)?;
-                    } else if let Some(m) = self.mob_object_mut(lp, mob) {
-                        m.extra.carried = None;
+                    } else if let Some(key) = self.mob_key_by_id(lp, mob) {
+                        self.with_mob_synced(lp, key, |w| {
+                            if let Some(species) = w.species_mut() {
+                                species.set_carried(None);
+                            }
+                        });
                     }
                 }
                 MobEvent::IfBroke {
@@ -3351,8 +3469,8 @@ impl crate::game::ServerGame<'_> {
                         .list
                         .retain(|e| e.id != "mining_fatigue");
                     let source = self
-                        .mob_and_base(lp, mob)
-                        .map(|(_, m, base)| self.mob_entity(lp, m, base));
+                        .mob_read_by_id(lp, mob)
+                        .map(|r| self.mob_entity(lp, r.mob, r.base, r.synced));
                     self.trigger_effects_changed_by(lp, source);
                 }
                 MobEvent::DolphinTreasure { mob } => {
@@ -3402,11 +3520,9 @@ impl crate::game::ServerGame<'_> {
                         );
                     }
                 }
-                MobEvent::Ignite(target, seconds) => {
-                    self.common.ignite_entity(&mut lp.common, target, seconds)?
-                }
+                MobEvent::Ignite(target, seconds) => self.ignite(lp, target, seconds)?,
                 MobEvent::ZombieIgnite(target, seconds) if lp.pl.combat.0.hit_landed => {
-                    self.common.ignite_entity(&mut lp.common, target, seconds)?
+                    self.ignite(lp, target, seconds)?
                 }
                 MobEvent::ZombieIgnite(..) => {}
                 event @ MobEvent::Breed { .. } => self.deliver_breed(lp, event, false),
@@ -3516,8 +3632,8 @@ impl crate::game::ServerGame<'_> {
                         .and_then(|host| host.mob_players.get(&mob).copied())
                         .or(self.server.players.actor_conn());
                     self.set_event_ai_target(lp, mob, Some(target), player);
-                    if let Some(m) = self.mob_object_mut(lp, mob) {
-                        m.ai.aggressive |= aggressive;
+                    if aggressive && let Some(key) = self.mob_key_by_id(lp, mob) {
+                        self.with_mob_synced(lp, key, |w| w.set_aggressive(true));
                     }
                 }
                 MobEvent::PandaSneezed { mob } => self.panda_sneezed(lp, mob),
@@ -3649,7 +3765,9 @@ impl crate::game::ServerGame<'_> {
                     lv.bodies
                         .mobs
                         .iter()
-                        .filter(|(_, m)| m.alive())
+                        .filter(|&(key, _)| {
+                            mob_synced_ref(&lv.store, key).is_some_and(|s| s.alive())
+                        })
                         .filter_map(|(key, _)| lv.store.base(key))
                         .min_by(|a, b| {
                             let d = |base: &EntityBase| {
@@ -3769,8 +3887,8 @@ impl crate::game::ServerGame<'_> {
         if outcome.hurt || outcome.sound {
             let source = attacker
                 .or(owner)
-                .and_then(|id| self.mob_and_base(lp, id))
-                .map(|(_, m, base)| self.mob_entity(lp, m, base));
+                .and_then(|id| self.mob_read_by_id(lp, id))
+                .map(|r| self.mob_entity(lp, r.mob, r.base, r.synced));
 
             self.trigger_entity_hurt_player(
                 lp,
@@ -3900,11 +4018,14 @@ impl crate::game::ServerGame<'_> {
                 .mobs
                 .get(key)
                 .zip(lp.common.lv.store.base(key).copied())
-            && m.alive()
+            && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
+            && synced.alive()
             && let Some((bucket, sound)) = bucketable(m.species())
         {
             let mut filled = ItemStack::new(bucket, 1);
-            filled.extra = Some(Box::new(sunrise_sim::entity_nbt::bucket_components(m)));
+            filled.extra = Some(Box::new(sunrise_sim::entity_nbt::bucket_components(
+                m, synced,
+            )));
             let center = m.center(&base).components();
             self.server_play_sound(sound, center, 1.0, 1.0);
             self.trigger_item(lp, "minecraft:filled_bucket", &filled);
@@ -3946,7 +4067,7 @@ impl crate::game::ServerGame<'_> {
             .mobs
             .get(key)
             .zip(lp.common.lv.store.base(key))
-            && m.alive()
+            && mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
             && self.age_lock_takes(m, &item)
         {
             let entity_id = base.id.get();
@@ -3954,12 +4075,7 @@ impl crate::game::ServerGame<'_> {
             if let (Some(player), Some(name), Some(locked)) = (
                 self.server.players.actor_uuid(),
                 self.server.players.actor_name().map(str::to_owned),
-                lp.common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(key)
-                    .map(|m| m.extra.age_locked),
+                mob_synced_ref(&lp.common.lv.store, key).map(|s| s.age_locked()),
             ) {
                 self.native_player_toggle_entity_age_lock(lp, player, &name, entity_id, locked);
             }
@@ -3971,13 +4087,8 @@ impl crate::game::ServerGame<'_> {
         // The hand's slot (Player.interactOn passes the hand).
         let selected = self.common.held_slot(&lp.common);
         // Panda.mobInteract: bamboo, or a click on a panda lying on its back.
-        if lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .get(key)
-            .is_some_and(|m| m.species() == Species::Panda && m.alive())
+        if mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+            .is_some_and(|r| r.mob.species() == Species::Panda && r.synced.alive())
         {
             let taken = self.interact_panda(lp, key, &item);
             if taken {
@@ -4035,7 +4146,8 @@ impl crate::game::ServerGame<'_> {
             return Ok(true);
         }
         // PiglinAi.mobInteract: hand over barter currency to admire.
-        if lp.common.lv.bodies.mobs.get(key).is_some_and(Mob::alive)
+        if lp.common.lv.bodies.mobs.contains(key)
+            && mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
             && held.as_ref().is_some_and(|h| self.give_piglin(lp, key, h))
         {
             self.swing_arm(lp);
@@ -4112,7 +4224,11 @@ impl crate::game::ServerGame<'_> {
             .get(key)
             .is_some_and(|m| m.species() == Species::Wolf)
             && self.held_shears(lp, ability::SHEARS_REMOVE_ARMOR);
-        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key).filter(|m| m.alive()) else {
+        let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key).filter(|s| s.alive())
+        else {
+            return Ok(false);
+        };
+        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return Ok(false);
         };
         let species = m.species();
@@ -4174,7 +4290,11 @@ impl crate::game::ServerGame<'_> {
             Species::Goat if item == "minecraft:bucket" && !m.is_baby() => {
                 give = Some("minecraft:milk_bucket");
                 consume = true;
-                let milk = if m.extra.screaming {
+                let milk = if synced
+                    .species()
+                    .and_then(|s| s.screaming())
+                    .unwrap_or(false)
+                {
                     "entity.goat.screaming.milk"
                 } else {
                     "entity.goat.milk"
@@ -4217,9 +4337,15 @@ impl crate::game::ServerGame<'_> {
                     stew_particles = Some(true);
                 }
             }
-            Species::Sheep if shears && !m.extra.sheared && !m.is_baby() => {
-                shear = Some((mob.0, m.silent));
-                m.extra.sheared = true;
+            Species::Sheep
+                if shears
+                    && !synced.species().and_then(|s| s.sheared()).unwrap_or(false)
+                    && !m.is_baby() =>
+            {
+                shear = Some((mob.0, synced.silent()));
+                if let Some(species) = synced.species_mut() {
+                    species.set_sheared(true);
+                }
                 let color = sunrise_level::dyes::DYE_NAMES[m.extra.color as usize & 15];
                 drops_table = format!("minecraft:shearing/sheep/{color}");
                 // Shearable.dropFromShearingLootTable: ORIGIN, THIS_ENTITY and TOOL.
@@ -4253,7 +4379,7 @@ impl crate::game::ServerGame<'_> {
             }
             // Wolf.mobInteract: heal, dye the collar or sit/stand when tame;
             // a bone tames a wild one a third of the time.
-            Species::Wolf if m.extra.tame && is_food && m.health < m.attrs.max_health => {
+            Species::Wolf if m.extra.tame && is_food && synced.health() < m.attrs.max_health => {
                 let heal = self
                     .common
                     .res
@@ -4265,6 +4391,7 @@ impl crate::game::ServerGame<'_> {
                 // then playEatingSound, which wolves leave empty.
                 m.heal(
                     &base,
+                    &mut synced,
                     &self.common.loop_context,
                     &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     heal,
@@ -4323,7 +4450,7 @@ impl crate::game::ServerGame<'_> {
                 if m.extra.tame
                     && m.extra.owner == Some(acting)
                     && !wolf_collar_dye
-                    && !(is_food && takes_food(m)) =>
+                    && !(is_food && takes_food(m, synced.read())) =>
             {
                 m.extra.sitting = !m.extra.sitting;
                 m.ai.jumping = false;
@@ -4341,7 +4468,7 @@ impl crate::game::ServerGame<'_> {
                 let tamed =
                     rolled && !self.animal_tame_cancelled(lp, key, acting_id, acting_entity_id);
                 if tamed && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                    sunrise_sim::mobs::tame::set_tame(m, true);
+                    sunrise_sim::mobs::tame::set_tame(m, &mut synced, true);
                     m.extra.owner = Some(acting);
                     m.persistent = true;
                     m.nav_stop();
@@ -4367,7 +4494,7 @@ impl crate::game::ServerGame<'_> {
                 if m.extra.tame
                     && m.extra.owner == Some(acting)
                     && is_food
-                    && m.health < m.attrs.max_health =>
+                    && synced.health() < m.attrs.max_health =>
             {
                 let heal = self
                     .common
@@ -4379,6 +4506,7 @@ impl crate::game::ServerGame<'_> {
                 // TamableAnimal.feed.
                 m.heal(
                     &base,
+                    &mut synced,
                     &self.common.loop_context,
                     &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     heal,
@@ -4387,6 +4515,7 @@ impl crate::game::ServerGame<'_> {
                 let variants = world_variants!(self);
                 eat = eating_sound_with_variants(
                     m,
+                    synced.read(),
                     lp.common.lv.world.random.get_mut(),
                     Some(variants),
                 );
@@ -4395,7 +4524,9 @@ impl crate::game::ServerGame<'_> {
             // grows a baby with the food; only when it did not does the owner
             // make the pet sit or stand.
             Species::Cat
-                if m.extra.tame && m.extra.owner == Some(acting) && !(is_food && takes_food(m)) =>
+                if m.extra.tame
+                    && m.extra.owner == Some(acting)
+                    && !(is_food && takes_food(m, synced.read())) =>
             {
                 m.extra.sitting = !m.extra.sitting;
                 lp.common.lv.world.modified.insert(chunk);
@@ -4426,6 +4557,7 @@ impl crate::game::ServerGame<'_> {
                     let variants = world_variants!(self);
                     eat = eating_sound_with_variants(
                         m,
+                        synced.read(),
                         lp.common.lv.world.random.get_mut(),
                         Some(variants),
                     );
@@ -4435,10 +4567,11 @@ impl crate::game::ServerGame<'_> {
             }
             // IronGolem.mobInteract: an iron ingot repairs 25 health.
             Species::IronGolem
-                if item == "minecraft:iron_ingot" && m.health < m.attrs.max_health =>
+                if item == "minecraft:iron_ingot" && synced.health() < m.attrs.max_health =>
             {
                 m.heal(
                     &base,
+                    &mut synced,
                     &self.common.loop_context,
                     &|| crate::game::entity_server::hit_reads_of!(lp; self),
                     25.0,
@@ -4489,10 +4622,12 @@ impl crate::game::ServerGame<'_> {
                 );
                 let hit_dim = lp.common.lv.dim();
                 if let Some(mut base) = lp.common.lv.store.base(key).copied()
+                    && let Some(mut hit_synced) = lend_mob_synced(&lp.common.lv.store, key)
                     && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key).filter(|m| !m.removed)
                 {
                     let hurt = m.damage(
                         &mut base,
+                        &mut hit_synced,
                         crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                             self,
                             &sunrise_sim::health::NO_ATTACK,
@@ -4503,6 +4638,7 @@ impl crate::game::ServerGame<'_> {
                         sunrise_sim::mobs::Damage::player(player_at.unwrap_or(center)),
                     );
                     self.commit_base(lp, key, &base);
+                    self.write_back_mob(lp, key, Some(&hit_synced));
                     if let Some((key, hurt)) = self.complete_mob_hurt(lp, key, hurt) {
                         // The feeder gets the kill, as for a normal player attack.
                         if hurt {
@@ -4516,7 +4652,7 @@ impl crate::game::ServerGame<'_> {
             // ten); a parrot never takes it as Animal food (isFood is false).
             Species::Parrot if !m.extra.tame && is_food => {
                 consume = true;
-                if !m.silent {
+                if !synced.silent() {
                     let pitch = 1.0 + (m.random.next_float() - m.random.next_float()) * 0.2;
                     eat = Some((Cow::Borrowed("entity.parrot.eat"), 1.0, pitch));
                 }
@@ -4533,9 +4669,9 @@ impl crate::game::ServerGame<'_> {
             // adult remember it (`gotFish`), to swim to a treasure.
             Species::Dolphin if fish => {
                 eat = Some((Cow::Borrowed("entity.dolphin.eat"), 1.0, 1.0));
-                if sunrise_sim::mobs::ai::can_age_up(m) {
+                if sunrise_sim::mobs::ai::can_age_up(m, synced.read()) {
                     let secs = ((-m.extra.age / 20) as f32 * 0.1) as i32;
-                    sunrise_sim::mobs::ai::age_up(m, &mut base, secs, true);
+                    sunrise_sim::mobs::ai::age_up(m, &mut base, &mut synced, secs, true);
                     base_dirty = true;
                 } else {
                     m.extra.flag = true;
@@ -4544,7 +4680,7 @@ impl crate::game::ServerGame<'_> {
             }
             // Tadpole.feed: frog food ages it by a tenth of the time left to
             // grow into a frog (it grows on its next tick once past 24000).
-            Species::Tadpole if is_food && !m.extra.age_locked => {
+            Species::Tadpole if is_food && !synced.age_locked() => {
                 consume = true;
                 let left = 24_000 - m.extra.age;
                 m.extra.age += ((left / 20) as f32 * 0.1) as i32 * 20;
@@ -4579,7 +4715,7 @@ impl crate::game::ServerGame<'_> {
             // `Animal.mobInteract`.
             Species::Ocelot
                 if is_food
-                    && !m.extra.trusting
+                    && !synced.species().and_then(|s| s.trusting()).unwrap_or(false)
                     && m.ai.goals.is_running("OcelotTemptGoal")
                     && player_feet.is_some_and(|p| {
                         let d = [p[0] - feet[0], p[1] - feet[1], p[2] - feet[2]];
@@ -4588,8 +4724,8 @@ impl crate::game::ServerGame<'_> {
             {
                 consume = true;
                 let trusts = m.random.next_int_bound(3).unwrap_or(1) == 0;
-                if trusts {
-                    m.extra.trusting = true;
+                if trusts && let Some(species) = synced.species_mut() {
+                    species.set_trusting(true);
                 }
                 ocelot_trust = Some(trusts);
             }
@@ -4605,6 +4741,7 @@ impl crate::game::ServerGame<'_> {
                 match feed_animal_with_variants(
                     m,
                     &mut base,
+                    &mut synced,
                     lp.common.lv.world.random.get_mut(),
                     Some(acting),
                     Some(variants),
@@ -4649,6 +4786,7 @@ impl crate::game::ServerGame<'_> {
         if base_dirty {
             self.commit_base(lp, key, &base);
         }
+        self.write_back_mob(lp, key, Some(&synced));
         if clear_wolf_target {
             self.set_event_ai_target(lp, mob.0, None, self.server.players.actor_conn());
         }
@@ -4850,7 +4988,8 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
     ) -> Option<sunrise_sim::advancements::EntityView> {
         let lv = &lp.common.lv;
-        Some(self.mob_entity(lp, lv.bodies.mobs.get(key)?, lv.store.base(key)?))
+        let r = mob_read(&lv.bodies.mobs, &lv.store, key)?;
+        Some(self.mob_entity(lp, r.mob, r.base, r.synced))
     }
     /// `PlayerInteractTrigger`: `stack` as it was before it was used on mob `key`.
     fn trigger_interacted_with(
@@ -4928,6 +5067,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
     ) {
         let id = base.id.get();
         let position = base.position();
@@ -4960,7 +5100,16 @@ impl crate::game::ServerGame<'_> {
         // takes the experience (before the loot is dropped). It takes what
         // would drop, whoever killed the mob. Experience the catalyst takes is
         // never dropped, so living_experience_drop does not hear of it.
-        self.sculk_mob_died(lp, m, id, position.components());
+        self.sculk_mob_died(
+            lp,
+            MobRead {
+                mob: m,
+                base,
+                synced,
+            },
+            id,
+            position.components(),
+        );
         let mut catalyst_xp = 0;
         let consumed = self.catalyst_takes_experience(lp, position.components(), |game, lp| {
             let base = sunrise_sim::mobs::drops::base_experience(&mut dying);
@@ -4988,7 +5137,7 @@ impl crate::game::ServerGame<'_> {
             if let Some(who) = who {
                 self.for_player(lp, who, |g, lp| {
                     // CatalystListener: trigger(player, killedEntity, damageSource).
-                    let view = g.mob_entity(lp, m, base);
+                    let view = g.mob_entity(lp, m, base, synced);
                     let blow = g.last_blow(lp, m);
                     g.trigger_killed_as(
                         lp,
@@ -5003,9 +5152,9 @@ impl crate::game::ServerGame<'_> {
             // Only the resolved player receives statistics and advancements.
             match killer {
                 Some(conn) if self.server.players.actor_conn() != Some(conn) => {
-                    self.as_player(lp, conn, |g, lp| g.credit_kill(lp, m, base));
+                    self.as_player(lp, conn, |g, lp| g.credit_kill(lp, m, base, synced));
                 }
-                _ => self.credit_kill(lp, m, base),
+                _ => self.credit_kill(lp, m, base, synced),
             }
         }
         // The body keeps its scores until it is removed (`ServerLevel.
@@ -5015,7 +5164,7 @@ impl crate::game::ServerGame<'_> {
         // the causing entity, not the credited player: a tame wolf's kill is
         // neither its owner's heroism nor a murder by them.
         let slain_by_player = by_player && !killed_by_mob(m);
-        self.raider_died(lp, m, base, slain_by_player, killer.flatten());
+        self.raider_died(lp, m, base, synced, slain_by_player, killer.flatten());
         self.villager_murdered(lp, m, base, slain_by_player, killer.flatten());
         let pos = [position.x, position.y + 0.5, position.z];
         let killer_target = killer.map(|conn| match conn {
@@ -5075,7 +5224,10 @@ impl crate::game::ServerGame<'_> {
             };
             let mut random = if split {
                 let mut dying = parent.clone();
-                self.split_cube_children(lp, &mut dying, &parent_base);
+                let Some(dying_synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                    return;
+                };
+                self.split_cube_children(lp, &mut dying, &parent_base, dying_synced.read());
                 dying.random
             } else {
                 parent.random.clone()
@@ -5094,7 +5246,8 @@ impl crate::game::ServerGame<'_> {
                     .map(|e| e.id.trim_start_matches("minecraft:").to_owned())
                     .collect();
                 let names: Vec<&str> = names.iter().map(String::as_str).collect();
-                let (bounds, silent) = (parent.bounds(base), parent.silent);
+                let silent = mob_synced_ref(&lv.store, key).is_some_and(|s| s.silent());
+                let (bounds, silent) = (parent.bounds(base), silent);
                 self.effects_on_death(lp, &names, bounds, silent, Some(id), Some(&mut random));
             }
         }));
@@ -5109,13 +5262,8 @@ impl crate::game::ServerGame<'_> {
             if !removed && (mounted || self.has_seated_passengers(lp, id)) {
                 self.finish_mob_removal(lp, id);
             }
-            let reason = if lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(key)
-                .is_some_and(|m| !m.alive())
+            let reason = if lp.common.lv.bodies.mobs.contains(key)
+                && mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| !s.alive())
             {
                 sunrise_sim::store::base::RemovalReason::Killed
             } else {
@@ -5300,6 +5448,7 @@ impl crate::game::ServerGame<'_> {
                 let hit_dim = lp.common.lv.dim();
                 if let Some(key) = key
                     && let Some(mut base) = lp.common.lv.store.base(key).copied()
+                    && let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
                     && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                 {
                     m.attacker_aim = aim;
@@ -5309,10 +5458,11 @@ impl crate::game::ServerGame<'_> {
                         &mut credit,
                         None => level
                     );
-                    m.knockback(&mut base, level, power, x, z, &source, 0.0);
+                    m.knockback(&mut base, &mut synced, level, power, x, z, &source, 0.0);
                     m.attacker_aim = None;
                     drop(credit);
                     self.commit_base(lp, key, &base);
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
             }
         }
@@ -5354,6 +5504,7 @@ impl crate::game::ServerGame<'_> {
         let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
         if let Some(tk) = target_key
             && let Some(mut base) = lp.common.lv.store.base(tk).copied()
+            && let Some(mut t_synced) = lend_mob_synced(&lp.common.lv.store, tk)
             && lp.common.lv.bodies.mobs.contains(tk)
         {
             // The attacker's own random is lent through a live borrow beside the victim's: a
@@ -5365,6 +5516,7 @@ impl crate::game::ServerGame<'_> {
                 .filter(|&(ak, _)| lp.common.lv.bodies.mobs.contains(ak));
             let (t, lend) = match attacker.as_mut() {
                 Some((ak, a_base)) => {
+                    let a_synced = mob_synced_ref(&lp.common.lv.store, *ak);
                     let (t, a) = lp
                         .common
                         .lv
@@ -5372,7 +5524,10 @@ impl crate::game::ServerGame<'_> {
                         .mobs
                         .get_pair_mut(tk, *ak)
                         .expect("two different mobs");
-                    (t, sunrise_sim::health::HitLend::mob(a, a_base))
+                    (
+                        t,
+                        a_synced.and_then(|s| sunrise_sim::health::HitLend::mob(a, a_base, s)),
+                    )
                 }
                 None => (
                     lp.common
@@ -5396,6 +5551,7 @@ impl crate::game::ServerGame<'_> {
             let previous_invulnerable = t.invulnerable;
             let hit = t.damage_aimed(
                 &mut base,
+                &mut t_synced,
                 crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &attack,
@@ -5408,6 +5564,7 @@ impl crate::game::ServerGame<'_> {
             );
             drop(credit);
             self.commit_base(lp, tk, &base);
+            self.write_back_mob(lp, tk, Some(&t_synced));
             if let Some((ak, a_base)) = attacker {
                 self.commit_base(lp, ak, &a_base);
             }
@@ -5425,7 +5582,7 @@ impl crate::game::ServerGame<'_> {
                     t.invulnerable = (t.invulnerable - 1).max(0);
                 }
                 if hit {
-                    killed = !t.alive();
+                    killed = mob_synced_ref(&lv.store, tk).is_some_and(|s| !s.alive());
                     // The hurt or death sound the mob raised.
                     center = t.center(base).components();
                     for event in std::mem::take(&mut t.outbox) {
@@ -5451,13 +5608,8 @@ impl crate::game::ServerGame<'_> {
         }
         if settle && let Some(key) = target_key {
             self.finish_mob_damage_at(lp, key);
-            killed &= lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(key)
-                .is_some_and(|m| !m.alive());
+            killed &= lp.common.lv.bodies.mobs.contains(key)
+                && mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| !s.alive());
         }
         for (at, velocities) in infested {
             self.spawn_infested(lp, at, velocities);
@@ -5681,8 +5833,8 @@ impl crate::game::ServerGame<'_> {
         } = hit
             && !wind
             && self
-                .mob_object(lp, id)
-                .is_some_and(|m| m.alive() && m.species() == Species::Breeze)
+                .mob_read_by_id(lp, id)
+                .is_some_and(|r| r.synced.alive() && r.mob.species() == Species::Breeze)
         {
             let Some(mut flight) = self.projectile_flight(lp, key) else {
                 return Ok(());
@@ -6048,10 +6200,16 @@ impl crate::game::ServerGame<'_> {
                         });
                     for _ in 0..n {
                         if let Some(id) = self.spawn_mob_raw(lp, "minecraft:chicken", atp, true)
-                            && let Some(c) = self.mob_object_mut(lp, id)
+                            && let Some(key) = self.mob_key_by_id(lp, id)
                         {
-                            c.extra.age = -24000;
-                            c.extra.chicken_variant = chicken_variant;
+                            self.with_mob_turn(lp, key, |t| {
+                                t.mob.extra.age = -24000;
+                                if let (Some(v), Some(species)) =
+                                    (chicken_variant, t.synced.species_mut())
+                                {
+                                    species.set_chicken_variant(v);
+                                }
+                            });
                         }
                     }
                 }
@@ -6175,12 +6333,14 @@ impl crate::game::ServerGame<'_> {
                         }
                         Who::Mob(id) => {
                             if let Some(mk) = self.mob_key_by_id(lp, id)
-                                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(mk)
+                                && let Some(remaining) = self.with_mob_turn(lp, mk, |t| {
+                                    let remaining = t.mob.fire_ticks;
+                                    if !t.mob.fire_immune() {
+                                        t.mob.ignite_for_ticks(t.synced, 100);
+                                    }
+                                    remaining
+                                })
                             {
-                                let remaining = m.fire_ticks;
-                                if !m.fire_immune() {
-                                    m.ignite_for_ticks(100);
-                                }
                                 if self.damage_projectile_with_weapon(
                                     lp, shot, p, id, 5.0, source, aim,
                                 ) {
@@ -6532,26 +6692,21 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
     ) {
-        let Some(before) = lp.common.lv.store.base(key).copied() else {
+        let toggled = self.with_mob_turn(lp, key, |t| {
+            if t.mob.species() == Species::Tadpole {
+                sunrise_sim::mobs::aquatic::set_age_locked_data(t.mob, t.synced);
+            } else {
+                sunrise_sim::mobs::ai::set_age_locked_data(t.mob, t.base, t.synced);
+            }
+        });
+        if toggled.is_none() {
             return;
-        };
-        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
-            return;
-        };
-        let mut base = before;
-        if m.species() == Species::Tadpole {
-            sunrise_sim::mobs::aquatic::set_age_locked_data(m);
-        } else {
-            sunrise_sim::mobs::ai::set_age_locked_data(m, &mut base);
-        }
-        if base != before {
-            self.commit_base(lp, key, &base);
         }
         self.consume_held(lp);
         let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return;
         };
-        let locked = m.extra.age_locked;
+        let locked = mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.age_locked());
         if locked {
             m.persistent = true;
         }
@@ -6728,6 +6883,7 @@ impl crate::game::ServerGame<'_> {
             if mod_api::__private::listened(mod_api::HookId::MobDespawn)
                 && !matches!(m.species(), Species::Wither | Species::Mannequin)
                 && let Some(epoch) = self.common.native_lifecycle.epoch()
+                && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
             {
                 let kind = Arc::clone(&m.kind);
                 let feet = base.position().components();
@@ -6735,6 +6891,7 @@ impl crate::game::ServerGame<'_> {
                     lp,
                     &mut m,
                     &mut base,
+                    synced,
                     &world,
                     lp.common.lv.dim().id(),
                     mod_api::MobRef::new(mod_api::EntityRef::new(
@@ -6748,7 +6905,9 @@ impl crate::game::ServerGame<'_> {
                 );
             }
             m.despawn = result;
-            let kept = sunrise_sim::mobs::ai::despawn_check(&mut m, &base, &world);
+            let kept = mob_synced_ref(&lp.common.lv.store, key).is_none_or(|synced| {
+                sunrise_sim::mobs::ai::despawn_check(&mut m, &base, synced, &world)
+            });
             m.despawn = mod_api::Despawn::default();
             kept
         };
@@ -6929,12 +7088,20 @@ impl crate::game::ServerGame<'_> {
             || self.common.res.variants(),
             |tables| tables.variants.as_ref(),
         );
-        if let Some(key) = self.mob_key_by_id(lp, id) {
+        if let Some(key) = self.mob_key_by_id(lp, id)
+            && let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
+        {
             let lv = &mut lp.common.lv;
             if let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) {
-                sunrise_sim::entity_nbt::apply_item_components(m, base, stack);
-                sunrise_sim::entity_nbt::apply_item_variant_components(m, stack, variants);
+                sunrise_sim::entity_nbt::apply_item_components(m, base, &mut synced, stack);
+                sunrise_sim::entity_nbt::apply_item_variant_components(
+                    m,
+                    &mut synced,
+                    stack,
+                    variants,
+                );
             }
+            self.write_back_mob(lp, key, Some(&synced));
         }
         self.apply_spawn_egg_entity_data(lp, id, &data);
         self.post_block_game_event(lp, "minecraft:entity_place", p, Some(Who::Player), None);
@@ -7122,12 +7289,13 @@ impl crate::game::ServerGame<'_> {
         let Some(owner) = self.entity(lp, id) else {
             return;
         };
-        let teleportable =
-            |m: &Mob| m.alive() && !m.removed && !sunrise_sim::mobs::villager::sleeping(m);
+        fn teleportable(r: MobRead<'_>) -> bool {
+            r.synced.alive() && !r.mob.removed && !sunrise_sim::mobs::villager::sleeping(r.mob)
+        }
         let Some(from) = self
-            .mob_and_base(lp, id)
-            .filter(|(_, m, b)| teleportable(m) && !b.is_removed())
-            .map(|(_, _, b)| b.position())
+            .mob_read_by_id(lp, id)
+            .filter(|r| teleportable(*r) && !r.base.is_removed())
+            .map(|r| r.base.position())
         else {
             return;
         };
@@ -7143,8 +7311,8 @@ impl crate::game::ServerGame<'_> {
                 || lp.common.lv.dim() != dimension
                 || game.entity(lp, id) != Some(owner)
                 || !game
-                    .mob_and_base(lp, id)
-                    .is_some_and(|(_, m, b)| teleportable(m) && b.position() == from)
+                    .mob_read_by_id(lp, id)
+                    .is_some_and(|r| teleportable(r) && r.base.position() == from)
             {
                 return Ok(());
             }
@@ -7276,9 +7444,10 @@ impl crate::game::ServerGame<'_> {
             base,
             cold,
             mob,
+            synced,
             rides,
         } = new_mob;
-        let key = self.admit_new_mob(lp, base, cold, mob);
+        let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
         self.seat_pending_rides(lp, &rides);
         if !self.announce_fresh_join(lp, key, id) {
             return None;
@@ -7540,6 +7709,7 @@ impl crate::game::ServerGame<'_> {
             &mut mob.base,
             &mut mob.cold,
             &mut mob.mob,
+            &mut mob.synced,
             reason,
             spawner,
             &mut group,
@@ -7561,6 +7731,7 @@ impl crate::game::ServerGame<'_> {
         base: &mut EntityBase,
         cold: &mut sunrise_sim::store::cold::ColdBase,
         mob: &mut Mob,
+        synced: &mut MobSyncedWork,
         reason: SpawnReason,
         spawner: Option<mod_api::Spawner>,
         group: &mut Option<Group>,
@@ -7571,7 +7742,9 @@ impl crate::game::ServerGame<'_> {
         let difficulty = self
             .common
             .local_difficulty(&lp.common, base.position().components());
-        self.finalize_spawn_with_difficulty(lp, base, cold, mob, reason, spawner, difficulty, group)
+        self.finalize_spawn_with_difficulty(
+            lp, base, cold, mob, synced, reason, spawner, difficulty, group,
+        )
     }
     #[allow(clippy::too_many_arguments)]
     pub(in crate::game) fn finalize_spawn_with_difficulty(
@@ -7580,6 +7753,7 @@ impl crate::game::ServerGame<'_> {
         base: &mut EntityBase,
         _cold: &mut sunrise_sim::store::cold::ColdBase,
         mob: &mut Mob,
+        synced: &mut MobSyncedWork,
         reason: SpawnReason,
         spawner: Option<mod_api::Spawner>,
         difficulty: spawning::LocalDifficulty,
@@ -7593,7 +7767,16 @@ impl crate::game::ServerGame<'_> {
         }
         let at = base.position().components();
         let kind = mob.kind.id.clone();
-        self.finalize_spawn_lent(lp, &kind, at, reason, spawner, difficulty, Some(mob), group)
+        self.finalize_spawn_lent(
+            lp,
+            &kind,
+            at,
+            reason,
+            spawner,
+            difficulty,
+            Some((mob, synced)),
+            group,
+        )
     }
 
     /// Query the composed cluster size after the mob joins.
@@ -7656,7 +7839,7 @@ impl crate::game::ServerGame<'_> {
         reason: SpawnReason,
         spawner: Option<mod_api::Spawner>,
         difficulty: spawning::LocalDifficulty,
-        mob: Option<&mut Mob>,
+        mob: Option<(&mut Mob, &mut MobSyncedWork)>,
         group: &mut Option<Group>,
     ) -> (
         sunrise_sim::mobs::finalize::SpawnEvent,
@@ -7828,13 +8011,14 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         mut dying: Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
     ) {
         if matches!(
             dying.species(),
             Species::Slime | Species::MagmaCube | Species::SulfurCube
         ) && dying.extra.size > 1
         {
-            self.split_cube_children(lp, &mut dying, base);
+            self.split_cube_children(lp, &mut dying, base, synced);
         }
     }
     /// The killer's side of a mob's death: `ServerPlayer.awardKillScore`'s
@@ -7844,6 +8028,7 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         m: &Mob,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
     ) {
         // Player.killedEntity: the killed statistic goes to the causing
         // entity, so a kill by a mob (a tame wolf credited to its owner)
@@ -7853,7 +8038,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.award_custom_stat(lp, "mob_kills", 1);
         self.score_player_killed(lp, crate::game::commands::Target::Mob(base.id.get()));
-        let view = self.mob_entity(lp, m, base);
+        let view = self.mob_entity(lp, m, base, synced);
         let blow = self.last_blow(lp, m);
         self.trigger_killed(lp, &view, blow.as_ref());
     }
@@ -7893,8 +8078,8 @@ impl crate::game::ServerGame<'_> {
                 ],
             )),
             Some(Who::Mob(id)) => self
-                .mob_and_base(lp, id)
-                .map(|(_, o, base)| self.mob_entity(lp, o, base)),
+                .mob_read_by_id(lp, id)
+                .map(|r| self.mob_entity(lp, r.mob, r.base, r.synced)),
             None => None,
         };
         let projectile = match d.kind {
@@ -8068,6 +8253,7 @@ impl crate::game::ServerGame<'_> {
                 Some(seen(
                     m,
                     lp.common.lv.store.base(k)?,
+                    mob_synced_ref(&lp.common.lv.store, k)?,
                     &rides,
                     uuid,
                     self.items(),
@@ -8083,7 +8269,9 @@ impl crate::game::ServerGame<'_> {
                 lp: &*lp,
             };
             let world = view.mob_world_base(&others);
-            warden::handle_hurt(&mut mob, &mut base, &world, &mut events);
+            if let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) {
+                warden::handle_hurt(&mut mob, &mut base, synced, &world, &mut events);
+            }
         }
         lp.common.lv.bodies.mobs.insert(key, mob);
         self.commit_base(lp, key, &base);
@@ -8324,8 +8512,12 @@ impl crate::game::ServerGame<'_> {
                     sunrise_sim::mobs::TargetChange::Set,
                 );
             let lv = &mut lp.common.lv;
-            if let (Some(mob), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key)) {
-                sunrise_sim::mobs::ai::forgive_dead_player_with_change(mob, base, change);
+            if let (Some(mob), Some(base), Some(synced)) = (
+                lv.bodies.mobs.get_mut(key),
+                lv.store.base(key),
+                mob_synced_ref(&lv.store, key),
+            ) {
+                sunrise_sim::mobs::ai::forgive_dead_player_with_change(mob, base, synced, change);
             }
         }
     }
@@ -8917,9 +9109,9 @@ impl crate::game::ServerGame<'_> {
     ) {
         if p.owner == Some(Who::Player)
             && let Some(at) = lp.common.lv.store.base(key).map(|b| b.position())
-            && let Some((_, m, base)) = self.mob_and_base(lp, id)
+            && let Some(r) = self.mob_read_by_id(lp, id)
         {
-            let victim = self.mob_entity(lp, m, base);
+            let victim = self.mob_entity(lp, r.mob, r.base, r.synced);
             let direct = sunrise_sim::advancements::EntityView {
                 kind: kind.into(),
                 position: at.components(),
@@ -9456,10 +9648,15 @@ impl crate::game::ServerGame<'_> {
         shears: bool,
     ) -> bool {
         let lv = &lp.common.lv;
-        let (Some(m), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+        let (Some(m), Some(base), Some(synced)) = (
+            lv.bodies.mobs.get(key),
+            lv.store.base(key),
+            mob_synced_ref(&lv.store, key),
+        ) else {
             return false;
         };
-        if !shears || !m.alive() || m.extra.sheared {
+        if !shears || !synced.alive() || synced.species().and_then(|s| s.sheared()).unwrap_or(false)
+        {
             return false;
         }
         let (sound, table, height) = match m.species() {
@@ -9485,9 +9682,11 @@ impl crate::game::ServerGame<'_> {
         let shear =
             LevelSound::new(sound, [at.x, at.y, at.z], 1.0, 1.0).in_source(SoundSource::Players);
         self.play_bound_sound(shear, mob.0, None);
-        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-            m.extra.sheared = true;
-        }
+        self.with_mob_synced(lp, key, |w| {
+            if let Some(species) = w.species_mut() {
+                species.set_sheared(true);
+            }
+        });
         let mut stacks = self.sequence_loot(lp, table, table, tool.as_ref());
         let origin = [at.x, at.y, at.z];
         let player = Some(self.native_acting_id(lp));
@@ -9529,11 +9728,14 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let lv = &lp.common.lv;
-        let (Some(parent), Some(parent_base)) = (lv.bodies.mobs.get(key), lv.store.base(key))
-        else {
+        let (Some(parent), Some(parent_base), Some(parent_synced)) = (
+            lv.bodies.mobs.get(key),
+            lv.store.base(key),
+            mob_synced_ref(&lv.store, key),
+        ) else {
             return false;
         };
-        if !parent.alive()
+        if !parent_synced.alive()
             || !self.is_spawn_egg(&stack)
             || sunrise_sim::block_entity_item::item_entity_data(&stack, self.common.res.items())
                 .is_none_or(|data| data.kind != parent.kind.id)
@@ -9548,12 +9750,17 @@ impl crate::game::ServerGame<'_> {
         let (kind, at) = (parent.kind.id.clone(), parent_base.position().components());
         let (species, variant, color) =
             (parent.species(), parent.extra.variant, parent.extra.color);
-        let (wolf_variant, pig_variant, cow_variant, chicken_variant) = (
-            parent.extra.wolf_variant,
-            parent.extra.pig_variant,
-            parent.extra.cow_variant,
-            parent.extra.chicken_variant,
-        );
+        let (wolf_variant, pig_variant, cow_variant, chicken_variant) = parent_synced
+            .species()
+            .map(|s| {
+                (
+                    s.wolf_variant(),
+                    s.pig_variant(),
+                    s.cow_variant(),
+                    s.chicken_variant(),
+                )
+            })
+            .unwrap_or_default();
         // `MushroomCow.getBreedOffspring(level, this)`: the egg's mate is the
         // parent itself, so the colour always rolls `nextInt(1024) == 0` to
         // flip, and every other roll spends the coin flip that can only pick
@@ -9585,30 +9792,36 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = self.insert_spawned_mob(lp, child) else {
             return false;
         };
-        if let Some(child_key) = self.mob_key_by_id(lp, id)
-            && let Some(mut child_base) = lp.common.lv.store.base(child_key).copied()
-            && let Some(child) = lp.common.lv.bodies.mobs.get_mut(child_key)
-        {
-            sunrise_sim::mobs::finalize::spawn_egg_offspring(
-                child,
-                &mut child_base,
-                species,
-                variant,
-                color,
-            );
-            child.extra.wolf_variant = wolf_variant;
-            child.extra.pig_variant = pig_variant;
-            child.extra.cow_variant = cow_variant;
-            child.extra.chicken_variant = chicken_variant;
-            self.commit_base(lp, child_key, &child_base);
+        if let Some(child_key) = self.mob_key_by_id(lp, id) {
+            self.with_mob_turn(lp, child_key, |t| {
+                sunrise_sim::mobs::finalize::spawn_egg_offspring(
+                    t.mob, t.base, t.synced, species, variant, color,
+                );
+                if let Some(slots) = t.synced.species_mut() {
+                    if let Some(v) = wolf_variant {
+                        slots.set_wolf_variant(v);
+                    }
+                    if let Some(v) = pig_variant {
+                        slots.set_pig_variant(v);
+                    }
+                    if let Some(v) = cow_variant {
+                        slots.set_cow_variant(v);
+                    }
+                    if let Some(v) = chicken_variant {
+                        slots.set_chicken_variant(v);
+                    }
+                }
+            });
         }
         // `Mob.checkAndHandleImportantInteractions` then calls
         // `onOffspringSpawnedFromEgg`: `Fox`'s makes the baby trust the player
         // who used the egg (a fox egg used on a block trusts nobody).
         if species == Species::Fox {
             let spawner = self.acting_player_uuid(lp);
-            if let Some(child) = self.mob_object_mut(lp, id) {
-                sunrise_sim::mobs::fox::add_trusted_entity(child, spawner);
+            if let Some(child_key) = self.mob_key_by_id(lp, id) {
+                self.with_mob_synced(lp, child_key, |w| {
+                    sunrise_sim::mobs::fox::add_trusted_entity(w, spawner);
+                });
             }
         }
         self.trigger_item_entity(

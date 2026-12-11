@@ -26,7 +26,7 @@ use sunrise_level::effects::{EffectInstance, PlayerEffects};
 use sunrise_sim::{
     entities::{ArmorStand, ExperienceOrb, ItemEntity},
     lan::GuestRead,
-    mobs::{Mob, leash::Holder},
+    mobs::{MobRead, leash::Holder},
     motion::PlayerMotion,
     nether_portal::PortalState,
     pose::SizeAnswer,
@@ -172,7 +172,33 @@ impl<'a> Shared<'a> {
     }
 }
 
-pub(super) trait SharedParts: Entity {
+pub(super) trait SharedEntity {
+    fn shared_ground_state(&self) -> Option<&sunrise_world::ground_support::GroundState>;
+    fn shared_body_fall_distance(&self) -> f64;
+    fn shared_size_answer(&self) -> Option<SizeAnswer>;
+    fn shared_is_no_gravity(&self) -> bool;
+    fn shared_no_physics(&self) -> bool;
+}
+
+impl SharedEntity for MobRead<'_> {
+    fn shared_ground_state(&self) -> Option<&sunrise_world::ground_support::GroundState> {
+        Some(&self.mob.ground)
+    }
+    fn shared_body_fall_distance(&self) -> f64 {
+        self.mob.fall_distance
+    }
+    fn shared_size_answer(&self) -> Option<SizeAnswer> {
+        None
+    }
+    fn shared_is_no_gravity(&self) -> bool {
+        self.synced.no_gravity()
+    }
+    fn shared_no_physics(&self) -> bool {
+        self.mob.no_physics
+    }
+}
+
+pub(super) trait SharedParts: SharedEntity {
     fn target(&self, base: &StoreBase) -> Target;
     fn shared(&self, _game: &ServerGame<'_>, _base: &StoreBase) -> Shared<'_> {
         Shared::default()
@@ -181,6 +207,23 @@ pub(super) trait SharedParts: Entity {
 
 macro_rules! shared_parts {
     ($ty:ty, $kind:ident $(, |$e:ident, $game:ident, $base:ident| $shared:expr)?) => {
+        impl SharedEntity for $ty {
+            fn shared_ground_state(&self) -> Option<&sunrise_world::ground_support::GroundState> {
+                Entity::ground_state(self)
+            }
+            fn shared_body_fall_distance(&self) -> f64 {
+                Entity::body_fall_distance(self)
+            }
+            fn shared_size_answer(&self) -> Option<SizeAnswer> {
+                Entity::size_answer(self)
+            }
+            fn shared_is_no_gravity(&self) -> bool {
+                sunrise_sim::entity_rules::EntityRules::is_no_gravity(self)
+            }
+            fn shared_no_physics(&self) -> bool {
+                Entity::no_physics(self)
+            }
+        }
         impl SharedParts for $ty {
             fn target(&self, base: &StoreBase) -> Target {
                 Target::$kind(base.id.get())
@@ -195,25 +238,31 @@ macro_rules! shared_parts {
     };
 }
 
-shared_parts!(Mob, Mob, |e, _game, _base| Shared {
-    fire: Some(e.fire_ticks),
-    air: Some(e.air),
-    base: Some(NativeEntityBase {
-        fire_ticks: e.fire_ticks,
-        invulnerable: e.invulnerable_flag,
-        no_gravity: e.no_gravity,
-        silent: e.silent,
-        glowing: e.glowing,
-    }),
-    invisible: Some(e.invisible),
-    name_visible: Some(e.name_visible),
-    invulnerable_time: Some(e.invulnerable_time),
-    ticks_frozen: Some(e.ticks_frozen),
-    collisions: [None, None, Some(e.vertical_collision_below), None],
-    text: e.custom_name_text.as_ref(),
-    literal_name: e.custom_name.as_deref(),
-    ..Shared::default()
-});
+impl SharedParts for MobRead<'_> {
+    fn target(&self, base: &StoreBase) -> Target {
+        Target::Mob(base.id.get())
+    }
+    fn shared(&self, _game: &ServerGame<'_>, _base: &StoreBase) -> Shared<'_> {
+        Shared {
+            fire: Some(self.mob.fire_ticks),
+            air: Some(self.synced.air()),
+            base: Some(NativeEntityBase {
+                fire_ticks: self.mob.fire_ticks,
+                invulnerable: self.mob.invulnerable_flag,
+                no_gravity: self.synced.no_gravity(),
+                silent: self.synced.silent(),
+                glowing: self.synced.glowing_flag(),
+            }),
+            invisible: Some(self.synced.invisible()),
+            name_visible: Some(self.synced.name_visible()),
+            invulnerable_time: Some(self.mob.invulnerable_time),
+            ticks_frozen: Some(self.synced.ticks_frozen()),
+            collisions: [None, None, Some(self.mob.vertical_collision_below), None],
+            name: self.synced.custom_name(),
+            ..Shared::default()
+        }
+    }
+}
 shared_parts!(ItemEntity, Item, |e, _game, base| Shared {
     fire: Some(base.fire_ticks),
     fall_distance: Some(base.fall_distance),
@@ -293,16 +342,16 @@ pub(super) fn typed_shared(
 ) {
     let id = base.id.get();
     let mut live = e.shared(game, base);
-    let ground = e.ground_state();
+    let ground = e.shared_ground_state();
     live.ground = live.ground.or_else(|| ground.map(|g| g.on_ground));
     live.collisions[0] = live.collisions[0].or_else(|| ground.map(|g| g.horizontal_collision));
-    live.fall_distance = live.fall_distance.or(Some(e.body_fall_distance()));
-    live.size = e.size_answer();
+    live.fall_distance = live.fall_distance.or(Some(e.shared_body_fall_distance()));
+    live.size = e.shared_size_answer();
     live.no_gravity = Some(
         live.base
-            .map_or_else(|| e.is_no_gravity(), |owned| owned.no_gravity),
+            .map_or_else(|| e.shared_is_no_gravity(), |owned| owned.no_gravity),
     );
-    live.no_physics = Some(base.flags.contains(BaseFlags::NO_PHYSICS) || e.no_physics());
+    live.no_physics = Some(base.flags.contains(BaseFlags::NO_PHYSICS) || e.shared_no_physics());
     hash_support(&mut groups.shared, ground);
     entity_shared(game, lp, groups, id, Some(e.target(base)), live);
 }

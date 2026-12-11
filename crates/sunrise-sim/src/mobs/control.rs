@@ -1,6 +1,6 @@
 //! Mob controls: `MoveControl` (with the flying and smooth-swimming
 //! variants), `LookControl`, `JumpControl` and `BodyRotationControl`.
-use super::{Mob, MobWorld, Species};
+use super::{Mob, MobSyncedRef, MobSyncedWork, MobWorld, Species};
 use crate::store::base::EntityBase;
 use sunrise_core::geometry::trig;
 pub use sunrise_core::mth::rotate_if_necessary;
@@ -143,11 +143,12 @@ impl Mob {
     pub fn move_control_tick(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         events: &mut Vec<super::MobEvent>,
     ) {
         if self.species() == super::Species::Rabbit {
-            return super::rabbit::move_control(self, base, w);
+            return super::rabbit::move_control(self, base, synced.read(), w);
         }
         // Fox.FoxMoveControl.tick: still while asleep, sitting or faceplanted.
         if self.species() == super::Species::Fox && !super::fox::can_move(self) {
@@ -160,21 +161,23 @@ impl Mob {
             return;
         }
         if self.species() == super::Species::Turtle {
-            return super::turtle::move_control(self, base);
+            return super::turtle::move_control(self, base, synced.read());
         }
         // Camel.CamelMoveControl.tick: a walk target stands it up first.
         if super::camel::is_camel(self.species()) {
-            return super::camel::move_control(self, base, w, events);
+            return super::camel::move_control(self, base, synced.read(), w, events);
         }
-        let attr_speed = self.movement_speed();
+        let attr_speed = self.movement_speed(synced.read());
         match self.ai.mov.kind {
-            MoveKind::Custom => super::ai::custom_move_control(self, base, w, events),
+            MoveKind::Custom => {
+                super::ai::custom_move_control(self, base, synced.read(), w, events)
+            }
             MoveKind::Ground => self.ground_move_tick(base, w, attr_speed),
             MoveKind::Flying { max_turn, hovers } => {
                 let m = &mut self.ai.mov;
                 if m.operation == Operation::MoveTo {
                     m.operation = Operation::Wait;
-                    self.no_gravity = true;
+                    synced.set_no_gravity(true);
                     let [wx, wy, wz] = self.ai.mov.wanted;
                     let position = base.position();
                     let (xd, yd, zd) = (wx - position.x, wy - position.y, wz - position.z);
@@ -203,7 +206,7 @@ impl Mob {
                     }
                 } else {
                     if !hovers {
-                        self.no_gravity = false;
+                        synced.set_no_gravity(false);
                     }
                     self.ai.yya = 0.0;
                     self.ai.zza = 0.0;
@@ -439,9 +442,9 @@ impl Mob {
         (x, y)
     }
     /// JumpControl.tick.
-    pub fn jump_control_tick(&mut self, base: &EntityBase) {
+    pub fn jump_control_tick(&mut self, base: &EntityBase, synced: MobSyncedRef<'_>) {
         if self.species() == super::Species::Rabbit {
-            return super::rabbit::jump_control(self, base);
+            return super::rabbit::jump_control(self, base, synced);
         }
         self.ai.jumping = self.ai.jump;
         self.ai.jump = false;

@@ -2,7 +2,7 @@
 //! `travel` in air, water and lava (friction-scaled acceleration, gravity,
 //! fluid slowdown and falling adjustment), fluid immersion heights, fall
 //! damage, fire and the walk animation.
-use super::{Mob, MobEvent, MobWorld};
+use super::{Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld};
 use crate::health::DamageLevel;
 use crate::items::BlockTagFlags;
 use crate::store::base::EntityBase;
@@ -292,8 +292,14 @@ impl MobWorld<'_> {
         })
     }
 }
-type TravelFinish =
-    fn(&mut Mob, &mut EntityBase, &MobWorld, &mut DamageLevel<'_>, &mut Vec<MobEvent>);
+type TravelFinish = fn(
+    &mut Mob,
+    &mut EntityBase,
+    &mut MobSyncedWork,
+    &MobWorld,
+    &mut DamageLevel<'_>,
+    &mut Vec<MobEvent>,
+);
 
 /// Only travel's own scalar inputs survive the move. The paused tick keeps
 /// them inline without allocating a continuation.
@@ -324,20 +330,21 @@ impl TravelTail {
         self,
         mob: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
         handoff: bool,
     ) -> ControlFlow<TravelPause> {
         match self {
-            Self::Fixed(finish) => finish(mob, base, w, level, events),
+            Self::Fixed(finish) => finish(mob, base, synced, w, level, events),
             Self::Air {
                 friction,
                 stop_gliding,
             } => {
-                mob.finish_air_travel(base, w, friction);
+                mob.finish_air_travel(base, synced.read(), w, friction);
                 if stop_gliding {
-                    mob.extra.fall_flying = false;
+                    synced.set_fall_flying(false);
                 }
             }
             Self::Fluid {
@@ -346,7 +353,15 @@ impl TravelTail {
                 gravity,
                 water_slow,
             } => {
-                mob.finish_fluid_travel(base, w, falling, old_y, gravity, water_slow);
+                mob.finish_fluid_travel(
+                    base,
+                    synced.read(),
+                    w,
+                    falling,
+                    old_y,
+                    gravity,
+                    water_slow,
+                );
             }
             Self::Flying { drag } => {
                 mob.set_velocity(
@@ -373,7 +388,7 @@ impl TravelTail {
                             (false, true) => "entity.generic.big_fall",
                             (false, false) => "entity.generic.small_fall",
                         };
-                        if !mob.silent {
+                        if !synced.silent() {
                             events.push(MobEvent::Sound(
                                 sound,
                                 [base.position().x, base.position().y, base.position().z],
@@ -383,6 +398,7 @@ impl TravelTail {
                         }
                         mob.damage(
                             base,
+                            synced,
                             level,
                             damage,
                             super::Damage::of(super::DamageKind::FlyIntoWall),
@@ -447,6 +463,7 @@ impl TravelPause {
         self,
         mob: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -459,7 +476,7 @@ impl TravelPause {
         else {
             return ControlFlow::Continue(());
         };
-        if let Some(fall) = mob.resume_fall(base, w, level, events, movement.fall) {
+        if let Some(fall) = mob.resume_fall(base, synced, w, level, events, movement.fall) {
             return ControlFlow::Break(Self(TravelStop::Move {
                 movement: MovePause { fall, ..movement },
                 tail,
@@ -469,6 +486,7 @@ impl TravelPause {
         if !mob.removed {
             mob.finish_move(
                 base,
+                synced.read(),
                 w,
                 level,
                 movement.wanted,
@@ -477,7 +495,7 @@ impl TravelPause {
                 events,
             );
             mob.fire_travel_moved(base, w, start);
-            tail.finish(mob, base, w, level, events, true)?;
+            tail.finish(mob, base, synced, w, level, events, true)?;
         }
         ControlFlow::Continue(())
     }
@@ -829,26 +847,6 @@ impl Mob {
             f64::from(self.height())
         }
     }
-    /// `Entity.saveWithoutId`'s `CustomName`: the whole component as
-    /// `ComponentSerialization.CODEC` writes it (a name tag's `custom_name`
-    /// keeps its colour), else the plain text. `None` without a name.
-    pub(crate) fn custom_name_tag(&self) -> Option<sunrise_core::nbt::Tag> {
-        let name = self.custom_name.as_ref()?;
-        Some(match &self.custom_name_text {
-            Some(text) => crate::scoreboard::component_tag(&text.component()),
-            None => sunrise_core::nbt::Tag::String(name.as_str().into()),
-        })
-    }
-    /// Whether the save's `CustomName` is not this mob's name, style included:
-    /// a rename to the same text with another colour still changes it.
-    pub(crate) fn custom_name_changed(&self, saved: Option<&sunrise_core::nbt::Tag>) -> bool {
-        match (&self.custom_name_text, saved) {
-            (Some(current), Some(saved)) => crate::entity_nbt::name_text(saved) != *current,
-            (Some(_), None) => true,
-            // A plain name with no component (a mod's) still compares as text.
-            (None, _) => saved.and_then(crate::entity_nbt::custom_name) != self.custom_name,
-        }
-    }
     /// `AgeableMob.isBaby`: `canBeABaby() && getAge() < 0`. The age alone is
     /// not enough — a frog, a parrot, a zombie nautilus, a camel husk, a slime,
     /// a magma cube, a piglin brute, a tadpole, or anything that is not an
@@ -956,17 +954,19 @@ impl Mob {
     pub fn do_move(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
         gate: &mut MoveGate,
     ) {
-        self.move_until_pause(base, w, level, events, gate, false);
+        self.move_until_pause(base, synced, w, level, events, gate, false);
     }
 
     fn move_until_pause(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -1071,7 +1071,7 @@ impl Mob {
         };
         let effect = self.restitution_contact(base, w);
         if let Some(fall) =
-            self.species_check_fall_damage(base, w, level, moved, effect, events, owner)
+            self.species_check_fall_damage(base, synced, w, level, moved, effect, events, owner)
         {
             return Some(MovePause {
                 fall,
@@ -1080,13 +1080,14 @@ impl Mob {
                 effect,
             });
         }
-        self.finish_move(base, w, level, wanted, moved, effect, events);
+        self.finish_move(base, synced.read(), w, level, wanted, moved, effect, events);
         None
     }
 
     fn finish_move(
         &mut self,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         wanted: Vec3,
@@ -1094,8 +1095,8 @@ impl Mob {
         effect: (BlockPos, BlockStateId),
         events: &mut Vec<MobEvent>,
     ) {
-        self.restitute_captured(base, w, level, wanted, moved, effect);
-        self.movement_emission(base, w, moved, events);
+        self.restitute_captured(base, synced, w, level, wanted, moved, effect);
+        self.movement_emission(base, synced, w, moved, events);
         // Entity.move's last step: soul sand, honey and the like slow the
         // horizontal speed of whatever the mob stands in or on.
         let factor = self.block_speed_factor(base, w);
@@ -1120,13 +1121,14 @@ impl Mob {
     pub fn restitute_movement(
         &mut self,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         wanted: Vec3,
         moved: Vec3,
     ) {
         let contact = self.restitution_contact(base, w);
-        self.restitute_captured(base, w, level, wanted, moved, contact);
+        self.restitute_captured(base, synced, w, level, wanted, moved, contact);
     }
     fn restitution_contact(&self, base: &EntityBase, w: &MobWorld) -> (BlockPos, BlockStateId) {
         let [x, y, z] = self.block_on_legacy(base, w);
@@ -1135,6 +1137,7 @@ impl Mob {
     fn restitute_captured(
         &mut self,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         wanted: Vec3,
@@ -1167,6 +1170,7 @@ impl Mob {
                 &mut MobRestitution {
                     mob: self,
                     base,
+                    synced,
                     world: w,
                     level,
                 },
@@ -1218,6 +1222,7 @@ impl Mob {
     fn species_check_fall_damage(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         moved: Vec3,
@@ -1228,7 +1233,7 @@ impl Mob {
         if self.kind.flags.lava_walker && self.fluids.in_lava {
             self.fall_distance = 0.0;
         } else if !matches!(self.kind.species, super::Species::Bat | super::Species::Bee) {
-            return self.check_fall_damage(base, w, level, moved, effect, events, owner);
+            return self.check_fall_damage(base, synced, w, level, moved, effect, events, owner);
         }
         None
     }
@@ -1239,6 +1244,7 @@ impl Mob {
     pub fn client_moved_fall(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         delta: Vec3,
@@ -1249,6 +1255,7 @@ impl Mob {
         self.update_ground_support(base, w, delta);
         self.species_check_fall_damage(
             base,
+            synced,
             w,
             level,
             delta,
@@ -1262,6 +1269,7 @@ impl Mob {
     fn check_fall_damage(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         moved: Vec3,
@@ -1270,7 +1278,7 @@ impl Mob {
         owner: LandingOwner,
     ) -> Option<FallPause> {
         if !self.fluids.in_water {
-            self.update_fluids(base, w, events);
+            self.update_fluids(base, synced.read(), w, events);
         }
         // Strider.checkFallDamage: in lava the fall is reset and the base never
         // runs, so a strider that drops into a lava sea lands with no damage and
@@ -1285,7 +1293,9 @@ impl Mob {
         if self.ground.on_ground {
             if self.fall_distance > 0.0 {
                 self.landing_dust(base, w, effect, events);
-                if let Some(fall) = self.fall_on_block(base, w, level, effect, events, owner) {
+                if let Some(fall) =
+                    self.fall_on_block(base, synced, w, level, effect, events, owner)
+                {
                     return Some(fall);
                 }
             }
@@ -1348,6 +1358,7 @@ impl Mob {
     pub(super) fn update_fluids(
         &mut self,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         events: &mut Vec<MobEvent>,
     ) {
@@ -1375,6 +1386,7 @@ impl Mob {
                     &mut Splash {
                         mob: self,
                         base,
+                        synced,
                         events,
                     },
                     1_000_000,
@@ -1387,6 +1399,7 @@ impl Mob {
     pub fn movement_emission(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         moved: Vec3,
         events: &mut Vec<MobEvent>,
@@ -1417,13 +1430,13 @@ impl Mob {
                 // event below is sent by `EVENTS` types too.
                 let heard = super::ai::movement_sounds(self);
                 if super::equine::hoof_steps(self.species()) {
-                    if heard && !self.silent {
+                    if heard && !synced.silent() {
                         super::equine::play_step(self, base, w, legacy, legacy_state, events);
                     }
                 } else if let Some((sound, volume, pitch)) =
-                    super::entity_sounds::step(self, base, w, legacy, legacy_state)
+                    super::entity_sounds::step(self, base, synced, w, legacy, legacy_state)
                     && heard
-                    && !self.silent
+                    && !synced.silent()
                 {
                     let at = [base.position().x, base.position().y, base.position().z];
                     events.push(match sound {
@@ -1461,7 +1474,7 @@ impl Mob {
                 let ridden =
                     self.rider.is_some() || w.rides.first_passenger(base.id.get()).is_some();
                 let sound = super::ai::swim_sound(self, ridden);
-                if !self.silent {
+                if !synced.silent() {
                     let at = [base.position().x, base.position().y, base.position().z];
                     events.push(MobEvent::Sound(sound, at, volume, pitch));
                 }
@@ -1484,7 +1497,9 @@ impl Mob {
             // event. Silent birds still emit it, independently of sound.
             let flapped = match self.species() {
                 super::Species::Chicken => super::farm::chicken_process_flapping(self),
-                super::Species::Parrot => super::parrot::process_flapping(self, base, events),
+                super::Species::Parrot => {
+                    super::parrot::process_flapping(self, base, synced, events)
+                }
                 _ => false,
             };
             if flapped {
@@ -1586,6 +1601,7 @@ impl Mob {
     fn fall_on_block(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         (position, state): (BlockPos, BlockStateId),
@@ -1608,6 +1624,7 @@ impl Mob {
             &mut super::landing::MobLanding {
                 mob: self,
                 base,
+                synced,
                 w,
                 level,
                 events,
@@ -1628,6 +1645,7 @@ impl Mob {
         };
         self.start_block_fall(
             base,
+            synced,
             w,
             level,
             events,
@@ -1641,6 +1659,7 @@ impl Mob {
     fn start_block_fall(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -1652,6 +1671,7 @@ impl Mob {
         let mut landing = super::landing::MobLanding {
             mob: self,
             base,
+            synced,
             w,
             level,
             events,
@@ -1661,6 +1681,7 @@ impl Mob {
         let tail = call.map(FallDamageCall::tail).unwrap_or_default();
         let result = self.begin_fall_hurt(
             base,
+            synced,
             w.loop_context,
             level,
             distance,
@@ -1670,12 +1691,21 @@ impl Mob {
             source,
             handoff,
         );
-        self.finish_block_fall(base, w, level, events, FallenOn { pos, tail }, result)
+        self.finish_block_fall(
+            base,
+            synced,
+            w,
+            level,
+            events,
+            FallenOn { pos, tail },
+            result,
+        )
     }
 
     fn finish_block_fall(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -1689,6 +1719,7 @@ impl Mob {
                     &mut super::landing::MobLanding {
                         mob: self,
                         base,
+                        synced,
                         w,
                         level,
                         events,
@@ -1704,6 +1735,7 @@ impl Mob {
     fn resume_fall(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -1714,6 +1746,7 @@ impl Mob {
                 let p = trample.position;
                 self.start_block_fall(
                     base,
+                    synced,
                     w,
                     level,
                     events,
@@ -1725,8 +1758,9 @@ impl Mob {
             }
             FallPause::Hurt { block, stop } => {
                 let contact = Some((w, block.pos));
-                let result = self.resume_fall_hurt(base, level, events, contact, stop, true);
-                self.finish_block_fall(base, w, level, events, block, result)
+                let result =
+                    self.resume_fall_hurt(base, synced, level, events, contact, stop, true);
+                self.finish_block_fall(base, synced, w, level, events, block, result)
             }
         };
         if next.is_none() {
@@ -1739,12 +1773,13 @@ impl Mob {
     pub fn resume_client_moved_fall(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
         fall: ClientMovedFall,
     ) -> Option<ClientMovedFall> {
-        self.resume_fall(base, w, level, events, fall.0)
+        self.resume_fall(base, synced, w, level, events, fall.0)
             .map(ClientMovedFall)
     }
     fn mod_block_fall(
@@ -1777,6 +1812,7 @@ impl Mob {
     pub fn cause_fall_damage_from(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         context: &LoopContext,
         level: &mut DamageLevel<'_>,
         distance: f64,
@@ -1785,6 +1821,7 @@ impl Mob {
     ) {
         self.cause_fall_damage_at(
             base,
+            synced,
             context,
             level,
             distance,
@@ -1798,6 +1835,7 @@ impl Mob {
     pub fn passenger_fall_until_pause(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         context: &LoopContext,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -1805,6 +1843,7 @@ impl Mob {
     ) -> Option<PassengerFallPause> {
         self.begin_fall_hurt(
             base,
+            synced,
             context,
             level,
             fall.distance,
@@ -1822,11 +1861,12 @@ impl Mob {
     pub fn resume_passenger_fall(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
         pause: PassengerFallPause,
     ) -> Option<PassengerFallPause> {
-        self.resume_fall_hurt(base, level, events, None, pause.0, true)
+        self.resume_fall_hurt(base, synced, level, events, None, pause.0, true)
             .err()
             .map(PassengerFallPause)
     }
@@ -1841,6 +1881,7 @@ impl Mob {
     pub(super) fn cause_fall_damage_at(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         context: &LoopContext,
         level: &mut DamageLevel<'_>,
         distance: f64,
@@ -1850,7 +1891,7 @@ impl Mob {
         source: super::DamageKind,
     ) -> bool {
         match self.begin_fall_hurt(
-            base, context, level, distance, modifier, events, contact, source, false,
+            base, synced, context, level, distance, modifier, events, contact, source, false,
         ) {
             Ok(hurt) => hurt,
             Err(_) => unreachable!("a synchronous fall never yields to an owner"),
@@ -1860,6 +1901,7 @@ impl Mob {
     fn begin_fall_hurt(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         context: &LoopContext,
         level: &mut DamageLevel<'_>,
         distance: f64,
@@ -1883,7 +1925,7 @@ impl Mob {
         // than a block thuds, and the horse's fall makes no generic fall sound.
         let thud =
             super::equine::is_equine(self.species()) && !super::llama::is_llama(self.species());
-        if thud && distance > 1.0 && !self.silent {
+        if thud && distance > 1.0 && !synced.silent() {
             let at = [base.position().x, base.position().y, base.position().z];
             let sound = if self.is_baby() {
                 "entity.baby_horse.land"
@@ -1926,12 +1968,15 @@ impl Mob {
         if !horse && self.fall_to_passengers(base, level, fall, events, handoff) {
             return Err(FallHurtStop::BeforeOwnHurt(fall, source));
         }
-        self.hurt_from_fall(base, level, fall, events, contact, source, horse, handoff)
+        self.hurt_from_fall(
+            base, synced, level, fall, events, contact, source, horse, handoff,
+        )
     }
 
     fn hurt_from_fall(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         fall: PassengerFall,
         events: &mut Vec<MobEvent>,
@@ -1955,7 +2000,7 @@ impl Mob {
             // Llama.causeFallDamage: shorter damaging falls play the block
             // sound but do not hurt the llama or its riders.
             if super::llama::is_llama(self.species()) && distance < 6.0 {
-                self.block_fall_sound(base, contact, events);
+                self.block_fall_sound(base, synced.read(), contact, events);
                 return Ok(true);
             }
             let at = [base.position().x, base.position().y, base.position().z];
@@ -1970,14 +2015,28 @@ impl Mob {
             // Horses thud and llamas make no generic fall sound.
             if !horse {
                 events.push(MobEvent::Sound(sound, at, 1.0, 1.0));
-                self.block_fall_sound(base, contact, events);
+                self.block_fall_sound(base, synced.read(), contact, events);
             }
-            self.damage(base, level, damage as f32, super::Damage::of(source));
+            self.damage(
+                base,
+                synced,
+                level,
+                damage as f32,
+                super::Damage::of(source),
+            );
             if handoff && self.hurt_needs_owner() {
                 return Err(FallHurtStop::AfterHurt(horse.then_some(fall)));
             }
             if horse {
-                return self.finish_horse_fall(base, level, fall, events, contact, handoff);
+                return self.finish_horse_fall(
+                    base,
+                    synced.read(),
+                    level,
+                    fall,
+                    events,
+                    contact,
+                    handoff,
+                );
             }
             return Ok(true);
         }
@@ -1987,6 +2046,7 @@ impl Mob {
     fn resume_fall_hurt(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
         contact: Option<(&MobWorld, [i32; 3])>,
@@ -1994,15 +2054,15 @@ impl Mob {
         handoff: bool,
     ) -> Result<bool, FallHurtStop> {
         match stop {
-            FallHurtStop::BeforeOwnHurt(fall, source) => {
-                self.hurt_from_fall(base, level, fall, events, contact, source, false, handoff)
-            }
+            FallHurtStop::BeforeOwnHurt(fall, source) => self.hurt_from_fall(
+                base, synced, level, fall, events, contact, source, false, handoff,
+            ),
             FallHurtStop::AfterHurt(Some(fall)) => {
-                self.finish_horse_fall(base, level, fall, events, contact, handoff)
+                self.finish_horse_fall(base, synced.read(), level, fall, events, contact, handoff)
             }
             FallHurtStop::AfterHurt(None) => Ok(true),
             FallHurtStop::AfterHorsePassengers(_) => {
-                self.block_fall_sound(base, contact, events);
+                self.block_fall_sound(base, synced.read(), contact, events);
                 Ok(true)
             }
         }
@@ -2011,6 +2071,7 @@ impl Mob {
     fn finish_horse_fall(
         &self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         level: &DamageLevel<'_>,
         fall: PassengerFall,
         events: &mut Vec<MobEvent>,
@@ -2020,7 +2081,7 @@ impl Mob {
         if self.fall_to_passengers(base, level, fall, events, handoff) {
             return Err(FallHurtStop::AfterHorsePassengers(fall));
         }
-        self.block_fall_sound(base, contact, events);
+        self.block_fall_sound(base, synced, contact, events);
         Ok(true)
     }
     /// `LivingEntity.playBlockFallSound`: the block 0.2 below the feet plays
@@ -2029,10 +2090,11 @@ impl Mob {
     fn block_fall_sound(
         &self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         contact: Option<(&MobWorld, [i32; 3])>,
         events: &mut Vec<MobEvent>,
     ) {
-        if self.silent {
+        if synced.silent() {
             return;
         }
         if let Some((w, _)) = contact {
@@ -2075,24 +2137,30 @@ impl Mob {
         false
     }
     /// LivingEntity.getFrictionInfluencedSpeed.
-    fn friction_speed(&self, base: &EntityBase, w: &MobWorld, friction: f32) -> f32 {
+    fn friction_speed(
+        &self,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        friction: f32,
+    ) -> f32 {
         if self.ground.on_ground {
-            let speed = self.speed(base, w);
+            let speed = self.speed(base, synced, w);
             if friction > 0.6 {
                 speed * (0.216_000_02 / (friction * friction * friction))
             } else {
                 speed
             }
         } else {
-            self.flying_speed(base, w.loop_context, w.side)
+            self.flying_speed(base, synced, w.loop_context, w.side)
         }
     }
     /// `LivingEntity.getSpeed`, through the `living_speed` hook.
-    fn speed(&self, base: &EntityBase, w: &MobWorld) -> f32 {
+    fn speed(&self, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) -> f32 {
         let mut speed = self.ai.speed;
         let side = w.side;
         let reads = || side.hit_reads();
-        let living = crate::mobs::LivingLend::mob(self, base, &reads);
+        let living = crate::mobs::LivingLend::mob(self, base, synced, &reads);
         crate::motion::native_living_speed(w.loop_context, living, &mut speed);
         speed
     }
@@ -2101,6 +2169,7 @@ impl Mob {
     fn flying_speed(
         &self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         context: &sunrise_world::native_load_context::LoopContext,
         side: &dyn crate::motion::SideLevel,
     ) -> f32 {
@@ -2110,14 +2179,14 @@ impl Mob {
             0.02
         };
         let reads = || side.hit_reads();
-        let living = crate::mobs::LivingLend::mob(self, base, &reads);
+        let living = crate::mobs::LivingLend::mob(self, base, synced, &reads);
         crate::motion::native_living_flying_speed(context, living, &mut speed);
         speed
     }
     /// `LivingEntity.getEffectiveGravity`: the gravity, floored to 0.01 while a
     /// Slow Falling mob is on its way down.
-    pub fn effective_gravity(&self, base: &EntityBase) -> f64 {
-        let gravity = self.gravity();
+    pub fn effective_gravity(&self, base: &EntityBase, synced: MobSyncedRef<'_>) -> f64 {
+        let gravity = self.gravity(synced);
         if base.velocity.y <= 0.0 && self.has_effect("minecraft:slow_falling") && !gravity.is_nan()
         {
             gravity.min(0.01)
@@ -2126,8 +2195,8 @@ impl Mob {
         }
     }
     /// Entity.getGravity: none while isNoGravity.
-    pub fn gravity(&self) -> f64 {
-        if self.no_gravity {
+    pub fn gravity(&self, synced: MobSyncedRef<'_>) -> f64 {
+        if synced.no_gravity() {
             0.0
         } else {
             self.kind.gravity
@@ -2137,12 +2206,13 @@ impl Mob {
     pub fn travel(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         input: Vec3,
         events: &mut Vec<MobEvent>,
     ) {
-        let _ = self.travel_until_pause(base, w, level, input, events, false);
+        let _ = self.travel_until_pause(base, synced, w, level, input, events, false);
     }
 
     /// `LivingEntity.travelFallFlying`: use the mob's existing authoritative move
@@ -2150,6 +2220,7 @@ impl Mob {
     fn travel_fall_flying(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -2162,11 +2233,12 @@ impl Mob {
                 base.velocity,
                 self.head_pitch,
                 self.yaw,
-                self.effective_gravity(base),
+                self.effective_gravity(base, synced.read()),
             ),
         );
         self.travel_move_with(
             base,
+            synced,
             w,
             level,
             events,
@@ -2182,6 +2254,7 @@ impl Mob {
     fn travel_flying(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         input: Vec3,
@@ -2196,6 +2269,7 @@ impl Mob {
         };
         self.travel_flying_speeds(
             base,
+            synced,
             w,
             level,
             input,
@@ -2212,6 +2286,7 @@ impl Mob {
     pub(crate) fn travel_flying_speeds(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         input: Vec3,
@@ -2231,6 +2306,7 @@ impl Mob {
         self.move_relative(base, speed, input);
         self.travel_move_with(
             base,
+            synced,
             w,
             level,
             events,
@@ -2245,6 +2321,7 @@ impl Mob {
     pub(super) fn travel_move(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -2252,12 +2329,22 @@ impl Mob {
         mode: sunrise_world::travel::TravelMode,
         tail: TravelFinish,
     ) -> ControlFlow<TravelPause> {
-        self.travel_move_with(base, w, level, events, pause, mode, TravelTail::Fixed(tail))
+        self.travel_move_with(
+            base,
+            synced,
+            w,
+            level,
+            events,
+            pause,
+            mode,
+            TravelTail::Fixed(tail),
+        )
     }
 
     fn travel_move_with(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -2271,7 +2358,7 @@ impl Mob {
             on_ground: self.ground.on_ground,
         };
         if let Some(movement) =
-            self.move_until_pause(base, w, level, events, &mut MoveGate::new(), pause)
+            self.move_until_pause(base, synced, w, level, events, &mut MoveGate::new(), pause)
         {
             return ControlFlow::Break(TravelPause(TravelStop::Move {
                 movement,
@@ -2280,7 +2367,7 @@ impl Mob {
             }));
         }
         self.fire_travel_moved(base, w, start);
-        tail.finish(self, base, w, level, events, pause)
+        tail.finish(self, base, synced, w, level, events, pause)
     }
 
     /// `living_travel_moved` (movement phase 4, #5074): the branch's own move is done and its
@@ -2368,6 +2455,7 @@ impl Mob {
     fn travel_in_air(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         input: Vec3,
@@ -2383,16 +2471,17 @@ impl Mob {
         } else {
             1.0
         };
-        let speed = self.friction_speed(base, w, friction);
+        let speed = self.friction_speed(base, synced.read(), w, friction);
         self.move_relative(base, speed, input);
         // LivingEntity.handleRelativeFrictionAndCalculateMovement:
         // handleOnClimbable, the move, then the climb up a wall.
-        if self.on_climbable(base, w) {
+        if self.on_climbable(base, synced.read(), w) {
             self.fall_distance = 0.0;
             self.set_velocity(base, Self::climbable_velocity(base.velocity));
         }
         self.travel_move_with(
             base,
+            synced,
             w,
             level,
             events,
@@ -2405,9 +2494,17 @@ impl Mob {
         )
     }
 
-    fn finish_air_travel(&mut self, base: &mut EntityBase, w: &MobWorld, friction: f32) {
+    fn finish_air_travel(
+        &mut self,
+        base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        friction: f32,
+    ) {
         let mut movement = base.velocity;
-        if (self.ground.horizontal_collision || self.ai.jumping) && self.on_climbable(base, w) {
+        if (self.ground.horizontal_collision || self.ai.jumping)
+            && self.on_climbable(base, synced, w)
+        {
             movement.y = 0.2;
         }
         let mut y = movement.y;
@@ -2420,7 +2517,7 @@ impl Mob {
         {
             y += (0.05 * f64::from(amp + 1) - movement.y) * 0.2;
         } else {
-            y -= self.effective_gravity(base);
+            y -= self.effective_gravity(base, synced);
         }
         // LivingEntity.shouldDiscardFriction (a breeze's, a frog's or a goat's
         // long jump).
@@ -2451,6 +2548,7 @@ impl Mob {
     fn travel_in_fluid(
         &mut self,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         input: Vec3,
@@ -2460,9 +2558,9 @@ impl Mob {
     ) -> ControlFlow<TravelPause> {
         let falling = base.velocity.y <= 0.0;
         let old_y = base.position().y;
-        let gravity = self.effective_gravity(base);
+        let gravity = self.effective_gravity(base, synced.read());
         let water_slow = if water {
-            let mut slow = if self.extra.sprinting {
+            let mut slow = if synced.sprinting() {
                 0.9
             } else {
                 self.kind.water_slowdown
@@ -2474,7 +2572,7 @@ impl Mob {
             }
             if efficiency > 0.0 {
                 slow += (0.546_000_06 - slow) * efficiency;
-                speed += (self.speed(base, w) - speed) * efficiency;
+                speed += (self.speed(base, synced.read(), w) - speed) * efficiency;
             }
             self.move_relative(base, speed, input);
             Some(slow)
@@ -2484,6 +2582,7 @@ impl Mob {
         };
         self.travel_move_with(
             base,
+            synced,
             w,
             level,
             events,
@@ -2505,6 +2604,7 @@ impl Mob {
     fn finish_fluid_travel(
         &mut self,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         falling: bool,
         old_y: f64,
@@ -2515,7 +2615,7 @@ impl Mob {
             let mut m = base.velocity;
             // LivingEntity.travelInWater: `horizontalCollision && onClimbable()`,
             // a ladder or scaffolding under water as well as a climbing spider.
-            if self.ground.horizontal_collision && self.on_climbable(base, w) {
+            if self.ground.horizontal_collision && self.on_climbable(base, synced, w) {
                 m.y = 0.2;
             }
             m = Vec3::new(
@@ -2523,10 +2623,7 @@ impl Mob {
                 m.y * f64::from(0.8_f32),
                 m.z * f64::from(slow),
             );
-            self.set_velocity(
-                base,
-                fluid_falling(gravity, falling, self.extra.sprinting, m),
-            );
+            self.set_velocity(base, fluid_falling(gravity, falling, synced.sprinting(), m));
         } else {
             if self.fluids.lava <= self.fluid_jump_threshold() {
                 self.set_velocity(
@@ -2539,7 +2636,7 @@ impl Mob {
                 );
                 self.set_velocity(
                     base,
-                    fluid_falling(gravity, falling, self.extra.sprinting, base.velocity),
+                    fluid_falling(gravity, falling, synced.sprinting(), base.velocity),
                 );
             } else {
                 self.set_velocity(
@@ -2603,7 +2700,12 @@ impl Mob {
         }
     }
     /// The jump part of LivingEntity.aiStep.
-    pub(crate) fn handle_jumping(&mut self, base: &mut EntityBase, w: &MobWorld) {
+    pub(crate) fn handle_jumping(
+        &mut self,
+        base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+    ) {
         if self.ai.jumping && self.affected_by_fluids() {
             let (fluid_height, in_water_with_height) = if self.fluids.in_lava {
                 (self.fluids.lava, false)
@@ -2619,7 +2721,7 @@ impl Mob {
                     if (self.ground.on_ground || in_water_with_height && fluid_height <= threshold)
                         && self.ai.no_jump_delay == 0
                     {
-                        self.jump_from_ground(base, w);
+                        self.jump_from_ground(base, synced, w);
                         self.ai.no_jump_delay = 10;
                     }
                 } else {
@@ -2650,27 +2752,32 @@ impl Mob {
             0.3
         };
     }
-    pub fn jump_from_ground(&mut self, base: &mut EntityBase, w: &MobWorld) {
+    pub fn jump_from_ground(
+        &mut self,
+        base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+    ) {
         // LivingEntity.jumpFromGround (and the rabbit's and cubes' own,
         // which call it or do the same): needsSync.
         self.needs_sync = true;
         if self.species() == super::Species::Rabbit {
-            super::rabbit::jump(self, base, w);
+            super::rabbit::jump(self, base, synced, w);
             return;
         }
         if matches!(
             self.species(),
             super::Species::Slime | super::Species::MagmaCube | super::Species::SulfurCube
         ) {
-            super::cube::jump(self, base, w);
+            super::cube::jump(self, base, synced, w);
             self.living_jumped(base, w.loop_context);
             return;
         }
-        let power = self.jump_power(base, w);
+        let power = self.jump_power(base, synced, w);
         if power > 1.0e-5 {
             base.velocity.y = f64::from(power).max(base.velocity.y);
             // A sprint jump (a dashing cat or ocelot) adds 0.2 along its yaw.
-            if self.extra.sprinting {
+            if synced.sprinting() {
                 let angle = f64::from(self.yaw * trig::DEG_TO_RAD);
                 base.velocity.x += f64::from(-trig::sin(angle)) * 0.2;
                 base.velocity.z += f64::from(trig::cos(angle)) * 0.2;
@@ -2694,17 +2801,23 @@ impl Mob {
         crate::motion::native_living_jump(context, base.id.get(), &self.kind.id, [v.x, v.y, v.z]);
     }
     /// `LivingEntity.getJumpPower`: the jump power with a multiplier of 1.0.
-    pub fn jump_power(&self, base: &EntityBase, w: &MobWorld) -> f32 {
-        self.jump_power_with(base, w, 1.0)
+    pub fn jump_power(&self, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) -> f32 {
+        self.jump_power_with(base, synced, w, 1.0)
     }
     /// `LivingEntity.getJumpPower(float multiplier)`
-    pub(crate) fn jump_power_with(&self, base: &EntityBase, w: &MobWorld, multiplier: f32) -> f32 {
+    pub(crate) fn jump_power_with(
+        &self,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        multiplier: f32,
+    ) -> f32 {
         let mut power =
             self.attrs.jump_strength as f32 * multiplier * self.block_jump_factor(base, w)
                 + self.jump_boost_power();
         let side = w.side;
         let reads = || side.hit_reads();
-        let living = crate::mobs::LivingLend::mob(self, base, &reads);
+        let living = crate::mobs::LivingLend::mob(self, base, synced, &reads);
         crate::motion::native_living_jump_power(w.loop_context, living, &mut power);
         power
     }
@@ -2729,7 +2842,7 @@ impl Mob {
         )
     }
     /// LivingEntity.updateWalkAnimation (client calculateEntityAnimation).
-    pub(crate) fn update_walk_animation(&mut self, base: &EntityBase) {
+    pub(crate) fn update_walk_animation(&mut self, base: &EntityBase, synced: MobSyncedRef<'_>) {
         let dy = if self.kind.flags.omnidirectional {
             base.position().y - self.previous.y
         } else {
@@ -2739,7 +2852,7 @@ impl Mob {
         let dz = base.position().z - self.previous.z;
         let distance = (dx * dx + dy * dy + dz * dz).sqrt() as f32;
         self.previous_limb_speed = self.limb_speed;
-        if self.alive() {
+        if synced.alive() {
             let (target, factor) = match self.species() {
                 // Creaking.updateWalkAnimation walks the model faster.
                 super::Species::Creaking => ((distance * 25.0).min(3.0), 0.4),
@@ -2752,11 +2865,6 @@ impl Mob {
         } else {
             self.limb_speed = 0.0;
         }
-    }
-}
-impl crate::entity_rules::EntityRules for Mob {
-    fn is_no_gravity(&self) -> bool {
-        self.no_gravity
     }
 }
 /// LivingEntity.getFluidFallingAdjustedMovement.
@@ -2819,6 +2927,7 @@ fn free_position(
 struct Splash<'a> {
     mob: &'a mut Mob,
     base: &'a EntityBase,
+    synced: MobSyncedRef<'a>,
     events: &'a mut Vec<MobEvent>,
 }
 impl sunrise_world::water_splash::WaterSplashWorld for Splash<'_> {
@@ -2858,7 +2967,7 @@ impl sunrise_world::water_splash::WaterSplashWorld for Splash<'_> {
         volume: f32,
         pitch: f32,
     ) -> Result<(), Self::Error> {
-        if !self.mob.silent {
+        if !self.synced.silent() {
             let at = self.base.position().components();
             self.events.push(MobEvent::Sound(sound, at, volume, pitch));
         }
@@ -2930,12 +3039,18 @@ pub(crate) fn test_base(m: &Mob, id: u32, position: Vec3) -> EntityBase {
 /// `Level.addParticle` runs on the client. `ClientLevel.playSeededSound`
 /// ignores `Entity.playSound` (`except` is null), and the SPLASH game event
 /// stays on the server, so only the bubble and splash particles are kept.
-pub fn client_water_splash(mob: &mut Mob, base: &EntityBase, out: &mut Vec<MobEvent>) {
+pub fn client_water_splash(
+    mob: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    out: &mut Vec<MobEvent>,
+) {
     let mut events = Vec::new();
     let _ = sunrise_world::water_splash::water_splash(
         &mut Splash {
             mob,
             base,
+            synced,
             events: &mut events,
         },
         1_000_000,
@@ -2955,6 +3070,7 @@ pub fn client_water_splash(mob: &mut Mob, base: &EntityBase, out: &mut Vec<MobEv
 struct MobRestitution<'a, 'w, 'l> {
     mob: &'a mut Mob,
     base: &'a mut EntityBase,
+    synced: MobSyncedRef<'a>,
     world: &'a MobWorld<'w>,
     level: &'a mut DamageLevel<'l>,
 }
@@ -2986,7 +3102,7 @@ impl RestitutionWorld for MobRestitution<'_, '_, '_> {
     /// `living_motion::effective_gravity`: the gravity attribute, floored to
     /// 0.01 while a Slow Falling mob is on its way down.
     fn effective_gravity(&mut self) -> Result<f64, ()> {
-        Ok(self.mob.effective_gravity(self.base))
+        Ok(self.mob.effective_gravity(self.base, self.synced))
     }
     fn block_suppresses_bounce(&mut self, state: BlockStateId) -> Result<bool, ()> {
         Ok(self.movement(state)?.suppresses_bounce)
@@ -3261,10 +3377,17 @@ mod tests {
             let strength = kind.jump_strength as f32;
             let m = Mob::new(kind, 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 1.0, 0.5));
-            assert_eq!(m.jump_power(&base, w).to_bits(), strength.to_bits());
+            assert_eq!(
+                m.jump_power(&base, MobSyncedWork::for_mob(&m, None).read(), w)
+                    .to_bits(),
+                strength.to_bits()
+            );
             let at = base.position();
             crate::mobs::set_base_position(&mut base, Vec3::new(2.5, at.y, at.z));
-            assert_eq!(m.jump_power(&base, w), strength * 0.5);
+            assert_eq!(
+                m.jump_power(&base, MobSyncedWork::for_mob(&m, None).read(), w),
+                strength * 0.5
+            );
         });
     }
 
@@ -3432,8 +3555,20 @@ mod tests {
             // Falling faster than gravity, so the landing is hard enough.
             base.velocity = Vec3::new(0.0, -1.0, 0.0);
             m.fall_distance = 8.0;
-            m.do_move(&mut base, &w, level, &mut Vec::new(), &mut MoveGate::new());
-            assert_eq!(m.health, health, "{ground}: health after an 8 block fall");
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            m.do_move(
+                &mut base,
+                &mut synced,
+                &w,
+                level,
+                &mut Vec::new(),
+                &mut MoveGate::new(),
+            );
+            assert_eq!(
+                synced.health(),
+                health,
+                "{ground}: health after an 8 block fall"
+            );
             assert!(
                 m.vertical_collision_below,
                 "{ground}: the pig lands on the block"
@@ -3580,7 +3715,15 @@ mod tests {
             base.velocity = Vec3::new(0.0, -1.0, 0.0);
             assert_eq!(m.on_pos(&base, 0.2), [1, 0, 0]);
             assert_eq!(m.block_on_legacy(&base, &w), [0, 0, 0]);
-            m.restitute_movement(&mut base, &w, level, Vec3::new(0.0, -1.0, 0.0), Vec3::ZERO);
+            let synced = MobSyncedWork::for_mob(&m, None);
+            m.restitute_movement(
+                &mut base,
+                synced.read(),
+                &w,
+                level,
+                Vec3::new(0.0, -1.0, 0.0),
+                Vec3::ZERO,
+            );
             assert!(
                 (base.velocity.y - expected).abs() < 1.0e-6,
                 "{ground}: {}",
@@ -3730,7 +3873,15 @@ mod tests {
             }
             m.fluids.in_water = true;
             m.fluids.water = 1.0;
-            m.travel(&mut base, &w, level, Vec3::ZERO, &mut Vec::new());
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            m.travel(
+                &mut base,
+                &mut synced,
+                &w,
+                level,
+                Vec3::ZERO,
+                &mut Vec::new(),
+            );
             if ridden {
                 floated = base.velocity.y;
             } else {
@@ -3796,142 +3947,153 @@ mod tests {
         let mob = |id: u32, kind: &str, at: Vec3| {
             let m = Mob::new(std::sync::Arc::new(types.types[kind].clone()), 0.0);
             let base = test_base(&m, id, at);
-            (m, base)
+            let synced = MobSyncedWork::for_mob(&m, None);
+            (m, base, synced)
         };
         // Where a zombie starting 3 blocks above `below`'s top ends after 20
         // falling moves, with `below` in the mobs it sees.
-        let mut landing = |below: &Mob, below_base: &EntityBase| -> f64 {
-            let others = [below.seen(
-                below_base,
-                &crate::mobs::EmptyRides,
-                None,
-                &crate::items::Items::empty(),
-            )];
-            let w = MobWorld {
-                side: crate::motion::dry_side(),
-                variant_tables: None,
-                mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
-                professions: crate::mobs::villager::profession_table(),
-                loop_context: crate::test_resources::server_loop_context(),
-                attributes: motion.attributes(),
-                player_identity: None,
-                player_selection: None,
-                mob_hooks: None,
-                goal_host: None,
-                live_mobs: None,
-                asks_animal_tame: false,
-                asks_living_destroy_block: false,
-                asks_baby_spawn: false,
-                teams: crate::mobs::TeamsView::empty(),
-                world: &world,
-                registry,
-                facts: &facts,
-                fluid_tables: &motion.fluids,
-                movement: &motion.blocks,
-                collision: &collision,
-                suffocation: &suffocation,
-                data: &data,
-                player: None,
-                controlling_player_movement: None,
-                nearest_player: None,
-                others: &others,
-                who_lookup: None,
-                dragon: None,
-                armor_stands: None,
-                tags: None,
-                leash_boats: &[],
-                others_grid: None,
-                others_index: None,
-                passenger_objects: &[],
-                rides: &crate::mobs::EmptyRides,
-                others_villagers: None,
-                others_solid: None,
-                daylight: true,
-                monsters_burn: false,
-                env: crate::mobs::world::MobEnv {
-                    sky_darken: 0,
-                    bees_stay_in_hive: false,
-                    inputs: None,
-                },
-                game_time: 1000,
-                day_time: 6000,
-                raining: false,
-                thundering: false,
-                level: sunrise_core::LevelKey::OVERWORLD,
-                block_tags: &items.block_tags,
-                block_tag_flags: items.block_tag_flags.bits(),
-                landing: &motion.landing,
-                biomes: &biomes,
-                universal_anger: false,
-                pvp: false,
-                mob_griefing: true,
-                mob_drops: true,
-                max_entity_cramming: 24,
-                difficulty: super::super::spawning::LocalDifficulty::new(2, 6000, 0, 0.0),
-                dimension_type: sunrise_world::dimension_type::DimensionFacts::overworld(),
-                world_seed: 0,
-                sea_level: 63,
-                items: Some(&items),
-                lid_openers: &lid_openers,
-                mod_effects: None,
-                border: None,
-                section_writer: None,
-                trading_players: None,
+        let mut landing =
+            |below: &Mob, below_base: &EntityBase, below_synced: &MobSyncedWork| -> f64 {
+                let others = [below.seen(
+                    below_base,
+                    below_synced.read(),
+                    &crate::mobs::EmptyRides,
+                    None,
+                    &crate::items::Items::empty(),
+                )];
+                let w = MobWorld {
+                    side: crate::motion::dry_side(),
+                    variant_tables: None,
+                    mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
+                    professions: crate::mobs::villager::profession_table(),
+                    loop_context: crate::test_resources::server_loop_context(),
+                    attributes: motion.attributes(),
+                    player_identity: None,
+                    player_selection: None,
+                    mob_hooks: None,
+                    goal_host: None,
+                    live_mobs: None,
+                    asks_animal_tame: false,
+                    asks_living_destroy_block: false,
+                    asks_baby_spawn: false,
+                    teams: crate::mobs::TeamsView::empty(),
+                    world: &world,
+                    registry,
+                    facts: &facts,
+                    fluid_tables: &motion.fluids,
+                    movement: &motion.blocks,
+                    collision: &collision,
+                    suffocation: &suffocation,
+                    data: &data,
+                    player: None,
+                    controlling_player_movement: None,
+                    nearest_player: None,
+                    others: &others,
+                    who_lookup: None,
+                    dragon: None,
+                    armor_stands: None,
+                    tags: None,
+                    leash_boats: &[],
+                    others_grid: None,
+                    others_index: None,
+                    passenger_objects: &[],
+                    rides: &crate::mobs::EmptyRides,
+                    others_villagers: None,
+                    others_solid: None,
+                    daylight: true,
+                    monsters_burn: false,
+                    env: crate::mobs::world::MobEnv {
+                        sky_darken: 0,
+                        bees_stay_in_hive: false,
+                        inputs: None,
+                    },
+                    game_time: 1000,
+                    day_time: 6000,
+                    raining: false,
+                    thundering: false,
+                    level: sunrise_core::LevelKey::OVERWORLD,
+                    block_tags: &items.block_tags,
+                    block_tag_flags: items.block_tag_flags.bits(),
+                    landing: &motion.landing,
+                    biomes: &biomes,
+                    universal_anger: false,
+                    pvp: false,
+                    mob_griefing: true,
+                    mob_drops: true,
+                    max_entity_cramming: 24,
+                    difficulty: super::super::spawning::LocalDifficulty::new(2, 6000, 0, 0.0),
+                    dimension_type: sunrise_world::dimension_type::DimensionFacts::overworld(),
+                    world_seed: 0,
+                    sea_level: 63,
+                    items: Some(&items),
+                    lid_openers: &lid_openers,
+                    mod_effects: None,
+                    border: None,
+                    section_writer: None,
+                    trading_players: None,
+                };
+                let top = below.bounds(below_base).max_position().y;
+                let (mut zombie, mut zombie_base, mut zombie_synced) =
+                    mob(1, "minecraft:zombie", Vec3::new(8.5, top + 3.0, 8.5));
+                let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
+                for _ in 0..20 {
+                    zombie_base.velocity = Vec3::new(0.0, -0.5, 0.0);
+                    zombie.do_move(
+                        &mut zombie_base,
+                        &mut zombie_synced,
+                        &w,
+                        &mut DamageLevel::lent(
+                            &world,
+                            1000,
+                            registry,
+                            &mut lent,
+                            Some(&items),
+                            None,
+                            &crate::health::DamageHooks::NONE,
+                            &damage_tags,
+                            w.rides,
+                        ),
+                        &mut Vec::new(),
+                        &mut MoveGate::new(),
+                    );
+                }
+                zombie_base.position().y - top
             };
-            let top = below.bounds(below_base).max_position().y;
-            let (mut zombie, mut zombie_base) =
-                mob(1, "minecraft:zombie", Vec3::new(8.5, top + 3.0, 8.5));
-            let damage_tags = sunrise_entity_data::damage::test_generation(&[]);
-            for _ in 0..20 {
-                zombie_base.velocity = Vec3::new(0.0, -0.5, 0.0);
-                zombie.do_move(
-                    &mut zombie_base,
-                    &w,
-                    &mut DamageLevel::lent(
-                        &world,
-                        1000,
-                        registry,
-                        &mut lent,
-                        Some(&items),
-                        None,
-                        &crate::health::DamageHooks::NONE,
-                        &damage_tags,
-                        w.rides,
-                    ),
-                    &mut Vec::new(),
-                    &mut MoveGate::new(),
-                );
-            }
-            zombie_base.position().y - top
-        };
-        let (mut shulker, shulker_base) = mob(2, "minecraft:shulker", Vec3::new(8.5, 64.0, 8.5));
+        let (shulker, shulker_base, mut shulker_synced) =
+            mob(2, "minecraft:shulker", Vec3::new(8.5, 64.0, 8.5));
         assert_eq!(
-            landing(&shulker, &shulker_base),
+            landing(&shulker, &shulker_base, &shulker_synced),
             0.0,
             "a living shulker holds it up"
         );
-        shulker.health = 0.0;
+        shulker_synced.set_health(0.0);
         assert!(
-            landing(&shulker, &shulker_base) < -5.0,
+            landing(&shulker, &shulker_base, &shulker_synced) < -5.0,
             "a dead shulker does not"
         );
-        let (mut ghast, ghast_base) = mob(3, "minecraft:happy_ghast", Vec3::new(8.5, 64.0, 8.5));
+        let (mut ghast, ghast_base, ghast_synced) =
+            mob(3, "minecraft:happy_ghast", Vec3::new(8.5, 64.0, 8.5));
         assert!(
-            landing(&ghast, &ghast_base) < -5.0,
+            landing(&ghast, &ghast_base, &ghast_synced) < -5.0,
             "a happy ghast left alone is not solid"
         );
         ghast.extra.counter = 10;
         assert_eq!(
-            landing(&ghast, &ghast_base),
+            landing(&ghast, &ghast_base, &ghast_synced),
             0.0,
             "held still, its back holds the zombie"
         );
-        let (mut ghastling, mut ghastling_base) =
+        let (mut ghastling, mut ghastling_base, mut ghastling_synced) =
             mob(4, "minecraft:happy_ghast", Vec3::new(8.5, 64.0, 8.5));
-        super::super::finalize::set_baby(&mut ghastling, &mut ghastling_base, true);
+        super::super::finalize::set_baby(
+            &mut ghastling,
+            &mut ghastling_base,
+            &mut ghastling_synced,
+            true,
+        );
         ghastling.extra.counter = 10;
         assert!(
-            landing(&ghastling, &ghastling_base) < -5.0,
+            landing(&ghastling, &ghastling_base, &ghastling_synced) < -5.0,
             "a ghastling never is"
         );
     }
@@ -3983,7 +4145,15 @@ mod tests {
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(1.5, 2.0, 1.5));
                 m.fluids.in_water = true;
                 m.fluids.water = 1.0;
-                m.travel(&mut base, w, level, Vec3::ZERO, &mut Vec::new());
+                let mut synced = MobSyncedWork::for_mob(&m, None);
+                m.travel(
+                    &mut base,
+                    &mut synced,
+                    w,
+                    level,
+                    Vec3::ZERO,
+                    &mut Vec::new(),
+                );
                 let after_travel = base.velocity.y;
                 m.apply_effects_from_blocks(&mut base, w, &mut Vec::new());
                 out = Some((after_travel, base.velocity.y));
@@ -4038,7 +4208,15 @@ mod tests {
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 1.0, 1.5));
                 m.ground.on_ground = true;
                 base.velocity = Vec3::new(0.2, 0.0, 0.0);
-                m.do_move(&mut base, w, level, &mut Vec::new(), &mut MoveGate::new());
+                let mut synced = MobSyncedWork::for_mob(&m, None);
+                m.do_move(
+                    &mut base,
+                    &mut synced,
+                    w,
+                    level,
+                    &mut Vec::new(),
+                    &mut MoveGate::new(),
+                );
                 let expected = f64::from(factor as f32) * 0.2;
                 assert!(
                     (base.velocity.x - expected).abs() < 1.0e-9,
@@ -4133,8 +4311,10 @@ mod tests {
                     let mut mob_base =
                         crate::mobs::living::test_base(&mob, 1, Vec3::new(0.5, 80.0, 0.5));
                     let mut test_level = crate::health::TestLevel::new(0);
+                    let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
                     mob.travel(
                         &mut mob_base,
+                        &mut mob_synced,
                         &w,
                         &mut test_level.level(),
                         Vec3::ZERO,
@@ -4183,7 +4363,15 @@ mod tests {
 
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(11.5, 64.0, 8.5));
                 base.velocity = Vec3::new(1.5, 0.0, 0.0);
-                m.do_move(&mut base, &w, level, &mut Vec::new(), &mut MoveGate::new());
+                let mut synced = MobSyncedWork::for_mob(&m, None);
+                m.do_move(
+                    &mut base,
+                    &mut synced,
+                    &w,
+                    level,
+                    &mut Vec::new(),
+                    &mut MoveGate::new(),
+                );
                 east_edge[i] = m.bounds(&base).max_position().x;
                 assert_eq!(m.ground.horizontal_collision, bordered);
             }
@@ -4234,8 +4422,9 @@ mod tests {
             let land = |boosted: bool| {
                 let mut m = Mob::new(kind.clone(), 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(4.5, 64.0, 4.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 if boosted {
-                    m.add_effect("minecraft:jump_boost", -1, 1);
+                    m.add_effect(&mut synced, "minecraft:jump_boost", -1, 1);
                 }
                 m.ground.on_ground = true;
                 m.fall_distance = 4.5;
@@ -4244,6 +4433,7 @@ mod tests {
                 let contact = m.restitution_contact(&base, w);
                 m.check_fall_damage(
                     &mut base,
+                    &mut synced,
                     w,
                     &mut test_level.level(),
                     Vec3::ZERO,
@@ -4258,7 +4448,7 @@ mod tests {
                         _ => None,
                     })
                     .collect();
-                (m.health, dust)
+                (synced.health(), dust)
             };
             assert_eq!(land(false), (19.0, vec![40]));
             assert_eq!(land(true), (20.0, vec![]));
@@ -4382,18 +4572,21 @@ mod tests {
             // `MoveControl.getSpeedModifier` and the speed it moves at.
             m.ai.mov.speed_modifier = speed;
             base.velocity = Vec3::new(0.0, 0.0, sideways);
-            (m, base)
+            let synced = MobSyncedWork::for_mob(&m, None);
+            (m, base, synced)
         };
         // Yaw 0 faces south (+z), so the nudge lands on z.
-        let hop = |m: &mut Mob, base: &mut EntityBase| {
+        let hop = |m: &mut Mob, base: &mut EntityBase, synced: &MobSyncedWork| {
             let mut jumped = false;
-            if crate::mobs::world::with_test_world(&[], |w, _| m.jump_from_ground(base, w)) {
+            if crate::mobs::world::with_test_world(&[], |w, _| {
+                m.jump_from_ground(base, synced.read(), w)
+            }) {
                 jumped = true;
             }
             jumped
         };
-        let (mut m, mut base) = sniffer(1.0, 0.0);
-        if !hop(&mut m, &mut base) {
+        let (mut m, mut base, synced) = sniffer(1.0, 0.0);
+        if !hop(&mut m, &mut base, &synced) {
             return;
         }
         assert!(
@@ -4403,16 +4596,16 @@ mod tests {
         );
         assert!(base.velocity.y > 0.0, "and it is still a hop");
         // Already moving sideways: `horizontalDistanceSqr` is over the 0.01.
-        let (mut moving, mut moving_base) = sniffer(1.0, 0.2);
-        assert!(hop(&mut moving, &mut moving_base));
+        let (mut moving, mut moving_base, moving_synced) = sniffer(1.0, 0.2);
+        assert!(hop(&mut moving, &mut moving_base, &moving_synced));
         assert!(
             (moving_base.velocity.z - 0.2).abs() < 1.0e-6,
             "{:?}",
             moving_base.velocity
         );
         // The move control wanted nothing this tick.
-        let (mut still, mut still_base) = sniffer(0.0, 0.0);
-        assert!(hop(&mut still, &mut still_base));
+        let (mut still, mut still_base, still_synced) = sniffer(0.0, 0.0);
+        assert!(hop(&mut still, &mut still_base, &still_synced));
         assert_eq!(still_base.velocity.z, 0.0);
         // No other species gets the nudge.
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
@@ -4420,7 +4613,8 @@ mod tests {
         let mut cow = Mob::new(std::sync::Arc::new(kind), 0.0);
         let mut cow_base = crate::mobs::living::test_base(&cow, 1, Vec3::new(0.5, 64.0, 0.5));
         cow.ai.mov.speed_modifier = 1.0;
-        assert!(hop(&mut cow, &mut cow_base));
+        let cow_synced = MobSyncedWork::for_mob(&cow, None);
+        assert!(hop(&mut cow, &mut cow_base, &cow_synced));
         assert_eq!(cow_base.velocity.z, 0.0);
     }
 
@@ -4463,10 +4657,18 @@ mod tests {
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(1.5, 10.0, 1.5));
                 m.ground.on_ground = false;
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 let mut drops = Vec::new();
                 for _ in 0..12 {
                     let before = base.position().y;
-                    m.travel(&mut base, w, level, Vec3::ZERO, &mut Vec::new());
+                    m.travel(
+                        &mut base,
+                        &mut synced,
+                        w,
+                        level,
+                        Vec3::ZERO,
+                        &mut Vec::new(),
+                    );
                     drops.push(before - base.position().y);
                 }
                 out = Some((drops, m.fall_distance));
@@ -4530,15 +4732,16 @@ mod tests {
         crate::mobs::world::with_built_test_world(&[], build, |w, types| {
             let kind = std::sync::Arc::new(types.types["minecraft:zombie"].clone());
             for (x, block, gliding_holds) in [(1.5, "vine", false), (3.5, "ladder", true)] {
-                let mut m = Mob::new(kind.clone(), 0.0);
+                let m = Mob::new(kind.clone(), 0.0);
                 let base = crate::mobs::living::test_base(&m, 1, Vec3::new(x, 5.0, 1.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 assert!(
-                    m.on_climbable(&base, w),
+                    m.on_climbable(&base, synced.read(), w),
                     "{block}: climbable when not gliding"
                 );
-                m.extra.fall_flying = true;
+                synced.set_fall_flying(true);
                 assert_eq!(
-                    m.on_climbable(&base, w),
+                    m.on_climbable(&base, synced.read(), w),
                     gliding_holds,
                     "{block}: while gliding"
                 );
@@ -4571,10 +4774,12 @@ mod tests {
                     let mut mob_base =
                         crate::mobs::living::test_base(&mob, 1, Vec3::new(x, 1.0, 0.5));
                     mob.fall_distance = 5.0;
+                    let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
                     let mut events = Vec::new();
                     let contact = mob.restitution_contact(&mob_base, w);
                     mob.fall_on_block(
                         &mut mob_base,
+                        &mut mob_synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         contact,
@@ -4626,7 +4831,14 @@ mod tests {
                 m.ground.on_ground = true;
                 m.ground.supporting_block = Some(sunrise_core::position::BlockPos::new(0, 0, 0));
                 let mut events = Vec::new();
-                m.movement_emission(&base, w, Vec3::new(2.0, 0.0, 0.0), &mut events);
+                let synced = MobSyncedWork::for_mob(&m, None);
+                m.movement_emission(
+                    &base,
+                    synced.read(),
+                    w,
+                    Vec3::new(2.0, 0.0, 0.0),
+                    &mut events,
+                );
                 events
             };
             let heard = |events: &[MobEvent]| {
@@ -4683,6 +4895,10 @@ mod tests {
         let ran = crate::mobs::world::with_built_test_world(&[], build, |w, types| {
             let cow_kind = std::sync::Arc::new(types.types["minecraft:cow"].clone());
             let close = |a: f32, b: f32| (a - b).abs() < 1.0e-5;
+            let jump = |m: &mut Mob, base: &mut EntityBase| {
+                let synced = MobSyncedWork::for_mob(m, None);
+                m.jump_from_ground(base, synced.read(), w);
+            };
 
             let mut on_stone = Mob::new(cow_kind.clone(), 0.0);
 
@@ -4691,8 +4907,15 @@ mod tests {
             assert!((on_stone.attrs.jump_strength - 0.42).abs() < 1.0e-5);
             assert!(close(on_stone.block_jump_factor(&on_stone_base, w), 1.0));
             assert_eq!(on_stone.jump_boost_power(), 0.0);
-            assert!(close(on_stone.jump_power(&on_stone_base, w), 0.42));
-            on_stone.jump_from_ground(&mut on_stone_base, w);
+            assert!(close(
+                on_stone.jump_power(
+                    &on_stone_base,
+                    MobSyncedWork::for_mob(&on_stone, None).read(),
+                    w
+                ),
+                0.42
+            ));
+            jump(&mut on_stone, &mut on_stone_base);
             assert!(
                 (on_stone_base.velocity.y - 0.42).abs() < 1.0e-5,
                 "stone baseline velocity.y"
@@ -4707,10 +4930,17 @@ mod tests {
                 "honey jump factor must be 0.5"
             );
             assert!(
-                close(on_honey.jump_power(&on_honey_base, w), 0.42 * 0.5),
+                close(
+                    on_honey.jump_power(
+                        &on_honey_base,
+                        MobSyncedWork::for_mob(&on_honey, None).read(),
+                        w
+                    ),
+                    0.42 * 0.5
+                ),
                 "honey halving jump power"
             );
-            on_honey.jump_from_ground(&mut on_honey_base, w);
+            jump(&mut on_honey, &mut on_honey_base);
             assert!(
                 (on_honey_base.velocity.y - 0.21).abs() < 1.0e-5,
                 "honey reduced velocity.y"
@@ -4726,8 +4956,15 @@ mod tests {
                 0,
             ));
             assert!(close(boosted_0.jump_boost_power(), 0.1));
-            assert!(close(boosted_0.jump_power(&boosted_0_base, w), 0.42 + 0.1));
-            boosted_0.jump_from_ground(&mut boosted_0_base, w);
+            assert!(close(
+                boosted_0.jump_power(
+                    &boosted_0_base,
+                    MobSyncedWork::for_mob(&boosted_0, None).read(),
+                    w
+                ),
+                0.42 + 0.1
+            ));
+            jump(&mut boosted_0, &mut boosted_0_base);
             assert!((boosted_0_base.velocity.y - 0.52).abs() < 1.0e-5);
 
             let mut boosted_1 = Mob::new(cow_kind.clone(), 0.0);
@@ -4739,8 +4976,15 @@ mod tests {
                 1,
             ));
             assert!(close(boosted_1.jump_boost_power(), 0.2));
-            assert!(close(boosted_1.jump_power(&boosted_1_base, w), 0.42 + 0.2));
-            boosted_1.jump_from_ground(&mut boosted_1_base, w);
+            assert!(close(
+                boosted_1.jump_power(
+                    &boosted_1_base,
+                    MobSyncedWork::for_mob(&boosted_1, None).read(),
+                    w
+                ),
+                0.42 + 0.2
+            ));
+            jump(&mut boosted_1, &mut boosted_1_base);
             assert!((boosted_1_base.velocity.y - 0.62).abs() < 1.0e-5);
 
             let mut combined = Mob::new(cow_kind.clone(), 0.0);
@@ -4754,10 +4998,14 @@ mod tests {
             ));
             // jump_strength * 0.5 + 0.2 = 0.42 * 0.5 + 0.2 = 0.41
             assert!(close(
-                combined.jump_power(&combined_base, w),
+                combined.jump_power(
+                    &combined_base,
+                    MobSyncedWork::for_mob(&combined, None).read(),
+                    w
+                ),
                 0.42 * 0.5 + 0.2
             ));
-            combined.jump_from_ground(&mut combined_base, w);
+            jump(&mut combined, &mut combined_base);
             assert!((combined_base.velocity.y - 0.41).abs() < 1.0e-5);
 
             let mut custom_attr = Mob::new(cow_kind, 0.0);
@@ -4774,8 +5022,15 @@ mod tests {
                     0,
                 ));
             // 0.80 * 0.5 + 0.1 = 0.50
-            assert!(close(custom_attr.jump_power(&custom_attr_base, w), 0.50));
-            custom_attr.jump_from_ground(&mut custom_attr_base, w);
+            assert!(close(
+                custom_attr.jump_power(
+                    &custom_attr_base,
+                    MobSyncedWork::for_mob(&custom_attr, None).read(),
+                    w
+                ),
+                0.50
+            ));
+            jump(&mut custom_attr, &mut custom_attr_base);
             assert!((custom_attr_base.velocity.y - 0.50).abs() < 1.0e-5);
 
             // 5. Cube jump verification (Slime & MagmaCube on honey vs stone)
@@ -4783,13 +5038,13 @@ mod tests {
             let mut slime_stone = Mob::new(slime_kind.clone(), 0.0);
             let mut slime_stone_base =
                 crate::mobs::living::test_base(&slime_stone, 7, Vec3::new(0.5, 1.0, 0.5));
-            slime_stone.jump_from_ground(&mut slime_stone_base, w);
+            jump(&mut slime_stone, &mut slime_stone_base);
             assert!((slime_stone_base.velocity.y - 0.42).abs() < 1.0e-5);
 
             let mut slime_honey = Mob::new(slime_kind, 0.0);
             let mut slime_honey_base =
                 crate::mobs::living::test_base(&slime_honey, 8, Vec3::new(2.5, 1.0, 0.5));
-            slime_honey.jump_from_ground(&mut slime_honey_base, w);
+            jump(&mut slime_honey, &mut slime_honey_base);
             assert!(
                 (slime_honey_base.velocity.y - 0.21).abs() < 1.0e-5,
                 "slime jump on honey"
@@ -4800,7 +5055,7 @@ mod tests {
             let mut magma_honey_base =
                 crate::mobs::living::test_base(&magma_honey, 9, Vec3::new(2.5, 1.0, 0.5));
             magma_honey.extra.size = 2; // boost = 2 * 0.1 = 0.2
-            magma_honey.jump_from_ground(&mut magma_honey_base, w);
+            jump(&mut magma_honey, &mut magma_honey_base);
             // 0.42 * 0.5 + 0.2 = 0.41
             assert!(
                 (magma_honey_base.velocity.y - 0.41).abs() < 1.0e-5,
@@ -4824,15 +5079,16 @@ mod tests {
                 let kind = std::sync::Arc::new(types.types[kind].clone());
                 let m = Mob::new(kind, 0.0);
                 let base = crate::mobs::living::test_base(&m, id, Vec3::new(0.5, 1.0, 0.5));
-                (m, base)
+                let synced = MobSyncedWork::for_mob(&m, None);
+                (m, base, synced)
             };
-            let (mut cow, mut cow_base) = mob(7, "minecraft:cow");
-            cow.jump_from_ground(&mut cow_base, w);
+            let (mut cow, mut cow_base, cow_synced) = mob(7, "minecraft:cow");
+            cow.jump_from_ground(&mut cow_base, cow_synced.read(), w);
             assert_eq!(jumps(), [(7, [0.0, f64::from(0.42_f32), 0.0])]);
             for (id, kind) in [(8, "minecraft:rabbit"), (9, "minecraft:sniffer")] {
-                let (mut m, mut base) = mob(id, kind);
+                let (mut m, mut base, synced) = mob(id, kind);
                 m.ai.mov.speed_modifier = 1.0;
-                m.jump_from_ground(&mut base, w);
+                m.jump_from_ground(&mut base, synced.read(), w);
                 let heard = jumps();
                 assert_eq!(heard.len(), 1, "{kind}");
                 let (entity, [x, y, z]) = heard[0];
@@ -4863,11 +5119,37 @@ mod tests {
         let side = crate::motion::dry_side();
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 1.0, 0.5));
         m.ai.speed = 0.3;
-        assert_eq!(m.flying_speed(&base, context, side), 0.02, "no rider");
+        assert_eq!(
+            m.flying_speed(
+                &base,
+                MobSyncedWork::for_mob(&m, None).read(),
+                context,
+                side
+            ),
+            0.02,
+            "no rider"
+        );
         m.rider = Some(super::super::equine::Rider::default());
-        assert_eq!(m.flying_speed(&base, context, side), 0.02, "unsaddled");
+        assert_eq!(
+            m.flying_speed(
+                &base,
+                MobSyncedWork::for_mob(&m, None).read(),
+                context,
+                side
+            ),
+            0.02,
+            "unsaddled"
+        );
         m.extra.set_saddled(true);
-        assert_eq!(m.flying_speed(&base, context, side), 0.3_f32 * 0.1);
+        assert_eq!(
+            m.flying_speed(
+                &base,
+                MobSyncedWork::for_mob(&m, None).read(),
+                context,
+                side
+            ),
+            0.3_f32 * 0.1
+        );
     }
     /// `Drowned.isPushedByFluid` is `!isSwimming()`; water animals, turtles and nautiluses answer false, land mobs true.
     #[test]
@@ -4927,7 +5209,8 @@ mod tests {
                     ..w.clone()
                 };
                 m.fluids.boat = ridden.map(|b| (7, b));
-                m.update_fluids(&mut base, &w, &mut Vec::new());
+                let synced = MobSyncedWork::for_mob(&m, None);
+                m.update_fluids(&mut base, synced.read(), &w, &mut Vec::new());
                 (m.fluids.in_water, m.fluids.water)
             };
             assert!(wet(None, None).0, "no boat");
@@ -4981,17 +5264,19 @@ mod tests {
                     let mut m = Mob::new(kind, 0.0);
                     let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 2.0, 0.5));
                     let mut events = Vec::new();
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
                     // `Entity.baseTick` set the fluid state before the move, and ended the first tick.
-                    m.update_fluids(&mut base, w, &mut events);
+                    m.update_fluids(&mut base, synced.read(), w, &mut events);
                     m.first_tick = false;
                     m.ground.on_ground = true;
                     m.update_ground_support(&base, w, Vec3::ZERO);
                     let effect = m.restitution_contact(&base, w);
                     m.fall_distance = 6.0;
-                    let start = m.health;
+                    let start = synced.health();
                     let mut test_level = crate::health::TestLevel::new(0);
                     m.species_check_fall_damage(
                         &mut base,
+                        &mut synced,
                         w,
                         &mut test_level.level(),
                         Vec3::ZERO,
@@ -5006,7 +5291,7 @@ mod tests {
                             _ => None,
                         })
                         .collect();
-                    out = Some((start - m.health, m.fall_distance, dust));
+                    out = Some((start - synced.health(), m.fall_distance, dust));
                 },
             );
             assert!(ran, "the vanilla test resources must be available");
@@ -5062,11 +5347,13 @@ mod farmland_event_tests {
                 let mut mob_base =
                     crate::mobs::living::test_base(&mob, 7, Vec3::new(0.5, 1.0, 0.5));
                 mob.fall_distance = 5.0;
+                let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
                 let mut events = Vec::new();
                 let mut damage = crate::health::TestLevel::new(0);
                 let contact = mob.restitution_contact(&mob_base, w);
                 mob.fall_on_block(
                     &mut mob_base,
+                    &mut mob_synced,
                     w,
                     &mut damage.level(),
                     contact,

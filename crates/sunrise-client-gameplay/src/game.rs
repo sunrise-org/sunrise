@@ -801,7 +801,7 @@ pub(in crate::game) use client_side::remote_chunks;
 pub(in crate::game) use client_side::remote_mob_data;
 #[cfg(all(feature = "client", any(test, feature = "test-support")))]
 pub mod remote_mob_data_test_support {
-    pub use super::remote_mob_data::{apply_registry_data, tests::fixture_mob};
+    pub use super::remote_mob_data::{apply_anger_end, tests::fixture_mob};
 }
 #[cfg(feature = "client")]
 #[allow(unused_imports)]

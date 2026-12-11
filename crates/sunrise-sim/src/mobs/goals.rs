@@ -2,7 +2,7 @@
 //! interruption) and the shared goals of `net.minecraft.world.entity.ai.goal`.
 #[cfg(test)]
 use super::TestMob;
-use super::{Mob, MobEvent, MobWorld, Seen, Species, Who, world::TargetInfo};
+use super::{Mob, MobEvent, MobSyncedRef, MobWorld, Seen, Species, Who, world::TargetInfo};
 use crate::store::base::EntityBase;
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -498,11 +498,23 @@ impl Mob {
     /// for an active item with `attack_range` (the spears) by its
     /// `effectiveMaxRange` for a mob (`max_reach * mob_factor`), and not
     /// within its `effectiveMinRange` (`min_reach * mob_factor`).
-    pub fn within_melee_range(&self, base: &EntityBase, w: &MobWorld, t: &TargetInfo) -> bool {
-        self.melee_reaches(base, w, t.hitbox)
+    pub fn within_melee_range(
+        &self,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        t: &TargetInfo,
+    ) -> bool {
+        self.melee_reaches(base, synced, w, t.hitbox)
     }
     /// [`Self::within_melee_range`] for a target's box (`getHitbox`).
-    pub fn melee_reaches(&self, base: &EntityBase, w: &MobWorld, target: Aabb) -> bool {
+    pub fn melee_reaches(
+        &self,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        target: Aabb,
+    ) -> bool {
         // getVehicle().getBoundingBox() now: a mob vehicle's box as the
         // snapshot has it after its own tick, else the box positionRider
         // left for this same vehicle (a boat, a minecart, primed TNT).
@@ -511,16 +523,17 @@ impl Mob {
                 .map(|s| s.bounds)
                 .or_else(|| self.extra.seat.filter(|s| s.0 == v).map(|s| s.2))
         });
-        self.melee_reaches_beside(base, vehicle, target)
+        self.melee_reaches_beside(base, synced, vehicle, target)
     }
     /// [`Self::melee_reaches`] with the vehicle's box given.
     pub fn melee_reaches_beside(
         &self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         vehicle: Option<Aabb>,
         target: Aabb,
     ) -> bool {
-        let (max, min) = match self.active_attack_range() {
+        let (max, min) = match self.active_attack_range(synced) {
             Some((max, min)) => (f64::from(max), f64::from(min)),
             None => (2.04f32.sqrt() as f64 - 0.6, 0.0),
         };
@@ -531,8 +544,8 @@ impl Mob {
     /// `effectiveMinRange` (`max_reach` and `min_reach` times `mob_factor`).
     /// A patch on the held stack wins (`!minecraft:attack_range` removes it;
     /// the codec's defaults are 0, 3 and a factor of 1); else the spears'.
-    fn active_attack_range(&self) -> Option<(f32, f32)> {
-        let item = self.active_item()?;
+    fn active_attack_range(&self, synced: MobSyncedRef<'_>) -> Option<(f32, f32)> {
+        let item = self.active_item(synced)?;
         let patch = (self.extra.main_hand_id() == Some(item))
             .then(|| self.extra.main_hand_stack().and_then(|s| s.data()))
             .flatten();
@@ -558,8 +571,8 @@ impl Mob {
         })
     }
     /// `LivingEntity.getActiveItem`: the item being used, else the main hand's.
-    pub fn active_item(&self) -> Option<&str> {
-        if super::spear_use::is_using_item(self) && self.extra.using_off_hand {
+    pub fn active_item(&self, synced: MobSyncedRef<'_>) -> Option<&str> {
+        if super::spear_use::is_using_item(self) && synced.using_off_hand() {
             self.extra.off_hand_id()
         } else {
             self.extra.main_hand_id()
@@ -597,17 +610,18 @@ impl Mob {
     }
     /// `IronGolem.isPlayerCreated`: a golem a player built, which
     /// `IronGolem.canAttack` never lets attack a player.
-    pub fn built_by_player(&self) -> bool {
-        self.species() == Species::IronGolem && self.extra.player_created
+    pub fn built_by_player(&self, synced: MobSyncedRef<'_>) -> bool {
+        self.species() == Species::IronGolem
+            && synced.species().and_then(|s| s.player_created()) == Some(true)
     }
     /// `canAttack` for the player: a golem a player built never attacks
     /// players (`IronGolem.canAttack`), and a pet never attacks its owner
     /// (`TamableAnimal.canAttack`: `isOwnedBy`). In Peaceful nothing attacks a
     /// player (`LivingEntity.canAttack`, `TargetingConditions.test`: combat
     /// conditions fail when the difficulty is PEACEFUL).
-    pub fn spares_players(&self, w: &MobWorld) -> bool {
+    pub fn spares_players(&self, synced: MobSyncedRef<'_>, w: &MobWorld) -> bool {
         (w.difficulty.base == 0 && w.selected_player().is_some())
-            || self.built_by_player()
+            || self.built_by_player(synced)
             || (self.is_tamable_animal()
                 && self.extra.tame
                 && w.selected_player()
@@ -616,14 +630,14 @@ impl Mob {
     /// `canAttack` of any target: the player rules above, and
     /// `IronGolem.canAttack`'s refusal of creepers. The callers check that
     /// the target is alive and can be seen as an enemy.
-    pub fn spares_target(&self, w: &MobWorld, who: Who) -> bool {
+    pub fn spares_target(&self, synced: MobSyncedRef<'_>, w: &MobWorld, who: Who) -> bool {
         // Dolphin.canAttack: a baby dolphin attacks nobody, so whatever hurt it
         // is never taken as its target.
         if self.species() == Species::Dolphin && self.is_baby() {
             return true;
         }
         match who {
-            Who::Player => self.spares_players(w),
+            Who::Player => self.spares_players(synced, w),
             Who::Mob(id) => {
                 // `Mob.canAttack` refuses a Ghast for every mob.
                 w.seen(id).is_some_and(|s| s.species == Species::Ghast)
@@ -643,13 +657,14 @@ impl Mob {
     pub fn set_ai_target(
         &mut self,
         base: &mut EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         target: Option<Who>,
     ) -> super::TargetChange {
         let is_brain = super::ai::brain_target(self, base).is_some();
-        let change = w.change_target(self, base, is_brain, target);
+        let change = w.change_target(self, base, synced, is_brain, target);
         if let super::TargetChange::Set(target) = change {
-            self.set_target(base, target);
+            self.set_target(base, synced, target);
         }
         change
     }
@@ -659,7 +674,12 @@ impl Mob {
     /// The warden's own override (`Warden.canTargetEntity`) reads the
     /// scoreboard and the world border, so the write handle answers it around
     /// this; a goal tick refuses the brain-backed warden before it.
-    pub fn valid_target(&self, w: &MobWorld, target: &TargetFacts) -> bool {
+    pub fn valid_target(
+        &self,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        target: &TargetFacts,
+    ) -> bool {
         match target {
             TargetFacts::Mob {
                 id,
@@ -690,7 +710,7 @@ impl Mob {
                 if self.species() == Species::Creeper && *species == Species::Goat {
                     return false;
                 }
-                !self.spares_target(w, Who::Mob(*id))
+                !self.spares_target(synced, w, Who::Mob(*id))
             }
             TargetFacts::Player {
                 alive,
@@ -707,7 +727,7 @@ impl Mob {
                     && !*creative
                     && !*spectator
                     && w.difficulty.base != 0
-                    && !self.built_by_player()
+                    && !self.built_by_player(synced)
                     && !(self.is_tamable_animal()
                         && self.extra.tame
                         && super::tame::owned_by(self.extra.owner, *uuid))
@@ -720,6 +740,7 @@ impl Mob {
     pub fn can_target_player(
         &mut self,
         base: &EntityBase,
+        synced: MobSyncedRef<'_>,
         w: &MobWorld,
         range: f64,
         check_sight: bool,
@@ -727,7 +748,7 @@ impl Mob {
         let Some(p) = w.selected_player() else {
             return false;
         };
-        if self.spares_players(w) {
+        if self.spares_players(synced, w) {
             return false;
         }
         // TargetingConditions.isCombat: never an ally.
@@ -738,11 +759,17 @@ impl Mob {
     }
     /// forCombat().ignoreInvisibilityTesting() for the player: the check for
     /// a target the mob already has, which ignores the visibility scaling.
-    pub fn can_keep_target_player(&mut self, base: &EntityBase, w: &MobWorld, range: f64) -> bool {
+    pub fn can_keep_target_player(
+        &mut self,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        range: f64,
+    ) -> bool {
         let Some(p) = w.selected_player() else {
             return false;
         };
-        if self.spares_players(w) {
+        if self.spares_players(synced, w) {
             return false;
         }
         if p.creative || p.allies.contains(&base.id.get()) {
@@ -903,6 +930,7 @@ impl Goal for Tempt {
         } else {
             m.nav_move_to_entity(
                 cx.base,
+                cx.synced.read(),
                 cx.w,
                 [p.position.x, p.position.y, p.position.z],
                 1,
@@ -978,7 +1006,7 @@ impl Goal for Breed {
                 || m.rider.is_some()
                 || cx.w.rides.first_passenger(id).is_some()
                 || cx.w.rides.vehicle(id).is_some()
-                || m.health < m.attrs.max_health)
+                || cx.synced.health() < m.attrs.max_health)
         {
             return false;
         }
@@ -1026,6 +1054,7 @@ impl Goal for Breed {
         m.look_at_speed([p.position.x, p.eye_y, p.position.z], 10.0, x);
         m.nav_move_to_entity(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [p.position.x, p.position.y, p.position.z],
             1,
@@ -1047,7 +1076,7 @@ impl Goal for Breed {
             // not leave the parent cooled down.
             if !cx.w.asks_live_birth(m.species()) {
                 m.extra.in_love = 0;
-                super::finalize::set_age(m, cx.base, 6000, Some(cx.w));
+                super::finalize::set_age(m, cx.base, cx.synced, 6000, Some(cx.w));
             }
             // TurtleBreedGoal.breed: the mother carries an egg, not a baby.
             if m.species() == Species::Turtle {
@@ -1150,7 +1179,7 @@ impl Goal for FollowParent {
             self.recalc = reduced(10);
             if let Some(p) = self.parent.and_then(|p| cx.w.seen(p)) {
                 let at = [p.position.x, p.position.y, p.position.z];
-                m.nav_move_to_entity(cx.base, cx.w, at, 1, self.speed);
+                m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 1, self.speed);
             }
         }
     }
@@ -1254,7 +1283,14 @@ impl Goal for FollowMob {
             self.recalc = reduced(10);
             let d = m.distance_sqr(cx.base, at);
             if d > self.stop * self.stop {
-                m.nav_move_to_entity(cx.base, cx.w, [at.x, at.y, at.z], 1, self.speed);
+                m.nav_move_to_entity(
+                    cx.base,
+                    cx.synced.read(),
+                    cx.w,
+                    [at.x, at.y, at.z],
+                    1,
+                    self.speed,
+                );
             } else {
                 m.nav_stop();
                 // `distSqr <= stopDistance` (not squared, as vanilla writes it):
@@ -1264,6 +1300,7 @@ impl Goal for FollowMob {
                     let (dx, dz) = (at.x - from.x, at.z - from.z);
                     m.nav_move_to(
                         cx.base,
+                        cx.synced.read(),
                         cx.w,
                         [from.x - dx, from.y, from.z - dz],
                         self.speed,
@@ -1362,7 +1399,7 @@ impl Goal for FleeSun {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.nav_move_to(cx.base, cx.w, self.wanted, self.speed);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, self.wanted, self.speed);
     }
 }
 /// EatBlockGoal (sheep): eat short grass or turn grass blocks to dirt.
@@ -1428,7 +1465,7 @@ impl Goal for EatBlock {
                         breaker: None,
                     });
                 }
-                super::ai::ate(m, cx.base, cx.events);
+                super::ai::ate(m, cx.base, cx.synced, cx.events);
             } else if cx.w.block_name(x, y - 1, z) == "minecraft:grass_block" {
                 // The particles and the dirt `setBlock` are the same gate.
                 if cx.w.can_grief(cx.base.id.get()) {
@@ -1440,7 +1477,7 @@ impl Goal for EatBlock {
                         flags: sunrise_world::level::flags::UPDATE_CLIENTS,
                     });
                 }
-                super::ai::ate(m, cx.base, cx.events);
+                super::ai::ate(m, cx.base, cx.synced, cx.events);
             }
         }
     }
@@ -1482,6 +1519,7 @@ impl BreathAir {
         .unwrap_or([x, (cx.base.position().y + 8.0).floor() as i32, z]);
         m.nav_move_to(
             cx.base,
+            cx.synced.read(),
             cx.w,
             [f64::from(d[0]), f64::from(d[1] + 1), f64::from(d[2])],
             1.0,
@@ -1498,12 +1536,13 @@ impl BreathAir {
         m.move_relative(cx.base, 0.02, input);
         m.travel_move(
             cx.base,
+            cx.synced,
             cx.w,
             cx.level,
             cx.events,
             pause,
             sunrise_world::travel::TravelMode::Water,
-            |_, _, _, _, _| {},
+            |_, _, _, _, _, _| {},
         )
         .break_value()
     }
@@ -1515,8 +1554,8 @@ impl Goal for BreathAir {
         MOVE | LOOK
     }
     #[inline]
-    fn can_use(&mut self, m: &mut Mob, _: &mut Cx) -> bool {
-        m.air < 140
+    fn can_use(&mut self, _: &mut Mob, cx: &mut Cx) -> bool {
+        cx.synced.air() < 140
     }
     #[inline]
     fn interruptable(&self) -> bool {
@@ -1586,7 +1625,7 @@ impl Goal for TryFindWater {
     }
     #[inline]
     fn start(&mut self, m: &mut Mob, cx: &mut Cx) {
-        m.nav_move_to(cx.base, cx.w, self.wanted, 1.0);
+        m.nav_move_to(cx.base, cx.synced.read(), cx.w, self.wanted, 1.0);
     }
 }
 /// The block a mob stands in (`blockPosition`).
@@ -1718,10 +1757,17 @@ impl MoveToBlock {
     pub fn can_continue(&self, w: &MobWorld, valid: impl Fn(&MobWorld, [i32; 3]) -> bool) -> bool {
         self.try_ticks >= -self.max_stay && self.try_ticks <= 1200 && valid(w, self.block)
     }
-    pub fn start(&mut self, m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+    pub fn start(
+        &mut self,
+        m: &mut Mob,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+    ) {
         let b = self.block;
         m.nav_move_to(
             base,
+            synced,
             w,
             [
                 f64::from(b[0]) + 0.5,
@@ -1735,11 +1781,18 @@ impl MoveToBlock {
         self.max_stay = m.random.next_int_bound(r).unwrap_or(0) + 1200;
     }
     /// `MoveToBlockGoal.tick` (accepted distance 1 from the block above).
-    pub fn tick(&mut self, m: &mut Mob, base: &EntityBase, w: &MobWorld) {
-        self.tick_within(m, base, w, 1.0);
+    pub fn tick(&mut self, m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
+        self.tick_within(m, base, synced, w, 1.0);
     }
     /// `MoveToBlockGoal.tick` with the goal's `acceptedDistance`.
-    pub fn tick_within(&mut self, m: &mut Mob, base: &EntityBase, w: &MobWorld, accepted: f64) {
+    pub fn tick_within(
+        &mut self,
+        m: &mut Mob,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        accepted: f64,
+    ) {
         let t = [
             f64::from(self.block[0]) + 0.5,
             f64::from(self.block[1] + 1) + 0.5,
@@ -1751,7 +1804,7 @@ impl MoveToBlock {
             self.reached = false;
             self.try_ticks += 1;
             if self.try_ticks % 40 == 0 {
-                m.nav_move_to(base, w, [t[0], t[1] - 0.5, t[2]], self.speed);
+                m.nav_move_to(base, synced, w, [t[0], t[1] - 0.5, t[2]], self.speed);
             }
         } else {
             self.reached = true;
@@ -1899,6 +1952,7 @@ mod breeding_variant_tests {
                     let level = &mut test_level.level();
                     let mut cx = Cx {
                         base: &mut parent.base,
+                        synced: &mut parent.synced,
                         w: &world,
                         level,
                         events: &mut events,
@@ -2014,7 +2068,7 @@ mod eat_block_tests {
             let level = &mut test_level.level();
             let mut events = Vec::new();
             for _ in 0..6000 {
-                crate::mobs::ai::tick(&mut m.mob, &mut m.base, w, level, &mut events);
+                crate::mobs::ai::tick(&mut m.turn(), w, level, &mut events);
             }
             out = Some(events);
         });
@@ -2127,7 +2181,12 @@ mod built_by_player_tests {
     /// A mob of `species`, from a made-up type.
     fn mob(species: Species) -> TestMob {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
-        Arc::make_mut(&mut kind).species = species;
+        let def = Arc::make_mut(&mut kind);
+        def.species = species;
+        def.type_key = match species {
+            Species::IronGolem => mod_api::__private::entity_types::IRON_GOLEM,
+            _ => mod_api::__private::entity_types::ZOMBIE,
+        };
         TestMob::new(1, kind, Vec3::ZERO, 0.0)
     }
 
@@ -2137,12 +2196,15 @@ mod built_by_player_tests {
     #[test]
     fn only_a_golem_spares_the_player_that_built_it() {
         let mut built = mob(Species::IronGolem);
-        built.extra.player_created = true;
-        assert!(built.built_by_player());
-        assert!(!mob(Species::IronGolem).built_by_player());
+        built.synced.species_mut().unwrap().set_player_created(true);
+        assert!(built.built_by_player(built.synced.read()));
+        let plain = mob(Species::IronGolem);
+        assert!(!plain.built_by_player(plain.synced.read()));
         let mut zombie = mob(Species::Zombie);
-        zombie.extra.player_created = true;
-        assert!(!zombie.built_by_player());
+        if let Some(slots) = zombie.synced.species_mut() {
+            assert!(!slots.set_player_created(true));
+        }
+        assert!(!zombie.built_by_player(zombie.synced.read()));
     }
 
     #[test]
@@ -2222,9 +2284,14 @@ mod remove_all_tests {
                 let mut test_level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 {
-                    let TestMob { mob: m, base } = &mut t;
+                    let TestMob {
+                        mob: m,
+                        base,
+                        synced,
+                    } = &mut t;
                     let mut cx = Cx {
                         base,
+                        synced,
                         w,
                         level: &mut test_level.level(),
                         events: &mut events,
@@ -2309,6 +2376,7 @@ mod avoid_entity_targeting_tests {
             let in_range = m.distance_sqr(&m.base, player.position) <= 20.0 * 20.0;
             let mut cx = Cx {
                 base: &mut m.base,
+                synced: &mut m.synced,
                 w: &world,
                 level: &mut test_level.level(),
                 events: &mut events,
@@ -2389,6 +2457,7 @@ mod avoid_entity_targeting_tests {
                     let mut events = Vec::new();
                     let mut cx = Cx {
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         w: &world,
                         level: &mut level.level(),
                         events: &mut events,
@@ -2428,6 +2497,7 @@ mod avoid_entity_targeting_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -2467,6 +2537,7 @@ mod peaceful_targets_tests {
                 let TestMob {
                     mob: mut wolf,
                     base: mut wolf_base,
+                    synced: mut wolf_synced,
                 } = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 wolf.ai.last_hurt_by = Some(Who::Player);
                 wolf.ai.last_hurt_by_time = 5;
@@ -2475,6 +2546,7 @@ mod peaceful_targets_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut wolf_base,
+                    synced: &mut wolf_synced,
                     w: &w,
                     level,
                     events: &mut events,
@@ -2483,12 +2555,16 @@ mod peaceful_targets_tests {
                     HurtByTarget::default().can_use(&mut wolf, &mut cx),
                     "normal"
                 );
-                assert!(wolf.can_target_player(cx.base, &w, 16.0, false), "normal");
+                assert!(
+                    wolf.can_target_player(cx.base, cx.synced.read(), &w, 16.0, false),
+                    "normal"
+                );
 
                 let mut peaceful = w.clone();
                 peaceful.difficulty = crate::mobs::spawning::LocalDifficulty::new(0, 18000, 0, 0.0);
                 let mut cx = Cx {
                     base: &mut wolf_base,
+                    synced: &mut wolf_synced,
                     w: &peaceful,
                     level,
                     events: &mut events,
@@ -2498,11 +2574,11 @@ mod peaceful_targets_tests {
                     "peaceful"
                 );
                 assert!(
-                    !wolf.can_target_player(cx.base, &peaceful, 16.0, false),
+                    !wolf.can_target_player(cx.base, cx.synced.read(), &peaceful, 16.0, false),
                     "peaceful"
                 );
                 assert!(
-                    !wolf.can_keep_target_player(cx.base, &peaceful, 16.0),
+                    !wolf.can_keep_target_player(cx.base, cx.synced.read(), &peaceful, 16.0),
                     "peaceful"
                 );
             }),
@@ -2545,9 +2621,14 @@ mod peaceful_targets_tests {
                 let mut t = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 let mut lr = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
-                let TestMob { mob: m, base } = &mut t;
+                let TestMob {
+                    mob: m,
+                    base,
+                    synced,
+                } = &mut t;
                 let mut cx = Cx {
                     base,
+                    synced,
                     w,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -2735,6 +2816,7 @@ mod target_change_hook_tests {
             &self,
             _: &mut Mob,
             _: &mut EntityBase,
+            _: crate::mobs::MobSyncedRef<'_>,
             _: &MobWorld<'_>,
             brain: bool,
             target: Option<Who>,
@@ -2759,6 +2841,7 @@ mod target_change_hook_tests {
                 let TestMob {
                     mut mob,
                     base: mut mob_base,
+                    synced: mut mob_synced,
                 } = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
                 let mut goal = NearestTarget::player(false);
                 goal.found = Some(Who::Player);
@@ -2766,6 +2849,7 @@ mod target_change_hook_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut mob_base,
+                    synced: &mut mob_synced,
                     w: &world,
                     level: &mut level.level(),
                     events: &mut events,
@@ -2820,7 +2904,7 @@ mod breed_xp_tests {
             let level = &mut test_level.level();
             let mut events = Vec::new();
             for _ in 0..600 {
-                crate::mobs::ai::tick(&mut m.mob, &mut m.base, w, level, &mut events);
+                crate::mobs::ai::tick(&mut m.turn(), w, level, &mut events);
                 if events
                     .iter()
                     .any(|e| matches!(e, MobEvent::Breed { parent: 1, .. }))
@@ -2948,7 +3032,7 @@ mod melee_range_tests {
         Aabb::new(Vec3::new(x, 64.0, 0.0), Vec3::new(x + 1.0, 65.0, 1.0))
     }
     fn reaches(m: &TestMob, vehicle: Option<Aabb>, target: Aabb) -> bool {
-        m.melee_reaches_beside(&m.base, vehicle, target)
+        m.melee_reaches_beside(&m.base, m.synced.read(), vehicle, target)
     }
 
     /// `Mob.isWithinMeleeAttackRange` with `getActiveItem().get(ATTACK_RANGE)`:
@@ -3036,6 +3120,7 @@ mod melee_continue_tests {
         let mut events = Vec::new();
         let mut cx = Cx {
             base: &mut m.base,
+            synced: &mut m.synced,
             w: world,
             level: &mut fixture.level(),
             events: &mut events,
@@ -3123,6 +3208,7 @@ mod check_and_perform_attack_tests {
         let mut events = Vec::new();
         let mut cx = Cx {
             base: &mut m.base,
+            synced: &mut m.synced,
             w: world,
             level: &mut fixture.level(),
             events: &mut events,
@@ -3186,6 +3272,7 @@ mod check_and_perform_attack_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &world,
                     level: &mut fixture.level(),
                     events: &mut events,
@@ -3252,6 +3339,7 @@ mod check_and_perform_attack_tests {
             let mut events = Vec::new();
             let mut cx = Cx {
                 base: &mut m.base,
+                synced: &mut m.synced,
                 w: &world,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -3324,6 +3412,7 @@ mod hurt_by_anger_tests {
                 let mut events = Vec::new();
                 let mut cx = Cx {
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     w: &world,
                     level: &mut lr.level(),
                     events: &mut events,
@@ -3394,6 +3483,7 @@ mod breed_continue_tests {
             let mut events = Vec::new();
             let mut cx = Cx {
                 base: &mut m.base,
+                synced: &mut m.synced,
                 w,
                 level: &mut damage.level(),
                 events: &mut events,
@@ -3417,6 +3507,7 @@ mod breed_continue_tests {
             let mut events = Vec::new();
             let mut cx = Cx {
                 base: &mut m.base,
+                synced: &mut m.synced,
                 w,
                 level: &mut damage.level(),
                 events: &mut events,

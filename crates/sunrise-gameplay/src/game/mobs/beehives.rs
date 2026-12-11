@@ -2,6 +2,7 @@
 //! their server tick, bees going in, and the bees let out, angry, when a
 //! player breaks the hive or fire reaches it.
 use super::item_abilities::ability;
+use crate::game::server_side::creatures_server::borrowed_tick::{mob_read, mob_synced_ref};
 use sunrise_core::{
     geometry::{Aabb, Vec3},
     random::RandomSource,
@@ -137,11 +138,15 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let lv = &mut lp.common.lv;
-        let (Some(base), Some(mob)) = (lv.store.base(key), lv.bodies.mobs.get_mut(key)) else {
+        let (Some(base), Some(mob), Some(synced)) = (
+            lv.store.base(key),
+            lv.bodies.mobs.get_mut(key),
+            mob_synced_ref(&lv.store, key),
+        ) else {
             return false;
         };
         if !is_brain || !sunrise_sim::mobs::ai::set_brain_target(mob, base, chosen, player_id) {
-            mob.set_target(base, chosen);
+            mob.set_target(base, synced, chosen);
         }
         true
     }
@@ -231,9 +236,10 @@ impl crate::game::ServerGame<'_> {
             game.mob_key_by_id(lp, mob)
                 .filter(|&k| lp.common.lv.store.base(k).is_some_and(|b| !b.is_removed()))
         };
-        if !live_bee(self, lp)
-            .is_some_and(|k| lp.common.lv.bodies.mobs.get(k).is_some_and(|m| m.alive()))
-        {
+        if !live_bee(self, lp).is_some_and(|k| {
+            mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, k)
+                .is_some_and(|r| r.synced.alive())
+        }) {
             return;
         };
         if !matches!(lp.common.lv.world.block_entities.get(&key), Some(BlockEntity::Beehive(h)) if !h.full())

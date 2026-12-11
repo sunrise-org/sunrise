@@ -183,7 +183,9 @@ fn data_edits_keep_hit_cooldown_separate_from_saved_immunity() {
             let health =
                 |_game: &sunrise_gameplay::game::ServerGame<'_>,
                  lp: &sunrise_gameplay::game::server_side::ServerTurn| {
-                    lp.common.lv.bodies.mobs.get(key).unwrap().health
+                    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                        .unwrap()
+                        .health()
                 };
             assert!(game.run_command(lp, "damage @e[type=cow,limit=1] 4 minecraft:generic"));
             assert_eq!(health(game, lp), 6.0);

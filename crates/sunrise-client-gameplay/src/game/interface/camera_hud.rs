@@ -42,10 +42,11 @@ impl ClientGame<'_> {
             }
             CameraPlayer::Other(key) => {
                 let m = lp.common.lv.bodies.mobs.get(key)?;
+                let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
                 // A client never syncs another player's selected slot: the main hand is slot 0.
                 let inputs = HotbarInputs {
                     selected: 0,
-                    right_handed: !m.extra.main_hand_left,
+                    right_handed: !synced.main_hand_left(),
                     offhand: m.extra.slot_stack(OFFHAND).is_some(),
                     slots: std::array::from_fn(|s| {
                         (s == 0 && m.extra.main_hand_stack().is_some()).then_some(0.0)
@@ -116,7 +117,8 @@ impl ClientGame<'_> {
                     .unwrap_or(dragon.health),
             )
         } else if let Some(m) = lp.common.lv.bodies.mobs.get(key) {
-            (m.attrs.max_health, m.health)
+            let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
+            (m.attrs.max_health, synced.health())
         } else {
             let stand = lp.common.lv.bodies.armor_stands.get(key)?;
             (20.0, stand.health)
@@ -183,13 +185,15 @@ impl ClientGame<'_> {
                     wither,
                 ) = {
                     let m = lp.common.lv.bodies.mobs.get(key)?;
+                    let synced =
+                        sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
                     let fx = &m.extra.client_effects;
                     (
                         self.client.replicas.wire_of_key(key)?.get() as i32,
-                        m.health,
+                        synced.health(),
                         m.attrs.max_health,
                         m.absorption,
-                        m.is_fully_frozen(),
+                        synced.is_fully_frozen(),
                         m.invulnerable > 0,
                         fx.get("regeneration").is_some(),
                         fx.get("poison").is_some(),
@@ -380,10 +384,11 @@ impl ClientGame<'_> {
             }
             CameraPlayer::Other(key) => {
                 let m = lp.common.lv.bodies.mobs.get(key)?;
+                let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
                 Some((
                     AirInputs {
                         tick,
-                        air: m.air,
+                        air: synced.air(),
                         max_air: MAX_AIR,
                         under_water: m.fluids.eye_in_water,
                     },

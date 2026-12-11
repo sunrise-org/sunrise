@@ -844,6 +844,15 @@ impl crate::game::ClientGame<'_> {
         let Some(mut base) = self.client.replica_store.view().base(key).copied() else {
             return;
         };
+        let Some(mut synced) = self
+            .client
+            .replica_store
+            .cold(key)
+            .zip(self.client.replica_store.body(key))
+            .and_then(|(cold, body)| sunrise_sim::mobs::MobSyncedWork::lend(&base, cold, body))
+        else {
+            return;
+        };
         let Some(mut mob) = lp.common.lv.bodies.mobs.remove(key) else {
             return;
         };
@@ -867,7 +876,7 @@ impl crate::game::ClientGame<'_> {
             );
             let world = self.client_mob_world_base(lp, &[], &side, &actors);
             let mut level = self.predicting_damage_level(lp, &mut lent, &hooks);
-            let _ = mob.tick(&mut base, &world, &mut level, &mut events);
+            let _ = mob.tick(&mut base, &mut synced, &world, &mut level, &mut events);
         }
         if let Err(refusal) = lent.give_back(&mut lp.common.lv.world) {
             log::error!("Sunrise: driven mount could not settle the level random: {refusal:?}");
@@ -879,6 +888,11 @@ impl crate::game::ClientGame<'_> {
             mob.previous_head_pitch = pitch;
         }
         let on_ground = mob.ground.on_ground;
+        let mut slots = self.client.replica_store.edit();
+        if let Some(mut stored) = slots.synced(ClientOccupant(key)) {
+            synced.write_back(&mob, &mut stored);
+        }
+        slots.commit();
         lp.common.lv.bodies.mobs.insert(key, mob);
         let to = base.position();
         self.write_vehicle_state(

@@ -114,6 +114,7 @@ fn mod_farmland_is_a_secondary_site_and_farming_target() {
             let mut cx = Bx {
                 w,
                 base: &mut m.base,
+                synced: &mut m.synced,
                 level,
                 events: &mut events,
                 now: 1000,
@@ -179,6 +180,7 @@ fn mod_crops_are_harvested_only_at_their_vanilla_templates_max_age() {
                     &mut Bx {
                         w,
                         base: &mut m.base,
+                        synced: &mut m.synced,
                         level,
                         events: &mut events,
                         now: 1000,
@@ -216,6 +218,7 @@ fn farmer_plants_a_declared_items_block() {
                 &mut Bx {
                     w,
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     level,
                     events: &mut events,
                     now: 1000,
@@ -268,6 +271,7 @@ fn farming_uses_the_first_tagged_block_item_and_consumes_one_seed() {
                 &mut Bx {
                     w,
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     level,
                     events: &mut events,
                     now: 1000,
@@ -304,6 +308,7 @@ fn farming_uses_the_first_tagged_block_item_and_consumes_one_seed() {
                 &mut Bx {
                     w,
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     level,
                     events: &mut events,
                     now: 1001,
@@ -406,6 +411,7 @@ fn planting_posts_block_place_with_villager_and_crop_state() {
                 &mut Bx {
                     w,
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     level: &mut test_level.level(),
                     events: &mut events,
                     now: 1000,

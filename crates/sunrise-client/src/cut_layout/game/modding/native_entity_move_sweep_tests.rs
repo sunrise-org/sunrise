@@ -129,7 +129,8 @@ fn a_drowning_dolphins_goal_move_fires_too() {
                 game.summon_with_nbt(lp, "minecraft:dolphin", [5.5, 10.5, 5.5], "{NoAI:0b}")
                     .unwrap_or_else(|e| panic!("summon dolphin: {e:?}"));
                 // The air supply low enough that BreathAirGoal takes over.
-                lp.common.lv.bodies.mobs.iter_mut().next().unwrap().1.air = 0;
+                let dolphin = lp.common.lv.bodies.mobs.iter().next().unwrap().0;
+                game.with_mob_synced(lp, dolphin, |w| w.set_air(0));
                 log.lock().unwrap().clear();
                 let _ = game.tick_creatures(lp);
                 let heard: Vec<MoveCause> = std::mem::take(&mut *log.lock().unwrap())

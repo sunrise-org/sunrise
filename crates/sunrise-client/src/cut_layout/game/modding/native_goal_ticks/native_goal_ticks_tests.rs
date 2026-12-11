@@ -234,6 +234,12 @@ fn tick_goals_as(
     let snapshot = seen_rows(game, lp);
     let mut mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
     let mut base = *lp.common.lv.store.base(key).unwrap();
+    let mut synced = sunrise_sim::mobs::MobSyncedWork::lend(
+        &base,
+        lp.common.lv.store.cold(key).unwrap(),
+        lp.common.lv.store.body(key).unwrap(),
+    )
+    .unwrap();
     let mut index_by_id = sunrise_level::fast_hash::FxHashMap::<u32, u32>::default();
     for (i, s) in snapshot.iter().enumerate() {
         index_by_id.entry(s.id).or_insert(i as u32);
@@ -253,6 +259,7 @@ fn tick_goals_as(
         let mut selector = std::mem::take(&mut mob.ai.goals);
         let mut cx = Cx {
             base: &mut base,
+            synced: &mut synced,
             w: &w,
             level: &mut level,
             events: &mut events,
@@ -261,6 +268,7 @@ fn tick_goals_as(
         mob.ai.goals = selector;
     }
     *lp.common.lv.bodies.mobs.get_mut(key).unwrap() = mob;
+    game.with_mob_synced(lp, key, |w| *w = synced);
 }
 
 /// Every resident mob as the goals' world sees it.
@@ -275,9 +283,11 @@ fn seen_rows(
         .iter()
         .filter_map(|(key, m)| {
             let base = lv.store.base(key)?;
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lv.store, key)?;
             Some(creatures::seen(
                 m,
                 base,
+                synced,
                 &rides,
                 game.level.player_uuid,
                 game.items(),
@@ -386,7 +396,8 @@ fn reads_answer_the_tick_view_and_refuse_what_it_lacks() {
             fixture_resident_column(&mut lp.common.lv.world, (0, 0));
             zombie(game, lp, 20, [3.5, 65.0, 3.5]);
             zombie(game, lp, 21, [13.5, 65.0, 13.5]);
-            mob_mut(lp, 21).health = 12.5;
+            let key = entity_key(lp, 21).unwrap();
+            game.with_mob_synced(lp, key, |w| w.set_health(12.5));
             let other = game.entity(lp, 21).unwrap();
             set_other(other);
             tick_goals(game, lp, 0);
@@ -626,7 +637,8 @@ fn the_host_answers_without_panicking() {
         game.with_turn(|game, lp| {
             zombie(game, lp, 70, [3.5, 65.0, 3.5]);
             zombie(game, lp, 71, [13.5, 65.0, 13.5]);
-            mob_mut(lp, 71).health = 12.5;
+            let key = entity_key(lp, 71).unwrap();
+            game.with_mob_synced(lp, key, |w| w.set_health(12.5));
             // A loaded chunk the level handle can vouch for (`is_loaded`).
             lp.common.lv.world.chunks.insert(
                 (0, 0),
@@ -880,7 +892,15 @@ fn a_goal_jump_goes_through_the_jump_control_input() {
                 .store
                 .base(entity_key(lp, 82).unwrap())
                 .unwrap();
-            mob_mut(lp, 82).jump_control_tick(&base);
+            let key = entity_key(lp, 82).unwrap();
+            let synced = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
+            lp.common
+                .lv
+                .bodies
+                .mobs
+                .get_mut(key)
+                .unwrap()
+                .jump_control_tick(&base, synced);
             assert!(
                 mob_ref(lp, 82).ai.jumping,
                 "the control jumps on the mob's next own tick"
@@ -996,7 +1016,10 @@ fn set_target_refuses_what_the_write_handle_refuses() {
                 "Peaceful refuses a player target"
             );
             game.level_data.health_rules.difficulty = sunrise_world::food::Difficulty::Normal;
-            mob_mut(lp, 90).extra.player_created = true;
+            let key = entity_key(lp, 90).unwrap();
+            game.with_mob_synced(lp, key, |w| {
+                w.species_mut().map(|s| s.set_player_created(true));
+            });
             tick_goals_as(game, lp, 0, Some(view), Some(([1, 2, 3, 4], 5000)));
             assert_eq!(
                 ANSWERS.lock().unwrap().last().copied(),
@@ -1218,6 +1241,12 @@ fn mod_goal_tick_cost() {
             let snapshot = seen_rows(game, lp);
             let mut mob = lp.common.lv.bodies.mobs.get(key).unwrap().clone();
             let mut base = *lp.common.lv.store.base(key).unwrap();
+            let mut synced = sunrise_sim::mobs::MobSyncedWork::lend(
+                &base,
+                lp.common.lv.store.cold(key).unwrap(),
+                lp.common.lv.store.body(key).unwrap(),
+            )
+            .unwrap();
             let mut test_level = sunrise_sim::health::TestLevel::new(0);
             let mut level = test_level.level();
             let mut events = Vec::new();
@@ -1230,6 +1259,7 @@ fn mod_goal_tick_cost() {
             w.others_index = None;
             let mut cx = Cx {
                 base: &mut base,
+                synced: &mut synced,
                 w: &w,
                 level: &mut level,
                 events: &mut events,

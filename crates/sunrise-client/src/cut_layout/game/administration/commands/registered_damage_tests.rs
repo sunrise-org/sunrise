@@ -182,7 +182,16 @@ fn damage_command_uses_the_worlds_fall_tags() {
                         &format!("damage 00000053-0000-0000-0000-{id:012x} 5 {ty}")
                     ));
                     let pig = game.mob_object(lp, pig_id).unwrap();
-                    assert_eq!(pig.health, health, "{ty}");
+                    assert_eq!(
+                        sunrise_sim::mobs::mob_synced_ref(
+                            &lp.common.lv.store,
+                            entity_key(lp, pig_id).unwrap()
+                        )
+                        .unwrap()
+                        .health(),
+                        health,
+                        "{ty}"
+                    );
                     assert_eq!(source_damage_type(pig.last_damage.unwrap().0), ty);
                 }
             });
@@ -438,7 +447,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
             game.run_command(lp, "summon creaking 4.5 64 4.5 {UUID:[I;85,0,0,1],NoAI:1b,NoGravity:1b}")
         );
         let creaking_id = game.mob_by_uuid(lp, [85, 0, 0, 1]).unwrap();
-        let start_health = game.mob_object(lp, creaking_id).unwrap().health;
+        let start_health = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, creaking_id).unwrap()).unwrap().health();
         // Its protecting heart: awake between pale oak logs, naming this creaking.
         for command in [
             "setblock 8 63 8 minecraft:pale_oak_log[axis=y]",
@@ -507,7 +516,7 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
         };
         let creaking_state = |game: &sunrise_gameplay::game::ServerGame<'_>, lp: &sunrise_gameplay::game::server_side::ServerTurn| {
             let c = game.mob_object(lp, creaking_id).unwrap();
-            (c.health, c.extra.ints[0], c.ai.last_hurt_by_player)
+            (sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, creaking_id).unwrap()).unwrap().health(), c.extra.ints[0], c.ai.last_hurt_by_player)
         };
 
         // Vary damage type with fixed direct living and projectile entities: valid reactions return true.
@@ -753,7 +762,8 @@ pub(crate) fn run_live_damage_and_blast_creaking_reactions_and_timed_player_cred
                 "emitter": 100, "animation": 8,
             })
         );
-        game.mob_object_mut(lp, creaking_id).unwrap().no_ai = false;
+        let creaking_key = entity_key(lp, creaking_id).unwrap();
+        game.with_mob_synced(lp, creaking_key, |w| w.set_no_ai(false));
         game.tick_creature_entities(lp).unwrap();
         let next_tick = reaction(game, lp);
         TEST_POSTED_EVENT_ORDER.with(|order| *order.borrow_mut() = None);
@@ -815,7 +825,8 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
                 "summon ghast 4.5 64 4.5 {{UUID:[I;86,0,0,{n}],NoAI:1b,NoGravity:1b}}"
             )));
             let id = game.mob_by_uuid(lp, [86, 0, 0, n as i32]).unwrap();
-            game.mob_object_mut(lp, id).unwrap().health = health;
+            let key = entity_key(lp, id).unwrap();
+            game.with_mob_synced(lp, key, |w| w.set_health(health));
             (id, format!("00000056-0000-0000-0000-{n:012x}"))
         };
 
@@ -836,26 +847,27 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
                 )),
                 "{ty}"
             );
-            assert_eq!(game.mob_object(lp, id).unwrap().health, 0.0, "{ty}");
+            assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, id).unwrap()).unwrap().health(), 0.0, "{ty}");
         }
 
         // Reflected LargeFireball still returns true under Fire Resistance and on hurt cooldown.
         let (resist_id, resist_uuid) = spawn_ghast(game, lp, 20, 10.0);
-        game.mob_object_mut(lp, resist_id).unwrap().add_effect("minecraft:fire_resistance", -1, 0);
+        let resist_key = entity_key(lp, resist_id).unwrap();
+        game.with_mob_turn(lp, resist_key, |t| t.mob.add_effect(t.synced, "minecraft:fire_resistance", -1, 0));
         assert!(game.run_command(lp, &format!(
             "damage {resist_uuid} 1 minecraft:fireball by 00000056-0000-0000-0000-000000000002 from @p"
         )));
-        assert_eq!(game.mob_object(lp, resist_id).unwrap().health, 10.0);
+        assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, resist_id).unwrap()).unwrap().health(), 10.0);
 
         let (cool_id, cool_uuid) = spawn_ghast(game, lp, 21, 2000.0);
         assert!(game.run_command(lp, &format!(
             "damage {cool_uuid} 1 minecraft:generic by 00000056-0000-0000-0000-000000000002 from @p"
         )));
-        assert_eq!(game.mob_object(lp, cool_id).unwrap().health, 1000.0);
+        assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, cool_id).unwrap()).unwrap().health(), 1000.0);
         assert!(game.run_command(lp, &format!(
             "damage {cool_uuid} 1 minecraft:generic by 00000056-0000-0000-0000-000000000002 from @p"
         )));
-        assert_eq!(game.mob_object(lp, cool_id).unwrap().health, 1000.0);
+        assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, cool_id).unwrap()).unwrap().health(), 1000.0);
 
         // Vary entities with fixed minecraft:fireball: SmallFireball, direct player, and non-player
         // LargeFireball are all refused by fire immunity.
@@ -869,7 +881,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
                 !game.run_command(lp, &format!("damage {immune_uuid} 1 minecraft:fireball {args}")),
                 "{args}"
             );
-            assert_eq!(game.mob_object(lp, immune_id).unwrap().health, 10.0, "{args}");
+            assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, immune_id).unwrap()).unwrap().health(), 10.0, "{args}");
         }
 
         // Live blasts: a player-owned LargeFireball blast deals 1000 damage to a Ghast, while a
@@ -884,7 +896,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
             ExplosionSettings::default(),
         )
         .unwrap();
-        assert_eq!(game.mob_object(lp, blast_player_id).unwrap().health, 0.0);
+        assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, blast_player_id).unwrap()).unwrap().health(), 0.0);
 
         // Spawn a fresh pig-owned fireball because the player's blast claimed the original.
         let pig_large_after = spawn_test_projectile(
@@ -905,7 +917,7 @@ fn live_damage_and_blast_ghast_reflected_fireball() {
         )
         .unwrap();
         // At the centre (distance 0, exposure 1) a radius-3 blast deals (1 + 1) / 2 * 7 * 6 + 1.
-        assert_eq!(game.mob_object(lp, blast_mob_id).unwrap().health, 457.0);
+        assert_eq!(sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, entity_key(lp, blast_mob_id).unwrap()).unwrap().health(), 457.0);
     });
     });
 }

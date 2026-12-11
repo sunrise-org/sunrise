@@ -47,7 +47,15 @@ pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg>
         key: Option<EntityKey>,
     ) -> Option<Old> {
         match target {
-            Target::Mob(_) => column_old(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key),
+            Target::Mob(_) => {
+                let key = key?;
+                let mob = lp.common.lv.bodies.mobs.get(key)?;
+                lp.common.lv.store.base(key)?;
+                Some(Old {
+                    position: mob.previous.components(),
+                    rotation: [mob.previous_yaw, mob.previous_head_pitch],
+                })
+            }
             Target::Item(_) => column_old(&lp.common.lv.bodies.items, &lp.common.lv.store, key),
             Target::Orb(_) => column_old(&lp.common.lv.bodies.orbs, &lp.common.lv.store, key),
             Target::Projectile(_) => {
@@ -118,7 +126,13 @@ pub trait NativeEntityPreviousCommonGameExt<'__sg>: crate::game::SideGame<'__sg>
                 Some(crate::game::native_living_body::body_health(body)? > 0.0)
             }
             Target::Dragon(_) => Some(lp.common.lv.bodies.dragons.get(key?)?.health > 0.0),
-            Target::Mob(_) => self.column_alive(lp, &lp.common.lv.bodies.mobs, key),
+            Target::Mob(_) => {
+                let key = key?;
+                let mob = lp.common.lv.bodies.mobs.get(key)?;
+                let removed = self.side_entity_base(lp, key)?.is_removed();
+                let synced = self.side_mob_synced(lp, key)?;
+                Some(!removed && !mob.removed && synced.alive())
+            }
             Target::Item(_) => self.column_alive(lp, &lp.common.lv.bodies.items, key),
             Target::Orb(_) => self.column_alive(lp, &lp.common.lv.bodies.orbs, key),
             Target::Projectile(_) => self.column_alive(lp, &lp.common.lv.bodies.projectiles, key),

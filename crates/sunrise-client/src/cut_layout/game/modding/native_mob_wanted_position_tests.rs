@@ -3,7 +3,7 @@ use std::sync::Arc;
 use sunrise_core::geometry::Vec3;
 use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_level::chunk::Chunk;
-use sunrise_sim::mobs::Mob;
+use sunrise_sim::mobs::{Mob, MobSyncedWork};
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -71,6 +71,12 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             );
             let mut base = *lp.common.lv.store.base(key).unwrap();
             let mut taken = lp.common.lv.bodies.mobs.remove(key).unwrap();
+            let mut synced = MobSyncedWork::lend(
+                &base,
+                lp.common.lv.store.cold(key).unwrap(),
+                lp.common.lv.store.body(key).unwrap(),
+            )
+            .unwrap();
             let view = sunrise_gameplay::game::server_side::ServerAtRef {
                 g: &*game,
                 lp: &*lp,
@@ -80,9 +86,9 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
             let mut level = test_level.level();
             let mut events = Vec::new();
             for _ in 0..10 {
-                taken.move_control_tick(&mut base, &w, &mut events);
+                taken.move_control_tick(&mut base, &mut synced, &w, &mut events);
                 let input = Vec3::new(0.0, 0.0, f64::from(taken.ai.zza));
-                taken.travel(&mut base, &w, &mut level, input, &mut events);
+                taken.travel(&mut base, &mut synced, &w, &mut level, input, &mut events);
             }
             assert!(base.position().x > 3.55, "position: {:?}", base.position());
             assert!((10.5_f64 - base.position().x).abs() < 6.95);
@@ -102,12 +108,13 @@ fn wanted_position_moves_and_navigation_replaces_the_wish() {
                 &mut taken,
                 &mut sunrise_sim::mobs::goals::Cx {
                     base: &mut base,
+                    synced: &mut synced,
                     w: &w,
                     level: &mut level,
                     events: &mut events,
                 },
             );
-            taken.nav_tick(&base, &w);
+            taken.nav_tick(&base, synced.read(), &w);
             lp.common.lv.bodies.mobs.insert(key, taken);
             assert_ne!(
                 mob.wanted_position(&sunrise_gameplay::game::server_side::ServerAtRef {

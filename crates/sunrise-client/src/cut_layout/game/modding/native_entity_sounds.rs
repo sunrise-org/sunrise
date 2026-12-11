@@ -111,9 +111,9 @@ mod tests {
                 assert_eq!((sound.volume, sound.pitch, sound.except), (0.5, 1.5, None));
                 // A silent mob plays nothing; a malformed event key is refused.
                 let cow_key = entity_key(lp, 10).unwrap();
-                lp.common.lv.bodies.mobs.get_mut(cow_key).unwrap().silent = true;
+                game.with_mob_synced(lp, cow_key, |w| w.set_silent(true));
                 assert!(!game.entity_play_sound(lp, cow, "minecraft:entity.cow.ambient", 1.0, 1.0));
-                lp.common.lv.bodies.mobs.get_mut(cow_key).unwrap().silent = false;
+                game.with_mob_synced(lp, cow_key, |w| w.set_silent(false));
                 assert!(!game.entity_play_sound(lp, cow, "invalid key", 1.0, 1.0));
                 assert_eq!(game.server.pending_native_sounds.len(), 1);
                 // A player doesn't hear their own sound, silent or not.

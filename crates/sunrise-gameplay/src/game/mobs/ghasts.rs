@@ -59,17 +59,16 @@ impl ServerGame<'_> {
         };
         if let Some(id) = self.spawn_mob_raw(lp, "minecraft:happy_ghast", at, false)
             && let Some(key) = self.mob_key_by_id(lp, id)
-            && let Some(mut base) = lp.common.lv.store.base(key).copied()
-            && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+            && let Some(at) = self.with_mob_turn(lp, key, |t| {
+                // The baby age lands before the first tick, so the ghastling setup runs now.
+                sunrise_sim::mobs::finalize::set_age(t.mob, t.base, t.synced, -24000, None);
+                t.mob.yaw = yaw;
+                t.mob.body_yaw = yaw;
+                t.mob.head_yaw = yaw;
+                t.base.yaw = yaw;
+                t.base.position()
+            })
         {
-            // The baby age lands before the first tick, so the ghastling setup runs now.
-            sunrise_sim::mobs::finalize::set_age(m, &mut base, -24000, None);
-            m.yaw = yaw;
-            m.body_yaw = yaw;
-            m.head_yaw = yaw;
-            base.yaw = yaw;
-            let at = base.position();
-            self.commit_base(lp, key, &base);
             // DriedGhastBlock.spawnGhastling: level.playSound(null, ghastling, GHASTLING_SPAWN, BLOCKS, 1, 1).
             let sound = LevelSound::new(
                 "minecraft:entity.ghastling.spawn",

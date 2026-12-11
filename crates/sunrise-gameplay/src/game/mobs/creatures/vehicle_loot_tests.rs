@@ -116,7 +116,12 @@ fn death_drops(
         .collect();
     let body = lp.common.lv.bodies.mobs.get(victim).unwrap().clone();
     let base = lp.common.lv.store.base(victim).copied().unwrap();
-    game.mob_die(lp, &body, &base);
+    let synced = crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced(
+        &lp.common.lv.store,
+        victim,
+    )
+    .unwrap();
+    game.mob_die(lp, &body, &base, synced.read());
     lp.common
         .lv
         .bodies

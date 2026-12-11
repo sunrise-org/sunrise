@@ -171,8 +171,9 @@ impl ClientGame<'_> {
             .filter_map(|mount| {
                 let base = self.client.replica_store.view().base(mount).copied()?;
                 let living = lp.common.lv.bodies.mobs.get(mount)?;
+                let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, mount)?;
                 (living.species() != Species::Ravager
-                    && living.alive()
+                    && synced.alive()
                     && living.bounds(&base).intersects(area))
                 .then(|| {
                     (

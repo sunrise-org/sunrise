@@ -5,7 +5,7 @@
 //! renderer extracts, as plain structs so the differential harness can set
 //! them directly; `from_mob` adapters fill them from what a `Mob` tracks.
 use super::{
-    Mob, Species,
+    Mob, MobSyncedRef, Species,
     anim::{Poses, State, quadruped, rot_lerp_rad},
     keyframes::{Animation, AnimationState},
 };
@@ -49,10 +49,14 @@ pub struct Goat {
     pub ramming_x_head_rot: f32,
 }
 impl Goat {
-    pub fn from_mob(m: &Mob) -> Self {
+    pub fn from_mob(m: &Mob, synced: MobSyncedRef<'_>) -> Self {
+        let [left_horn, right_horn] = synced
+            .species()
+            .and_then(|s| s.horns())
+            .unwrap_or([true, true]);
         Self {
-            left_horn: !m.extra.lost_horns[0],
-            right_horn: !m.extra.lost_horns[1],
+            left_horn,
+            right_horn,
             ramming_x_head_rot: super::goat::ramming_x_head_rot(m),
         }
     }
@@ -945,14 +949,22 @@ pub fn fox(p: &mut Poses, s: &State, f: &Fox, a: &Animations) {
 
 // ---- adapters ---------------------------------------------------------------
 /// Dispatch for the species ported here; `false` when `m` is not one of them.
-pub fn anim(m: &Mob, base: &EntityBase, s: &State, p: &mut Poses, a: &Animations) -> bool {
+pub fn anim(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    s: &State,
+    p: &mut Poses,
+    a: &Animations,
+) -> bool {
     let st = &m.anim.states;
     match m.species() {
-        Species::Goat => goat(p, s, &Goat::from_mob(m)),
+        Species::Goat => goat(p, s, &Goat::from_mob(m, synced)),
         Species::PolarBear => polar_bear(p, s, super::polar_bear::standing_scale(m, s.partial)),
         Species::Panda => panda(p, s, &super::panda::pose(m, s.partial)),
         Species::Llama | Species::TraderLlama => {
-            llama(p, s, m.extra.chested && !s.baby);
+            let chested = synced.species().and_then(|v| v.chested()).unwrap_or(false);
+            llama(p, s, chested && !s.baby);
         }
         Species::Turtle => turtle(
             p,

@@ -3,13 +3,14 @@
 //! out, lighting an explosive one, swallowing blocks from the ground and
 //! splitting into two babies.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use crate::game::server_side::trading::mob_body;
 use sunrise_core::geometry::Vec3;
 use sunrise_core::position::BlockPos;
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::item_abilities::ability;
 use sunrise_items::items::ItemStack;
-use sunrise_sim::mobs::{Species, Who, sulfur_cube};
+use sunrise_sim::mobs::{Species, Who, mob_synced_ref, sulfur_cube};
 use sunrise_sim::store::key::EntityKey;
 
 impl ServerGame<'_> {
@@ -41,20 +42,28 @@ impl ServerGame<'_> {
         let Some((m, base)) = mob_body(lp, key) else {
             return false;
         };
-        if m.species() != Species::SulfurCube || !m.alive() {
+        let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) else {
+            return false;
+        };
+        if m.species() != Species::SulfurCube || !synced.alive() {
             return false;
         }
         let (id, at) = (base.id.get(), base.position());
         if m.is_baby() {
             // Slime balls grow a baby up by a tenth (`canAgeUp`: not while an age lock holds it).
-            if !m.kind.food.iter().any(|f| f == item) || !sunrise_sim::mobs::ai::can_age_up(m) {
+            if !m.kind.food.iter().any(|f| f == item)
+                || !sunrise_sim::mobs::ai::can_age_up(m, synced)
+            {
                 return false;
             }
             let secs = (-m.extra.age / 20) as f32 * 0.1;
             let mut base = *base;
-            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            if let Some(mut work) = lend_mob_synced(&lp.common.lv.store, key)
+                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+            {
                 // AgeableMob.ageUp: a grown cube is size 2 (SulfurCube.ageBoundaryReached).
-                sunrise_sim::mobs::ai::age_up(m, &mut base, secs as i32, false);
+                sunrise_sim::mobs::ai::age_up(m, &mut base, &mut work, secs as i32, false);
+                self.write_back_mob(lp, key, Some(&work));
             }
             self.commit_base(lp, key, &base);
             self.consume_held(lp);
@@ -78,8 +87,9 @@ impl ServerGame<'_> {
             }
             if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                 && let Some(base) = lp.common.lv.store.base(key)
+                && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
             {
-                sulfur_cube::prime(m, base, false);
+                sulfur_cube::prime(m, base, synced, false);
             }
             if item == "minecraft:flint_and_steel" {
                 self.damage_held_tool(lp);
@@ -104,8 +114,9 @@ impl ServerGame<'_> {
             // CriteriaTriggers.PLAYER_SHEARED_EQUIPMENT with the body block.
             if let Some(body) = sheared
                 && let Some((m, base)) = mob_body(lp, key)
+                && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
             {
-                let target = self.mob_entity(lp, m, base);
+                let target = self.mob_entity(lp, m, base, synced);
                 self.trigger_item_entity(
                     lp,
                     "minecraft:player_sheared_equipment",
@@ -151,10 +162,13 @@ impl ServerGame<'_> {
         let Some((m, base)) = mob_body(lp, key) else {
             return;
         };
+        let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) else {
+            return;
+        };
         let (at, id, components) = (
             m.center(base).components(),
             base.id.get(),
-            sunrise_sim::entity_nbt::bucket_components(m),
+            sunrise_sim::entity_nbt::bucket_components(m, synced),
         );
         self.server_play_sound("minecraft:item.bucket.fill_sulfur_cube", at, 1.0, 1.0);
         // getBucketItemStack, then saveToBucketTag.
@@ -164,8 +178,9 @@ impl ServerGame<'_> {
         // PlayerInteractTrigger: the bucket as it was, and the cube picked up.
         if let Some(stack) = &held
             && let Some((m, base)) = mob_body(lp, key)
+            && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
         {
-            let target = self.mob_entity(lp, m, base);
+            let target = self.mob_entity(lp, m, base, synced);
             self.trigger_item_entity(
                 lp,
                 "minecraft:player_interacted_with_entity",
@@ -230,7 +245,10 @@ impl ServerGame<'_> {
                 continue;
             };
             let id = base.id.get();
-            if m.species() != Species::SulfurCube || !m.alive() || sulfur_cube::primed(m) {
+            let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
+            if m.species() != Species::SulfurCube || !synced.alive() || sulfur_cube::primed(m) {
                 continue;
             }
             let Some(&(_, fuse)) = primable.iter().find(|(primed, _)| *primed == id) else {
@@ -247,9 +265,13 @@ impl ServerGame<'_> {
             });
             let lv = &mut lp.common.lv;
             if signal != 0
-                && let (Some(m), Some(base)) = (lv.bodies.mobs.get_mut(key), lv.store.base(key))
+                && let (Some(m), Some(base), Some(synced)) = (
+                    lv.bodies.mobs.get_mut(key),
+                    lv.store.base(key),
+                    mob_synced_ref(&lv.store, key),
+                )
             {
-                sulfur_cube::prime_with_fuse(m, base, false, fuse);
+                sulfur_cube::prime_with_fuse(m, base, synced, false, fuse);
             }
         }
     }
@@ -273,10 +295,13 @@ impl ServerGame<'_> {
                 continue;
             };
             let id = base.id.get();
+            let Some(synced) = mob_synced_ref(&lp.common.lv.store, key) else {
+                continue;
+            };
             if m.species() != Species::SulfurCube || !self.common.creatures.ticked.contains(&id) {
                 continue;
             }
-            if !m.alive() || m.is_baby() || sulfur_cube::has_body(m) || m.extra.ints[3] > 0 {
+            if !synced.alive() || m.is_baby() || sulfur_cube::has_body(m) || m.extra.ints[3] > 0 {
                 set_point(lp, key, None);
                 continue;
             }
@@ -338,8 +363,11 @@ impl ServerGame<'_> {
                 m.extra.point = None;
             }
             self.sulfur_sound(lp, key, "entity.sulfur_cube.absorb");
-            if thrown_by_player && let Some((m, base)) = mob_body(lp, key) {
-                let target = self.mob_entity(lp, m, base);
+            if thrown_by_player
+                && let Some((m, base)) = mob_body(lp, key)
+                && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
+            {
+                let target = self.mob_entity(lp, m, base, synced);
                 self.trigger_item_entity(
                     lp,
                     "minecraft:thrown_item_picked_up_by_entity",

@@ -218,7 +218,9 @@ pub(crate) mod tests {
             let hp = |_g: &sunrise_gameplay::game::ServerGame<'_>,
                       lp: &sunrise_gameplay::game::server_side::ServerTurn| {
                 let key = entity_key(lp, pig as u32).unwrap();
-                lp.common.lv.bodies.mobs.get(key).unwrap().health
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .unwrap()
+                    .health()
             };
             let full = hp(game, lp);
             attack(game, lp, 2, pig);

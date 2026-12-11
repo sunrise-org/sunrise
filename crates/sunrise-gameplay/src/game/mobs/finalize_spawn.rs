@@ -11,10 +11,11 @@
 
 use super::natural_spawning::NewMob;
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::mob_read;
 use crate::game::server_side::lan_entities::commit_next_entity_id;
 use mod_api::EntityId;
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_sim::mobs::{Mob, Species, finalize, spawn_rules::Reason, spawning};
+use sunrise_sim::mobs::{Mob, MobSyncedWork, Species, finalize, spawn_rules::Reason, spawning};
 use sunrise_sim::store::{base::EntityBase, cold::ColdBase, occupant::ServerOccupant};
 use sunrise_world::food::Difficulty;
 
@@ -121,12 +122,17 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
         &mut self,
         base: &mut EntityBase,
         mob: &mut Mob,
+        synced: &mut MobSyncedWork,
         reason: Reason,
     ) -> finalize::SpawnEvent {
         self.game
-            .finalize_spawn_event_result(&*self.lp, base, mob, reason)
+            .finalize_spawn_event_result(&*self.lp, base, mob, synced, reason)
     }
-    fn create(&mut self, kind: &str, _: Reason) -> Option<(EntityBase, ColdBase, Mob)> {
+    fn create(
+        &mut self,
+        kind: &str,
+        _: Reason,
+    ) -> Option<(EntityBase, ColdBase, Mob, MobSyncedWork)> {
         let t = self.game.res.mob_types().get(kind)?;
         if self.game.level_data.health_rules.difficulty == Difficulty::Peaceful
             && !t.allowed_in_peaceful()
@@ -139,7 +145,7 @@ impl finalize::FinalizeLevel for FinalizeGame<'_, '_> {
         let (own, uuid) = sunrise_sim::mobs::living_random();
         let created =
             ServerGame::unadmitted_mob(id, uuid, Vec3::ZERO, Mob::with_random(t, 0.0, own))?;
-        Some((created.base, created.cold, created.mob))
+        Some((created.base, created.cold, created.mob, created.synced))
     }
     fn spawn_data(&self) -> finalize::SpawnData<'_> {
         self.game.finalize_spawn_data()
@@ -170,16 +176,16 @@ impl ServerGame<'_> {
     ) -> Option<EntityId> {
         let lv = &lp.common.lv;
         let riding = lv.store.riding();
-        lv.bodies.mobs.iter().find_map(|(key, c)| {
-            let base = lv.store.base(key)?;
+        lv.bodies.mobs.iter().find_map(|(key, _)| {
+            let r = mob_read(&lv.bodies.mobs, &lv.store, key)?;
             let at = ServerOccupant::Entity(key);
-            (c.species() == Species::Chicken
-                && c.alive()
-                && !base.is_removed()
+            (r.mob.species() == Species::Chicken
+                && r.synced.alive()
+                && !r.base.is_removed()
                 && !riding.has_passengers(at)
                 && !riding.is_passenger(at)
-                && c.bounds(base).intersects(bounds))
-            .then_some(base.id)
+                && r.mob.bounds(r.base).intersects(bounds))
+            .then_some(r.base.id)
         })
     }
     /// `Fallable.isHalloween` at the level's clock.
@@ -219,11 +225,12 @@ impl ServerGame<'_> {
         lp: &crate::game::server_side::ServerTurn,
         base: &mut EntityBase,
         mob: &mut Mob,
+        synced: &mut MobSyncedWork,
         reason: Reason,
     ) -> finalize::SpawnEvent {
         // A finalization this makes starts without group data.
         let mut cold = ColdBase::new();
-        self.finalize_spawn_event(lp, base, &mut cold, mob, reason, None, &mut None)
+        self.finalize_spawn_event(lp, base, &mut cold, mob, synced, reason, None, &mut None)
             .0
     }
     /// The game's own finalizeSpawn, with no event, over the live level and its random; the mobs it made join the level and the rides waiting for `new_mob` stay in its `rides`.
@@ -264,14 +271,15 @@ impl ServerGame<'_> {
             &mut new_mob.base,
             &mut new_mob.cold,
             &mut new_mob.mob,
+            &mut new_mob.synced,
             reason,
             group,
         );
         let created = std::mem::take(&mut cx.created);
         let mut rides = std::mem::take(&mut cx.rides);
         *lp.common.lv.world.random.get_mut() = random;
-        for (base, cold, mob) in created {
-            let key = self.admit_new_mob(lp, base, cold, mob);
+        for (base, cold, mob, synced) in created {
+            let key = self.admit_new_mob_with_synced(lp, base, cold, mob, &synced);
             self.sync_and_drain_mob(lp, key);
         }
         self.seat_admitted_rides(lp, &mut rides);

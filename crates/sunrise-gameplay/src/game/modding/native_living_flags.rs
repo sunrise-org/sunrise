@@ -11,7 +11,7 @@
 //! stale handle, and for a kind Sunrise keeps no such state for (each doc
 //! says which).
 use super::commands::Target;
-use super::native_mob_refs::{mob_body_mut, mob_key, mob_row};
+use super::native_mob_refs::{mob_key, mob_row};
 use mod_api::LivingRef;
 use sunrise_core::position::BlockPos;
 use sunrise_gameplay_common::game::native_living_body::FlagClimbing;
@@ -26,15 +26,6 @@ pub(in crate::game) fn live_mob(
     mob_row(lp, id)
         .filter(|(_, base)| !base.is_removed())
         .map(|(mob, _)| mob)
-}
-
-/// Mutable form of [`live_mob`].
-pub(in crate::game) fn live_mob_mut(
-    lp: &mut crate::game::server_side::ServerTurn,
-    id: u32,
-) -> Option<&mut Mob> {
-    live_mob(lp, id)?;
-    mob_body_mut(lp, id)
 }
 
 impl crate::game::ServerGame<'_> {
@@ -96,6 +87,22 @@ impl crate::game::ServerGame<'_> {
         })
     }
 
+    /// A mob's glide flag through its synced slots; false for an absent or removed mob.
+    fn set_mob_fall_flying(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        fall_flying: bool,
+    ) -> bool {
+        let Some(key) = mob_key(lp, id) else {
+            return false;
+        };
+        live_mob(lp, id).is_some()
+            && self
+                .with_mob_synced(lp, key, |w| w.set_fall_flying(fall_flying))
+                .is_some()
+    }
+
     /// `LivingEntity.startFallFlying`: sets the glide flag, so the next tick glides.
     /// The raw flag write: the caller owns the canGlide checks. True for a player, a
     /// guest or a mob; false for an armor stand or the dragon.
@@ -113,13 +120,7 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(Target::Guest(conn)) => self.set_guest_fall_flying(lp, conn, true),
-            Some(Target::Mob(id)) => {
-                let Some(m) = live_mob_mut(lp, id) else {
-                    return false;
-                };
-                m.extra.fall_flying = true;
-                true
-            }
+            Some(Target::Mob(id)) => self.set_mob_fall_flying(lp, id, true),
             _ => false,
         }
     }
@@ -143,13 +144,7 @@ impl crate::game::ServerGame<'_> {
                 true
             }
             Some(Target::Guest(conn)) => self.set_guest_fall_flying(lp, conn, false),
-            Some(Target::Mob(id)) => {
-                let Some(m) = live_mob_mut(lp, id) else {
-                    return false;
-                };
-                m.extra.fall_flying = false;
-                true
-            }
+            Some(Target::Mob(id)) => self.set_mob_fall_flying(lp, id, false),
             _ => false,
         }
     }
@@ -192,16 +187,16 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 };
                 let Some((slept, events)) = self.with_lent_mobs(lp, |game, lp, mobs| {
-                    let (m, base) = mobs.row_mut(key)?;
+                    let t = mobs.row_mut(key)?;
                     let mob_at = crate::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
                     };
                     let w = mob_at.mob_world_base(&[]);
                     let mut events = Vec::new();
-                    let slept = villager::start_sleeping(m, base, pos, &w, &mut events);
+                    let slept = villager::start_sleeping(t.mob, t.base, pos, &w, &mut events);
                     if slept {
-                        sunrise_sim::mobs::living::teleports::set_pos(m, base, at);
+                        sunrise_sim::mobs::living::teleports::set_pos(t.mob, t.base, at);
                     }
                     Some((slept, events))
                 }) else {
@@ -244,14 +239,14 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 }
                 let Some(events) = self.with_lent_mobs(lp, |game, lp, mobs| {
-                    let (m, base) = mobs.row_mut(key)?;
+                    let t = mobs.row_mut(key)?;
                     let mob_at = crate::game::server_side::ServerAtRef {
                         g: &*game,
                         lp: &*lp,
                     };
                     let w = mob_at.mob_world_base(&[]);
                     let mut events = Vec::new();
-                    villager::stop_sleeping(m, base, &w, &mut events);
+                    villager::stop_sleeping(t.mob, t.base, &w, &mut events);
                     Some(events)
                 }) else {
                     return false;
@@ -334,16 +329,15 @@ impl crate::game::ServerGame<'_> {
     pub(in crate::game::server_side) fn native_mob_is_climbing(
         &self,
         lp: &crate::game::server_side::ServerTurn,
-        mob: &sunrise_sim::mobs::Mob,
-        base: &sunrise_sim::store::base::EntityBase,
+        mob: sunrise_sim::mobs::MobRead<'_>,
     ) -> bool {
         let mut world = FlagClimbing {
             world: &lp.common.lv.world,
             context: &self.common.loop_context,
-            entity: base.id.get(),
-            position: BlockPos::containing(base.position()),
+            entity: mob.base.id.get(),
+            position: BlockPos::containing(mob.base.position()),
             spectator: false,
-            gliding: mob.extra.fall_flying,
+            gliding: mob.synced.fall_flying(),
         };
         climbing::on_climbable(&mut world, &self.common.motion.climbing).unwrap_or(false)
     }

@@ -69,6 +69,10 @@ impl crate::game::ClientGame<'_> {
         let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
             return;
         };
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
+        else {
+            return;
+        };
         let Some(wire) = self.client.replicas.wire_of_key(key) else {
             return;
         };
@@ -82,7 +86,7 @@ impl crate::game::ClientGame<'_> {
         self.client.mount_menu.open = Some(Open {
             mob: wire.get(),
             species,
-            columns: mount_columns(m),
+            columns: mount_columns(m, synced),
             saddle: m.saddle_item(),
             armor: show_armor
                 .then(|| m.equipment_stacks()[6].clone())
@@ -179,7 +183,8 @@ impl crate::game::ClientGame<'_> {
         let mount = self.mount_mob_key(lp, mob).and_then(|key| {
             let base = *self.client.replica_store.view().base(key)?;
             let m = lp.common.lv.bodies.mobs.get(key)?;
-            Some((m.alive(), m.bounds(&base)))
+            let synced = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)?;
+            Some((synced.alive(), m.bounds(&base)))
         });
         let valid = match mount {
             Some((true, bounds)) => {
@@ -464,14 +469,19 @@ impl crate::game::ClientGame<'_> {
         let grey = rgba(64, 64, 64, 255);
         let key = self.mount_mob_key(lp, open.mob);
         let mob = key.and_then(|key| lp.common.lv.bodies.mobs.get(key));
+        let synced =
+            key.and_then(|key| sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key));
         let title = match mob {
-            Some(m) => m.custom_name.clone().unwrap_or_else(|| {
-                let key = format!(
-                    "entity.minecraft.{}",
-                    m.kind.id.trim_start_matches("minecraft:")
-                );
-                self.translate_with_fallback(&key, &key)
-            }),
+            Some(m) => match synced.and_then(|synced| synced.custom_name()) {
+                Some(name) => sunrise_sim::entity_nbt::name_text(name).plain(),
+                None => {
+                    let key = format!(
+                        "entity.minecraft.{}",
+                        m.kind.id.trim_start_matches("minecraft:")
+                    );
+                    self.translate_with_fallback(&key, &key)
+                }
+            },
             None => String::new(),
         };
         super::screen_info::name_container(|| title.clone());
@@ -479,12 +489,13 @@ impl crate::game::ClientGame<'_> {
         let inventory = self.translate_with_fallback("container.inventory", "Inventory");
         batch.text(atlas, &inventory, ox + 8.0, oy + 72.0, grey, false);
         let base = key.and_then(|key| self.client.replica_store.base(key));
-        if let (Some(m), Some(base)) = (mob, base) {
+        if let (Some(m), Some(base), Some(synced)) = (mob, base, synced) {
             self.draw_mob_preview(
                 lp,
                 batch,
                 m,
                 base,
+                synced,
                 ox + 26.0,
                 oy + 18.0,
                 ox + 78.0,
@@ -503,6 +514,7 @@ impl crate::game::ClientGame<'_> {
         batch: &mut HudBatch,
         mob: &Mob,
         base: &EntityBase,
+        synced: sunrise_sim::mobs::MobSyncedRef<'_>,
         x0: f32,
         y0: f32,
         x1: f32,
@@ -535,6 +547,7 @@ impl crate::game::ClientGame<'_> {
             sunrise_client::mobs::render::render_with(
                 &m,
                 base,
+                synced,
                 1.0,
                 camera,
                 &lookup,

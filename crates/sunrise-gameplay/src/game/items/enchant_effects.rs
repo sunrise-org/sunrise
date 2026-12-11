@@ -20,10 +20,9 @@ use sunrise_core::{
     random::{EntityRandom, LegacyRandom, LevelRandom, RandomSource},
 };
 use sunrise_gameplay_common::game::{
-    commands_common::{CommandsCommonGameExt2 as _, body_by_id_mut},
+    commands_common::CommandsCommonGameExt2 as _,
     native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _,
-    side_ops::world::WorldSideGameExt as _,
-    tables::WorldTablesExt as _,
+    side_ops::world::WorldSideGameExt as _, tables::WorldTablesExt as _,
     weather::WeatherGameExt as _,
 };
 use sunrise_items::{
@@ -406,13 +405,18 @@ impl ServerGame<'_> {
                 motion: motion.map(|p| (p.fall_distance, p.fall_flying || p.flying)),
             });
         }
-        if let Some(mob) =
-            mob_key_of(lp, id as u32).and_then(|key| lp.common.lv.bodies.mobs.get(key))
+        if let Some(key) = mob_key_of(lp, id as u32)
+            && let Some(mob) = lp.common.lv.bodies.mobs.get(key)
+            && let Some(synced) =
+                crate::game::server_side::creatures_server::borrowed_tick::mob_synced_ref(
+                    &lp.common.lv.store,
+                    key,
+                )
         {
             return Some(EnchantmentActor {
                 id,
                 kind: mob.kind.id.clone().into(),
-                motion: Some((mob.fall_distance, mob.extra.fall_flying)),
+                motion: Some((mob.fall_distance, synced.fall_flying())),
             });
         }
         let resident = self.side_server_resident_entity(lp, id as u32)?;
@@ -889,11 +893,12 @@ impl ServerGame<'_> {
                         });
                     }
                     Some(Target::Mob(id)) => {
-                        if let Some(mob) =
-                            body_by_id_mut(&lp.common.lv.store, &mut lp.common.lv.bodies.mobs, id)
-                                .filter(|mob| !mob.fire_immune())
-                        {
-                            mob.ignite_for_ticks(ticks);
+                        if let Some(key) = mob_key_of(lp, id) {
+                            self.with_mob_turn(lp, key, |t| {
+                                if !t.mob.fire_immune() {
+                                    t.mob.ignite_for_ticks(t.synced, ticks);
+                                }
+                            });
                         }
                     }
                     Some(Target::Stand(id)) => {
@@ -1887,6 +1892,11 @@ impl ServerGame<'_> {
             Target::Mob(id) => {
                 let key = mob_key_of(lp, id)?;
                 let mob = lp.common.lv.bodies.mobs.get(key)?;
+                let synced =
+                    crate::game::server_side::creatures_server::borrowed_tick::mob_synced_ref(
+                        &lp.common.lv.store,
+                        key,
+                    )?;
                 let position = lp.common.lv.store.base(key)?.position();
                 TickBody {
                     position,
@@ -1895,7 +1905,7 @@ impl ServerGame<'_> {
                     tick: mob.age.wrapping_add(1),
                     grounded: mob.ground.on_ground,
                     support: mob.ground.supporting_block,
-                    motion: (mob.fall_distance, mob.extra.fall_flying),
+                    motion: (mob.fall_distance, synced.fall_flying()),
                 }
             }
             Target::Stand(id) => {

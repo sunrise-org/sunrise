@@ -110,21 +110,18 @@ pub(crate) mod tests {
             (None, None) => common.res.items(),
         };
         let key = breeze_key(lp);
-        let _ = lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .get_mut(key)
-            .unwrap()
-            .update_retained_ground(
-                lp.common.lv.store.base(key).unwrap(),
-                &lp.common.lv.world,
-                common.collision,
-                &items.entity_type_tags,
-                true,
-                None,
-            );
+        let lv = &mut lp.common.lv;
+        let base = *lv.store.base(key).unwrap();
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lv.store, key).unwrap();
+        let mob = lv.bodies.mobs.get_mut(key).unwrap();
+        let _ = sunrise_sim::mobs::turn::MobEntityMut { mob, synced }.update_retained_ground(
+            &base,
+            &lv.world,
+            common.collision,
+            &items.entity_type_tags,
+            true,
+            None,
+        );
     }
 
     /// A breeze standing on a fence rests its feet at 64 + 1.5, where its own

@@ -7,7 +7,7 @@
 //! the pick), so a frog that is not walking croaks in three of four idle
 //! picks: `Croak` takes those, and the frog's stroll then follows at once.
 use super::{
-    DamageLevel, Mob, MobEvent, MobWorld, Species, Who,
+    DamageLevel, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, Species, Who,
     goals::{
         Breed, Cx, Float, Goal, LOOK, LookAtPlayer, MOVE, Panic, RandomLookAround, Stroll, Tempt,
         goal_clone,
@@ -83,9 +83,8 @@ pub struct State {
     nearest: Option<u32>,
     /// `UNREACHABLE_TONGUE_TARGETS`: the mob and the ticks it stays in mind.
     unreachable: Vec<(u32, i32)>,
-    /// `ATTACK_TARGET` while `ShootTongue` runs, and the synched tongue target.
+    /// `ATTACK_TARGET` while `ShootTongue` runs (the synched tongue target is `MobSpeciesSlots::tongue_target`).
     target: Option<u32>,
-    pub tongue_target: Option<u32>,
     phase: Phase,
     eat_timer: i32,
     path_counter: i32,
@@ -175,6 +174,7 @@ pub fn tick(m: &mut Mob) {
 pub(super) fn travel(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     input: Vec3,
@@ -184,12 +184,13 @@ pub(super) fn travel(
     m.move_relative(base, m.ai.speed, input);
     m.travel_move(
         base,
+        synced,
         w,
         level,
         events,
         pause,
         sunrise_world::travel::TravelMode::Water,
-        |m, base, _, _, _| {
+        |m, base, _, _, _, _| {
             let v = base.velocity.scale(0.9);
             m.set_velocity(base, v);
         },
@@ -407,7 +408,7 @@ impl LaySpawn {
             ];
             m.look_at([to[0], to[1] + 0.5, to[2]]);
             // `MoveToTargetSink`: `createPath(target block, 0)`.
-            let path = m.create_path_to(cx.base, cx.w, p, 0);
+            let path = m.create_path_to(cx.base, cx.synced.read(), cx.w, p, 0);
             m.nav_move_to_path(cx.base, cx.w, path, 1.0);
             m.extra.frog.lay_target = Some(p);
         }
@@ -561,7 +562,7 @@ impl Goal for ShootTongue {
             target_world.player = cx.w.selected_player().cloned();
             target_world.player_identity = cx.w.selected_player_identity();
             target_world.player_selection = None;
-            target_world.change_target(m, cx.base, true, Some(Who::Mob(t.id)))
+            target_world.change_target(m, cx.base, cx.synced.read(), true, Some(Who::Mob(t.id)))
         };
         let super::TargetChange::Set(Some(Who::Mob(id))) = change else {
             return false;
@@ -575,7 +576,7 @@ impl Goal for ShootTongue {
         // canPathfindToTarget: a path that ends at the target.
         let at = [t.position.x, t.position.y, t.position.z];
         let ends = m
-            .create_path_to_entity(cx.base, cx.w, at, 0)
+            .create_path_to_entity(cx.base, cx.synced.read(), cx.w, at, 0)
             .is_some_and(|p| f64::from(p.dist_to_target) < EATING_DISTANCE);
         if !ends {
             // The target is forgotten and not taken for 100 ticks.
@@ -609,20 +610,25 @@ impl Goal for ShootTongue {
         let at = [t.position.x, t.position.y, t.position.z];
         let eye = [t.position.x, t.eye_y, t.position.z];
         m.look_at(eye);
-        m.extra.frog.tongue_target = m.extra.frog.target;
-        m.nav_move_to_entity(cx.base, cx.w, at, 0, 2.0);
+        let target = m.extra.frog.target;
+        if let Some(s) = cx.synced.species_mut() {
+            s.set_tongue_target(target);
+        }
+        m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, 2.0);
         let f = &mut m.extra.frog;
         f.path_counter = 10;
         f.time = 0;
         f.phase = Phase::MoveToTarget;
     }
     #[inline]
-    fn stop(&mut self, m: &mut Mob, _cx: &mut Cx) {
+    fn stop(&mut self, m: &mut Mob, cx: &mut Cx) {
         let f = &mut m.extra.frog;
         // `ShootTongue.stop` erases brain memory directly, independently
         // of `StartAttacking` / `StopAttackingIfTargetInvalid` hooks.
         f.target = None;
-        f.tongue_target = None;
+        if let Some(s) = cx.synced.species_mut() {
+            s.set_tongue_target(None);
+        }
         f.phase = Phase::Done;
         set_pose(m, sync::STANDING);
     }
@@ -640,7 +646,9 @@ impl Goal for ShootTongue {
         };
         let (at, pos) = ([t.position.x, t.position.y, t.position.z], t.position);
         m.look_at([t.position.x, t.eye_y, t.position.z]);
-        m.extra.frog.tongue_target = Some(id);
+        if let Some(s) = cx.synced.species_mut() {
+            s.set_tongue_target(Some(id));
+        }
         m.extra.frog.time += 1;
         match m.extra.frog.phase {
             Phase::MoveToTarget => {
@@ -665,7 +673,7 @@ impl Goal for ShootTongue {
                     f.eat_timer = 0;
                     f.phase = Phase::CatchAnimation;
                 } else if m.extra.frog.path_counter <= 0 {
-                    m.nav_move_to_entity(cx.base, cx.w, at, 0, 2.0);
+                    m.nav_move_to_entity(cx.base, cx.synced.read(), cx.w, at, 0, 2.0);
                     m.extra.frog.path_counter = 10;
                 } else {
                     m.extra.frog.path_counter -= 1;
@@ -746,8 +754,12 @@ fn sample_cooldown(m: &mut Mob, lr: &mut impl RandomSource, div: i32) {
 
 /// The jump sound each activity hands to `LongJumpToRandomPos`: the frog's, or
 /// the goat's, which has a screaming one.
-fn jump_sound(m: &Mob) -> &'static str {
-    match (m.species(), m.extra.screaming) {
+fn jump_sound(m: &Mob, synced: MobSyncedRef<'_>) -> &'static str {
+    let screaming = synced
+        .species()
+        .and_then(|s| s.screaming())
+        .unwrap_or(false);
+    match (m.species(), screaming) {
         (Species::Goat, true) => "entity.goat.screaming.long_jump",
         (Species::Goat, false) => "entity.goat.long_jump",
         _ => "entity.frog.long_jump",
@@ -858,7 +870,14 @@ impl LongJump {
     }
     /// `LongJumpToRandomPos.pickCandidate`: the first acceptable spot it can
     /// reach in an arc but not by an 8 block path.
-    fn pick(&mut self, m: &mut Mob, base: &EntityBase, w: &MobWorld, lr: &mut impl RandomSource) {
+    fn pick(
+        &mut self,
+        m: &mut Mob,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        lr: &mut impl RandomSource,
+    ) {
         while !self.candidates.is_empty() {
             let Some((target, _)) = self.candidate(w, lr) else {
                 continue;
@@ -882,12 +901,12 @@ impl LongJump {
                 f64::from(target[1]) + 0.5,
                 f64::from(target[2]) + 0.5,
             );
-            let Some(v) = optimal_jump_vector(m, base, w, centre) else {
+            let Some(v) = optimal_jump_vector(m, base, synced, w, centre) else {
                 continue;
             };
             self.look = [centre.x, centre.y, centre.z];
             let walkable = m
-                .create_path_raw(base, w, &[target], 0, 8.0)
+                .create_path_raw(base, synced, w, &[target], 0, 8.0)
                 .is_some_and(|p| p.reached);
             if !walkable {
                 self.chosen = Some(v);
@@ -944,7 +963,13 @@ fn candidates([x, y, z]: [i32; 3], width: i32, height: i32) -> Vec<Candidate> {
 /// `LongJumpToRandomPos.calculateOptimalJumpVector`: the angles shuffled, the
 /// first arc that reaches the target clear of blocks. `Collections.shuffle`
 /// without a random draws from an unseeded one, not the mob's or the level's.
-fn optimal_jump_vector(m: &Mob, base: &EntityBase, w: &MobWorld, target: Vec3) -> Option<Vec3> {
+fn optimal_jump_vector(
+    m: &Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    target: Vec3,
+) -> Option<Vec3> {
     let mut random = crate::random_source::create();
     let mut angles = ALLOWED_ANGLES;
     for i in (2..=angles.len()).rev() {
@@ -954,7 +979,7 @@ fn optimal_jump_vector(m: &Mob, base: &EntityBase, w: &MobWorld, target: Vec3) -
     let max = (m.attrs.jump_strength * f64::from(JUMP_VELOCITY_MULTIPLIER)) as f32;
     angles
         .iter()
-        .find_map(|&a| super::breeze::jump_vector(m, base, target, max, a, Some(w)))
+        .find_map(|&a| super::breeze::jump_vector(m, base, synced, target, max, a, Some(w)))
 }
 impl Goal for LongJump {
     goal_clone!();
@@ -1070,7 +1095,7 @@ impl Goal for LongJump {
         let Some(jump) = self.chosen else {
             self.tries -= 1;
             if let Ok(random) = cx.level.random() {
-                self.pick(m, cx.base, cx.w, random);
+                self.pick(m, cx.base, cx.synced.read(), cx.w, random);
             }
             return;
         };
@@ -1093,7 +1118,13 @@ impl Goal for LongJump {
         cx.base.velocity = jump.scale((len + boost) / len);
         self.mid_jump = true;
         // level.playSound(null, body, getJumpSound(body), NEUTRAL, 1, 1).
-        let sound = MobEvent::bound_sound(cx.base, jump_sound(m), SoundSource::Neutral, 1.0, 1.0);
+        let sound = MobEvent::bound_sound(
+            cx.base,
+            jump_sound(m, cx.synced.read()),
+            SoundSource::Neutral,
+            1.0,
+            1.0,
+        );
         cx.events.push(sound);
     }
 }
@@ -1135,6 +1166,7 @@ mod tests {
                 &self,
                 _: &mut Mob,
                 _: &mut crate::store::base::EntityBase,
+                _: crate::mobs::MobSyncedRef<'_>,
                 world: &MobWorld<'_>,
                 brain: bool,
                 proposed: Option<Who>,
@@ -1218,7 +1250,11 @@ mod tests {
                     world.mob_hooks = with_hook.then_some(&hook as &dyn MobHooks);
                     let kind = std::sync::Arc::new(types.types["minecraft:frog"].clone());
                     let mut t = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-                    let TestMob { mob: m, base } = &mut t;
+                    let TestMob {
+                        mob: m,
+                        base,
+                        synced,
+                    } = &mut t;
                     register(m);
                     m.ground.on_ground = true;
                     m.extra.frog.nearest = Some(2);
@@ -1227,6 +1263,7 @@ mod tests {
                     let mut cx = Cx {
                         w: &world,
                         base,
+                        synced,
                         level: &mut fixture.level(),
                         events: &mut events,
                     };
@@ -1241,10 +1278,16 @@ mod tests {
                     assert!(!selection.has_switched());
                     if expected.is_some() {
                         ShootTongue.start(m, &mut cx);
-                        assert_eq!(m.extra.frog.tongue_target, expected);
+                        assert_eq!(
+                            cx.synced.read().species().and_then(|s| s.tongue_target()),
+                            Some(expected)
+                        );
                         ShootTongue.stop(m, &mut cx);
                         assert_eq!(attack_target(m), None);
-                        assert_eq!(m.extra.frog.tongue_target, None);
+                        assert_eq!(
+                            cx.synced.read().species().and_then(|s| s.tongue_target()),
+                            Some(None)
+                        );
                         assert_eq!(
                             hook.1.get(),
                             usize::from(with_hook),
@@ -1274,6 +1317,7 @@ mod tests {
             m.set_position(Vec3::new(0.5, 80.0, 0.5));
             m.mob.travel(
                 &mut m.base,
+                &mut m.synced,
                 w,
                 &mut test_level.level(),
                 Vec3::new(0.0, 0.0, 1.0),
@@ -1309,7 +1353,7 @@ mod tests {
         m.mob.previous = m.base.position();
         let p = m.base.position();
         m.set_position(Vec3::new(p.x + 0.02, p.y, p.z));
-        m.mob.update_walk_animation(&m.base);
+        m.mob.update_walk_animation(&m.base, m.synced.read());
         assert!((m.limb_speed - 0.5 * 0.4).abs() < 1e-6, "{}", m.limb_speed);
         assert!((m.limb_position - m.limb_speed).abs() < 1e-6);
 
@@ -1317,7 +1361,7 @@ mod tests {
         m.mob.previous = m.base.position();
         let p = m.base.position();
         m.set_position(Vec3::new(p.x + 0.1, p.y, p.z));
-        m.mob.update_walk_animation(&m.base);
+        m.mob.update_walk_animation(&m.base, m.synced.read());
         assert!((m.limb_speed - 0.4).abs() < 1e-6, "{}", m.limb_speed);
 
         let mut m = frog();
@@ -1325,7 +1369,7 @@ mod tests {
         m.mob.previous = m.base.position();
         let p = m.base.position();
         m.set_position(Vec3::new(p.x + 0.02, p.y, p.z));
-        m.mob.update_walk_animation(&m.base);
+        m.mob.update_walk_animation(&m.base, m.synced.read());
         assert_eq!(m.limb_speed, 0.0);
     }
 
@@ -1449,7 +1493,11 @@ mod tests {
             |w, types| {
                 let kind = std::sync::Arc::new(types.types["minecraft:frog"].clone());
                 let mut t = TestMob::new(1, kind, Vec3::new(0.5, 64.0, 0.5), 0.0);
-                let TestMob { mob: m, base } = &mut t;
+                let TestMob {
+                    mob: m,
+                    base,
+                    synced,
+                } = &mut t;
                 register(m);
                 m.ground.on_ground = true;
                 // An environmental hit inside the 40 tick panic window
@@ -1463,6 +1511,7 @@ mod tests {
                 let mut cx = Cx {
                     w,
                     base,
+                    synced,
                     level: &mut fixture.level(),
                     events: &mut events,
                 };
@@ -1495,7 +1544,15 @@ mod tests {
         };
         let mut m = frog();
         set_pregnant(&mut m, true);
-        let saved = mob_to_nbt(&m.mob, &m.base, None, None, |_| None, &Default::default());
+        let saved = mob_to_nbt(
+            &m.mob,
+            &m.base,
+            m.synced.read(),
+            None,
+            None,
+            |_| None,
+            &Default::default(),
+        );
         assert_eq!(
             memory(&saved),
             Some(Tag::compound([(
@@ -1505,7 +1562,7 @@ mod tests {
             "the save names the pregnancy"
         );
         let types = std::collections::HashMap::from([(m.kind.id.clone(), m.kind.clone())]);
-        let (_, back) = mob_from_nbt(&saved, &types, 2, None).unwrap();
+        let (_, back, _) = mob_from_nbt(&saved, &types, 2, None).unwrap();
         assert!(is_pregnant(&back), "the reloaded frog is pregnant");
         // A frog that laid its spawn saves no memory, even over a compound
         // that still names one.
@@ -1513,13 +1570,14 @@ mod tests {
         let saved = mob_to_nbt(
             &m.mob,
             &m.base,
+            m.synced.read(),
             Some(&saved),
             None,
             |_| None,
             &Default::default(),
         );
         assert_eq!(memory(&saved), None, "a laid frog saves no pregnancy");
-        let (_, back) = mob_from_nbt(&saved, &types, 3, None).unwrap();
+        let (_, back, _) = mob_from_nbt(&saved, &types, 3, None).unwrap();
         assert!(!is_pregnant(&back), "and does not come back pregnant");
     }
 
@@ -1549,6 +1607,7 @@ mod tests {
                 let mut cx = Cx {
                     w,
                     base: &mut m.base,
+                    synced: &mut m.synced,
                     level: &mut lr.level(),
                     events: &mut events,
                 };

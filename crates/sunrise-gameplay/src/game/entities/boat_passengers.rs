@@ -9,7 +9,9 @@ use sunrise_gameplay_common::game::{
 };
 use sunrise_sim::{
     lan::player_record::PlayerBody,
-    mobs::{BoxReach, Mob, MobRides, Species, Who, seen_grid::SeenGrid},
+    mobs::{
+        BoxReach, Mob, MobRides, MobSyncedRef, Species, Who, mob_synced_ref, seen_grid::SeenGrid,
+    },
     store::{
         base::{EntityBase, RemovalReason},
         family::Family,
@@ -73,9 +75,10 @@ fn carries(lp: &crate::game::server_side::ServerTurn, key: EntityKey, m: &Mob) -
             .has_passengers(ServerOccupant::Entity(key))
 }
 /// `isPushable` as `pushableBy` and `canVehicleCollide` ask it: shulkers take no push but count.
-fn pushable(m: &Mob, base: &EntityBase, rides: &dyn MobRides) -> bool {
+fn pushable(m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>, rides: &dyn MobRides) -> bool {
     !base.is_removed()
-        && (m.pushable(base.id.get(), rides) || m.species() == Species::Shulker && m.alive())
+        && (m.pushable(synced, base.id.get(), rides)
+            || m.species() == Species::Shulker && synced.alive())
 }
 /// Whether `Entity.push` moves the mob: it is pushable and carries no one.
 fn moved_by_push(
@@ -83,9 +86,10 @@ fn moved_by_push(
     key: EntityKey,
     m: &Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     rides: &dyn MobRides,
 ) -> bool {
-    !base.is_removed() && m.pushable(base.id.get(), rides) && !carries(lp, key, m)
+    !base.is_removed() && m.pushable(synced, base.id.get(), rides) && !carries(lp, key, m)
 }
 /// The entity id, position, box, seats and whether it is above water of the boat `key`.
 fn boat_facts(
@@ -103,14 +107,16 @@ fn boat_facts(
         !b.under_water(),
     ))
 }
-/// The live mob body `key` with its base.
+/// The live mob body `key` with its base and synced slots.
 fn live_mob(
     lp: &crate::game::server_side::ServerTurn,
     key: EntityKey,
-) -> Option<(&Mob, &EntityBase)> {
+) -> Option<(&Mob, &EntityBase, MobSyncedRef<'_>)> {
+    let store = &lp.common.lv.store;
     Some((
         lp.common.lv.bodies.mobs.get(key)?,
-        lp.common.lv.store.base(key).filter(|b| !b.is_removed())?,
+        store.base(key).filter(|b| !b.is_removed())?,
+        mob_synced_ref(store, key)?,
     ))
 }
 /// The key of the entity with wire id `id`, whatever family it is.
@@ -189,7 +195,7 @@ impl crate::game::ServerGame<'_> {
         &self,
         lp: &crate::game::server_side::ServerTurn,
         area: Aabb,
-        mut each: impl FnMut(EntityKey, &Mob, &EntityBase, Aabb),
+        mut each: impl FnMut(EntityKey, &Mob, &EntityBase, MobSyncedRef<'_>, Aabb),
     ) {
         let mut near = self.server.vehicle_mobs.near.take();
         near.clear();
@@ -207,15 +213,16 @@ impl crate::game::ServerGame<'_> {
             },
         );
         for &key in &near {
-            let (Some(m), Some(base)) = (
+            let (Some(m), Some(base), Some(synced)) = (
                 lp.common.lv.bodies.mobs.get(key),
                 lp.common.lv.store.base(key),
+                mob_synced_ref(&lp.common.lv.store, key),
             ) else {
                 continue;
             };
             let b = m.bounds(base);
             if b.intersects(area) {
-                each(key, m, base, b);
+                each(key, m, base, synced, b);
             }
         }
         self.server.vehicle_mobs.near.set(near);
@@ -249,7 +256,7 @@ impl crate::game::ServerGame<'_> {
             .passengers_of(vehicle)
             .iter()
             .filter_map(|rider| rider.entity_key())
-            .filter(|&key| live_mob(lp, key).is_some_and(|(m, _)| m.alive()))
+            .filter(|&key| live_mob(lp, key).is_some_and(|(_, _, synced)| synced.alive()))
             .collect()
     }
     /// `AbstractBoat.canAddPassenger`: a seat is free and the boat is not under water.
@@ -432,7 +439,7 @@ impl crate::game::ServerGame<'_> {
         // getControllingPassenger is a player: one rides it (players sit first).
         let pick_up = self.boat_players(lp, id) == 0;
         let mut near = Vec::new();
-        self.mobs_meeting(lp, area.union_bounds(bb), |k, _, _, mb| {
+        self.mobs_meeting(lp, area.union_bounds(bb), |k, _, _, _, mb| {
             if mb.intersects(area) || mb.intersects(bb) {
                 near.push(k);
             }
@@ -446,8 +453,10 @@ impl crate::game::ServerGame<'_> {
             let mobs: Vec<(EntityKey, bool, bool)> = near
                 .into_iter()
                 .filter_map(|k| {
-                    let (m, mbase) = live_mob(lp, k)?;
-                    if !pushable(m, mbase, &rides) || self.mob_root_vehicle(lp, k) == Some(id) {
+                    let (m, mbase, synced) = live_mob(lp, k)?;
+                    if !pushable(m, mbase, synced, &rides)
+                        || self.mob_root_vehicle(lp, k) == Some(id)
+                    {
                         return None;
                     }
                     let mb = m.bounds(mbase);
@@ -478,7 +487,7 @@ impl crate::game::ServerGame<'_> {
         };
         for (mob, touched, pushes) in mobs {
             if touched {
-                let Some((m, mbase)) = live_mob(lp, mob) else {
+                let Some((m, mbase, _)) = live_mob(lp, mob) else {
                     continue;
                 };
                 let boards = pick_up
@@ -597,7 +606,7 @@ impl crate::game::ServerGame<'_> {
         let Some((_, pos, bb, _, _)) = boat_facts(lp, key) else {
             return;
         };
-        let Some((m, mbase)) = live_mob(lp, mob) else {
+        let Some((m, mbase, synced)) = live_mob(lp, mob) else {
             return;
         };
         if !boat_pushes(bb, m.bounds(mbase), false) {
@@ -606,7 +615,7 @@ impl crate::game::ServerGame<'_> {
         let Some(v) = push_impulse(pos, mbase.position()) else {
             return;
         };
-        let moves = moved_by_push(lp, mob, m, mbase, &self.mob_rides(lp));
+        let moves = moved_by_push(lp, mob, m, mbase, synced, &self.mob_rides(lp));
         if count == 0 {
             self.change_velocity(lp, key, |vel| vel.subtract(v));
         }
@@ -708,7 +717,7 @@ impl crate::game::ServerGame<'_> {
         };
         let riders: Vec<EntityKey> = self.boat_mobs_seated(lp, key);
         for rider in riders {
-            let Some((m, rbase)) = live_mob(lp, rider) else {
+            let Some((m, rbase, _)) = live_mob(lp, rider) else {
                 continue;
             };
             let (wire, width, yaw) = (rbase.id.get(), f64::from(m.width()), m.yaw);

@@ -3,7 +3,7 @@
 //! ghastling follows players and adults, a harnessed adult can be ridden and
 //! flown, healing is slow (fast in the rain) and `HappyGhastModel`.
 use super::{
-    Mob, MobEvent, MobWorld,
+    Mob, MobEvent, MobSyncedWork, MobWorld,
     anim::{Poses, State},
     control::{LookKind, MoveKind, Operation},
     goals::{Cx, Float, Goal, LOOK, MOVE, goal_clone},
@@ -59,9 +59,13 @@ pub fn register(m: &mut Mob) {
 /// `adultGhastSetup` and `babyGhastSetup`: the ghastling flies with a
 /// `FlyingMoveControl` and has no goals (its brain drives it); the adult
 /// floats with `GhastMoveControl` and three goals, its brain stopped.
-fn setup(m: &mut Mob, baby: bool, world: Option<(&mut EntityBase, &MobWorld<'_>)>) {
+fn setup(
+    m: &mut Mob,
+    baby: bool,
+    world: Option<(&mut EntityBase, super::MobSyncedRef<'_>, &MobWorld<'_>)>,
+) {
     let was = m.extra.scratch[0];
-    let w = world.as_ref().map(|(_, w)| *w);
+    let w = world.as_ref().map(|(_, _, w)| *w);
     // Feeding crosses the age boundary without a world. Clear vanilla state
     // immediately, but leave setup pending until behavior stop callbacks can run.
     let pending = matches!(was, 1 | 3) && !baby && w.is_none();
@@ -104,9 +108,9 @@ fn setup(m: &mut Mob, baby: bool, world: Option<(&mut EntityBase, &MobWorld<'_>)
         return;
     }
     if matches!(was, 1 | 3)
-        && let Some((base, w)) = world
+        && let Some((base, synced, w)) = world
     {
-        super::animal_brain::grown_up(m, base, w);
+        super::animal_brain::grown_up(m, base, synced, w);
     }
     m.ai.mov.kind = MoveKind::Custom;
     m.ai.nav.kind = NavKind::Ground;
@@ -592,16 +596,21 @@ pub fn ridden(m: &mut Mob) {
     m.ai.mov.operation = Operation::Wait;
 }
 /// The adult or ghastling setup for its age (`ageBoundaryReached`).
-pub fn ensure_setup(m: &mut Mob, base: &mut EntityBase, w: Option<&MobWorld<'_>>) {
+pub fn ensure_setup(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: super::MobSyncedRef<'_>,
+    w: Option<&MobWorld<'_>>,
+) {
     let baby = m.is_baby();
     if m.extra.scratch[0] != if baby { 1 } else { 2 } {
-        setup(m, baby, w.map(|w| (base, w)));
+        setup(m, baby, w.map(|w| (base, synced, w)));
     }
 }
 /// `HappyGhast.aiStep`, `tick` and `checkRestriction`: the adult/baby
 /// setup at the age boundary, the home, face-the-motion and slow healing.
-pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
-    ensure_setup(m, base, Some(w));
+pub fn ai_step(m: &mut Mob, base: &mut EntityBase, synced: &mut MobSyncedWork, w: &MobWorld) {
+    ensure_setup(m, base, synced.read(), Some(w));
     // HappyGhast.tick: `leashHolderTime` runs down (the synced flag follows it).
     if m.extra.scratch[1] > 0 {
         m.extra.scratch[1] -= 1;
@@ -629,7 +638,7 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
     }
     // continuousHeal: a point every 30 seconds, every second in the clouds
     // (`isInClouds`) or in rain or snow (`Level.precipitationAt`).
-    if m.alive() && m.death_time == 0 && m.health < m.attrs.max_health {
+    if synced.alive() && m.death_time == 0 && synced.health() < m.attrs.max_health {
         let (x, y, z) = (
             base.position().x.floor() as i32,
             base.position().y.floor() as i32,
@@ -639,7 +648,7 @@ pub fn ai_step(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
             || w.precipitation_at(x, y, z).is_some();
         let interval = if wet { 20 } else { 600 };
         if m.age.is_multiple_of(interval) {
-            m.heal(base, w.loop_context, &|| w.side.hit_reads(), 1.0);
+            m.heal(base, synced, w.loop_context, &|| w.side.hit_reads(), 1.0);
         }
     }
     still_tick(m, base, w);
@@ -769,7 +778,7 @@ mod tests {
         assert_eq!(m.extra.scratch[0], 2, "an adult's setup at construction");
         assert!(m.ai.goals.has("HappyGhastFloatGoal"));
 
-        crate::mobs::finalize::set_age(&mut m.mob, &mut m.base, -24000, None);
+        crate::mobs::finalize::set_age(&mut m.mob, &mut m.base, &mut m.synced, -24000, None);
 
         assert!(m.is_baby());
         assert_eq!(m.extra.scratch[0], 1, "babyGhastSetup ran");
@@ -789,7 +798,7 @@ mod tests {
                 .walk_target
                 .present()
         );
-        crate::mobs::ai::age_up(&mut m.mob, &mut m.base, 1200, true);
+        crate::mobs::ai::age_up(&mut m.mob, &mut m.base, &mut m.synced, 1200, true);
         assert!(!m.is_baby());
         assert!(
             !crate::mobs::animal_brain::mem_ref(&m)
@@ -825,9 +834,12 @@ mod still_float_tests {
         let ran = with_test_world(&[], |w, _| {
             let mut fixture = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
-            let crate::mobs::TestMob { mob, base } = &mut m;
+            let crate::mobs::TestMob {
+                mob, base, synced, ..
+            } = &mut m;
             let mut cx = Cx {
                 base,
+                synced,
                 w,
                 level: &mut fixture.level(),
                 events: &mut events,
@@ -866,15 +878,15 @@ mod cloud_heal_tests {
     fn hurt_ghast(types: &crate::mobs::MobTypes, y: f64) -> crate::mobs::TestMob {
         let kind = std::sync::Arc::new(types.types["minecraft:happy_ghast"].clone());
         let mut m = crate::mobs::TestMob::new(1, kind, Vec3::new(0.5, y, 0.5), 0.0);
-        m.health = 4.0;
+        m.synced.set_health(4.0);
         m
     }
 
     /// The health after one `aiStep` on tick `tick`.
     fn health_after(m: &mut crate::mobs::TestMob, w: &MobWorld, tick: u32) -> f32 {
         m.age = tick;
-        ai_step(&mut m.mob, &mut m.base, w);
-        m.health
+        ai_step(&mut m.mob, &mut m.base, &mut m.synced, w);
+        m.synced.health()
     }
 
     /// The overworld with its clouds at 120, their colour as opaque as `alpha`

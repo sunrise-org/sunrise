@@ -6,7 +6,7 @@ use sunrise_gameplay::game::native_entity_refs::tests::with_game;
 use sunrise_sim::mobs::Mob;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::mobs::{
-    MobEvent, TargetChange,
+    MobEvent, MobRead, MobSyncedWork, TargetChange,
     player_selection::{PlayerSelection, TickPlayer},
 };
 use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
@@ -113,6 +113,8 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                     Vec3::ZERO,
                     DEFAULT_MAX_AIR,
                 );
+                let actor_synced = MobSyncedWork::for_mob(&actor, None);
+                let other_synced = MobSyncedWork::for_mob(&other, None);
                 game.server
                     .lan
                     .as_mut()
@@ -135,6 +137,7 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                         lp,
                         &mut actor,
                         &mut actor_base,
+                        actor_synced.read(),
                         &world,
                         false,
                         Some(Who::Player)
@@ -146,10 +149,16 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                 assert_eq!(
                     sunrise_sim::mobs::part_goals::GoalHost::mob_target(
                         &at,
-                        &other,
-                        &other_base,
-                        &actor,
-                        &actor_base,
+                        MobRead {
+                            mob: &other,
+                            base: &other_base,
+                            synced: other_synced.read(),
+                        },
+                        MobRead {
+                            mob: &actor,
+                            base: &actor_base,
+                            synced: actor_synced.read(),
+                        },
                         &world
                     ),
                     Some(LivingRef::new(game.entity(lp, first_id).unwrap()))
@@ -174,6 +183,7 @@ fn redirect_to_another_guest_switches_view_and_tags_subsequent_events() {
                             lp,
                             &mut actor,
                             &mut actor_base,
+                            actor_synced.read(),
                             &world,
                             false,
                             Some(Who::Player)

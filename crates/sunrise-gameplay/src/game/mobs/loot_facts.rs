@@ -856,6 +856,7 @@ pub(in crate::game) struct StoreEntityReads<'a> {
     key: EntityKey,
     base: &'a EntityBase,
     mob: Option<&'a Mob>,
+    synced: Option<sunrise_sim::mobs::MobSyncedRef<'a>>,
     row: EntityTypeRow,
     baby: bool,
     holder: HolderScores<'a>,
@@ -883,6 +884,7 @@ impl<'a> StoreEntityReads<'a> {
             key,
             base,
             mob: scope.level.bodies.mobs.get(key),
+            synced: sunrise_sim::mobs::mob_synced_ref(&scope.level.store, key),
             row: scope.tags.entity_row(base.kind)?,
             baby,
             holder: HolderScores {
@@ -962,7 +964,7 @@ impl LootEntityReads for StoreEntityReads<'_> {
         let living = self.mob.is_some()
             || self.scope.level.bodies.armor_stands.get(self.key).is_some()
             || self.scope.level.bodies.dragons.get(self.key).is_some();
-        let Some(mob) = self.mob else {
+        let (Some(mob), Some(synced)) = (self.mob, self.synced) else {
             return EntityKindFacts {
                 living,
                 ..EntityKindFacts::default()
@@ -980,19 +982,23 @@ impl LootEntityReads for StoreEntityReads<'_> {
             sheep: (species == Species::Sheep).then(|| {
                 (
                     DYE_NAMES[usize::from(mob.extra.color) & 15],
-                    mob.extra.sheared,
+                    synced.species().and_then(|s| s.sheared()).unwrap_or(false),
                 )
             }),
             captain: raider::is_raider(species).then(|| raider::is_captain(mob)),
             frog_variant: (species == Species::Frog)
                 .then(|| {
-                    mob.frog_variant(&variants.frog)
+                    synced
+                        .species()
+                        .and_then(|s| s.frog_variant())
                         .and_then(|variant| variants.frog.id(variant))
                 })
                 .flatten(),
             chicken_variant: (species == Species::Chicken)
                 .then(|| {
-                    mob.chicken_variant(&variants.chicken)
+                    synced
+                        .species()
+                        .and_then(|s| s.chicken_variant())
                         .and_then(|variant| variants.chicken.id(variant))
                 })
                 .flatten(),

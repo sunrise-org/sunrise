@@ -746,7 +746,7 @@ impl CachedWalk<'_> {
 mod tests {
     use super::*;
     use crate::gfx::entity_skin::expand;
-    use crate::mobs::{Mob, MobTypes, render};
+    use crate::mobs::{Mob, MobSyncedWork, MobTypes, render};
     use crate::mobs_render::{ClientMobData, ClientMobModels, ClientMobRender};
     use sunrise_sim::store::base::EntityBase;
 
@@ -995,10 +995,12 @@ mod tests {
                     if id == "minecraft:horse" {
                         m.extra.variant2 = 2;
                     }
+                    let synced = MobSyncedWork::for_mob(&m, None);
                     let mut cpu = Vec::new();
                     render::render_with(
                         &m,
                         &base,
+                        synced.read(),
                         0.4,
                         camera,
                         &atlas,
@@ -1014,6 +1016,7 @@ mod tests {
                     render::render_skinned(
                         &m,
                         &base,
+                        synced.read(),
                         0.4,
                         camera,
                         &atlas,

@@ -26,14 +26,19 @@ fn courtship(mates: &[[f64; 3]]) -> Option<(bool, Option<[i32; 3]>)> {
         .collect();
     let mut out = None;
     crate::mobs::world::with_built_test_world(&seen, shelf, |w, _| {
-        let TestMob { mut mob, mut base } =
-            TestMob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
+        let TestMob {
+            mut mob,
+            mut base,
+            mut synced,
+            ..
+        } = TestMob::new(1, kind.clone(), Vec3::new(0.5, 64.0, 0.5), 0.0);
         mob.extra.in_love = 600;
         mob.ground.on_ground = true;
         let mut damage = crate::health::TestLevel::new(0);
         let mut events = Vec::new();
         let mut cx = Cx {
             base: &mut base,
+            synced: &mut synced,
             w,
             level: &mut damage.level(),
             events: &mut events,

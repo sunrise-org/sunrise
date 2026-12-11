@@ -20,13 +20,10 @@ fn entity_key(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> 
 }
 
 fn mob_health(lp: &sunrise_gameplay::game::server_side::ServerTurn, id: u32) -> f32 {
-    lp.common
-        .lv
-        .bodies
-        .mobs
-        .get(entity_key(lp, id).unwrap())
+    let key = entity_key(lp, id).unwrap();
+    sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
         .unwrap()
-        .health
+        .health()
 }
 
 fn admit_rocket(

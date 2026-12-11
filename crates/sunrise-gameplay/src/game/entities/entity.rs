@@ -15,7 +15,6 @@ use sunrise_gameplay_common::game::{
     FallingBlock, boats_common::Boat, fireworks::Rocket, minecarts::Minecart, tnt_common::PrimedTnt,
 };
 use sunrise_sim::entities::{ArmorStand, ExperienceOrb, ItemEntity};
-use sunrise_sim::mobs::Mob;
 use sunrise_sim::projectiles::{Projectile, ProjectileKind};
 use sunrise_sim::store::base::{EntityBase, u128_to_uuid};
 use sunrise_sim::thrown_trident::ThrownTrident;
@@ -1715,11 +1714,11 @@ pub(in crate::game) fn raw_entity_slots_mut<R>(
         }
         return Some(out);
     }
-    let mob = level
-        .bodies
-        .mobs
-        .get_mut(entity)
-        .filter(|m| m.extra.chested)?;
+    let chested = sunrise_sim::mobs::mob_synced_ref(&level.store, entity)
+        .and_then(|synced| synced.species())
+        .and_then(|species| species.chested())
+        .unwrap_or(false);
+    let mob = level.bodies.mobs.get_mut(entity).filter(|_| chested)?;
     Some(edit(&mut mob.extra.items, &mut None))
 }
 
@@ -1830,7 +1829,7 @@ macro_rules! victim_and_causer {
             Option<sunrise_sim::store::key::EntityKey>,
             Option<u32>,
         ) = $decision;
-        let mut causer_base = mob.filter(|&other| other != key).map(|other| {
+        let causer_base = mob.filter(|&other| other != key).map(|other| {
             $lp.common
                 .lv
                 .store
@@ -1851,7 +1850,9 @@ macro_rules! victim_and_causer {
                     victim,
                     sunrise_sim::health::HitLend::mob(
                         causer,
-                        causer_base.as_mut().expect("a causer mob has its base"),
+                        causer_base.as_ref().expect("a causer mob has its base"),
+                        sunrise_sim::mobs::mob_synced_ref(&$lp.common.lv.store, other)
+                            .expect("a causer mob has its synced slots"),
                     ),
                 )
             }
@@ -1909,7 +1910,11 @@ macro_rules! player_victim_causer {
                 .as_mut()
                 .filter(|base| base.id.get() as i32 == causing)
                 .and_then(|base| {
-                    sunrise_sim::health::HitLend::mob($lp.common.lv.bodies.mobs.get_mut(key)?, base)
+                    sunrise_sim::health::HitLend::mob(
+                        $lp.common.lv.bodies.mobs.get_mut(key)?,
+                        base,
+                        sunrise_sim::mobs::mob_synced_ref(&$lp.common.lv.store, key)?,
+                    )
                 }),
             None => parked.and_then(|conn| {
                 sunrise_sim::health::HitLend::parked_guest(
@@ -2131,7 +2136,7 @@ impl crate::game::ServerGame<'_> {
             Tag,
         ) -> Result<(), Tag>;
         const LOADERS: [Loader; 12] = [
-            <Mob as ServerEntity>::load_nbt,
+            <sunrise_sim::mobs::MobEntityMut<'static> as ServerEntity>::load_nbt,
             <ItemEntity as ServerEntity>::load_nbt,
             <Boat as ServerEntity>::load_nbt,
             <Minecart as ServerEntity>::load_nbt,
@@ -2169,11 +2174,11 @@ impl crate::game::ServerGame<'_> {
     }
 }
 
-impl ServerEntity for Mob {
+impl ServerEntity for sunrise_sim::mobs::MobEntityMut<'_> {
     const SERIALIZES_ATTACHMENTS: bool = true;
     #[inline(always)]
     fn type_key(&self) -> mod_api::EntityTypeKey {
-        self.kind.type_key
+        self.mob.kind.type_key
     }
     fn save_nbt(
         lp: &mut crate::game::server_side::ServerTurn,
@@ -2198,7 +2203,7 @@ impl ServerEntity for Mob {
         Ok(())
     }
     fn portal_size(&self) -> Option<(f32, f32)> {
-        Some((self.width(), self.height()))
+        Some((self.mob.width(), self.mob.height()))
     }
     fn sweeps_portals(&self) -> bool {
         true
@@ -2209,7 +2214,14 @@ impl ServerEntity for Mob {
         lp: &crate::game::server_side::ServerTurn,
         game: &crate::game::ServerGame<'_>,
     ) -> bool {
-        game.mob_portal_eligible(lp, self, base)
+        game.mob_portal_eligible(
+            lp,
+            sunrise_sim::mobs::MobRead {
+                mob: &*self.mob,
+                base,
+                synced: self.synced,
+            },
+        )
     }
 }
 
@@ -2787,8 +2799,13 @@ pub(in crate::game) mod type_key_tests {
             0.0,
         );
         assert_eq!(ServerEntity::type_key(&item), types::ITEM);
-        let mob = Mob::new(sunrise_sim::mobs::sensor_scan_tests::kind(), 0.0);
-        assert_eq!(ServerEntity::type_key(&mob), types::COW);
+        let mut mob = Mob::new(sunrise_sim::mobs::sensor_scan_tests::kind(), 0.0);
+        let synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&mob, None);
+        let body = sunrise_sim::mobs::MobEntityMut {
+            mob: &mut mob,
+            synced: synced.read(),
+        };
+        assert_eq!(ServerEntity::type_key(&body), types::COW);
     }
 }
 

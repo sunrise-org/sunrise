@@ -8,10 +8,10 @@
 //! use the client's own cached state.
 //! Ticks lived (`Entity.tickCount`) are read for players, mobs, items, orbs and minecarts.
 use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of};
-use super::native_mob_refs::{mob_body, mob_body_mut};
+use super::native_mob_refs::{mob_body_mut, mob_key, mob_read_row};
 use mod_api::EntityRef;
 use sunrise_gameplay_common::game::native_entity_state_common::Body;
-use sunrise_sim::mobs::sync;
+use sunrise_sim::mobs::{MobSyncedWork, sync};
 use sunrise_sim::pose::Pose;
 
 /// `Pose`'s serialized names by id (`Pose.STANDING` is 0).
@@ -55,9 +55,25 @@ impl crate::game::ServerGame<'_> {
         entity: EntityRef,
     ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
-            Body::Mob(mob) => mob.sitting(),
+            Body::Mob(mob, _) => mob.sitting(),
             Body::Player(_) | Body::Other(_) => None,
         }
+    }
+    /// Writes a synced slot of mob `id` and marks it needing sync, out of any turn.
+    fn mob_write_synced(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        write: impl FnOnce(&mut MobSyncedWork),
+    ) -> bool {
+        let Some(key) = mob_key(lp, id) else {
+            return false;
+        };
+        self.with_mob_turn(lp, key, |t| {
+            write(t.synced);
+            t.mob.needs_sync = true;
+        })
+        .is_some()
     }
     /// The player's body or the mob a handle names, or its target.
     fn native_entity_body<'a>(
@@ -87,7 +103,7 @@ impl crate::game::ServerGame<'_> {
         let left = match self.native_entity_target(lp, entity)? {
             Target::Player => return self.guest_main_arm(self.server.players.actor_conn()?),
             Target::Guest(conn) => return self.guest_main_arm(conn),
-            Target::Mob(id) => mob_body(lp, id)?.main_arm_left(),
+            Target::Mob(id) => mob_read_row(lp, id)?.synced.main_arm_left(),
             Target::Stand(_) | Target::Dragon(_) => false,
             _ => return None,
         };
@@ -128,7 +144,7 @@ impl crate::game::ServerGame<'_> {
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => p.sprinting,
-                Body::Mob(m) => m.extra.sprinting,
+                Body::Mob(_, synced) => synced.sprinting(),
                 _ => false,
             },
         )
@@ -156,11 +172,7 @@ impl crate::game::ServerGame<'_> {
             Some(target @ Target::Guest(_)) => self
                 .player_motion_mut(lp, target)
                 .is_some_and(|(_, body)| body.set_sprinting(sprinting).is_ok()),
-            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
-                m.extra.sprinting = sprinting;
-                m.needs_sync = true;
-                true
-            }),
+            Some(Target::Mob(id)) => self.mob_write_synced(lp, id, |w| w.set_sprinting(sprinting)),
             _ => false,
         }
     }
@@ -172,7 +184,7 @@ impl crate::game::ServerGame<'_> {
     ) -> Option<bool> {
         match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
             Body::Player(p) => Some(p.is_in_lava()),
-            Body::Mob(m) => Some(m.fluids.in_lava),
+            Body::Mob(m, _) => Some(m.fluids.in_lava),
             Body::Other(Target::General(id)) => Some(
                 body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.general, id)?
                     .fluids
@@ -395,14 +407,7 @@ impl crate::game::ServerGame<'_> {
                     None => false,
                 }
             }
-            Some(Target::Mob(id)) => match mob_body_mut(lp, id) {
-                Some(mob) => {
-                    mob.air = air;
-                    mob.needs_sync = true;
-                    true
-                }
-                None => false,
-            },
+            Some(Target::Mob(id)) => self.mob_write_synced(lp, id, |w| w.set_air(air)),
             _ => false,
         }
     }
@@ -442,7 +447,7 @@ impl crate::game::ServerGame<'_> {
                     .get("invisibility")
                     .is_some(),
             ),
-            Target::Mob(id) => Some(mob_body(lp, id)?.is_invisible()),
+            Target::Mob(id) => Some(mob_read_row(lp, id)?.synced.invisible()),
             Target::Stand(id) => Some(
                 body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.armor_stands, id)?.invisible,
             ),
@@ -471,11 +476,7 @@ impl crate::game::ServerGame<'_> {
                     p.ticks_frozen = ticks;
                     true
                 }),
-            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
-                m.ticks_frozen = ticks;
-                m.needs_sync = true;
-                true
-            }),
+            Some(Target::Mob(id)) => self.mob_write_synced(lp, id, |w| w.set_ticks_frozen(ticks)),
             _ => false,
         }
     }
@@ -527,11 +528,7 @@ impl crate::game::ServerGame<'_> {
         invisible: bool,
     ) -> bool {
         match self.native_entity_target(lp, entity) {
-            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
-                m.invisible = invisible;
-                m.needs_sync = true;
-                true
-            }),
+            Some(Target::Mob(id)) => self.mob_write_synced(lp, id, |w| w.set_invisible(invisible)),
             Some(Target::Stand(id)) => {
                 let lv = &mut lp.common.lv;
                 body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id).is_some_and(|s| {
@@ -564,10 +561,10 @@ impl crate::game::ServerGame<'_> {
         Some(
             match self.native_target_body(lp, self.native_entity_read_target(lp, entity)?)? {
                 Body::Player(p) => player_pose(p.pose),
-                Body::Mob(m) if &*m.kind.id == "minecraft:mannequin" => {
+                Body::Mob(m, _) if &*m.kind.id == "minecraft:mannequin" => {
                     player_pose(m.extra.avatar_pose)
                 }
-                Body::Mob(m) => POSES.get(usize::from(sync::pose_id(m))).copied()?,
+                Body::Mob(m, _) => POSES.get(usize::from(sync::pose_id(m))).copied()?,
                 Body::Other(_) => POSES[0],
             },
         )
@@ -576,6 +573,8 @@ impl crate::game::ServerGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
+    #[cfg(test)]
+    use super::super::native_mob_refs::mob_body;
     use super::*;
     #[cfg(test)]
     use std::ops::ControlFlow;
@@ -752,7 +751,7 @@ pub mod tests {
                 let id = wire_id(lp, key);
                 let entity = game.entity(lp, id).unwrap();
                 assert!(entity.set_air_supply(&mut game.at(lp), -7));
-                assert_eq!(mob_body(lp, id).unwrap().air, -7);
+                assert_eq!(mob_read_row(lp, id).unwrap().synced.air(), -7);
                 assert!(entity.set_remaining_fire_ticks(&mut game.at(lp), 37));
                 assert_eq!(mob_body(lp, id).unwrap().fire_ticks, 37);
                 assert!(entity.clear_fire(&mut game.at(lp)));
@@ -761,18 +760,19 @@ pub mod tests {
                 assert!(game.entity_clear_fire(lp, entity));
                 assert_eq!(mob_body(lp, id).unwrap().fire_ticks, -12);
                 assert!(entity.set_ticks_frozen(&mut game.at(lp), 31));
-                assert_eq!(mob_body(lp, id).unwrap().ticks_frozen, 31);
+                assert_eq!(mob_read_row(lp, id).unwrap().synced.ticks_frozen(), 31);
                 assert!(entity.set_invisible(&mut game.at(lp), true));
-                assert!(mob_body(lp, id).unwrap().invisible);
-                mob_body_mut(lp, id)
-                    .unwrap()
-                    .add_effect("minecraft:invisibility", 100, 0);
+                assert!(mob_read_row(lp, id).unwrap().synced.invisible());
+                game.with_mob_turn(lp, key, |t| {
+                    t.mob.add_effect(t.synced, "minecraft:invisibility", 100, 0);
+                })
+                .unwrap();
                 assert!(entity.set_invisible(&mut game.at(lp), false));
                 assert_eq!(entity.is_invisible(&game.at_ref(lp)), Some(false));
                 assert!(entity.set_glowing(&mut game.at(lp), true));
-                assert!(mob_body(lp, id).unwrap().glowing);
+                assert!(mob_body(lp, id).unwrap().has_glowing_tag);
                 assert!(entity.set_no_gravity(&mut game.at(lp), true));
-                assert!(mob_body(lp, id).unwrap().no_gravity);
+                assert!(mob_read_row(lp, id).unwrap().synced.no_gravity());
                 assert!(mob_body(lp, id).unwrap().needs_sync);
             })
         });

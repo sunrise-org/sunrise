@@ -1,4 +1,5 @@
 use super::view_vector;
+use crate::game::server_side::creatures_server::borrowed_tick::{lend_mob_synced, mob_read};
 use sunrise_core::{
     geometry::{Vec3, traverse_blocks},
     position::BlockPos,
@@ -296,7 +297,9 @@ impl crate::game::ServerGame<'_> {
         } else {
             0.0
         };
-        let Some(old_health) = lp.common.lv.bodies.mobs.get(key).map(|mob| mob.health) else {
+        let Some(old_health) = mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+            .map(|r| r.synced.health())
+        else {
             return false;
         };
         let (hurt, _) = if deals_damage {
@@ -326,12 +329,25 @@ impl crate::game::ServerGame<'_> {
                 &mut credit,
                 None => level
             );
-            if let Some(mut base) = lp.common.lv.store.base(key).copied() {
+            if let Some(mut base) = lp.common.lv.store.base(key).copied()
+                && let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
+            {
                 if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
-                    mob.knockback_full(&mut base, level, 0.4, xd, zd, &source, total, false);
+                    mob.knockback_full(
+                        &mut base,
+                        &mut synced,
+                        level,
+                        0.4,
+                        xd,
+                        zd,
+                        &source,
+                        total,
+                        false,
+                    );
                     mob.attacker_aim = None;
                 }
                 self.commit_base(lp, key, &base);
+                self.write_back_mob(lp, key, Some(&synced));
             }
             let (strength, _) = self.extra_knockback(lp, &kind, id, 0.0, Some("minecraft:spear"));
             if strength > 0.0 {
@@ -346,10 +362,13 @@ impl crate::game::ServerGame<'_> {
                     &mut credit,
                     None => level
                 );
-                if let Some(mut base) = lp.common.lv.store.base(key).copied() {
+                if let Some(mut base) = lp.common.lv.store.base(key).copied()
+                    && let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
+                {
                     if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
                         mob.knockback_full(
                             &mut base,
+                            &mut synced,
                             level,
                             f64::from(strength),
                             xd,
@@ -361,6 +380,7 @@ impl crate::game::ServerGame<'_> {
                         mob.attacker_aim = None;
                     }
                     self.commit_base(lp, key, &base);
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
             }
             // ...and the attacker stops sprinting.
@@ -387,12 +407,16 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let lv = &lp.common.lv;
-        let (Some(mob), Some(base)) = (lv.bodies.mobs.get(key), lv.store.base(key)) else {
+        let Some(read) = mob_read(&lv.bodies.mobs, &lv.store, key) else {
             return false;
         };
-        let actual = old_health - mob.health;
-        let at = base.position();
-        let (feet, width, height) = ([at.x, at.y, at.z], mob.kind.width, mob.kind.height);
+        let actual = old_health - read.synced.health();
+        let at = read.base.position();
+        let (feet, width, height) = (
+            [at.x, at.y, at.z],
+            read.mob.kind.width,
+            read.mob.kind.height,
+        );
         // attackVisualEffects: no attack sound, the enchantments' magic crit.
         if magic_boost > 0.0 {
             self.critical_hit(

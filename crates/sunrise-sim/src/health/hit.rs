@@ -10,6 +10,7 @@ pub enum Hurting<'a> {
     Mob(
         &'a crate::mobs::Mob,
         &'a crate::store::base::EntityBase,
+        crate::mobs::MobSyncedRef<'a>,
         &'a Damage,
     ),
     /// The ender dragon, by its entity id.
@@ -125,7 +126,8 @@ pub enum LentRandom<'a> {
 enum LentBody<'a> {
     Mob(
         &'a mut crate::mobs::Mob,
-        &'a mut crate::store::base::EntityBase,
+        &'a crate::store::base::EntityBase,
+        crate::mobs::MobSyncedRef<'a>,
     ),
     /// The player in place, with the effects and stacks the game keeps beside its body.
     Player {
@@ -174,10 +176,11 @@ pub fn hit_host_listened() -> bool {
 impl<'a> HitLend<'a> {
     pub fn mob(
         mob: &'a mut crate::mobs::Mob,
-        base: &'a mut crate::store::base::EntityBase,
+        base: &'a crate::store::base::EntityBase,
+        synced: crate::mobs::MobSyncedRef<'a>,
     ) -> Option<Self> {
         Some(Self {
-            body: LentBody::Mob(mob, base),
+            body: LentBody::Mob(mob, base, synced),
         })
     }
     /// `player`, if it is the attacker `attacker` (an entity id), with the `effects` and
@@ -212,7 +215,7 @@ impl<'a> HitLend<'a> {
     }
     fn id(&self) -> u32 {
         match &self.body {
-            LentBody::Mob(_, base) => base.id.get(),
+            LentBody::Mob(_, base, _) => base.id.get(),
             LentBody::Player { motion, .. } => motion.entity_id() as u32,
             LentBody::Parked(guest) => guest.row.entity_id as u32,
         }
@@ -233,7 +236,7 @@ impl<'a> HitLend<'a> {
     /// guest, whose random the hit does not hold.
     fn position_and_random(&mut self) -> Option<([f64; 3], LentRandom<'_>)> {
         let (position, random) = match &mut self.body {
-            LentBody::Mob(mob, base) => (base.position(), LentRandom::Mob(&mut mob.random)),
+            LentBody::Mob(mob, base, _) => (base.position(), LentRandom::Mob(&mut mob.random)),
             LentBody::Player { motion, .. } => {
                 (motion.position(), LentRandom::Player(motion.random()))
             }
@@ -243,7 +246,7 @@ impl<'a> HitLend<'a> {
     }
     fn body_with(&self, reads: Option<&HitReads<'_>>) -> LivingBody<'_> {
         match &self.body {
-            LentBody::Mob(mob, base) => LivingBody::Mob(mob, base),
+            LentBody::Mob(mob, base, synced) => LivingBody::Mob(mob, base, *synced),
             LentBody::Player {
                 motion,
                 effects,
@@ -264,7 +267,7 @@ impl<'a> HitLend<'a> {
     fn reborrow(&mut self) -> HitLend<'_> {
         HitLend {
             body: match &mut self.body {
-                LentBody::Mob(mob, base) => LentBody::Mob(mob, base),
+                LentBody::Mob(mob, base, synced) => LentBody::Mob(mob, base, *synced),
                 LentBody::Player {
                     motion,
                     effects,
@@ -374,7 +377,11 @@ impl<'a> HitEffects<'a> {
 #[derive(Clone, Copy)]
 pub enum LivingBody<'a> {
     /// A mob.
-    Mob(&'a crate::mobs::Mob, &'a crate::store::base::EntityBase),
+    Mob(
+        &'a crate::mobs::Mob,
+        &'a crate::store::base::EntityBase,
+        crate::mobs::MobSyncedRef<'a>,
+    ),
     /// A player: the one in place, a guest's record, or the body a hit's adapter lends.
     Player(PlayerBody<'a>),
     /// An armor stand.
@@ -877,8 +884,8 @@ impl<'a> DamageLevel<'a> {
     pub fn causing_body(&self) -> Option<LivingBody<'_>> {
         let body = self.effects.as_ref()?.lent_body_with(self.reads.as_ref())?;
         let id = match body {
-            LivingBody::Mob(mob, _) if mob.removed => return None,
-            LivingBody::Mob(_, base) => base.id.get(),
+            LivingBody::Mob(mob, _, _) if mob.removed => return None,
+            LivingBody::Mob(_, base, _) => base.id.get(),
             LivingBody::Player(player) => player.id as u32,
             LivingBody::Stand(_) | LivingBody::Dragon(_) => return None,
         };
@@ -897,7 +904,9 @@ impl<'a> DamageLevel<'a> {
     fn for_victim<'s>(&'s mut self, hurting: Hurting<'s>) -> DamageLevel<'s> {
         let level = self.reborrow();
         match (level.victim, hurting) {
-            (None, Hurting::Mob(mob, base, _)) => level.with_victim(LivingBody::Mob(mob, base)),
+            (None, Hurting::Mob(mob, base, synced, _)) => {
+                level.with_victim(LivingBody::Mob(mob, base, synced))
+            }
             _ => level,
         }
     }
@@ -962,6 +971,7 @@ impl<'a> DamageLevel<'a> {
         &mut self,
         mob: &mut crate::mobs::Mob,
         base: &crate::store::base::EntityBase,
+        synced: crate::mobs::MobSyncedRef<'_>,
         source: &Damage,
     ) {
         // The hit's own source, whatever the credit kind.
@@ -975,7 +985,7 @@ impl<'a> DamageLevel<'a> {
             _ => None,
         };
         if let Some(uuid) = uuid {
-            crate::mobs::villager::hurt_by(mob, source, uuid, self.damage_tags);
+            crate::mobs::villager::hurt_by(mob, synced, source, uuid, self.damage_tags);
         }
         if let Credit::Loan(credit) = &mut self.credit {
             credit.accepted_mob_hit(mob, base);
@@ -1200,7 +1210,7 @@ impl<'a> DamageLevel<'a> {
         if needs_owner && let Some(listened) = self.hooks.owner_post_listened {
             let post = listened().then(|| {
                 let source = match hurting {
-                    Hurting::Mob(_, _, source) => mob_source(source, self.attack),
+                    Hurting::Mob(_, _, _, source) => mob_source(source, self.attack),
                     Hurting::Player(_, source)
                     | Hurting::Dragon(_, source)
                     | Hurting::ArmorStand(_, source)

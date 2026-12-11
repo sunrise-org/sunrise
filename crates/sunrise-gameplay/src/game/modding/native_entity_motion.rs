@@ -27,7 +27,6 @@ macro_rules! walk_body {
     ($bodies:expr, $family:expr, $key:expr, $e:ident => $body:expr) => {{
         let (bodies, key) = ($bodies, $key);
         match $family {
-            Family::Mob => bodies.mobs.get(key).map(|$e| $body),
             Family::Item => bodies.items.get(key).map(|$e| $body),
             Family::Orb => bodies.orbs.get(key).map(|$e| $body),
             Family::Projectile => bodies.projectiles.get(key).map(|$e| $body),
@@ -49,7 +48,6 @@ macro_rules! walk_body_mut {
     ($bodies:expr, $family:expr, $key:expr, $e:ident => $body:expr) => {{
         let (bodies, key) = ($bodies, $key);
         match $family {
-            Family::Mob => bodies.mobs.get_mut(key).map(|$e| $body),
             Family::Item => bodies.items.get_mut(key).map(|$e| $body),
             Family::Orb => bodies.orbs.get_mut(key).map(|$e| $body),
             Family::Projectile => bodies.projectiles.get_mut(key).map(|$e| $body),
@@ -192,9 +190,12 @@ impl crate::game::ServerGame<'_> {
         Some(
             self.walked(lp, entity)
                 .and_then(|(key, family)| {
-                    let previous = walk_body!(
-                        &lp.common.lv.bodies, family, key, e => e.previous_position()
-                    )?;
+                    let previous = match family {
+                        Family::Mob => lp.common.lv.bodies.mobs.get(key)?.previous,
+                        _ => walk_body!(
+                            &lp.common.lv.bodies, family, key, e => e.previous_position()
+                        )?,
+                    };
                     Some(lp.common.lv.store.base(key)?.position().subtract(previous))
                 })
                 .unwrap_or(Vec3::ZERO),
@@ -354,16 +355,38 @@ impl crate::game::ServerGame<'_> {
                 let (key, family) = self.walked(lp, entity).ok_or(MoveWriteError::Unavailable)?;
                 let lv = &mut lp.common.lv;
                 let base = *lv.store.base(key).ok_or(MoveWriteError::Unavailable)?;
-                let scan = walk_body_mut!(&mut lv.bodies, family, key, e => {
-                    e.update_retained_ground(
-                        &base,
-                        &lv.world,
-                        self.common.collision,
-                        &server_world_items!(self).entity_type_tags,
-                        on_ground,
-                        None,
-                    )
-                })
+                let scan = match family {
+                    Family::Mob => {
+                        let synced = sunrise_sim::mobs::mob_synced_ref(&lv.store, key)
+                            .ok_or(MoveWriteError::Unavailable)?;
+                        let mob = lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .ok_or(MoveWriteError::Unavailable)?;
+                        Some(
+                            sunrise_sim::mobs::turn::MobEntityMut { mob, synced }
+                                .update_retained_ground(
+                                    &base,
+                                    &lv.world,
+                                    self.common.collision,
+                                    &server_world_items!(self).entity_type_tags,
+                                    on_ground,
+                                    None,
+                                ),
+                        )
+                    }
+                    _ => walk_body_mut!(&mut lv.bodies, family, key, e => {
+                        e.update_retained_ground(
+                            &base,
+                            &lv.world,
+                            self.common.collision,
+                            &server_world_items!(self).entity_type_tags,
+                            on_ground,
+                            None,
+                        )
+                    }),
+                }
                 .ok_or(MoveWriteError::Unavailable)?;
                 // The flag is written before the support scan, so a failed scan keeps it.
                 if !matches!(scan, Ok(false)) {
@@ -557,9 +580,11 @@ impl crate::game::ServerGame<'_> {
             _ => {}
         }
         let (key, family) = self.walked(lp, entity)?;
-        if let Some(ground) =
-            walk_body!(&lp.common.lv.bodies, family, key, e => e.ground_state().copied())?
-        {
+        let ground = match family {
+            Family::Mob => Some(lp.common.lv.bodies.mobs.get(key)?.ground),
+            _ => walk_body!(&lp.common.lv.bodies, family, key, e => e.ground_state().copied())?,
+        };
+        if let Some(ground) = ground {
             return ground.supporting_block;
         }
         if !self.entity_on_ground(lp, entity)? {
@@ -756,7 +781,9 @@ pub(in crate::game) mod tests {
     ) {
         let lv = &mut lp.common.lv;
         let base = *lv.store.base(key).unwrap();
-        let _ = lv.bodies.mobs.get_mut(key).unwrap().update_retained_ground(
+        let synced = sunrise_sim::mobs::mob_synced_ref(&lv.store, key).unwrap();
+        let mob = lv.bodies.mobs.get_mut(key).unwrap();
+        let _ = sunrise_sim::mobs::turn::MobEntityMut { mob, synced }.update_retained_ground(
             &base,
             &lv.world,
             game.common.collision,
@@ -1013,6 +1040,7 @@ pub(in crate::game) mod tests {
                 goal_mob.head_pitch = 0.0;
                 let mut goal_base =
                     admit_parts(41, "minecraft:zombie", Vec3::new(4.5, 65.0, 4.5), 90.0).0;
+                let goal_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&goal_mob, None);
                 let goal_entity =
                     EntityRef::new(entity.epoch(), entity.id(), mod_api::Incarnation::ENTITY);
                 let goal_block = super::super::native_goal_ticks::test_goal_pick(
@@ -1020,6 +1048,7 @@ pub(in crate::game) mod tests {
                     lp,
                     &mut goal_mob,
                     &mut goal_base,
+                    goal_synced.read(),
                     goal_entity,
                     5.0,
                     false,
@@ -1034,6 +1063,7 @@ pub(in crate::game) mod tests {
                     lp,
                     &mut goal_mob,
                     &mut goal_base,
+                    goal_synced.read(),
                     goal_entity,
                     5.0,
                     true,

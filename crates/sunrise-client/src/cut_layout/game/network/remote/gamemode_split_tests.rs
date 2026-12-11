@@ -1360,8 +1360,20 @@ pub(crate) fn spawn_mob(
         .key_by_wire_i32(id)
         .expect("spawned mob");
     let mob = lp.common.lv.bodies.mobs.get_mut(key).expect("spawned mob");
-    mob.health = health;
     mob.extra.set_saddled(saddled);
+    let store = &mut game.client.replica_store;
+    let mut work = sunrise_sim::mobs::MobSyncedWork::lend(
+        store.base(key).unwrap(),
+        store.cold(key).unwrap(),
+        store.body(key).unwrap(),
+    )
+    .unwrap();
+    work.set_health(health);
+    let mut edit = game.client.replica_store.edit();
+    if let Some(mut stored) = edit.synced(sunrise_sim::store::occupant::ClientOccupant(key)) {
+        work.write_back(mob, &mut stored);
+    }
+    edit.commit();
 }
 
 pub(crate) fn contextual_bar_name(bar: sunrise_client::locator_bar::ContextualBar) -> &'static str {

@@ -1,4 +1,5 @@
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use crate::game::server_side::trading::mob_body;
 use sunrise_core::random::RandomSource;
 use sunrise_items::items::ItemStack;
@@ -17,7 +18,9 @@ impl ServerGame<'_> {
             return false;
         };
         let (id, at) = (base.id.get(), base.position().components());
-        if !m.alive() || Some(id) == self.server_acting_vehicle_id(lp) {
+        if !sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive())
+            || Some(id) == self.server_acting_vehicle_id(lp)
+        {
             return false;
         }
         let taming: Vec<String> = self
@@ -37,15 +40,19 @@ impl ServerGame<'_> {
                 return false;
             }
             let mut base = *base;
+            let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+                return false;
+            };
             let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                 return false;
             };
-            if !m.extra.age_locked {
+            if !synced.age_locked() {
                 let secs = ((-m.extra.age / 20) as f32 * 0.1) as i32;
-                sunrise_sim::mobs::ai::age_up(m, &mut base, secs, true);
+                sunrise_sim::mobs::ai::age_up(m, &mut base, &mut synced, secs, true);
             }
             let sound = nautilus::eat_sound(m);
             self.commit_base(lp, key, &base);
+            self.write_back_mob(lp, key, Some(&synced));
             self.use_nautilus_food(lp, item);
             self.nautilus_sound(lp, key, sound);
             return true;
@@ -85,8 +92,14 @@ impl ServerGame<'_> {
                 // TamableAnimal.spawnTamingParticles (entity event 7 or 6).
                 self.mob_event_particles(lp, id, if tamed { 7 } else { 6 });
                 self.nautilus_sound(lp, key, sound);
-                if tamed && let Some((m, base)) = mob_body(lp, key) {
-                    let view = self.mob_entity(lp, m, base);
+                if tamed
+                    && let Some(r) = sunrise_sim::mobs::mob_read(
+                        &lp.common.lv.bodies.mobs,
+                        &lp.common.lv.store,
+                        key,
+                    )
+                {
+                    let view = self.mob_entity(lp, r.mob, r.base, r.synced);
                     self.trigger_entity(lp, "minecraft:tame_animal", "entity", &view);
                     self.pet_tamed(lp, key);
                 }
@@ -95,7 +108,10 @@ impl ServerGame<'_> {
             let Some((m, _)) = mob_body(lp, key) else {
                 return false;
             };
-            if food && m.health < m.attrs.max_health {
+            if food
+                && sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key)
+                    .is_some_and(|s| s.health() < m.attrs.max_health)
+            {
                 // feed(player, hand, stack, 2, 1).
                 let sound = nautilus::eat_sound(m);
                 // TamableAnimal.feed: 2 x the food's nutrition, 1 without a food component.
@@ -106,15 +122,18 @@ impl ServerGame<'_> {
                     .get(item)
                     .and_then(|i| i.food.as_ref())
                     .map(|f| f.0 as i32);
-                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+                if let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key)
+                    && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
                     && let Some(base) = lp.common.lv.store.base(key)
                 {
                     m.heal(
                         base,
+                        &mut synced,
                         &self.common.loop_context,
                         &|| crate::game::entity_server::hit_reads_of!(lp; self),
                         nautilus::feed_heal(nutrition),
                     );
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
                 self.use_nautilus_food(lp, item);
                 self.nautilus_sound(lp, key, sound);

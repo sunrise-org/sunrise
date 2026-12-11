@@ -13,7 +13,8 @@ use std::ops::ControlFlow;
 pub use feeding::takes_food;
 
 use super::{
-    Damage, DamageKind, Mob, MobEvent, MobWorld, Species, Who, aquatic,
+    Damage, DamageKind, Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobTurn, MobWorld, Species,
+    Who, aquatic,
     control::{BodyRotation, LookControl, MoveControl},
     farm,
     goals::{Cx, GoalSelector},
@@ -144,12 +145,13 @@ mod inside_walk_tests {
     }
 
     /// The tests' mob: a zombie whose move crosses two stone blocks.
-    fn mob_at_move(types: &super::super::MobTypes) -> (Mob, EntityBase) {
+    fn mob_at_move(types: &super::super::MobTypes) -> (Mob, EntityBase, MobSyncedWork) {
         let kind = Arc::new(types.types["minecraft:zombie"].clone());
         let mut mob = Mob::new(kind, 0.0);
         let mob_base = crate::mobs::living::test_base(&mob, 1, Vec3::new(2.5, 64.0, 1.5));
         mob.previous = Vec3::new(0.5, 64.0, 1.5);
-        (mob, mob_base)
+        let mob_synced = MobSyncedWork::for_mob(&mob, None);
+        (mob, mob_base, mob_synced)
     }
 
     /// The fire's pushes and its wither effect reach the mob in its own tick,
@@ -175,7 +177,7 @@ mod inside_walk_tests {
                 install_walk_hooks();
             },
             |w, types| {
-                let (mut mob, mut mob_base) = mob_at_move(types);
+                let (mut mob, mut mob_base, mut mob_synced) = mob_at_move(types);
                 let mut level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let before = mob_base.velocity.x;
@@ -186,6 +188,7 @@ mod inside_walk_tests {
                         effects_from_blocks(
                             &mut mob,
                             &mut mob_base,
+                            &mut mob_synced,
                             w,
                             &mut level.level(),
                             &mut events,
@@ -237,7 +240,7 @@ mod inside_walk_tests {
             },
             |w, types, generic| {
                 KILL_DAMAGE.set(Some(generic));
-                let (mut mob, mut mob_base) = mob_at_move(types);
+                let (mut mob, mut mob_base, mut mob_synced) = mob_at_move(types);
                 let mut level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let before = mob_base.velocity.x;
@@ -248,6 +251,7 @@ mod inside_walk_tests {
                         effects_from_blocks(
                             &mut mob,
                             &mut mob_base,
+                            &mut mob_synced,
                             w,
                             &mut level.level(),
                             &mut events,
@@ -255,7 +259,7 @@ mod inside_walk_tests {
                     },
                 );
                 assert_eq!(CONTACTS.lock().unwrap().len(), 2);
-                assert!(!mob.alive(), "the killing write applied");
+                assert!(!mob_synced.alive(), "the killing write applied");
                 assert_eq!(
                     mob_base.velocity.x.to_bits(),
                     before.to_bits(),
@@ -292,7 +296,7 @@ mod inside_walk_tests {
                 install_walk_hooks();
             },
             |w, types| {
-                let (mut mob, mut mob_base) = mob_at_move(types);
+                let (mut mob, mut mob_base, mut mob_synced) = mob_at_move(types);
                 let mut level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 let before = mob_base.velocity.x;
@@ -303,6 +307,7 @@ mod inside_walk_tests {
                         effects_from_blocks(
                             &mut mob,
                             &mut mob_base,
+                            &mut mob_synced,
                             w,
                             &mut level.level(),
                             &mut events,
@@ -314,7 +319,7 @@ mod inside_walk_tests {
                     2,
                     "both contacts reached the fire; each panic was contained"
                 );
-                assert!(mob.alive(), "the mob's tick answered");
+                assert!(mob_synced.alive(), "the mob's tick answered");
                 assert!(
                     (mob_base.velocity.x - before).abs() < 1e-9,
                     "the panicking callback's staged writes never applied"
@@ -355,10 +360,14 @@ mod inside_walk_tests {
                 install_walk_hooks();
             },
             |w, types| {
-                let (mut mob, mut mob_base) = mob_at_move(types);
+                let (mut mob, mut mob_base, mut mob_synced) = mob_at_move(types);
                 let mut level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
-                let before = (mob_base.velocity.x, mob.health, mob.extra.effects.len());
+                let before = (
+                    mob_base.velocity.x,
+                    mob_synced.health(),
+                    mob.extra.effects.len(),
+                );
                 crate::block_contact::in_level(
                     crate::parallel::TickThread::mint(),
                     Some("minecraft:overworld"),
@@ -366,6 +375,7 @@ mod inside_walk_tests {
                         effects_from_blocks(
                             &mut mob,
                             &mut mob_base,
+                            &mut mob_synced,
                             w,
                             &mut level.level(),
                             &mut events,
@@ -373,7 +383,11 @@ mod inside_walk_tests {
                     },
                 );
                 assert_eq!(
-                    (mob_base.velocity.x, mob.health, mob.extra.effects.len()),
+                    (
+                        mob_base.velocity.x,
+                        mob_synced.health(),
+                        mob.extra.effects.len()
+                    ),
                     before,
                     "no writes without a part"
                 );
@@ -414,6 +428,7 @@ mod inside_walk_tests {
                 let mut mob_base =
                     crate::mobs::living::test_base(&mob, 1, Vec3::new(2.5, 64.0, 2.5));
                 mob.previous = Vec3::new(0.5, 64.0, 0.5);
+                let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
                 let mut level = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 crate::block_contact::in_level(
@@ -423,6 +438,7 @@ mod inside_walk_tests {
                         effects_from_blocks(
                             &mut mob,
                             &mut mob_base,
+                            &mut mob_synced,
                             w,
                             &mut level.level(),
                             &mut events,
@@ -461,6 +477,7 @@ mod inside_walk_tests {
         reset(usize::MAX, usize::MAX, false);
         let mut mob = Mob::new(crate::mobs::sensor_scan_tests::kind(), 0.0);
         let mut mob_base = crate::mobs::living::test_base(&mob, 1, Vec3::ZERO);
+        let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
         let mut level = crate::health::TestLevel::new(0);
         let wither = mod_api::__private::effect_key("minecraft:wither").expect("a resolved key");
         let ran = crate::mobs::world::with_test_world(&[], |w, _| {
@@ -477,6 +494,7 @@ mod inside_walk_tests {
             let mut access = MobInsideAccess {
                 m: &mut mob,
                 base: &mut mob_base,
+                synced: &mut mob_synced,
                 w,
                 level: &mut level_guard,
                 events: &mut events,
@@ -544,7 +562,6 @@ pub struct Ai {
     pub last_hurt_by_player: i32,
     pub no_action_time: i32,
     pub ai_paused: bool, // A mod paused serverAiStep (`MobRef::set_ai_paused`): mobs/ai_pause.rs.
-    pub aggressive: bool,
     pub panicking: bool,
     pub malus: [Option<f32>; PATH_TYPES],
     /// A path computed in canUse and consumed by start.
@@ -612,10 +629,10 @@ impl Mob {
     }
     /// Whether the current swing is the off hand's (`swing_hand`'s arm
     /// inverted); a swing that named no hand is the main hand's.
-    pub fn swing_is_off_hand(&self) -> bool {
+    pub fn swing_is_off_hand(&self, synced: MobSyncedRef<'_>) -> bool {
         self.extra
             .swing_right_arm
-            .is_some_and(|right| right == self.main_arm_left())
+            .is_some_and(|right| right == synced.main_arm_left())
     }
     /// `LivingEntity.isSwinging`: a swing is under way, whichever hand it names. The local
     /// player's model mirrors its swing through `swing_right_arm` only.
@@ -631,9 +648,9 @@ impl Mob {
     }
     /// `LivingEntity.swing(hand, animation, false)` for a swing of `duration`
     /// ticks (`getModifiedSwingDuration`): the arm is `hand.asArm(mainArm)`.
-    pub fn swing_hand(&mut self, off_hand: bool, duration: i32) {
+    pub fn swing_hand(&mut self, synced: MobSyncedRef<'_>, off_hand: bool, duration: i32) {
         if self.start_swing(duration) {
-            self.extra.swing_right_arm = Some(!off_hand != self.main_arm_left());
+            self.extra.swing_right_arm = Some(!off_hand != synced.main_arm_left());
             self.extra.swing_stab = false;
         }
     }
@@ -643,6 +660,7 @@ impl Mob {
     /// (`SwingState.startIfAble`).
     pub fn swing_hand_modified(
         &mut self,
+        synced: MobSyncedRef<'_>,
         off_hand: bool,
         animation: crate::first_person_sim::SwingAnimation,
     ) -> bool {
@@ -657,7 +675,7 @@ impl Mob {
         let fatigue = amplifier("minecraft:mining_fatigue");
         let duration = crate::first_person_sim::swing_duration(animation, dig_speed, fatigue);
         if self.start_swing(duration) {
-            self.extra.swing_right_arm = Some(!off_hand != self.main_arm_left());
+            self.extra.swing_right_arm = Some(!off_hand != synced.main_arm_left());
             self.extra.swing_stab = animation.kind == 2;
             return true;
         }
@@ -1007,24 +1025,30 @@ pub fn register_positioned(m: &mut Mob, base: &EntityBase) {
     }
 }
 /// Mob.tick additions that run before the entity tick (cube/creeper fuses, puffing).
-fn pre_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+fn pre_tick(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if m.species() == Species::SulfurCube {
         // SulfurCube.tick calls tickFuse before super.tick, outside serverAiStep.
-        super::sulfur_cube::tick_fuse(m, base, events);
+        super::sulfur_cube::tick_fuse(m, base, synced.read(), events);
     }
-    if m.species() == Species::Wither && m.alive() {
-        super::wither::steer(m, base);
+    if m.species() == Species::Wither && synced.alive() {
+        super::wither::steer(m, base, synced.read());
     }
     if m.species() == Species::Breeze {
-        super::breeze::tick(m, base, w, events);
+        super::breeze::tick(m, base, synced.read(), w, events);
     }
     match family(m.species()) {
         Family::Hostile => {
             if m.species() == Species::Creeper {
-                hostile::creeper_tick(m, base, events)
+                hostile::creeper_tick(m, base, synced.read(), events)
             }
         }
-        Family::Aquatic => aquatic::tick(m, base, events),
+        Family::Aquatic => aquatic::tick(m, base, synced.read(), events),
         _ => {}
     }
 }
@@ -1032,11 +1056,12 @@ fn pre_tick(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<M
 pub fn custom_move_control(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
     if m.species() == Species::Drowned {
-        return undead::drowned_move_control(m, base, w);
+        return undead::drowned_move_control(m, base, synced, w);
     }
     if m.species() == Species::Ghast {
         return super::nether::ghast_move_control(m, base, w);
@@ -1048,14 +1073,14 @@ pub fn custom_move_control(
         return super::phantom::move_control(m, base);
     }
     if family(m.species()) == Family::Guardian {
-        return super::guardian::move_control(m, base);
+        return super::guardian::move_control(m, base, synced);
     }
     if m.species() == Species::Vex {
         return super::vex::move_control(m, base);
     }
     match family(m.species()) {
-        Family::Aquatic => aquatic::fish_move_control(m, base),
-        Family::Cube => super::cube::move_control(m, base, events),
+        Family::Aquatic => aquatic::fish_move_control(m, base, synced),
+        Family::Cube => super::cube::move_control(m, base, synced, events),
         _ => {}
     }
 }
@@ -1141,12 +1166,17 @@ pub fn is_monster(s: Species) -> bool {
 /// or spectator mode or in Peaceful is never a mob's target, however the target was set (an
 /// alert from another mob included). A `NeutralMob` angry at that player stops
 /// being angry (`NeutralMob.updatePersistentAnger`).
-fn drop_invalid_player_target(m: &mut Mob, base: &mut EntityBase, w: &MobWorld) {
+fn drop_invalid_player_target(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) {
     if m.ai.target == Some(Who::Player)
         && w.selected_player()
             .is_some_and(|p| p.creative || p.spectator || w.difficulty.base == 0)
     {
-        m.set_ai_target(base, w, None);
+        m.set_ai_target(base, synced, w, None);
         if matches!(m.species(), Species::ZombifiedPiglin | Species::IronGolem) {
             super::neutral_anger::stop(m);
             m.ai.forget_hurt_by(m.ai.last_hurt_by_time);
@@ -1393,12 +1423,12 @@ enum AirDamage {
 impl AirPause {
     /// Whether the mob is still the live one the air was decided for, with the
     /// air and maximum the decision read. Otherwise the update is refused.
-    pub fn still_valid(&self, m: &Mob, base: &EntityBase) -> bool {
+    pub fn still_valid(&self, m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>) -> bool {
         base.id.get() == self.mob
             && base.key() == self.join
             && !m.removed
-            && m.alive()
-            && m.air == self.step.air
+            && synced.alive()
+            && synced.air() == self.step.air
             && m.max_air_supply() == self.step.max
     }
 }
@@ -1407,17 +1437,19 @@ impl AirPause {
 /// mods are not asked about its air, and a fox consumes without a host. Stabs are
 /// left in `events` for the caller, after the tick.
 pub fn tick(
-    m: &mut Mob,
-    base: &mut EntityBase,
+    t: &mut MobTurn<'_>,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) -> bool {
-    let mut progress = tick_until_pause(m, base, w, level, events, None);
+    let (m, base, synced) = (&mut *t.mob, &mut *t.base, &mut *t.synced);
+    let mut progress = tick_until_pause(m, base, synced, w, level, events, None);
     loop {
         progress = match progress {
             TickProgress::Complete(kept) => return kept,
-            TickProgress::Paused(pause) => settle_hostless(m, base, w, level, events, pause),
+            TickProgress::Paused(pause) => {
+                settle_hostless(m, base, synced, w, level, events, pause)
+            }
         };
     }
 }
@@ -1435,18 +1467,20 @@ pub enum UntilStab {
 /// [`tick`], stopping at [`Pause::Stab`] so the caller settles the stabs in `events` before
 /// the mob moves.
 pub fn tick_until_stab(
-    m: &mut Mob,
-    base: &mut EntityBase,
+    t: &mut MobTurn<'_>,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) -> UntilStab {
-    let mut progress = tick_until_pause(m, base, w, level, events, None);
+    let (m, base, synced) = (&mut *t.mob, &mut *t.base, &mut *t.synced);
+    let mut progress = tick_until_pause(m, base, synced, w, level, events, None);
     loop {
         progress = match progress {
             TickProgress::Complete(kept) => return UntilStab::Complete(kept),
             TickProgress::Paused(Pause::Stab { events }) => return UntilStab::Stabbed { events },
-            TickProgress::Paused(pause) => settle_hostless(m, base, w, level, events, pause),
+            TickProgress::Paused(pause) => {
+                settle_hostless(m, base, synced, w, level, events, pause)
+            }
         };
     }
 }
@@ -1454,17 +1488,19 @@ pub fn tick_until_stab(
 /// Finish a hostless tick that [`tick_until_stab`] stopped at its stabs: none of it runs if
 /// settling them removed the mob.
 pub fn resume_hostless_after_stab(
-    m: &mut Mob,
-    base: &mut EntityBase,
+    t: &mut MobTurn<'_>,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) -> bool {
-    let mut progress = resume_after_stab(m, base, w, level, events, None);
+    let (m, base, synced) = (&mut *t.mob, &mut *t.base, &mut *t.synced);
+    let mut progress = resume_after_stab(m, base, synced, w, level, events, None);
     loop {
         progress = match progress {
             TickProgress::Complete(kept) => return kept,
-            TickProgress::Paused(pause) => settle_hostless(m, base, w, level, events, pause),
+            TickProgress::Paused(pause) => {
+                settle_hostless(m, base, synced, w, level, events, pause)
+            }
         };
     }
 }
@@ -1473,36 +1509,50 @@ pub fn resume_hostless_after_stab(
 fn settle_hostless(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     pause: Pause,
 ) -> TickProgress {
     match pause {
-        Pause::Stab { .. } => resume_after_stab(m, base, w, level, events, None),
+        Pause::Stab { .. } => resume_after_stab(m, base, synced, w, level, events, None),
         Pause::Consumption { decision } => {
-            super::fox::apply_consumption(&decision, w, m, base, events);
-            resume_after_consumption(m, base, w, level, events, None)
+            super::fox::apply_consumption(&decision, w, m, base, synced, events);
+            resume_after_consumption(m, base, synced, w, level, events, None)
         }
         Pause::Breathing { air, known_speed } => {
             let breath = Some(air.step.vanilla);
-            resume_after_breathing(m, base, w, level, events, air, known_speed, breath, None)
+            resume_after_breathing(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                events,
+                air,
+                known_speed,
+                breath,
+                None,
+            )
         }
         Pause::Drink { stack, resume } => {
             // The hostless probe runs the same drink's built-in behaviour.
             if stack.potion().unwrap_or(&stack.item) == "minecraft:healing" {
-                m.heal(base, w.loop_context, &|| w.side.hit_reads(), 4.0);
+                m.heal(base, synced, w.loop_context, &|| w.side.hit_reads(), 4.0);
             }
             if let Some(effect) = drink_potion_effect(&stack) {
-                m.add_effect_instance(crate::brewing::namespaced(effect.id), effect);
+                m.add_effect_instance(synced, crate::brewing::namespaced(effect.id), effect);
             }
             if &*stack.item == "minecraft:milk_bucket" {
-                m.apply_consume_effect(&crate::items::ConsumeEffect::ClearAllEffects);
+                m.apply_consume_effect(synced, &crate::items::ConsumeEffect::ClearAllEffects);
             }
             m.extra.set_main_hand_stack(None);
-            resume_after_drink(m, base, w, level, events, resume, None)
+            resume_after_drink(m, base, synced, w, level, events, resume, None)
         }
-        Pause::AfterDamage(resume) => resume_after_damage(m, base, w, level, events, resume, None),
+        Pause::AfterDamage(resume) => {
+            resume_after_damage(m, base, synced, w, level, events, resume, None)
+        }
         Pause::Equipment { .. }
         | Pause::Trample(_)
         | Pause::FallToPassengers(_)
@@ -1515,19 +1565,19 @@ fn settle_hostless(
 /// Stop when the living tick needs the owning game. A suspended travel or
 /// goal leaves its continuation in the caller's movement slot.
 pub fn tick_until_consumption(
-    m: &mut Mob,
-    base: &mut EntityBase,
+    t: &mut MobTurn<'_>,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     movement: &mut Option<MobMovement>,
 ) -> TickProgress {
-    tick_until_pause(m, base, w, level, events, Some(movement))
+    tick_until_pause(t.mob, t.base, t.synced, w, level, events, Some(movement))
 }
 
 fn tick_until_pause(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1537,7 +1587,7 @@ fn tick_until_pause(
         return TickProgress::Complete(false);
     }
     // ServerLevel.tick checks despawning before ticking the entity.
-    if !check_despawn(m, base, w) {
+    if !check_despawn(m, base, synced.read(), w) {
         m.removed = true;
         return TickProgress::Complete(false);
     }
@@ -1557,10 +1607,10 @@ fn tick_until_pause(
     m.anim.begin_tick();
     super::camel::tick_age(m, w.game_time);
     m.ai.seen_cache.clear();
-    super::creaking::check_protection(m, base, w);
-    drop_invalid_player_target(m, base, w);
+    super::creaking::check_protection(m, base, synced, w);
+    drop_invalid_player_target(m, base, synced.read(), w);
     // Mob.tick pre-update hooks (Creeper.tick swells before super.tick).
-    pre_tick(m, base, w, events);
+    pre_tick(m, base, synced, w, events);
     if m.removed {
         return TickProgress::Complete(false);
     }
@@ -1571,23 +1621,35 @@ fn tick_until_pause(
             m,
             &mut Cx {
                 base: &mut *base,
+                synced: &mut *synced,
                 w,
                 level,
                 events,
             },
         );
     }
-    super::warden::pre_tick(m, base, w, events);
+    super::warden::pre_tick(m, base, synced.read(), w, events);
     if m.species() == Species::Strider {
-        super::strider::pre_tick(m, base, w, events);
+        super::strider::pre_tick(m, base, synced.read(), w, events);
     }
-    let progress = base_tick(m, base, w, level, events);
-    finish_base_progress(m, base, w, level, events, progress, known_speed, movement)
+    let progress = base_tick(m, base, synced, w, level, events);
+    finish_base_progress(
+        m,
+        base,
+        synced,
+        w,
+        level,
+        events,
+        progress,
+        known_speed,
+        movement,
+    )
 }
 
 fn finish_base_progress(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1596,7 +1658,7 @@ fn finish_base_progress(
     movement: Option<&mut Option<MobMovement>>,
 ) -> TickProgress {
     match progress {
-        BaseTick::Done => after_base_tick(m, base, w, level, events, known_speed, movement),
+        BaseTick::Done => after_base_tick(m, base, synced, w, level, events, known_speed, movement),
         BaseTick::Air(air) => TickProgress::Paused(Pause::Breathing { air, known_speed }),
         BaseTick::AfterDamage { next } => TickProgress::Paused(Pause::AfterDamage(DamageResume {
             join: base.key(),
@@ -1611,6 +1673,7 @@ fn finish_base_progress(
 pub fn resume_after_breathing(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1623,22 +1686,35 @@ pub fn resume_after_breathing(
         return TickProgress::Complete(false);
     }
     if let Some(breath) = breath {
-        finish_air(m, base, w, level, events, air.step, air.damage, breath);
+        finish_air(
+            m, base, synced, w, level, events, air.step, air.damage, breath,
+        );
     }
     let progress = if m.hurt_needs_owner() && movement.is_some() {
         BaseTick::AfterDamage {
             next: BaseStage::Effects,
         }
     } else {
-        continue_base_tick(m, base, w, level, events, BaseStage::Effects)
+        continue_base_tick(m, base, synced, w, level, events, BaseStage::Effects)
     };
-    finish_base_progress(m, base, w, level, events, progress, known_speed, movement)
+    finish_base_progress(
+        m,
+        base,
+        synced,
+        w,
+        level,
+        events,
+        progress,
+        known_speed,
+        movement,
+    )
 }
 
 /// Continue the exact tick site after the owning game settled the hit.
 pub(super) fn resume_after_damage(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1651,27 +1727,46 @@ pub(super) fn resume_after_damage(
     if base.key() != resume.join {
         return TickProgress::Complete(true);
     }
-    hurt_teleports(m, base, w, events);
+    hurt_teleports(m, base, synced, w, events);
     match resume.tail {
         DamageTail::Base { next, known_speed } => {
-            let progress = continue_base_tick(m, base, w, level, events, next);
-            finish_base_progress(m, base, w, level, events, progress, known_speed, movement)
+            let progress = continue_base_tick(m, base, synced, w, level, events, next);
+            finish_base_progress(
+                m,
+                base,
+                synced,
+                w,
+                level,
+                events,
+                progress,
+                known_speed,
+                movement,
+            )
         }
-        DamageTail::Ai { next, no_ai } => {
-            continue_ai_tail(m, base, w, level, events, no_ai, movement.is_some(), next)
-        }
+        DamageTail::Ai { next, no_ai } => continue_ai_tail(
+            m,
+            base,
+            synced,
+            w,
+            level,
+            events,
+            no_ai,
+            movement.is_some(),
+            next,
+        ),
         DamageTail::BeeServerAi { next } => {
-            let progress = match bee_server_ai_step(m, base, w, level, events, next) {
+            let progress = match bee_server_ai_step(m, base, synced, w, level, events, next) {
                 ControlFlow::Continue(()) => {
-                    ai_step_after_server_ai(m, base, w, level, events, movement.is_some())
+                    ai_step_after_server_ai(m, base, synced, w, level, events, movement.is_some())
                 }
                 ControlFlow::Break(next) => ControlFlow::Break(AiPause::BeeDamage(next)),
             };
-            finish_ai_progress(m, base, w, level, events, movement, progress)
+            finish_ai_progress(m, base, synced, w, level, events, movement, progress)
         }
         DamageTail::Movement => resume_movement(
             m,
             base,
+            synced,
             w,
             level,
             movement.expect("a game-owned movement returned for a hurt"),
@@ -1684,6 +1779,7 @@ pub(super) fn resume_after_damage(
 fn after_base_tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1694,17 +1790,17 @@ fn after_base_tick(
         m.impulse_grace_time -= 1;
     }
     if m.species() == Species::Rabbit {
-        super::rabbit::base_tick(m, base);
+        super::rabbit::base_tick(m, base, synced.read());
     }
-    if !m.alive() && m.death_time >= super::creaking::death_limit(m) {
+    if !synced.alive() && m.death_time >= super::creaking::death_limit(m) {
         // Creaking.tickDeath: a heart's creaking crumbles away.
         if super::creaking::is_creaking(m) && super::creaking::tearing_down(m) {
-            super::creaking::tear_down(m, base, events);
+            super::creaking::tear_down(m, base, synced.read(), events);
         }
         return TickProgress::Complete(false);
     }
     // LivingEntity.tick: updatingUsingItem, the stab of a spear in use.
-    if m.alive() {
+    if synced.alive() {
         let from = events.len();
         super::spear_use::update_using_item(m, base, w, known_speed, events);
         if events.len() > from {
@@ -1713,7 +1809,7 @@ fn after_base_tick(
             });
         }
     }
-    after_stab(m, base, w, level, events, movement)
+    after_stab(m, base, synced, w, level, events, movement)
 }
 
 /// Continue `LivingEntity.tick` after `updatingUsingItem`, once its stabs are settled. A
@@ -1722,6 +1818,7 @@ fn after_base_tick(
 pub(super) fn resume_after_stab(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1730,19 +1827,20 @@ pub(super) fn resume_after_stab(
     if m.removed {
         return TickProgress::Complete(false);
     }
-    after_stab(m, base, w, level, events, movement)
+    after_stab(m, base, synced, w, level, events, movement)
 }
 
 /// `LivingEntity.tick` after `updatingUsingItem`: a wandering trader's drink, then the rest.
 fn after_stab(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     movement: Option<&mut Option<MobMovement>>,
 ) -> TickProgress {
-    if m.alive()
+    if synced.alive()
         && m.species() == Species::WanderingTrader
         && let Some(stack) = super::trader::tick_drink(m, base, events)
     {
@@ -1751,12 +1849,13 @@ fn after_stab(
             resume: DrinkResume::Trader,
         });
     }
-    after_using_item(m, base, w, level, events, movement)
+    after_using_item(m, base, synced, w, level, events, movement)
 }
 
 fn after_using_item(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1774,7 +1873,7 @@ fn after_using_item(
     {
         return TickProgress::Paused(Pause::Equipment { first });
     }
-    resume_after_equipment(m, base, w, level, events, movement)
+    resume_after_equipment(m, base, synced, w, level, events, movement)
 }
 
 /// Continue `finish_server_ai_step` after the owning game flushed staged
@@ -1782,6 +1881,7 @@ fn after_using_item(
 pub(super) fn resume_after_register_behaviors(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     stage: BrainStage,
@@ -1795,11 +1895,12 @@ pub(super) fn resume_after_register_behaviors(
         } else {
             AiStage::AfterWater
         };
-        return continue_ai_tail(m, base, w, level, events, no_ai, pause_owner, next);
+        return continue_ai_tail(m, base, synced, w, level, events, no_ai, pause_owner, next);
     }
     let progress = match finish_server_ai_step_from(
         m,
         base,
+        synced,
         w,
         level,
         events,
@@ -1808,17 +1909,18 @@ pub(super) fn resume_after_register_behaviors(
         pause_owner,
     ) {
         ControlFlow::Continue(()) => {
-            ai_step_after_server_ai(m, base, w, level, events, pause_owner)
+            ai_step_after_server_ai(m, base, synced, w, level, events, pause_owner)
         }
         ControlFlow::Break(next) => ControlFlow::Break(next),
     };
-    finish_ai_progress(m, base, w, level, events, movement, progress)
+    finish_ai_progress(m, base, synced, w, level, events, movement, progress)
 }
 
 /// Continue without redoing base tick, item use or equipment detection.
 pub(super) fn resume_after_equipment(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1842,18 +1944,20 @@ pub(super) fn resume_after_equipment(
     // Fox.aiStep consumes before its super.aiStep, so the hook and its RNG
     // precede goals, travel and block effects at the resumed position.
     if m.species() == Species::Fox
-        && !m.no_ai
-        && let Some(decision) = super::fox::ai_step_until_consumption(m, base, w, events)
+        && !synced.no_ai()
+        && let Some(decision) =
+            super::fox::ai_step_until_consumption(m, base, synced.read(), w, events)
     {
         return TickProgress::Paused(Pause::Consumption { decision });
     }
-    ai_and_finish_tick(m, base, w, level, events, movement)
+    ai_and_finish_tick(m, base, synced, w, level, events, movement)
 }
 
 /// Resume a fox after its item effect, before the living AI/movement step.
 pub fn resume_after_consumption(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1862,14 +1966,15 @@ pub fn resume_after_consumption(
     if m.removed {
         return TickProgress::Complete(false);
     }
-    super::fox::before_living_ai_step(m, w);
-    ai_and_finish_tick(m, base, w, level, events, movement)
+    super::fox::before_living_ai_step(m, synced.read(), w);
+    ai_and_finish_tick(m, base, synced, w, level, events, movement)
 }
 
 /// Resume the exact tick site after `finishUsingItem` or a witch's potion.
 pub(super) fn resume_after_drink(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1880,11 +1985,11 @@ pub(super) fn resume_after_drink(
         return TickProgress::Complete(false);
     }
     match resume {
-        DrinkResume::Trader => after_using_item(m, base, w, level, events, movement),
+        DrinkResume::Trader => after_using_item(m, base, synced, w, level, events, movement),
         DrinkResume::Witch => {
             super::witch::after_drink(m, base, events);
-            let progress = ai_step(m, base, w, level, events, movement.is_some());
-            finish_ai_progress(m, base, w, level, events, movement, progress)
+            let progress = ai_step(m, base, synced, w, level, events, movement.is_some());
+            finish_ai_progress(m, base, synced, w, level, events, movement, progress)
         }
     }
 }
@@ -1906,19 +2011,20 @@ pub fn drink_potion_effect(
 fn ai_and_finish_tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     movement: Option<&mut Option<MobMovement>>,
 ) -> TickProgress {
     if super::creaking::is_creaking(m) {
-        super::creaking::update(m, base, w, events);
+        super::creaking::update(m, base, synced.read(), w, events);
     }
-    if m.no_ai {
-        update_fall_flying(m, base, w, events);
+    if synced.no_ai() {
+        update_fall_flying(m, base, synced, w, events);
         reset_effect_fall_distance(m);
         // Mob.aiStep still runs without AI: tagged mobs can burn, endermites age.
-        burn_undead(m, base, w, events);
+        burn_undead(m, base, synced, w, events);
         if m.species() == Species::Endermite {
             super::hostile::endermite_lifetime(m);
         }
@@ -1934,7 +2040,7 @@ fn ai_and_finish_tick(
         }
         // Guardian.aiStep keeps the air and flops on land before its super.aiStep.
         if matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
-            super::guardian::ai_step(m, base, w, events);
+            super::guardian::ai_step(m, base, synced, w, events);
         }
         // LivingEntity.aiStep: without AI there is no serverAiStep and no
         // travel, but the motion below 0.003 is still dropped, the block
@@ -1942,31 +2048,37 @@ fn ai_and_finish_tick(
         // NoAI mob pushes what it overlaps (and is pushed back by its own
         // push).
         drop_tiny_motion(m, base);
-        let progress = ridden_without_ai(m, base, w, level, events, movement.is_some());
-        return finish_ai_progress(m, base, w, level, events, movement, progress);
+        let progress = ridden_without_ai(m, base, synced, w, level, events, movement.is_some());
+        return finish_ai_progress(m, base, synced, w, level, events, movement, progress);
     }
     // Witch.aiStep drinks before super.aiStep; resume at the following magic roll.
     if m.species() == Species::Witch {
         let far = m
             .target_info(w)
             .is_some_and(|t| t.position.distance_squared(base.position()) > 121.0);
-        if let Some(stack) =
-            super::witch::ai_step_until_drink(m, base, events, far, level.damage_tags())
-        {
+        if let Some(stack) = super::witch::ai_step_until_drink(
+            m,
+            base,
+            synced.read(),
+            events,
+            far,
+            level.damage_tags(),
+        ) {
             return TickProgress::Paused(Pause::Drink {
                 stack,
                 resume: DrinkResume::Witch,
             });
         }
     }
-    let progress = ai_step(m, base, w, level, events, movement.is_some());
-    finish_ai_progress(m, base, w, level, events, movement, progress)
+    let progress = ai_step(m, base, synced, w, level, events, movement.is_some());
+    finish_ai_progress(m, base, synced, w, level, events, movement, progress)
 }
 
 /// Resume the rest of the selector or brain, then movement and the rest of this tick.
 pub(super) fn resume_after_birth(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -1984,6 +2096,7 @@ pub(super) fn resume_after_birth(
                     mob,
                     &mut Cx {
                         base: &mut *base,
+                        synced: &mut *synced,
                         w,
                         level,
                         events,
@@ -1996,9 +2109,11 @@ pub(super) fn resume_after_birth(
             } else if m.removed {
                 return TickProgress::Complete(false);
             } else {
-                match finish_server_ai_step_from(m, base, w, level, events, None, true, true) {
+                match finish_server_ai_step_from(
+                    m, base, synced, w, level, events, None, true, true,
+                ) {
                     ControlFlow::Continue(()) => {
-                        ai_step_after_server_ai(m, base, w, level, events, true)
+                        ai_step_after_server_ai(m, base, synced, w, level, events, true)
                     }
                     ControlFlow::Break(pause) => ControlFlow::Break(pause),
                 }
@@ -2006,25 +2121,26 @@ pub(super) fn resume_after_birth(
         }
         BreedingPhase::Brain(brain) => {
             if let Some((event, resume)) =
-                super::animal_brain::resume_after_birth(m, base, w, level, events, brain)
+                super::animal_brain::resume_after_birth(m, base, synced, w, level, events, brain)
             {
                 ControlFlow::Break(AiPause::Breed(event, BreedingPhase::Brain(resume)))
             } else {
-                match server_ai_controls(m, base, w, level, events, false) {
+                match server_ai_controls(m, base, synced, w, level, events, false) {
                     ControlFlow::Continue(()) => {
-                        ai_step_after_server_ai(m, base, w, level, events, true)
+                        ai_step_after_server_ai(m, base, synced, w, level, events, true)
                     }
                     ControlFlow::Break(pause) => ControlFlow::Break(pause),
                 }
             }
         }
     };
-    finish_ai_progress(m, base, w, level, events, Some(movement), progress)
+    finish_ai_progress(m, base, synced, w, level, events, Some(movement), progress)
 }
 
 fn finish_ai_progress(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -2032,7 +2148,9 @@ fn finish_ai_progress(
     progress: ControlFlow<AiPause>,
 ) -> TickProgress {
     match progress {
-        ControlFlow::Continue(()) => start_ai_tail(m, base, w, level, events, movement.is_some()),
+        ControlFlow::Continue(()) => {
+            start_ai_tail(m, base, synced, w, level, events, movement.is_some())
+        }
         ControlFlow::Break(AiPause::Movement(phase)) => pause_movement(
             m,
             base,
@@ -2058,12 +2176,13 @@ fn finish_ai_progress(
 fn start_ai_tail(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     pause_damage: bool,
 ) -> TickProgress {
-    let no_ai = m.no_ai;
+    let no_ai = synced.no_ai();
     let next = AiStage::BlockWalk;
     if pause_damage && m.hurt_needs_owner() {
         return TickProgress::Paused(Pause::AfterDamage(DamageResume {
@@ -2071,12 +2190,13 @@ fn start_ai_tail(
             tail: DamageTail::Ai { next, no_ai },
         }));
     }
-    continue_ai_tail(m, base, w, level, events, no_ai, pause_damage, next)
+    continue_ai_tail(m, base, synced, w, level, events, no_ai, pause_damage, next)
 }
 
 fn continue_ai_tail(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -2094,9 +2214,9 @@ fn continue_ai_tail(
                 if !no_ai || super::equine::controlled(m) {
                     m.apply_effects_from_blocks(base, w, events);
                 }
-                let mut walk = start_block_walk(m, base, w, level, events);
+                let mut walk = start_block_walk(m, base, synced, w, level, events);
                 if pause_damage && m.hurt_needs_owner()
-                    || !walk.run(m, base, w, level, events, pause_damage)
+                    || !walk.run(m, base, synced, w, level, events, pause_damage)
                 {
                     AiStage::ResumeBlockWalk(Box::new(walk))
                 } else {
@@ -2114,13 +2234,13 @@ fn continue_ai_tail(
                             },
                         }));
                     }
-                    flush_mob_inside_hostless(m, base, w, level, events, effects);
-                    walk.temperature.finish(m, base, w, events);
+                    flush_mob_inside_hostless(m, base, synced, w, level, events, effects);
+                    walk.temperature.finish(m, base, synced.read(), w, events);
                     AiStage::Freeze
                 }
             }
             AiStage::ResumeBlockWalk(mut walk) => {
-                if walk.run(m, base, w, level, events, pause_damage) {
+                if walk.run(m, base, synced, w, level, events, pause_damage) {
                     let effects = std::mem::take(&mut walk.effects);
                     if pause_damage && effects.needs_live_owner() {
                         return TickProgress::Paused(Pause::InsideEffects(InsidePause {
@@ -2135,25 +2255,28 @@ fn continue_ai_tail(
                             },
                         }));
                     }
-                    flush_mob_inside_hostless(m, base, w, level, events, effects);
-                    walk.temperature.finish(m, base, w, events);
+                    flush_mob_inside_hostless(m, base, synced, w, level, events, effects);
+                    walk.temperature.finish(m, base, synced.read(), w, events);
                     AiStage::Freeze
                 } else {
                     AiStage::ResumeBlockWalk(walk)
                 }
             }
             AiStage::Freeze => {
-                if m.alive() {
-                    freeze_tick(m, base, w, level, events);
+                if synced.alive() {
+                    freeze_tick(m, base, synced, w, level, events);
                 }
                 AiStage::Push
             }
-            AiStage::Push => push_entities_until_hurt(m, base, w, level, events, pause_damage)
-                .map_or(AiStage::AfterPush, AiStage::PushTail),
+            AiStage::Push => {
+                push_entities_until_hurt(m, base, synced, w, level, events, pause_damage)
+                    .map_or(AiStage::AfterPush, AiStage::PushTail)
+            }
             AiStage::PushTail(push) => {
                 apply_entity_pushes(
                     m,
                     base,
+                    synced.read(),
                     w,
                     events,
                     push.targets,
@@ -2164,13 +2287,13 @@ fn continue_ai_tail(
             }
             AiStage::AfterPush => {
                 if no_ai {
-                    ageable_step(m, base, w, level, events);
-                    animal_step(m, base, events);
+                    ageable_step(m, base, synced, w, level, events);
+                    animal_step(m, base, synced.read(), events);
                     if m.species() == Species::Chicken {
-                        farm::chicken_egg_step(m, base, events);
+                        farm::chicken_egg_step(m, base, synced.read(), events);
                     }
                     if m.species() == Species::Allay {
-                        super::allay::passive_heal(m, base, w.loop_context, w.side);
+                        super::allay::passive_heal(m, base, synced, w.loop_context, w.side);
                         super::allay::update_duplication_cooldown(m);
                     }
                     // AbstractHorse.aiStep, Camel.tick, Bee.aiStep and WanderingTrader.aiStep
@@ -2179,7 +2302,7 @@ fn continue_ai_tail(
                         || (super::equine::is_equine(m.species())
                             && !super::llama::is_llama(m.species()))
                     {
-                        super::equine::ai_step(m, base, w, events);
+                        super::equine::ai_step(m, base, synced, w, events);
                     }
                     if m.species() == Species::Bee {
                         super::bee::ai_step(m, base, w);
@@ -2188,9 +2311,9 @@ fn continue_ai_tail(
                         super::trader::ai_step(m, w);
                     }
                 }
-                hurt_by_water(m, base, w, level, events);
+                hurt_by_water(m, base, synced, w, level, events);
                 if no_ai {
-                    hurt_teleports(m, base, w, events);
+                    hurt_teleports(m, base, synced, w, events);
                 }
                 AiStage::AfterWater
             }
@@ -2198,20 +2321,20 @@ fn continue_ai_tail(
                 if no_ai {
                     // These species' own steps also run outside serverAiStep.
                     if m.species() == Species::Ravager {
-                        super::ravager::ai_step(m, base, w, events);
+                        super::ravager::ai_step(m, base, synced.read(), w, events);
                     }
                     if family(m.species()) == Family::Aquatic {
-                        aquatic::no_ai_step(m, base, w, events);
+                        aquatic::no_ai_step(m, base, synced, w, events);
                     }
-                    super::cube::no_ai_tick(m, base, w, events);
+                    super::cube::no_ai_tick(m, base, synced.read(), w, events);
                     if m.species() == Species::Shulker {
-                        super::shulker::shell_tick(m, base, w, events);
+                        super::shulker::shell_tick(m, base, synced, w, events);
                     }
                     if m.species() == Species::TraderLlama {
-                        super::caravan::trader_llama_tick(m, w);
+                        super::caravan::trader_llama_tick(m, synced.read(), w);
                     }
                     if m.species() == Species::Fox {
-                        super::fox::finish_ai_step(m, base, w, events);
+                        super::fox::finish_ai_step(m, base, synced.read(), w, events);
                     }
                     AiStage::Finish
                 } else {
@@ -2219,10 +2342,10 @@ fn continue_ai_tail(
                     if m.kind.flags.climber {
                         m.climbing = m.ground.horizontal_collision;
                     }
-                    ageable_step(m, base, w, level, events);
-                    animal_step(m, base, events);
-                    burn_undead(m, base, w, events);
-                    species_ai_step(m, base, w, level, events)
+                    ageable_step(m, base, synced, w, level, events);
+                    animal_step(m, base, synced.read(), events);
+                    burn_undead(m, base, synced, w, events);
+                    species_ai_step(m, base, synced, w, level, events)
                 }
             }
             AiStage::DolphinHop => {
@@ -2238,7 +2361,7 @@ fn continue_ai_tail(
                         },
                     });
                 }
-                return TickProgress::Complete(finish_tick(m, base, w, level, events));
+                return TickProgress::Complete(finish_tick(m, base, synced, w, level, events));
             }
         };
         if pause_damage && m.hurt_needs_owner() {
@@ -2261,6 +2384,7 @@ fn continue_ai_tail(
 pub(super) fn resume_after_inside_effects(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -2270,14 +2394,25 @@ pub(super) fn resume_after_inside_effects(
         return TickProgress::Complete(!m.removed);
     }
     let no_ai = matches!(paused.resume, InsideResume::NoAi);
-    paused.temperature.finish(m, base, w, events);
-    continue_ai_tail(m, base, w, level, events, no_ai, true, AiStage::Freeze)
+    paused.temperature.finish(m, base, synced.read(), w, events);
+    continue_ai_tail(
+        m,
+        base,
+        synced,
+        w,
+        level,
+        events,
+        no_ai,
+        true,
+        AiStage::Freeze,
+    )
 }
 
 /// Resume the exact move, then the remainder of `LivingEntity.aiStep` and the tick.
 pub(super) fn resume_movement(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     movement: &mut Option<MobMovement>,
@@ -2288,9 +2423,9 @@ pub(super) fn resume_movement(
         return TickProgress::Complete(false);
     }
     let progress = match paused.phase {
-        MovementPhase::Travel(travel) => match travel.resume(m, base, w, level, events) {
+        MovementPhase::Travel(travel) => match travel.resume(m, base, synced, w, level, events) {
             ControlFlow::Continue(()) => {
-                hurt_teleports(m, base, w, events);
+                hurt_teleports(m, base, synced, w, events);
                 ControlFlow::Continue(())
             }
             ControlFlow::Break(travel) => {
@@ -2307,6 +2442,7 @@ pub(super) fn resume_movement(
                 } = &mut BorrowedGoalSelectors::new(m);
                 let mut cx = Cx {
                     base: &mut *base,
+                    synced: &mut *synced,
                     w,
                     level,
                     events,
@@ -2337,17 +2473,26 @@ pub(super) fn resume_movement(
                     return TickProgress::Complete(false);
                 }
                 let pause_birth = w.asks_live_birth(m.species());
-                match finish_server_ai_step_from(m, base, w, level, events, None, true, pause_birth)
-                {
+                match finish_server_ai_step_from(
+                    m,
+                    base,
+                    synced,
+                    w,
+                    level,
+                    events,
+                    None,
+                    true,
+                    pause_birth,
+                ) {
                     ControlFlow::Continue(()) => {
-                        ai_step_after_server_ai(m, base, w, level, events, true)
+                        ai_step_after_server_ai(m, base, synced, w, level, events, true)
                     }
                     ControlFlow::Break(pause) => ControlFlow::Break(pause),
                 }
             }
         }
     };
-    finish_ai_progress(m, base, w, level, events, Some(movement), progress)
+    finish_ai_progress(m, base, synced, w, level, events, Some(movement), progress)
 }
 
 /// The constructors that set `setCanFloat` on a navigation (a floater rises 0.04 a tick, the others 0.3).
@@ -2388,16 +2533,26 @@ pub fn face_body_to_yaw(m: &mut Mob) {
     }
 }
 /// `Mob.tickHeadTurn` as a client replica runs it, `face_body_to_yaw` first; false for a `Mannequin`, whose `LivingEntity.tickHeadTurn` the caller applies.
-pub fn client_body_control(m: &mut Mob, base: &EntityBase, rides: &dyn super::MobRides) -> bool {
+pub fn client_body_control(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    rides: &dyn super::MobRides,
+) -> bool {
     face_body_to_yaw(m);
-    body_control(m, base, rides)
+    body_control(m, base, synced, rides)
 }
 /// The species' `BodyRotationControl.clientTick`; false for a `Mannequin`.
-fn body_control(m: &mut Mob, base: &EntityBase, rides: &dyn super::MobRides) -> bool {
+fn body_control(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    rides: &dyn super::MobRides,
+) -> bool {
     if m.species() == Species::Mannequin {
         return false;
     }
-    if !m.alive() {
+    if !synced.alive() {
         return true;
     }
     match m.species() {
@@ -2428,12 +2583,13 @@ fn body_control(m: &mut Mob, base: &EntityBase, rides: &dyn super::MobRides) -> 
 pub fn finish_tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) -> bool {
-    count_fall_fly_ticks(m);
-    if m.species() == Species::SulfurCube && m.alive() {
+    count_fall_fly_ticks(m, synced.read());
+    if m.species() == Species::SulfurCube && synced.alive() {
         // SulfurCube.doPush applies the body's contact damage even with NoAI.
         // Player contact keeps its existing player_push route.
         super::sulfur_cube::mob_contacts(m, base, w, events);
@@ -2442,21 +2598,21 @@ pub fn finish_tick(
         super::rabbit::post_tick(m);
     }
     // A mannequin keeps the generic turn here until its server tick routes `LivingEntity.tickHeadTurn`.
-    if !body_control(m, base, w.rides) && m.alive() {
+    if !body_control(m, base, synced.read(), w.rides) && synced.alive() {
         m.body_rotation_tick(base);
     }
     events.append(&mut m.outbox);
-    m.update_walk_animation(base);
+    m.update_walk_animation(base, synced.read());
     super::axolotl::tick_animation(m, base);
     m.anim.end_tick(m.ai.swinging);
     tick_swing(m);
-    flower_contact_effects(m, base, w);
+    flower_contact_effects(m, base, synced, w);
     // The species' own tick after the living tick, with or without AI.
     match m.species() {
         // CopperGolem.tick: updateWeathering.
         Species::CopperGolem => {
             if let Ok(random) = level.random() {
-                super::copper_golem::update_weathering(m, base, w, random, events);
+                super::copper_golem::update_weathering(m, base, synced.read(), w, random, events);
             }
         }
         Species::Strider => super::strider::float(m, base, w),
@@ -2466,19 +2622,21 @@ pub fn finish_tick(
                 super::bee::tick(m, random);
             }
         }
-        Species::Allay => super::allay::tick(m, base, w, level.damage_tags(), events),
-        Species::Panda => super::panda::tick(m, base, w, events),
+        Species::Allay => {
+            super::allay::tick(m, base, synced.read(), w, level.damage_tags(), events)
+        }
+        Species::Panda => super::panda::tick(m, base, synced.read(), w, events),
         Species::Villager => super::villager::tick(m, w.game_time),
         // Vex.tick: gravity off on every tick, AI or not.
-        Species::Vex => m.no_gravity = true,
+        Species::Vex => synced.set_no_gravity(true),
         _ => {}
     }
     if let Ok(random) = level.random() {
         aquatic::school_tick(m, base, w, random);
     }
     // Dolphin.tick: after super.tick, NoAI restores the species maximum.
-    if m.no_ai && m.species() == Species::Dolphin {
-        m.air = m.max_air_supply();
+    if synced.no_ai() && m.species() == Species::Dolphin {
+        synced.set_air(m.max_air_supply());
     }
     // TraderLlama.maybeDespawn discards the llama in its aiStep: it leaves the
     // level's entity list in this tick, after the rest of its tick ran.
@@ -2494,13 +2652,14 @@ pub fn finish_tick(
 fn walk_and_freeze(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
-    effects_from_blocks(m, base, w, level, events);
-    if m.alive() {
-        freeze_tick(m, base, w, level, events);
+    effects_from_blocks(m, base, synced, w, level, events);
+    if synced.alive() {
+        freeze_tick(m, base, synced, w, level, events);
     }
 }
 /// `LivingEntity.aiStep` -> `Entity.applyEffectsFromBlocks` for the blocks
@@ -2514,19 +2673,21 @@ fn walk_and_freeze(
 pub(crate) fn effects_from_blocks(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
-    let mut walk = start_block_walk(m, base, w, level, events);
-    walk.run(m, base, w, level, events, false);
-    flush_mob_inside_hostless(m, base, w, level, events, walk.effects);
-    walk.temperature.finish(m, base, w, events);
+    let mut walk = start_block_walk(m, base, synced, w, level, events);
+    walk.run(m, base, synced, w, level, events, false);
+    flush_mob_inside_hostless(m, base, synced, w, level, events, walk.effects);
+    walk.temperature.finish(m, base, synced.read(), w, events);
 }
 
 fn flush_mob_inside_hostless(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -2538,6 +2699,7 @@ fn flush_mob_inside_hostless(
     let mut access = MobInsideAccess {
         m,
         base,
+        synced,
         w,
         level,
         events,
@@ -2548,6 +2710,7 @@ fn flush_mob_inside_hostless(
 fn start_block_walk(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -2560,7 +2723,7 @@ fn start_block_walk(
     let (tick_from, tick_to) = (m.previous, base.position());
     // Block.stepOn for the block under a mob on the ground (`getOnPosLegacy`):
     // MagmaBlock.stepOn's hot floor, 1 damage (a mob never sneaks).
-    if m.ground.on_ground && m.alive() {
+    if m.ground.on_ground && synced.alive() {
         // 0.2 below the feet, or the supporting block when the centre is over
         // its edge.
         let [x, y, z] = m.block_on_legacy(base, w);
@@ -2575,10 +2738,10 @@ fn start_block_walk(
             base.velocity.z *= scale;
         }
         if !carefully && w.block_name(x, y, z) == "minecraft:magma_block" {
-            m.damage(base, level, 1.0, Damage::of(DamageKind::HotFloor));
+            m.damage(base, synced, level, 1.0, Damage::of(DamageKind::HotFloor));
             // Enderman.hurtServer finishes before stepOn returns; the scan
             // below still uses the movements captured before that hurt.
-            hurt_teleports(m, base, w, events);
+            hurt_teleports(m, base, synced, w, events);
         }
         // TurtleEggBlock.stepOn: unless it steps carefully, an egg under
         // it breaks one time in a hundred (`destroyEgg`), unless it is a turtle
@@ -2619,16 +2782,17 @@ fn start_block_walk(
                     })
                 };
             for write in crate::block_contact::step_on(view, step, &mut base.velocity) {
-                if !m.alive() {
+                if !synced.alive() {
                     break;
                 }
-                apply_entity_write(m, base, w, level, events, write);
+                apply_entity_write(m, base, synced, w, level, events, write);
             }
         }
     }
     fn apply_entity_write(
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -2651,9 +2815,15 @@ fn start_block_walk(
                 if let Some(named) =
                     super::NamedDamage::from_contact_key(w.side.damage_types(), damage_type)
                 {
-                    m.damage(base, level, amount, Damage::of(DamageKind::Named(named)));
+                    m.damage(
+                        base,
+                        synced,
+                        level,
+                        amount,
+                        Damage::of(DamageKind::Named(named)),
+                    );
                     // The hurt's own teleport, inside it (#1697).
-                    hurt_teleports(m, base, w, events);
+                    hurt_teleports(m, base, synced, w, events);
                 }
             }
             mod_api::EntityWrite::ResetFallDistance => m.fall_distance = 0.0,
@@ -2666,7 +2836,7 @@ fn start_block_walk(
                 // `LivingEntity.addEffect`, as the write's contract names: one
                 // instance an effect, its attribute modifiers stored.
                 if let Some(id) = mod_api::__private::effect_key_id(effect) {
-                    m.add_effect(id, duration, i32::from(amplifier));
+                    m.add_effect(synced, id, duration, i32::from(amplifier));
                 }
             }
         }
@@ -2688,7 +2858,7 @@ fn start_block_walk(
         travel: Default::default(),
         visited: Default::default(),
         effects: Default::default(),
-        temperature: InsideTemperature::read(m),
+        temperature: InsideTemperature::read(m, synced.read()),
     }
 }
 
@@ -2708,6 +2878,7 @@ impl MobBlockWalk {
         &mut self,
         m: &mut Mob,
         base: &mut EntityBase,
+        synced: &mut MobSyncedWork,
         w: &MobWorld,
         level: &mut DamageLevel<'_>,
         events: &mut Vec<MobEvent>,
@@ -2716,6 +2887,7 @@ impl MobBlockWalk {
         let mut inside = MobInside {
             m,
             base,
+            synced,
             w,
             level,
             events,
@@ -2767,6 +2939,7 @@ impl MobBlockWalk {
 pub(super) struct MobInsideAccess<'a, 'w, 'l> {
     pub(super) m: &'a mut Mob,
     pub(super) base: &'a mut EntityBase,
+    pub(super) synced: &'a mut MobSyncedWork,
     pub(super) w: &'a MobWorld<'w>,
     pub(super) level: &'a mut DamageLevel<'l>,
     pub(super) events: &'a mut Vec<MobEvent>,
@@ -2802,7 +2975,7 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
     }
 
     fn is_alive(&self) -> bool {
-        self.m.alive()
+        self.synced.alive()
     }
 
     fn position(&self) -> [f64; 3] {
@@ -2887,7 +3060,7 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
             return false;
         };
         self.m
-            .try_add_effect(def.id, duration, i32::from(amplifier))
+            .try_add_effect(self.synced, def.id, duration, i32::from(amplifier))
     }
 
     fn hurt_with_source(
@@ -2905,9 +3078,9 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
         };
         let hurt = self
             .m
-            .damage(self.base, self.level, amount, Damage::of(kind));
+            .damage(self.base, self.synced, self.level, amount, Damage::of(kind));
         // The hurt's own teleport, inside it (#1697).
-        hurt_teleports(self.m, self.base, self.w, self.events);
+        hurt_teleports(self.m, self.base, self.synced, self.w, self.events);
         hurt
     }
 
@@ -2924,19 +3097,21 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
             mod_api::InsideEffect::Freeze => {
                 self.m.in_powder_snow = true;
                 if can_freeze(self.m, self.w) {
-                    self.m.ticks_frozen = (self.m.ticks_frozen + 1)
-                        .min(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE);
+                    self.synced.set_ticks_frozen(
+                        (self.synced.ticks_frozen() + 1)
+                            .min(crate::motion::PlayerMotion::TICKS_REQUIRED_TO_FREEZE),
+                    );
                 }
             }
             mod_api::InsideEffect::ClearFreeze => {
-                self.m.ticks_frozen = 0;
+                self.synced.set_ticks_frozen(0);
             }
             mod_api::InsideEffect::FireIgnite => {
-                self.m.fire_ignite_contact();
+                self.m.fire_ignite_contact(self.synced);
             }
             mod_api::InsideEffect::LavaIgnite => {
                 if !self.m.fire_immune() {
-                    self.m.ignite_for_ticks(300);
+                    self.m.ignite_for_ticks(self.synced, 300);
                 }
             }
             mod_api::InsideEffect::Extinguish => {
@@ -2964,7 +3139,7 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
             mod_api::__private::BuiltinInsideAction::LavaHurt => {
                 if !self.m.fire_immune()
                     && self.hurt_with_source("minecraft:lava", 4.0, None, None)
-                    && !self.m.silent
+                    && !self.synced.silent()
                 {
                     self.events.push(MobEvent::Sound(
                         "entity.generic.burn",
@@ -2985,6 +3160,7 @@ impl mod_api::InsideEntityAccess for MobInsideAccess<'_, '_, '_> {
 struct MobInside<'a, 'w, 'l> {
     m: &'a mut Mob,
     base: &'a mut EntityBase,
+    synced: &'a mut MobSyncedWork,
     w: &'a MobWorld<'w>,
     level: &'a mut DamageLevel<'l>,
     events: &'a mut Vec<MobEvent>,
@@ -2997,7 +3173,7 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
         self.m.bounds_at(at)
     }
     fn is_alive(&self) -> bool {
-        self.m.alive()
+        self.synced.alive()
     }
     fn block(&self, at: sunrise_core::position::BlockPos) -> sunrise_world::registry::BlockStateId {
         self.w.world.block(at.x, at.y, at.z)
@@ -3075,10 +3251,15 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
         crate::block_contact::queue_block_effects(effects, name, state, at);
         match name {
             "minecraft:cactus" => {
-                self.m
-                    .damage(self.base, self.level, 1.0, Damage::of(DamageKind::Cactus));
+                self.m.damage(
+                    self.base,
+                    self.synced,
+                    self.level,
+                    1.0,
+                    Damage::of(DamageKind::Cactus),
+                );
                 // The hurt's own teleport, inside it, as magma's (#1697).
-                hurt_teleports(self.m, self.base, self.w, self.events);
+                hurt_teleports(self.m, self.base, self.synced, self.w, self.events);
             }
             // CampfireBlock.entityInside: a lit campfire hurts a
             // living entity by its fire damage (1, soul 2).
@@ -3092,12 +3273,13 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
                 };
                 self.m.damage(
                     self.base,
+                    self.synced,
                     self.level,
                     damage,
                     Damage::of(DamageKind::Campfire),
                 );
                 // The hurt's own teleport, inside it, as magma's (#1697).
-                hurt_teleports(self.m, self.base, self.w, self.events);
+                hurt_teleports(self.m, self.base, self.synced, self.w, self.events);
             }
             // WebBlock.entityInside -> makeStuckInBlock, which a
             // spider ignores for cobwebs and a wither always.
@@ -3125,12 +3307,13 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
                 {
                     self.m.damage(
                         self.base,
+                        self.synced,
                         self.level,
                         1.0,
                         Damage::of(DamageKind::SweetBerryBush),
                     );
                     // The hurt's own teleport, inside it, as magma's (#1697).
-                    hurt_teleports(self.m, self.base, self.w, self.events);
+                    hurt_teleports(self.m, self.base, self.synced, self.w, self.events);
                 }
             }
             // PowderSnowBlock.entityInside: a living entity is stuck
@@ -3166,7 +3349,14 @@ impl crate::block_contact::InsideWalk for MobInside<'_, '_, '_> {
                 }
             }
             "minecraft:honey_block" => {
-                honey_slide(self.m, self.base, p, self.level, self.events);
+                honey_slide(
+                    self.m,
+                    self.base,
+                    self.synced.read(),
+                    p,
+                    self.level,
+                    self.events,
+                );
             }
             _ => {}
         }
@@ -3223,12 +3413,14 @@ mod powder_snow_particle_tests {
                     crate::mobs::living::test_base(&horse, 1, Vec3::new(0.5, 64.0, 0.5));
                 horse.extra.set_saddled(true);
                 horse.rider = Some(crate::mobs::equine::Rider::default());
+                let mut horse_synced = MobSyncedWork::for_mob(&horse, None);
                 let mut level = crate::health::TestLevel::new(seed);
                 let mut events = Vec::new();
 
                 effects_from_blocks(
                     &mut horse,
                     &mut horse_base,
+                    &mut horse_synced,
                     &w,
                     &mut level.level(),
                     &mut events,
@@ -3249,6 +3441,7 @@ mod powder_snow_particle_tests {
 fn honey_slide(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     p: [i32; 3],
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -3282,7 +3475,7 @@ fn honey_slide(
         return;
     };
     let sound = random.next_int_bound(5).unwrap_or(1) == 0;
-    if sound && !m.silent {
+    if sound && !synced.silent() {
         events.push(MobEvent::Sound(
             "block.honey_block.slide",
             [pos.x, pos.y, pos.z],
@@ -3344,25 +3537,26 @@ pub(super) fn in_rain(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
 /// `LivingEntity.baseTick` refills a breather's air by 4, then
 /// `Axolotl.handleAirSupply` (a mob with AI): water or rain fills it, anywhere
 /// else it runs down from the pre-tick value, and at -20 the axolotl dries out.
-fn axolotl_air_step(m: &Mob, base: &EntityBase, w: &MobWorld) -> AirStep {
+fn axolotl_air_step(m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) -> AirStep {
     let breathes = m.fluids.in_water || in_rain(m, base, w);
-    AirStep::own(m.air, super::axolotl::MAX_AIR, breathes)
+    AirStep::own(synced.air(), super::axolotl::MAX_AIR, breathes)
 }
 /// `Nautilus.baseTick`: `LivingEntity.baseTick` refills the air of this
 /// water breather, then `Nautilus.handleAirSupply` (a mob with AI) takes it
 /// back out of water, where the nautilus dries out.
-fn nautilus_air_step(m: &mut Mob) -> Option<AirStep> {
+fn nautilus_air_step(m: &Mob, synced: &mut MobSyncedWork) -> Option<AirStep> {
     const MAX_AIR: i32 = 300;
-    if !m.alive() {
-        m.air = MAX_AIR;
+    if !synced.alive() {
+        synced.set_air(MAX_AIR);
         return None;
     }
-    Some(AirStep::own(m.air, MAX_AIR, m.fluids.in_water))
+    Some(AirStep::own(synced.air(), MAX_AIR, m.fluids.in_water))
 }
 /// Apply `breath` to the air `step` decided on, and what running out of air does.
 fn finish_air(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -3370,13 +3564,10 @@ fn finish_air(
     damage: AirDamage,
     breath: Breath,
 ) {
-    let Some(drowning) = step.finish(
-        w.loop_context,
-        base.id.get(),
-        &m.kind.id,
-        &mut m.air,
-        breath,
-    ) else {
+    let mut air = synced.air();
+    let drowning = step.finish(w.loop_context, base.id.get(), &m.kind.id, &mut air, breath);
+    synced.set_air(air);
+    let Some(drowning) = drowning else {
         return;
     };
     match damage {
@@ -3387,8 +3578,8 @@ fn finish_air(
                 bubbles: drowning.bubbles,
             });
             if let Some(amount) = drowning.damage {
-                m.damage(base, level, amount, Damage::of(DamageKind::Drown));
-                hurt_teleports(m, base, w, events);
+                m.damage(base, synced, level, amount, Damage::of(DamageKind::Drown));
+                hurt_teleports(m, base, synced, w, events);
             }
         }
         AirDamage::Drown | AirDamage::DryOut => {
@@ -3398,7 +3589,7 @@ fn finish_air(
                 } else {
                     DamageKind::DryOut
                 };
-                m.damage(base, level, amount, Damage::of(kind));
+                m.damage(base, synced, level, amount, Damage::of(kind));
             }
         }
     }
@@ -3448,20 +3639,27 @@ struct InsideTemperature {
 }
 
 impl InsideTemperature {
-    fn read(m: &Mob) -> Self {
+    fn read(m: &Mob, synced: MobSyncedRef<'_>) -> Self {
         Self {
             burning: m.is_on_fire(),
-            freezing: m.ticks_frozen > 0,
+            freezing: synced.ticks_frozen() > 0,
             fire_ticks: m.fire_ticks,
         }
     }
 
-    fn finish(self, m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+    fn finish(
+        self,
+        m: &mut Mob,
+        base: &EntityBase,
+        synced: MobSyncedRef<'_>,
+        w: &MobWorld,
+        events: &mut Vec<MobEvent>,
+    ) {
         if in_rain(m, base, w) {
             m.fire_ticks = m.fire_ticks.min(0);
         }
         if w.loop_context.side() == sunrise_world::native_load_context::LoopSide::Server {
-            if self.burning && !m.is_on_fire() || self.freezing && m.ticks_frozen == 0 {
+            if self.burning && !m.is_on_fire() || self.freezing && synced.ticks_frozen() == 0 {
                 events.push(MobEvent::Sound(
                     "entity.generic.extinguish_fire",
                     base.position().components(),
@@ -3531,6 +3729,7 @@ enum BaseTick {
 fn base_tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -3546,7 +3745,7 @@ fn base_tick(
         let horizontal = base.velocity.x * base.velocity.x + base.velocity.z * base.velocity.z;
         horizontal > f64::from(2.500_000_3e-7_f32) && m.random.next_int_bound(5).unwrap_or(1) == 0
     } else {
-        m.extra.sprinting && !m.fluids.in_water && !m.fluids.in_lava && m.alive()
+        synced.sprinting() && !m.fluids.in_water && !m.fluids.in_lava && synced.alive()
     };
     if spawn {
         let at = m.block_on_legacy(base, w);
@@ -3560,9 +3759,9 @@ fn base_tick(
     m.was_in_powder_snow = m.in_powder_snow;
     m.in_powder_snow = false;
     m.was_eye_in_water = m.fluids.eye_in_water;
-    m.update_fluids(base, w, events);
+    m.update_fluids(base, synced.read(), w, events);
     if m.species() == Species::Drowned {
-        super::undead::drowned_update_swimming(m, base, w);
+        super::undead::drowned_update_swimming(m, base, synced.read(), w);
     }
     // Entity.baseTick counts burn damage and the timer before a wet mob is put out.
     if m.fire_ticks > 0 && m.fire_immune() {
@@ -3571,20 +3770,21 @@ fn base_tick(
     let burning = m.fire_ticks > 0;
     // `Entity.isInLava` is false on the first tick, so a mob loaded in lava burns then.
     if burning && m.fire_ticks % 20 == 0 && (m.first_tick || !m.fluids.in_lava) {
-        m.damage(base, level, 1.0, Damage::of(DamageKind::OnFire));
-        hurt_teleports(m, base, w, events);
+        m.damage(base, synced, level, 1.0, Damage::of(DamageKind::OnFire));
+        hurt_teleports(m, base, synced, w, events);
         if m.hurt_needs_owner() {
             return BaseTick::AfterDamage {
                 next: BaseStage::AfterBurn,
             };
         }
     }
-    continue_base_tick(m, base, w, level, events, BaseStage::AfterBurn)
+    continue_base_tick(m, base, synced, w, level, events, BaseStage::AfterBurn)
 }
 
 fn continue_base_tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -3598,8 +3798,8 @@ fn continue_base_tick(
                 }
                 // Entity.checkBelowWorld: LivingEntity.onBelowWorld hurts 4 a tick.
                 if base.position().y < f64::from(w.world.bottom_y() - 64) {
-                    m.damage(base, level, 4.0, Damage::of(DamageKind::OutOfWorld));
-                    hurt_teleports(m, base, w, events);
+                    m.damage(base, synced, level, 4.0, Damage::of(DamageKind::OutOfWorld));
+                    hurt_teleports(m, base, synced, w, events);
                     if m.hurt_needs_owner() {
                         return BaseTick::AfterDamage {
                             next: BaseStage::AfterVoid,
@@ -3610,7 +3810,7 @@ fn continue_base_tick(
             }
             BaseStage::AfterVoid => {
                 m.first_tick = false;
-                if !m.alive() {
+                if !synced.alive() {
                     next = BaseStage::Effects;
                     continue;
                 }
@@ -3665,8 +3865,8 @@ fn continue_base_tick(
                             },
                         )
                 {
-                    m.damage(base, level, 1.0, Damage::of(DamageKind::InWall));
-                    hurt_teleports(m, base, w, events);
+                    m.damage(base, synced, level, 1.0, Damage::of(DamageKind::InWall));
+                    hurt_teleports(m, base, synced, w, events);
                     if m.hurt_needs_owner() {
                         return BaseTick::AfterDamage {
                             next: BaseStage::Air,
@@ -3680,13 +3880,16 @@ fn continue_base_tick(
                 // Axolotl.baseTick and Nautilus.baseTick: NoAI skips only their own
                 // handleAirSupply, so a NoAI one takes LivingEntity.baseTick's path below,
                 // under the liveness check made before the in-wall hurt.
-                let step = if m.species() == Species::Axolotl && !m.no_ai {
-                    Some((axolotl_air_step(m, base, w), AirDamage::DryOut))
-                } else if m.species() == Species::Nautilus && !m.no_ai {
-                    nautilus_air_step(m).map(|step| (step, AirDamage::DryOut))
+                let step = if m.species() == Species::Axolotl && !synced.no_ai() {
+                    Some((
+                        axolotl_air_step(m, base, synced.read(), w),
+                        AirDamage::DryOut,
+                    ))
+                } else if m.species() == Species::Nautilus && !synced.no_ai() {
+                    nautilus_air_step(m, synced).map(|step| (step, AirDamage::DryOut))
                 } else if m.kind.flags.needs_water && m.species() != Species::Nautilus {
                     Some((
-                        AirStep::own(m.air, 300, m.fluids.in_water),
+                        AirStep::own(synced.air(), 300, m.fluids.in_water),
                         AirDamage::Drown,
                     ))
                 } else {
@@ -3719,12 +3922,15 @@ fn continue_base_tick(
                         refill: if drowns || held {
                             0
                         } else if m.species() == Species::Dolphin {
-                            max.saturating_sub(m.air)
+                            max.saturating_sub(synced.air())
                         } else {
                             4
                         },
                     };
-                    Some((AirStep::generic(m.air, max, vanilla), AirDamage::Generic))
+                    Some((
+                        AirStep::generic(synced.air(), max, vanilla),
+                        AirDamage::Generic,
+                    ))
                 };
                 if let Some((step, damage)) = step {
                     // The owner asks `living_breathe` with its host between deciding and applying.
@@ -3736,7 +3942,17 @@ fn continue_base_tick(
                             damage,
                         });
                     }
-                    finish_air(m, base, w, level, events, step, damage, step.vanilla);
+                    finish_air(
+                        m,
+                        base,
+                        synced,
+                        w,
+                        level,
+                        events,
+                        step,
+                        damage,
+                        step.vanilla,
+                    );
                     if m.hurt_needs_owner() {
                         return BaseTick::AfterDamage {
                             next: BaseStage::Effects,
@@ -3758,11 +3974,9 @@ fn continue_base_tick(
                         level.tick_player_memory(m, base);
                         if let Some((id, _)) = m.last_hurt_mob {
                             let alive = if id == base.id.get() {
-                                m.alive()
-                            } else if let Some((other, _)) =
-                                w.live_mobs.and_then(|live| live.find(id))
-                            {
-                                other.alive()
+                                synced.alive()
+                            } else if let Some(other) = w.live_mobs.and_then(|live| live.find(id)) {
+                                other.synced.alive()
                             } else {
                                 w.target_info(Who::Mob(id)).map_or_else(
                                     || w.side.living_target_alive(id),
@@ -3781,10 +3995,11 @@ fn continue_base_tick(
                 if let Some(cursor) = tick_effects_until_hurt(
                     m,
                     base,
+                    synced,
                     w.loop_context,
                     level,
                     w.mod_effects,
-                    &mut |m, base| hurt_teleports(m, base, w, events),
+                    &mut |m, base, synced| hurt_teleports(m, base, synced, w, events),
                     true,
                     cursor,
                 ) {
@@ -3795,13 +4010,13 @@ fn continue_base_tick(
                 BaseStage::Finish
             }
             BaseStage::Finish => {
-                if !m.alive() {
+                if !synced.alive() {
                     m.death_time += 1;
                 }
                 // Hurt sounds of the damage above come before the ambient sound.
                 events.append(&mut m.outbox);
                 // Mob.baseTick: ambient sounds.
-                if m.alive() {
+                if synced.alive() {
                     let roll = m.random.next_int_bound(1000).unwrap_or(999);
                     let t = m.ambient_timer;
                     // `ambientSoundTime++` and `-getAmbientSoundInterval()`, in int arithmetic.
@@ -3810,11 +4025,11 @@ fn continue_base_tick(
                         let ridden =
                             m.rider.is_some() || w.rides.first_passenger(base.id.get()).is_some();
                         m.ambient_timer = m.ambient_interval(ridden).wrapping_neg();
-                        super::entity_sounds::ambient(m, base, w, events);
+                        super::entity_sounds::ambient(m, base, synced.read(), w, events);
                     }
                 }
                 // Entity.baseTick ends with Leashable.tickLeash.
-                super::leash::tick(m, base, w, events);
+                super::leash::tick(m, base, synced.read(), w, events);
                 return BaseTick::Done;
             }
         };
@@ -3826,31 +4041,39 @@ fn continue_base_tick(
 fn freeze_tick(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
     let in_snow = m.in_powder_snow;
-    if !in_snow && m.ticks_frozen == 0 {
+    if !in_snow && synced.ticks_frozen() == 0 {
         return;
     }
     let can_freeze = can_freeze(m, w);
     if !in_snow || !can_freeze {
-        m.ticks_frozen = m.ticks_frozen.wrapping_sub(2).max(0);
+        synced.set_ticks_frozen(synced.ticks_frozen().wrapping_sub(2).max(0));
     }
-    if m.age.is_multiple_of(40) && m.is_fully_frozen() && can_freeze {
-        m.damage(base, level, 1.0, Damage::of(DamageKind::Freeze));
+    if m.age.is_multiple_of(40) && synced.is_fully_frozen() && can_freeze {
+        m.damage(base, synced, level, 1.0, Damage::of(DamageKind::Freeze));
         // Enderman.hurtServer and Shulker.hurtServer teleport inside the hurt (#1697).
-        hurt_teleports(m, base, w, events);
+        hurt_teleports(m, base, synced, w, events);
     }
 }
 /// `Mob.playAmbientSound` on demand: a spawn egg or a mob bucket just placed `m`.
-pub fn ambient_sound(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
-    super::entity_sounds::ambient(m, base, w, events);
+pub fn ambient_sound(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
+    super::entity_sounds::ambient(m, base, synced, w, events);
 }
 pub(super) fn play_ambient(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
 ) {
@@ -3870,17 +4093,17 @@ pub(super) fn play_ambient(
         Species::Enderman if m.ai.target.is_some() => "entity.enderman.scream",
         // Wolf.isAngry reads the persistent anger timer, not the current target.
         Species::Wolf => {
-            play_wolf_ambient(m, base, w.variant_tables(), events);
+            play_wolf_ambient(m, base, synced, w.variant_tables(), events);
             return;
         }
         Species::Pig | Species::Cow | Species::Chicken => {
-            play_farm_ambient(m, base, w.variant_tables(), events);
+            play_farm_ambient(m, base, synced, w.variant_tables(), events);
             return;
         }
         Species::Parrot => super::parrot::ambient(m, w),
         // Cat.getAmbientSound: purr in love, purreow one time in four, else ambient (stray_ambient when wild).
         Species::Cat => {
-            play_cat_ambient(m, base, w.variant_tables(), events);
+            play_cat_ambient(m, base, synced, w.variant_tables(), events);
             return;
         }
         // Fox.getAmbientSound: a sleeping fox makes its sleep sound.
@@ -3936,15 +4159,15 @@ pub(super) fn play_ambient(
         // Shulker.playAmbientSound: silent while closed.
         Species::Shulker if m.extra.counter == 0 => return,
         Species::ZombifiedPiglin if m.ai.target.is_some() => "entity.zombified_piglin.angry",
-        Species::Piglin => super::piglin::piglin_ambient(m, base, w),
-        Species::Hoglin => super::piglin::hoglin_ambient(m, w),
+        Species::Piglin => super::piglin::piglin_ambient(m, base, synced, w),
+        Species::Hoglin => super::piglin::hoglin_ambient(m, synced, w),
         // Zoglin.getAmbientSound: with an attack target, the angry sound.
         Species::Zoglin if m.ai.target.is_some() => "entity.zoglin.angry",
-        _ => super::entity_sounds::voices(m)[0],
+        _ => super::entity_sounds::voices(m, synced)[0],
     };
     let _ = w;
     if !sound.is_empty() {
-        m.voice(base, sound, events);
+        m.voice(base, synced, sound, events);
     }
 }
 /// `Turtle.getAmbientSound`: `entity.turtle.ambient_land` only when the turtle
@@ -3954,8 +4177,13 @@ fn turtle_ambient_silent(m: &Mob) -> bool {
 }
 /// `Animal.aiStep`: age-based love clearing and countdown, following the age step.
 /// Both the normal and NoAI paths run it after the age step.
-fn animal_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
-    if m.alive() {
+fn animal_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
+    if synced.alive() {
         if m.extra.age != 0 {
             m.extra.in_love = 0;
         }
@@ -3986,6 +4214,7 @@ fn animal_step(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
 fn ageable_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -4013,19 +4242,19 @@ fn ageable_step(
     // AgeableMob.aiStep: an age counts only for its subclasses (a tadpole
     // counts its own age up, a zombie's baby age never moves). `canAgeUp`:
     // a baby grows unless an age lock holds it; a breeding pause counts down.
-    if m.alive() && super::finalize::ageable(m.species()) {
-        if can_age_up(m) {
+    if synced.alive() && super::finalize::ageable(m.species()) {
+        if can_age_up(m, synced.read()) {
             let (bw, bh, _) = m.dims();
             // AgeableMob.setAge(getAge() + 1): the crossing is where a species'
             // ageBoundaryReached runs (a goat's and a hoglin's attack damage, a
             // sulfur cube's size), which the age write used to skip.
             let next = m.extra.age + 1;
-            super::finalize::set_age(m, base, next, Some(w));
+            super::finalize::set_age(m, base, synced, next, Some(w));
             // setAge at the age boundary: refreshDimensions.
             if m.extra.age >= 0 {
                 m.fudge_position_after_size_change(base, w, bw, bh);
                 if m.species() == Species::Villager {
-                    super::villager_brain::age_boundary_reached(m, base, w, level, events);
+                    super::villager_brain::age_boundary_reached(m, base, synced, w, level, events);
                 }
                 // Turtle.ageBoundaryReached: a grown turtle drops a scute.
                 if m.species() == Species::Turtle {
@@ -4041,13 +4270,13 @@ fn ageable_step(
         }
     }
     if super::finalize::ageable(m.species()) {
-        make_age_locked_particle(m, base, events);
+        make_age_locked_particle(m, base, synced.read(), events);
     }
 }
 
 /// `LivingEntity.tick` after `aiStep`: the glide's tick count.
-fn count_fall_fly_ticks(m: &mut Mob) {
-    m.extra.fall_fly_ticks = if m.extra.fall_flying {
+fn count_fall_fly_ticks(m: &mut Mob, synced: MobSyncedRef<'_>) {
+    m.extra.fall_fly_ticks = if synced.fall_flying() {
         m.extra.fall_fly_ticks + 1
     } else {
         0
@@ -4066,6 +4295,7 @@ fn reset_effect_fall_distance(m: &mut Mob) {
 fn ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -4074,10 +4304,10 @@ fn ai_step(
     if m.species() == Species::Parrot
         && let Ok(random) = level.random()
     {
-        super::parrot::ai_step(m, base, w, random, events);
+        super::parrot::ai_step(m, base, synced.read(), w, random, events);
     }
     if m.species() == Species::Fox {
-        super::fox::pre_ai_step(m);
+        super::fox::pre_ai_step(m, synced.read());
     }
     // Blaze.aiStep slows the fall before super.aiStep(), so before travel.
     if m.species() == Species::Blaze {
@@ -4106,47 +4336,48 @@ fn ai_step(
         || super::equine::immobile(m)
         || m.species() == Species::Mannequin;
     if matches!(m.species(), Species::Piglin | Species::Hoglin)
-        && m.alive()
+        && synced.alive()
         && let Ok(random) = level.random()
     {
-        super::piglin::before_goals(m, base, w, random, events);
+        super::piglin::before_goals(m, base, synced.read(), w, random, events);
     }
-    if m.alive() && !immobile {
-        server_ai_step(m, base, w, level, events, pause_movement)?;
+    if synced.alive() && !immobile {
+        server_ai_step(m, base, synced, w, level, events, pause_movement)?;
     } else {
         m.ai.jumping = false;
         m.ai.xxa = 0.0;
         m.ai.zza = 0.0;
     }
-    ai_step_after_server_ai(m, base, w, level, events, pause_movement)
+    ai_step_after_server_ai(m, base, synced, w, level, events, pause_movement)
 }
 
 fn ai_step_after_server_ai(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     pause_movement: bool,
 ) -> ControlFlow<AiPause> {
-    m.handle_jumping(base, w);
+    m.handle_jumping(base, synced.read(), w);
     let input = Vec3::new(
         f64::from(m.ai.xxa),
         f64::from(m.ai.yya),
         f64::from(m.ai.zza),
     );
-    update_fall_flying(m, base, w, events);
+    update_fall_flying(m, base, synced, w, events);
     reset_effect_fall_distance(m);
     if m.rider.is_some_and(|r| r.client) && super::equine::controlled(m) {
         // LivingEntity.travelRidden: the rider's client moves it
         // (handleMoveVehicle), so the server only stops it.
         base.velocity = Vec3::ZERO;
-    } else if !(m.species() == Species::Mannequin && m.extra.immovable) {
+    } else if !(m.species() == Species::Mannequin && synced.immovable()) {
         // Mannequin.isEffectiveAi: an immovable one never travels.
-        m.travel_until_pause(base, w, level, input, events, pause_movement)
+        m.travel_until_pause(base, synced, w, level, input, events, pause_movement)
             .map_break(|travel| AiPause::Movement(MovementPhase::Travel(travel)))?;
         // A fall's hurt (checkFallDamage) teleports at once.
-        hurt_teleports(m, base, w, events);
+        hurt_teleports(m, base, synced, w, events);
     }
     ControlFlow::Continue(())
 }
@@ -4157,13 +4388,14 @@ fn ai_step_after_server_ai(
 fn hurt_by_water(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
     if m.kind.flags.water_sensitive && (m.fluids.in_water || in_rain(m, base, w)) {
-        m.damage(base, level, 1.0, Damage::of(DamageKind::Drown));
-        hurt_teleports(m, base, w, events);
+        m.damage(base, synced, level, 1.0, Damage::of(DamageKind::Drown));
+        hurt_teleports(m, base, synced, w, events);
     }
 }
 /// A hurt the mob's own tick deals (`Entity.baseTick`, `tickEffects`, a
@@ -4175,6 +4407,7 @@ fn hurt_by_water(
 fn hurt(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
     amount: f32,
@@ -4182,25 +4415,32 @@ fn hurt(
 ) {
     m.damage(
         base,
+        synced,
         &mut crate::health::TestLevel::new(0).level(),
         amount,
         source,
     );
-    hurt_teleports(m, base, w, events);
+    hurt_teleports(m, base, synced, w, events);
 }
 /// The teleport `Enderman.hurtServer` or `Shulker.hurtServer` makes inside a
 /// hurt, after the hurt's sound; with or without AI.
-fn hurt_teleports(m: &mut Mob, base: &mut EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+fn hurt_teleports(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if m.has_protected_hurt() {
         return;
     }
     if m.species() == Species::Enderman && m.extra.counter2 > 0 {
         events.append(&mut m.outbox);
-        super::enderman::run_pending_teleports(m, base, w, events);
+        super::enderman::run_pending_teleports(m, base, synced.read(), w, events);
     }
     if m.species() == Species::Shulker && m.extra.flag {
         events.append(&mut m.outbox);
-        super::shulker::hurt_teleport(m, base, w, events);
+        super::shulker::hurt_teleport(m, base, synced, w, events);
     }
 }
 impl Mob {
@@ -4208,12 +4448,18 @@ impl Mob {
     /// bats and shulkers are never moved by others, nor is a mob on a climbable
     /// block (`onClimbable`, cached by the last tick), nor a ridden horse
     /// (`AbstractHorse.isPushable` is `!isVehicle`).
-    pub fn pushable(&self, id: u32, rides: &dyn super::MobRides) -> bool {
-        self.pushable_on(self.on_climbable, id, rides)
+    pub fn pushable(&self, synced: MobSyncedRef<'_>, id: u32, rides: &dyn super::MobRides) -> bool {
+        self.pushable_on(synced, self.on_climbable, id, rides)
     }
 
-    fn pushable_on(&self, climbable: bool, id: u32, rides: &dyn super::MobRides) -> bool {
-        self.alive()
+    fn pushable_on(
+        &self,
+        synced: MobSyncedRef<'_>,
+        climbable: bool,
+        id: u32,
+        rides: &dyn super::MobRides,
+    ) -> bool {
+        synced.alive()
             && !matches!(self.species(), Species::Bat | Species::Shulker)
             && !climbable
             && (self.species() != Species::Creaking || super::creaking::can_move(self))
@@ -4223,8 +4469,8 @@ impl Mob {
     }
 }
 /// LivingEntity.onClimbable for the pusher (Spider.onClimbable: climbing a wall).
-fn on_climbable(m: &Mob, base: &EntityBase, w: &MobWorld) -> bool {
-    m.on_climbable(base, w)
+fn on_climbable(m: &Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) -> bool {
+    m.on_climbable(base, synced, w)
 }
 /// `LivingEntity.aiStep`, with or without AI: a mob's motion below 0.003 on an
 /// axis stops.
@@ -4243,22 +4489,24 @@ fn drop_tiny_motion(_m: &mut Mob, base: &mut EntityBase) {
 fn push_entities(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) {
-    push_entities_until_hurt(m, base, w, level, events, false);
+    push_entities_until_hurt(m, base, synced, w, level, events, false);
 }
 
 fn push_entities_until_hurt(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     can_pause: bool,
 ) -> Option<PushPhase> {
-    m.on_climbable = on_climbable(m, base, w);
+    m.on_climbable = on_climbable(m, base, synced.read(), w);
     if m.species() == Species::Bat {
         return None;
     }
@@ -4290,16 +4538,16 @@ fn push_entities_until_hurt(
         && m.random.next_int_bound(4).unwrap_or(1) == 0
         && targets.iter().filter(|t| !t.1).count() as i64 > i64::from(limit) - 1
     {
-        m.damage(base, level, 6.0, Damage::of(DamageKind::Cramming));
+        m.damage(base, synced, level, 6.0, Damage::of(DamageKind::Cramming));
         // The hurt's own teleport, inside it (#1697).
-        hurt_teleports(m, base, w, events);
+        hurt_teleports(m, base, synced, w, events);
         if can_pause && m.hurt_needs_owner() {
             targets.retain_mut(|(who, _, join)| match who {
                 Who::Mob(id) => {
                     *join = w
                         .live_mobs
                         .and_then(|mobs| mobs.find(*id))
-                        .map(|(_, other_base)| other_base.key());
+                        .map(|other| other.base.key());
                     join.is_some()
                 }
                 Who::Player => w.selected_player_identity().is_some(),
@@ -4310,13 +4558,14 @@ fn push_entities_until_hurt(
             });
         }
     }
-    apply_entity_pushes(m, base, w, events, targets, false, None);
+    apply_entity_pushes(m, base, synced.read(), w, events, targets, false, None);
     None
 }
 
 fn apply_entity_pushes(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
     targets: Vec<super::world::PushTarget>,
@@ -4324,14 +4573,14 @@ fn apply_entity_pushes(
     player_before_hurt: Option<([i32; 4], u32)>,
 ) {
     if resumed {
-        m.on_climbable = on_climbable(m, base, w);
+        m.on_climbable = on_climbable(m, base, synced, w);
         if m.no_physics {
             super::world::give_push_targets(targets);
             return;
         }
     }
-    let self_pushable =
-        m.pushable(base.id.get(), w.rides) && !super::equine::is_vehicle(m, base.id.get(), w.rides);
+    let self_pushable = m.pushable(synced, base.id.get(), w.rides)
+        && !super::equine::is_vehicle(m, base.id.get(), w.rides);
     let root = root_vehicle(w, base.id.get());
     for &(who, _, join) in &targets {
         let (at, sleeping, same, pushable) = match who {
@@ -4356,16 +4605,15 @@ fn apply_entity_pushes(
                     continue;
                 };
                 let pushable = if let Some(join) = join {
-                    let Some((live, live_base)) = w
-                        .live_mobs
-                        .and_then(|mobs| mobs.find(id))
-                        .filter(|(mob, other_base)| {
-                            other_base.key() == join && !other_base.is_removed() && !mob.no_physics
-                        })
-                    else {
+                    let Some(live) = w.live_mobs.and_then(|mobs| mobs.find(id)).filter(|other| {
+                        other.base.key() == join
+                            && !other.base.is_removed()
+                            && !other.mob.no_physics
+                    }) else {
                         continue;
                     };
-                    live.pushable_on(on_climbable(live, live_base, w), id, w.rides)
+                    let climbable = on_climbable(live.mob, live.base, live.synced, w);
+                    live.mob.pushable_on(live.synced, climbable, id, w.rides)
                 } else {
                     peer.pushable
                 };
@@ -4379,7 +4627,7 @@ fn apply_entity_pushes(
         };
         // Warden.doPush: touching it angers it, then the push itself.
         if m.species() == Species::Warden {
-            super::warden::do_push(m, base, w, who, events);
+            super::warden::do_push(m, base, synced, w, who, events);
         }
         // IronGolem.doPush: a monster that is not a creeper becomes its target
         // one time in 20, and the draw is made for those alone, then the push.
@@ -4388,7 +4636,7 @@ fn apply_entity_pushes(
             && w.seen(id).is_some_and(super::golem::golem_prey)
             && m.random.next_int_bound(20).unwrap_or(1) == 0
         {
-            m.set_ai_target(base, w, Some(who));
+            m.set_ai_target(base, synced, w, Some(who));
         }
         // doPush calls the other living entity's push; sleeping vetoes both impulses.
         if sleeping {
@@ -4438,15 +4686,21 @@ fn apply_entity_pushes(
 }
 /// `Mob.aiStep` -> `Mob.burnUndead`: mobs in `minecraft:burn_in_daylight`
 /// can burn in daylight even with `NoAI`.
-fn burn_undead(m: &mut Mob, base: &EntityBase, w: &MobWorld, events: &mut Vec<MobEvent>) {
+fn burn_undead(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    events: &mut Vec<MobEvent>,
+) {
     if w.entity_tag_bit(&m.kind, crate::items::EntityTypeTags::BURN_IN_DAYLIGHT)
-        && m.alive()
+        && synced.alive()
         && sun_burn_tick(m, base, w)
     {
         if m.item_by_slot(m.sun_protection_slot()).is_some() {
             events.push(MobEvent::SunProtectionWear { mob: base.id.get() });
         } else {
-            m.ignite_for_ticks(160);
+            m.ignite_for_ticks(synced, 160);
         }
     }
 }
@@ -4606,6 +4860,7 @@ mod selector_restore_tests {
                             let kind = crate::mobs::sensor_scan_tests::kind();
                             let mut mob = Mob::new(kind, 0.0);
                             let mut mob_base = crate::mobs::living::test_base(&mob, 1, Vec3::ZERO);
+                            let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
                             mob.age = 0;
                             mob.ai.targets.clear();
                             mob.ai.goals.clear();
@@ -4636,6 +4891,7 @@ mod selector_restore_tests {
                             let _ = server_ai_step(
                                 &mut mob,
                                 &mut mob_base,
+                                &mut mob_synced,
                                 world,
                                 &mut level.level(),
                                 &mut events,
@@ -4649,6 +4905,7 @@ mod selector_restore_tests {
                                 let _ = server_ai_step(
                                     &mut mob,
                                     &mut mob_base,
+                                    &mut mob_synced,
                                     world,
                                     &mut level.level(),
                                     &mut events,
@@ -4676,6 +4933,7 @@ mod selector_restore_tests {
                             let _ = server_ai_step(
                                 &mut mob,
                                 &mut mob_base,
+                                &mut mob_synced,
                                 world,
                                 &mut level.level(),
                                 &mut events,
@@ -4750,16 +5008,17 @@ mod selector_restore_tests {
 fn ridden_without_ai(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     pause_movement: bool,
 ) -> ControlFlow<AiPause> {
-    if !m.alive() || !super::equine::controlled(m) {
+    if !synced.alive() || !super::equine::controlled(m) {
         return ControlFlow::Continue(());
     }
-    super::equine::ridden_step(m, base, w.loop_context);
-    m.handle_jumping(base, w);
+    super::equine::ridden_step(m, base, synced.read(), w.loop_context);
+    m.handle_jumping(base, synced.read(), w);
     let input = Vec3::new(
         f64::from(m.ai.xxa),
         f64::from(m.ai.yya),
@@ -4768,9 +5027,9 @@ fn ridden_without_ai(
     if m.rider.is_some_and(|r| r.client) {
         base.velocity = Vec3::ZERO;
     } else {
-        m.travel_until_pause(base, w, level, input, events, pause_movement)
+        m.travel_until_pause(base, synced, w, level, input, events, pause_movement)
             .map_break(|travel| AiPause::Movement(MovementPhase::Travel(travel)))?;
-        hurt_teleports(m, base, w, events);
+        hurt_teleports(m, base, synced, w, events);
     }
     ControlFlow::Continue(())
 }
@@ -4837,11 +5096,13 @@ mod server_ai_brain_tests {
         let kind = |name: &str| Arc::new(types.types[name].clone());
         let mut piglin = Mob::new(kind("minecraft:piglin"), 0.0);
         let mut piglin_base = crate::mobs::living::test_base(&piglin, 1, Vec3::new(0.5, 64.0, 0.5));
+        let mut piglin_synced = MobSyncedWork::for_mob(&piglin, None);
         piglin.ai.target = Some(Who::Player);
         piglin.extra.piglin.admire_disabled.set(5);
         let _ = server_ai_step(
             &mut piglin,
             &mut piglin_base,
+            &mut piglin_synced,
             &world,
             &mut level.level(),
             &mut events,
@@ -4849,10 +5110,12 @@ mod server_ai_brain_tests {
         );
         let mut brute = Mob::new(kind("minecraft:piglin_brute"), 0.0);
         let mut brute_base = crate::mobs::living::test_base(&brute, 2, Vec3::new(0.5, 64.0, 2.5));
+        let mut brute_synced = MobSyncedWork::for_mob(&brute, None);
         set_angry_at(&mut brute, 5);
         let _ = server_ai_step(
             &mut brute,
             &mut brute_base,
+            &mut brute_synced,
             &world,
             &mut level.level(),
             &mut events,
@@ -4887,9 +5150,13 @@ mod server_ai_brain_tests {
     /// sensors due this tick (`timeToTick` 1), a repellent remembered that isn't there, an
     /// `ANGRY_AT` with 3 ticks left and, for a piglin, a seen item's `ADMIRING_ITEM` with 3
     /// ticks left and a held gold ingot whose `ADMIRING_ITEM` runs out this tick.
-    fn about_to_convert(types: &super::super::MobTypes, name: &str) -> (Mob, EntityBase) {
+    fn about_to_convert(
+        types: &super::super::MobTypes,
+        name: &str,
+    ) -> (Mob, EntityBase, MobSyncedWork) {
         let mut m = Mob::new(Arc::new(types.types[name].clone()), 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let synced = MobSyncedWork::for_mob(&m, None);
         m.extra.counter2 = 300;
         m.extra.piglin.sensor_wait = 1;
         m.extra.repellent = Some([7, 7, 7]);
@@ -4902,7 +5169,7 @@ mod server_ai_brain_tests {
             );
             m.extra.using_item = 1;
         }
-        (m, base)
+        (m, base, synced)
     }
 
     /// What one whole tick of `m` leaves: whether it converted or finished admiring, its
@@ -4920,10 +5187,22 @@ mod server_ai_brain_tests {
         held_admire: i32,
     }
 
-    fn one_tick(w: &MobWorld, (mut m, mut base): (Mob, EntityBase)) -> After {
+    fn one_tick(
+        w: &MobWorld,
+        (mut m, mut base, mut synced): (Mob, EntityBase, MobSyncedWork),
+    ) -> After {
         let mut level = crate::health::TestLevel::new(0);
         let mut events = Vec::new();
-        tick(&mut m, &mut base, w, &mut level.level(), &mut events);
+        tick(
+            &mut MobTurn {
+                mob: &mut m,
+                base: &mut base,
+                synced: &mut synced,
+            },
+            w,
+            &mut level.level(),
+            &mut events,
+        );
         After {
             converted: events.iter().any(|e| matches!(e, MobEvent::Convert { .. })),
             finished_admiring: events
@@ -5059,6 +5338,7 @@ mod server_ai_brain_tests {
                 let mut m = Mob::new(Arc::new(types.types[name].clone()), 0.0);
                 m.random = sunrise_core::random::LegacyRandom::new(2);
                 let mut base = crate::mobs::living::test_base(&m, 2, Vec3::new(3.5, 64.0, 0.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 // `tickCount` 5, id 2: 7 is odd, so only the running goals tick.
                 m.age = 5;
                 m.extra.piglin.sensor_wait = 1;
@@ -5066,6 +5346,7 @@ mod server_ai_brain_tests {
                 let _ = server_ai_step(
                     &mut m,
                     &mut base,
+                    &mut synced,
                     &world,
                     &mut level.level(),
                     &mut events,
@@ -5132,12 +5413,14 @@ mod server_ai_brain_tests {
                     let mut m = Mob::new(Arc::new(types.types[name].clone()), 0.0);
                     m.random = sunrise_core::random::LegacyRandom::new(2);
                     let mut base = crate::mobs::living::test_base(&m, 2, Vec3::new(3.5, 64.0, 0.5));
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
                     m.extra.piglin.sensor_wait = 1;
                     // Standing on the floor, as after a tick there.
                     m.ground.on_ground = true;
                     let _ = server_ai_step(
                         &mut m,
                         &mut base,
+                        &mut synced,
                         &world,
                         &mut level.level(),
                         &mut events,
@@ -5172,11 +5455,13 @@ mod server_ai_brain_tests {
                 let mut events = Vec::new();
                 let mut m = Mob::new(Arc::new(types.types["minecraft:piglin"].clone()), 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 m.ai.target = Some(Who::Player);
                 m.extra.anger = anger;
                 let _ = server_ai_step(
                     &mut m,
                     &mut base,
+                    &mut synced,
                     &world,
                     &mut level.level(),
                     &mut events,
@@ -5211,11 +5496,13 @@ mod server_ai_brain_tests {
             let mut events = Vec::new();
             let mut m = Mob::new(Arc::new(types.types["minecraft:piglin"].clone()), 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+            let mut synced = MobSyncedWork::for_mob(&m, None);
             m.extra.piglin.seen_admire.set(1);
             m.extra.piglin.activity = Activity::Admire;
             let _ = server_ai_step(
                 &mut m,
                 &mut base,
+                &mut synced,
                 &world,
                 &mut level.level(),
                 &mut events,
@@ -5229,6 +5516,7 @@ mod server_ai_brain_tests {
             let _ = server_ai_step(
                 &mut m,
                 &mut base,
+                &mut synced,
                 &world,
                 &mut level.level(),
                 &mut events,
@@ -5253,6 +5541,7 @@ mod server_ai_brain_tests {
             let piglin = |held: i32, conversion: i32| {
                 let mut m = Mob::new(Arc::new(types.types["minecraft:piglin"].clone()), 0.0);
                 let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+                let synced = MobSyncedWork::for_mob(&m, None);
                 m.extra.set_slot_id(
                     sunrise_items::equipment::OFFHAND,
                     Some("minecraft:gold_ingot".into()),
@@ -5260,7 +5549,7 @@ mod server_ai_brain_tests {
                 m.extra.using_item = held;
                 m.extra.counter2 = conversion;
                 m.extra.piglin.activity = Activity::Admire;
-                (m, base)
+                (m, base, synced)
             };
             let finished = |events: &[MobEvent]| {
                 events
@@ -5270,11 +5559,12 @@ mod server_ai_brain_tests {
             let mut level = crate::health::TestLevel::new(0);
             // `using_item` keeps the memory as `Ttl` does: at 2, it counts down to its
             // last tick (time to live 0) and stays; at 1, it runs out.
-            let (mut m, mut base) = piglin(2, 0);
+            let (mut m, mut base, mut synced) = piglin(2, 0);
             let mut events = Vec::new();
             let _ = server_ai_step(
                 &mut m,
                 &mut base,
+                &mut synced,
                 &world,
                 &mut level.level(),
                 &mut events,
@@ -5287,6 +5577,7 @@ mod server_ai_brain_tests {
             let _ = server_ai_step(
                 &mut m,
                 &mut base,
+                &mut synced,
                 &world,
                 &mut level.level(),
                 &mut events,
@@ -5295,11 +5586,12 @@ mod server_ai_brain_tests {
             assert!(finished(&events).is_some(), "the brain finishes it");
             assert_eq!(m.extra.piglin.activity, Activity::Idle);
             // Running out on the conversion tick.
-            let (mut m, mut base) = piglin(1, 300);
+            let (mut m, mut base, mut synced) = piglin(1, 300);
             let mut events = Vec::new();
             let _ = server_ai_step(
                 &mut m,
                 &mut base,
+                &mut synced,
                 &world,
                 &mut level.level(),
                 &mut events,
@@ -5345,10 +5637,20 @@ mod server_ai_brain_tests {
                     let mut events = Vec::new();
                     let mut m = Mob::new(Arc::new(types.types["minecraft:piglin"].clone()), 0.0);
                     let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
                     // Walking, and pressed onto the floor so that the move lands it there.
                     base.velocity = Vec3::new(0.3, -0.08, 0.0);
                     m.extra.counter2 = conversion;
-                    tick(&mut m, &mut base, &world, &mut level.level(), &mut events);
+                    tick(
+                        &mut MobTurn {
+                            mob: &mut m,
+                            base: &mut base,
+                            synced: &mut synced,
+                        },
+                        &world,
+                        &mut level.level(),
+                        &mut events,
+                    );
                     let converted_at = events.iter().find_map(|e| match e {
                         MobEvent::Convert { from_base, .. } => Some(from_base.position()),
                         _ => None,
@@ -5391,11 +5693,21 @@ mod server_ai_brain_tests {
             let mut events = Vec::new();
             let mut m = Mob::new(Arc::new(types.types["minecraft:piglin_brute"].clone()), 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+            let mut synced = MobSyncedWork::for_mob(&m, None);
             m.ai.target = Some(Who::Player);
             m.extra.piglin.activity = Activity::Idle;
             base.velocity = Vec3::new(0.3, 0.0, 0.0);
             let before = [base.position().x, base.position().y, base.position().z];
-            tick(&mut m, &mut base, &world, &mut level.level(), &mut events);
+            tick(
+                &mut MobTurn {
+                    mob: &mut m,
+                    base: &mut base,
+                    synced: &mut synced,
+                },
+                &world,
+                &mut level.level(),
+                &mut events,
+            );
             assert_ne!(
                 [base.position().x, base.position().y, base.position().z],
                 before,
@@ -5428,6 +5740,7 @@ mod server_ai_brain_tests {
 fn server_ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -5444,7 +5757,7 @@ fn server_ai_step(
     // The start of the piglin's, brute's and hoglin's `Brain.tick`: memories that
     // run out, then the sensors, before the goals that stand in for its behaviours.
     if BRAIN_START_MOBS.contains(&m.species()) {
-        super::piglin::brain_start(m, base, w, events);
+        super::piglin::brain_start(m, base, synced.read(), w, events);
     }
     // The piglin brain's `StartCelebratingIfTargetDead`, before the target goals
     // drop the dead target.
@@ -5453,14 +5766,14 @@ fn server_ai_step(
     }
     // A happy ghast set up for its age (ageBoundaryReached runs at once).
     if m.species() == Species::HappyGhast {
-        super::happy_ghast::ensure_setup(m, base, Some(w));
+        super::happy_ghast::ensure_setup(m, base, synced.read(), Some(w));
     }
     // A saddled mount follows its rider instead of its goals.
     if super::equine::controlled(m) {
-        super::equine::ridden_step(m, base, w.loop_context);
+        super::equine::ridden_step(m, base, synced.read(), w.loop_context);
         return ControlFlow::Continue(());
     }
-    super::riders::drive(m, base, w);
+    super::riders::drive(m, base, synced.read(), w);
     let tick_count = i64::from(m.age);
     let id_based = tick_count + i64::from(base.id.get());
     let pause_birth = pause_movement && w.asks_live_birth(m.species());
@@ -5472,6 +5785,7 @@ fn server_ai_step(
         } = &mut BorrowedGoalSelectors::new(m);
         let mut cx = Cx {
             base: &mut *base,
+            synced: &mut *synced,
             w,
             level,
             events,
@@ -5493,12 +5807,23 @@ fn server_ai_step(
             }
         }
     }
-    finish_server_ai_step_from(m, base, w, level, events, None, pause_movement, pause_birth)
+    finish_server_ai_step_from(
+        m,
+        base,
+        synced,
+        w,
+        level,
+        events,
+        None,
+        pause_movement,
+        pause_birth,
+    )
 }
 
 fn finish_server_ai_step_from(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
@@ -5517,7 +5842,7 @@ fn finish_server_ai_step_from(
     if stage.is_none() {
         // The bee's navigation waits while it pollinates.
         if !frozen && !super::bee::pollinating(m) {
-            m.nav_tick(base, w);
+            m.nav_tick(base, synced.read(), w);
         }
         if pause_owner {
             if super::monster_brain::has_brain(m.species()) {
@@ -5537,11 +5862,11 @@ fn finish_server_ai_step_from(
     if !matches!(stage, Some(BrainStage::AfterVillagerBrain)) {
         if super::monster_brain::has_brain(m.species()) {
             // Breeze/Creaking.customServerAiStep: the brain, then updateActivity.
-            super::monster_brain::tick(m, base, w, level, events);
+            super::monster_brain::tick(m, base, synced, w, level, events);
         }
         if m.species() == Species::Villager {
             // Villager.customServerAiStep: the brain, then the raid sound roll.
-            super::villager::tick_brain(m, base, w, level, events);
+            super::villager::tick_brain(m, base, synced, w, level, events);
             if pause_owner && m.staged_parts.pending_behaviors.is_some() {
                 return ControlFlow::Break(AiPause::RegisterBehaviors(
                     BrainStage::AfterVillagerBrain,
@@ -5562,41 +5887,51 @@ fn finish_server_ai_step_from(
     // resume after the villager's brain is a villager's, so it never reaches them twice.
     if m.species() == Species::Warden {
         // Warden.customServerAiStep: the brain and its bookkeeping.
-        super::warden::server_ai_step(m, base, w, level, events);
+        super::warden::server_ai_step(m, base, synced, w, level, events);
     }
     // Sniffer and HappyGhast.customServerAiStep: the brain (a happy ghast's
     // only while it is a ghastling), then updateActivity.
     if animal_brain_active
         && let Some((event, resume)) =
-            super::animal_brain::tick_until_birth(m, base, w, level, events, pause_birth)
+            super::animal_brain::tick_until_birth(m, base, synced, w, level, events, pause_birth)
     {
         return ControlFlow::Break(AiPause::Breed(event, BreedingPhase::Brain(resume)));
     }
-    server_ai_controls(m, base, w, level, events, frozen)
+    server_ai_controls(m, base, synced, w, level, events, frozen)
 }
 
 fn server_ai_controls(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     frozen: bool,
 ) -> ControlFlow<AiPause> {
     if m.species() == Species::Bee {
-        return bee_server_ai_step(m, base, w, level, events, super::bee::ServerAiStage::Start)
-            .map_break(AiPause::BeeDamage);
+        return bee_server_ai_step(
+            m,
+            base,
+            synced,
+            w,
+            level,
+            events,
+            super::bee::ServerAiStage::Start,
+        )
+        .map_break(AiPause::BeeDamage);
     }
     custom_server_ai_step(
         m,
         &mut Cx {
             base: &mut *base,
+            synced: &mut *synced,
             w,
             level,
             events,
         },
     );
-    tick_ai_controls(m, base, w, events, frozen);
+    tick_ai_controls(m, base, synced, w, events, frozen);
     ControlFlow::Continue(())
 }
 
@@ -5604,19 +5939,21 @@ fn server_ai_controls(
 fn bee_server_ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
     stage: super::bee::ServerAiStage,
 ) -> ControlFlow<super::bee::ServerAiStage> {
-    super::bee::server_ai_step(m, base, w, level, stage)?;
-    tick_ai_controls(m, base, w, events, false);
+    super::bee::server_ai_step(m, base, synced, w, level, stage)?;
+    tick_ai_controls(m, base, synced, w, events, false);
     ControlFlow::Continue(())
 }
 
 fn tick_ai_controls(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     events: &mut Vec<MobEvent>,
     frozen: bool,
@@ -5626,13 +5963,13 @@ fn tick_ai_controls(
         return;
     }
     if !super::axolotl::is_playing_dead(m) {
-        m.move_control_tick(base, w, events);
+        m.move_control_tick(base, synced, w, events);
         // BeeLookControl: still while angry.
         if !(m.species() == Species::Bee && super::bee::angry(m, w)) {
             m.look_control_tick(base);
         }
     }
-    m.jump_control_tick(base);
+    m.jump_control_tick(base, synced.read());
 }
 /// `Armadillo.pickNextScuteDropTime`: 5 to 10 minutes.
 pub(super) fn next_scute_time(m: &mut Mob) -> i32 {
@@ -5643,10 +5980,11 @@ pub(super) fn next_scute_time(m: &mut Mob) -> i32 {
 fn armadillo_server_ai_step(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     mob_drops: bool,
     events: &mut Vec<MobEvent>,
 ) {
-    if !m.alive() {
+    if !synced.alive() {
         return;
     }
     m.extra.egg_time -= 1;
@@ -5664,13 +6002,13 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
     match m.species() {
         Species::Rabbit => {
             let target = m.target_info(cx.w).map(|t| t.position);
-            super::rabbit::server_ai_step(m, cx.base, target)
+            super::rabbit::server_ai_step(m, cx.base, cx.synced, target)
         }
-        Species::Cat | Species::Ocelot => super::tame::feline_server_ai_step(m),
+        Species::Cat | Species::Ocelot => super::tame::feline_server_ai_step(m, cx.synced),
         // Armadillo.customServerAiStep: the brain and its activity, then the scute.
         Species::Armadillo => {
             super::armadillo::server_ai_step(m, cx);
-            armadillo_server_ai_step(m, cx.base, cx.w.mob_drops, cx.events);
+            armadillo_server_ai_step(m, cx.base, cx.synced.read(), cx.w.mob_drops, cx.events);
         }
         Species::Sheep => {}
         Species::Zombie
@@ -5683,31 +6021,31 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
         | Species::Parched
         | Species::WitherSkeleton
         | Species::ZombifiedPiglin => undead::custom_server_ai_step(m, cx),
-        Species::Vindicator => super::illager::vindicator_server_ai_step(m),
+        Species::Vindicator => super::illager::vindicator_server_ai_step(m, cx.synced.read()),
         Species::Enderman => super::enderman::custom_server_ai_step(m, cx),
         Species::Blaze => super::nether::blaze_server_ai_step(m, cx),
         Species::ElderGuardian => super::guardian::elder_server_ai_step(m, cx),
-        Species::Wither if m.alive() => {
-            super::wither::custom_server_ai_step(m, cx.base, cx.w, cx.events)
+        Species::Wither if cx.synced.alive() => {
+            super::wither::custom_server_ai_step(m, cx.base, cx.synced, cx.w, cx.events)
         }
         // SpellcasterIllager.customServerAiStep.
         Species::Evoker | Species::Illusioner if m.extra.counter > 0 => m.extra.counter -= 1,
-        Species::Bat => super::bat::server_ai_step(m, cx.base, cx.w, cx.events),
+        Species::Bat => super::bat::server_ai_step(m, cx.base, cx.synced.read(), cx.w, cx.events),
         Species::Frog => super::frog::server_ai_step(m, cx.base, cx.w),
         // Hoglin, Piglin and PiglinBrute.customServerAiStep: the brain, then updateActivity,
         // then (AbstractPiglin.customServerAiStep for both piglins) the zombification.
         Species::Piglin | Species::Hoglin => {
             if let Ok(random) = cx.level.random() {
-                super::piglin::brain_tick(m, cx.base, cx.w, random, cx.events);
+                super::piglin::brain_tick(m, cx.base, cx.synced.read(), cx.w, random, cx.events);
             }
             super::piglin::brain_step(m, cx);
-            super::piglin::zombification_tick(m, cx.base, cx.w, cx.events);
+            super::piglin::zombification_tick(m, cx.base, cx.synced, cx.w, cx.events);
         }
         Species::PiglinBrute => {
             if let Ok(random) = cx.level.random() {
-                super::piglin::brain_tick(m, cx.base, cx.w, random, cx.events);
+                super::piglin::brain_tick(m, cx.base, cx.synced.read(), cx.w, random, cx.events);
             }
-            super::piglin::zombification_tick(m, cx.base, cx.w, cx.events);
+            super::piglin::zombification_tick(m, cx.base, cx.synced, cx.w, cx.events);
         }
         Species::Zoglin => super::piglin::zoglin_step(m, cx),
         _ => {}
@@ -5716,64 +6054,70 @@ fn custom_server_ai_step(m: &mut Mob, cx: &mut Cx) {
 fn species_ai_step(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     w: &MobWorld,
     level: &mut DamageLevel<'_>,
     events: &mut Vec<MobEvent>,
 ) -> AiStage {
-    if family(m.species()) == Family::Aquatic && aquatic::ai_step(m, base, w, level, events) {
+    if family(m.species()) == Family::Aquatic && aquatic::ai_step(m, base, synced, w, level, events)
+    {
         return AiStage::DolphinHop;
     }
     match m.species() {
-        Species::Enderman => super::enderman::ai_step(m, base, w, events),
+        Species::Enderman => super::enderman::ai_step(m, base, synced.read(), w, events),
         // Endermite.aiStep: `counter` is the life; an endermite not required
         // to persist is discarded at 2400.
         Species::Endermite => super::hostile::endermite_lifetime(m),
-        Species::Wolf => super::tame::ai_step(m, base, w, events),
-        Species::Cat => super::tame::cat_ai_step(m, base, w, events),
-        Species::IronGolem => super::golem::iron_ai_step(m, base, w),
+        Species::Wolf => super::tame::ai_step(m, base, synced, w, events),
+        Species::Cat => super::tame::cat_ai_step(m, base, synced.read(), w, events),
+        Species::IronGolem => super::golem::iron_ai_step(m, base, synced.read(), w),
         Species::Piglin | Species::PiglinBrute | Species::Hoglin => super::piglin::ai_step(m),
         Species::Zoglin if m.extra.anim_ticks > 0 => m.extra.anim_ticks -= 1,
-        s if super::equine::is_equine(s) => super::equine::ai_step(m, base, w, events),
+        s if super::equine::is_equine(s) => super::equine::ai_step(m, base, synced, w, events),
         Species::Phantom => super::phantom::flap_sound(m, base, events),
-        Species::Warden => super::warden::ai_step(m, base, events),
-        Species::Guardian | Species::ElderGuardian => super::guardian::ai_step(m, base, w, events),
-        Species::Vex => super::vex::ai_step(m, base, w, level),
-        Species::Ravager => super::ravager::ai_step(m, base, w, events),
+        Species::Warden => super::warden::ai_step(m, base, synced.read(), events),
+        Species::Guardian | Species::ElderGuardian => {
+            super::guardian::ai_step(m, base, synced, w, events)
+        }
+        Species::Vex => super::vex::ai_step(m, base, synced, w, level),
+        Species::Ravager => super::ravager::ai_step(m, base, synced.read(), w, events),
         Species::Wither => {
             if let Ok(random) = level.random() {
-                super::wither::ai_step(m, base, w, random, events);
+                super::wither::ai_step(m, base, synced.read(), w, random, events);
             }
         }
-        Species::Allay => super::allay::ai_step(m, base, w, level.damage_tags()),
+        Species::Allay => super::allay::ai_step(m, base, synced, w, level.damage_tags()),
         Species::Bee => super::bee::ai_step(m, base, w),
-        Species::PolarBear => super::polar_bear::ai_step(m, base, w),
+        Species::PolarBear => super::polar_bear::ai_step(m, base, synced.read(), w),
         Species::Breeze => super::breeze::ai_step(m, base),
-        Species::Sniffer => super::sniffer::ai_step(m, base, events),
-        Species::HappyGhast => super::happy_ghast::ai_step(m, base, w),
+        Species::Sniffer => super::sniffer::ai_step(m, base, synced.read(), events),
+        Species::HappyGhast => super::happy_ghast::ai_step(m, base, synced, w),
         Species::Villager => super::villager::ai_step(m, w),
         Species::WanderingTrader => {
             super::villager::ai_step(m, w);
             super::trader::ai_step(m, w);
         }
         Species::Shulker => {
-            super::shulker::tick(m, base, w, events);
+            super::shulker::tick(m, base, synced, w, events);
             if let Ok(random) = level.random() {
-                super::shulker::ai_step(m, base, w, random, events);
+                super::shulker::ai_step(m, base, synced, w, random, events);
             }
         }
         Species::SnowGolem => super::golem::snow_ai_step(m, base, w, events),
         Species::CopperGolem => super::copper_golem::ai_step(m, base, w, events),
-        Species::Slime | Species::MagmaCube => super::cube::ai_step(m, base, w, events),
+        Species::Slime | Species::MagmaCube => {
+            super::cube::ai_step(m, base, synced.read(), w, events)
+        }
         Species::SulfurCube => {
-            super::cube::ai_step(m, base, w, events);
+            super::cube::ai_step(m, base, synced.read(), w, events);
             super::sulfur_cube::ai_step(m, base, w, events);
         }
         Species::Nautilus | Species::ZombieNautilus => {
             if let Ok(random) = level.random() {
-                super::nautilus::ai_step(m, base, w, random, events);
+                super::nautilus::ai_step(m, base, synced.read(), w, random, events);
             }
         }
-        Species::Chicken => farm::chicken_ai_step(m, base, w, events),
+        Species::Chicken => farm::chicken_ai_step(m, base, synced.read(), w, events),
         Species::Parrot => {
             let passenger = w.rides.vehicle(base.id.get()).is_some();
             super::parrot::calculate_flapping(m, base, passenger);
@@ -5781,8 +6125,8 @@ fn species_ai_step(
         Species::Armadillo => super::armadillo::tick(m),
         Species::Frog => super::frog::tick(m),
         Species::Goat => super::goat::tick(m),
-        Species::Fox => super::fox::finish_ai_step(m, base, w, events),
-        Species::Turtle => super::turtle::ai_step(m, base, w, events),
+        Species::Fox => super::fox::finish_ai_step(m, base, synced.read(), w, events),
+        Species::Turtle => super::turtle::ai_step(m, base, synced.read(), w, events),
         Species::Sheep if m.extra.anim_ticks > 0 => {
             m.extra.anim_ticks -= 1;
         }
@@ -5792,11 +6136,16 @@ fn species_ai_step(
 }
 /// `Entity.checkDespawn` alone, for a mob outside the entity-ticking
 /// chunks. Returns false when the mob is gone.
-pub fn despawn_check(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
+pub fn despawn_check(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> bool {
     if m.removed {
         return false;
     }
-    if !check_despawn(m, base, w) {
+    if !check_despawn(m, base, synced, w) {
         m.removed = true;
         return false;
     }
@@ -5807,19 +6156,29 @@ pub fn despawn_check(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
 /// sulfur cube holding a block or let out of a bucket, a fish or axolotl let
 /// out of a bucket and every tadpole (`AbstractFish`/`Axolotl`: `fromBucket()`).
 /// The spawn caps do not count these mobs either (`NaturalSpawner.createState`).
-pub fn requires_custom_persistence(id: u32, m: &Mob, rides: &dyn super::MobRides) -> bool {
+pub fn requires_custom_persistence(
+    id: u32,
+    m: &Mob,
+    synced: MobSyncedRef<'_>,
+    rides: &dyn super::MobRides,
+) -> bool {
     super::riders::keeps_alive(id, rides)
-        || super::aquatic::from_bucket(m)
+        || super::aquatic::from_bucket(m, synced)
         || m.extra.leash.is_some()
         || super::raider::state(m).is_some_and(|s| s.raid_id.is_some())
-        || m.species() == Species::Enderman && m.extra.carried.is_some()
+        || m.species() == Species::Enderman
+            && synced
+                .species()
+                .and_then(|s| s.carried())
+                .flatten()
+                .is_some()
         || super::nautilus::is_nautilus(m.species()) && m.extra.tame
         || m.species() == Species::SulfurCube
             && (super::sulfur_cube::has_body(m) || m.extra.scratch[3] != 0)
 }
 /// Mob.checkDespawn, before the tick (players are the only despawn
 /// reference). Returns false when the mob is discarded.
-fn check_despawn(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
+fn check_despawn(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) -> bool {
     // A mannequin is a LivingEntity, which never despawns.
     if m.species() == Species::Mannequin {
         return true;
@@ -5839,12 +6198,16 @@ fn check_despawn(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
         return true;
     };
     let d = m.distance_sqr(base, p);
-    let persistent = m.persistent || requires_custom_persistence(base.id.get(), m, w.rides);
+    let persistent = m.persistent || requires_custom_persistence(base.id.get(), m, synced, w.rides);
     // removeWhenFarAway: animals, villagers, golems, patrols and raiders,
     // zombie villagers being cured and ridden mobs stay, bar the two felines.
-    let feline_goes = feline_removed_when_far(m.species(), m.extra.tame || m.extra.trusting, m.age);
+    let feline_goes = feline_removed_when_far(
+        m.species(),
+        m.extra.tame || synced.species().and_then(|s| s.trusting()).unwrap_or(false),
+        m.age,
+    );
     let removable = !(never_removed_when_far(m.species())
-        || super::aquatic::named_keeps_it(m)
+        || super::aquatic::named_keeps_it(m, synced)
         || m.kind.category == "creature" && m.kind.flags.animal && !m.extra.jockey && !feline_goes
         || super::raider::keeps_alive(m, d)
         || super::zombie_villager::keeps_alive(m)
@@ -5900,13 +6263,20 @@ const NEVER_REMOVED_WHEN_FAR: [Species; 9] = [
 /// (`getHurtSound` / `getDeathSound` overrides); the type's otherwise.
 /// `Goat.getAmbientSound`, `Goat.getHurtSound`, and `Goat.getDeathSound`
 /// select the screaming voices from the goat's saved flag.
-pub(super) fn inherited_voice_sounds(m: &Mob) -> [&'static str; 3] {
+pub(super) fn inherited_voice_sounds(m: &Mob, synced: MobSyncedRef<'_>) -> [&'static str; 3] {
     match m.species() {
-        Species::Goat if m.extra.screaming => [
-            "entity.goat.screaming.ambient",
-            "entity.goat.screaming.hurt",
-            "entity.goat.screaming.death",
-        ],
+        Species::Goat
+            if synced
+                .species()
+                .and_then(|s| s.screaming())
+                .unwrap_or(false) =>
+        {
+            [
+                "entity.goat.screaming.ambient",
+                "entity.goat.screaming.hurt",
+                "entity.goat.screaming.death",
+            ]
+        }
         Species::Nautilus | Species::ZombieNautilus => super::nautilus::sounds(m),
         Species::SulfurCube => super::sulfur_cube::sounds(m),
         Species::Armadillo => super::armadillo::sounds(m),
@@ -5999,58 +6369,62 @@ pub(super) fn inherited_voice_sounds(m: &Mob) -> [&'static str; 3] {
 /// `pant`, `whine`, `step`) from the world's `minecraft:wolf_sound_variant` table.
 pub(super) fn wolf_sound<'a>(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: Option<&'a super::variants::VariantTables>,
     kind: &str,
 ) -> Option<&'a str> {
     let variants = variants?;
-    let r = m.wolf_sound_variant(&variants.wolf_sound)?;
+    let r = synced.species()?.wolf_sound_variant()?;
     variants.wolf_sound.get(r)?.sound(m.is_baby(), kind)
 }
 /// `Pig.getSoundSet`: resolves `kind` (`ambient`, `hurt`, `death`, `step`, `eat`)
 /// from the world's `minecraft:pig_sound_variant` table.
 pub(super) fn pig_sound<'a>(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: Option<&'a super::variants::VariantTables>,
     kind: &str,
 ) -> Option<&'a str> {
     let variants = variants?;
-    let r = m.pig_sound_variant(&variants.pig_sound)?;
+    let r = synced.species()?.pig_sound_variant()?;
     variants.pig_sound.get(r)?.sound(m.is_baby(), kind)
 }
 /// `Cow.getSoundSet`: resolves `kind` (`ambient`, `hurt`, `death`, `step`)
 /// from the world's `minecraft:cow_sound_variant` table.
 pub(super) fn cow_sound<'a>(
-    m: &Mob,
+    _m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: Option<&'a super::variants::VariantTables>,
     kind: &str,
 ) -> Option<&'a str> {
     let variants = variants?;
-    let r = m.cow_sound_variant(&variants.cow_sound)?;
+    let r = synced.species()?.cow_sound_variant()?;
     variants.cow_sound.get(r)?.sound(kind)
 }
 /// `Chicken.getSoundSet`: resolves `kind` (`ambient`, `hurt`, `death`, `step`)
 /// from the world's `minecraft:chicken_sound_variant` table.
 pub(super) fn chicken_sound<'a>(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: Option<&'a super::variants::VariantTables>,
     kind: &str,
 ) -> Option<&'a str> {
     let variants = variants?;
-    let r = m.chicken_sound_variant(&variants.chicken_sound)?;
+    let r = synced.species()?.chicken_sound_variant()?;
     variants.chicken_sound.get(r)?.sound(m.is_baby(), kind)
 }
 /// `Pig`/`Cow`/`Chicken.getSoundSet` for `kind` (`ambient`, `hurt`, `death`): the
-/// sound variant every such mob holds, which `Mob::pig_sound_variant` and its
-/// siblings resolve to the registry default when the mob stores none.
+/// sound variant every such mob holds in its synced slot.
 pub(super) fn farm_sound<'a>(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: Option<&'a super::variants::VariantTables>,
     kind: &str,
 ) -> Option<&'a str> {
     match m.species() {
-        Species::Pig => pig_sound(m, variants, kind),
-        Species::Cow => cow_sound(m, variants, kind),
-        Species::Chicken => chicken_sound(m, variants, kind),
+        Species::Pig => pig_sound(m, synced, variants, kind),
+        Species::Cow => cow_sound(m, synced, variants, kind),
+        Species::Chicken => chicken_sound(m, synced, variants, kind),
         _ => None,
     }
 }
@@ -6059,24 +6433,26 @@ pub(super) fn farm_sound<'a>(
 pub(super) fn play_farm_ambient(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     variants: Option<&super::variants::VariantTables>,
     events: &mut Vec<MobEvent>,
 ) {
-    if let Some(sound) = farm_sound(m, variants, "ambient") {
-        m.voice_id(base, sound, events);
+    if let Some(sound) = farm_sound(m, synced, variants, "ambient") {
+        m.voice_id(base, synced, sound, events);
     }
 }
 /// `Wolf.getAmbientSound` + `Mob.playAmbientSound` over the world's sound-variant table.
 pub(super) fn play_wolf_ambient(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     variants: Option<&super::variants::VariantTables>,
     events: &mut Vec<MobEvent>,
 ) {
     let kind = if super::tame::angry(m) {
         "growl"
     } else if m.random.next_int_bound(3).unwrap_or(1) == 0 {
-        if m.extra.tame && m.health < 20.0 {
+        if m.extra.tame && synced.health() < 20.0 {
             "whine"
         } else {
             "pant"
@@ -6084,8 +6460,8 @@ pub(super) fn play_wolf_ambient(
     } else {
         "ambient"
     };
-    if let Some(sound) = wolf_sound(m, variants, kind) {
-        m.voice_id(base, sound, events);
+    if let Some(sound) = wolf_sound(m, synced, variants, kind) {
+        m.voice_id(base, synced, sound, events);
     }
 }
 /// `Cat.getSoundSet`: resolves `kind` (`ambient`, `stray_ambient`, `hiss`,
@@ -6093,17 +6469,19 @@ pub(super) fn play_wolf_ambient(
 /// `minecraft:cat_sound_variant` table.
 pub fn cat_sound<'a>(
     m: &Mob,
+    synced: MobSyncedRef<'_>,
     variants: Option<&'a super::variants::VariantTables>,
     kind: &str,
 ) -> Option<&'a str> {
     let variants = variants?;
-    let r = m.cat_sound_variant(&variants.cat_sound)?;
+    let r = synced.species()?.cat_sound_variant()?;
     variants.cat_sound.get(r)?.sound(m.is_baby(), kind)
 }
 /// `Cat.getAmbientSound` + `Mob.playAmbientSound` over the world's sound-variant table.
 pub(super) fn play_cat_ambient(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     variants: Option<&super::variants::VariantTables>,
     events: &mut Vec<MobEvent>,
 ) {
@@ -6118,8 +6496,8 @@ pub(super) fn play_cat_ambient(
     } else {
         "stray_ambient"
     };
-    if let Some(sound) = cat_sound(m, variants, kind) {
-        m.voice_id(base, sound, events);
+    if let Some(sound) = cat_sound(m, synced, variants, kind) {
+        m.voice_id(base, synced, sound, events);
     }
 }
 /// `Animal.mobInteract` with its food in hand: an adult that can fall in
@@ -6129,10 +6507,11 @@ pub(super) fn play_cat_ambient(
 pub fn feed_animal(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     level: &mut impl RandomSource,
     love_cause: Option<[i32; 4]>,
 ) -> Option<Option<(&'static str, f32, f32)>> {
-    let sound = feed_animal_with_variants(m, base, level, love_cause, None)?;
+    let sound = feed_animal_with_variants(m, base, synced, level, love_cause, None)?;
     Some(sound.and_then(|(s, v, p)| match s {
         std::borrow::Cow::Borrowed(s) => Some((s, v, p)),
         std::borrow::Cow::Owned(_) => None,
@@ -6142,6 +6521,7 @@ pub fn feed_animal(
 pub fn feed_animal_with_variants(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     level: &mut impl RandomSource,
     love_cause: Option<[i32; 4]>,
     variants: Option<&super::variants::VariantTables>,
@@ -6150,7 +6530,7 @@ pub fn feed_animal_with_variants(
     if super::armadillo::scared(m) {
         return None;
     }
-    if !takes_food(m) {
+    if !takes_food(m, synced.read()) {
         return None;
     }
     if m.extra.age == 0 {
@@ -6161,10 +6541,10 @@ pub fn feed_animal_with_variants(
     } else {
         // AgeableMob.ageUp(getSpeedUpSecondsWhenFeeding(-age), true): a tenth.
         let secs = ((-m.extra.age / 20) as f32 * 0.1) as i32;
-        age_up(m, base, secs, true);
+        age_up(m, base, synced, secs, true);
     }
-    let mut sound = eating_sound_with_variants(m, level, variants);
-    if m.species() == Species::Strider && !m.silent {
+    let mut sound = eating_sound_with_variants(m, synced.read(), level, variants);
+    if m.species() == Species::Strider && !synced.silent() {
         let pitch = 1.0 + (m.random.next_float() - m.random.next_float()) * 0.2;
         sound = Some((std::borrow::Cow::Borrowed("entity.strider.eat"), 1.0, pitch));
     }
@@ -6172,9 +6552,9 @@ pub fn feed_animal_with_variants(
 }
 /// `AgeableMob.canAgeUp`: a baby that no age lock holds back. `SkeletonHorse.canAgeUp` and
 /// `ZombieHorse.canAgeUp` are `false`: an undead foal never grows.
-pub fn can_age_up(m: &Mob) -> bool {
+pub fn can_age_up(m: &Mob, synced: MobSyncedRef<'_>) -> bool {
     m.is_baby()
-        && !m.extra.age_locked
+        && !synced.age_locked()
         && !matches!(m.species(), Species::SkeletonHorse | Species::ZombieHorse)
 }
 /// `AgeableMob.canUseGoldenDandelion`: a golden dandelion in hand, a baby
@@ -6191,21 +6571,26 @@ pub fn can_use_golden_dandelion(
 /// `AgeableMob.setAgeLockedData`: a golden dandelion flips the lock, puts the
 /// age back to a baby's starting age (`getBabyStartAge`) and starts the
 /// particle timer (40 ticks).
-pub fn set_age_locked_data(m: &mut Mob, base: &mut EntityBase) {
-    m.extra.age_locked = !m.extra.age_locked;
+pub fn set_age_locked_data(m: &mut Mob, base: &mut EntityBase, synced: &mut MobSyncedWork) {
+    synced.set_age_locked(!synced.age_locked());
     let start = super::finalize::baby_start_age(m.species());
-    super::finalize::set_age(m, base, start, None);
+    super::finalize::set_age(m, base, synced, start, None);
     m.extra.age_lock_particle_timer = 40;
 }
 /// `AgeableMob.makeAgeLockedParticle`: while the golden dandelion's timer
 /// runs, every other tick one pause (locked) or reset (unlocked) growth
 /// particle rises above the mob (`sendParticles`, so the players are sent it).
-pub fn make_age_locked_particle(m: &mut Mob, base: &EntityBase, events: &mut Vec<MobEvent>) {
+pub fn make_age_locked_particle(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     if m.extra.age_lock_particle_timer <= 0 {
         return;
     }
     if m.extra.age_lock_particle_timer % 2 == 0 {
-        let locked = m.extra.age_locked;
+        let locked = synced.age_locked();
         let (w, h) = (f64::from(m.width()), f64::from(m.height()));
         let r = &mut m.random;
         // getRandomX(1.0), getRandomY(0.2) + getBbHeight() + 0.2F or 0, getRandomZ(1.0).
@@ -6232,10 +6617,16 @@ pub fn make_age_locked_particle(m: &mut Mob, base: &EntityBase, events: &mut Vec
 /// `AgeableMob.ageUp(seconds, forced)`: both writes go through `setAge`, whose
 /// crossing is where a species' `ageBoundaryReached` runs (a goat's and a
 /// hoglin's attack damage, a sulfur cube's size); a field write skipped it.
-pub fn age_up(m: &mut Mob, base: &mut EntityBase, seconds: i32, forced: bool) {
+pub fn age_up(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    seconds: i32,
+    forced: bool,
+) {
     let age = m.extra.age;
     let grown = (age + seconds * 20).min(0);
-    super::finalize::set_age(m, base, grown, None);
+    super::finalize::set_age(m, base, synced, grown, None);
     if forced {
         m.extra.forced_age += grown - age;
         if m.extra.forced_age_timer == 0 {
@@ -6244,7 +6635,7 @@ pub fn age_up(m: &mut Mob, base: &mut EntityBase, seconds: i32, forced: bool) {
     }
     if m.extra.age == 0 {
         let forced_age = m.extra.forced_age;
-        super::finalize::set_age(m, base, forced_age, None);
+        super::finalize::set_age(m, base, synced, forced_age, None);
     }
 }
 /// `Animal.playEatingSound` (empty) and its overrides, as (sound, volume,
@@ -6252,9 +6643,10 @@ pub fn age_up(m: &mut Mob, base: &mut EntityBase, seconds: i32, forced: bool) {
 /// variant's set.
 pub fn eating_sound(
     m: &mut Mob,
+    synced: MobSyncedRef<'_>,
     level: &mut impl RandomSource,
 ) -> Option<(&'static str, f32, f32)> {
-    let (s, v, p) = eating_sound_with_variants(m, level, None)?;
+    let (s, v, p) = eating_sound_with_variants(m, synced, level, None)?;
     match s {
         std::borrow::Cow::Borrowed(s) => Some((s, v, p)),
         std::borrow::Cow::Owned(_) => None,
@@ -6263,6 +6655,7 @@ pub fn eating_sound(
 /// [`eating_sound`] resolving registry-backed sound variants against `variants`.
 pub fn eating_sound_with_variants(
     m: &mut Mob,
+    synced: MobSyncedRef<'_>,
     level: &mut impl RandomSource,
     variants: Option<&super::variants::VariantTables>,
 ) -> Option<(std::borrow::Cow<'static, str>, f32, f32)> {
@@ -6274,7 +6667,7 @@ pub fn eating_sound_with_variants(
         Species::Armadillo | Species::Pig | Species::SulfurCube => {
             let sound: Cow<'static, str> = match m.species() {
                 Species::Armadillo => Cow::Borrowed("entity.armadillo.eat"),
-                Species::Pig => pig_sound(m, variants, "eat")
+                Species::Pig => pig_sound(m, synced, variants, "eat")
                     .map(|s| Cow::Owned(s.to_owned()))
                     .unwrap_or(Cow::Borrowed("entity.pig.eat")),
                 _ => Cow::Borrowed("entity.small_sulfur_cube.eat"),
@@ -6284,24 +6677,31 @@ pub fn eating_sound_with_variants(
         }
         // playSound(sound, 1, 1).
         Species::Cat => {
-            let sound = Cow::Owned(cat_sound(m, variants, "eat")?.to_owned());
+            let sound = Cow::Owned(cat_sound(m, synced, variants, "eat")?.to_owned());
             (sound, 1.0, 1.0, true)
         }
         Species::Fox => (Cow::Borrowed("entity.fox.eat"), 1.0, 1.0, true),
         // level().playSound(null, this, sound, NEUTRAL, volume, pitch).
         Species::Frog => (Cow::Borrowed("entity.frog.eat"), 2.0, 1.0, false),
-        Species::Goat if m.extra.screaming => (
-            Cow::Borrowed("entity.goat.screaming.eat"),
-            1.0,
-            between(),
-            false,
-        ),
+        Species::Goat
+            if synced
+                .species()
+                .and_then(|s| s.screaming())
+                .unwrap_or(false) =>
+        {
+            (
+                Cow::Borrowed("entity.goat.screaming.eat"),
+                1.0,
+                between(),
+                false,
+            )
+        }
         Species::Goat => (Cow::Borrowed("entity.goat.eat"), 1.0, between(), false),
         Species::Sniffer => (Cow::Borrowed("entity.sniffer.eat"), 1.0, between(), false),
         _ => return None,
     };
     // Entity.playSound is skipped for a silent entity.
-    if entity_sound && m.silent {
+    if entity_sound && synced.silent() {
         return None;
     }
     Some((sound, volume, pitch))
@@ -6422,6 +6822,7 @@ pub fn walk_target_value(m: &Mob, w: &MobWorld, p: [i32; 3]) -> f32 {
 pub fn accepts_damage(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     source: &Damage,
     _amount: f32,
     attack: &crate::health::Attack,
@@ -6432,7 +6833,7 @@ pub fn accepts_damage(
         Species::Allay => !attack
             .player_uuid
             .is_some_and(|uuid| super::allay::is_liked_player(m, source.attacker, uuid)),
-        Species::Wither => super::wither::accepts(m, base, source, attack, tags),
+        Species::Wither => super::wither::accepts(m, base, synced, source, attack, tags),
         Species::Warden => super::warden::accepts_damage(m, source, tags),
         Species::Shulker => super::shulker::accepts(m, source, attack),
         // Bat.hurtServer: a hit wakes it.
@@ -6473,12 +6874,13 @@ pub fn accepts_damage(
 pub fn after_hurt(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
     rides: &dyn super::MobRides,
     source: &Damage,
     tags: &TagGeneration,
 ) {
     match m.species() {
-        Species::Armadillo => super::armadillo::after_hurt(m, base, rides, source, tags),
+        Species::Armadillo => super::armadillo::after_hurt(m, base, synced, rides, source, tags),
         Species::Nautilus | Species::ZombieNautilus => super::nautilus::after_hurt(m, source),
         Species::Zombie
         | Species::Husk
@@ -6499,7 +6901,12 @@ pub fn after_hurt(
 pub use super::combat::do_hurt_target;
 /// Mob.ate: `gameEvent(GameEvent.EAT)`, then (Sheep.ate) the wool grows back and a baby
 /// grows.
-pub fn ate(m: &mut Mob, base: &mut EntityBase, events: &mut Vec<MobEvent>) {
+pub fn ate(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    events: &mut Vec<MobEvent>,
+) {
     events.push(MobEvent::GameEvent {
         event: "minecraft:eat",
         at: [base.position().x, base.position().y, base.position().z],
@@ -6507,11 +6914,13 @@ pub fn ate(m: &mut Mob, base: &mut EntityBase, events: &mut Vec<MobEvent>) {
         state: sunrise_world::registry::BlockStateId(0),
     });
     if m.species() == Species::Sheep {
-        m.extra.sheared = false;
+        if let Some(species) = synced.species_mut() {
+            species.set_sheared(false);
+        }
         // Sheep.ate: only a baby `canAgeUp` (no age lock holds it) grows.
-        if can_age_up(m) {
+        if can_age_up(m, synced.read()) {
             // AgeableMob.ageUp(60)
-            age_up(m, base, 60, false);
+            age_up(m, base, synced, 60, false);
         }
     }
 }
@@ -6531,6 +6940,7 @@ pub fn forgives_dead_player(m: &Mob) -> bool {
 pub fn forgive_dead_player_with_change(
     m: &mut Mob,
     base: &EntityBase,
+    synced: MobSyncedRef<'_>,
     change: super::TargetChange,
 ) {
     if !forgives_dead_player(m) {
@@ -6540,7 +6950,7 @@ pub fn forgive_dead_player_with_change(
     forgive_dead_player(m, base);
     match change {
         super::TargetChange::Keep => m.ai.target = previous,
-        super::TargetChange::Set(target) => m.set_target(base, target),
+        super::TargetChange::Set(target) => m.set_target(base, synced, target),
     }
 }
 
@@ -6570,24 +6980,36 @@ pub fn forgive_dead_player(m: &mut Mob, base: &EntityBase) {
 pub fn tick_effects(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     context: &LoopContext,
     level: &mut DamageLevel<'_>,
     mods: Option<&dyn super::ModEffectTicks>,
 ) {
-    tick_effects_hurting(m, base, context, level, mods, &mut |_, _| {});
+    tick_effects_hurting(m, base, synced, context, level, mods, &mut |_, _, _| {});
 }
 
 #[cfg(any(test, feature = "test-support"))]
 fn tick_effects_hurting(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     context: &LoopContext,
     level: &mut DamageLevel<'_>,
     mods: Option<&dyn super::ModEffectTicks>,
-    after_effect: &mut dyn FnMut(&mut Mob, &mut EntityBase),
+    after_effect: &mut dyn FnMut(&mut Mob, &mut EntityBase, &mut MobSyncedWork),
 ) {
     let pass = EffectPass::new(m);
-    tick_effects_until_hurt(m, base, context, level, mods, after_effect, false, pass);
+    tick_effects_until_hurt(
+        m,
+        base,
+        synced,
+        context,
+        level,
+        mods,
+        after_effect,
+        false,
+        pass,
+    );
 }
 
 #[derive(Debug)]
@@ -6667,10 +7089,11 @@ struct EffectTick {
 fn tick_effects_until_hurt(
     m: &mut Mob,
     base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
     context: &LoopContext,
     level: &mut DamageLevel<'_>,
     mods: Option<&dyn super::ModEffectTicks>,
-    after_effect: &mut dyn FnMut(&mut Mob, &mut EntityBase),
+    after_effect: &mut dyn FnMut(&mut Mob, &mut EntityBase, &mut MobSyncedWork),
     pause_hurt: bool,
     mut pass: EffectPass,
 ) -> Option<EffectPass> {
@@ -6683,7 +7106,10 @@ fn tick_effects_until_hurt(
     let holder = base.id.get();
     // Finish expiry before the next callback reads the holder. A cancelled expiry
     // keeps even a zero-duration instance; hidden promotion happens before this.
-    let finish_expiry = |m: &mut Mob, registered: Option<(usize, i32)>, remove: Option<&str>| {
+    let finish_expiry = |m: &mut Mob,
+                         synced: &mut MobSyncedWork,
+                         registered: Option<(usize, i32)>,
+                         remove: Option<&str>| {
         let mut cancel = false;
         if let (Some(mods), Some((index, amplifier))) = (mods, registered) {
             mods.effect_expired(holder, index, amplifier, &mut cancel);
@@ -6691,7 +7117,7 @@ fn tick_effects_until_hurt(
         // NeoForge posts Expired before iterator.remove(), even if removal
         // will fail because a callback already invalidated the iterator.
         if let Some(id) = remove.filter(|_| !cancel) {
-            m.retain_effects(|effect| effect.id != id);
+            m.retain_effects(synced, |effect| effect.id != id);
             true
         } else {
             false
@@ -6729,7 +7155,7 @@ fn tick_effects_until_hurt(
             // ticks nothing; resolve its expiry before the next instance.
             if !infinite && m.extra.effects[i].duration <= 0 {
                 let registered = m.extra.effects[i].registry_index.map(|index| (index, amp));
-                if finish_expiry(m, registered, Some(effect)) {
+                if finish_expiry(m, synced, registered, Some(effect)) {
                     first -= 1;
                 } else {
                     i += 1;
@@ -6747,13 +7173,15 @@ fn tick_effects_until_hurt(
             let mut changes = Vec::new();
             match effect {
                 "minecraft:poison"
-                    if count % interval(25) == 0 && !m.kind.flags.undead && m.health > 1.0 =>
+                    if count % interval(25) == 0
+                        && !m.kind.flags.undead
+                        && synced.health() > 1.0 =>
                 {
-                    m.damage(base, level, 1.0, Damage::of(DamageKind::Magic));
+                    m.damage(base, synced, level, 1.0, Damage::of(DamageKind::Magic));
                 }
                 "minecraft:wither" if count % interval(40) == 0 => {
                     // WitherMobEffect.applyEffectTick: damageSources().wither().
-                    m.damage(base, level, 1.0, Damage::of(DamageKind::Wither));
+                    m.damage(base, synced, level, 1.0, Damage::of(DamageKind::Wither));
                 }
                 // InstantenousMobEffect: applied on every tick it has time left
                 // (`/effect give` keeps the effect listed for its few ticks; the hit
@@ -6761,6 +7189,7 @@ fn tick_effects_until_hurt(
                 "minecraft:instant_damage" | "minecraft:instant_health" if count >= 1 => {
                     m.apply_heal_or_harm(
                         base,
+                        synced,
                         context,
                         level,
                         effect == "minecraft:instant_damage",
@@ -6770,9 +7199,9 @@ fn tick_effects_until_hurt(
                     );
                 }
                 "minecraft:regeneration"
-                    if count % interval(50) == 0 && !m.kind.flags.undead && m.alive() =>
+                    if count % interval(50) == 0 && !m.kind.flags.undead && synced.alive() =>
                 {
-                    m.heal(base, context, &|| level.reads(), 1.0);
+                    m.heal(base, synced, context, &|| level.reads(), 1.0);
                 }
                 // AbsorptionMobEffect.applyEffectTick (asked on every tick): false
                 // once the absorption is used up, so tickServer drops the effect
@@ -6784,14 +7213,14 @@ fn tick_effects_until_hurt(
                     if let Some(mods) = mods
                         && let Some(index) = m.extra.effects[i].registry_index
                     {
-                        let tick = mods.tick_mod_effect(index, m, base, count, amp);
+                        let tick = mods.tick_mod_effect(index, m, base, synced.read(), count, amp);
                         expired = !tick.keep;
                         changes = tick.actions;
                     }
                 }
                 _ => {}
             }
-            after_effect(m, base);
+            after_effect(m, base, synced);
             let tick = EffectTick {
                 effect,
                 expired,
@@ -6812,11 +7241,11 @@ fn tick_effects_until_hurt(
         while let Some(change) = changes.next() {
             match change {
                 super::MobEffectAction::Heal(amount) => {
-                    m.heal(base, context, &|| level.reads(), amount);
+                    m.heal(base, synced, context, &|| level.reads(), amount);
                 }
                 super::MobEffectAction::Hurt(kind, amount) => {
-                    m.damage(base, level, amount, Damage::of(kind));
-                    after_effect(m, base);
+                    m.damage(base, synced, level, amount, Damage::of(kind));
+                    after_effect(m, base, synced);
                     if pause_hurt && m.hurt_needs_owner() {
                         return Some(pass.suspend(
                             m,
@@ -6858,7 +7287,7 @@ fn tick_effects_until_hurt(
                 let def = m.extra.effects[i]
                     .registry_index
                     .and_then(sunrise_game_data::potions::effect_by_index);
-                m.set_effect_modifiers(effect, def, Some(hidden.amplifier));
+                m.set_effect_modifiers(synced, effect, def, Some(hidden.amplifier));
                 m.extra.ambient_effects.retain(|e| *e != effect);
                 if hidden.ambient {
                     m.extra.ambient_effects.push(effect);
@@ -6876,14 +7305,19 @@ fn tick_effects_until_hurt(
         let removed = if let Some(active) = m.extra.effects.get(i).filter(|e| e.id == effect) {
             if expired || (active.duration <= 0 && active.duration != -1) {
                 let registered = active.registry_index.map(|index| (index, active.amplifier));
-                finish_expiry(m, registered, (!pass.stop_after_current).then_some(effect))
+                finish_expiry(
+                    m,
+                    synced,
+                    registered,
+                    (!pass.stop_after_current).then_some(effect),
+                )
             } else {
                 // LivingEntity.tickEffects refreshes a surviving effect every 600 ticks.
                 m.effects_dirty |= active.duration > 0 && active.duration % 600 == 0;
                 false
             }
         } else {
-            finish_expiry(m, detached_expiry, None)
+            finish_expiry(m, synced, detached_expiry, None)
         };
         if removed {
             // Removal shifts the next original effect into this slot. Shrink the
@@ -6898,8 +7332,8 @@ fn tick_effects_until_hurt(
     }
     if m.effects_dirty {
         let invisible = m.has_effect("minecraft:invisibility");
-        m.needs_sync |= m.invisible != invisible;
-        m.invisible = invisible;
+        m.needs_sync |= synced.invisible() != invisible;
+        synced.set_invisible(invisible);
         m.effects_dirty = false;
     }
 
@@ -7022,8 +7456,13 @@ mod despawn_tests {
                 let kind = std::sync::Arc::new(types.types[id].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.0, 64.0, 0.0));
-                m.custom_name = name.map(str::to_owned);
-                despawn_check(&mut m, &base, &far)
+                let mut synced = MobSyncedWork::for_mob(&m, None);
+                synced.set_custom_name(name.map(|name| {
+                    crate::store::synced::types::SlotComponent(sunrise_core::nbt::Tag::String(
+                        name.into(),
+                    ))
+                }));
+                despawn_check(&mut m, &base, synced.read(), &far)
             };
             for fish in ["minecraft:cod", "minecraft:salmon", "minecraft:axolotl"] {
                 assert!(checked(fish, Some("Bubbles")), "{fish} keeps its name");
@@ -7095,18 +7534,20 @@ mod poison_effect_tests {
         let pig_kind = Arc::new(data.types.get("minecraft:pig").unwrap().clone());
         let mut pig = Mob::new(pig_kind, 0.0);
         let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
-        pig.add_effect("poison", 100, 0);
+        let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
+        pig.add_effect(&mut pig_synced, "poison", 100, 0);
         assert_eq!(pig.extra.effects[0].id, "minecraft:poison");
-        let initial_pig_health = pig.health;
+        let initial_pig_health = pig_synced.health();
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
         assert_eq!(
-            pig.health,
+            pig_synced.health(),
             initial_pig_health - 1.0,
             "living mob should take 1.0 damage from poison"
         );
@@ -7115,17 +7556,20 @@ mod poison_effect_tests {
         let zombie_kind = Arc::new(data.types.get("minecraft:zombie").unwrap().clone());
         let mut zombie = Mob::new(zombie_kind, 0.0);
         let mut zombie_base = crate::mobs::living::test_base(&zombie, 2, Vec3::new(0.0, 4.0, 0.0));
-        zombie.add_effect("poison", 100, 0);
-        let initial_zombie_health = zombie.health;
+        let mut zombie_synced = MobSyncedWork::for_mob(&zombie, None);
+        zombie.add_effect(&mut zombie_synced, "poison", 100, 0);
+        let initial_zombie_health = zombie_synced.health();
         tick_effects(
             &mut zombie,
             &mut zombie_base,
+            &mut zombie_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
         assert_eq!(
-            zombie.health, initial_zombie_health,
+            zombie_synced.health(),
+            initial_zombie_health,
             "undead mobs are immune to poison"
         );
     }
@@ -7145,16 +7589,17 @@ mod poison_effect_tests {
         let data = MobTypes::load(&root).unwrap();
         let kind = Arc::new(data.types.get("minecraft:cow").unwrap().clone());
         let mut cow = Mob::new(kind, 0.0);
-        cow.add_effect("absorption", 600, 0);
+        let mut cow_synced = MobSyncedWork::for_mob(&cow, None);
+        cow.add_effect(&mut cow_synced, "absorption", 600, 0);
         assert_eq!(cow.absorption, 4.0);
         // A hit used it up.
         cow.absorption = 0.0;
-        cow.add_effect("absorption", 600, 0);
+        cow.add_effect(&mut cow_synced, "absorption", 600, 0);
         assert_eq!(cow.absorption, 4.0, "the same effect again refills it");
-        cow.add_effect("absorption", 600, 2);
+        cow.add_effect(&mut cow_synced, "absorption", 600, 2);
         assert_eq!(cow.absorption, 12.0);
         cow.absorption = 2.0;
-        cow.add_effect("absorption", 600, 0);
+        cow.add_effect(&mut cow_synced, "absorption", 600, 0);
         assert_eq!(cow.absorption, 4.0, "a weaker one tops it up to its level");
     }
 
@@ -7173,17 +7618,19 @@ mod poison_effect_tests {
         let kind = Arc::new(data.types.get("minecraft:iron_golem").unwrap().clone());
         let mut golem = Mob::new(kind, 0.0);
         let mut golem_base = crate::mobs::living::test_base(&golem, 1, Vec3::new(0.0, 4.0, 0.0));
+        let mut golem_synced = MobSyncedWork::for_mob(&golem, None);
         golem.attrs.max_health = 100.0;
-        golem.health = 60.0;
-        golem.add_effect("instant_health", 6, 32);
+        golem_synced.set_health(60.0);
+        golem.add_effect(&mut golem_synced, "instant_health", 6, 32);
         tick_effects(
             &mut golem,
             &mut golem_base,
+            &mut golem_synced,
             crate::test_resources::server_loop_context(),
             &mut crate::health::TestLevel::new(0).level(),
             None,
         );
-        assert_eq!(golem.health, 64.0);
+        assert_eq!(golem_synced.health(), 64.0);
     }
 
     /// A mob's effects act on it: instant health and harm (inverted for the
@@ -7205,73 +7652,90 @@ mod poison_effect_tests {
             let kind = Arc::new(data.types.get(name).unwrap().clone());
             let mut m = Mob::new(kind, 0.0);
             m.attrs.max_health = 100.0;
-            m.health = 60.0;
             let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
-            (m, base)
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            synced.set_health(60.0);
+            (m, base, synced)
         };
         // instant_health 1 heals 8 a tick, instant_damage 0 hurts 6 once (hit frames).
-        let (mut golem, mut golem_base) = make("minecraft:iron_golem");
-        golem.add_effect("instant_health", 6, 1);
+        let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
+        golem.add_effect(&mut golem_synced, "instant_health", 6, 1);
         tick_effects(
             &mut golem,
             &mut golem_base,
+            &mut golem_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert_eq!(golem.health, 68.0);
-        let (mut golem, mut golem_base) = make("minecraft:iron_golem");
-        golem.add_effect("instant_damage", 6, 0);
+        assert_eq!(golem_synced.health(), 68.0);
+        let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
+        golem.add_effect(&mut golem_synced, "instant_damage", 6, 0);
         tick_effects(
             &mut golem,
             &mut golem_base,
+            &mut golem_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert_eq!(golem.health, 54.0);
+        assert_eq!(golem_synced.health(), 54.0);
         // The undead are healed by harm.
-        let (mut zombie, mut zombie_base) = make("minecraft:zombie");
-        zombie.add_effect("instant_damage", 6, 0);
+        let (mut zombie, mut zombie_base, mut zombie_synced) = make("minecraft:zombie");
+        zombie.add_effect(&mut zombie_synced, "instant_damage", 6, 0);
         tick_effects(
             &mut zombie,
             &mut zombie_base,
+            &mut zombie_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert_eq!(zombie.health, 64.0);
+        assert_eq!(zombie_synced.health(), 64.0);
         // Resistance V (amplifier 4) takes it all, III takes 80%.
-        let (mut golem, mut golem_base) = make("minecraft:iron_golem");
-        golem.health = 100.0;
-        golem.add_effect("resistance", 100, 4);
-        golem.damage(&mut golem_base, level, 5.0, Damage::of(DamageKind::Generic));
-        assert_eq!(golem.health, 100.0);
-        let (mut golem, mut golem_base) = make("minecraft:iron_golem");
-        golem.health = 100.0;
-        golem.add_effect("resistance", 100, 2);
+        let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
+        golem_synced.set_health(100.0);
+        golem.add_effect(&mut golem_synced, "resistance", 100, 4);
         golem.damage(
             &mut golem_base,
+            &mut golem_synced,
+            level,
+            5.0,
+            Damage::of(DamageKind::Generic),
+        );
+        assert_eq!(golem_synced.health(), 100.0);
+        let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
+        golem_synced.set_health(100.0);
+        golem.add_effect(&mut golem_synced, "resistance", 100, 2);
+        golem.damage(
+            &mut golem_base,
+            &mut golem_synced,
             level,
             10.0,
             Damage::of(DamageKind::Generic),
         );
-        assert_eq!(golem.health, 96.0);
+        assert_eq!(golem_synced.health(), 96.0);
         // Absorption II: 8 hearts-halves, 5 damage leaves 3 and costs no health.
-        let (mut golem, mut golem_base) = make("minecraft:iron_golem");
-        golem.health = 100.0;
-        golem.add_effect("absorption", 100, 1);
+        let (mut golem, mut golem_base, mut golem_synced) = make("minecraft:iron_golem");
+        golem_synced.set_health(100.0);
+        golem.add_effect(&mut golem_synced, "absorption", 100, 1);
         assert_eq!(golem.absorption, 8.0);
-        golem.damage(&mut golem_base, level, 5.0, Damage::of(DamageKind::Generic));
-        assert_eq!((golem.health, golem.absorption), (100.0, 3.0));
+        golem.damage(
+            &mut golem_base,
+            &mut golem_synced,
+            level,
+            5.0,
+            Damage::of(DamageKind::Generic),
+        );
+        assert_eq!((golem_synced.health(), golem.absorption), (100.0, 3.0));
         // Slow Falling: gravity floors at 0.01 while falling, not while rising.
-        let (mut pig, mut pig_base) = make("minecraft:pig");
-        let full = pig.effective_gravity(&pig_base);
-        pig.add_effect("slow_falling", 100, 0);
+        let (mut pig, mut pig_base, mut pig_synced) = make("minecraft:pig");
+        let full = pig.effective_gravity(&pig_base, pig_synced.read());
+        pig.add_effect(&mut pig_synced, "slow_falling", 100, 0);
         assert!(full > 0.01);
-        assert_eq!(pig.effective_gravity(&pig_base), 0.01);
+        assert_eq!(pig.effective_gravity(&pig_base, pig_synced.read()), 0.01);
         pig_base.velocity.y = 0.5;
-        assert_eq!(pig.effective_gravity(&pig_base), full);
+        assert_eq!(pig.effective_gravity(&pig_base, pig_synced.read()), full);
     }
 
     #[test]
@@ -7288,41 +7752,46 @@ mod poison_effect_tests {
         let kind = Arc::new(data.types.get("minecraft:pig").unwrap().clone());
         let mut pig = Mob::new(kind, 0.0);
         let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
-        pig.add_effect("invisibility", 4, 0);
+        let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
+        pig.add_effect(&mut pig_synced, "invisibility", 4, 0);
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert!(pig.is_invisible());
-        pig.invisible = false;
+        assert!(pig_synced.invisible());
+        pig_synced.set_invisible(false);
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert!(!pig.is_invisible());
-        pig.add_effect("speed", 10, 0);
+        assert!(!pig_synced.invisible());
+        pig.add_effect(&mut pig_synced, "speed", 10, 0);
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert!(pig.is_invisible());
+        assert!(pig_synced.invisible());
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert!(!pig.is_invisible());
+        assert!(!pig_synced.invisible());
     }
 
     #[test]
@@ -7339,26 +7808,29 @@ mod poison_effect_tests {
         let kind = Arc::new(data.types.get("minecraft:pig").unwrap().clone());
         let mut pig = Mob::new(kind, 0.0);
         let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
-        pig.add_effect("speed", 602, 0);
+        let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
+        pig.add_effect(&mut pig_synced, "speed", 602, 0);
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert!(!pig.is_invisible());
-        pig.invisible = true;
+        assert!(!pig_synced.invisible());
+        pig_synced.set_invisible(true);
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
         assert_eq!(pig.extra.effects[0].duration, 600);
         assert!(
-            !pig.is_invisible(),
+            !pig_synced.invisible(),
             "LivingEntity's periodic effect update clears the manual flag at duration 600"
         );
     }
@@ -7382,7 +7854,8 @@ mod poison_effect_tests {
         let pig_kind = Arc::new(data.types.get("minecraft:pig").unwrap().clone());
         let mut pig = Mob::new(pig_kind.clone(), 0.0);
         let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
-        pig.health = 20.0;
+        let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
+        pig_synced.set_health(20.0);
         pig.extra
             .effects
             .push(crate::mobs::StoredEffect::new("minecraft:poison", 25, 0));
@@ -7394,16 +7867,18 @@ mod poison_effect_tests {
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert_eq!(pig.health, 19.2);
+        assert_eq!(pig_synced.health(), 19.2);
         // `onMobHurt` finds Infested in the same in-place list: the hurt mob
         // leaves a silverfish call in the outbox.
         let spawned = (0..100).any(|seed| {
             let mut pig = Mob::new(pig_kind.clone(), 0.0);
             let mut pig_base = crate::mobs::living::test_base(&pig, 2, Vec3::new(0.0, 4.0, 0.0));
+            let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
             pig.random = sunrise_core::random::LegacyRandom::new(seed);
             pig.extra
                 .effects
@@ -7414,6 +7889,7 @@ mod poison_effect_tests {
             tick_effects(
                 &mut pig,
                 &mut pig_base,
+                &mut pig_synced,
                 crate::test_resources::server_loop_context(),
                 level,
                 None,
@@ -7440,7 +7916,8 @@ mod poison_effect_tests {
         let pig_kind = Arc::new(data.types.get("minecraft:pig").unwrap().clone());
         let mut pig = Mob::new(pig_kind, 0.0);
         let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
-        pig.health = 20.0;
+        let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
+        pig_synced.set_health(20.0);
         pig.extra
             .effects
             .push(crate::mobs::StoredEffect::new("minecraft:poison", 0, 0));
@@ -7448,13 +7925,14 @@ mod poison_effect_tests {
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             &mut test_level.level(),
             None,
         );
         assert!(pig.extra.effects.is_empty());
         // A poison with no remaining duration does not get its first tick either.
-        assert_eq!(pig.health, 20.0);
+        assert_eq!(pig_synced.health(), 20.0);
     }
 
     /// `checkTotemDeathProtection` inside a tick's damage adds the totem's
@@ -7473,6 +7951,7 @@ mod poison_effect_tests {
         let pig_kind = Arc::new(data.types.get("minecraft:pig").unwrap().clone());
         let mut pig = Mob::new(pig_kind, 0.0);
         let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
+        let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
         pig.extra
             .set_main_hand_stack(Some(crate::mobs::totem_tests::totem_with_components()));
         pig.extra.effects.push(crate::mobs::StoredEffect::new(
@@ -7483,11 +7962,12 @@ mod poison_effect_tests {
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
         );
-        assert_eq!(pig.health, 1.0);
+        assert_eq!(pig_synced.health(), 1.0);
         for effect in [
             "minecraft:regeneration",
             "minecraft:absorption",
@@ -7519,12 +7999,14 @@ mod poison_effect_tests {
         let pig_kind = Arc::new(data.types.get("minecraft:pig").unwrap().clone());
         let mut pig = Mob::new(pig_kind, 0.0);
         let mut pig_base = crate::mobs::living::test_base(&pig, 1, Vec3::new(0.0, 4.0, 0.0));
+        let mut pig_synced = MobSyncedWork::for_mob(&pig, None);
         pig.extra
             .effects
             .push(crate::mobs::StoredEffect::new("minecraft:wither", 40, 0));
         tick_effects(
             &mut pig,
             &mut pig_base,
+            &mut pig_synced,
             crate::test_resources::server_loop_context(),
             level,
             None,
@@ -7563,10 +8045,12 @@ mod hit_effect_tests {
             for (kind, _, _) in cases {
                 let mut m = Mob::new(Arc::new(types.types[kind].clone()), 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 let (mut test_level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
                 let level = &mut test_level.level();
                 let mut cx = Cx {
                     base: &mut base,
+                    synced: &mut synced,
                     w,
                     level,
                     events: &mut events,
@@ -7621,10 +8105,12 @@ mod hit_effect_tests {
             easy.difficulty = super::super::spawning::LocalDifficulty::new(1, 18000, 0, 0.0);
             let mut m = Mob::new(Arc::new(types.types["minecraft:cave_spider"].clone()), 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+            let mut synced = MobSyncedWork::for_mob(&m, None);
             let (mut test_level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             let level = &mut test_level.level();
             let mut cx = Cx {
                 base: &mut base,
+                synced: &mut synced,
                 w: &easy,
                 level,
                 events: &mut events,
@@ -7666,11 +8152,13 @@ mod attack_sound_tests {
         let mut heard = Vec::new();
         let ran = with_test_world(&[], |w, types| {
             let mut m = Mob::new(Arc::new(types.types[kind].clone()), 0.0);
-            m.silent = silent;
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            synced.set_silent(silent);
             let (mut test_level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             let mut cx = Cx {
                 base: &mut base,
+                synced: &mut synced,
                 w,
                 level: &mut test_level.level(),
                 events: &mut events,
@@ -7734,13 +8222,20 @@ mod same_vehicle_push_tests {
                 0.0,
             );
             let horse_base = crate::mobs::living::test_base(&horse, 1, Vec3::ZERO);
+            let mut horse_synced = MobSyncedWork::for_mob(&horse, None);
             horse.extra.set_slot_id(
                 sunrise_items::equipment::HEAD,
                 Some("minecraft:iron_helmet".into()),
             );
             let mut events = Vec::new();
             for _ in 0..1000 {
-                burn_undead(&mut horse, &horse_base, &world, &mut events);
+                burn_undead(
+                    &mut horse,
+                    &horse_base,
+                    &mut horse_synced,
+                    &world,
+                    &mut events,
+                );
             }
             assert!(horse.fire_ticks > 0);
             assert!(events.is_empty());
@@ -7749,7 +8244,13 @@ mod same_vehicle_push_tests {
                 .extra
                 .set_body(Some("minecraft:leather_horse_armor".into()));
             for _ in 0..1000 {
-                burn_undead(&mut horse, &horse_base, &world, &mut events);
+                burn_undead(
+                    &mut horse,
+                    &horse_base,
+                    &mut horse_synced,
+                    &world,
+                    &mut events,
+                );
             }
             assert_eq!(horse.fire_ticks, 0);
             assert!(
@@ -7791,9 +8292,10 @@ mod same_vehicle_push_tests {
                 let mob = |name: &str| {
                     let m = Mob::new(std::sync::Arc::new(types.types[name].clone()), 0.0);
                     let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
-                    (m, base)
+                    let synced = MobSyncedWork::for_mob(&m, None);
+                    (m, base, synced)
                 };
-                let (mut zombie, _) = mob("minecraft:zombie");
+                let (mut zombie, _, _) = mob("minecraft:zombie");
                 assert!(zombie.equipment_stacks().iter().all(Option::is_none));
                 zombie
                     .extra
@@ -7812,7 +8314,7 @@ mod same_vehicle_push_tests {
                     "minecraft:iron_boots"
                 );
                 assert_eq!(worn.iter().flatten().count(), 2);
-                let (mut horse, _) = mob("minecraft:horse");
+                let (mut horse, _, _) = mob("minecraft:horse");
                 horse
                     .extra
                     .set_body(Some(std::sync::Arc::from("minecraft:iron_horse_armor")));
@@ -7849,26 +8351,36 @@ mod same_vehicle_push_tests {
                     let mob = |id: u32, name: &str, at: Vec3| {
                         let m = Mob::new(std::sync::Arc::new(types.types[name].clone()), 0.0);
                         let base = crate::mobs::living::test_base(&m, id, at);
-                        (m, base)
+                        let synced = MobSyncedWork::for_mob(&m, None);
+                        (m, base, synced)
                     };
-                    let (camel, camel_base) = mob(1, "minecraft:camel", Vec3::new(0.5, 64.0, 0.5));
-                    let (husk, husk_base) = mob(2, "minecraft:husk", Vec3::new(0.5, 65.5, 1.0));
-                    riders.push(husk.seen(&husk_base, &rides, None, &crate::items::Items::empty()));
+                    let (camel, camel_base, camel_synced) =
+                        mob(1, "minecraft:camel", Vec3::new(0.5, 64.0, 0.5));
+                    let (husk, husk_base, husk_synced) =
+                        mob(2, "minecraft:husk", Vec3::new(0.5, 65.5, 1.0));
+                    riders.push(husk.seen(
+                        &husk_base,
+                        husk_synced.read(),
+                        &rides,
+                        None,
+                        &crate::items::Items::empty(),
+                    ));
                     if zombie_too {
-                        let (zombie, zombie_base) =
+                        let (zombie, zombie_base, zombie_synced) =
                             mob(3, "minecraft:zombie", Vec3::new(0.5, 64.0, 0.0));
                         riders.push(zombie.seen(
                             &zombie_base,
+                            zombie_synced.read(),
                             &rides,
                             None,
                             &crate::items::Items::empty(),
                         ));
                     }
-                    out = Some((camel, camel_base));
+                    out = Some((camel, camel_base, camel_synced));
                 }),
                 "vanilla data is missing"
             );
-            let (mut camel, mut camel_base) = out?;
+            let (mut camel, mut camel_base, mut camel_synced) = out?;
             let mut events = Vec::new();
             assert!(
                 with_test_world(&riders, |w, _| {
@@ -7876,7 +8388,14 @@ mod same_vehicle_push_tests {
                         rides: &rides,
                         ..w.clone()
                     };
-                    push_entities(&mut camel, &mut camel_base, &w, level, &mut events)
+                    push_entities(
+                        &mut camel,
+                        &mut camel_base,
+                        &mut camel_synced,
+                        &w,
+                        level,
+                        &mut events,
+                    )
                 }),
                 "vanilla data is missing"
             );
@@ -7909,22 +8428,31 @@ mod same_vehicle_push_tests {
             let make = |id, name: &str, x| {
                 let m = Mob::new(std::sync::Arc::new(types.types[name].clone()), 0.0);
                 let base = crate::mobs::living::test_base(&m, id, Vec3::new(x, 64.0, 0.5));
-                (m, base)
+                let synced = MobSyncedWork::for_mob(&m, None);
+                (m, base, synced)
             };
-            let (mut villager, villager_base) = make(1, "minecraft:villager", 0.5);
+            let (mut villager, villager_base, villager_synced) = make(1, "minecraft:villager", 0.5);
             villager.extra.ints[1] = 1;
-            pair = Some(((villager, villager_base), make(2, "minecraft:cow", 0.9)));
+            pair = Some((
+                (villager, villager_base, villager_synced),
+                make(2, "minecraft:cow", 0.9),
+            ));
         });
         // Without the vanilla data under .local/sunrise-client the world
         // cannot be built: the test has nothing to check.
         assert!(ran, "vanilla data is missing");
-        let Some(((mut villager, mut villager_base), (mut cow, mut cow_base))) = pair else {
+        let Some((
+            (mut villager, mut villager_base, mut villager_synced),
+            (mut cow, mut cow_base, mut cow_synced),
+        )) = pair
+        else {
             return;
         };
         let mut events = Vec::new();
         let ran = with_test_world(
             &[villager.seen(
                 &villager_base,
+                villager_synced.read(),
                 &crate::mobs::EmptyRides,
                 None,
                 &crate::items::Items::empty(),
@@ -7933,6 +8461,7 @@ mod same_vehicle_push_tests {
                 push_entities(
                     &mut cow,
                     &mut cow_base,
+                    &mut cow_synced,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut events,
@@ -7948,6 +8477,7 @@ mod same_vehicle_push_tests {
         let ran = with_test_world(
             &[cow.seen(
                 &cow_base,
+                cow_synced.read(),
                 &crate::mobs::EmptyRides,
                 None,
                 &crate::items::Items::empty(),
@@ -7956,6 +8486,7 @@ mod same_vehicle_push_tests {
                 push_entities(
                     &mut villager,
                     &mut villager_base,
+                    &mut villager_synced,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut events,
@@ -7983,22 +8514,25 @@ mod same_vehicle_push_tests {
             let make = |id, name: &str, x| {
                 let m = Mob::new(std::sync::Arc::new(types.types[name].clone()), 0.0);
                 let base = crate::mobs::living::test_base(&m, id, Vec3::new(x, 64.0, 0.5));
-                (m, base)
+                let synced = MobSyncedWork::for_mob(&m, None);
+                (m, base, synced)
             };
-            let (mut fox, fox_base) = make(1, "minecraft:fox", 0.5);
+            let (mut fox, fox_base, fox_synced) = make(1, "minecraft:fox", 0.5);
             fox.extra.ints[0] |= super::super::fox::SLEEPING;
-            pair = Some(((fox, fox_base), make(2, "minecraft:cow", 0.9)));
+            pair = Some(((fox, fox_base, fox_synced), make(2, "minecraft:cow", 0.9)));
         });
         // Without the vanilla data under .local/sunrise-client the world
         // cannot be built: the test has nothing to check.
         assert!(ran, "vanilla data is missing");
-        let Some(((mut fox, fox_base), (mut cow, mut cow_base))) = pair else {
+        let Some(((mut fox, fox_base, fox_synced), (mut cow, mut cow_base, mut cow_synced))) = pair
+        else {
             return;
         };
         let mut events = Vec::new();
         let ran = with_test_world(
             &[fox.seen(
                 &fox_base,
+                fox_synced.read(),
                 &crate::mobs::EmptyRides,
                 None,
                 &crate::items::Items::empty(),
@@ -8007,6 +8541,7 @@ mod same_vehicle_push_tests {
                 push_entities(
                     &mut cow,
                     &mut cow_base,
+                    &mut cow_synced,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut events,
@@ -8023,6 +8558,7 @@ mod same_vehicle_push_tests {
         let ran = with_test_world(
             &[fox.seen(
                 &fox_base,
+                fox_synced.read(),
                 &crate::mobs::EmptyRides,
                 None,
                 &crate::items::Items::empty(),
@@ -8031,6 +8567,7 @@ mod same_vehicle_push_tests {
                 push_entities(
                     &mut cow,
                     &mut cow_base,
+                    &mut cow_synced,
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut events,
@@ -8062,7 +8599,8 @@ mod same_vehicle_push_tests {
                     let mob = |id: u32, name: &str, at: Vec3| {
                         let m = Mob::new(std::sync::Arc::new(types.types[name].clone()), 0.0);
                         let base = crate::mobs::living::test_base(&m, id, at);
-                        (m, base)
+                        let synced = MobSyncedWork::for_mob(&m, None);
+                        (m, base, synced)
                     };
                     let horse = mob(1, "minecraft:horse", Vec3::new(0.5, 64.0, 0.5));
                     let cow = mob(2, "minecraft:cow", Vec3::new(1.4, 64.0, 0.5));
@@ -8084,19 +8622,34 @@ mod same_vehicle_push_tests {
                 })
                 .collect()
         };
-        let Some(((mut horse, mut horse_base), (cow, cow_base))) = pair() else {
+        let Some(((mut horse, mut horse_base, mut horse_synced), (cow, cow_base, cow_synced))) =
+            pair()
+        else {
             return;
         };
         let mut events = Vec::new();
         assert!(
             with_test_world(
-                &[cow.seen(&cow_base, &ridden, None, &crate::items::Items::empty())],
+                &[cow.seen(
+                    &cow_base,
+                    cow_synced.read(),
+                    &ridden,
+                    None,
+                    &crate::items::Items::empty()
+                )],
                 |w, _| {
                     let w = MobWorld {
                         rides: &ridden,
                         ..w.clone()
                     };
-                    push_entities(&mut horse, &mut horse_base, &w, level, &mut events)
+                    push_entities(
+                        &mut horse,
+                        &mut horse_base,
+                        &mut horse_synced,
+                        &w,
+                        level,
+                        &mut events,
+                    )
                 }
             ),
             "vanilla data is missing"
@@ -8108,17 +8661,31 @@ mod same_vehicle_push_tests {
             "the cow pushes the ridden horse"
         );
 
-        let ((horse, horse_base), (mut cow, mut cow_base)) = pair().unwrap();
+        let ((horse, horse_base, horse_synced), (mut cow, mut cow_base, mut cow_synced)) =
+            pair().unwrap();
         let mut events = Vec::new();
         assert!(
             with_test_world(
-                &[horse.seen(&horse_base, &ridden, None, &crate::items::Items::empty())],
+                &[horse.seen(
+                    &horse_base,
+                    horse_synced.read(),
+                    &ridden,
+                    None,
+                    &crate::items::Items::empty()
+                )],
                 |w, _| {
                     let w = MobWorld {
                         rides: &ridden,
                         ..w.clone()
                     };
-                    push_entities(&mut cow, &mut cow_base, &w, level, &mut events)
+                    push_entities(
+                        &mut cow,
+                        &mut cow_base,
+                        &mut cow_synced,
+                        &w,
+                        level,
+                        &mut events,
+                    )
                 },
             ),
             "vanilla data is missing"
@@ -8134,17 +8701,26 @@ mod same_vehicle_push_tests {
             "a ridden horse is not pushable"
         );
 
-        let ((horse, horse_base), (mut cow, mut cow_base)) = pair().unwrap();
+        let ((horse, horse_base, horse_synced), (mut cow, mut cow_base, mut cow_synced)) =
+            pair().unwrap();
         let mut events = Vec::new();
         assert!(
             with_test_world(
                 &[horse.seen(
                     &horse_base,
+                    horse_synced.read(),
                     &crate::mobs::EmptyRides,
                     None,
                     &crate::items::Items::empty()
                 )],
-                |w, _| push_entities(&mut cow, &mut cow_base, w, level, &mut events),
+                |w, _| push_entities(
+                    &mut cow,
+                    &mut cow_base,
+                    &mut cow_synced,
+                    w,
+                    level,
+                    &mut events
+                ),
             ),
             "vanilla data is missing"
         );
@@ -8172,14 +8748,20 @@ mod warden_push_tests {
                 let mob = |id, kind: &str, x| {
                     let m = Mob::new(std::sync::Arc::new(types.types[kind].clone()), 0.0);
                     let base = crate::mobs::living::test_base(&m, id, Vec3::new(x, 64.0, 0.5));
-                    (m, base)
+                    let synced = MobSyncedWork::for_mob(&m, None);
+                    (m, base, synced)
                 };
                 for pose in [Pose::Emerging, Pose::Digging, Pose::Standing] {
-                    let (mut warden, mut warden_base) = mob(1, "minecraft:warden", 0.5);
+                    let (mut warden, mut warden_base, mut warden_synced) =
+                        mob(1, "minecraft:warden", 0.5);
                     set_pose(&mut warden, pose);
                     let standing = pose == Pose::Standing;
                     assert_eq!(
-                        warden.pushable(warden_base.id.get(), &crate::mobs::EmptyRides),
+                        warden.pushable(
+                            warden_synced.read(),
+                            warden_base.id.get(),
+                            &crate::mobs::EmptyRides
+                        ),
                         standing,
                         "{pose:?}"
                     );
@@ -8187,6 +8769,7 @@ mod warden_push_tests {
                         warden
                             .seen(
                                 &warden_base,
+                                warden_synced.read(),
                                 &crate::mobs::EmptyRides,
                                 None,
                                 &crate::items::Items::empty()
@@ -8197,9 +8780,10 @@ mod warden_push_tests {
                     );
 
                     // The warden's tick: an overlapping mob must not move it.
-                    let (mut cow, mut cow_base) = mob(2, "minecraft:cow", 1.0);
+                    let (mut cow, mut cow_base, mut cow_synced) = mob(2, "minecraft:cow", 1.0);
                     let others = [cow.seen(
                         &cow_base,
+                        cow_synced.read(),
                         &crate::mobs::EmptyRides,
                         None,
                         &crate::items::Items::empty(),
@@ -8207,7 +8791,14 @@ mod warden_push_tests {
                     let mut w = world.clone();
                     w.others = &others;
                     let mut events = Vec::new();
-                    push_entities(&mut warden, &mut warden_base, &w, level, &mut events);
+                    push_entities(
+                        &mut warden,
+                        &mut warden_base,
+                        &mut warden_synced,
+                        &w,
+                        level,
+                        &mut events,
+                    );
                     assert_eq!(warden_base.velocity.x != 0.0, standing, "mob: {pose:?}");
                     // Non-pushable is not an early return: it still pushes others.
                     assert!(events.iter().any(|e| matches!(
@@ -8221,13 +8812,21 @@ mod warden_push_tests {
                     // The other mob's tick: the warden's Seen must exclude it.
                     let others = [warden.seen(
                         &warden_base,
+                        warden_synced.read(),
                         &crate::mobs::EmptyRides,
                         None,
                         &crate::items::Items::empty(),
                     )];
                     w.others = &others;
                     events.clear();
-                    push_entities(&mut cow, &mut cow_base, &w, level, &mut events);
+                    push_entities(
+                        &mut cow,
+                        &mut cow_base,
+                        &mut cow_synced,
+                        &w,
+                        level,
+                        &mut events,
+                    );
                     let pushes_warden = events.iter().any(|e| {
                         matches!(
                             e,
@@ -8244,7 +8843,14 @@ mod warden_push_tests {
                     w.player = Some(test_player(Vec3::new(1.0, 64.0, 0.5)));
                     warden_base.velocity = Vec3::ZERO;
                     events.clear();
-                    push_entities(&mut warden, &mut warden_base, &w, level, &mut events);
+                    push_entities(
+                        &mut warden,
+                        &mut warden_base,
+                        &mut warden_synced,
+                        &w,
+                        level,
+                        &mut events,
+                    );
                     assert_eq!(warden_base.velocity.x != 0.0, standing, "player: {pose:?}");
                 }
             }),
@@ -8261,12 +8867,13 @@ mod ridden_tests {
     /// #2920: a saddled horse ridden forward, ticked on the server; with
     /// `client` its rider's client moves it (`travelRidden` without
     /// `canSimulateMovement`): it only turns to the rider's look and stops.
-    fn ridden(client: bool) -> Option<(Mob, EntityBase)> {
+    fn ridden(client: bool) -> Option<(Mob, EntityBase, MobSyncedWork)> {
         let mut out = None;
         with_test_world(&[], |w, types| {
             let kind = std::sync::Arc::new(types.types["minecraft:horse"].clone());
             let mut m = Mob::new(kind, 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+            let mut synced = MobSyncedWork::for_mob(&m, None);
             m.set_saddle(Some(crate::items::ItemStack::new("minecraft:saddle", 1)));
             m.persistent = true;
             m.rider = Some(super::super::equine::Rider {
@@ -8278,9 +8885,18 @@ mod ridden_tests {
             let (mut test_level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             let level = &mut test_level.level();
             for _ in 0..5 {
-                tick(&mut m, &mut base, w, level, &mut events);
+                tick(
+                    &mut MobTurn {
+                        mob: &mut m,
+                        base: &mut base,
+                        synced: &mut synced,
+                    },
+                    w,
+                    level,
+                    &mut events,
+                );
             }
-            out = Some((m, base));
+            out = Some((m, base, synced));
         });
         out
     }
@@ -8288,7 +8904,7 @@ mod ridden_tests {
     #[test]
     #[ignore = "daily"]
     fn the_server_leaves_a_horse_to_its_riders_client() {
-        let Some((_, moved_base)) = ridden(false) else {
+        let Some((_, moved_base, _)) = ridden(false) else {
             return;
         };
         // The host's own ride: the horse walks west and falls through the air.
@@ -8298,7 +8914,7 @@ mod ridden_tests {
             "{:?}",
             moved_base.position()
         );
-        let (held, held_base) = ridden(true).unwrap();
+        let (held, held_base, _) = ridden(true).unwrap();
         assert_eq!(held_base.position(), Vec3::new(0.5, 64.0, 0.5));
         assert_eq!(held_base.velocity, Vec3::ZERO);
         assert_eq!(held.yaw, 90.0, "tickRidden still turns it");
@@ -8348,14 +8964,14 @@ mod bed_wake_tests {
             .into_iter()
             .collect();
             let input = sunrise_core::nbt::parse_snbt(r#"{id:"minecraft:villager",Pos:[0.5d,64.5625d,0.5d],Health:20f,NoAI:1b,NoGravity:1b,PersistenceRequired:1b,sleeping_pos:[I;0,64,0],Motion:[0d,0d,0d]}"#).unwrap().0;
-            let (mut loaded_base, mut loaded) =
+            let (mut loaded_base, mut loaded, mut loaded_synced) =
                 crate::entity_nbt::mob_from_nbt(&input, &types, 233, Some(w.registry)).unwrap();
             assert_eq!(
                 loaded_base.position(),
                 Vec3::new(0.5, 64.5625, 0.5),
                 "loading alone must not perform the first-tick correction"
             );
-            assert!(loaded.first_tick && loaded.no_ai && loaded.no_gravity);
+            assert!(loaded.first_tick && loaded_synced.no_ai() && loaded_synced.no_gravity());
             assert!(super::super::villager::sleeping(&loaded));
             assert_eq!(
                 super::super::villager::sleeping_pos(&loaded),
@@ -8374,12 +8990,13 @@ mod bed_wake_tests {
                         .to_vec(),
                 ),
             );
-            let (mut awake_base, mut awake) =
+            let (mut awake_base, mut awake, mut awake_synced) =
                 crate::entity_nbt::mob_from_nbt(&awake_input, &types, 234, Some(w.registry))
                     .unwrap();
             let mut normal = awake.clone();
             let mut normal_base =
                 crate::mobs::living::test_base(&normal, 235, awake_base.position());
+            let mut normal_synced = awake_synced.clone();
             let mut normal_events = Vec::new();
             assert!(super::super::villager::start_sleeping(
                 &mut normal,
@@ -8401,6 +9018,7 @@ mod bed_wake_tests {
             for n in 1..=2 {
                 assert!(loaded.tick(
                     &mut loaded_base,
+                    &mut loaded_synced,
                     w,
                     &mut fixture.level(),
                     &mut loaded_events
@@ -8413,16 +9031,23 @@ mod bed_wake_tests {
                     "actual loaded sleeper at tick {n}"
                 );
                 assert_eq!(loaded_base.velocity, Vec3::ZERO);
-                assert_eq!(loaded.health, 20.0);
+                assert_eq!(loaded_synced.health(), 20.0);
                 assert_eq!(
                     super::super::villager::sleeping_pos(&loaded),
                     Some([0, 64, 0])
                 );
-                assert!(awake.tick(&mut awake_base, w, &mut fixture.level(), &mut Vec::new()));
+                assert!(awake.tick(
+                    &mut awake_base,
+                    &mut awake_synced,
+                    w,
+                    &mut fixture.level(),
+                    &mut Vec::new()
+                ));
                 assert_eq!(awake_base.position(), Vec3::new(5.5, 64.0, 5.5));
                 assert!(!super::super::villager::sleeping(&awake));
                 assert!(normal.tick(
                     &mut normal_base,
+                    &mut normal_synced,
                     w,
                     &mut fixture.level(),
                     &mut normal_events
@@ -8448,7 +9073,8 @@ mod bed_wake_tests {
             let kind = std::sync::Arc::new(types.types["minecraft:villager"].clone());
             let mut m = Mob::new(kind, 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
-            m.no_ai = true;
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            synced.set_no_ai(true);
             let mut events = Vec::new();
             // The empty world is all air: the "bed" it lies in is gone.
             assert!(super::super::villager::start_sleeping(
@@ -8460,7 +9086,16 @@ mod bed_wake_tests {
             ));
             let mut test_level = crate::health::TestLevel::new(0);
             let level = &mut test_level.level();
-            tick(&mut m, &mut base, w, level, &mut events);
+            tick(
+                &mut MobTurn {
+                    mob: &mut m,
+                    base: &mut base,
+                    synced: &mut synced,
+                },
+                w,
+                level,
+                &mut events,
+            );
             out = Some(m);
         });
         out
@@ -8482,21 +9117,22 @@ mod turtle_ambient_tests {
     use super::*;
     use std::sync::Arc;
 
-    fn turtle() -> (Mob, EntityBase) {
+    fn turtle() -> (Mob, EntityBase, MobSyncedWork) {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:turtle".into();
         k.species = Species::Turtle;
         let m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
-        (m, base)
+        let synced = MobSyncedWork::for_mob(&m, None);
+        (m, base, synced)
     }
 
     /// `Turtle.getAmbientSound`: land ambient only for an adult on the ground
     /// and out of water.
     #[test]
     fn a_turtle_is_silent_in_water_in_the_air_and_as_a_baby() {
-        let (mut m, _base) = turtle();
+        let (mut m, _base, _) = turtle();
         m.ground.on_ground = true;
         assert!(!turtle_ambient_silent(&m));
         m.ground.on_ground = false;
@@ -8531,28 +9167,35 @@ mod feed_tests {
             let kind = Arc::new(data.types.get(id).unwrap().clone());
             let mut m = Mob::new(kind, 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.0, 4.0, 0.0));
+            let mut synced = MobSyncedWork::for_mob(&m, None);
             m.extra.tame = true;
             m.extra.age = -24000;
-            assert!(takes_food(&m), "{id}: a tamed baby takes its food");
             assert!(
-                feed_animal(&mut m, &mut base, level.random(), None).is_some(),
+                takes_food(&m, synced.read()),
+                "{id}: a tamed baby takes its food"
+            );
+            assert!(
+                feed_animal(&mut m, &mut base, &mut synced, level.random(), None).is_some(),
                 "{id}"
             );
             // getSpeedUpSecondsWhenFeeding(24000): a tenth of 1200 seconds.
             assert_eq!(m.extra.age, -24000 + 120 * 20, "{id}: grew a tenth");
             assert_eq!(m.extra.in_love, 0, "{id}: a baby does not fall in love");
 
-            m.extra.age_locked = true;
-            assert!(!takes_food(&m), "{id}: an age-locked baby cannot grow");
-            m.extra.age_locked = false;
+            synced.set_age_locked(true);
+            assert!(
+                !takes_food(&m, synced.read()),
+                "{id}: an age-locked baby cannot grow"
+            );
+            synced.set_age_locked(false);
 
             m.extra.age = 0;
-            assert!(takes_food(&m), "{id}: an adult can breed");
+            assert!(takes_food(&m, synced.read()), "{id}: an adult can breed");
             m.extra.in_love = 600;
-            assert!(!takes_food(&m), "{id}: already in love");
+            assert!(!takes_food(&m, synced.read()), "{id}: already in love");
             m.extra.in_love = 0;
             m.extra.age = 6000;
-            assert!(!takes_food(&m), "{id}: breeding cooldown");
+            assert!(!takes_food(&m, synced.read()), "{id}: breeding cooldown");
         }
     }
 
@@ -8571,19 +9214,42 @@ mod feed_tests {
             let mut m = Mob::new(kind, 0.0);
             m.extra.age = age;
             let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
-            (m, base)
+            let synced = MobSyncedWork::for_mob(&m, None);
+            (m, base, synced)
         };
         let mut level = crate::health::TestLevel::new(0);
-        let (mut frog, mut frog_base) = mob("minecraft:frog", Species::Frog, -24_000);
+        let (mut frog, mut frog_base, mut frog_synced) =
+            mob("minecraft:frog", Species::Frog, -24_000);
         assert!(!frog.is_baby());
-        assert!(!takes_food(&frog), "a frog is never a baby");
-        assert!(feed_animal(&mut frog, &mut frog_base, level.random(), None).is_none());
+        assert!(
+            !takes_food(&frog, frog_synced.read()),
+            "a frog is never a baby"
+        );
+        assert!(
+            feed_animal(
+                &mut frog,
+                &mut frog_base,
+                &mut frog_synced,
+                level.random(),
+                None
+            )
+            .is_none()
+        );
         assert_eq!(frog.extra.age, -24_000, "it does not grow");
 
-        let (mut cow, mut cow_base) = mob("minecraft:cow", Species::Cow, -24_000);
+        let (mut cow, mut cow_base, mut cow_synced) = mob("minecraft:cow", Species::Cow, -24_000);
         assert!(cow.is_baby());
-        assert!(takes_food(&cow));
-        assert!(feed_animal(&mut cow, &mut cow_base, level.random(), None).is_some());
+        assert!(takes_food(&cow, cow_synced.read()));
+        assert!(
+            feed_animal(
+                &mut cow,
+                &mut cow_base,
+                &mut cow_synced,
+                level.random(),
+                None
+            )
+            .is_some()
+        );
         assert_eq!(cow.extra.age, -24_000 + 120 * 20, "it grows a tenth");
     }
 
@@ -8603,20 +9269,27 @@ mod feed_tests {
         let kind = Arc::new(data.types.get("minecraft:turtle").unwrap().clone());
         let mut m = Mob::new(kind, 0.0);
         let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.0, 4.0, 0.0));
+        let mut synced = MobSyncedWork::for_mob(&m, None);
         m.extra.age = 0;
 
         m.extra.flag = true;
         assert!(crate::mobs::turtle::has_egg(&m));
-        assert!(!takes_food(&m), "an egg-carrying turtle refuses its food");
         assert!(
-            feed_animal(&mut m, &mut base, level.random(), None).is_none(),
+            !takes_food(&m, synced.read()),
+            "an egg-carrying turtle refuses its food"
+        );
+        assert!(
+            feed_animal(&mut m, &mut base, &mut synced, level.random(), None).is_none(),
             "and does not enter love mode"
         );
         assert_eq!(m.extra.in_love, 0);
 
         m.extra.flag = false;
-        assert!(takes_food(&m), "a turtle without an egg takes it");
-        assert!(feed_animal(&mut m, &mut base, level.random(), None).is_some());
+        assert!(
+            takes_food(&m, synced.read()),
+            "a turtle without an egg takes it"
+        );
+        assert!(feed_animal(&mut m, &mut base, &mut synced, level.random(), None).is_some());
         assert_eq!(m.extra.in_love, 600);
     }
 }
@@ -8626,22 +9299,28 @@ mod forgiveness_tests {
     use super::*;
     use std::sync::Arc;
 
-    fn mob(species: Species) -> (Mob, EntityBase) {
+    fn mob(species: Species) -> (Mob, EntityBase, MobSyncedWork) {
         let mut t = (*crate::mobs::sensor_scan_tests::kind()).clone();
         t.species = species;
         let m = Mob::new(Arc::new(t), 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
-        (m, base)
+        let synced = MobSyncedWork::for_mob(&m, None);
+        (m, base, synced)
     }
 
     #[test]
     fn forgiveness_keeps_cancelled_target_but_ends_anger() {
-        let (mut golem, golem_base) = mob(Species::IronGolem);
+        let (mut golem, golem_base, golem_synced) = mob(Species::IronGolem);
         golem.extra.angry_at = Some(Who::Player);
         golem.extra.anger = 300;
         golem.ai.target = Some(Who::Player);
         assert!(forgives_dead_player(&golem));
-        forgive_dead_player_with_change(&mut golem, &golem_base, super::super::TargetChange::Keep);
+        forgive_dead_player_with_change(
+            &mut golem,
+            &golem_base,
+            golem_synced.read(),
+            super::super::TargetChange::Keep,
+        );
         assert_eq!(golem.ai.target, Some(Who::Player));
         assert_eq!(golem.extra.anger, 0);
 
@@ -8649,6 +9328,7 @@ mod forgiveness_tests {
         forgive_dead_player_with_change(
             &mut golem,
             &golem_base,
+            golem_synced.read(),
             super::super::TargetChange::Set(Some(Who::Mob(7))),
         );
         assert_eq!(golem.ai.target, Some(Who::Mob(7)));
@@ -8661,14 +9341,17 @@ mod forgiveness_tests {
             let mut world = world.clone();
             world.player = Some(crate::mobs::world::test_player(Vec3::new(1.0, 0.0, 0.0)));
             world.difficulty = super::super::spawning::LocalDifficulty::new(0, 18000, 0, 0.0);
-            let (mut golem, mut golem_base) = mob(Species::IronGolem);
+            let (mut golem, mut golem_base, mut golem_synced) = mob(Species::IronGolem);
             golem.ai.target = Some(Who::Player);
             golem.extra.anger = 300;
             golem.ai.last_hurt_by = Some(Who::Player);
             let mut events = Vec::new();
             tick(
-                &mut golem,
-                &mut golem_base,
+                &mut MobTurn {
+                    mob: &mut golem,
+                    base: &mut golem_base,
+                    synced: &mut golem_synced,
+                },
                 &world,
                 &mut crate::health::TestLevel::new(0).level(),
                 &mut events,
@@ -8691,14 +9374,14 @@ mod forgiveness_tests {
     #[test]
     fn a_target_anger_at_the_dying_player_ends() {
         for species in [Species::Enderman, Species::ZombifiedPiglin] {
-            let (mut m, base) = mob(species);
+            let (mut m, base, _) = mob(species);
             m.ai.target = Some(Who::Player);
             m.ai.last_hurt_by = Some(Who::Player);
             forgive_dead_player(&mut m, &base);
             assert_eq!(m.ai.target, None, "{species:?}");
             assert_eq!(m.ai.last_hurt_by, None, "{species:?}");
             // Anger at something else is not the dying player's to end.
-            let (mut m, base) = mob(species);
+            let (mut m, base, _) = mob(species);
             m.ai.target = Some(Who::Mob(7));
             forgive_dead_player(&mut m, &base);
             assert_eq!(m.ai.target, Some(Who::Mob(7)), "{species:?}");
@@ -8711,7 +9394,7 @@ mod forgiveness_tests {
     #[test]
     fn an_iron_golems_timer_and_target_end_together() {
         for target in [Some(Who::Player), None] {
-            let (mut golem, golem_base) = mob(Species::IronGolem);
+            let (mut golem, golem_base, _) = mob(Species::IronGolem);
             golem.extra.anger = 300;
             golem.extra.angry_at = Some(Who::Player);
             golem.ai.target = target;
@@ -8723,7 +9406,7 @@ mod forgiveness_tests {
             assert_eq!(golem.ai.last_hurt_by, None, "{target:?}");
         }
 
-        let (mut golem, golem_base) = mob(Species::IronGolem);
+        let (mut golem, golem_base, _) = mob(Species::IronGolem);
         golem.extra.anger = 300;
         golem.extra.angry_at = Some(Who::Mob(7));
         golem.ai.target = Some(Who::Mob(7));
@@ -8777,9 +9460,10 @@ mod villager_ambient_tests {
     ) -> Option<&'static str> {
         let mut m = Mob::new(std::sync::Arc::new(types.types[kind].clone()), 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let synced = MobSyncedWork::for_mob(&m, None);
         setup(&mut m);
         let mut events = Vec::new();
-        play_ambient(&mut m, &base, w, &mut events);
+        play_ambient(&mut m, &base, synced.read(), w, &mut events);
         events.into_iter().find_map(|e| match e {
             MobEvent::Sound(s, ..) => Some(s),
             _ => None,
@@ -8841,9 +9525,10 @@ mod fox_screech_tests {
         let kind = std::sync::Arc::new(types.types["minecraft:fox"].clone());
         let mut m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let synced = MobSyncedWork::for_mob(&m, None);
         let mut events = Vec::new();
         for _ in 0..200 {
-            play_ambient(&mut m, &base, w, &mut events);
+            play_ambient(&mut m, &base, synced.read(), w, &mut events);
         }
         events
             .into_iter()
@@ -8944,16 +9629,20 @@ mod age_up_tests {
                     let mut m = Mob::new(kind, 0.0);
                     let mut base =
                         crate::mobs::living::test_base(&m, 1, Vec3::new(4.0, 220.0, 4.0));
-                    m.no_ai = no_ai;
-                    m.no_gravity = true;
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
+                    synced.set_no_ai(no_ai);
+                    synced.set_no_gravity(true);
                     m.persistent = true;
                     m.extra.ints[1] = 1;
                     let ext = super::super::villager::ext_mut(&mut m);
                     ext.sleeping_pos = Some([4, 220, 4]);
                     ext.may_continue_sleeping = Some(may_continue);
                     tick(
-                        &mut m,
-                        &mut base,
+                        &mut MobTurn {
+                            mob: &mut m,
+                            base: &mut base,
+                            synced: &mut synced,
+                        },
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut Vec::new(),
@@ -8994,11 +9683,18 @@ mod age_up_tests {
                             let mut m = Mob::new(kind, 0.0);
                             let mut base =
                                 crate::mobs::living::test_base(&m, 1, Vec3::new(4.0, 220.0, 4.0));
-                            m.no_ai = no_ai;
-                            m.no_gravity = true;
+                            let mut synced = MobSyncedWork::for_mob(&m, None);
+                            synced.set_no_ai(no_ai);
+                            synced.set_no_gravity(true);
                             m.persistent = true;
-                            m.extra.age_locked = locked;
-                            super::super::finalize::set_age(&mut m, &mut base, age, None);
+                            synced.set_age_locked(locked);
+                            super::super::finalize::set_age(
+                                &mut m,
+                                &mut base,
+                                &mut synced,
+                                age,
+                                None,
+                            );
                             let (mut test_level, mut events) =
                                 (crate::health::TestLevel::new(0), Vec::new());
                             let level = &mut test_level.level();
@@ -9013,7 +9709,16 @@ mod age_up_tests {
                             for (elapsed, expected_age) in expected.into_iter().enumerate() {
                                 let previous_age = m.extra.age;
                                 let previous_position = base.position();
-                                tick(&mut m, &mut base, w, level, &mut events);
+                                tick(
+                                    &mut MobTurn {
+                                        mob: &mut m,
+                                        base: &mut base,
+                                        synced: &mut synced,
+                                    },
+                                    w,
+                                    level,
+                                    &mut events,
+                                );
                                 assert_eq!(
                                     m.extra.age,
                                     expected_age,
@@ -9055,17 +9760,18 @@ mod age_up_tests {
     }
 
     /// A baby goat `age` ticks from adulthood, from no vanilla data.
-    fn baby_goat(age: i32) -> (Mob, EntityBase) {
+    fn baby_goat(age: i32) -> (Mob, EntityBase, MobSyncedWork) {
         let mut kind = crate::mobs::sensor_scan_tests::kind();
         let k = Arc::make_mut(&mut kind);
         k.id = "minecraft:goat".into();
         k.species = Species::Goat;
         let mut m = Mob::new(kind, 0.0);
         let mut base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
+        let mut synced = MobSyncedWork::for_mob(&m, None);
         // setAge(-24000) as finalizeSpawn does, whose own crossing is where
         // `Goat.ageBoundaryReached` gives the newborn its 1.0.
-        super::super::finalize::set_age(&mut m, &mut base, age, None);
-        (m, base)
+        super::super::finalize::set_age(&mut m, &mut base, &mut synced, age, None);
+        (m, base, synced)
     }
 
     /// `AgeableMob.ageUp` ends in `setAge`, and `setAge` is where
@@ -9074,16 +9780,16 @@ mod age_up_tests {
     /// meal that leaves it one tick short keeps the baby's 1.0.
     #[test]
     fn feeding_a_baby_goat_past_its_boundary_sets_the_adult_attack_damage() {
-        let (mut m, mut base) = baby_goat(-21);
+        let (mut m, mut base, mut synced) = baby_goat(-21);
         assert_eq!(m.attrs.attack_damage, 1.0, "a newborn goat hits for 1");
 
         // 20 ticks of growth: age -1, still a baby.
-        age_up(&mut m, &mut base, 1, true);
+        age_up(&mut m, &mut base, &mut synced, 1, true);
         assert!(m.is_baby());
         assert_eq!(m.attrs.attack_damage, 1.0);
 
         // The next 20 ticks cross the boundary.
-        age_up(&mut m, &mut base, 1, true);
+        age_up(&mut m, &mut base, &mut synced, 1, true);
         assert!(!m.is_baby());
         assert_eq!(m.attrs.attack_damage, 2.0);
     }
@@ -9099,16 +9805,27 @@ mod age_up_tests {
             let kind = Arc::new(types.types["minecraft:goat"].clone());
             let mut m = Mob::new(kind, 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
+            let mut synced = MobSyncedWork::for_mob(&m, None);
             // As a natural spawn leaves it, then on its last baby tick.
             super::super::finalize::goat_spawn(
                 &mut m,
                 &mut base,
+                &mut synced,
                 &mut sunrise_core::random::LegacyRandom::new(0),
             );
-            super::super::finalize::set_age(&mut m, &mut base, -1, None);
+            super::super::finalize::set_age(&mut m, &mut base, &mut synced, -1, None);
             let (mut test_level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             let level = &mut test_level.level();
-            tick(&mut m, &mut base, w, level, &mut events);
+            tick(
+                &mut MobTurn {
+                    mob: &mut m,
+                    base: &mut base,
+                    synced: &mut synced,
+                },
+                w,
+                level,
+                &mut events,
+            );
             out = Some((m.is_baby(), m.attrs.attack_damage));
         });
         let Some((baby, damage)) = out else {
@@ -9261,8 +9978,9 @@ mod burn_and_rose_tests {
                     };
                     let mut m = Mob::new(kind, 0.0);
                     let mut base = crate::mobs::living::test_base(&m, 1, pos);
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
                     register(&mut m);
-                    m.no_ai = true;
+                    synced.set_no_ai(true);
                     m.persistent = true;
                     m.fire_ticks = row.initial_fire;
                     m.absorption = f32::from_bits(row.initial_absorption_bits);
@@ -9270,7 +9988,16 @@ mod burn_and_rose_tests {
                     let (mut lr, mut events) = (crate::health::TestLevel::new(0), Vec::new());
                     for _ in 0..row.ticks {
                         events.clear();
-                        assert!(tick(&mut m, &mut base, w, &mut lr.level(), &mut events));
+                        assert!(tick(
+                            &mut MobTurn {
+                                mob: &mut m,
+                                base: &mut base,
+                                synced: &mut synced
+                            },
+                            w,
+                            &mut lr.level(),
+                            &mut events
+                        ));
                     }
                     assert_eq!(
                         m.hurt_time, row.hurt_time,
@@ -9283,7 +10010,7 @@ mod burn_and_rose_tests {
                         row.in_lava, row.initial_fire, row.initial_absorption_bits, row.ticks
                     );
                     assert_eq!(
-                        m.health.to_bits(),
+                        synced.health().to_bits(),
                         row.health_bits,
                         "lava:{} Fire:{} abs:{:08x} ticks:{}",
                         row.in_lava,
@@ -9326,51 +10053,84 @@ mod burn_and_rose_tests {
                     let kind = Arc::new(types.types["minecraft:pig"].clone());
                     let mut m = Mob::new(kind, 0.0);
                     let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, y, 0.5));
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
                     register(&mut m);
-                    m.no_ai = true;
-                    m.no_gravity = true;
-                    let start = m.health;
+                    synced.set_no_ai(true);
+                    synced.set_no_gravity(true);
+                    let start = synced.health();
                     let (mut lr, mut events) = (crate::health::TestLevel::new(0), Vec::new());
-                    assert!(tick(&mut m, &mut base, w, &mut lr.level(), &mut events));
+                    assert!(tick(
+                        &mut MobTurn {
+                            mob: &mut m,
+                            base: &mut base,
+                            synced: &mut synced
+                        },
+                        w,
+                        &mut lr.level(),
+                        &mut events
+                    ));
                     let expected = if hurt { start - 4.0 } else { start };
-                    assert_eq!(m.health, expected, "at y {y}");
+                    assert_eq!(synced.health(), expected, "at y {y}");
                     assert_eq!(m.fire_ticks > 0, hurt, "at y {y}");
                 }
 
                 let kind = Arc::new(types.types["minecraft:pig"].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.96875, 0.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 register(&mut m);
-                crate::mobs::finalize::set_baby(&mut m, &mut base, true);
+                crate::mobs::finalize::set_baby(&mut m, &mut base, &mut synced, true);
                 m.previous = base.position();
-                let start = m.health;
+                let start = synced.health();
                 let (mut lr, mut events) = (crate::health::TestLevel::new(0), Vec::new());
                 // A baby fits between the walls: above the fill but within
                 // the block bounds is still outside the inside shape.
-                effects_from_blocks(&mut m, &mut base, w, &mut lr.level(), &mut events);
+                effects_from_blocks(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut lr.level(),
+                    &mut events,
+                );
                 assert_eq!(m.fire_ticks, 0);
-                assert_eq!(m.health, start);
+                assert_eq!(synced.health(), start);
 
                 // Neither box overlaps the cauldron at the ends of the move,
                 // but the sweep crosses it and ignites, thaws and hurts once.
                 m.previous = Vec3::new(-0.5, 64.5, 0.5);
                 crate::mobs::set_base_position(&mut base, Vec3::new(1.5, 64.5, 0.5));
-                m.ticks_frozen = 100;
-                effects_from_blocks(&mut m, &mut base, w, &mut lr.level(), &mut events);
+                synced.set_ticks_frozen(100);
+                effects_from_blocks(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut lr.level(),
+                    &mut events,
+                );
                 assert_eq!(m.fire_ticks, 300);
-                assert_eq!(m.health, start - 4.0);
-                assert_eq!(m.ticks_frozen, 0);
+                assert_eq!(synced.health(), start - 4.0);
+                assert_eq!(synced.ticks_frozen(), 0);
 
                 // The hurt runs after the ignition: a pig the lava kills is
                 // already burning when it dies.
                 let kind = Arc::new(types.types["minecraft:pig"].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.25, 0.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 register(&mut m);
                 m.previous = base.position();
-                m.health = 1.0;
-                effects_from_blocks(&mut m, &mut base, w, &mut lr.level(), &mut events);
-                assert!(!m.alive());
+                synced.set_health(1.0);
+                effects_from_blocks(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut lr.level(),
+                    &mut events,
+                );
+                assert!(!synced.alive());
                 assert_eq!(m.fire_ticks, 300);
 
                 // CLEAR_FREEZE thaws a fire-immune mob, which the lava neither
@@ -9378,12 +10138,23 @@ mod burn_and_rose_tests {
                 let kind = Arc::new(types.types["minecraft:blaze"].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.25, 0.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 register(&mut m);
                 m.previous = base.position();
-                m.ticks_frozen = 100;
-                let (start, fire) = (m.health, m.fire_ticks);
-                effects_from_blocks(&mut m, &mut base, w, &mut lr.level(), &mut events);
-                assert_eq!((m.ticks_frozen, m.fire_ticks, m.health), (0, fire, start));
+                synced.set_ticks_frozen(100);
+                let (start, fire) = (synced.health(), m.fire_ticks);
+                effects_from_blocks(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut lr.level(),
+                    &mut events,
+                );
+                assert_eq!(
+                    (synced.ticks_frozen(), m.fire_ticks, synced.health()),
+                    (0, fire, start)
+                );
 
                 // Feet in the lava and back in the powder snow above, in one
                 // step: the ignition comes first, so the burning pig melts the
@@ -9391,12 +10162,20 @@ mod burn_and_rose_tests {
                 let kind = Arc::new(types.types["minecraft:pig"].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(-2.5, 64.25, -2.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 register(&mut m);
                 m.previous = base.position();
-                let start = m.health;
+                let start = synced.health();
                 events.clear();
-                effects_from_blocks(&mut m, &mut base, w, &mut lr.level(), &mut events);
-                assert_eq!(m.health, start - 4.0);
+                effects_from_blocks(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut lr.level(),
+                    &mut events,
+                );
+                assert_eq!(synced.health(), start - 4.0);
                 assert!(!m.is_on_fire());
                 assert!(events.iter().any(|event| matches!(
                     event,
@@ -9410,22 +10189,24 @@ mod burn_and_rose_tests {
         assert!(ran, "vanilla data is missing");
     }
 
-    fn golem(types: &crate::mobs::MobTypes) -> (Mob, EntityBase) {
+    fn golem(types: &crate::mobs::MobTypes) -> (Mob, EntityBase, MobSyncedWork) {
         let kind = Arc::new(types.types["minecraft:iron_golem"].clone());
         let mut m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let synced = MobSyncedWork::for_mob(&m, None);
         register(&mut m);
-        (m, base)
+        (m, base, synced)
     }
 
-    fn zombie(types: &crate::mobs::MobTypes) -> (Mob, EntityBase) {
+    fn zombie(types: &crate::mobs::MobTypes) -> (Mob, EntityBase, MobSyncedWork) {
         let kind = Arc::new(types.types["minecraft:zombie"].clone());
         let mut m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let mut synced = MobSyncedWork::for_mob(&m, None);
         register(&mut m);
-        m.no_ai = true;
+        synced.set_no_ai(true);
         m.random = sunrise_core::random::LegacyRandom::new(3);
-        (m, base)
+        (m, base, synced)
     }
 
     /// `Mob.isSunBurnTick`: `isInWaterOrRain() || isInPowderSnow || wasInPowderSnow`
@@ -9440,7 +10221,7 @@ mod burn_and_rose_tests {
             |w, types| {
                 let mut day = w.clone();
                 day.monsters_burn = true;
-                let (mut m, mut base) = zombie(types);
+                let (mut m, mut base, _) = zombie(types);
                 let burns =
                     |m: &mut Mob, base: &EntityBase| (0..500).any(|_| sun_burn_tick(m, base, &day));
                 assert!(!burns(&mut m, &base), "in the powder snow at (0, 64, 0)");
@@ -9471,11 +10252,20 @@ mod burn_and_rose_tests {
             |w, types| {
                 let mut day = w.clone();
                 day.monsters_burn = true;
-                let (mut m, mut base) = zombie(types);
-                m.ignite_for_ticks(100);
+                let (mut m, mut base, mut synced) = zombie(types);
+                m.ignite_for_ticks(&mut synced, 100);
                 assert!(m.is_on_fire());
                 let (mut lr, mut events) = (crate::health::TestLevel::new(7), Vec::new());
-                assert!(tick(&mut m, &mut base, &day, &mut lr.level(), &mut events));
+                assert!(tick(
+                    &mut MobTurn {
+                        mob: &mut m,
+                        base: &mut base,
+                        synced: &mut synced
+                    },
+                    &day,
+                    &mut lr.level(),
+                    &mut events
+                ));
                 let broken: Vec<([i32; 3], bool)> = events
                     .iter()
                     .filter_map(|e| match e {
@@ -9487,7 +10277,16 @@ mod burn_and_rose_tests {
                 assert_eq!(m.fire_ticks, 0, "and puts the zombie out");
                 events.clear();
                 for _ in 0..200 {
-                    tick(&mut m, &mut base, &day, &mut lr.level(), &mut events);
+                    tick(
+                        &mut MobTurn {
+                            mob: &mut m,
+                            base: &mut base,
+                            synced: &mut synced,
+                        },
+                        &day,
+                        &mut lr.level(),
+                        &mut events,
+                    );
                 }
                 assert!(!m.removed, "the zombie stays");
                 assert_eq!(m.fire_ticks, 0, "no sun burn while it stands in it");
@@ -9512,16 +10311,16 @@ mod burn_and_rose_tests {
             &[],
             build_with("minecraft:wither_rose"),
             |w, types| {
-                let (mut m, base) = golem(types);
+                let (mut m, base, mut synced) = golem(types);
                 m.invulnerable = 15;
                 assert_eq!(w.difficulty.base, 2);
-                flower_contact_effects(&mut m, &base, w);
+                flower_contact_effects(&mut m, &base, &mut synced, w);
                 assert!(m.has_effect("minecraft:wither"), "normal difficulty");
 
                 let mut peaceful = w.clone();
                 peaceful.difficulty = crate::mobs::spawning::LocalDifficulty::new(0, 18000, 0, 0.0);
-                let (mut m, base) = golem(types);
-                flower_contact_effects(&mut m, &base, &peaceful);
+                let (mut m, base, mut synced) = golem(types);
+                flower_contact_effects(&mut m, &base, &mut synced, &peaceful);
                 assert!(!m.has_effect("minecraft:wither"), "peaceful");
             },
         );
@@ -9541,19 +10340,19 @@ mod burn_and_rose_tests {
             build_with("minecraft:wither_rose"),
             |w, types| {
                 // Boxes 65..67 and 62..64: the rose's cell 64 is between them.
-                let (mut falling, mut falling_base) = zombie(types);
+                let (mut falling, mut falling_base, mut falling_synced) = zombie(types);
                 falling.previous = Vec3::new(0.5, 65.0, 0.5);
                 crate::mobs::set_base_position(&mut falling_base, Vec3::new(0.5, 62.0, 0.5));
-                flower_contact_effects(&mut falling, &falling_base, w);
+                flower_contact_effects(&mut falling, &falling_base, &mut falling_synced, w);
                 assert!(
                     falling.has_effect("minecraft:wither"),
                     "inside the rose on the way past it"
                 );
 
-                let (mut beside, mut beside_base) = zombie(types);
+                let (mut beside, mut beside_base, mut beside_synced) = zombie(types);
                 beside.previous = Vec3::new(3.5, 64.0, 0.5);
                 crate::mobs::set_base_position(&mut beside_base, Vec3::new(3.5, 64.0, 0.5));
-                flower_contact_effects(&mut beside, &beside_base, w);
+                flower_contact_effects(&mut beside, &beside_base, &mut beside_synced, w);
                 assert!(!beside.has_effect("minecraft:wither"), "beside it");
             },
         );
@@ -9573,19 +10372,37 @@ mod burn_and_rose_tests {
             &[],
             build_with("minecraft:lava"),
             |w, types| {
-                let (mut m, mut base) = golem(types);
-                m.no_ai = true;
-                m.no_gravity = true;
+                let (mut m, mut base, mut synced) = golem(types);
+                synced.set_no_ai(true);
+                synced.set_no_gravity(true);
                 let mut events = Vec::new();
-                let start = m.health;
-                assert!(tick(&mut m, &mut base, w, level, &mut events));
-                assert_eq!(m.health, start - 4.0, "one lava hit");
+                let start = synced.health();
+                assert!(tick(
+                    &mut MobTurn {
+                        mob: &mut m,
+                        base: &mut base,
+                        synced: &mut synced
+                    },
+                    w,
+                    level,
+                    &mut events
+                ));
+                assert_eq!(synced.health(), start - 4.0, "one lava hit");
                 assert_eq!(m.fire_ticks, 300, "fire after the first tick");
                 assert_eq!(m.invulnerable, 20, "the hit's own invulnerable time");
                 for _ in 0..10 {
-                    assert!(tick(&mut m, &mut base, w, level, &mut events));
+                    assert!(tick(
+                        &mut MobTurn {
+                            mob: &mut m,
+                            base: &mut base,
+                            synced: &mut synced
+                        },
+                        w,
+                        level,
+                        &mut events
+                    ));
                 }
-                assert_eq!(m.health, start - 8.0, "second hit on tick 11");
+                assert_eq!(synced.health(), start - 8.0, "second hit on tick 11");
                 assert_eq!(m.fire_ticks, 300);
             },
         );
@@ -9620,12 +10437,13 @@ mod wither_block_slowdown_tests {
         }
     }
 
-    fn mob(types: &crate::mobs::MobTypes, id: &str) -> (Mob, EntityBase) {
+    fn mob(types: &crate::mobs::MobTypes, id: &str) -> (Mob, EntityBase, MobSyncedWork) {
         let kind = Arc::new(types.types[id].clone());
         let mut m = Mob::new(kind, 0.0);
         let base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+        let synced = MobSyncedWork::for_mob(&m, None);
         register(&mut m);
-        (m, base)
+        (m, base, synced)
     }
 
     /// `SweetBerryBushBlock.entityInside` -> `makeStuckInBlock`: a regular mob
@@ -9635,13 +10453,13 @@ mod wither_block_slowdown_tests {
     fn cow_gets_stuck_in_sweet_berry_bush() {
         let ran =
             with_built_test_world(&[], build_with("minecraft:sweet_berry_bush"), |w, types| {
-                let (mut m, mut base) = mob(types, "minecraft:cow");
+                let (mut m, mut base, mut synced) = mob(types, "minecraft:cow");
                 m.fall_distance = 4.5;
                 m.stuck_multiplier = Vec3::ZERO;
                 let mut test_level = crate::health::TestLevel::new(42);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
-                effects_from_blocks(&mut m, &mut base, w, &mut level, &mut events);
+                effects_from_blocks(&mut m, &mut base, &mut synced, w, &mut level, &mut events);
                 assert_eq!(m.fall_distance, 0.0, "cow fall distance reset");
                 assert_eq!(
                     m.stuck_multiplier,
@@ -9658,13 +10476,13 @@ mod wither_block_slowdown_tests {
     #[ignore = "daily"]
     fn cow_gets_stuck_in_powder_snow() {
         let ran = with_built_test_world(&[], build_with("minecraft:powder_snow"), |w, types| {
-            let (mut m, mut base) = mob(types, "minecraft:cow");
+            let (mut m, mut base, mut synced) = mob(types, "minecraft:cow");
             m.fall_distance = 4.5;
             m.stuck_multiplier = Vec3::ZERO;
             let mut test_level = crate::health::TestLevel::new(42);
             let mut level = test_level.level();
             let mut events = Vec::new();
-            effects_from_blocks(&mut m, &mut base, w, &mut level, &mut events);
+            effects_from_blocks(&mut m, &mut base, &mut synced, w, &mut level, &mut events);
             assert_eq!(m.fall_distance, 0.0, "cow fall distance reset");
             assert_eq!(
                 m.stuck_multiplier,
@@ -9682,13 +10500,13 @@ mod wither_block_slowdown_tests {
     fn wither_does_not_get_stuck_in_sweet_berry_bush() {
         let ran =
             with_built_test_world(&[], build_with("minecraft:sweet_berry_bush"), |w, types| {
-                let (mut m, mut base) = mob(types, "minecraft:wither");
+                let (mut m, mut base, mut synced) = mob(types, "minecraft:wither");
                 m.fall_distance = 4.5;
                 m.stuck_multiplier = Vec3::ZERO;
                 let mut test_level = crate::health::TestLevel::new(42);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
-                effects_from_blocks(&mut m, &mut base, w, &mut level, &mut events);
+                effects_from_blocks(&mut m, &mut base, &mut synced, w, &mut level, &mut events);
                 assert_eq!(m.fall_distance, 4.5, "wither fall distance preserved");
                 assert_eq!(m.stuck_multiplier, Vec3::ZERO, "wither not slowed");
             });
@@ -9701,13 +10519,13 @@ mod wither_block_slowdown_tests {
     #[ignore = "daily"]
     fn wither_does_not_get_stuck_in_powder_snow() {
         let ran = with_built_test_world(&[], build_with("minecraft:powder_snow"), |w, types| {
-            let (mut m, mut base) = mob(types, "minecraft:wither");
+            let (mut m, mut base, mut synced) = mob(types, "minecraft:wither");
             m.fall_distance = 4.5;
             m.stuck_multiplier = Vec3::ZERO;
             let mut test_level = crate::health::TestLevel::new(42);
             let mut level = test_level.level();
             let mut events = Vec::new();
-            effects_from_blocks(&mut m, &mut base, w, &mut level, &mut events);
+            effects_from_blocks(&mut m, &mut base, &mut synced, w, &mut level, &mut events);
             assert_eq!(m.fall_distance, 4.5, "wither fall distance preserved");
             assert_eq!(m.stuck_multiplier, Vec3::ZERO, "wither not slowed");
         });
@@ -9748,16 +10566,16 @@ mod wither_block_slowdown_tests {
                 world.set(0, 64, 0, mature_bush).unwrap();
             },
             |w, types| {
-                let (mut m, mut base) = mob(types, "minecraft:wither");
-                let initial_health = m.health;
+                let (mut m, mut base, mut synced) = mob(types, "minecraft:wither");
+                let initial_health = synced.health();
                 m.previous = Vec3::new(0.5, 64.0, 0.5);
                 crate::mobs::set_base_position(&mut base, Vec3::new(0.52, 64.0, 0.5));
                 let mut test_level = crate::health::TestLevel::new(42);
                 let mut level = test_level.level();
                 let mut events = Vec::new();
-                effects_from_blocks(&mut m, &mut base, w, &mut level, &mut events);
+                effects_from_blocks(&mut m, &mut base, &mut synced, w, &mut level, &mut events);
                 assert_eq!(
-                    m.health,
+                    synced.health(),
                     initial_health - 0.86,
                     "wither takes sweet berry bush damage through armor"
                 );
@@ -9822,13 +10640,14 @@ mod iron_golem_push_tests {
     use crate::mobs::world::with_test_world;
     use std::sync::Arc;
 
-    fn mob(id: u32, species: Species, category: &str) -> (Mob, EntityBase) {
+    fn mob(id: u32, species: Species, category: &str) -> (Mob, EntityBase, MobSyncedWork) {
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.species = species;
         kind.category = category.into();
         let m = Mob::new(Arc::new(kind), 0.0);
         let base = crate::mobs::living::test_base(&m, id, Vec3::ZERO);
-        (m, base)
+        let synced = MobSyncedWork::for_mob(&m, None);
+        (m, base, synced)
     }
 
     /// `IronGolem.doPush`: a monster that is not a creeper and bumps the golem
@@ -9841,19 +10660,27 @@ mod iron_golem_push_tests {
         let level = &mut test_level.level();
         // CI has no prepared 26.3 data, so a world that does not build skips
         // the whole check rather than asserting the data exists.
-        let mut hits = |(victim, victim_base): (Mob, EntityBase)| -> Option<u32> {
+        let mut hits = |(victim, victim_base, victim_synced): (Mob, EntityBase, MobSyncedWork)| -> Option<u32> {
             let seen = victim.seen(
                 &victim_base,
+                victim_synced.read(),
                 &crate::mobs::EmptyRides,
                 None,
                 &crate::items::Items::empty(),
             );
             let mut hits = 0;
             let ran = with_test_world(&[seen], |w, _| {
-                let (mut golem, mut golem_base) = mob(1, Species::IronGolem, "monster");
+                let (mut golem, mut golem_base, mut golem_synced) = mob(1, Species::IronGolem, "monster");
                 for _ in 0..400 {
                     let mut events = Vec::new();
-                    push_entities(&mut golem, &mut golem_base, w, level, &mut events);
+                    push_entities(
+                        &mut golem,
+                        &mut golem_base,
+                        &mut golem_synced,
+                        w,
+                        level,
+                        &mut events,
+                    );
                     if golem.ai.target.is_some() {
                         hits += 1;
                         golem.ai.target = None;
@@ -9909,10 +10736,12 @@ mod iron_golem_push_tests {
             for (kind, hand, _) in cases {
                 let mut m = Mob::new(Arc::new(types.types[kind].clone()), 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 m.extra.set_main_hand(hand.map(Arc::from));
                 let (mut test_level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
                 let mut cx = Cx {
                     base: &mut base,
+                    synced: &mut synced,
                     w,
                     level: &mut test_level.level(),
                     events: &mut events,
@@ -9952,10 +10781,11 @@ mod allay_healing_tests {
                     let mut mob = Mob::new(kind, 0.0);
                     let mut mob_base =
                         crate::mobs::living::test_base(&mob, 1, Vec3::new(16.5, 101.0, 16.5));
-                    mob.no_ai = no_ai;
-                    mob.no_gravity = true;
+                    let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                    mob_synced.set_no_ai(no_ai);
+                    mob_synced.set_no_gravity(true);
                     mob.persistent = true;
-                    mob.health = initial;
+                    mob_synced.set_health(initial);
                     mob.extra.ints[2] = 37;
                     mob.extra.allay.get_or_insert_with(Default::default);
                     super::super::allay::set_pickup_cooldown(&mut mob, Some(41));
@@ -9966,10 +10796,19 @@ mod allay_healing_tests {
                     let mut level = test_level.level();
                     let mut events = Vec::new();
                     for elapsed in 1..=20 {
-                        assert!(tick(&mut mob, &mut mob_base, w, &mut level, &mut events));
+                        assert!(tick(
+                            &mut MobTurn {
+                                mob: &mut mob,
+                                base: &mut mob_base,
+                                synced: &mut mob_synced
+                            },
+                            w,
+                            &mut level,
+                            &mut events
+                        ));
                         assert_eq!(mob.age, elapsed);
                         assert_eq!(
-                            mob.health,
+                            mob_synced.health(),
                             (initial + (elapsed / 10) as f32).min(20.0),
                             "NoAI={no_ai}, initial={initial}, tick={elapsed}"
                         );
@@ -10027,6 +10866,7 @@ mod noai_ridden_tests {
         case: &'a str,
         mob: Mob,
         mob_base: EntityBase,
+        mob_synced: MobSyncedWork,
         level: crate::health::TestLevel,
         events: Vec<MobEvent>,
         last_tick: u32,
@@ -10132,7 +10972,8 @@ mod noai_ridden_tests {
                         let mut mob = Mob::new(kind.clone(), 0.0);
                         let mut mob_base =
                             crate::mobs::living::test_base(&mob, 1, Vec3::new(8.5, 64.0, 8.5));
-                        mob.no_ai = row.no_ai;
+                        let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                        mob_synced.set_no_ai(row.no_ai);
                         mob.persistent = true;
                         mob.extra.tame = true;
                         if row.saddled {
@@ -10146,6 +10987,7 @@ mod noai_ridden_tests {
                             case: row.case,
                             mob,
                             mob_base,
+                            mob_synced,
                             level: crate::health::TestLevel::new(0),
                             events: Vec::new(),
                             last_tick: 0,
@@ -10168,8 +11010,11 @@ mod noai_ridden_tests {
                         ..Default::default()
                     });
                     assert!(tick(
-                        &mut state.mob,
-                        &mut state.mob_base,
+                        &mut MobTurn {
+                            mob: &mut state.mob,
+                            base: &mut state.mob_base,
+                            synced: &mut state.mob_synced,
+                        },
                         w,
                         &mut state.level.level(),
                         &mut state.events
@@ -10238,39 +11083,51 @@ mod noai_species_step_tests {
                 let mob = |id: &str, x: f64| {
                     let kind = Arc::new(types.types[id].clone());
                     let mut m = Mob::new(kind, 0.0);
-                    m.no_ai = true;
                     m.persistent = true;
                     m.ground.on_ground = true;
                     let base = crate::mobs::living::test_base(&m, 1, Vec3::new(x, 64.0, 8.5));
-                    (m, base)
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
+                    synced.set_no_ai(true);
+                    (m, base, synced)
                 };
                 let (mut level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
-                let (mut bee, mut bee_base) = mob("minecraft:bee", 2.5);
+                let (mut bee, mut bee_base, mut bee_synced) = mob("minecraft:bee", 2.5);
                 super::super::bee::st(&mut bee).stay_out_of_hive = 20;
                 assert!(tick(
-                    &mut bee,
-                    &mut bee_base,
+                    &mut MobTurn {
+                        mob: &mut bee,
+                        base: &mut bee_base,
+                        synced: &mut bee_synced,
+                    },
                     w,
                     &mut level.level(),
                     &mut events
                 ));
                 assert_eq!(super::super::bee::get(&bee).unwrap().stay_out_of_hive, 19);
 
-                let (mut trader, mut trader_base) = mob("minecraft:wandering_trader", 8.5);
+                let (mut trader, mut trader_base, mut trader_synced) =
+                    mob("minecraft:wandering_trader", 8.5);
                 trader.extra.ints[5] = 20;
                 assert!(tick(
-                    &mut trader,
-                    &mut trader_base,
+                    &mut MobTurn {
+                        mob: &mut trader,
+                        base: &mut trader_base,
+                        synced: &mut trader_synced,
+                    },
                     w,
                     &mut level.level(),
                     &mut events
                 ));
                 assert_eq!(trader.extra.ints[5], 19);
 
-                let (mut guardian, mut guardian_base) = mob("minecraft:guardian", 14.5);
+                let (mut guardian, mut guardian_base, mut guardian_synced) =
+                    mob("minecraft:guardian", 14.5);
                 assert!(tick(
-                    &mut guardian,
-                    &mut guardian_base,
+                    &mut MobTurn {
+                        mob: &mut guardian,
+                        base: &mut guardian_base,
+                        synced: &mut guardian_synced,
+                    },
                     w,
                     &mut level.level(),
                     &mut events
@@ -10278,11 +11135,14 @@ mod noai_species_step_tests {
                 assert_eq!(guardian_base.velocity.y, 0.5);
                 assert!(!guardian.ground.on_ground);
 
-                let (mut camel, mut camel_base) = mob("minecraft:camel", 24.5);
+                let (mut camel, mut camel_base, mut camel_synced) = mob("minecraft:camel", 24.5);
                 camel.extra.camel_sitting = true;
                 assert!(tick(
-                    &mut camel,
-                    &mut camel_base,
+                    &mut MobTurn {
+                        mob: &mut camel,
+                        base: &mut camel_base,
+                        synced: &mut camel_synced,
+                    },
                     w,
                     &mut level.level(),
                     &mut events
@@ -10303,10 +11163,12 @@ mod noai_species_step_tests {
             let kind = Arc::new(types.types["minecraft:bee"].clone());
             let fresh = Mob::new(kind.clone(), 0.0);
             let mut fresh_base = crate::mobs::living::test_base(&fresh, 1, Vec3::ZERO);
+            let fresh_synced = MobSyncedWork::for_mob(&fresh, None);
             fresh_base.uuid = [1, 2, 3, 4];
             let mut saved = crate::entity_nbt::mob_to_nbt(
                 &fresh,
                 &fresh_base,
+                fresh_synced.read(),
                 None,
                 None,
                 |_| None,
@@ -10322,17 +11184,20 @@ mod noai_species_step_tests {
             );
             map.insert("anger_end_time".into(), Tag::Long(i64::MAX));
             let mob_types = std::collections::HashMap::from([(kind.id.clone(), kind)]);
-            let (mut bee_base, mut bee) =
+            let (mut bee_base, mut bee, mut bee_synced) =
                 crate::entity_nbt::mob_from_nbt(&saved, &mob_types, 1, None).unwrap();
-            assert!(bee.no_ai);
+            assert!(bee_synced.no_ai());
             bee.age = 19;
             let mut w = w.clone();
             w.game_time = -1;
             assert!(super::super::bee::angry(&bee, &w));
             let (mut level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             assert!(tick(
-                &mut bee,
-                &mut bee_base,
+                &mut MobTurn {
+                    mob: &mut bee,
+                    base: &mut bee_base,
+                    synced: &mut bee_synced,
+                },
                 &w,
                 &mut level.level(),
                 &mut events
@@ -10355,10 +11220,12 @@ mod noai_species_step_tests {
             for (saved_ticks, thawed) in [(i32::MIN, i32::MAX - 1), (i32::MAX, i32::MAX - 2)] {
                 let fresh = Mob::new(kind.clone(), 0.0);
                 let mut fresh_base = crate::mobs::living::test_base(&fresh, 1, Vec3::ZERO);
+                let fresh_synced = MobSyncedWork::for_mob(&fresh, None);
                 fresh_base.uuid = [1, 2, 3, 4];
                 let mut saved = crate::entity_nbt::mob_to_nbt(
                     &fresh,
                     &fresh_base,
+                    fresh_synced.read(),
                     None,
                     None,
                     |_| None,
@@ -10369,13 +11236,22 @@ mod noai_species_step_tests {
                 };
                 map.insert("NoAI".into(), Tag::Byte(1));
                 map.insert("TicksFrozen".into(), Tag::Int(saved_ticks));
-                let (mut bee_base, mut bee) =
+                let (mut bee_base, mut bee, mut bee_synced) =
                     crate::entity_nbt::mob_from_nbt(&saved, &mob_types, 1, None).unwrap();
-                assert!(bee.no_ai);
-                assert_eq!(bee.ticks_frozen, saved_ticks);
+                assert!(bee_synced.no_ai());
+                assert_eq!(bee_synced.ticks_frozen(), saved_ticks);
                 let (mut level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
-                tick(&mut bee, &mut bee_base, w, &mut level.level(), &mut events);
-                assert_eq!(bee.ticks_frozen, thawed);
+                tick(
+                    &mut MobTurn {
+                        mob: &mut bee,
+                        base: &mut bee_base,
+                        synced: &mut bee_synced,
+                    },
+                    w,
+                    &mut level.level(),
+                    &mut events,
+                );
+                assert_eq!(bee_synced.ticks_frozen(), thawed);
             }
         });
         assert!(ran, "vanilla data is missing");
@@ -10397,8 +11273,9 @@ mod ravager_noai_tests {
                     let mut mob = Mob::new(kind, 0.0);
                     let mut mob_base =
                         crate::mobs::living::test_base(&mob, 1, Vec3::new(10.5, 200.0, 10.5));
-                    mob.no_ai = no_ai;
-                    mob.no_gravity = true;
+                    let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                    mob_synced.set_no_ai(no_ai);
+                    mob_synced.set_no_gravity(true);
                     mob.persistent = true;
                     mob.extra.counter = initial.0;
                     mob.extra.counter2 = initial.1;
@@ -10407,8 +11284,11 @@ mod ravager_noai_tests {
                     let mut events = Vec::new();
                     for elapsed in 1..=22 {
                         tick(
-                            &mut mob,
-                            &mut mob_base,
+                            &mut MobTurn {
+                                mob: &mut mob,
+                                base: &mut mob_base,
+                                synced: &mut mob_synced,
+                            },
                             w,
                             &mut test_level.level(),
                             &mut events,
@@ -10466,13 +11346,21 @@ mod air_tests {
             let kind = std::sync::Arc::new(types.types[kind].clone());
             let mut m = Mob::new(kind, 0.0);
             let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(2.5, 3.0, 2.5));
-            m.air = air;
+            let mut synced = MobSyncedWork::for_mob(&m, None);
+            synced.set_air(air);
             let mut events = Vec::new();
             let mut test_level = crate::health::TestLevel::new(0);
             for _ in 0..ticks {
-                base_tick(&mut m, &mut base, w, &mut test_level.level(), &mut events);
+                base_tick(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut test_level.level(),
+                    &mut events,
+                );
             }
-            out = Some(m.air);
+            out = Some(synced.air());
         });
         out
     }
@@ -10505,17 +11393,25 @@ mod air_tests {
                 let kind = std::sync::Arc::new(types.types[id].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(2.5, 3.0, 2.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 if baby {
                     m.extra.age = -24000;
                 }
                 m.extra.set_body(body.map(Into::into));
-                let start = m.health;
+                let start = synced.health();
                 let mut events = Vec::new();
                 let mut test_level = crate::health::TestLevel::new(0);
                 for _ in 0..320 {
-                    base_tick(&mut m, &mut base, w, &mut test_level.level(), &mut events);
+                    base_tick(
+                        &mut m,
+                        &mut base,
+                        &mut synced,
+                        w,
+                        &mut test_level.level(),
+                        &mut events,
+                    );
                 }
-                (start - m.health, m.air)
+                (start - synced.health(), synced.air())
             };
             assert_eq!(drowned(w, "minecraft:guardian", false, None), (0.0, 300));
             assert_eq!(
@@ -10593,14 +11489,22 @@ mod air_tests {
                 let kind = std::sync::Arc::new(types.types[id].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(2.5, 3.0, 2.5));
+                let mut synced = MobSyncedWork::for_mob(&m, None);
                 if breathing {
-                    m.add_effect("minecraft:water_breathing", 100, 0);
+                    m.add_effect(&mut synced, "minecraft:water_breathing", 100, 0);
                 }
-                m.air = start;
+                synced.set_air(start);
                 let mut events = Vec::new();
                 let mut test_level = crate::health::TestLevel::new(0);
-                base_tick(&mut m, &mut base, w, &mut test_level.level(), &mut events);
-                (m.air, m.health)
+                base_tick(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut test_level.level(),
+                    &mut events,
+                );
+                (synced.air(), synced.health())
             };
             assert_eq!(after("minecraft:dolphin", 100, true), (4800, 10.0));
             assert_eq!(after("minecraft:dolphin", 4800, false).0, 4799);
@@ -10623,12 +11527,20 @@ mod air_tests {
                 let kind = std::sync::Arc::new(types.types["minecraft:cod"].clone());
                 let mut m = Mob::new(kind, 0.0);
                 let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
-                m.air = start;
-                let health = m.health;
+                let mut synced = MobSyncedWork::for_mob(&m, None);
+                synced.set_air(start);
+                let health = synced.health();
                 let mut events = Vec::new();
                 let mut test_level = crate::health::TestLevel::new(0);
-                base_tick(&mut m, &mut base, w, &mut test_level.level(), &mut events);
-                (health - m.health, m.air)
+                base_tick(
+                    &mut m,
+                    &mut base,
+                    &mut synced,
+                    w,
+                    &mut test_level.level(),
+                    &mut events,
+                );
+                (health - synced.health(), synced.air())
             };
             assert_eq!(drowned(-25), (2.0, 0));
             assert_eq!(drowned(-20), (2.0, 0));
@@ -10680,18 +11592,22 @@ mod flight_effect_fall_tests {
                             let mut mob = Mob::new(kind, 0.0);
                             let mut mob_base =
                                 crate::mobs::living::test_base(&mob, 1, Vec3::new(2.5, 64.0, 2.5));
-                            mob.no_ai = no_ai;
-                            mob.no_gravity = true;
+                            let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                            mob_synced.set_no_ai(no_ai);
+                            mob_synced.set_no_gravity(true);
                             mob.persistent = true;
                             mob.fall_distance = 12.0;
                             mob_base.velocity.y = velocity_y;
                             if let Some(effect) = effect {
-                                mob.add_effect(effect, 100, 0);
+                                mob.add_effect(&mut mob_synced, effect, 100, 0);
                             }
                             let mut test_level = crate::health::TestLevel::new(0);
                             assert!(tick(
-                                &mut mob,
-                                &mut mob_base,
+                                &mut MobTurn {
+                                    mob: &mut mob,
+                                    base: &mut mob_base,
+                                    synced: &mut mob_synced,
+                                },
                                 world,
                                 &mut test_level.level(),
                                 &mut Vec::new()
@@ -10796,19 +11712,21 @@ mod breathing_effect_tests {
                                 let mut mob = Mob::new(kind.clone(), 0.0);
                                 let mut mob_base =
                                     crate::mobs::living::test_base(&mob, 1, Vec3::new(x, 64.0, z));
-                                mob.air = air;
+                                let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                                mob_synced.set_air(air);
                                 for (bit, effect) in [
                                     (1, "minecraft:water_breathing"),
                                     (2, "minecraft:conduit_power"),
                                     (4, "minecraft:breath_of_the_nautilus"),
                                 ] {
                                     if mask & bit != 0 {
-                                        mob.add_effect(effect, 100, 0);
+                                        mob.add_effect(&mut mob_synced, effect, 100, 0);
                                     }
                                 }
                                 base_tick(
                                     &mut mob,
                                     &mut mob_base,
+                                    &mut mob_synced,
                                     world,
                                     &mut crate::health::TestLevel::new(0).level(),
                                     &mut Vec::new(),
@@ -10820,8 +11738,8 @@ mod breathing_effect_tests {
                                 );
                                 rows.push(format!(
                                     "{scene} {mask} {air} {} {:08x}",
-                                    mob.air,
-                                    mob.health.to_bits()
+                                    mob_synced.air(),
+                                    mob_synced.health().to_bits()
                                 ));
                                 // Selected independent goldens from the pinned Cow.baseTick
                                 // oracle. The parity harness compares all 280 air/health rows.
@@ -10839,9 +11757,15 @@ mod breathing_effect_tests {
                                     _ => None,
                                 };
                                 if let Some(expected) = expected
-                                    && (mob.air, mob.health) != expected
+                                    && (mob_synced.air(), mob_synced.health()) != expected
                                 {
-                                    failures.push((scene, mask, air, mob.air, mob.health));
+                                    failures.push((
+                                        scene,
+                                        mask,
+                                        air,
+                                        mob_synced.air(),
+                                        mob_synced.health(),
+                                    ));
                                 }
                             }
                         }
@@ -10885,29 +11809,33 @@ mod dolphin_noai_air_tests {
             let kind = Arc::new(types.types["minecraft:dolphin"].clone());
             let mut mob = Mob::new(kind, 0.0);
             let mut mob_base = crate::mobs::living::test_base(&mob, 1, Vec3::new(2.5, 3.0, 2.5));
-            mob.no_ai = no_ai;
-            mob.no_gravity = true;
+            let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+            mob_synced.set_no_ai(no_ai);
+            mob_synced.set_no_gravity(true);
             mob.persistent = true;
             mob.attrs.speed = 0.0;
-            mob.air = initial;
+            mob_synced.set_air(initial);
             let mut test_level = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
-            assert_eq!(mob.health, 10.0);
+            assert_eq!(mob_synced.health(), 10.0);
             assert_eq!(mob.max_air_supply(), 4800);
             for (index, expected) in expected.into_iter().enumerate() {
                 assert!(tick(
-                    &mut mob,
-                    &mut mob_base,
+                    &mut MobTurn {
+                        mob: &mut mob,
+                        base: &mut mob_base,
+                        synced: &mut mob_synced,
+                    },
                     w,
                     &mut test_level.level(),
                     &mut events
                 ));
                 assert_eq!(mob.age, (index + 1) as u32);
                 assert_eq!(mob.fluids.eye_in_water, water);
-                assert_eq!(mob.health, 10.0);
-                assert_eq!(mob.no_ai, no_ai);
+                assert_eq!(mob_synced.health(), 10.0);
+                assert_eq!(mob_synced.no_ai(), no_ai);
                 assert_eq!(
-                    mob.air,
+                    mob_synced.air(),
                     expected,
                     "water={water}, NoAI={no_ai}, initial={initial}, tick={}",
                     index + 1
@@ -11033,11 +11961,20 @@ mod oxygen_bonus_tests {
                     ));
                 }
                 let input = Tag::compound(entries);
-                let (mut base, mut m) =
+                let (mut base, mut m, mut synced) =
                     crate::entity_nbt::mob_from_nbt(&input, &kind_map, 1, None).unwrap();
                 let (mut level, mut events) = (crate::health::TestLevel::new(0), Vec::new());
                 for _ in 0..case.ticks {
-                    assert!(tick(&mut m, &mut base, w, &mut level.level(), &mut events));
+                    assert!(tick(
+                        &mut MobTurn {
+                            mob: &mut m,
+                            base: &mut base,
+                            synced: &mut synced
+                        },
+                        w,
+                        &mut level.level(),
+                        &mut events
+                    ));
                 }
                 if case.ticks > 0 {
                     assert_eq!(m.fluids.eye_in_water, medium != "air", "{}", case.name);
@@ -11045,6 +11982,7 @@ mod oxygen_bonus_tests {
                 let tag = crate::entity_nbt::mob_to_nbt(
                     &m,
                     &base,
+                    synced.read(),
                     None,
                     None,
                     |_| None,
@@ -11160,28 +12098,32 @@ mod noai_breather_air_tests {
             );
             let mut mob = Mob::new(kind, 0.0);
             let mut mob_base = crate::mobs::living::test_base(&mob, 1, Vec3::new(2.5, 3.0, 2.5));
-            mob.no_ai = no_ai;
-            mob.no_gravity = true;
+            let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+            mob_synced.set_no_ai(no_ai);
+            mob_synced.set_no_gravity(true);
             mob.persistent = true;
             mob.attrs.speed = 0.0;
-            mob.health = 10.0;
-            mob.air = initial;
+            mob_synced.set_health(10.0);
+            mob_synced.set_air(initial);
             let mut test_level = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
             for (index, expected) in expected.into_iter().enumerate() {
                 assert!(tick(
-                    &mut mob,
-                    &mut mob_base,
+                    &mut MobTurn {
+                        mob: &mut mob,
+                        base: &mut mob_base,
+                        synced: &mut mob_synced,
+                    },
                     w,
                     &mut test_level.level(),
                     &mut events
                 ));
                 assert_eq!(mob.age, (index + 1) as u32);
                 assert_eq!(mob.fluids.eye_in_water, water);
-                assert_eq!(mob.health, 10.0);
-                assert_eq!(mob.no_ai, no_ai);
+                assert_eq!(mob_synced.health(), 10.0);
+                assert_eq!(mob_synced.no_ai(), no_ai);
                 assert_eq!(
-                    mob.air,
+                    mob_synced.air(),
                     expected,
                     "{id} water={water}, NoAI={no_ai}, initial={initial}, tick={}",
                     index + 1
@@ -11319,7 +12261,7 @@ mod noai_breather_air_tests {
                                     2 * scene
                                 );
                                 let tag = sunrise_core::nbt::parse_snbt(&snbt).unwrap().0;
-                                let (mut first_base, mut first) =
+                                let (mut first_base, mut first, mut first_synced) =
                                     crate::entity_nbt::mob_from_nbt(&tag, &types, 1, None).unwrap();
                                 for (bit, effect) in [
                                     (1, "minecraft:water_breathing"),
@@ -11327,14 +12269,17 @@ mod noai_breather_air_tests {
                                     (4, "minecraft:breath_of_the_nautilus"),
                                 ] {
                                     if mask & bit != 0 {
-                                        first.add_effect(effect, 100, 0);
+                                        first.add_effect(&mut first_synced, effect, 100, 0);
                                     }
                                 }
-                                let loaded = first.air;
-                                let tick = |mob: &mut Mob, base: &mut EntityBase| {
+                                let loaded = first_synced.air();
+                                let tick = |mob: &mut Mob,
+                                            base: &mut EntityBase,
+                                            synced: &mut MobSyncedWork| {
                                     base_tick(
                                         mob,
                                         base,
+                                        synced,
                                         world,
                                         &mut crate::health::TestLevel::new(0).level(),
                                         &mut Vec::new(),
@@ -11347,25 +12292,26 @@ mod noai_breather_air_tests {
                                     crate::entity_nbt::mob_to_nbt(
                                         mob,
                                         base,
+                                        synced.read(),
                                         None,
                                         None,
                                         |_| None,
                                         &Default::default(),
                                     )
                                 };
-                                let saved = tick(&mut first, &mut first_base);
-                                let ticked = first.air;
-                                let (mut second_base, mut second) =
+                                let saved = tick(&mut first, &mut first_base, &mut first_synced);
+                                let ticked = first_synced.air();
+                                let (mut second_base, mut second, mut second_synced) =
                                     crate::entity_nbt::mob_from_nbt(&saved, &types, 1, None)
                                         .unwrap();
-                                let reloaded = second.air;
-                                let again = tick(&mut second, &mut second_base);
+                                let reloaded = second_synced.air();
+                                let again = tick(&mut second, &mut second_base, &mut second_synced);
                                 rows.push(format!(
                                     "{species} {scene} {mask} {air} {:016x} {loaded} {ticked} {} {reloaded} {} {:08x}",
                                     y.to_bits(),
                                     saved_air(&saved),
                                     saved_air(&again),
-                                    first.health.to_bits()
+                                    first_synced.health().to_bits()
                                 ));
                             }
                         }
@@ -11428,21 +12374,23 @@ mod freeze_tests {
                     let kind = Arc::new(types.types[id].clone());
                     let mut m = Mob::new(kind, 0.0);
                     let mut base = crate::mobs::living::test_base(&m, 1, Vec3::new(0.5, 64.0, 0.5));
-                    m.ticks_frozen = ticks_frozen;
+                    let mut synced = MobSyncedWork::for_mob(&m, None);
+                    synced.set_ticks_frozen(ticks_frozen);
                     m.extra.set_body(body.map(Into::into));
                     // The freeze damage falls on a tick that is a multiple of 40.
                     m.age = 40;
-                    let start = m.health;
+                    let start = synced.health();
                     // The block walk's FREEZE effect for the snow it stands in,
                     // followed by aiStep's freezing check.
                     walk_and_freeze(
                         &mut m,
                         &mut base,
+                        &mut synced,
                         w,
                         &mut crate::health::TestLevel::new(0).level(),
                         &mut Vec::new(),
                     );
-                    (m.ticks_frozen, start - m.health)
+                    (synced.ticks_frozen(), start - synced.health())
                 };
                 let frozen = |id: &str, ticks_frozen: i32| frozen_with(id, ticks_frozen, None);
                 // Powder snow builds no frozen ticks on a skeleton, and one
@@ -11505,8 +12453,9 @@ mod happy_ghast_ambient_tests {
                     let mut mob = Mob::new(kind, 0.0);
                     let mut mob_base =
                         crate::mobs::living::test_base(&mob, 1, Vec3::new(10.5, 208.0, 10.5));
-                    mob.no_ai = true;
-                    mob.no_gravity = true;
+                    let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                    mob_synced.set_no_ai(true);
+                    mob_synced.set_no_gravity(true);
                     mob.persistent = true;
                     mob.extra.age = if baby { -24000 } else { 0 };
                     let sound = super::super::happy_ghast::sounds(&mob)[0];
@@ -11516,7 +12465,16 @@ mod happy_ghast_ambient_tests {
                     // Natural scheduling: no ambient counter is forced or reset here.
                     for _ in 0..1200 {
                         let mut events = Vec::new();
-                        assert!(tick(&mut mob, &mut mob_base, w, level, &mut events));
+                        assert!(tick(
+                            &mut MobTurn {
+                                mob: &mut mob,
+                                base: &mut mob_base,
+                                synced: &mut mob_synced
+                            },
+                            w,
+                            level,
+                            &mut events
+                        ));
                         for event in events {
                             if let MobEvent::Sound(name, at, _, _) = event
                                 && name == sound
@@ -11536,16 +12494,26 @@ mod happy_ghast_ambient_tests {
                 let mut mob = Mob::new(kind, 0.0);
                 let mut mob_base =
                     crate::mobs::living::test_base(&mob, 1, Vec3::new(10.5, 208.0, 10.5));
-                mob.no_ai = true;
-                mob.no_gravity = true;
+                let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                mob_synced.set_no_ai(true);
+                mob_synced.set_no_gravity(true);
                 mob.persistent = true;
-                mob.silent = true;
+                mob_synced.set_silent(true);
                 let sound = super::super::happy_ghast::sounds(&mob)[0];
                 let mut test_level = crate::health::TestLevel::new(0);
                 let level = &mut test_level.level();
                 for _ in 0..1200 {
                     let mut events = Vec::new();
-                    assert!(tick(&mut mob, &mut mob_base, w, level, &mut events));
+                    assert!(tick(
+                        &mut MobTurn {
+                            mob: &mut mob,
+                            base: &mut mob_base,
+                            synced: &mut mob_synced
+                        },
+                        w,
+                        level,
+                        &mut events
+                    ));
                     assert!(
                         !events
                             .iter()
@@ -11563,33 +12531,36 @@ mod happy_ghast_ambient_tests {
 mod hidden_speed_causal_tests {
     use super::*;
     use std::sync::Arc;
-    fn mob() -> (Mob, EntityBase) {
+    fn mob() -> (Mob, EntityBase, MobSyncedWork) {
         let mut kind = (*crate::mobs::sensor_scan_tests::kind()).clone();
         kind.id = "minecraft:pig".into();
         kind.species = Species::Pig;
         let m = Mob::new(Arc::new(kind), 0.0);
         let base = crate::mobs::living::test_base(&m, 202, Vec3::ZERO);
-        (m, base)
+        let synced = MobSyncedWork::for_mob(&m, None);
+        (m, base, synced)
     }
     #[test]
     fn zero_active_never_promotes_and_infinite_fallback_counts_once() {
-        let (mut m, mut base) = mob();
-        m.add_effect("speed", 200, 0);
-        m.add_effect("speed", 0, 1);
+        let (mut m, mut base, mut synced) = mob();
+        m.add_effect(&mut synced, "speed", 200, 0);
+        m.add_effect(&mut synced, "speed", 0, 1);
         assert_eq!(m.extra.effect_chains.len(), 1);
         tick_effects(
             &mut m,
             &mut base,
+            &mut synced,
             crate::test_resources::server_loop_context(),
             &mut crate::health::TestLevel::new(0).level(),
             None,
         );
         assert!(m.extra.effects.is_empty() && m.extra.effect_chains.is_empty());
-        m.add_effect("speed", -1, 0);
-        m.add_effect("speed", 2, 1);
+        m.add_effect(&mut synced, "speed", -1, 0);
+        m.add_effect(&mut synced, "speed", 2, 1);
         tick_effects(
             &mut m,
             &mut base,
+            &mut synced,
             crate::test_resources::server_loop_context(),
             &mut crate::health::TestLevel::new(0).level(),
             None,
@@ -11606,6 +12577,7 @@ mod hidden_speed_causal_tests {
         tick_effects(
             &mut m,
             &mut base,
+            &mut synced,
             crate::test_resources::server_loop_context(),
             &mut crate::health::TestLevel::new(0).level(),
             None,
@@ -11621,6 +12593,7 @@ mod hidden_speed_causal_tests {
         tick_effects(
             &mut m,
             &mut base,
+            &mut synced,
             crate::test_resources::server_loop_context(),
             &mut crate::health::TestLevel::new(0).level(),
             None,
@@ -11645,6 +12618,7 @@ mod hidden_speed_causal_tests {
                 _: usize,
                 m: &Mob,
                 _: &EntityBase,
+                _: MobSyncedRef<'_>,
                 count: i32,
                 amp: i32,
             ) -> crate::mobs::ModEffectTick {
@@ -11658,9 +12632,9 @@ mod hidden_speed_causal_tests {
             }
         }
         for duration in [1, -1] {
-            let (mut m, mut base) = mob();
+            let (mut m, mut base, mut synced) = mob();
             m.age = 17;
-            m.add_effect("h202:cancel", 200, 0);
+            m.add_effect(&mut synced, "h202:cancel", 200, 0);
             if duration == -1 {
                 // A loaded subtree can accompany an infinite active instance.
                 m.extra.effects[0].duration = -1;
@@ -11678,7 +12652,7 @@ mod hidden_speed_causal_tests {
                 m.extra.effects[0].amplifier = 1;
                 m.extra.effect_chains.push(h);
             } else {
-                m.add_effect("h202:cancel", duration, 1);
+                m.add_effect(&mut synced, "h202:cancel", duration, 1);
             }
             // This fixture stands in for a registered mod effect at slot zero.
             m.extra.effects[0].registry_index = Some(0);
@@ -11686,6 +12660,7 @@ mod hidden_speed_causal_tests {
             tick_effects(
                 &mut m,
                 &mut base,
+                &mut synced,
                 crate::test_resources::server_loop_context(),
                 &mut crate::health::TestLevel::new(0).level(),
                 Some(&cancel),
@@ -11720,11 +12695,12 @@ mod trader_llama_no_ai_tests {
                     let mut mob = Mob::new(kind.clone(), 0.0);
                     let mob_base =
                         crate::mobs::living::test_base(&mob, 1, Vec3::new(4.5, 200.0, 4.5));
-                    mob.no_ai = true;
-                    mob.no_gravity = true;
-                    mob.silent = true;
+                    let mut mob_synced = MobSyncedWork::for_mob(&mob, None);
+                    mob_synced.set_no_ai(true);
+                    mob_synced.set_no_gravity(true);
+                    mob_synced.set_silent(true);
                     mob.extra.ints[0] = 5;
-                    (mob, mob_base)
+                    (mob, mob_base, mob_synced)
                 };
 
                 let mut trader = Mob::new(
@@ -11734,19 +12710,23 @@ mod trader_llama_no_ai_tests {
 
                 let trader_base =
                     crate::mobs::living::test_base(&trader, 50, Vec3::new(30.5, 200.0, 30.5));
+                let trader_synced = MobSyncedWork::for_mob(&trader, None);
                 trader.extra.ints[5] = 13;
                 let cow = Mob::new(Arc::new(types.types["minecraft:cow"].clone()), 0.0);
                 let cow_base =
                     crate::mobs::living::test_base(&cow, 51, Vec3::new(40.5, 200.0, 40.5));
+                let cow_synced = MobSyncedWork::for_mob(&cow, None);
                 let seen = [
                     trader.seen(
                         &trader_base,
+                        trader_synced.read(),
                         &crate::mobs::EmptyRides,
                         None,
                         &crate::items::Items::empty(),
                     ),
                     cow.seen(
                         &cow_base,
+                        cow_synced.read(),
                         &crate::mobs::EmptyRides,
                         None,
                         &crate::items::Items::empty(),
@@ -11767,11 +12747,13 @@ mod trader_llama_no_ai_tests {
                     "other-mob-leash",
                     "player-leash",
                 ] {
-                    let (mut mob, _) = fresh();
+                    let (mut mob, _, mut mob_synced) = fresh();
                     match guard {
                         "tame" => mob.extra.tame = true,
                         "persistent" => mob.persistent = true,
-                        "age-lock" => mob.extra.age_locked = true,
+                        "age-lock" => {
+                            mob_synced.set_age_locked(true);
+                        }
                         "rider" => mob.rider = Some(super::super::equine::Rider::default()),
                         "other-mob-leash" => {
                             mob.extra.leash = Some(super::super::leash::Holder::Mob(51))
@@ -11781,20 +12763,20 @@ mod trader_llama_no_ai_tests {
                         }
                         _ => unreachable!(),
                     }
-                    super::super::caravan::trader_llama_tick(&mut mob, &view);
+                    super::super::caravan::trader_llama_tick(&mut mob, mob_synced.read(), &view);
                     assert_eq!(mob.extra.ints[0], 5, "{guard}");
                     assert!(!mob.removed, "{guard}");
                 }
-                let (mut linked, _) = fresh();
+                let (mut linked, _, linked_synced) = fresh();
                 linked.extra.leash = Some(super::super::leash::Holder::Mob(50));
-                super::super::caravan::trader_llama_tick(&mut linked, &view);
+                super::super::caravan::trader_llama_tick(&mut linked, linked_synced.read(), &view);
                 assert_eq!(linked.extra.ints[0], 12, "trader delay minus one");
 
                 for initial in [0, 5, 47999] {
-                    let (mut mob, mut mob_base) = fresh();
+                    let (mut mob, mut mob_base, mut mob_synced) = fresh();
                     mob.extra.ints[0] = initial;
-                    mob.health = mob.attrs.max_health - 2.0;
-                    let health = mob.health;
+                    mob_synced.set_health(mob.attrs.max_health - 2.0);
+                    let health = mob_synced.health();
                     let steps = if initial == 0 { 1 } else { 5 };
                     for elapsed in 1..=steps {
                         let mut expected_random = mob.random.clone();
@@ -11802,15 +12784,19 @@ mod trader_llama_no_ai_tests {
                         let mut test_level = crate::health::TestLevel::new(0);
                         let mut events = Vec::new();
                         tick(
-                            &mut mob,
-                            &mut mob_base,
+                            &mut MobTurn {
+                                mob: &mut mob,
+                                base: &mut mob_base,
+                                synced: &mut mob_synced,
+                            },
                             w,
                             &mut test_level.level(),
                             &mut events,
                         );
                         assert_eq!(mob.age, elapsed as u32, "actual tick reached");
                         assert_eq!(
-                            mob.health, health,
+                            mob_synced.health(),
+                            health,
                             "NoAI must not run unrelated llama healing"
                         );
                         assert_eq!(
@@ -11831,13 +12817,16 @@ mod trader_llama_no_ai_tests {
                     }
                 }
                 // The normal-AI caller already reaches the same timer.
-                let (mut normal, mut normal_base) = fresh();
-                normal.no_ai = false;
-                normal.health = normal.attrs.max_health;
+                let (mut normal, mut normal_base, mut normal_synced) = fresh();
+                normal_synced.set_no_ai(false);
+                normal_synced.set_health(normal.attrs.max_health);
                 let mut events = Vec::new();
                 tick(
-                    &mut normal,
-                    &mut normal_base,
+                    &mut MobTurn {
+                        mob: &mut normal,
+                        base: &mut normal_base,
+                        synced: &mut normal_synced,
+                    },
                     w,
                     &mut crate::health::TestLevel::new(0).level(),
                     &mut events,
@@ -11878,8 +12867,9 @@ mod hidden_absorption_promotion_tests {
         kind.species = Species::Pig;
         let mut m = Mob::new(Arc::new(kind), 0.0);
         let mut base = crate::mobs::living::test_base(&m, 203, Vec3::ZERO);
-        m.add_effect("absorption", 600, 0);
-        m.add_effect("absorption", 2, 1);
+        let mut synced = MobSyncedWork::for_mob(&m, None);
+        m.add_effect(&mut synced, "absorption", 600, 0);
+        m.add_effect(&mut synced, "absorption", 2, 1);
         assert_eq!(m.extra.effect_chains.len(), 1, "Absorption I waits");
         assert_eq!(
             (m.absorption, super::super::armor::max_absorption(&m)),
@@ -11889,6 +12879,7 @@ mod hidden_absorption_promotion_tests {
             tick_effects(
                 &mut m,
                 &mut base,
+                &mut synced,
                 crate::test_resources::server_loop_context(),
                 &mut crate::health::TestLevel::new(0).level(),
                 None,
@@ -11908,7 +12899,7 @@ mod baby_speed_tests {
     use std::sync::Arc;
     use sunrise_core::geometry::Vec3;
 
-    fn baby(species: Species, id: &str, speed: f64) -> (Mob, EntityBase) {
+    fn baby(species: Species, id: &str, speed: f64) -> (Mob, EntityBase, MobSyncedWork) {
         let mut k = kind();
         let km = Arc::make_mut(&mut k);
         km.id = id.into();
@@ -11920,8 +12911,9 @@ mod baby_speed_tests {
         )]));
         let mut m = Mob::new(k, 0.0);
         let mut base = crate::mobs::living::test_base(&m, 1, Vec3::ZERO);
-        finalize::set_baby(&mut m, &mut base, true);
-        (m, base)
+        let mut synced = MobSyncedWork::for_mob(&m, None);
+        finalize::set_baby(&mut m, &mut base, &mut synced, true);
+        (m, base, synced)
     }
 
     /// #11994: movement reads the transient `minecraft:baby` modifier itself:
@@ -11930,28 +12922,40 @@ mod baby_speed_tests {
     /// took it away, until the next `setBaby`.
     #[test]
     fn a_babys_speed_follows_its_baby_modifier() {
-        let (mut zombie, mut zombie_base) = baby(Species::Zombie, "minecraft:zombie", 0.23);
+        let (mut zombie, mut zombie_base, mut zombie_synced) =
+            baby(Species::Zombie, "minecraft:zombie", 0.23);
         // 0.23 + 0.23 x 0.5.
-        assert_eq!(zombie.movement_speed(), 0.345_000_000_000_000_03);
+        assert_eq!(
+            zombie.movement_speed(zombie_synced.read()),
+            0.345_000_000_000_000_03
+        );
         zombie
             .extra
             .attributes
             .get_or_insert_default()
             .baby_speed_removed = true;
-        assert_eq!(zombie.movement_speed(), 0.23, "removed with /attribute");
-        finalize::set_baby(&mut zombie, &mut zombie_base, true);
         assert_eq!(
-            zombie.movement_speed(),
+            zombie.movement_speed(zombie_synced.read()),
+            0.23,
+            "removed with /attribute"
+        );
+        finalize::set_baby(&mut zombie, &mut zombie_base, &mut zombie_synced, true);
+        assert_eq!(
+            zombie.movement_speed(zombie_synced.read()),
             0.345_000_000_000_000_03,
             "setBaby adds it back"
         );
         // The piglin's is 0.2F widened to a double, not the zombie's 0.5:
         // 0.35 + 0.35 x 0.20000000298023224.
-        let (piglin, _) = baby(Species::Piglin, "minecraft:piglin", 0.35);
-        assert_eq!(piglin.movement_speed(), 0.420_000_001_043_081_3);
-        let (mut adult, mut adult_base) = baby(Species::Zombie, "minecraft:zombie", 0.23);
-        finalize::set_baby(&mut adult, &mut adult_base, false);
-        assert_eq!(adult.movement_speed(), 0.23);
+        let (piglin, _, piglin_synced) = baby(Species::Piglin, "minecraft:piglin", 0.35);
+        assert_eq!(
+            piglin.movement_speed(piglin_synced.read()),
+            0.420_000_001_043_081_3
+        );
+        let (mut adult, mut adult_base, mut adult_synced) =
+            baby(Species::Zombie, "minecraft:zombie", 0.23);
+        finalize::set_baby(&mut adult, &mut adult_base, &mut adult_synced, false);
+        assert_eq!(adult.movement_speed(adult_synced.read()), 0.23);
     }
 }
 

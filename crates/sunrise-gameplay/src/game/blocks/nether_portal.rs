@@ -17,6 +17,7 @@ use sunrise_core::{
     position::BlockPos,
 };
 use sunrise_gameplay::teleport_transition::{TeleportMotion, Transition, cart_known_movement_with};
+use sunrise_gameplay_common::game::block_props::BlockPropsGameExt2 as _;
 use sunrise_gameplay_common::game::entity::Entity as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
@@ -36,11 +37,11 @@ use {
 
 /// Maps `$f` over the live body of `$key` when its family is one the portal passes read through `ServerEntity`.
 macro_rules! server_entity {
-    ($bodies:expr, $family:expr, $key:expr, $f:expr) => {{
+    ($bodies:expr, $store:expr, $family:expr, $key:expr, $f:expr) => {{
         let bodies = $bodies;
         let key = $key;
         match $family {
-            Family::Mob => bodies.mobs.get(key).map($f),
+            Family::Mob => sunrise_sim::mobs::mob_read(&bodies.mobs, $store, key).map($f),
             Family::Item => bodies.items.get(key).map($f),
             Family::Orb => bodies.orbs.get(key).map($f),
             Family::Projectile => bodies.projectiles.get(key).map($f),
@@ -55,6 +56,51 @@ macro_rules! server_entity {
             _ => None,
         }
     }};
+}
+
+/// The portal reads of a mob row beside its base and synced slots, which `server_entity!` takes in place of a `ServerEntity` body.
+trait MobPortal {
+    fn is_vehicle(&self) -> bool;
+    fn portal_after_move(&self) -> bool;
+    fn portal_from(&self) -> Option<Vec3>;
+    fn portal_sweeps(&self, base: &EntityBase) -> bool;
+    fn portal_size(&self) -> Option<(f32, f32)>;
+    fn sweeps_portals(&self) -> bool;
+    fn can_use_portal(
+        &self,
+        base: &EntityBase,
+        lp: &crate::game::server_side::ServerTurn,
+        game: &crate::game::ServerGame<'_>,
+    ) -> bool;
+}
+
+impl MobPortal for sunrise_sim::mobs::MobRead<'_> {
+    fn is_vehicle(&self) -> bool {
+        false
+    }
+    fn portal_after_move(&self) -> bool {
+        false
+    }
+    fn portal_from(&self) -> Option<Vec3> {
+        None
+    }
+    fn portal_sweeps(&self, _base: &EntityBase) -> bool {
+        true
+    }
+    fn portal_size(&self) -> Option<(f32, f32)> {
+        Some((self.mob.width(), self.mob.height()))
+    }
+    fn sweeps_portals(&self) -> bool {
+        true
+    }
+    fn can_use_portal(
+        &self,
+        _base: &EntityBase,
+        lp: &crate::game::server_side::ServerTurn,
+        game: &crate::game::ServerGame<'_>,
+    ) -> bool {
+        game.mob_portal_eligible(lp, *self)
+    }
 }
 
 /// The storage family of a live entity's kind.
@@ -997,9 +1043,13 @@ impl crate::game::ServerGame<'_> {
                 continue;
             };
             let at = base.position();
-            let in_pass = server_entity!(&lp.common.lv.bodies, family, key, |e| {
-                e.is_vehicle() == vehicles && e.portal_after_move() == after_move
-            });
+            let in_pass = server_entity!(
+                &lp.common.lv.bodies,
+                &lp.common.lv.store,
+                family,
+                key,
+                |e| { e.is_vehicle() == vehicles && e.portal_after_move() == after_move }
+            );
             if in_pass == Some(true) && entity_ticking(at.x.floor() as i32, at.z.floor() as i32) {
                 keys.push(key);
             }
@@ -1040,9 +1090,13 @@ impl crate::game::ServerGame<'_> {
         let Some(family) = family_of(base) else {
             return;
         };
-        let Some((sweeps, from_before)) = server_entity!(&lp.common.lv.bodies, family, key, |e| {
-            (e.sweeps_portals(), e.portal_from().is_none())
-        }) else {
+        let Some((sweeps, from_before)) = server_entity!(
+            &lp.common.lv.bodies,
+            &lp.common.lv.store,
+            family,
+            key,
+            |e| { (e.sweeps_portals(), e.portal_from().is_none()) }
+        ) else {
             return;
         };
         if sweeps && from_before {
@@ -1065,9 +1119,13 @@ impl crate::game::ServerGame<'_> {
         let allowed = {
             let (game, turn): (&Self, &crate::game::server_side::ServerTurn) = (&*self, &*lp);
             sweeps
-                && server_entity!(&turn.common.lv.bodies, family, key, |e| e
-                    .can_use_portal(base, turn, game))
-                    == Some(true)
+                && server_entity!(
+                    &turn.common.lv.bodies,
+                    &turn.common.lv.store,
+                    family,
+                    key,
+                    |e| e.can_use_portal(base, turn, game)
+                ) == Some(true)
         };
         let delay = self.dimension_changing_delay(lp, id);
         let Some(state) = lp.lv.portal_states.entities.get_mut(&id) else {
@@ -1464,16 +1522,22 @@ impl crate::game::ServerGame<'_> {
             if swept_later {
                 continue;
             }
-            let swept = server_entity!(&turn.common.lv.bodies, family, key, |e| {
-                if !e.sweeps_portals()
-                    || !e.portal_sweeps(base)
-                    || !e.can_use_portal(base, turn, game)
-                {
-                    return None;
+            let swept = server_entity!(
+                &turn.common.lv.bodies,
+                &turn.common.lv.store,
+                family,
+                key,
+                |e| {
+                    if !e.sweeps_portals()
+                        || !e.portal_sweeps(base)
+                        || !e.can_use_portal(base, turn, game)
+                    {
+                        return None;
+                    }
+                    let (width, height) = e.portal_size()?;
+                    Some((e.portal_from(), width, height))
                 }
-                let (width, height) = e.portal_size()?;
-                Some((e.portal_from(), width, height))
-            });
+            );
             let Some(Some((from, width, height))) = swept else {
                 continue;
             };
@@ -1655,7 +1719,13 @@ impl crate::game::ServerGame<'_> {
         let family = family_of(base);
         let size = family
             .and_then(|family| {
-                server_entity!(&lp.common.lv.bodies, family, key, |e| e.portal_size())
+                server_entity!(
+                    &lp.common.lv.bodies,
+                    &lp.common.lv.store,
+                    family,
+                    key,
+                    |e| e.portal_size()
+                )
             })
             .flatten();
         let (width, height) = match size {

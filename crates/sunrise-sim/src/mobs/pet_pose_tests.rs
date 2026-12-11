@@ -33,9 +33,14 @@ fn ordering_a_pet_to_sit_in_water_leaves_the_pose_alone() {
             ("minecraft:cat", Species::Cat),
             ("minecraft:parrot", Species::Parrot),
         ] {
-            let TestMob { mut mob, mut base } = pet(id, species, Vec3::new(0.5, 64.0, 0.5));
+            let TestMob {
+                mut mob,
+                mut base,
+                mut synced,
+            } = pet(id, species, Vec3::new(0.5, 64.0, 0.5));
             let mut cx = Cx {
                 base: &mut base,
+                synced: &mut synced,
                 w,
                 level: &mut lr.level(),
                 events: &mut events,
@@ -102,11 +107,15 @@ fn a_cat_on_a_chest_is_in_the_sitting_pose() {
         |w, _| {
             let mut lr = crate::health::TestLevel::new(0);
             let mut events = Vec::new();
-            let TestMob { mut mob, mut base } =
-                pet("minecraft:cat", Species::Cat, Vec3::new(0.5, 65.0, 0.5));
+            let TestMob {
+                mut mob,
+                mut base,
+                mut synced,
+            } = pet("minecraft:cat", Species::Cat, Vec3::new(0.5, 65.0, 0.5));
             mob.ground.on_ground = true;
             let mut cx = Cx {
                 base: &mut base,
+                synced: &mut synced,
                 w,
                 level: &mut lr.level(),
                 events: &mut events,

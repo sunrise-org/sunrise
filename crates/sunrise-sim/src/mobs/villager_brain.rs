@@ -14,7 +14,7 @@ pub use reputation::murder_witnesses;
 use reputation::targetable;
 
 use super::{
-    Mob, MobEvent, MobWorld, Species, Who,
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who,
     brain::{Timed, living_near},
     path::{Path, PathNode},
 };
@@ -154,7 +154,7 @@ fn visible_contains(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> b
     list && visible_test(m, base, w, who)
 }
 /// `PlayerSensor`.
-fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
+fn sense_players(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
         .selected_player()
@@ -168,7 +168,7 @@ fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     let attackable: Vec<Who> = visible
         .iter()
         .copied()
-        .filter(|_| m.can_target_player(base, w, FOLLOW_RANGE, true))
+        .filter(|_| m.can_target_player(base, synced, w, FOLLOW_RANGE, true))
         .collect();
     let mm = mem(m);
     mm.nearest_players.set_list(players);
@@ -180,7 +180,13 @@ fn sense_players(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
 }
 /// `NearestBedSensor`: babies remember the nearest reachable bed, trying
 /// at most four beds a scan and skipping the ones tried lately.
-fn sense_bed(m: &mut Mob, base: &EntityBase, w: &MobWorld, lr: &mut impl RandomSource) {
+fn sense_bed(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    lr: &mut impl RandomSource,
+) {
     if !m.is_baby() {
         return;
     }
@@ -203,7 +209,7 @@ fn sense_bed(m: &mut Mob, base: &EntityBase, w: &MobWorld, lr: &mut impl RandomS
     let path = if targets.is_empty() {
         None
     } else {
-        m.create_path_to_any(base, w, &targets, 1)
+        m.create_path_to_any(base, synced, w, &targets, 1)
     };
     // createPath hands back the current path when it still heads for a
     // target position it was asked: only a bed (a POI) counts.
@@ -859,7 +865,12 @@ fn breeding_possible(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> bool {
 /// `VillagerMakeLove.takeVacantBed`: `PoiManager.take(HOME, ..., 48)` over a
 /// sphere of 48 blocks, the nearest bed head no villager has claimed that the
 /// villager can walk to (`canReach`: a path that gets there).
-fn take_bed_for_child(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<[i32; 3]> {
+fn take_bed_for_child(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+) -> Option<[i32; 3]> {
     let claimed: Vec<[i32; 3]> = w
         .others
         .iter()
@@ -879,8 +890,14 @@ fn take_bed_for_child(m: &mut Mob, base: &EntityBase, w: &MobWorld) -> Option<[i
     // Nearest first; equally near beds stay in scan order.
     beds.sort_by_key(|p| dist_sqr(*p, from));
     beds.into_iter().find(|&p| {
-        m.create_path_to(base, w, p, (Poi::Vanilla(PoiType::Home)).valid_range())
-            .is_some_and(|path| path.reached)
+        m.create_path_to(
+            base,
+            synced,
+            w,
+            p,
+            (Poi::Vanilla(PoiType::Home)).valid_range(),
+        )
+        .is_some_and(|path| path.reached)
     })
 }
 /// `BehaviorUtils.lockGazeAndWalkToEachOther`: this villager's half, and

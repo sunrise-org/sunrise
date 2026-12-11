@@ -157,7 +157,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(k) = kind {
                     set_key(&mut tag, "id", Tag::String(k.as_str().into()));
                 }
-                let (loaded_base, mut new) = entity_nbt::mob_from_nbt(
+                let (loaded_base, mut new, mut synced) = entity_nbt::mob_from_nbt(
                     &tag,
                     self.common.res.mob_types(),
                     id,
@@ -166,7 +166,7 @@ impl crate::game::ServerGame<'_> {
                 .ok_or_else(stale)?;
                 sunrise_sim::mobs::armor::prepare(&new, self.common.motion.attributes());
                 self.resolve_loaded_profession(&loaded_base, &mut new);
-                entity_nbt::read_mob_variants(&mut new, &tag, self.world_variants());
+                entity_nbt::read_mob_variants(&new, &mut synced, &tag, self.world_variants());
                 let unresolved = self
                     .stations()
                     .professions
@@ -267,6 +267,7 @@ impl crate::game::ServerGame<'_> {
                         base.fire_ticks = loaded_base.fire_ticks;
                         base.flags = loaded_base.flags;
                     });
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
                 self.merge_portal_cooldown(lp, id, &tag);
                 if unresolved {

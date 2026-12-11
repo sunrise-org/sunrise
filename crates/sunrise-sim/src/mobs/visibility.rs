@@ -157,6 +157,7 @@ mod tests {
             let mut cx = Cx {
                 w: &w,
                 base: &mut golem.base,
+                synced: &mut golem.synced,
                 level,
                 events: &mut events,
             };
@@ -171,7 +172,7 @@ mod tests {
     #[test]
     #[ignore = "daily"]
     fn an_invisible_mob_is_found_from_less_far() {
-        let invisible = |m: &mut TestMob| m.invisible = true;
+        let invisible = |m: &mut TestMob| m.synced.set_invisible(true);
         let Some(visible) = golem_targets(10.0, |_| {}, None) else {
             return;
         };

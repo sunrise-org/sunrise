@@ -721,9 +721,17 @@ impl crate::game::ServerGame<'_> {
             let decision = crate::game::entity_server::causer_decision!(lp; self, causing);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             if let Some(key) = Self::live_key(lp, id)
-                && let Some(before) = lp.common.lv.bodies.mobs.get(key).map(|m| m.health)
+                && let Some(before) =
+                    sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                        .map(|r| r.synced.health())
             {
                 let hit_dim = lp.common.lv.dim();
+                let mut synced =
+                    crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced(
+                        &lp.common.lv.store,
+                        key,
+                    )
+                    .expect("a hit mob has its synced slots");
                 crate::game::entity_server::victim_and_causer!(lp; self, key, causing, decision => victim, lend);
                 let mut base = lp
                     .common
@@ -734,22 +742,19 @@ impl crate::game::ServerGame<'_> {
                     .expect("a hit mob has its base");
                 let hurt = victim.damage(
                     &mut base,
+                    &mut synced,
                     crate::game::entity_server::damage_level_at!(hit_dim; lp; self, &attack, &mut credit, lend),
                     amount,
                     Damage::fireworks(attacker, at),
                 );
                 self.commit_base(lp, key, &base);
+                self.write_back_mob(lp, key, Some(&synced));
                 let Some((key, hurt)) = self.complete_mob_hurt(lp, key, hurt) else {
                     continue;
                 };
                 // LivingEntity.actuallyHurt posts after health loss, before death settlement.
-                if lp
-                    .common
-                    .lv
-                    .bodies
-                    .mobs
-                    .get(key)
-                    .is_some_and(|m| m.health < before)
+                if sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, key)
+                    .is_some_and(|r| r.synced.health() < before)
                     && let Some(base) = lp.common.lv.store.base(key)
                 {
                     let pos = base.position().components();
@@ -973,8 +978,8 @@ impl crate::game::ServerGame<'_> {
         let hit = self.advance_rocket(lp, key, (id, &mut r), (&mut pos, &mut vel));
         let deflected = matches!(hit, ProjectileHit::Entity { who: Who::Mob(mob), .. }
             if Self::live_key(lp, mob)
-                .and_then(|k| lp.common.lv.bodies.mobs.get(k))
-                .is_some_and(|m| m.alive() && m.species() == Species::Breeze));
+                .and_then(|k| sunrise_sim::mobs::mob_read(&lp.common.lv.bodies.mobs, &lp.common.lv.store, k))
+                .is_some_and(|r| r.synced.alive() && r.mob.species() == Species::Breeze));
         let canceled =
             if !deflected && !matches!(hit, ProjectileHit::None) && self.native_hears_impacts() {
                 let Some((rocket, canceled)) =

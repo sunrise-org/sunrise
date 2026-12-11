@@ -188,7 +188,9 @@ impl crate::game::ServerGame<'_> {
                             .bodies
                             .mobs
                             .get(key)
-                            .is_some_and(|m| m.alive() && !m.invulnerable_flag)
+                            .is_some_and(|m| !m.invulnerable_flag)
+                        && sunrise_sim::mobs::mob_synced_ref(&lv.store, key)
+                            .is_some_and(|s| s.alive())
                 })
             }
             Target::Player | Target::Guest(_) => self

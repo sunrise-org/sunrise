@@ -13,7 +13,7 @@ pub enum MobRefresh {
 mod projection_check {
     use sunrise_items::items::Items;
     use sunrise_level::fast_hash::FxHashMap;
-    use sunrise_sim::mobs::{Mob, MobRides, Seen, Species, seen_grid::SeenGrid};
+    use sunrise_sim::mobs::{Mob, MobRides, MobSyncedRef, Seen, Species, seen_grid::SeenGrid};
     use sunrise_sim::store::base::EntityBase;
 
     pub struct MobProjection<'a> {
@@ -31,7 +31,7 @@ mod projection_check {
             &self,
             before_rows: &[Seen],
             before_index: &FxHashMap<u32, u32>, // LOOKUP
-            mobs: &[(&EntityBase, &Mob)],
+            mobs: &[(&EntityBase, MobSyncedRef<'_>, &Mob)],
             keep: &[bool],
             rides: &dyn MobRides,
             player: Option<[i32; 4]>,
@@ -40,8 +40,8 @@ mod projection_check {
             let mut rows = before_rows.to_vec();
             let mut index = before_index.clone();
             let mut positions = vec![None; rows.len()];
-            for (position, (base, mob)) in mobs.iter().enumerate() {
-                let current = mob.seen(base, rides, player, items);
+            for (position, (base, synced, mob)) in mobs.iter().enumerate() {
+                let current = mob.seen(base, *synced, rides, player, items);
                 let slot = *index.entry(base.id.get()).or_insert(rows.len() as u32) as usize;
                 if slot == rows.len() {
                     rows.push(current);

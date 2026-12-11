@@ -1133,16 +1133,19 @@ fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure()
             let key = entity_key(lp, id).unwrap();
             let zombie = lp.common.lv.bodies.mobs.get(key).unwrap();
             let zombie_base = *lp.common.lv.store.base(key).unwrap();
+            let zombie_synced =
+                sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key).unwrap();
             assert_eq!(zombie.extra.profession.id(), "example:engineer");
             let saved = entity_nbt::mob_to_nbt(
                 zombie,
                 &zombie_base,
+                zombie_synced,
                 None,
                 Some(game.pack.assets.registry),
                 |_| None,
                 &Default::default(),
             );
-            let (_, restored) = entity_nbt::mob_from_nbt(
+            let (_, restored, restored_synced) = entity_nbt::mob_from_nbt(
                 &saved,
                 game.res.mob_types(),
                 id,
@@ -1164,11 +1167,14 @@ fn deferred_zombie_finalization_keeps_unknown_profession_through_save_and_cure()
                 Vec3::ZERO,
                 sunrise_sim::store::base::DEFAULT_MAX_AIR,
             );
+            let mut cured_synced = sunrise_sim::mobs::MobSyncedWork::for_mob(&cured, None);
             sunrise_gameplay::game::server_side::zombie_villagers::convert_to_villager(
                 &restored,
                 &zombie_base,
+                restored_synced.read(),
                 &mut cured,
                 &mut cured_base,
+                &mut cured_synced,
                 false,
             );
             assert_eq!(cured.extra.profession.id(), "example:engineer");

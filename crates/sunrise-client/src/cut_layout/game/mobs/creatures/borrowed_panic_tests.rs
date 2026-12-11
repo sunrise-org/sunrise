@@ -7,6 +7,7 @@ use sunrise_gameplay_common::game::creatures::{
     Arc, Dim, Mob, MobEvent, MobOutputBatch, NormalMobActions, Result, Vec3,
 };
 use sunrise_mod_runtime::attachments::{AttachmentType, Holder};
+use sunrise_sim::mobs::MobSyncedWork;
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
@@ -452,7 +453,7 @@ pub(crate) fn tick_in_level(
     )
 }
 
-pub(crate) fn prime_hook(mob: &mut Mob, family: Family) {
+pub(crate) fn prime_hook(mob: &mut Mob, synced: &mut MobSyncedWork, family: Family) {
     mob.invulnerable_time = 0;
     if matches!(family, Family::Knockback | Family::Totem) {
         // These hooks need the hit to pass LivingEntity.hurtServer's damageCooldownTime check.
@@ -464,15 +465,16 @@ pub(crate) fn prime_hook(mob: &mut Mob, family: Family) {
             mob.fire_ticks = 20;
             if family == Family::Totem {
                 // A previous totem leaves fire resistance and absorption. Start another lethal hit.
-                mob.retain_effects(|_| false);
+                mob.retain_effects(synced, |_| false);
                 mob.absorption = 0.0;
-                mob.health = 0.5;
+                synced.set_health(0.5);
                 mob.extra
                     .set_main_hand(Some("minecraft:totem_of_undying".into()));
             }
         }
         Family::Knockback => {
             mob.add_effect(
+                synced,
                 sunrise_level::brewing::effect("borrowed-panic:hit")
                     .unwrap()
                     .id,
@@ -481,13 +483,13 @@ pub(crate) fn prime_hook(mob: &mut Mob, family: Family) {
             );
         }
         Family::Landing => {
-            mob.no_ai = false;
+            synced.set_no_ai(false);
             mob.fall_distance = 6.0;
             mob.ground.on_ground = false;
         }
         Family::Movement => {
             // NoAI skips aiStep's travel; let a moving, grounded mob read its speed.
-            mob.no_ai = false;
+            synced.set_no_ai(false);
             mob.ground.on_ground = true;
             mob.ai.speed = 0.2;
         }
@@ -517,15 +519,16 @@ pub(crate) fn fixture_mob(
         .unwrap()
         .clone();
     let mut mob = Mob::new(kind, 0.0);
+    let mut synced = MobSyncedWork::for_mob(&mob, Some(game.res.variants()));
     let mut position = Vec3::new(f64::from(id - 70), 80.0, 0.5);
     let mut velocity = Vec3::ZERO;
     game.flush_unjoined_mob_parts(lp, id, &mut mob);
-    mob.no_ai = true;
+    synced.set_no_ai(true);
     if output == Output::Push && id == 70 {
         position.x = 1.2;
     }
     if family == Family::MountedGoal {
-        mob.no_ai = false;
+        synced.set_no_ai(false);
         mob.ground.on_ground = true;
         // Collision on the vehicle's first tick must keep it grounded.
         velocity.y = -0.08;
@@ -535,27 +538,29 @@ pub(crate) fn fixture_mob(
         71 => {
             mob.ai.last_hurt_by_player = 5;
             if matches!(output, Output::Egg | Output::Guest | Output::Push) {
-                mob.no_ai = false;
+                synced.set_no_ai(false);
                 mob.ground.on_ground = true;
             }
             match output {
                 Output::Egg => mob.extra.egg_time = 1,
                 // NoAI chickens still lay; keep the replacement's timer above zero on both ticks.
                 Output::Reset => mob.extra.egg_time = 3,
-                Output::Guest | Output::Mixed => sunrise_sim::mobs::cube::set_size(&mut mob, 2),
+                Output::Guest | Output::Mixed => {
+                    sunrise_sim::mobs::cube::set_size(&mut mob, &mut synced, 2)
+                }
                 Output::Quiet | Output::Push => {}
             }
         }
         72 => {
             if family.is_goal() {
-                mob.no_ai = false;
+                synced.set_no_ai(false);
                 assert!(mob.ai.goals.has("BorrowedProbe"));
             }
             if family == Family::Landing {
                 position = Vec3::new(2.0, 80.1, 0.5);
                 velocity = Vec3::new(0.0, -1.0, 0.0);
             }
-            prime_hook(&mut mob, family);
+            prime_hook(&mut mob, &mut synced, family);
         }
         73 => mob.extra.egg_time = 1,
         _ => {}
@@ -568,7 +573,7 @@ pub(crate) fn fixture_mob(
         DEFAULT_MAX_AIR,
     );
     base.velocity = velocity;
-    let key = game.admit_new_mob(lp, base, ColdBase::new(), mob);
+    let key = game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
     // 71 is admitted before 72 in every MountedGoal id list.
     if family == Family::MountedGoal && id == 72 {
         assert!(game.try_mount_mob(lp, 72, 71));
@@ -838,8 +843,9 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                 .clone();
             let mut keys = Vec::new();
             for id in [71, 72] {
-                let mut mob = Mob::new(kind.clone(), 0.0);
-                mob.no_ai = true;
+                let mob = Mob::new(kind.clone(), 0.0);
+                let mut synced = MobSyncedWork::for_mob(&mob, Some(game.res.variants()));
+                synced.set_no_ai(true);
                 let base = EntityBase::new(
                     mod_api::EntityId::new(id).unwrap(),
                     mob.kind.type_key,
@@ -847,7 +853,7 @@ pub(crate) fn run_conditional(test: &str, nested: bool) {
                     Vec3::new(f64::from(id - 70), 80.0, 0.5),
                     DEFAULT_MAX_AIR,
                 );
-                keys.push(game.admit_new_mob(lp, base, ColdBase::new(), mob));
+                keys.push(game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced));
             }
             let stone = game
                 .pack

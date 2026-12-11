@@ -87,12 +87,10 @@ fn a_client_receives_a_mannequins_main_hand() {
                             let packet = Clientbound::decode(id, reader.rest()).unwrap();
                             game.apply_packet(lp, packet).unwrap();
                         }
-                        let seen = game
-                            .client
-                            .replicas
-                            .key_by_wire_i32(30)
-                            .and_then(|key| lp.common.lv.bodies.mobs.get(key))
-                            .unwrap();
+                        let seen = game.client.replicas.key_by_wire_i32(30).unwrap();
+                        let seen =
+                            sunrise_sim::mobs::mob_synced_ref(&game.client.replica_store, seen)
+                                .unwrap();
                         assert_eq!(seen.main_arm_left(), left);
                     }
                 })

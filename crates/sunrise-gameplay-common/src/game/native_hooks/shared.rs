@@ -408,7 +408,7 @@ pub fn knockback(level: DamageLevel<'_>, pushed: Hurting<'_>, knock: &mut Knock)
     }
     let attack = level.attack();
     let attacker = match &pushed {
-        Hurting::Mob(mob, _, damage) => match damage.attacker.or(mob.ai.last_hurt_by) {
+        Hurting::Mob(mob, _, _, damage) => match damage.attacker.or(mob.ai.last_hurt_by) {
             Some(Who::Mob(id)) => id as i32,
             _ => attack.attacker,
         },

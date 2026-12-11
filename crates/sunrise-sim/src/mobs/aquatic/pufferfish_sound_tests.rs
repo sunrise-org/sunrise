@@ -25,8 +25,8 @@ fn fish(types: &crate::mobs::MobTypes, name: &str, silent: bool) -> TestMob {
         1,
         at,
     );
-    m.silent = silent;
-    m.no_gravity = true;
+    m.synced.set_silent(silent);
+    m.synced.set_no_gravity(true);
     m.persistent = true;
     m
 }
@@ -59,7 +59,7 @@ fn a_pufferfish_puffs_with_its_voice_pitch_or_in_silence() {
                 (m.extra.size, m.extra.counter, m.extra.counter2) = (puff, counter, counter2);
                 let (pitch, mut after) = pitch_then(&m.random);
                 let mut events = Vec::new();
-                tick(&mut m.mob, &m.base, &mut events);
+                tick(&mut m.mob, &m.base, m.synced.read(), &mut events);
                 assert_eq!(m.extra.size, puffed, "the puff state still moves");
                 let played = sounds(&events);
                 let expected = if silent {
@@ -101,6 +101,7 @@ fn a_flopping_fish_plays_at_its_voice_pitch_or_in_silence() {
                 ai_step(
                     &mut m.mob,
                     &mut m.base,
+                    &mut m.synced,
                     w,
                     &mut test_level.level(),
                     &mut events,
@@ -151,6 +152,7 @@ fn the_fish_ai_never_plays_the_players_sting() {
             ai_step(
                 &mut m.mob,
                 &mut m.base,
+                &mut m.synced,
                 &world,
                 &mut test_level.level(),
                 &mut events,

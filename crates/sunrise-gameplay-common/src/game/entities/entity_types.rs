@@ -10,7 +10,7 @@ use sunrise_core::position::BlockPos;
 use sunrise_level::collisions::{PowderSnowSubject, SceneCollisions};
 use sunrise_sim::entities::{ArmorStand, ExperienceOrb, ItemEntity};
 use sunrise_sim::entity_rules::EntityRules;
-use sunrise_sim::mobs::{Mob, Species};
+use sunrise_sim::mobs::{Mob, MobEntityMut, Species};
 use sunrise_sim::projectiles::Projectile;
 use sunrise_sim::store::base::EntityBase;
 use sunrise_sim::thrown_trident::ThrownTrident;
@@ -413,81 +413,97 @@ pub use projection::{
     with_common_entity_projection,
 };
 
-impl Entity for Mob {
-    stored_ground!();
+/// `Entity.maxUpStep` of a mob, for readers that hold the row without its synced slots.
+pub fn mob_step_height(m: &Mob) -> f32 {
+    m.kind.step_height as f32
+}
+
+/// `Entity.getPistonPushReaction` of a mob: no mob kind overrides the default here.
+pub const MOB_PISTON_PUSH_REACTION: PushReaction = PushReaction::PushPull;
+
+impl Entity for MobEntityMut<'_> {
+    fn body_fall_distance(&self) -> f64 {
+        self.mob.fall_distance
+    }
+    fn ground_state(&self) -> Option<&GroundState> {
+        Some(&self.mob.ground)
+    }
+    fn ground_state_mut(&mut self) -> Option<&mut GroundState> {
+        Some(&mut self.mob.ground)
+    }
 
     fn previous_position(&self) -> Vec3 {
-        self.previous
+        self.mob.previous
     }
     fn previous_rotation(&self, _base: &EntityBase) -> [f32; 2] {
-        [self.previous_yaw, self.previous_head_pitch]
+        [self.mob.previous_yaw, self.mob.previous_head_pitch]
     }
 
     fn reset_fall_distance(&mut self) {
-        self.fall_distance = 0.0;
+        self.mob.fall_distance = 0.0;
     }
     fn support_collision(
         &self,
         base: &EntityBase,
         tags: &sunrise_items::items::EntityTypeTags,
     ) -> (CollisionContext<'_>, Option<PowderSnowSubject<'_>>) {
-        let (context, subject) = Mob::support_collision(self, base, Some(tags));
+        let (context, subject) = Mob::support_collision(self.mob, base, Some(tags));
         (context, Some(subject))
     }
     /// `Entity.noPhysics`: written through the mod API; no mob tick rewrites it.
     fn no_physics(&self) -> bool {
-        self.no_physics
+        self.mob.no_physics
     }
     fn native_type(&self) -> Cow<'_, str> {
-        super::native_hooks::mob_kind(self).into()
+        super::native_hooks::mob_kind(self.mob).into()
     }
-    /// `PersistentEntitySectionManager.Callback.onRemove`: discard stops
-    /// section enumeration immediately, before the entity list is swept.
+    /// `PersistentEntitySectionManager.Callback.onRemove`: discard stops section enumeration at once.
     fn selector_target(&self, base: &EntityBase) -> Option<Target> {
-        (!self.removed && self.death_time == 0).then_some(Target::Mob(base.id.get()))
+        (!self.mob.removed && self.mob.death_time == 0).then_some(Target::Mob(base.id.get()))
     }
     fn bounds_at(&self, pos: Vec3) -> Aabb {
-        Mob::bounds_at(self, pos)
+        Mob::bounds_at(self.mob, pos)
     }
     fn get_step_height(&self) -> f32 {
-        self.kind.step_height as f32
+        mob_step_height(self.mob)
     }
     fn is_alive(&self) -> bool {
-        !self.removed && self.alive()
+        !self.mob.removed && self.synced.alive()
     }
     fn is_removed(&self, _base: &EntityBase) -> bool {
-        self.removed
+        self.mob.removed
     }
     fn is_pickable(&self) -> bool {
-        !self.removed && !(&*self.kind.id == "minecraft:player" && self.extra.spectator)
+        !self.mob.removed && !(&*self.mob.kind.id == "minecraft:player" && self.mob.extra.spectator)
     }
     fn is_living(&self) -> bool {
         true
     }
     /// `Bat.isIgnoringBlockTriggers`.
     fn is_ignoring_block_triggers(&self) -> bool {
-        self.species() == Species::Bat
+        self.mob.species() == Species::Bat
     }
     /// `Warden.ignoreExplosion`: while it digs or emerges.
     fn ignores_explosion(&self, base: &EntityBase, blast: &Blast) -> bool {
-        !self.alive()
+        !self.synced.alive()
             || blast.spared == Some(base.id.get())
-            || (self.species() == Species::Warden
-                && sunrise_sim::mobs::warden::digging_or_emerging(self))
+            || (self.mob.species() == Species::Warden
+                && sunrise_sim::mobs::warden::digging_or_emerging(self.mob))
     }
-    /// `getEyeHeight` of the mob as it stands: a baby's, a slime's or a
-    /// phantom's own scaled eye height, not the adult kind's. The blast's box
-    /// is its real `bounds`, so it needs no override.
+    /// `getEyeHeight` of the mob as it stands, not the adult kind's; the blast box is its real `bounds`.
     fn explosion_eye_height(&self, _base: &EntityBase) -> f64 {
-        self.eye_height()
+        self.mob.eye_height()
     }
     /// `Entity.push` sets `needsSync`.
     fn push_from_explosion(&mut self, velocity: &mut Vec3, push: Vec3) {
         *velocity = velocity.add_vector(push);
-        self.needs_sync = true;
+        self.mob.needs_sync = true;
+    }
+    fn get_piston_push_reaction(&self) -> PushReaction {
+        MOB_PISTON_PUSH_REACTION
     }
     fn thunder_hit(&self) -> ThunderHit {
-        if self.alive() {
+        if self.synced.alive() {
             ThunderHit::Mob
         } else {
             ThunderHit::Untouched
@@ -495,10 +511,10 @@ impl Entity for Mob {
     }
     /// The kind's own size, as the strike has always read it.
     fn thunder_bounds(&self, base: &EntityBase) -> Aabb {
-        let (p, w) = (base.position(), self.kind.width / 2.0);
+        let (p, w) = (base.position(), self.mob.kind.width / 2.0);
         Aabb::new(
             Vec3::new(p.x - w, p.y, p.z - w),
-            Vec3::new(p.x + w, p.y + self.kind.height, p.z + w),
+            Vec3::new(p.x + w, p.y + self.mob.kind.height, p.z + w),
         )
     }
 }

@@ -4,6 +4,7 @@
 //! target away. The rest of a weapon hit (`Player.itemAttackInteraction`)
 //! is here too: `hurtEnemy`, the post-attack enchantments and `postHurtEnemy`.
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_gameplay_common::game::mace_common::{KNOCKBACK_RADIUS, can_smash, smash_damage};
 use sunrise_items::{
@@ -12,7 +13,7 @@ use sunrise_items::{
 };
 use sunrise_sim::{
     health::ArmorWeapon,
-    mobs::{Damage, DamageKind, Mob, MobEvent, Species},
+    mobs::{Damage, DamageKind, Mob, MobEvent, MobSyncedRef, Species, mob_synced_ref},
     store::key::EntityKey,
 };
 
@@ -300,10 +301,13 @@ impl ServerGame<'_> {
         let plan = self.prepare_knockback_credit(lp, id as i32, source.attacker, &attack);
         let aim = self.attacker_aim(lp, source.attacker);
         let creative = lp.common.pl.creative;
+        let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
+            return (false, false);
+        };
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return (false, false);
         };
-        let old_health = mob.health;
+        let old_health = synced.health();
         mob.creative_attacker = creative;
         mob.attacker_aim = aim;
         mob.dealt_absorbed = 0;
@@ -327,6 +331,7 @@ impl ServerGame<'_> {
                 .expect("a hit mob has its base");
             let hurt = victim.damage(
                 &mut base,
+                &mut synced,
                 crate::game::server_side::entity_server::damage_level_at!(hit_dim; lp;
                     self,
                     &attack,
@@ -337,6 +342,7 @@ impl ServerGame<'_> {
                 source,
             );
             self.commit_base(lp, key, &base);
+            self.write_back_mob(lp, key, Some(&synced));
             hurt
         };
         if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
@@ -365,6 +371,7 @@ impl ServerGame<'_> {
         // `Who::Player` is the player whose blow this is. Left in the outbox,
         // the end-of-tick sweep would deal them with no player in place (a
         // serving thread's players are all guests).
+        let alive = mob_synced_ref(&lp.common.lv.store, key).is_some_and(MobSyncedRef::alive);
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return (hurt, false);
         };
@@ -376,17 +383,18 @@ impl ServerGame<'_> {
             )
         });
         mob.outbox = rest;
-        let killed = hurt && old_health > 0.0 && !mob.alive();
+        let killed = hurt && old_health > 0.0 && !alive;
         let _ = self.handle_mob_events(lp, hits);
         if !crate::game::melee::live_mob(lp, key) {
             return (hurt, killed);
         }
+        let health_changed =
+            mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.health() != old_health);
         let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) else {
             return (hurt, killed);
         };
         // `LivingEntity.actuallyHurt`'s DAMAGE_DEALT_ABSORBED, awarded during the attacker's own turn.
         let absorbed = std::mem::take(&mut mob.dealt_absorbed);
-        let health_changed = mob.health != old_health;
         if absorbed > 0 {
             self.award_custom_stat(lp, "damage_dealt_absorbed", absorbed);
         }
@@ -634,7 +642,7 @@ impl ServerGame<'_> {
                 continue;
             };
             if target == Spared::Mob(base.id.get())
-                || !m.alive()
+                || !mob_synced_ref(&lv.store, key).is_some_and(MobSyncedRef::alive)
                 || base.is_removed()
                 || ally_of_player(m, player)
             {
@@ -805,7 +813,7 @@ impl ServerGame<'_> {
             };
             let (id, at) = (base.id.get(), base.position());
             if spared != Spared::Mob(id)
-                && m.alive()
+                && mob_synced_ref(&lv.store, key).is_some_and(MobSyncedRef::alive)
                 && !base.is_removed()
                 && !allies.contains(&id)
                 && !ally_of_player(m, uuid)
@@ -875,10 +883,14 @@ impl ServerGame<'_> {
                     None => level
                 );
                 let base = lp.common.lv.store.base(key).copied();
-                if let (Some(mob), Some(mut base)) = (lp.common.lv.bodies.mobs.get_mut(key), base) {
-                    mob.knockback(&mut base, level, 0.4, xd, zd, &source, amount);
+                let synced = lend_mob_synced(&lp.common.lv.store, key);
+                if let (Some(mob), Some(mut base), Some(mut synced)) =
+                    (lp.common.lv.bodies.mobs.get_mut(key), base, synced)
+                {
+                    mob.knockback(&mut base, &mut synced, level, 0.4, xd, zd, &source, amount);
                     mob.attacker_aim = None;
                     self.commit_base(lp, key, &base);
+                    self.write_back_mob(lp, key, Some(&synced));
                 }
                 let held = self.common.held(&lp.common).cloned();
                 self.post_player_melee(

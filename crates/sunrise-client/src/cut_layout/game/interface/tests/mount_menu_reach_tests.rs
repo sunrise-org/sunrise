@@ -24,7 +24,7 @@ use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
 use sunrise_sim::{
     lan::{Joined, PlayerSender, guest::Guest},
-    mobs::{Mob, Species},
+    mobs::{Mob, MobSyncedWork, Species},
     motion::PlayerMotion,
 };
 
@@ -96,10 +96,21 @@ fn game_with_open_donkey<'a>(
             [0.0; 3],
         );
         let key = game.client.replicas.key_by_wire_i32(DONKEY as i32).unwrap();
+        let mut work = MobSyncedWork::lend(
+            game.client.replica_store.base(key).unwrap(),
+            game.client.replica_store.cold(key).unwrap(),
+            game.client.replica_store.body(key).unwrap(),
+        )
+        .unwrap();
+        work.species_mut().unwrap().set_chested(true);
         let mob = lp.common.lv.bodies.mobs.get_mut(key).unwrap();
         mob.extra.tame = true;
-        mob.extra.chested = true;
         assert_eq!(mob.species(), Species::Donkey);
+        let mut edit = game.client.replica_store.edit();
+        let mut synced = edit.synced(ClientOccupant(key)).unwrap();
+        work.write_back(mob, &mut synced);
+        edit.flush();
+        drop(edit);
         let tags = TagGeneration::bind_with_rows(std::iter::empty(), &TagSources::default());
         game.open_mount_menu(lp, key, &tags);
         assert_eq!(
@@ -186,7 +197,8 @@ fn guest_beside_a_donkey<'a>(
             .clone();
         let mut mob = Mob::new(kind, 0.0);
         mob.extra.tame = true;
-        mob.extra.chested = true;
+        let mut synced = MobSyncedWork::for_mob(&mob, Some(game.res.variants()));
+        synced.species_mut().unwrap().set_chested(true);
         let base = EntityBase::new(
             EntityId::new(DONKEY).unwrap(),
             mob.kind.type_key,
@@ -194,7 +206,7 @@ fn guest_beside_a_donkey<'a>(
             Vec3::new(8.5, 64.0, 8.5),
             DEFAULT_MAX_AIR,
         );
-        game.admit_new_mob(lp, base, ColdBase::new(), mob);
+        game.admit_new_mob_with_synced(lp, base, ColdBase::new(), mob, &synced);
         let (tx, _rx) = mpsc::channel();
         let key = sunrise_sim::lan::PlayerSlab::allocate(
             &mut game.server.players,

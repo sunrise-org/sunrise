@@ -59,7 +59,13 @@ fn gaze_cases(replace_tag: bool) {
                                 .set_list(vec![Who::Player]);
                             m.extra.flag = true;
                             assert_eq!(
-                                check_can_move(&mut m.mob, &mut m.base, &world, &mut Vec::new()),
+                                check_can_move(
+                                    &mut m.mob,
+                                    &mut m.base,
+                                    m.synced.read(),
+                                    &world,
+                                    &mut Vec::new()
+                                ),
                                 disguised,
                                 "{head:?}"
                             );
@@ -106,6 +112,7 @@ impl crate::mobs::MobHooks for Flip {
         &self,
         _: &mut Mob,
         _: &mut crate::store::base::EntityBase,
+        _: crate::mobs::MobSyncedRef<'_>,
         _: &MobWorld<'_>,
         _: bool,
         _: Option<Who>,
@@ -160,7 +167,13 @@ fn a_mods_gaze_disguise_answer_rules_the_enderman_and_the_creaking() {
                                 .set_list(vec![Who::Player]);
                             m.extra.flag = true;
                             assert_eq!(
-                                check_can_move(&mut m.mob, &mut m.base, &world, &mut Vec::new()),
+                                check_can_move(
+                                    &mut m.mob,
+                                    &mut m.base,
+                                    m.synced.read(),
+                                    &world,
+                                    &mut Vec::new()
+                                ),
                                 !vanilla,
                                 "{head:?}"
                             );
@@ -183,7 +196,13 @@ fn a_mods_gaze_disguise_answer_rules_the_enderman_and_the_creaking() {
                 world.player = Some(test_player(Vec3::new(30.5, 64.0, 0.5)));
                 world.mob_hooks = Some(&hook);
                 hook.0.lock().unwrap().clear();
-                check_can_move(&mut m.mob, &mut m.base, &world, &mut Vec::new());
+                check_can_move(
+                    &mut m.mob,
+                    &mut m.base,
+                    m.synced.read(),
+                    &world,
+                    &mut Vec::new(),
+                );
                 assert!(
                     hook.0.lock().unwrap().is_empty(),
                     "a dormant creaking doesn't ask"

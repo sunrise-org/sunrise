@@ -271,7 +271,7 @@ impl ServerGame<'_> {
     }
 
     /// `ServerboundPlayerCommandPacket::OPEN_INVENTORY` while riding a mount.
-    /// Uses `m.extra.tame && m.alive()` so an invalid mount returns `false` and
+    /// Uses `m.extra.tame && synced.alive()` so an invalid mount returns `false` and
     /// preserves the chest-boat fallback in `packets_server.rs:606-607`.
     pub(in crate::game::server_side) fn server_open_ridden_mount_menu(
         &mut self,
@@ -290,7 +290,10 @@ impl ServerGame<'_> {
         let Some(m) = lp.common.lv.bodies.mobs.get(key) else {
             return false;
         };
-        if !has_mount_menu(m.species()) || !m.extra.tame || !m.alive() {
+        let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key) else {
+            return false;
+        };
+        if !has_mount_menu(m.species()) || !m.extra.tame || !synced.alive() {
             return false;
         }
         self.server_request_mount_menu(lp, key);

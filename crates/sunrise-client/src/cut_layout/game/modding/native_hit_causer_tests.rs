@@ -578,7 +578,7 @@ fn guest_post(
 ) {
     let pig = summon_mob(game, lp, "minecraft:pig", "{NoAI:1b}");
     let pig_key = entity_key(lp, pig).unwrap();
-    lp.common.lv.bodies.mobs.get_mut(pig_key).unwrap().health = 0.5;
+    game.with_mob_synced(lp, pig_key, |w| w.set_health(0.5));
     mark.set(
         &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
         Holder::Player(12),
