@@ -1770,7 +1770,7 @@ struct Probe {
 /// `MinecraftServer.getScaledTrackingDistance` of a range in chunks, in blocks:
 /// `entity-broadcast-range-percentage` (None: 100) applied in a wide integer, so
 /// a general type's declared range keeps its share however far it reaches.
-fn scaled_range(chunks: i32, percent: Option<i32>) -> i32 {
+pub fn scaled_range(chunks: i32, percent: Option<i32>) -> i32 {
     let blocks = i64::from(chunks) * 16;
     let scaled = percent.map_or(blocks, |p| i64::from(p) * blocks / 100);
     scaled.clamp(0, i64::from(i32::MAX)) as i32
@@ -1847,6 +1847,10 @@ pub struct Entities {
     starts: Vec<Vec<usize>>,
     /// Per-viewer entity ids leaving range during the sweep, kept between ticks.
     stops: Vec<Vec<u32>>,
+    /// Per-viewer chunk lookups of the sweep (0 unknown, 1 not held, 2 held), kept between ticks.
+    held: Vec<Vec<u8>>,
+    /// The passengers a vehicle's range is widened by, kept between ticks.
+    pending_passengers: Vec<i32>,
     /// Entities with updates or new pairings this tick in tracker order, kept between ticks.
     active: Vec<usize>,
     /// The ids of rows that left the level this tick, kept between ticks.
@@ -2699,6 +2703,7 @@ impl Entities {
                 }
             }
         }
+        let mut chunk_run: Option<((i32, i32), u32)> = None;
         for (input, e) in rows.iter().enumerate() {
             let key = e.id as u32;
             if !order.contains(key) {
@@ -2743,14 +2748,21 @@ impl Entities {
                 (e.position[0].floor() as i32) >> 4,
                 (e.position[2].floor() as i32) >> 4,
             );
-            let next = self.chunks.len() as u32;
-            let chunk = *self.chunk_index.entry(at).or_insert(next);
-            if chunk == next {
-                self.chunks.push(at);
-                if self.chunk_members.len() == chunk as usize {
-                    self.chunk_members.push(Vec::new());
+            let chunk = match chunk_run {
+                Some((last, chunk)) if last == at => chunk,
+                _ => {
+                    let next = self.chunks.len() as u32;
+                    let chunk = *self.chunk_index.entry(at).or_insert(next);
+                    if chunk == next {
+                        self.chunks.push(at);
+                        if self.chunk_members.len() == chunk as usize {
+                            self.chunk_members.push(Vec::new());
+                        }
+                    }
+                    chunk_run = Some((at, chunk));
+                    chunk
                 }
-            }
+            };
             self.chunk_members[chunk as usize].push(index as u32);
             self.probes.push(Probe {
                 x: e.position[0],
@@ -2765,13 +2777,15 @@ impl Entities {
                 general: e.general.is_some(),
             });
         }
+        let mut pending = std::mem::take(&mut self.pending_passengers);
         // ORDER-FREE: a vehicle takes its widest indirect passenger's range into its own probe.
         for (&vehicle, passengers) in &riding.passengers {
             let Some(own) = self.states.get(vehicle as u32).filter(|s| s.seen == now) else {
                 continue;
             };
             let (index, mut range) = (own.index, own.range);
-            let mut pending = passengers.clone();
+            pending.clear();
+            pending.extend_from_slice(passengers);
             while let Some(id) = pending.pop() {
                 if let Some(s) = self.states.get(id as u32).filter(|s| s.seen == now) {
                     range = range.max(s.range);
@@ -2780,6 +2794,7 @@ impl Entities {
             }
             self.probes[index].range = scaled_range(range, self.range_percent);
         }
+        self.pending_passengers = pending;
         laps.lap("lan_track_index");
         self.pairs.clear();
         self.pairs.resize(self.probes.len(), false);
@@ -2789,13 +2804,24 @@ impl Entities {
         starts.resize_with(viewers.len(), Vec::new);
         let mut stops = std::mem::take(&mut self.stops);
         stops.resize_with(viewers.len(), Vec::new);
+        let mut helds = std::mem::take(&mut self.held);
+        helds.resize_with(viewers.len(), Vec::new);
         {
-            let mut players: Vec<(&Viewer, &mut Vec<u8>, &mut Vec<usize>, &mut Vec<u32>)> = viewers
+            let mut players: Vec<(
+                &Viewer,
+                &mut Vec<u8>,
+                &mut Vec<usize>,
+                &mut Vec<u32>,
+                &mut Vec<u8>,
+            )> = viewers
                 .iter()
                 .zip(&mut flags)
                 .zip(&mut starts)
                 .zip(&mut stops)
-                .map(|(((viewer, flags), starts), stops)| (viewer, flags, starts, stops))
+                .zip(&mut helds)
+                .map(|((((viewer, flags), starts), stops), held)| {
+                    (viewer, flags, starts, stops, held)
+                })
                 .collect();
             let (probes, chunks, members, states, is_moved, moved, order_ref) = (
                 &self.probes,
@@ -2807,8 +2833,7 @@ impl Entities {
                 &*order,
             );
             crate::parallel::par_chunks_mut(&mut players, 16, |players| {
-                let mut held = Vec::new();
-                for (v, flags, starts, stops) in players {
+                for (v, flags, starts, stops, held) in players {
                     flags.clear();
                     starts.clear();
                     stops.clear();
@@ -2924,6 +2949,7 @@ impl Entities {
             }
         }
         self.flags = flags;
+        self.held = helds;
         for viewer_starts in &starts {
             for &index in viewer_starts {
                 self.pairs[index] = true;

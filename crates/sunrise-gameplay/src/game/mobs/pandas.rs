@@ -32,6 +32,7 @@ impl ServerGame<'_> {
             .bodies
             .mobs
             .iter()
+            .filter(|(_, m)| m.species() == Species::Panda)
             .map(|(key, _)| key)
             .collect();
         for key in keys {

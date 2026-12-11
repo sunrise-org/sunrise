@@ -26,7 +26,7 @@ pub struct SavedClock(pub sunrise_core::nbt::Tag);
 #[derive(Clone, Debug)]
 pub struct WorldClocks {
     layout: Arc<ClockLayout>,
-    totals: Vec<i64>,
+    totals: Arc<[i64]>,
     states: Vec<WorldClock>,
     epoch: u64,
     changes: u64,
@@ -43,6 +43,7 @@ impl WorldClocks {
     pub fn new(layout: Arc<ClockLayout>) -> Self {
         let mut totals = vec![0; layout.len()];
         totals[ClockId::OVERWORLD.index()] = FRESH_OVERWORLD_TOTAL;
+        let totals = Arc::from(totals);
         let states = vec![WorldClock::default(); layout.len()];
         Self {
             layout,
@@ -52,6 +53,14 @@ impl WorldClocks {
             changes: 0,
             unknown_saved: Vec::new(),
         }
+    }
+
+    /// Unique access to the totals; copies only while a `loot_values` snapshot still shares the buffer.
+    fn totals_slice_mut(totals: &mut Arc<[i64]>) -> &mut [i64] {
+        if Arc::get_mut(totals).is_none() {
+            *totals = Arc::from(totals.as_ref());
+        }
+        Arc::get_mut(totals).expect("unique totals buffer")
     }
 
     fn debug_assert_invariants(&self) {
@@ -81,10 +90,10 @@ impl WorldClocks {
 
     /// `setTotalTicks`/`addTicks` total write; callers reset `state_mut(id).partial` for `time set` only.
     pub fn set_total(&mut self, id: ClockId, total: i64) {
-        let Some(slot) = self.totals.get_mut(id.index()) else {
+        if id.index() >= self.totals.len() {
             return;
-        };
-        *slot = total;
+        }
+        Self::totals_slice_mut(&mut self.totals)[id.index()] = total;
         self.epoch = self.epoch.wrapping_add(1);
         self.changes = self.changes.wrapping_add(1);
         self.debug_assert_invariants();
@@ -111,8 +120,14 @@ impl WorldClocks {
 
     /// `ServerClockManager.tick`: every unpaused clock advances by its rate; allocates nothing.
     pub fn advance(&mut self) {
+        if self.states.iter().all(|state| state.paused) {
+            return;
+        }
         let mut changed = false;
-        for (total, state) in self.totals.iter_mut().zip(&mut self.states) {
+        for (total, state) in Self::totals_slice_mut(&mut self.totals)
+            .iter_mut()
+            .zip(&mut self.states)
+        {
             if state.paused {
                 continue;
             }
@@ -171,9 +186,9 @@ impl WorldClocks {
         &self.unknown_saved
     }
 
-    /// The canonical totals a loot roll reads (I-CLK.1), one per layout clock; never the wire snapshot.
+    /// The canonical totals a loot roll reads (I-CLK.1), one per layout clock; shares the buffer, allocates nothing.
     pub fn loot_values(&self) -> ClockValues {
-        ClockValues::new(Arc::clone(&self.layout), Arc::from(self.totals.as_slice()))
+        ClockValues::new(Arc::clone(&self.layout), Arc::clone(&self.totals))
             .expect("one total per layout clock")
     }
 }
@@ -273,6 +288,25 @@ mod tests {
         assert_eq!(values.total_by_name("demo:moon"), Some(77));
         assert_eq!(values.total_by_name(OVERWORLD_CLOCK), Some(1000));
         assert_eq!(clocks.loot_values().total(moon), Some(77));
+    }
+
+    #[test]
+    fn loot_values_track_writes_and_held_snapshots_stay_immutable() {
+        let mut clocks = demo(&["demo:moon"]);
+        let moon = clocks.resolve("demo:moon").unwrap();
+        let before = clocks.loot_values();
+        clocks.set_total(moon, 9);
+        assert_eq!(before.total(moon), Some(0));
+        assert_eq!(clocks.loot_values().total(moon), Some(9));
+        let held = clocks.loot_values();
+        clocks.advance();
+        assert_eq!(held.total(ClockId::OVERWORLD), Some(1000));
+        assert_eq!(held.total(moon), Some(9));
+        assert_eq!(clocks.loot_values().total(ClockId::OVERWORLD), Some(1001));
+        assert_eq!(clocks.loot_values().total(moon), Some(10));
+        clocks.set_total(ClockId::END, 4);
+        assert_eq!(held.total(ClockId::END), Some(0));
+        assert_eq!(clocks.loot_values().total(ClockId::END), Some(4));
     }
 
     #[test]

@@ -15,8 +15,42 @@ use sunrise_sim::{
     tick_schedule::{Continuation, TickRound, TurnFrame},
 };
 
-/// What a level's entity walk keeps between its turns: the heard hooks and the round.
-#[derive(Default, Clone)]
+/// The `MobWorld` fields that do not change during one entity walk, built once per walk.
+pub(in crate::game) struct WalkMobWorldInputs {
+    pub rain: f32,
+    pub thunder: f32,
+    pub raining: bool,
+    pub thundering: bool,
+    pub clocks: sunrise_world::clock_layout::ClockValues,
+    pub monsters_burn: bool,
+    pub bees_stay_in_hive: bool,
+    pub sky_darken: i32,
+    pub daylight: bool,
+    pub game_time: i64,
+    pub day_time: i64,
+    pub level: sunrise_core::LevelKey,
+    pub sea_level: i32,
+    pub world_seed: i64,
+    pub biome_zoom: sunrise_core::biome::BiomeZoom,
+    pub mob_griefing: bool,
+    pub universal_anger: bool,
+    pub mob_drops: bool,
+    pub pvp: bool,
+    pub max_entity_cramming: i32,
+    pub authoritative: bool,
+    pub mob_hooks: bool,
+    pub goal_host: bool,
+    pub asks_animal_tame: bool,
+    pub asks_living_destroy_block: bool,
+    pub asks_baby_spawn: bool,
+    pub host_player: Option<sunrise_sim::mobs::PlayerView>,
+    pub host_identity: Option<([i32; 4], u32)>,
+    pub default_difficulty: sunrise_sim::mobs::spawning::LocalDifficulty,
+    pub dragon: Option<(u32, sunrise_sim::mobs::TargetInfo)>,
+}
+
+/// What a level's entity walk keeps between its turns: the heard hooks, the round and the walk's hoisted buffers and caches.
+#[derive(Default)]
 pub struct TickWalkState {
     /// Whether the entity tick hooks are heard in this walk.
     pub told: super::native_ticks::Told,
@@ -24,13 +58,99 @@ pub struct TickWalkState {
     pub round: TickRound,
     /// Whether this walk has already lent the guest views to a mob turn.
     pub guest_views_lent: bool,
+    pub(in crate::game) guests_dirty: bool,
+    pub(in crate::game) world_inputs_dirty: bool,
+    pub(in crate::game) leash_boats_dirty: bool,
+    pub(in crate::game) seen_live_count: usize,
+    pub(in crate::game) guests: sunrise_gameplay_common::lan::mob_players::GuestViews,
+    pub(in crate::game) guest_conns_scratch: Vec<(u32, u128, [f64; 3])>,
+    pub(in crate::game) guest_ids: Vec<(u32, u32)>,
+    // LOOKUP
+    pub(in crate::game) guest_slots: sunrise_level::fast_hash::FxHashMap<u32, usize>,
+    pub(in crate::game) spare: Option<sunrise_sim::mobs::PlayerView>,
+    pub(in crate::game) world_inputs: Option<WalkMobWorldInputs>,
+    pub(in crate::game) mob_keys_scratch: Vec<EntityKey>,
+    pub(in crate::game) turn_guest_events: Vec<(u32, u32, sunrise_sim::mobs::MobEvent)>,
+    pub(in crate::game) turn_moves: Vec<sunrise_sim::mobs::living::section_writes::PositionWrite>,
+    pub(in crate::game) turn_restocks: Vec<sunrise_sim::mobs::villager_brain::RestockNotice>,
+    pub(in crate::game) turn_pending_effects: Vec<sunrise_sim::mobs::MobEvent>,
+    pub(in crate::game) turn_hit_sounds: Vec<sunrise_gameplay_common::game::creatures::NativeSound>,
 }
 
 impl TickWalkState {
     fn begin(&mut self, round: TickRound, told: super::native_ticks::Told) {
         self.round = round;
         self.told = told;
+        self.seen_live_count = 0;
+        self.begin_creature_pass();
+    }
+
+    /// Resets the guest and world caches for a creature pass, keeping every buffer's capacity.
+    pub(in crate::game) fn begin_creature_pass(&mut self) {
         self.guest_views_lent = false;
+        self.guests_dirty = true;
+        self.world_inputs_dirty = true;
+        self.leash_boats_dirty = true;
+        self.world_inputs = None;
+        self.spare = None;
+        self.guests.clear();
+        self.guest_conns_scratch.clear();
+        self.guest_ids.clear();
+        self.guest_slots.clear();
+    }
+
+    /// Drops the walk's world inputs so the clocks' shared totals are unshared before the next tick advances them.
+    pub(in crate::game) fn end_walk(&mut self) {
+        self.world_inputs = None;
+    }
+
+    pub(in crate::game) fn invalidate_guests(&mut self) {
+        self.guests_dirty = true;
+    }
+
+    pub(in crate::game) fn invalidate_world(&mut self) {
+        self.world_inputs_dirty = true;
+        self.leash_boats_dirty = true;
+    }
+
+    pub(in crate::game) fn invalidate_all(&mut self) {
+        self.guests_dirty = true;
+        self.world_inputs_dirty = true;
+        self.leash_boats_dirty = true;
+    }
+
+    /// Marks the caches a non-mob family's body can change; mobs invalidate at their own writes.
+    fn invalidate_after_body(&mut self, family: Family) {
+        match family {
+            Family::Mob
+            | Family::Item
+            | Family::ArmorStand
+            | Family::ItemFrame
+            | Family::Painting
+            | Family::Cushion
+            | Family::Knot
+            | Family::Other => {}
+            Family::Boat => {
+                self.leash_boats_dirty = true;
+                self.guests_dirty = true;
+            }
+            Family::Orb
+            | Family::Projectile
+            | Family::Trident
+            | Family::Rocket
+            | Family::Tnt
+            | Family::Falling
+            | Family::Cart
+            | Family::EyeOfEnder
+            | Family::Hook
+            | Family::Bolt
+            | Family::Crystal
+            | Family::Fangs
+            | Family::OminousSpawner
+            | Family::Cloud
+            | Family::Dragon
+            | Family::General => self.invalidate_all(),
+        }
     }
 }
 
@@ -68,9 +188,18 @@ pub(in crate::game) fn entity_removed(
     let id = base.id.get();
     base.is_removed()
         || lv.bodies.mobs.get(key).is_some_and(|mob| mob.removed)
-        || (lv.persist.removals.iter())
-            .chain(lv.persist.destroying_vehicles.iter())
-            .any(|target| target_id(*target) == Some(id))
+        || (!lv.persist.removals.is_empty()
+            && lv
+                .persist
+                .removals
+                .iter()
+                .any(|target| target_id(*target) == Some(id)))
+        || (!lv.persist.destroying_vehicles.is_empty()
+            && lv
+                .persist
+                .destroying_vehicles
+                .iter()
+                .any(|target| target_id(*target) == Some(id)))
 }
 
 fn occupant_removed(lp: &crate::game::server_side::ServerTurn, at: ServerOccupant) -> bool {
@@ -90,6 +219,7 @@ impl crate::game::ServerGame<'_> {
         }
         let mut hooks = self.native_tick_round(lp);
         let ticking = self.entity_ticking_area(lp);
+        let listed = self.entity_tick_listed_area(lp);
         if running {
             self.tick_lead_sweeps(lp);
         }
@@ -105,12 +235,14 @@ impl crate::game::ServerGame<'_> {
         let walked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let mut first_error = None;
             while let Some(at) = lp.common.lv.store.next_tick_occupant(&mut walk) {
-                if let Err(e) = self.tick_walk_root(lp, at, &ticking, &mut hooks, &nearest) {
+                if let Err(e) = self.tick_walk_root(lp, at, &ticking, &listed, &mut hooks, &nearest)
+                {
                     first_error.get_or_insert(e);
                 }
             }
             first_error
         }));
+        self.server.ordered.end_walk();
         drop(nearest);
         players.clear();
         self.server.level_players_scratch.set(players);
@@ -129,6 +261,7 @@ impl crate::game::ServerGame<'_> {
         lp: Lp<'_>,
         at: ServerOccupant,
         ticking: &impl Fn(i32, i32) -> bool,
+        listed: &impl Fn(i32, i32) -> bool,
         hooks: &mut HookRound,
         nearest: &NearestPlayers<'_>,
     ) -> Result<()> {
@@ -141,7 +274,7 @@ impl crate::game::ServerGame<'_> {
                 return Ok(());
             };
             if family_of(base.kind) == Family::Mob {
-                self.mob_check_despawn(lp, key, nearest);
+                self.mob_check_despawn_listed(lp, key, nearest, listed);
             }
             let Some(base) = lp.common.lv.store.base(key).filter(|b| !b.is_removed()) else {
                 return Ok(());
@@ -177,7 +310,10 @@ impl crate::game::ServerGame<'_> {
         let turn = match frame.occupant {
             ServerOccupant::Entity(key) => self.tick_entity_turn(lp, frame, key, hooks),
             // A player's own tick runs in its guest turn; here it only takes `baseTick` and its seat.
-            ServerOccupant::Player(_) => self.turn_seam(lp, frame, |_, _| Ok(())),
+            ServerOccupant::Player(_) => {
+                self.server.ordered.invalidate_guests();
+                self.turn_seam(lp, frame, |_, _| Ok(()))
+            }
         };
         let passengers = self.tick_passengers(lp, frame, hooks);
         turn.and(passengers)
@@ -195,7 +331,13 @@ impl crate::game::ServerGame<'_> {
         };
         let (id, kind) = (base.id.wire() as u32, base.kind);
         let family = family_of(kind);
-        let name = mod_api::__private::entity_type_key_id(kind);
+        #[cfg(feature = "state-digest")]
+        let recording = crate::game::state_transcript::is_recording();
+        #[cfg(not(feature = "state-digest"))]
+        let recording = false;
+        let name = (hooks.told.listening() || recording)
+            .then(|| mod_api::__private::entity_type_key_id(kind))
+            .flatten();
         let name = name.as_deref().unwrap_or_default();
         crate::game::record_turn!(
             lp.common.lv.dim(),
@@ -205,14 +347,20 @@ impl crate::game::ServerGame<'_> {
                 .parent
                 .and_then(|parent| self.occupant_wire(lp, parent))
         );
-        if !self.native_tick_pre_one(lp, hooks, id, name) {
-            return Ok(());
+        if hooks.told.pre {
+            let proceeds = self.native_tick_pre_one(lp, hooks, id, name);
+            self.server.ordered.invalidate_all();
+            if !proceeds {
+                return Ok(());
+            }
         }
         // ServerLevel.tickNonPassenger fires Post after any uncanceled Pre, even for an entity removed in its tick; one its Pre removed never ticks.
-        let ticks = lp.common.lv.store.view().is_live(key) && !entity_removed(lp, key);
+        let ticks =
+            hooks.told.post && lp.common.lv.store.view().is_live(key) && !entity_removed(lp, key);
         let result = self.turn_seam(lp, frame, |game, lp| game.tick_entity_body(lp, key, family));
         if ticks {
             self.native_tick_post_one(lp, hooks, id, name);
+            self.server.ordered.invalidate_all();
         }
         result
     }
@@ -318,6 +466,12 @@ impl crate::game::ServerGame<'_> {
 
     /// Each of the 25 families' own tick, run inside a turn after `baseTick`.
     fn tick_entity_body(&mut self, lp: Lp<'_>, key: EntityKey, family: Family) -> Result<()> {
+        let result = self.run_entity_body(lp, key, family);
+        self.server.ordered.invalidate_after_body(family);
+        result
+    }
+
+    fn run_entity_body(&mut self, lp: Lp<'_>, key: EntityKey, family: Family) -> Result<()> {
         match family {
             Family::Mob => self.tick_mob_body(lp, key),
             Family::Item => Ok(self.tick_item_body(lp, key)?),

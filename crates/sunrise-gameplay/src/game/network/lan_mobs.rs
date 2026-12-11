@@ -6,7 +6,6 @@
 use crate::game::ServerGame;
 use crate::game::server_side::players::ServerPlayersRef;
 use sunrise_core::geometry::{Aabb, Vec3};
-use sunrise_gameplay::lan::mob_players::guest_view;
 pub(in crate::game) use sunrise_gameplay::lan::mob_players::{
     Present, guest_bounds, omen_of, player_for,
 };
@@ -61,73 +60,139 @@ fn publish_view_counts(counts: impl IntoIterator<Item = u64>) {
     }
 }
 
+pub(in crate::game) fn empty_allies() -> std::sync::Arc<sunrise_sim::fast_hash::FxHashSet<u32>> {
+    // LOOKUP
+    static EMPTY: std::sync::LazyLock<std::sync::Arc<sunrise_sim::fast_hash::FxHashSet<u32>>> =
+        std::sync::LazyLock::new(Default::default);
+    std::sync::Arc::clone(&EMPTY)
+}
+
+#[inline]
+pub(in crate::game) fn guest_views_must_refresh() -> bool {
+    #[cfg(feature = "state-digest")]
+    if crate::game::state_transcript::is_recording() {
+        return true;
+    }
+    #[cfg(test)]
+    if FORCE_GUEST_VIEW_LOAN.get() {
+        return true;
+    }
+    false
+}
+
 impl ServerGame<'_> {
     /// How mobs see each guest in play with the guest swapped in.
     #[inline(always)]
     pub fn lan_guest_views(&mut self, lp: &mut crate::game::server_side::ServerTurn) -> GuestViews {
-        self.collect_guest_views::<false>(lp)
+        let mut conns = Vec::new();
+        let mut views = Vec::new();
+        self.fill_lan_guest_views(lp, &mut conns, &mut views);
+        views
     }
 
     /// Resume from parked state only when it matches the swapped-in actor and the loan has no side effects.
+    #[cfg(test)]
     #[inline(always)]
     pub(in crate::game) fn resume_guest_views(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> GuestViews {
-        #[cfg(feature = "state-digest")]
-        if crate::game::state_transcript::is_recording() {
-            return self.lan_guest_views(lp);
-        }
-        #[cfg(test)]
-        if FORCE_GUEST_VIEW_LOAN.get() {
-            return self.lan_guest_views(lp);
-        }
-        self.collect_guest_views::<true>(lp)
+        let mut conns = Vec::new();
+        let mut views = Vec::new();
+        self.fill_resume_guest_views(lp, &mut conns, &mut views);
+        views
     }
 
-    fn collect_guest_views<const PARKED: bool>(
+    /// [`Self::lan_guest_views`] into reusable buffers.
+    #[inline(always)]
+    pub(in crate::game) fn fill_lan_guest_views(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> GuestViews {
+        conns_buf: &mut Vec<(u32, u128, [f64; 3])>,
+        out: &mut GuestViews,
+    ) {
+        self.collect_guest_views_into::<false>(lp, conns_buf, out);
+    }
+
+    /// Resume guest views into reusable buffers.
+    #[inline(always)]
+    pub(in crate::game) fn fill_resume_guest_views(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conns_buf: &mut Vec<(u32, u128, [f64; 3])>,
+        out: &mut GuestViews,
+    ) {
+        if guest_views_must_refresh() {
+            self.fill_lan_guest_views(lp, conns_buf, out);
+        } else {
+            self.collect_guest_views_into::<true>(lp, conns_buf, out);
+        }
+    }
+
+    fn collect_guest_views_into<const PARKED: bool>(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        conns_buf: &mut Vec<(u32, u128, [f64; 3])>,
+        out: &mut GuestViews,
+    ) {
+        conns_buf.clear();
+        out.clear();
         let Some(host) = self.server.lan.as_ref() else {
-            return Vec::new();
+            return;
         };
         let level = lp.lv.hub_level();
         let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
-        let conns: Vec<(u32, u128, [f64; 3])> = host
-            .hub
-            .guests
-            .iter()
-            .filter_map(|g| GuestRead::of(g, &players))
-            .filter(|g| host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.is_fake())
-            .map(|g| {
-                let at = g.position();
-                let before = g.body.presence.previous_position;
-                let moved = [0, 1, 2].map(|k| at[k] - before[k]);
-                (g.conn, g.uuid, moved)
-            })
-            .collect();
-        if conns.is_empty() {
-            return Vec::new();
+        conns_buf.extend(
+            host.hub
+                .guests
+                .iter()
+                .filter_map(|g| GuestRead::of(g, &players))
+                .filter(|g| {
+                    host.hub.here(level, g) && g.loaded && !g.body.death.dead && !g.is_fake()
+                })
+                .map(|g| {
+                    let at = g.position();
+                    let before = g.body.presence.previous_position;
+                    let moved = [0, 1, 2].map(|k| at[k] - before[k]);
+                    (g.conn, g.uuid, moved)
+                }),
+        );
+        if conns_buf.is_empty() {
+            return;
         }
         if crate::tick_profile::guest_views_captured() {
-            self.project_guest_views::<true>(lp, conns, PARKED)
+            self.project_guest_views_into::<true>(lp, conns_buf, PARKED, out);
         } else {
-            self.project_guest_views::<false>(lp, conns, PARKED)
+            self.project_guest_views_into::<false>(lp, conns_buf, PARKED, out);
         }
     }
 
-    fn project_guest_views<const CAPTURE: bool>(
+    fn any_guest_faulted(&self) -> bool {
+        self.server.lan.as_ref().is_some_and(|host| {
+            host.hub
+                .guests
+                .iter()
+                .any(|row| self.server.players.is_faulted(row.player))
+        })
+    }
+
+    fn project_guest_views_into<const CAPTURE: bool>(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        conns: Vec<(u32, u128, [f64; 3])>,
+        conns_buf: &[(u32, u128, [f64; 3])],
         parked: bool,
-    ) -> GuestViews {
-        let mut views = Vec::with_capacity(conns.len());
+        out: &mut GuestViews,
+    ) {
+        out.reserve(conns_buf.len());
         let mut counts = [0; ViewLoan::NAMES.len()];
-        for (conn, uuid, moved) in conns {
+        let mut any_faulted = parked && self.any_guest_faulted();
+        let mut interaction_keys: Option<(
+            std::sync::Arc<sunrise_world::attributes::entity::Catalog>,
+            [Option<sunrise_world::attributes::live::Key>; 2],
+        )> = None;
+        for &(conn, uuid, moved) in conns_buf {
             let view = if parked {
-                self.project_parked_guest(lp, conn, uuid, moved)
+                self.project_parked_guest(lp, conn, uuid, moved, any_faulted, &mut interaction_keys)
             } else {
                 Err(ViewLoan::First)
             };
@@ -136,7 +201,7 @@ impl ServerGame<'_> {
                     if CAPTURE {
                         counts[ViewLoan::Parked as usize] += 1;
                     }
-                    views.push((conn, view));
+                    out.push((conn, view));
                     continue;
                 }
                 Err(reason) => reason,
@@ -144,6 +209,9 @@ impl ServerGame<'_> {
             #[cfg(test)]
             GUEST_VIEW_LOANS.set(GUEST_VIEW_LOANS.get() + 1);
             let lent = self.as_player(lp, conn, |g, lp| g.player_view(lp));
+            if parked {
+                any_faulted = self.any_guest_faulted();
+            }
             if CAPTURE {
                 counts[if lent.is_some() {
                     reason as usize
@@ -151,14 +219,18 @@ impl ServerGame<'_> {
                     ViewLoan::Refused as usize
                 }] += 1;
             }
-            if let Some(Some(v)) = lent {
-                views.push((conn, guest_view(v, uuid, moved)));
+            if let Some(Some(mut v)) = lent {
+                v.hero = false;
+                v.velocity = Vec3::new(moved[0], moved[1], moved[2]);
+                v.uuid = sunrise_sim::lan::playerdata::uuid_ints(uuid);
+                v.allies = empty_allies();
+                v.remote = true;
+                out.push((conn, v));
             }
         }
         if CAPTURE {
             publish_view_counts(counts);
         }
-        views
     }
 
     /// Read the parked view only when it equals the swapped-in view and a real loan would have no side effects.
@@ -172,6 +244,11 @@ impl ServerGame<'_> {
         conn: u32,
         uuid: u128,
         moved: [f64; 3],
+        any_faulted: bool,
+        interaction_keys: &mut Option<(
+            std::sync::Arc<sunrise_world::attributes::entity::Catalog>,
+            [Option<sunrise_world::attributes::live::Key>; 2],
+        )>,
     ) -> Result<PlayerView, ViewLoan> {
         use sunrise_core::geometry::border::BorderStatus;
         use sunrise_gameplay_common::game::{held_items::OFFHAND_SLOT, view_vector};
@@ -248,11 +325,7 @@ impl ServerGame<'_> {
         let acting_abilities = mode.abilities;
         if (vehicle.is_none() && acting_rotation != [body.yaw, body.pitch])
             || acting_abilities != mode.abilities
-            || host
-                .hub
-                .guests
-                .iter()
-                .any(|row| self.server.players.is_faulted(row.player))
+            || any_faulted
             || lp.pl.ender_open.is_some()
             || self
                 .own_profile_uuid(lp)
@@ -300,15 +373,24 @@ impl ServerGame<'_> {
             .inventory
             .get(play.common.selected)
             .and_then(Option::as_ref);
+        let catalog = p.attributes.catalog();
+        if !interaction_keys
+            .as_ref()
+            .is_some_and(|(cached, _)| std::sync::Arc::ptr_eq(cached, catalog))
+        {
+            *interaction_keys = Some((
+                std::sync::Arc::clone(catalog),
+                [
+                    "minecraft:entity_interaction_range",
+                    "minecraft:block_interaction_range",
+                ]
+                .map(|name| p.attributes.key(name)),
+            ));
+        }
+        let keys = &interaction_keys.as_ref().expect("interaction keys").1;
         if p.main_hand.as_deref() != selected.filter(|s| s.count > 0).map(|s| s.item.as_ref())
-            || [
-                "minecraft:entity_interaction_range",
-                "minecraft:block_interaction_range",
-            ]
-            .iter()
-            .any(|name| {
-                p.attributes
-                    .key_ref(name)
+            || keys.iter().any(|key| {
+                key.as_ref()
                     .and_then(|key| p.attributes.lookup(Some(key)))
                     .is_some_and(|handle| {
                         !p.attributes.instance(&handle).is_ok_and(|a| !a.is_dirty())
@@ -358,7 +440,8 @@ impl ServerGame<'_> {
                 .map(|s| s.item.clone()),
                 off_hand: play.common.offhand,
                 spectator: mode.spectator(),
-                gold_armor: self.piglin_safe_armor(&play.common.armor, |_, tagged| tagged),
+                gold_armor: play.common.armor.iter().any(Option::is_some)
+                    && self.piglin_safe_armor(&play.common.armor, |_, tagged| tagged),
                 hurt_by: combat.last_hurt_by.as_ref().and_then(|((id, _), at)| {
                     (self.level_data.game_time - at <= 100).then_some((Who::Mob(*id), *at))
                 }),
@@ -367,7 +450,7 @@ impl ServerGame<'_> {
                 sprinting: body.body.sprinting(),
                 hero: false,
                 uuid: sunrise_sim::lan::playerdata::uuid_ints(uuid),
-                allies: Default::default(),
+                allies: empty_allies(),
                 remote: true,
                 sleeping: mode.is_sleeping(),
                 sleep_timer: mode.sleep_timer,
@@ -725,7 +808,7 @@ thread_local! {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use sunrise_gameplay::lan::mob_players::choose;
+    use sunrise_gameplay::lan::mob_players::{choose, guest_view};
     use sunrise_sim::mobs::{Mob, PlayerView};
 
     #[test]

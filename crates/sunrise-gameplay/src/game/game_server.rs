@@ -3619,8 +3619,166 @@ mod tests {
                 assert_eq!(pistons_allocs, 0);
                 assert_eq!(be_allocs, 1);
                 assert_eq!(mobs_allocs, 0);
-                assert_eq!(creatures_allocs, 1);
+                assert_eq!(creatures_allocs, 0);
                 assert_eq!(be_srv_allocs, 0);
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn warmed_tick_mobs_with_mobs_and_guests_allocates_nothing() {
+        use crate::game::native_entity_refs::tests::{
+            prepare_entity_ticking_neighborhood, with_game,
+        };
+        use crate::game::native_guest_turn_tests::{
+            add_fixture_guest_listening, give_admitted_guest_body, open_fixture_hub,
+        };
+        use crate::game::server_side::lan::tests::put_mob_key;
+        use crate::game::world_loading::WorldRequest;
+        use mod_api::__private::entity_types as vt;
+        use sunrise_gameplay_common::game::native_lifecycle_common::NativeLifecycleCommonGameExt1 as _;
+        use sunrise_sim::{
+            mobs::{Mob, sensor_scan_tests},
+            motion::PlayerMotion,
+            save::WorldPreset,
+            world_options::{FlatSettings, WorldOptions},
+        };
+
+        const MOBS: u32 = 8;
+        const SURFACE_Y: f64 = -60.0;
+
+        let root = tempfile::tempdir().unwrap();
+        with_game(|game| {
+            game.with_turn(|game, lp| {
+                game.join_world_rest().unwrap();
+                let options = WorldOptions {
+                    world_type: WorldPreset::Flat,
+                    flat_settings: Some(FlatSettings {
+                        structure_overrides: Vec::new(),
+                        ..FlatSettings::default()
+                    }),
+                    structures: false,
+                    ..WorldOptions::default()
+                };
+                let mut request = WorldRequest::new(
+                    "mobs_guests_flat",
+                    Some("Mobs guests flat"),
+                    Some(1),
+                    false,
+                    Some(&options),
+                    game.common.level.rule_registry.clone(),
+                )
+                .unwrap();
+                request.save_root = root.path().to_path_buf();
+                let prepared = game.prepare_world_and_rules(request).unwrap();
+                game.native_lifecycle_open_started(lp);
+                game.finish_open_world(lp, prepared).unwrap();
+                assert!(lp.common.lv.world_flat);
+
+                assert!(game.common.ui.rules.set(
+                    "spawn_mobs",
+                    sunrise_game_data::gamerules::Value::Bool(false)
+                ));
+                prepare_entity_ticking_neighborhood(
+                    game,
+                    lp,
+                    sunrise_core::position::ChunkPos::new(0, 0),
+                );
+                lp.lv.chunk_ticking.tickets.update(None);
+
+                let spawn_cows = |game: &mut ServerGame<'_>,
+                                  lp: &mut crate::game::server_side::ServerTurn,
+                                  range: std::ops::Range<u32>| {
+                    for id in range {
+                        let mut mob = Mob::new(sensor_scan_tests::kind(), 0.0);
+                        mob.persistent = true;
+                        let at =
+                            Vec3::new(4.5 + f64::from(id % 8), SURFACE_Y, 8.5 + f64::from(id / 8));
+                        let key = put_mob_key(game, lp, 101 + id, vt::COW, at, mob);
+                        game.with_mob_synced(lp, key, |work| {
+                            work.set_no_ai(true);
+                            work.set_no_gravity(true);
+                        })
+                        .expect("the mob is live");
+                    }
+                };
+                spawn_cows(game, lp, 0..MOBS);
+
+                lp.common.pl.player.clear();
+                open_fixture_hub(game, lp);
+                let mut receivers = Vec::new();
+                for (index, conn) in [12_u32, 13].into_iter().enumerate() {
+                    receivers.push(add_fixture_guest_listening(game, conn));
+                    game.server
+                        .lan
+                        .as_mut()
+                        .unwrap()
+                        .hub
+                        .guests
+                        .update(index, |guest| guest.loaded = true);
+                    let at = Vec3::new(3.0 + f64::from(conn), SURFACE_Y, 5.0);
+                    let body = PlayerMotion::new(game.motion, at);
+                    give_admitted_guest_body(game, lp, conn, body, false);
+                }
+
+                assert!(lp.common.lv.bodies.mobs.len() >= MOBS as usize);
+                assert!(game.server.lan.as_ref().unwrap().hub.guests.len() >= 2);
+                assert!(game.level_players_iter(lp).count() >= 2);
+
+                // Warm lazy tables and reusable buffers before measuring steady-state mob walk scaling.
+                for _ in 0..3 {
+                    game.tick_mobs(lp).unwrap();
+                    receivers.iter().for_each(|rx| rx.try_iter().for_each(drop));
+                }
+                assert!(lp.common.lv.bodies.mobs.len() >= MOBS as usize);
+
+                let (walk_8_res, walk_8) = sunrise_threads::allocation_count::measure(|| {
+                    game.tick_entities_walk(lp, true)
+                });
+                walk_8_res.unwrap();
+                let (fin_8_res, fin_8) = sunrise_threads::allocation_count::measure(|| {
+                    game.finish_walk_mob_systems(lp, &[])
+                });
+                fin_8_res.unwrap();
+                assert_eq!(fin_8, 0, "finish_walk_mob_systems must allocate nothing");
+
+                let mut conns = Vec::with_capacity(4);
+                let mut views = Vec::with_capacity(4);
+                game.fill_resume_guest_views(lp, &mut conns, &mut views);
+                let ((), resume_allocs) = sunrise_threads::allocation_count::measure(|| {
+                    game.fill_resume_guest_views(lp, &mut conns, &mut views);
+                });
+                assert_eq!(views.len(), 2);
+                assert_eq!(
+                    resume_allocs, 0,
+                    "warmed parked guest projection must allocate nothing"
+                );
+
+                // Double mob count and verify zero additional allocations per mob.
+                spawn_cows(game, lp, MOBS..(MOBS * 2));
+                for _ in 0..3 {
+                    game.tick_mobs(lp).unwrap();
+                    receivers.iter().for_each(|rx| rx.try_iter().for_each(drop));
+                }
+                assert!(lp.common.lv.bodies.mobs.len() >= (MOBS * 2) as usize);
+
+                let (walk_16_res, walk_16) = sunrise_threads::allocation_count::measure(|| {
+                    game.tick_entities_walk(lp, true)
+                });
+                walk_16_res.unwrap();
+                let (fin_16_res, fin_16) = sunrise_threads::allocation_count::measure(|| {
+                    game.finish_walk_mob_systems(lp, &[])
+                });
+                fin_16_res.unwrap();
+                assert_eq!(
+                    fin_16, 0,
+                    "finish_walk_mob_systems(16) must allocate nothing"
+                );
+                assert_eq!(
+                    walk_16, walk_8,
+                    "warmed tick_entities_walk with LAN guests must add 0 allocations per mob"
+                );
             });
         });
     }

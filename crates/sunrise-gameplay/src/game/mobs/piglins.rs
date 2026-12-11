@@ -349,6 +349,7 @@ impl ServerGame<'_> {
             .bodies
             .mobs
             .iter()
+            .filter(|(_, m)| m.species() == Species::Piglin)
             .map(|(key, _)| key)
             .collect();
         for key in keys {
@@ -790,6 +791,7 @@ impl ServerGame<'_> {
             .bodies
             .mobs
             .iter()
+            .filter(|(_, m)| m.species() == Species::Piglin)
             .map(|(key, _)| key)
             .collect();
         // The target hook may remove mobs, so each key is looked up again.

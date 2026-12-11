@@ -843,7 +843,10 @@ impl crate::game::ServerGame<'_> {
                     .map(|r| (id, (r.status, r.center)))
             })
             .collect();
-        let mut raids = std::mem::take(&mut lp.lv.raiding.raids);
+        let mut raids = std::mem::replace(
+            &mut lp.lv.raiding.raids,
+            sunrise_sim::raid::Raids::empty_placeholder(),
+        );
         let actions = {
             let lvl = Lvl {
                 game: self,

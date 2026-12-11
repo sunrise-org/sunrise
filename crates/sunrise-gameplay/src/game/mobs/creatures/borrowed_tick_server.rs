@@ -842,6 +842,7 @@ fn refreshes_selection(pause: Option<&Pause>) -> bool {
     )
 }
 
+#[cfg(test)]
 fn guest_slot_index<T>(guests: &[(u32, T)]) -> sunrise_level::fast_hash::FxHashMap<u32, usize> {
     guests
         .iter()
@@ -850,6 +851,7 @@ fn guest_slot_index<T>(guests: &[(u32, T)]) -> sunrise_level::fast_hash::FxHashM
         .collect()
 }
 
+#[cfg(test)]
 fn refresh_guest_slot_index<T>(
     slots: &mut sunrise_level::fast_hash::FxHashMap<u32, usize>, // LOOKUP
     previous: &[(u32, T)],
@@ -1416,6 +1418,7 @@ impl crate::game::ServerGame<'_> {
             }
         }
         grid.rebuild(seen_buf.iter().map(|s| s.bounds));
+        self.server.ordered.seen_live_count = seen_buf.len();
         self.common.creatures.seen_buf = seen_buf;
         self.common.creatures.seen_index = index;
         self.common.creatures.villager_slots_buf = villagers;
@@ -1426,11 +1429,25 @@ impl crate::game::ServerGame<'_> {
     fn ensure_seen_cache(&mut self, lp: &crate::game::server_side::ServerTurn, id: u32) {
         let creatures = &self.common.creatures;
         if creatures.seen_buf.is_empty()
-            || creatures.seen_buf.len() != lp.common.lv.bodies.mobs.len()
+            || self.server.ordered.seen_live_count != lp.common.lv.bodies.mobs.len()
             || !creatures.seen_index.contains_key(&id)
         {
             self.rebuild_seen_cache(lp);
         }
+    }
+
+    /// Marks mob `id`'s row of the others' view as gone and drops it from the index, so later reads miss it.
+    pub(in crate::game) fn mark_seen_removed(&mut self, id: u32) {
+        let creatures = &mut self.common.creatures;
+        let Some(slot) = creatures.seen_index.remove(&id) else {
+            return;
+        };
+        if let Some(row) = creatures.seen_buf.get_mut(slot as usize) {
+            row.alive = false;
+            row.removed = true;
+        }
+        let live = &mut self.server.ordered.seen_live_count;
+        *live = live.saturating_sub(1);
     }
 
     /// Removes mob `key`'s store row and its resident body together.
@@ -1479,17 +1496,15 @@ impl crate::game::ServerGame<'_> {
         let Some(row) = creatures.seen_buf.get_mut(slot) else {
             return;
         };
-        match current {
-            Some(mut seen) => {
-                seen.alive &= kept;
-                seen.removed |= !kept;
-                creatures.seen_grid.update(slot, seen.bounds);
-                *row = seen;
-            }
-            None => {
-                row.alive = false;
-                row.removed = true;
-            }
+        let gone = !kept || current.is_none();
+        if let Some(mut seen) = current {
+            seen.alive &= kept;
+            seen.removed |= !kept;
+            creatures.seen_grid.update(slot, seen.bounds);
+            *row = seen;
+        }
+        if gone {
+            self.mark_seen_removed(id);
         }
     }
 
@@ -1516,6 +1531,7 @@ impl crate::game::ServerGame<'_> {
         let entries = self.common.is_logical_server();
         if entries && self.mob_has_tick_enchantments(lp, key) {
             self.tick_equipment_enchantments(lp, crate::game::commands::Target::Mob(id), id);
+            self.server.ordered.invalidate_all();
             if !self.mob_ticks_on(lp, key) {
                 return Ok(());
             }
@@ -1534,27 +1550,51 @@ impl crate::game::ServerGame<'_> {
         self.common.creatures.ticked.insert(id);
         self.ensure_seen_cache(lp, id);
         let capture = entries || self.entity_section_scope(lp).is_some();
-        let guests = if std::mem::replace(&mut self.server.ordered.guest_views_lent, true) {
-            self.resume_guest_views(lp)
-        } else {
-            self.lan_guest_views(lp)
-        };
-        let guest_ids = self.server.lan.as_ref().map_or_else(Vec::new, |host| {
-            host.hub
-                .guests
-                .iter()
-                .map(|g| (g.conn, g.entity_id as u32))
-                .collect()
-        });
+        let force_refresh = crate::game::server_side::lan_mobs::guest_views_must_refresh();
+        let first_loan = !std::mem::replace(&mut self.server.ordered.guest_views_lent, true);
+        let mut guests = std::mem::take(&mut self.server.ordered.guests);
+        let mut guest_ids = std::mem::take(&mut self.server.ordered.guest_ids);
+        let mut guest_slots = std::mem::take(&mut self.server.ordered.guest_slots);
+        let mut spare = self.server.ordered.spare.take();
+        if first_loan || force_refresh || self.server.ordered.guests_dirty {
+            let mut conns_buf = std::mem::take(&mut self.server.ordered.guest_conns_scratch);
+            if first_loan || force_refresh {
+                self.fill_lan_guest_views(lp, &mut conns_buf, &mut guests);
+            } else {
+                self.fill_resume_guest_views(lp, &mut conns_buf, &mut guests);
+            }
+            self.server.ordered.guest_conns_scratch = conns_buf;
+            guest_ids.clear();
+            if let Some(host) = self.server.lan.as_ref() {
+                guest_ids.extend(host.hub.guests.iter().map(|g| (g.conn, g.entity_id as u32)));
+            }
+            guest_slots.clear();
+            guest_slots.extend(
+                guests
+                    .iter()
+                    .enumerate()
+                    .map(|(slot, (conn, _))| (*conn, slot)),
+            );
+            spare = guests.first().map(|g| g.1.clone());
+            self.server.ordered.guests_dirty = false;
+        }
+        let mut guest_events = std::mem::take(&mut self.server.ordered.turn_guest_events);
+        let mut moves = std::mem::take(&mut self.server.ordered.turn_moves);
+        let mut restocks = std::mem::take(&mut self.server.ordered.turn_restocks);
+        let mut pending_effects = std::mem::take(&mut self.server.ordered.turn_pending_effects);
+        guest_events.clear();
+        moves.clear();
+        restocks.clear();
+        pending_effects.clear();
         let mut st = TurnState {
             id,
             level_id,
             capture,
             events: std::mem::take(&mut self.common.creatures.event_buf),
-            guest_events: Vec::new(),
-            guest_slots: guest_slot_index(&guests),
+            guest_events,
+            guest_slots,
             guest_ids,
-            spare: guests.first().map(|g| g.1.clone()),
+            spare,
             guests,
             resume: None,
             movement: None,
@@ -1565,9 +1605,9 @@ impl crate::game::ServerGame<'_> {
             brain_from: 0,
             brain_pending: false,
             paused_hurt: None,
-            moves: Vec::new(),
-            restocks: Vec::new(),
-            pending_effects: Vec::new(),
+            moves,
+            restocks,
+            pending_effects,
             binding: None,
             outcome: None,
         };
@@ -1596,6 +1636,22 @@ impl crate::game::ServerGame<'_> {
                     normal: NormalMobActions::new(std::mem::take(&mut st.events)),
                     guests: std::mem::take(&mut st.guest_events),
                 });
+        }
+        let stale_spare = st.spare.is_none() && !st.guests.is_empty();
+        st.moves.clear();
+        st.restocks.clear();
+        st.pending_effects.clear();
+        let ordered = &mut self.server.ordered;
+        ordered.guests = st.guests;
+        ordered.guest_ids = st.guest_ids;
+        ordered.guest_slots = st.guest_slots;
+        ordered.spare = st.spare;
+        ordered.turn_guest_events = st.guest_events;
+        ordered.turn_moves = st.moves;
+        ordered.turn_restocks = st.restocks;
+        ordered.turn_pending_effects = st.pending_effects;
+        if stale_spare || !matches!(driven, Ok(None)) {
+            ordered.invalidate_all();
         }
         if let Some(payload) = driven? {
             std::panic::resume_unwind(payload);
@@ -1652,49 +1708,150 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         st: &mut TurnState,
     ) -> Result<StretchRun> {
+        use sunrise_gameplay_common::game::{
+            GameGameExt1 as _, end_common::EndGameExt as _,
+            side_ops::tables::TablesSideGameExt as _, tables::WorldTablesExt as _,
+        };
+        use sunrise_sim::mobs::world::{EnvInputs, MobEnv};
         let id = st.id;
         let level_id = st.level_id;
+        self.ensure_walk_mob_world_inputs(lp);
         let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world)
             .map_err(|r| format!("mob {id}: level random lent: {r:?}"))?;
         let column = std::mem::take(&mut lp.common.lv.bodies.mobs);
         let mut credit = std::mem::take(&mut self.server.last_hurt_by_player);
-        let mut pushes = std::mem::take(
-            &mut self
-                .common
-                .creatures
-                .pending
-                .entry(level_id)
-                .or_default()
-                .pushes,
-        );
-        let mut hit_sounds: Vec<super::NativeSound> = Vec::new();
+        let mut pushes = self
+            .common
+            .creatures
+            .pending
+            .get_mut(level_id)
+            .map(|pending| std::mem::take(&mut pending.pushes))
+            .unwrap_or_default();
+        let mut hit_sounds = std::mem::take(&mut self.server.ordered.turn_hit_sounds);
+        hit_sounds.clear();
         let mut paused_hurt = None;
-        let mut leash_boats = std::mem::take(&mut self.server.leash_boats);
-        leash_boats.clear();
-        {
-            let lv = &lp.common.lv;
-            leash_boats.extend(lv.bodies.boats.iter().filter_map(|(boat, state)| {
-                Some(super::super::boat_leads::boat_state(
-                    lv.store.base(boat)?,
-                    state,
-                ))
-            }));
+        if self.server.ordered.leash_boats_dirty {
+            let mut leash_boats = std::mem::take(&mut self.server.leash_boats);
+            leash_boats.clear();
+            {
+                let lv = &lp.common.lv;
+                leash_boats.extend(lv.bodies.boats.iter().filter_map(|(boat, state)| {
+                    Some(super::super::boat_leads::boat_state(
+                        lv.store.base(boat)?,
+                        state,
+                    ))
+                }));
+            }
+            self.server.leash_boats = leash_boats;
+            self.server.ordered.leash_boats_dirty = false;
         }
-        self.server.leash_boats = leash_boats;
+        let host_player = self
+            .server
+            .ordered
+            .world_inputs
+            .as_mut()
+            .and_then(|inputs| inputs.host_player.take());
         sunrise_sim::mobs::living::section_writes::set_enabled(st.capture);
-        let (parts, run) = {
+        let (parts, run, host_back) = {
             let mob_at = crate::game::server_side::ServerAtRef {
                 g: &*self,
                 lp: &*lp,
             };
+            let at = &mob_at;
+            let inputs = self
+                .server
+                .ordered
+                .world_inputs
+                .as_ref()
+                .expect("walk mob world inputs");
             let creatures = &self.common.creatures;
-            let mut w = mob_at.mob_world_base(&creatures.seen_buf);
-            w.section_writer = None;
-            w.asks_baby_spawn = true;
-            w.others_grid = Some(&creatures.seen_grid);
-            w.others_index = Some(&creatures.seen_index);
-            w.others_villagers = Some(&creatures.villager_slots_buf);
-            w.others_solid = Some(&creatures.solid_slots_buf);
+            let dimension_type = self.dimension_type(lp);
+            let hooks_asked = |asked: bool| inputs.authoritative && asked;
+            let w = MobWorld {
+                side: at,
+                variant_tables: Some(self.world_variants()),
+                mob_maps: self.mob_maps(),
+                section_writer: None,
+                trading_players: Some(at),
+                professions: self.stations().professions.as_ref(),
+                loop_context: &self.common.loop_context,
+                world: &lp.common.lv.world,
+                registry: self.common.pack.assets.registry,
+                facts: self.common.res.facts(),
+                fluid_tables: &self.common.motion.fluids,
+                attributes: self.common.motion.attributes(),
+                movement: &self.common.motion.blocks,
+                collision: self.common.collision,
+                suffocation: self.level_suffocation(),
+                data: self.common.res.mob_data(),
+                controlling_player_movement: None,
+                nearest_player: host_player
+                    .as_ref()
+                    .filter(|p| !p.spectator)
+                    .map(|p| p.position),
+                player: host_player,
+                player_identity: inputs.host_identity,
+                player_selection: None,
+                others: &creatures.seen_buf,
+                live_mobs: None,
+                dragon: inputs.dragon,
+                armor_stands: Some(at),
+                leash_boats: &self.server.leash_boats,
+                others_grid: Some(&creatures.seen_grid),
+                others_index: Some(&creatures.seen_index),
+                passenger_objects: &[],
+                rides: at,
+                others_villagers: Some(&creatures.villager_slots_buf),
+                others_solid: Some(&creatures.solid_slots_buf),
+                daylight: inputs.daylight,
+                monsters_burn: inputs.monsters_burn,
+                env: MobEnv {
+                    sky_darken: inputs.sky_darken,
+                    bees_stay_in_hive: inputs.bees_stay_in_hive,
+                    inputs: Some(EnvInputs {
+                        environment: self.dim_environment(lp),
+                        rain: inputs.rain,
+                        thunder: inputs.thunder,
+                        clocks: inputs.clocks.clone(),
+                        dim: dimension_type,
+                        biome_zoom: Some(inputs.biome_zoom),
+                    }),
+                },
+                game_time: inputs.game_time,
+                day_time: inputs.day_time,
+                raining: inputs.raining,
+                thundering: inputs.thundering,
+                level: inputs.level,
+                block_tags: &self.items().block_tags,
+                block_tag_flags: self.items().block_tag_flags.bits(),
+                landing: &self.common.motion.landing,
+                biomes: world_biomes!(self.common),
+                mob_griefing: inputs.mob_griefing,
+                universal_anger: inputs.universal_anger,
+                pvp: inputs.pvp,
+                mob_drops: inputs.mob_drops,
+                max_entity_cramming: inputs.max_entity_cramming,
+                difficulty: inputs.default_difficulty,
+                dimension_type,
+                world_seed: inputs.world_seed,
+                sea_level: inputs.sea_level,
+                teams: at.teams_view(),
+                items: Some(self.items()),
+                tags: self
+                    .side_world_tables()
+                    .map(|tables| &**tables.tag_generation()),
+                lid_openers: &lp.lv.lid_openers,
+                mod_effects: Some(at),
+                mob_hooks: hooks_asked(inputs.mob_hooks)
+                    .then_some(at as &dyn sunrise_sim::mobs::MobHooks),
+                goal_host: hooks_asked(inputs.goal_host)
+                    .then_some(at as &dyn sunrise_sim::mobs::part_goals::GoalHost),
+                asks_animal_tame: inputs.asks_animal_tame,
+                asks_living_destroy_block: inputs.asks_living_destroy_block,
+                asks_baby_spawn: true,
+                who_lookup: Some(at),
+                border: Some(lp.common.lv.border.geometry()),
+            };
             let rides = self.mob_rides(lp);
             let mut level = sunrise_sim::health::DamageLevel::lent(
                 &lp.common.lv.world,
@@ -1723,24 +1880,36 @@ impl crate::game::ServerGame<'_> {
             let sampled = rows
                 .row(key)
                 .and_then(|r| super::super::tick_profile::start_mob(&r.mob.kind));
-            let run = self.tick_lent_mob(lp, key, st, &mut rows, &mut level, w, &mut pushes);
+            let (run, host_back) =
+                self.tick_lent_mob(lp, key, st, &mut rows, &mut level, w, &mut pushes);
             super::super::tick_profile::end_mob(level_id, sampled);
-            (rows.into_parts(), run)
+            (rows.into_parts(), run, host_back)
         };
         sunrise_sim::mobs::living::section_writes::set_enabled(false);
+        if let Some(inputs) = self.server.ordered.world_inputs.as_mut() {
+            inputs.host_player = host_back;
+        }
+        if matches!(run, StretchRun::Panicked(_)) {
+            self.server.ordered.world_inputs_dirty = true;
+        }
         let (column, working) = parts;
         self.return_lent_mobs(lp, column, working);
         let settled = lent
             .give_back(&mut lp.common.lv.world)
             .map_err(|r| format!("mob {id}: level random not settled: {:?}", r.reason));
         self.server.last_hurt_by_player = credit;
-        self.common
-            .creatures
-            .pending
-            .entry(level_id)
-            .or_default()
-            .pushes = pushes;
+        if !pushes.is_empty() {
+            self.common
+                .creatures
+                .pending
+                .entry(level_id)
+                .or_default()
+                .pushes = pushes;
+        } else if let Some(pending) = self.common.creatures.pending.get_mut(level_id) {
+            pending.pushes = pushes;
+        }
         self.server.pending_native_sounds.append(&mut hit_sounds);
+        self.server.ordered.turn_hit_sounds = hit_sounds;
         st.paused_hurt = paused_hurt;
         settled?;
         if !st.moves.is_empty() {
@@ -1763,9 +1932,9 @@ impl crate::game::ServerGame<'_> {
         st: &mut TurnState,
         rows: &mut LentMobs<'_>,
         level: &mut sunrise_sim::health::DamageLevel<'_>,
-        w: MobWorld<'_>,
+        mut w: MobWorld<'_>,
         pushes: &mut sunrise_sim::mobs::PendingPushes,
-    ) -> StretchRun {
+    ) -> (StretchRun, Option<PlayerView>) {
         let id = st.id;
         let teams = w.teams;
         if st.brain_pending {
@@ -1778,7 +1947,7 @@ impl crate::game::ServerGame<'_> {
                 teams,
                 true,
             );
-            return StretchRun::Settled(sting);
+            return (StretchRun::Settled(sting), w.player.take());
         }
         let resuming = st.resume.is_some();
         let from = if resuming {
@@ -1786,7 +1955,6 @@ impl crate::game::ServerGame<'_> {
         } else {
             st.events.len()
         };
-        let mut w = w;
         let (mut host_player, host_identity) = (w.player.take(), w.player_identity);
         let seen_guest = if resuming {
             st.resume_guest
@@ -1912,14 +2080,18 @@ impl crate::game::ServerGame<'_> {
         } else {
             None
         };
-        if let Some(r) = rows.row(key) {
+        let difficulty = rows.row(key).map_or(w.difficulty, |r| {
             let at = r.base.position();
-            w.difficulty = self.common.local_difficulty(&lp.common, [at.x, at.y, at.z]);
-        }
-        w.player = active_player;
-        w.player_identity = active_identity;
-        w.player_selection = selection.as_ref();
-        w.controlling_player_movement = controlling_player_movement;
+            self.common.local_difficulty(&lp.common, [at.x, at.y, at.z])
+        });
+        let mut w = MobWorld {
+            difficulty,
+            player: active_player,
+            player_identity: active_identity,
+            player_selection: selection.as_ref(),
+            controlling_player_movement,
+            ..w
+        };
         if !resuming {
             let writes = lp.common.lv.world.path_writes.as_deref().unwrap_or(&[]);
             let changes = sunrise_sim::mobs::collision_changes(&w, writes);
@@ -2059,13 +2231,18 @@ impl crate::game::ServerGame<'_> {
             .and_then(|selection| selection.selected())
             .map(|player| player.connection);
         drop(w);
+        let (host_back, guest_returned) = if seen_guest.is_none() {
+            (returned, None)
+        } else {
+            (host_player, returned)
+        };
         if let (Some(_), Some(k)) = (seen_guest, guest_slot) {
             if matches!(progress, Ok(TickProgress::Paused(_))) {
-                if let Some(player) = returned {
+                if let Some(player) = guest_returned {
                     st.guests[k].1 = player;
                 }
             } else {
-                st.spare = returned.map(|v| std::mem::replace(&mut st.guests[k].1, v));
+                st.spare = guest_returned.map(|v| std::mem::replace(&mut st.guests[k].1, v));
             }
         }
         let progress = match progress {
@@ -2083,7 +2260,7 @@ impl crate::game::ServerGame<'_> {
                     &mut st.guest_events,
                     id,
                 );
-                return StretchRun::Panicked(payload);
+                return (StretchRun::Panicked(payload), host_back);
             }
         };
         let kept = match progress {
@@ -2105,7 +2282,7 @@ impl crate::game::ServerGame<'_> {
                 st.resume_guest = seen_guest;
                 st.selection = selection;
                 sunrise_threads::work::clear_work();
-                return StretchRun::Paused(paused);
+                return (StretchRun::Paused(paused), host_back);
             }
         };
         let mut lid_push = None;
@@ -2207,7 +2384,7 @@ impl crate::game::ServerGame<'_> {
                 .riding()
                 .is_passenger(ServerOccupant::Entity(key)),
         });
-        StretchRun::Settled(sting)
+        (StretchRun::Settled(sting), host_back)
     }
 }
 
@@ -2221,7 +2398,11 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         st: &mut TurnState,
     ) {
-        for restock in std::mem::take(&mut st.restocks) {
+        if st.restocks.is_empty() {
+            return;
+        }
+        self.server.ordered.invalidate_all();
+        for restock in st.restocks.drain(..) {
             self.villager_offers_open(lp, restock);
         }
     }
@@ -2231,25 +2412,18 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         level_id: &'static str,
     ) {
-        let mut pushes = std::mem::take(
-            &mut self
-                .common
-                .creatures
-                .pending
-                .entry(level_id)
-                .or_default()
-                .pushes,
-        );
+        let mut pushes = self
+            .common
+            .creatures
+            .pending
+            .get_mut(level_id)
+            .map(|pending| std::mem::take(&mut pending.pushes))
+            .unwrap_or_default();
         if !pushes.is_empty() {
-            let keys: Vec<EntityKey> = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .iter()
-                .map(|(key, _)| key)
-                .collect();
-            for key in keys {
+            let mut keys = std::mem::take(&mut self.server.ordered.mob_keys_scratch);
+            keys.clear();
+            keys.extend(lp.common.lv.bodies.mobs.iter().map(|(key, _)| key));
+            for &key in &keys {
                 let Some(before) = lp.common.lv.store.base(key).copied() else {
                     continue;
                 };
@@ -2261,13 +2435,16 @@ impl crate::game::ServerGame<'_> {
                     self.commit_base(lp, key, &base);
                 }
             }
+            self.server.ordered.mob_keys_scratch = keys;
+            self.common
+                .creatures
+                .pending
+                .entry(level_id)
+                .or_default()
+                .pushes = pushes;
+        } else if let Some(pending) = self.common.creatures.pending.get_mut(level_id) {
+            pending.pushes = pushes;
         }
-        self.common
-            .creatures
-            .pending
-            .entry(level_id)
-            .or_default()
-            .pushes = pushes;
     }
 
     fn refresh_turn_views(
@@ -2277,15 +2454,23 @@ impl crate::game::ServerGame<'_> {
         st: &mut TurnState,
         whole: bool,
     ) {
-        let guests = self.resume_guest_views(lp);
-        refresh_guest_slot_index(&mut st.guest_slots, &st.guests, &guests);
-        st.guests = guests;
+        let mut conns_buf = std::mem::take(&mut self.server.ordered.guest_conns_scratch);
+        self.fill_resume_guest_views(lp, &mut conns_buf, &mut st.guests);
+        self.server.ordered.guest_conns_scratch = conns_buf;
+        st.guest_slots.clear();
+        st.guest_slots.extend(
+            st.guests
+                .iter()
+                .enumerate()
+                .map(|(slot, (conn, _))| (*conn, slot)),
+        );
         st.guest_ids.clear();
         if let Some(host) = self.server.lan.as_ref() {
             st.guest_ids
                 .extend(host.hub.guests.iter().map(|g| (g.conn, g.entity_id as u32)));
         }
         st.spare = st.guests.first().map(|g| g.1.clone());
+        self.server.ordered.invalidate_world();
         if whole {
             self.rebuild_seen_cache(lp);
         } else {
@@ -2392,6 +2577,7 @@ impl crate::game::ServerGame<'_> {
         st: &mut TurnState,
         mut sting: sunrise_sim::mobs::PufferfishReaction,
     ) {
+        self.server.ordered.invalidate_all();
         self.flush_restocks(lp, st);
         self.settle_mob_pushes(lp, st.level_id);
         let before_hurt = st.events.drain(st.brain_from..sting.at).collect();
@@ -2476,10 +2662,12 @@ impl crate::game::ServerGame<'_> {
         else {
             return;
         };
-        let effects = std::mem::take(&mut st.pending_effects);
-        if !effects.is_empty() {
+        let had_effects = !st.pending_effects.is_empty();
+        if had_effects {
+            let effects = std::mem::take(&mut st.pending_effects);
             let _ = self.handle_mob_events(lp, effects);
         }
+        let had_lid_push = lid_push.is_some();
         if let Some(MobEvent::LidPush {
             shulker,
             area,
@@ -2495,6 +2683,9 @@ impl crate::game::ServerGame<'_> {
                 .map(|r| (r.mob.clone(), *r.base))
         }
         .filter(|_| self.server.died.insert(id));
+        if had_effects || had_lid_push || dead.is_some() || !kept {
+            self.server.ordered.invalidate_all();
+        }
         if let Some(poof) = poof {
             self.emit_death_poofs(lp, [poof]);
         }

@@ -1024,6 +1024,36 @@ impl Hub {
         }
     }
 
+    /// The clients `level`'s tracker could pair an idle entity with, as (guest row, x and z, view range in blocks); false when one tracks from areas.
+    pub fn idle_viewers(
+        &self,
+        level: HubLevelId,
+        players: &impl PlayerBodies,
+        out: &mut Vec<(usize, [f64; 2], i32)>,
+    ) -> bool {
+        out.clear();
+        if self.viewed_here(level) {
+            return false;
+        }
+        let dimension = self.row(level).key.id();
+        for (i, g) in self.guests.as_slice().iter().enumerate() {
+            if !g.watches_level(dimension) {
+                continue;
+            }
+            if !g.viewed.own.sources.is_empty() {
+                out.clear();
+                return false;
+            }
+            let at = players
+                .body_view(g.player)
+                .expect(NO_RECORD)
+                .body
+                .position();
+            out.push((i, [at[0], at[2]], g.view_distance * 16));
+        }
+        true
+    }
+
     /// `ChunkHolder.broadcastChanges` where `ServerChunkCache.tick` runs it,
     /// before the block events: what changed since the last time (the last
     /// tick's block events, entities and block entities, this tick's

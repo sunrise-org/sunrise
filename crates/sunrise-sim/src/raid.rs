@@ -816,6 +816,16 @@ impl Default for Raids {
     }
 }
 impl Raids {
+    /// Zero-allocation placeholder for `std::mem::replace` while ticking `Raids`.
+    pub fn empty_placeholder() -> Self {
+        Self {
+            map: BTreeMap::new(),
+            order: IntOpenHashOrder::empty(),
+            next_id: 1,
+            tick: 0,
+            dirty: false,
+        }
+    }
     pub fn get(&self, id: i32) -> Option<&Raid> {
         self.map.get(&id)
     }
@@ -1352,6 +1362,15 @@ struct IntOpenHashOrder {
     size: usize,
 }
 impl IntOpenHashOrder {
+    fn empty() -> Self {
+        Self {
+            key: Vec::new(),
+            null_key: false,
+            n: 0,
+            min_n: 0,
+            size: 0,
+        }
+    }
     fn new() -> Self {
         let n = array_size(16);
         Self {
@@ -1369,6 +1388,9 @@ impl IntOpenHashOrder {
         (mix(k) as u32 as usize) & self.mask()
     }
     fn find(&self, k: i32) -> Option<usize> {
+        if self.n == 0 {
+            return None;
+        }
         if k == 0 {
             return self.null_key.then_some(self.n);
         }
@@ -1382,6 +1404,9 @@ impl IntOpenHashOrder {
         }
     }
     fn put(&mut self, k: i32) {
+        if self.n == 0 {
+            *self = Self::new();
+        }
         if self.find(k).is_some() {
             return;
         }

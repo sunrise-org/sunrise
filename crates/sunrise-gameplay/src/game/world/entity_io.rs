@@ -416,14 +416,20 @@ pub(in crate::game) fn move_vehicle_owner(
         TreeOwner::Chunk => {
             drop(held);
             let rank = durable_rank(chunk_source, root_uuid)?;
-            let Ok(relocked) = world.lock() else {
+            let file = entity_chunk_file(dimension, chunk_source.chunk);
+            let relocked = world.lock().ok().and_then(|relocked| {
+                let signal = relocked.published_signal();
+                signal
+                    .wait_while(relocked, |world| world.publishing(&file))
+                    .ok()
+            });
+            let Some(relocked) = relocked else {
                 log::warn!(
                     "Sunrise: ownership log poisoned; vehicle {root_uuid:?} keeps its owner"
                 );
                 return None;
             };
             held = relocked;
-            let file = entity_chunk_file(dimension, chunk_source.chunk);
             let seq = held
                 .authority()
                 .publications()

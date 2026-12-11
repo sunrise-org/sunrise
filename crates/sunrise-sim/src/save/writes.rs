@@ -3,7 +3,8 @@ use super::*;
 use super::{
     ownership::{PhysicalSaveFile, RegionFolder, SaveFile, WriteOutcome, WriterFailed},
     ownership_log::{
-        PublicationCandidate, Published, RegionChange, SharedOwnership, WorldOwnership,
+        GroupInput, GroupPublication, PublicationCandidate, Published, RegionChange,
+        SharedOwnership, WorldOwnership,
     },
     region::RegionWriteOutcome,
     root::LevelStorage,
@@ -89,7 +90,7 @@ impl OwnershipBinding {
             .and_then(|(file, _)| file.clone()))
     }
 
-    /// The one reader admission: the region handle (cached, or opened when `open`) and the world are held while `settle` decides the fence, the cached header is admitted and `capture` takes the bytes; callers decode after it returns.
+    /// The one reader admission: the region handle (cached, or opened when `open`) and the world are held while `settle` decides the fence, the cached header is admitted and `capture` takes the bytes; callers decode after it returns. While a group commit decides a record of the region with the world unlocked, the admission waits for it with no region held.
     fn admitted<R>(
         &self,
         storage: RegionStorage<'_>,
@@ -99,24 +100,36 @@ impl OwnershipBinding {
         settle: impl FnOnce(&mut WorldOwnership) -> std::io::Result<()>,
         capture: impl FnOnce(Option<&mut RegionFile>) -> Result<R>,
     ) -> Result<R> {
-        let handle = if open {
-            storage.open_cached(region, false)?
-        } else {
-            Self::cached(storage, region)?
-        };
-        let mut held = match &handle {
-            Some(handle) => Some(handle.lock().map_err(|_| "region file poisoned")?),
-            None => None,
-        };
-        let mut world = self
-            .world
-            .lock()
-            .map_err(|_| "the ownership log is poisoned")?;
-        settle(&mut world)?;
-        if let Some(cached) = held.as_deref_mut() {
-            world.admit_region(physical, cached)?;
+        loop {
+            let handle = if open {
+                storage.open_cached(region, false)?
+            } else {
+                Self::cached(storage, region)?
+            };
+            let mut held = match &handle {
+                Some(handle) => Some(handle.lock().map_err(|_| "region file poisoned")?),
+                None => None,
+            };
+            let mut world = self
+                .world
+                .lock()
+                .map_err(|_| "the ownership log is poisoned")?;
+            if world.publishing_physical(physical) {
+                drop(held);
+                let signal = world.published_signal();
+                drop(
+                    signal
+                        .wait_while(world, |world| world.publishing_physical(physical))
+                        .map_err(|_| "the ownership log is poisoned")?,
+                );
+                continue;
+            }
+            settle(&mut world)?;
+            if let Some(cached) = held.as_deref_mut() {
+                world.admit_region(physical, cached)?;
+            }
+            return capture(held.as_deref_mut());
         }
-        capture(held.as_deref_mut())
     }
 
     /// One record's bytes, captured in the admission that settles its undecided publications and refreshes its region.
@@ -190,8 +203,13 @@ impl OwnershipBinding {
     /// The logical fence of one record, decided before any queued snapshot of it is exposed.
     pub(super) fn settle_record(&self, folder: Folder, x: i32, z: i32) -> Result<()> {
         let file = self.record(folder, (x, z));
-        self.world
+        let world = self
+            .world
             .lock()
+            .map_err(|_| "the ownership log is poisoned")?;
+        let signal = world.published_signal();
+        signal
+            .wait_while(world, |world| world.publishing(&file))
             .map_err(|_| "the ownership log is poisoned")?
             .settle_readers(&file)?;
         Ok(())
@@ -337,7 +355,38 @@ impl Drop for PublishStamp<'_> {
     }
 }
 
-/// The batch written through the ownership log: one publication, one `WriteOutcome` and one force per record.
+/// Where a batch's records of one region publish: a locked handle, no file to clear from, or why it could not open.
+enum RegionSlot {
+    Locked(usize),
+    Absent,
+    Failed(std::io::ErrorKind, String),
+}
+
+/// Ends a group commit's reader fence even when the writer unwinds before the group is decided.
+struct GroupFence<'a> {
+    world: &'a SharedOwnership,
+    files: Vec<SaveFile>,
+}
+
+impl Drop for GroupFence<'_> {
+    fn drop(&mut self) {
+        if !self.files.is_empty() {
+            self.world
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .end_publishing(&self.files);
+        }
+    }
+}
+
+fn change_of(write: Option<&CompressedWrite>, timestamp: u32) -> RegionChange<'_> {
+    match write {
+        Some(write) => RegionChange::Put(&write.record),
+        None => RegionChange::Clear { timestamp },
+    }
+}
+
+/// The batch written through the ownership log. Consecutive plain records of distinct files group-commit: one force per region file and folder before their intents, one log force for the intents, one per region file and folder after their headers, and one for their decisions, with the world unlocked across every region force; a record with tree obligations publishes alone where it stands.
 fn publish_region_batch(
     storage: RegionStorage<'_>,
     binding: &OwnershipBinding,
@@ -354,48 +403,176 @@ fn publish_region_batch(
         .collect();
     let compressed = compress_records(&records, timestamp);
     let mut outcome = RegionWriteOutcome::default();
-    for ((job, source), prepared) in resolved.iter().zip(compressed) {
-        let key = job.key;
-        let candidate = outstanding.take_candidate(folder, key, job.seq);
-        let write = match prepared {
-            Ok(write) => write,
+    let mut writes = Vec::with_capacity(resolved.len());
+    let mut candidates = Vec::with_capacity(resolved.len());
+    let mut live = Vec::with_capacity(resolved.len());
+    let mut creates = BTreeMap::<(i32, i32), bool>::new(); // LOOKUP
+    for ((job, _), prepared) in resolved.iter().zip(compressed) {
+        let candidate = outstanding.take_candidate(folder, job.key, job.seq);
+        match prepared {
+            Ok(write) => {
+                let create = write.is_some()
+                    || candidate
+                        .as_ref()
+                        .is_some_and(|c| !c.obligations().is_empty());
+                *creates.entry((job.key.0 >> 5, job.key.1 >> 5)).or_default() |= create;
+                writes.push(write);
+                live.push(true);
+            }
             Err(error) => {
-                outcome.failed_records.insert(key, error);
+                outcome.failed_records.insert(job.key, error);
+                writes.push(None);
+                live.push(false);
+            }
+        }
+        candidates.push(candidate);
+    }
+    let mut opened = Vec::new();
+    let mut slots = BTreeMap::<(i32, i32), RegionSlot>::new(); // LOOKUP
+    // ORDER-FREE: sorted keys
+    for (&region_key, &create) in &creates {
+        match storage.open_cached(region_key, create) {
+            Ok(Some(region)) => opened.push((region_key, region)),
+            Ok(None) => {
+                slots.insert(region_key, RegionSlot::Absent);
+            }
+            Err(error) => {
+                slots.insert(
+                    region_key,
+                    RegionSlot::Failed(error.kind(), error.to_string()),
+                );
+            }
+        }
+    }
+    let stamps: Vec<PublishStamp<'_>> = opened
+        .iter()
+        .map(|(region_key, _)| PublishStamp::new(storage.cache, *region_key))
+        .collect();
+    let mut guards = Vec::with_capacity(opened.len());
+    for (region_key, region) in &opened {
+        let slot = match region.lock() {
+            Ok(guard) => {
+                guards.push(guard);
+                RegionSlot::Locked(guards.len() - 1)
+            }
+            Err(_) => RegionSlot::Failed(std::io::ErrorKind::Other, "region file poisoned".into()),
+        };
+        slots.insert(*region_key, slot);
+    }
+    let mut regions: Vec<&mut RegionFile> = guards.iter_mut().map(|guard| &mut **guard).collect();
+    let mut results: Vec<Option<std::io::Result<Published>>> =
+        (0..resolved.len()).map(|_| None).collect();
+    let poisoned = || std::io::Error::other("the ownership log is poisoned");
+    let mut next = 0;
+    while next < resolved.len() {
+        // Declared before the world guard, so an unwind releases that guard before this re-locks it.
+        let mut fence = GroupFence {
+            world: &binding.world,
+            files: Vec::new(),
+        };
+        let Ok(mut world) = binding.world.lock() else {
+            for (at, result) in results.iter_mut().enumerate().skip(next) {
+                if live[at] {
+                    *result = Some(Err(poisoned()));
+                }
+            }
+            break;
+        };
+        let mut round: Vec<(usize, SaveFile, usize)> = Vec::new();
+        let mut round_files = std::collections::BTreeSet::new(); // LOOKUP
+        while next < resolved.len() {
+            let at = next;
+            let key = resolved[at].0.key;
+            if !live[at] {
+                next += 1;
                 continue;
             }
+            let region = match &slots[&(key.0 >> 5, key.1 >> 5)] {
+                RegionSlot::Locked(region) => *region,
+                RegionSlot::Absent => {
+                    next += 1;
+                    continue;
+                }
+                RegionSlot::Failed(kind, message) => {
+                    results[at] = Some(Err(std::io::Error::new(*kind, message.clone())));
+                    next += 1;
+                    continue;
+                }
+            };
+            let file = binding.record(folder, key);
+            if round_files.contains(&file) {
+                break;
+            }
+            if !world.groups(&file, candidates[at].as_ref()) {
+                if !round.is_empty() {
+                    break;
+                }
+                let change = change_of(writes[at].as_ref(), timestamp);
+                let published = world.publish_region(
+                    &file,
+                    &mut *regions[region],
+                    change,
+                    candidates[at].take(),
+                );
+                results[at] = Some(Ok(published));
+                next += 1;
+                continue;
+            }
+            round_files.insert(file.clone());
+            round.push((at, file, region));
+            next += 1;
+        }
+        if round.is_empty() {
+            continue;
+        }
+        fence.files = round.iter().map(|(_, file, _)| file.clone()).collect();
+        let inputs = round
+            .iter()
+            .map(|(at, file, region)| GroupInput {
+                file: file.clone(),
+                region: *region,
+                change: change_of(writes[*at].as_ref(), timestamp),
+                candidate: candidates[*at].take(),
+            })
+            .collect();
+        let mut group = world.stage_group(inputs, &mut regions);
+        drop(world);
+        GroupPublication::force_staged(&mut group, &regions);
+        let Ok(mut world) = binding.world.lock() else {
+            for (at, ..) in &round {
+                results[*at] = Some(Err(poisoned()));
+            }
+            continue;
         };
-        let file = binding.record(folder, key);
+        world.submit_group(&mut group, &mut regions);
+        drop(world);
+        GroupPublication::install_and_force(&mut group, &mut regions);
+        let Ok(mut world) = binding.world.lock() else {
+            for (at, ..) in &round {
+                results[*at] = Some(Err(poisoned()));
+            }
+            continue;
+        };
+        world.decide_group(&mut group, &mut regions);
+        drop(world);
+        fence.files.clear();
+        for ((at, ..), publication) in round.iter().zip(group) {
+            results[*at] = Some(Ok(publication.published()));
+        }
+    }
+    drop(regions);
+    drop(guards);
+    drop(stamps);
+    for (at, result) in results.into_iter().enumerate() {
+        let Some(published) = result else {
+            continue;
+        };
+        let (job, source) = &resolved[at];
+        let key = job.key;
         let region_key = (key.0 >> 5, key.1 >> 5);
-        let create = write.is_some()
-            || candidate
-                .as_ref()
-                .is_some_and(|c| !c.obligations().is_empty());
-        let published = (|| -> std::io::Result<Option<Published>> {
-            let Some(region) = storage.open_cached(region_key, create)? else {
-                return Ok(None);
-            };
-            let _publishing = PublishStamp::new(storage.cache, region_key);
-            let mut region = region
-                .lock()
-                .map_err(|_| std::io::Error::other("region file poisoned"))?;
-            let change = match &write {
-                Some(write) => RegionChange::Put(&write.record),
-                None => RegionChange::Clear { timestamp },
-            };
-            let mut world = binding
-                .world
-                .lock()
-                .map_err(|_| std::io::Error::other("the ownership log is poisoned"))?;
-            Ok(Some(world.publish_region(
-                &file,
-                &mut region,
-                change,
-                candidate,
-            )))
-        })();
+        let write = &writes[at];
         let failure = match published {
-            Ok(None) => None,
-            Ok(Some(published)) => {
+            Ok(published) => {
                 if !published.refused.is_empty() {
                     log::warn!(
                         "Sunrise: the ownership authority refused {} record [{}, {}]'s tree obligations: {:?}",
@@ -1770,5 +1947,80 @@ mod tests {
         assert_eq!(decoded.tag.get("marker"), Some(&Tag::Int(99)));
         let storage = save.region_storage(Folder::Region);
         assert!(storage.open_cached((0, 0), false).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_group_commit_killed_before_its_decisions_keeps_exactly_the_installed_headers() {
+        let chunk = |marker: i32| {
+            let tag = NamedTag {
+                name: "".into(),
+                tag: Tag::compound([("marker", Tag::Int(marker))]),
+            };
+            let record = Record::Tag(Arc::new(tag));
+            compress_records(&[((0, 0), &record)], 1)
+                .into_iter()
+                .next()
+                .unwrap()
+                .unwrap()
+                .unwrap()
+                .record
+        };
+        let file = |x: i32| SaveFile::Region {
+            dimension: "minecraft:overworld".into(),
+            folder: RegionFolder::Terrain,
+            chunk_x: x,
+            chunk_z: 0,
+        };
+        for installed in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut world = WorldOwnership::open(dir.path()).unwrap();
+            let Ok(crate::save::ownership_log::Canonical::Region { path, .. }) =
+                world.layout().canonical(&file(0))
+            else {
+                panic!("a terrain record maps to a region file");
+            };
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let mut region = RegionFile::open_writable(&path, true).unwrap();
+            let old = [chunk(1), chunk(2)];
+            for (x, record) in (0..).zip(&old) {
+                let published =
+                    world.publish_region(&file(x), &mut region, RegionChange::Put(record), None);
+                assert!(matches!(published.outcome, WriteOutcome::Durable { .. }));
+            }
+            let new = [chunk(10), chunk(20)];
+            let mut regions = [&mut region];
+            let inputs = (0..)
+                .zip(&new)
+                .map(|(x, record)| GroupInput {
+                    file: file(x),
+                    region: 0,
+                    change: RegionChange::Put(record),
+                    candidate: None,
+                })
+                .collect();
+            let mut group = world.stage_group(inputs, &mut regions);
+            GroupPublication::force_staged(&mut group, &regions);
+            world.submit_group(&mut group, &mut regions);
+            if installed {
+                GroupPublication::install_and_force(&mut group, &mut regions);
+            }
+            // The kill: every intent is forced and no decision is.
+            drop(group);
+            drop(region);
+            drop(world);
+
+            let mut reopened = WorldOwnership::open(dir.path()).unwrap();
+            for (id, result) in reopened.reconcile_open() {
+                assert!(result.is_ok(), "commit {} stays undecided", id.0);
+            }
+            assert!(reopened.drain().is_empty());
+            let mut region = RegionFile::open(&path).unwrap();
+            let want = if installed { [10, 20] } else { [1, 2] };
+            for (x, marker) in (0..).zip(want) {
+                let stored = region.read(ChunkPos::new(x, 0)).unwrap().unwrap();
+                let decoded = stored.nbt(Limits::saved()).unwrap();
+                assert_eq!(decoded.tag.get("marker"), Some(&Tag::Int(marker)));
+            }
+        }
     }
 }

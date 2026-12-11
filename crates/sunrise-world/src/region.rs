@@ -509,16 +509,30 @@ pub fn remove_prefixed(directory: &Path, prefix: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Pins an oversized chunk's payload as `.c.X.Z.mcc.next.<id>`, written and synced where no reader looks.
-pub fn pin_next_external(
+/// Forces one file's data and metadata through a fresh writable handle.
+pub fn sync_file(path: &Path) -> io::Result<()> {
+    OpenOptions::new().write(true).open(path)?.sync_all()
+}
+
+/// Pins an oversized chunk's payload as `.c.X.Z.mcc.next.<id>` where no reader looks; unless `durable`, the caller forces it and its folder before any intent names it.
+fn pin_next_external(
     directory: &Path,
     chunk: ChunkPos,
     id: u64,
     compressed: &[u8],
+    durable: bool,
 ) -> io::Result<PathBuf> {
     let path = pinned_external_path(directory, chunk, PinnedExternal::Next, id);
     remove_if_exists(&path)?;
-    let written = write_new_synced(&path, compressed).and_then(|_| sync_dir(directory));
+    let written = if durable {
+        write_new_synced(&path, compressed).and_then(|_| sync_dir(directory))
+    } else {
+        OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(compressed))
+    };
     if let Err(e) = written {
         let _ = fs::remove_file(&path);
         return Err(e);
@@ -532,6 +546,19 @@ pub fn pin_prev_external(
     chunk: ChunkPos,
     id: u64,
 ) -> io::Result<Option<PathBuf>> {
+    let pinned = pin_prev_external_unsynced(directory, chunk, id)?;
+    if pinned.is_some() {
+        sync_dir(directory)?;
+    }
+    Ok(pinned)
+}
+
+/// `pin_prev_external` whose folder the caller syncs before the publication's intent.
+pub fn pin_prev_external_unsynced(
+    directory: &Path,
+    chunk: ChunkPos,
+    id: u64,
+) -> io::Result<Option<PathBuf>> {
     let path = pinned_external_path(directory, chunk, PinnedExternal::Prev, id);
     match link_or_copy(&external_path(directory, chunk), &path) {
         Ok(()) => {}
@@ -539,7 +566,6 @@ pub fn pin_prev_external(
         Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
         Err(e) => return Err(e),
     }
-    sync_dir(directory)?;
     Ok(Some(path))
 }
 
@@ -775,6 +801,26 @@ impl RegionFile {
         record: &ChunkRecord,
         id: u64,
     ) -> io::Result<StagedChunk> {
+        self.stage_with(chunk, record, id, true)
+    }
+
+    /// `stage` for a group commit: written but not forced; the caller forces this file, `pinned_next` and the folder before any intent names it.
+    pub fn stage_unsynced(
+        &mut self,
+        chunk: ChunkPos,
+        record: &ChunkRecord,
+        id: u64,
+    ) -> io::Result<StagedChunk> {
+        self.stage_with(chunk, record, id, false)
+    }
+
+    fn stage_with(
+        &mut self,
+        chunk: ChunkPos,
+        record: &ChunkRecord,
+        id: u64,
+        durable: bool,
+    ) -> io::Result<StagedChunk> {
         slot(self.position, chunk)?;
         if self.admitted.is_none() {
             return Err(invalid(
@@ -794,7 +840,7 @@ impl RegionFile {
         let mut data = Vec::with_capacity(sectors * SECTOR);
         let mut pinned_next = None;
         if external {
-            match pin_next_external(&directory, chunk, id, &record.compressed) {
+            match pin_next_external(&directory, chunk, id, &record.compressed, durable) {
                 Ok(path) => pinned_next = Some(path),
                 Err(e) => {
                     self.free(start, sectors);
@@ -813,8 +859,13 @@ impl RegionFile {
             .file
             .seek(SeekFrom::Start((start * SECTOR) as u64))
             .and_then(|_| self.file.write_all(&data))
-            .and_then(|_| self.file.sync_all())
-            .and_then(|_| sync_dir(&directory));
+            .and_then(|_| {
+                if durable {
+                    self.file.sync_all()?;
+                    sync_dir(&directory)?;
+                }
+                Ok(())
+            });
         if let Err(e) = written {
             self.free(start, sectors);
             if let Some(path) = &pinned_next {

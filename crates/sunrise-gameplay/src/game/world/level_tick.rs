@@ -234,7 +234,7 @@ impl crate::game::ServerGame<'_> {
     }
 
     /// The level-wide mob systems after the walk, the outbox's late events, and the size and rider settling; skipped on a level with no mobs.
-    fn finish_walk_mob_systems(
+    pub(in crate::game) fn finish_walk_mob_systems(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         primable: &[(u32, i32)],

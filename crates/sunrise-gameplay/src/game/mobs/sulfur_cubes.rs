@@ -224,11 +224,12 @@ impl ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         primable: &[(u32, i32)],
     ) {
-        if !self
-            .common
-            .ui
-            .rules
-            .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES)
+        if primable.is_empty()
+            || !self
+                .common
+                .ui
+                .rules
+                .bool_at(sunrise_game_data::gamerules::vanilla::TNT_EXPLODES)
         {
             return;
         }
@@ -238,6 +239,7 @@ impl ServerGame<'_> {
             .bodies
             .mobs
             .iter()
+            .filter(|(_, m)| m.species() == Species::SulfurCube)
             .map(|(key, _)| key)
             .collect();
         for key in keys {
@@ -288,6 +290,7 @@ impl ServerGame<'_> {
             .bodies
             .mobs
             .iter()
+            .filter(|(_, m)| m.species() == Species::SulfurCube)
             .map(|(key, _)| key)
             .collect();
         for key in keys {

@@ -25,7 +25,6 @@ use sunrise_gameplay_common::game::api_values::{TryIntoApi, TryIntoEngine};
 use sunrise_gameplay_common::game::combat_common::PlayerCredit;
 use sunrise_gameplay_common::game::creatures::DyingDrops;
 use sunrise_gameplay_common::game::creatures::MobOutputBatch;
-use sunrise_gameplay_common::game::creatures::NativeSound;
 use sunrise_gameplay_common::game::creatures::NormalActionFrame;
 use sunrise_gameplay_common::game::creatures::NormalMobActions;
 use sunrise_gameplay_common::game::creatures::OrbOrder;
@@ -5695,6 +5694,12 @@ impl crate::game::ServerGame<'_> {
                 p.position.z + w,
             ),
         );
+        let allies = self.player_allies(lp);
+        let shared_allies = if allies.is_empty() {
+            crate::game::server_side::lan_mobs::empty_allies()
+        } else {
+            std::sync::Arc::new(allies)
+        };
         Some(
             sunrise_gameplay::lan::mob_players::player_view_from_motion!(
                 p,
@@ -5725,7 +5730,7 @@ impl crate::game::ServerGame<'_> {
                     .get("hero_of_the_village")
                     .is_some(),
                 uuid: self.acting_uuid(lp),
-                allies: std::sync::Arc::new(self.player_allies(lp)),
+                allies: shared_allies,
                 remote: false,
                 sleeping: lp.common.pl.sleeping.is_some(),
                 sleep_timer: lp.common.pl.sleep_timer,
@@ -6809,25 +6814,20 @@ impl crate::game::ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) -> Result<()> {
-        self.server.ordered.guest_views_lent = false;
+        self.server.ordered.begin_creature_pass();
         self.common.creatures.ticked.clear();
         let mut laps = sunrise_level::spans::laps();
         let level_id = lp.common.lv.dim().id();
         let primable = self.sulfur_cubes_adopted_explosive(lp);
-        let keys: Vec<EntityKey> = lp
-            .common
-            .lv
-            .bodies
-            .mobs
-            .iter()
-            .map(|(key, _)| key)
-            .collect();
+        let mut keys = std::mem::take(&mut self.server.ordered.mob_keys_scratch);
+        keys.clear();
+        keys.extend(lp.common.lv.bodies.mobs.iter().map(|(key, _)| key));
         let listed = self.entity_tick_listed_area(lp);
         let mut players = self.server.level_players_scratch.take();
         self.fill_level_players(lp, &mut players);
         let nearest = crate::game::server_side::natural_spawning::NearestPlayers::new(&players);
         let mut walked = Ok(());
-        for key in keys {
+        for &key in &keys {
             let in_list = lp.common.lv.store.base(key).is_some_and(|b| {
                 let at = b.position();
                 listed(at.x.floor() as i32, at.z.floor() as i32)
@@ -6835,7 +6835,7 @@ impl crate::game::ServerGame<'_> {
             if !in_list {
                 continue;
             }
-            self.mob_check_despawn(lp, key, &nearest);
+            self.mob_check_despawn_listed(lp, key, &nearest, &listed);
             if lp
                 .common
                 .lv
@@ -6848,6 +6848,9 @@ impl crate::game::ServerGame<'_> {
                 break;
             }
         }
+        keys.clear();
+        self.server.ordered.mob_keys_scratch = keys;
+        self.server.ordered.end_walk();
         drop(nearest);
         players.clear();
         self.server.level_players_scratch.set(players);
@@ -6860,14 +6863,15 @@ impl crate::game::ServerGame<'_> {
         self.deliver_pending_mob_actions(lp, level_id)?;
         self.finish_creature_entities(lp, &mut laps, &primable)
     }
-    /// `Mob.checkDespawn` for mob `key` before its turn: the hook's answer, then vanilla's check against the nearest non-spectator player.
-    pub(in crate::game) fn mob_check_despawn(
+    /// `Mob.checkDespawn` for mob `key` before its turn, reusing the caller's listed-area test.
+    pub(in crate::game) fn mob_check_despawn_listed(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         key: EntityKey,
         nearest: &crate::game::server_side::natural_spawning::NearestPlayers<'_>,
+        listed: &impl Fn(i32, i32) -> bool,
     ) {
-        let Some(mut base) = lp
+        let Some(base) = lp
             .common
             .lv
             .store
@@ -6878,14 +6882,46 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let at = base.position();
-        if !self.entity_tick_listed_area(lp)(at.x.floor() as i32, at.z.floor() as i32) {
+        if !listed(at.x.floor() as i32, at.z.floor() as i32) {
             return;
         }
-        let Some(mut m) = lp.common.lv.bodies.mobs.remove(key) else {
-            return;
-        };
-        let (id, entity_id) = (base.id.get(), base.id);
+        let id = base.id.get();
         let nearest_player = nearest.nearest(at.x, at.y, at.z).map(|p| p.position);
+        let kept = if mod_api::__private::listened(mod_api::HookId::MobDespawn) {
+            self.mob_despawn_through_hook(lp, key, base, nearest_player)
+        } else {
+            self.mob_despawn_in_place(lp, key, &base, nearest_player)
+        };
+        if kept {
+            return;
+        }
+        #[cfg(feature = "state-digest")]
+        {
+            if let Some(m) = lp.common.lv.bodies.mobs.get(key) {
+                crate::game::record_departure!(
+                    lp.common.lv.dim(),
+                    id,
+                    crate::game::native_hooks::mob_kind(m),
+                    Some("discarded")
+                );
+            }
+        }
+        self.server.died.remove(&id);
+        self.remove_mob_row(lp, key, sunrise_sim::store::base::RemovalReason::Discarded);
+        self.mark_seen_removed(id);
+    }
+    /// The listened `MobDespawn` path: the mob leaves its column so the hook and the check see the full world.
+    fn mob_despawn_through_hook(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        mut base: EntityBase,
+        nearest_player: Option<Vec3>,
+    ) -> bool {
+        let Some(mut m) = lp.common.lv.bodies.mobs.remove(key) else {
+            return true;
+        };
+        let entity_id = base.id;
         let kept = {
             let at = crate::game::server_side::ServerAtRef {
                 g: &*self,
@@ -6894,8 +6930,7 @@ impl crate::game::ServerGame<'_> {
             let mut world = at.mob_world_base(&[]);
             world.nearest_player = nearest_player;
             let mut result = mod_api::Despawn::default();
-            if mod_api::__private::listened(mod_api::HookId::MobDespawn)
-                && !matches!(m.species(), Species::Wither | Species::Mannequin)
+            if !matches!(m.species(), Species::Wither | Species::Mannequin)
                 && let Some(epoch) = self.common.native_lifecycle.epoch()
                 && let Some(synced) = mob_synced_ref(&lp.common.lv.store, key)
             {
@@ -6925,14 +6960,201 @@ impl crate::game::ServerGame<'_> {
             m.despawn = mod_api::Despawn::default();
             kept
         };
-        let _kind = crate::game::native_hooks::mob_kind(&m);
         lp.common.lv.bodies.mobs.insert(key, m);
-        if kept {
+        self.server.ordered.invalidate_all();
+        kept
+    }
+    /// The unheard `MobDespawn` path: vanilla's check on the mob where it stands, over the walk's shared world inputs.
+    fn mob_despawn_in_place(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        base: &EntityBase,
+        nearest_player: Option<Vec3>,
+    ) -> bool {
+        self.ensure_walk_mob_world_inputs(lp);
+        let inputs = self
+            .server
+            .ordered
+            .world_inputs
+            .as_ref()
+            .expect("walk mob world inputs");
+        let dimension_type = self.dimension_type(lp);
+        let environment = self.dim_environment(lp);
+        let side = DespawnSide(&self.common.health_resources.damage);
+        let rides = crate::game::server_side::mob_rides::ServerMobRides::from_parts(
+            lp.common.lv.store.view(),
+            self.server.levels.0.directory(),
+            &self.server.players,
+        );
+        let world = MobWorld {
+            mob_maps: self.mob_maps(),
+            professions: self.stations().professions.as_ref(),
+            trading_players: None,
+            loop_context: &self.common.loop_context,
+            side: &side,
+            variant_tables: Some(self.world_variants()),
+            world: &lp.common.lv.world,
+            registry: self.common.pack.assets.registry,
+            facts: self.common.res.facts(),
+            fluid_tables: &self.common.motion.fluids,
+            attributes: self.common.motion.attributes(),
+            movement: &self.common.motion.blocks,
+            collision: self.common.collision,
+            suffocation: self.level_suffocation(),
+            data: self.common.res.mob_data(),
+            player: None,
+            player_selection: None,
+            player_identity: None,
+            controlling_player_movement: None,
+            nearest_player,
+            others: &[],
+            passenger_objects: &[],
+            rides: &rides,
+            live_mobs: None,
+            dragon: inputs.dragon,
+            armor_stands: None,
+            leash_boats: &[],
+            others_grid: None,
+            others_index: None,
+            others_villagers: None,
+            others_solid: None,
+            daylight: inputs.daylight,
+            monsters_burn: inputs.monsters_burn,
+            env: sunrise_sim::mobs::world::MobEnv {
+                sky_darken: inputs.sky_darken,
+                bees_stay_in_hive: inputs.bees_stay_in_hive,
+                inputs: Some(sunrise_sim::mobs::world::EnvInputs {
+                    environment,
+                    rain: inputs.rain,
+                    thunder: inputs.thunder,
+                    clocks: inputs.clocks.clone(),
+                    dim: dimension_type,
+                    biome_zoom: Some(inputs.biome_zoom),
+                }),
+            },
+            game_time: inputs.game_time,
+            day_time: inputs.day_time,
+            raining: inputs.raining,
+            thundering: inputs.thundering,
+            level: inputs.level,
+            block_tags: &self.items().block_tags,
+            block_tag_flags: self.items().block_tag_flags.bits(),
+            landing: &self.common.motion.landing,
+            biomes: world_biomes!(self.common),
+            mob_griefing: inputs.mob_griefing,
+            universal_anger: inputs.universal_anger,
+            pvp: inputs.pvp,
+            mob_drops: inputs.mob_drops,
+            max_entity_cramming: inputs.max_entity_cramming,
+            difficulty: inputs.default_difficulty,
+            dimension_type,
+            world_seed: inputs.world_seed,
+            sea_level: inputs.sea_level,
+            teams: sunrise_sim::mobs::teams::TeamsView {
+                board: &self.common.score.board,
+                actors: &sunrise_sim::mobs::teams::NoActors,
+            },
+            items: Some(self.items()),
+            tags: self
+                .server
+                .world_tables
+                .0
+                .as_ref()
+                .map(|t| &**t.tag_generation()),
+            lid_openers: &lp.lv.lid_openers,
+            mod_effects: None,
+            mob_hooks: None,
+            goal_host: None,
+            asks_animal_tame: inputs.asks_animal_tame,
+            asks_living_destroy_block: inputs.asks_living_destroy_block,
+            asks_baby_spawn: inputs.asks_baby_spawn,
+            who_lookup: None,
+            border: Some(lp.common.lv.border.geometry()),
+            section_writer: None,
+        };
+        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            return true;
+        };
+        m.despawn = mod_api::Despawn::default();
+        let kept = mob_synced_ref(&lp.common.lv.store, key)
+            .is_none_or(|synced| sunrise_sim::mobs::ai::despawn_check(m, base, synced, &world));
+        m.despawn = mod_api::Despawn::default();
+        kept
+    }
+    /// Builds the walk's shared `MobWorld` inputs once per creature pass and again after each invalidation.
+    pub(in crate::game) fn ensure_walk_mob_world_inputs(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
+        if !self.server.ordered.world_inputs_dirty && self.server.ordered.world_inputs.is_some() {
             return;
         }
-        crate::game::record_departure!(lp.common.lv.dim(), id, _kind, Some("discarded"));
-        self.server.died.remove(&id);
-        self.remove_mob_row(lp, key, sunrise_sim::store::base::RemovalReason::Discarded);
+        lp.common.lv.world.enable_path_type_cache();
+        let levels = self.weather_levels(lp, 1.0);
+        let (raining, thundering) = sunrise_level::world::weather_flags(levels);
+        let environment = self.dim_environment(lp);
+        let dimension_type = self.dimension_type(lp);
+        let clocks = self.common.ui.clocks.loot_values();
+        let clock = |name: &str| clocks.total_by_name(name).unwrap_or(0);
+        let monsters_burn = sunrise_sim::mobs::world::dimension_bool(
+            environment,
+            &sunrise_sim::mobs::world::MONSTERS_BURN,
+            levels,
+            &clock,
+        );
+        let bees_stay_in_hive = sunrise_sim::mobs::world::dimension_bool(
+            environment,
+            &sunrise_sim::mobs::world::BEES_STAY_IN_HIVE,
+            levels,
+            &clock,
+        );
+        let sky_darken = self.sky_darken(lp);
+        let daylight = !dimension_type.has_fixed_time && sky_darken < 4;
+        let authoritative = self.native_authoritative();
+        let hooks = self.common.creatures.mob_hook_mask();
+        let default_difficulty = self.common.local_difficulty(
+            &lp.common,
+            self.level_players_iter(lp)
+                .next()
+                .map_or([0.0; 3], |p| [p.position.x, p.position.y, p.position.z]),
+        );
+        let rules = &self.common.ui.rules;
+        let inputs = crate::game::ordered_tick::WalkMobWorldInputs {
+            rain: levels.0,
+            thunder: levels.1,
+            raining,
+            thundering,
+            monsters_burn,
+            bees_stay_in_hive,
+            sky_darken,
+            daylight,
+            game_time: self.common.level_data.game_time,
+            day_time: self.common.day_time(&lp.common.lv),
+            level: sunrise_core::LevelKey::builtin_or_overworld(lp.common.lv.dim().id()),
+            sea_level: lp.common.lv.dim().sea_level(),
+            world_seed: self.common.level.seed,
+            biome_zoom: lp.lv.streaming.biome_zoom,
+            mob_griefing: rules.bool_at(sunrise_game_data::gamerules::vanilla::MOB_GRIEFING),
+            universal_anger: rules.bool_at(sunrise_game_data::gamerules::vanilla::UNIVERSAL_ANGER),
+            mob_drops: rules.bool_at(sunrise_game_data::gamerules::vanilla::MOB_DROPS),
+            pvp: rules.bool_at(sunrise_game_data::gamerules::vanilla::PVP),
+            max_entity_cramming: rules
+                .int_at(sunrise_game_data::gamerules::vanilla::MAX_ENTITY_CRAMMING),
+            authoritative,
+            mob_hooks: authoritative && hooks.mob_hooks(),
+            goal_host: authoritative && hooks.goal_host(),
+            asks_animal_tame: hooks.animal_tame(),
+            asks_living_destroy_block: hooks.living_destroy_block(),
+            asks_baby_spawn: hooks.baby_spawn(),
+            host_player: self.player_view(lp),
+            host_identity: self.player_identity(lp),
+            default_difficulty,
+            dragon: self.dragon_target(lp),
+            clocks,
+        };
+        self.server.ordered.world_inputs = Some(inputs);
+        self.server.ordered.world_inputs_dirty = false;
     }
     /// Mob `key`'s own turn after `baseTick`.
     pub fn tick_mob_body(
@@ -7942,6 +8164,15 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         level_id: &'static str,
     ) -> Result<()> {
+        if !self
+            .common
+            .creatures
+            .pending
+            .get(level_id)
+            .is_some_and(|p| !p.batches.is_empty() || !p.pushes.is_empty())
+        {
+            return Ok(());
+        }
         let mut pending = self
             .common
             .creatures
@@ -7965,15 +8196,10 @@ impl crate::game::ServerGame<'_> {
                     .into();
             }
             if !pending.pushes.is_empty() {
-                let keys: Vec<EntityKey> = lp
-                    .common
-                    .lv
-                    .bodies
-                    .mobs
-                    .iter()
-                    .map(|(key, _)| key)
-                    .collect();
-                for key in keys {
+                let mut keys = std::mem::take(&mut self.server.ordered.mob_keys_scratch);
+                keys.clear();
+                keys.extend(lp.common.lv.bodies.mobs.iter().map(|(key, _)| key));
+                for &key in &keys {
                     let lv = &mut lp.common.lv;
                     let (Some(mob), Some(before)) =
                         (lv.bodies.mobs.get_mut(key), lv.store.base(key).copied())
@@ -7986,6 +8212,8 @@ impl crate::game::ServerGame<'_> {
                         self.commit_base(lp, key, &base);
                     }
                 }
+                keys.clear();
+                self.server.ordered.mob_keys_scratch = keys;
                 // As in the producer's successful final sweep, removed targets
                 // have no remaining owner to receive a push.
                 pending.pushes = Default::default();
@@ -10047,6 +10275,47 @@ use sunrise_gameplay_common::game::native_server::NativeServerGameExt1 as _;
 use sunrise_gameplay_common::game::pick_ray::PickRayGameExt1 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+use sunrise_gameplay_common::game::creatures::world_view::WorldViewExt as _;
+
+use sunrise_gameplay_common::game::end_common::EndGameExt as _;
+
+use sunrise_gameplay_common::game::weather::WeatherGameExt as _;
+
+/// The side data `despawn_check` never reads, so the unheard-hook despawn path lends a world without building the game's side.
+struct DespawnSide<'a>(&'a sunrise_world::damage_source::Catalog);
+
+impl sunrise_sim::motion::SideLevel for DespawnSide<'_> {
+    fn is_raining_at(&self, _: &sunrise_level::world::World, _: BlockPos) -> bool {
+        false
+    }
+    fn enabled_features(&self) -> &Arc<[String]> {
+        static FEATURES: std::sync::LazyLock<Arc<[String]>> =
+            std::sync::LazyLock::new(Arc::default);
+        &FEATURES
+    }
+    fn tag_items(&self) -> Option<&sunrise_items::items::Items> {
+        None
+    }
+    fn damage_types(&self) -> &sunrise_world::damage_source::Catalog {
+        self.0
+    }
+    fn block_entity(
+        &self,
+        _: &sunrise_level::world::World,
+        _: BlockPos,
+    ) -> Option<mod_api::BlockEntityRef> {
+        None
+    }
+    fn block_entity_data(
+        &self,
+        _: &sunrise_level::world::World,
+        _: &sunrise_world::registry::BlockRegistry,
+        _: mod_api::BlockEntityRef,
+    ) -> Option<mod_api::Compound> {
+        None
+    }
+}
 
 #[cfg(test)]
 mod projectile_block_effects_tests;

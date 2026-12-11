@@ -13,7 +13,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Condvar, Mutex},
 };
 use sunrise_core::position::ChunkPos;
 use sunrise_world::region::{self, ChunkRecord, RawSlot, RegionFile, StagedChunk};
@@ -1028,6 +1028,19 @@ fn pinned_of(g: &Generation) -> Option<&Path> {
     }
 }
 
+/// The folder whose sync makes a create, link or rename of `path` durable, as `region::sync_parent` picks it.
+fn parent_folder(path: &Path) -> PathBuf {
+    path.parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."))
+        .to_owned()
+}
+
+/// One error reported for every record a shared force covered.
+fn copied(error: &io::Error) -> io::Error {
+    io::Error::new(error.kind(), error.to_string())
+}
+
 fn paths_agree(a: &Path, b: &Path) -> bool {
     match (fs::canonicalize(a), fs::canonicalize(b)) {
         (Ok(a), Ok(b)) => a == b,
@@ -1246,6 +1259,172 @@ struct Request<'a> {
     staged: Option<StagedChunk>,
 }
 
+/// One record entering a group commit; `region` indexes the locked region files the group's caller passes to every step.
+pub struct GroupInput<'a> {
+    pub file: SaveFile,
+    pub region: usize,
+    pub change: RegionChange<'a>,
+    pub candidate: Option<PublicationCandidate>,
+}
+
+/// One record of a group commit, carried from staging to its decision.
+pub struct GroupPublication {
+    file: SaveFile,
+    region: usize,
+    state: GroupState,
+}
+
+enum GroupState {
+    Done(Box<Published>),
+    Open(Box<OpenPublication>),
+}
+
+impl GroupState {
+    fn done(published: Published) -> Self {
+        Self::Done(Box::new(published))
+    }
+}
+
+/// A fenced, staged record whose decision is still to come.
+struct OpenPublication {
+    id: CommitId,
+    target: RecordGen,
+    old: Generation,
+    prepared: Generation,
+    occurrences: OccurrenceIndex,
+    obligations: Obligations,
+    canonical: Canonical,
+    staged: Option<StagedChunk>,
+    submitted: bool,
+    failure: Option<io::Error>,
+    effects: Option<DecidedEffects>,
+}
+
+impl GroupPublication {
+    /// The record's posted result; one still open after `decide_group` is undecided.
+    pub fn published(self) -> Published {
+        match self.state {
+            GroupState::Done(published) => *published,
+            GroupState::Open(open) => Published::plain(WriteOutcome::Uncertain {
+                file: self.file,
+                commit: open.id,
+            }),
+        }
+    }
+
+    fn open_mut(&mut self) -> Option<&mut OpenPublication> {
+        match &mut self.state {
+            GroupState::Open(open) => Some(open),
+            GroupState::Done(_) => None,
+        }
+    }
+
+    /// Group step 1's force, without the world lock: each staged region file, pinned payload and folder once, before any intent names them.
+    pub fn force_staged(group: &mut [Self], regions: &[&mut RegionFile]) {
+        let mut files = BTreeMap::<usize, Option<io::Error>>::new(); // LOOKUP
+        let mut folders = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
+        for entry in group.iter() {
+            let GroupState::Open(open) = &entry.state else {
+                continue;
+            };
+            if open.staged.is_some() {
+                files.entry(entry.region).or_default();
+            }
+            if open.staged.is_some() || pinned_of(&open.old).is_some() {
+                folders
+                    .entry(parent_folder(regions[entry.region].path()))
+                    .or_default();
+            }
+        }
+        // ORDER-FREE: sorted keys
+        for (&at, failed) in &mut files {
+            *failed = regions[at].sync_all().err();
+        }
+        for entry in group.iter_mut() {
+            let at = entry.region;
+            let Some(open) = entry.open_mut() else {
+                continue;
+            };
+            if let Some(Some(error)) = files.get(&at) {
+                open.failure.get_or_insert_with(|| copied(error));
+            } else if let Some(pinned) = open.staged.as_ref().and_then(|s| s.pinned_next.as_ref())
+                && let Err(error) = region::sync_file(pinned)
+            {
+                open.failure.get_or_insert(error);
+            }
+        }
+        // ORDER-FREE: sorted keys
+        for (folder, failed) in &mut folders {
+            *failed = region::sync_dir(folder).err();
+        }
+        for entry in group.iter_mut() {
+            let folder = parent_folder(regions[entry.region].path());
+            if let Some(open) = entry.open_mut()
+                && let Some(Some(error)) = folders.get(&folder)
+            {
+                open.failure.get_or_insert_with(|| copied(error));
+            }
+        }
+    }
+
+    /// Group steps 4 and 5, without the world lock: every submitted header installed, each region file and folder forced once, then each record verified.
+    pub fn install_and_force(group: &mut [Self], regions: &mut [&mut RegionFile]) {
+        let mut files = BTreeMap::<usize, Option<io::Error>>::new(); // LOOKUP
+        for entry in group.iter_mut() {
+            let at = entry.region;
+            let Some(open) = entry.open_mut() else {
+                continue;
+            };
+            if !open.submitted || open.failure.is_some() {
+                continue;
+            }
+            match open
+                .canonical
+                .install(&open.prepared, open.id, 0, Some(&mut *regions[at]))
+            {
+                Ok(()) => {
+                    files.entry(at).or_default();
+                }
+                Err(error) => open.failure = Some(error),
+            }
+        }
+        let mut folders = BTreeMap::<PathBuf, Option<io::Error>>::new(); // LOOKUP
+        // ORDER-FREE: sorted keys
+        for (&at, failed) in &mut files {
+            *failed = regions[at].sync_all().err();
+            folders
+                .entry(parent_folder(regions[at].path()))
+                .or_default();
+        }
+        // ORDER-FREE: sorted keys
+        for (folder, failed) in &mut folders {
+            *failed = region::sync_dir(folder).err();
+        }
+        for entry in group.iter_mut() {
+            let at = entry.region;
+            let folder = parent_folder(regions[at].path());
+            let Some(open) = entry.open_mut() else {
+                continue;
+            };
+            if !open.submitted || open.failure.is_some() {
+                continue;
+            }
+            let forced = files
+                .get(&at)
+                .and_then(Option::as_ref)
+                .or_else(|| folders.get(&folder).and_then(Option::as_ref));
+            open.failure = match forced {
+                Some(error) => Some(copied(error)),
+                None => match open.canonical.matches(&open.prepared) {
+                    Ok(true) => None,
+                    Ok(false) => Some(io::Error::other("the prepared generation did not verify")),
+                    Err(error) => Some(error),
+                },
+            };
+        }
+    }
+}
+
 /// The only component that publishes: the authority, its log, and the outcomes the game drains.
 #[derive(Debug)]
 pub struct WorldOwnership {
@@ -1256,6 +1435,9 @@ pub struct WorldOwnership {
     outcomes: Vec<WriteOutcome>,
     // Bumped whenever a region header is installed through a handle other than its cached one.
     region_epochs: BTreeMap<PhysicalSaveFile, u64>, // LOOKUP
+    // Records a group commit fenced and decides with this lock released; nobody else reconciles them meanwhile.
+    in_flight: BTreeSet<SaveFile>, // LOOKUP
+    published: Arc<Condvar>,
 }
 
 impl WorldOwnership {
@@ -1289,6 +1471,8 @@ impl WorldOwnership {
             unretired,
             outcomes: Vec::new(),
             region_epochs: BTreeMap::new(),
+            in_flight: BTreeSet::new(),
+            published: Arc::new(Condvar::new()),
         })
     }
 
@@ -1315,6 +1499,32 @@ impl WorldOwnership {
     /// Ordinary readers of this record wait while this is true.
     pub fn blocks_readers(&self, file: &SaveFile) -> bool {
         self.authority.blocks_readers(file)
+    }
+
+    /// Whether a group commit holds `file` between its staging and its decision; a reader waits on `published_signal` until it ends.
+    pub fn publishing(&self, file: &SaveFile) -> bool {
+        self.in_flight.contains(file)
+    }
+
+    /// `publishing` for any record of one physical region.
+    pub fn publishing_physical(&self, physical: &PhysicalSaveFile) -> bool {
+        self.in_flight
+            .iter()
+            .any(|file| file.physical_file() == *physical)
+    }
+
+    /// Notified, under this world's own lock, whenever a group commit ends.
+    pub fn published_signal(&self) -> Arc<Condvar> {
+        Arc::clone(&self.published)
+    }
+
+    /// Ends the group commit of `files` and wakes their readers; ending one twice is harmless.
+    pub fn end_publishing<'a>(&mut self, files: impl IntoIterator<Item = &'a SaveFile>) {
+        // ORDER-FREE: removals commute
+        for file in files {
+            self.in_flight.remove(file);
+        }
+        self.published.notify_all();
     }
 
     /// The reader fence: every undecided publication of `file` is reconciled first; one that stays undecided refuses the read.
@@ -1503,6 +1713,12 @@ impl WorldOwnership {
     }
 
     fn rolled_back(&mut self, file: &SaveFile, kind: io::ErrorKind) -> Published {
+        let published = self.rollback_of(file, kind);
+        self.post(published)
+    }
+
+    /// A refused publication's outcome, not yet posted.
+    fn rollback_of(&self, file: &SaveFile, kind: io::ErrorKind) -> Published {
         let kept = RecordGen {
             file: file.clone(),
             seq: self
@@ -1511,11 +1727,11 @@ impl WorldOwnership {
                 .last_decided_seq(file)
                 .unwrap_or(0),
         };
-        self.post(Published::plain(WriteOutcome::RolledBack {
+        Published::plain(WriteOutcome::RolledBack {
             file: file.clone(),
             kept,
             error: kind,
-        }))
+        })
     }
 
     /// Cleans up and retires every earlier decided publication of `file` before a successor stages anything.
@@ -1723,6 +1939,457 @@ impl WorldOwnership {
             cached: Some(region),
             staged,
         })
+    }
+
+    /// Whether a region record may join a group commit: no tree obligations and no durable tree copy in its current generation, so no handoff it names can move between its intent and its decision.
+    pub fn groups(&self, file: &SaveFile, candidate: Option<&PublicationCandidate>) -> bool {
+        if candidate.is_some_and(|c| !c.obligations.is_empty()) {
+            return false;
+        }
+        let Some(seq) = self.authority.publications().last_decided_seq(file) else {
+            return true;
+        };
+        let current = RecordGen {
+            file: file.clone(),
+            seq,
+        };
+        let from = OccurrenceRef {
+            r#gen: current.clone(),
+            path: OccPath::new(),
+            root_uuid: [i32::MIN; 4],
+        };
+        !self
+            .authority
+            .trees
+            .lineage
+            .range(from..)
+            .take_while(|(occ, _)| occ.r#gen == current)
+            .any(|(_, state)| matches!(state, LineageState::Durable { .. }))
+    }
+
+    /// Group steps 1 and 2 under this lock: predecessors settled, each region admitted once, then every record fenced, staged unforced and pinned; one input per record, in order.
+    pub fn stage_group(
+        &mut self,
+        inputs: Vec<GroupInput<'_>>,
+        regions: &mut [&mut RegionFile],
+    ) -> Vec<GroupPublication> {
+        let settled: Vec<_> = inputs
+            .into_iter()
+            .map(|input| {
+                let mapped = self.settle_group_input(&input, &*regions[input.region]);
+                (input, mapped)
+            })
+            .collect();
+        let mut admitted = BTreeMap::<usize, Option<io::ErrorKind>>::new(); // LOOKUP
+        for (input, mapped) in &settled {
+            if mapped.is_ok() && !admitted.contains_key(&input.region) {
+                let refused = self
+                    .admit_region(&input.file.physical_file(), &mut *regions[input.region])
+                    .err()
+                    .map(|e| e.kind());
+                admitted.insert(input.region, refused);
+            }
+        }
+        settled
+            .into_iter()
+            .map(|(input, mapped)| {
+                let file = input.file.clone();
+                let at = input.region;
+                let state = match (mapped, admitted.get(&at)) {
+                    (Err(done), _) => GroupState::Done(done),
+                    (Ok(_), Some(Some(kind))) => GroupState::done(self.rollback_of(&file, *kind)),
+                    (Ok((chunk, slot)), _) => self.stage_one(input, chunk, slot, &mut *regions[at]),
+                };
+                GroupPublication {
+                    file,
+                    region: at,
+                    state,
+                }
+            })
+            .collect()
+    }
+
+    /// The record's slot in `region`, with every earlier publication of it settled.
+    fn settle_group_input(
+        &mut self,
+        input: &GroupInput<'_>,
+        region: &RegionFile,
+    ) -> Result<(ChunkPos, usize), Box<Published>> {
+        let file = &input.file;
+        let SaveFile::Region {
+            chunk_x, chunk_z, ..
+        } = file
+        else {
+            return Err(Box::new(
+                self.rollback_of(file, io::ErrorKind::InvalidInput),
+            ));
+        };
+        let chunk = ChunkPos::new(*chunk_x, *chunk_z);
+        let (path, slot) = match self.layout.canonical(file) {
+            Ok(Canonical::Region { path, slot, .. }) => (path, slot),
+            _ => {
+                return Err(Box::new(
+                    self.rollback_of(file, io::ErrorKind::InvalidInput),
+                ));
+            }
+        };
+        if !paths_agree(&path, region.path()) {
+            return Err(Box::new(
+                self.rollback_of(file, io::ErrorKind::InvalidInput),
+            ));
+        }
+        if let Err(commit) = self.settle_predecessors(file) {
+            return Err(Box::new(Published::plain(WriteOutcome::Uncertain {
+                file: file.clone(),
+                commit,
+            })));
+        }
+        Ok((chunk, slot))
+    }
+
+    /// One record of `stage_group`: fenced before it stages, so no handoff begins from it and no reader reconciles it until `decide_group`.
+    fn stage_one(
+        &mut self,
+        input: GroupInput<'_>,
+        chunk: ChunkPos,
+        slot: usize,
+        region: &mut RegionFile,
+    ) -> GroupState {
+        let GroupInput {
+            file,
+            change,
+            candidate,
+            ..
+        } = input;
+        let id = self.authority.fresh_commit();
+        let Some(target) = self.candidate_target(&file, candidate.as_ref()) else {
+            return GroupState::done(self.rollback_of(&file, io::ErrorKind::InvalidInput));
+        };
+        let (occurrences, obligations) = candidate
+            .map(|c| (c.occurrences, c.obligations))
+            .unwrap_or_default();
+        let old_raw = match region.raw_slot(chunk) {
+            Ok(raw) => raw,
+            Err(e) => return GroupState::done(self.rollback_of(&file, e.kind())),
+        };
+        let old_payload = match region::read_published_payload(region.path(), slot) {
+            Ok(payload) => payload,
+            Err(e) => return GroupState::done(self.rollback_of(&file, e.kind())),
+        };
+        if matches!(change, RegionChange::Clear { .. })
+            && old_raw.entry == 0
+            && obligations.is_empty()
+        {
+            let kept = RecordGen {
+                file: file.clone(),
+                seq: self
+                    .authority
+                    .publications()
+                    .last_decided_seq(&file)
+                    .unwrap_or(0),
+            };
+            return GroupState::done(Published::plain(WriteOutcome::Durable {
+                file,
+                r#gen: kept,
+            }));
+        }
+        if let Err(refusal) = self.authority.acquire_fence(&file, id) {
+            let (FenceRefusal::Held { by } | FenceRefusal::Uncertain { by }) = refusal;
+            return GroupState::done(Published::plain(WriteOutcome::Uncertain {
+                file,
+                commit: by,
+            }));
+        }
+        self.in_flight.insert(file.clone());
+        let staged = match &change {
+            RegionChange::Put(record) => match region.stage_unsynced(chunk, record, id.0) {
+                Ok(staged) => Some(staged),
+                Err(e) => {
+                    self.authority.release_fence(&file, id);
+                    self.in_flight.remove(&file);
+                    return GroupState::done(self.rollback_of(&file, e.kind()));
+                }
+            },
+            RegionChange::Clear { .. } => None,
+        };
+        let directory = parent_folder(region.path());
+        let generations = (|| -> io::Result<(Generation, Generation)> {
+            let mut old_external = None;
+            if old_payload.as_ref().is_some_and(|p| p.external) {
+                old_external =
+                    region::pin_prev_external_unsynced(&directory, chunk, id.0)?.map(PreservedPath);
+            }
+            let (digest, len) = match &old_payload {
+                Some(payload) => digest_of(&payload.bytes)?,
+                None => (NO_DIGEST, 0),
+            };
+            let old = Generation {
+                at: Location::Region {
+                    raw_entry: old_raw.entry,
+                    timestamp: old_raw.timestamp,
+                    external: old_external,
+                },
+                digest,
+                len,
+            };
+            let prepared = match (&change, &staged) {
+                (RegionChange::Put(record), Some(staged)) => {
+                    let (digest, len) = digest_of(&record.payload())?;
+                    Generation {
+                        at: Location::Region {
+                            raw_entry: staged.entry,
+                            timestamp: staged.timestamp,
+                            external: staged.pinned_next.clone().map(PreservedPath),
+                        },
+                        digest,
+                        len,
+                    }
+                }
+                _ => Generation {
+                    at: Location::Region {
+                        raw_entry: 0,
+                        timestamp: match &change {
+                            RegionChange::Clear { timestamp } => *timestamp,
+                            RegionChange::Put(record) => record.timestamp,
+                        },
+                        external: None,
+                    },
+                    digest: NO_DIGEST,
+                    len: 0,
+                },
+            };
+            Ok((old, prepared))
+        })();
+        match generations {
+            Ok((old, prepared)) => GroupState::Open(Box::new(OpenPublication {
+                id,
+                target,
+                old,
+                prepared,
+                occurrences,
+                obligations,
+                canonical: Canonical::Region {
+                    path: region.path().to_owned(),
+                    chunk,
+                    slot,
+                },
+                staged,
+                submitted: false,
+                failure: None,
+                effects: None,
+            })),
+            Err(e) => {
+                if let Some(staged) = &staged {
+                    region.abandon(staged);
+                }
+                let pinned = region::pinned_external_path(
+                    &directory,
+                    chunk,
+                    region::PinnedExternal::Prev,
+                    id.0,
+                );
+                let _ = region::remove_file_if_exists(&pinned);
+                self.authority.release_fence(&file, id);
+                self.in_flight.remove(&file);
+                GroupState::done(self.rollback_of(&file, e.kind()))
+            }
+        }
+    }
+
+    /// Releases a fenced record nothing published: its staged sectors and pinned inputs go, its fence opens.
+    fn abandon_open(&mut self, file: &SaveFile, open: &OpenPublication, region: &mut RegionFile) {
+        if let Some(staged) = &open.staged {
+            region.abandon(staged);
+        }
+        for g in [&open.old, &open.prepared] {
+            if let Some(pinned) = pinned_of(g) {
+                let _ = region::remove_file_if_exists(pinned);
+            }
+        }
+        self.authority.release_fence(file, open.id);
+        self.in_flight.remove(file);
+    }
+
+    /// Group step 3 under this lock: every forced record's intent submitted, then one log append and force for all of them.
+    pub fn submit_group(
+        &mut self,
+        group: &mut [GroupPublication],
+        regions: &mut [&mut RegionFile],
+    ) {
+        let mut submitted = false;
+        for entry in group.iter_mut() {
+            let GroupState::Open(open) = &mut entry.state else {
+                continue;
+            };
+            let done = if let Some(error) = open.failure.take() {
+                self.abandon_open(&entry.file, open, &mut *regions[entry.region]);
+                Some(self.rollback_of(&entry.file, error.kind()))
+            } else {
+                let mut intent = PublishIntent {
+                    id: open.id,
+                    target: open.target.clone(),
+                    old: open.old.clone(),
+                    prepared: open.prepared.clone(),
+                    receives: SmallVec::new(),
+                    retires: SmallVec::new(),
+                    holds: SmallVec::new(),
+                };
+                open.obligations.clone().install(&mut intent);
+                self.hold_unheld_roots(&open.occurrences, &mut intent);
+                match self.authority.submit(intent) {
+                    Ok(()) => {
+                        // Live and replayed intents share one lifecycle: pinned and drained from submission until `Retired` is appended.
+                        self.unretired.insert(open.id);
+                        open.submitted = true;
+                        submitted = true;
+                        None
+                    }
+                    Err(SubmitRefusal::Obligation(why)) => {
+                        self.abandon_open(&entry.file, open, &mut *regions[entry.region]);
+                        let mut refused =
+                            self.rollback_of(&entry.file, io::ErrorKind::InvalidInput);
+                        refused.refused.push(why);
+                        Some(refused)
+                    }
+                    Err(_) => {
+                        self.abandon_open(&entry.file, open, &mut *regions[entry.region]);
+                        Some(Published::plain(WriteOutcome::Uncertain {
+                            file: entry.file.clone(),
+                            commit: open.id,
+                        }))
+                    }
+                }
+            };
+            if let Some(done) = done {
+                entry.state = GroupState::done(done);
+            }
+        }
+        if submitted && let Err(error) = self.flush_pending() {
+            for entry in group.iter_mut() {
+                if let Some(open) = entry.open_mut()
+                    && open.submitted
+                {
+                    open.failure = Some(copied(&error));
+                }
+            }
+        }
+    }
+
+    /// Group steps 6 and 7 under this lock: every verified record's `Decided` in one log append and force, a failed one reconciled alone; then the group's readers wake and its outcomes post in order.
+    pub fn decide_group(
+        &mut self,
+        group: &mut [GroupPublication],
+        regions: &mut [&mut RegionFile],
+    ) {
+        let mut decisions = Vec::new();
+        let mut entries = Vec::new();
+        for (at, entry) in group.iter_mut().enumerate() {
+            let Some(open) = entry.open_mut() else {
+                continue;
+            };
+            if !open.submitted || open.failure.is_some() {
+                continue;
+            }
+            match self
+                .authority
+                .prepare_decision(open.id, Decision::Durable(open.target.clone()))
+            {
+                Ok(prepared) => {
+                    if self.log.decision_on_disk(open.id).is_none() {
+                        entries.push(prepared.entry());
+                    }
+                    decisions.push((at, prepared));
+                }
+                Err(why) => open.failure = Some(refusal_error(why)),
+            }
+        }
+        let forced = self.log.append(&entries);
+        for (at, prepared) in decisions {
+            let Some(open) = group[at].open_mut() else {
+                continue;
+            };
+            let applied = match &forced {
+                Ok(()) => self
+                    .authority
+                    .apply_forced_decision(prepared.forced())
+                    .map_err(refusal_error),
+                Err(error) => Err(copied(error)),
+            };
+            match applied {
+                Ok(effects) => open.effects = Some(effects),
+                Err(error) => open.failure = Some(error),
+            }
+        }
+        let mut touched = BTreeMap::<usize, PhysicalSaveFile>::new(); // LOOKUP
+        for entry in group.iter_mut() {
+            let file = entry.file.clone();
+            let published = match &mut entry.state {
+                GroupState::Done(_) => continue,
+                GroupState::Open(open) => match open.effects.take() {
+                    Some(effects) => Published {
+                        outcome: WriteOutcome::Durable {
+                            file: file.clone(),
+                            r#gen: open.target.clone(),
+                        },
+                        effects,
+                        refused: Vec::new(),
+                    },
+                    None => {
+                        let kind = open
+                            .failure
+                            .as_ref()
+                            .map_or(io::ErrorKind::Other, io::Error::kind);
+                        self.in_flight.remove(&file);
+                        self.authority.mark_uncertain(open.id);
+                        self.invalidate_region(&file);
+                        match self.reconcile(open.id) {
+                            Ok(Reconciled {
+                                decision: Decision::Durable(gen_),
+                                effects,
+                            }) => Published {
+                                outcome: WriteOutcome::Durable {
+                                    file: file.clone(),
+                                    r#gen: gen_,
+                                },
+                                effects,
+                                refused: Vec::new(),
+                            },
+                            Ok(Reconciled {
+                                decision: Decision::RolledBack(kept),
+                                effects,
+                            }) => Published {
+                                outcome: WriteOutcome::RolledBack {
+                                    file: file.clone(),
+                                    kept,
+                                    error: kind,
+                                },
+                                effects,
+                                refused: Vec::new(),
+                            },
+                            Err(_) => Published::plain(WriteOutcome::Uncertain {
+                                file: file.clone(),
+                                commit: open.id,
+                            }),
+                        }
+                    }
+                },
+            };
+            touched.insert(entry.region, file.physical_file());
+            entry.state = GroupState::done(published);
+        }
+        let files: Vec<SaveFile> = group.iter().map(|entry| entry.file.clone()).collect();
+        self.end_publishing(&files);
+        // ORDER-FREE: sorted keys
+        for (at, physical) in touched {
+            if let Err(e) = self.admit_region(&physical, &mut *regions[at]) {
+                log::warn!("Sunrise: a cached region header is not resynchronized: {e}");
+            }
+        }
+        for entry in group.iter() {
+            if let GroupState::Done(published) = &entry.state {
+                self.outcomes.push(published.outcome.clone());
+            }
+        }
     }
 
     /// Publishes a whole file (player `.dat`, data file); `None` deletes it.
@@ -2021,6 +2688,12 @@ impl WorldOwnership {
                 effects: DecidedEffects::default(),
             });
         }
+        if self.in_flight.contains(&intent.target.file) {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "a group commit of this record is in flight",
+            ));
+        }
         self.flush_pending()?;
         self.log.ensure_open()?;
         if !self.log.has_intent(id) {
@@ -2120,9 +2793,17 @@ impl WorldOwnership {
 
     /// Step 8, strictly after `Decided` and replayable: establish `.dat_old`, remove pinned inputs and installs, append `Retired`; the dropped sectors stay pinned until then.
     fn cleanup(&mut self, id: CommitId) -> io::Result<()> {
+        if self.cleanup_files(id)? {
+            self.retire(id)?;
+        }
+        Ok(())
+    }
+
+    /// Step 8 before its `Retired` append; false when the commit is already gone.
+    fn cleanup_files(&mut self, id: CommitId) -> io::Result<bool> {
         let Some(intent) = self.authority.publications().intent(id).cloned() else {
             self.unretired.remove(&id);
-            return Ok(());
+            return Ok(false);
         };
         if !self.authority.may_cleanup(id) {
             return Err(io::Error::other("cleanup before Decided"));
@@ -2182,7 +2863,7 @@ impl WorldOwnership {
                 }
             }
         }
-        self.retire(id)
+        Ok(true)
     }
 
     /// The one retirement: `Retired` is forced first, the authority drops the intent only after, and a `Retired` frame that survived a failed force is not appended twice.
@@ -2199,6 +2880,44 @@ impl WorldOwnership {
         self.authority.retire_forced(id).map_err(refusal_error)?;
         self.unretired.remove(&id);
         Ok(())
+    }
+
+    /// `retire` for many commits at once: one `Retired` append and force, then the authority drops each intent.
+    fn retire_all(&mut self, ids: Vec<CommitId>) -> io::Result<()> {
+        let mut retiring = Vec::with_capacity(ids.len());
+        let mut entries = Vec::with_capacity(ids.len());
+        for id in ids {
+            match self.authority.prepare_retirement(id) {
+                Ok(entry) => {
+                    retiring.push(id);
+                    entries.push(entry);
+                }
+                Err(why) => {
+                    log::warn!("Sunrise: ownership commit {} is not retired: {why:?}", id.0)
+                }
+            }
+        }
+        if retiring.is_empty() {
+            return Ok(());
+        }
+        self.flush_pending()?;
+        self.log.ensure_open()?;
+        entries.retain(
+            |entry| !matches!(entry, LogEntry::Retired { id } if self.log.has_retired(*id)),
+        );
+        self.log.append(&entries)?;
+        let mut failed = None;
+        for id in retiring {
+            match self.authority.retire_forced(id) {
+                Ok(()) => {
+                    self.unretired.remove(&id);
+                }
+                Err(why) => {
+                    failed.get_or_insert_with(|| refusal_error(why));
+                }
+            }
+        }
+        failed.map_or(Ok(()), Err)
     }
 
     /// Whether this publication's generation is the record's authoritative one: not superseded by a newer durable generation and no later install of the record unresolved.
@@ -2218,7 +2937,7 @@ impl WorldOwnership {
         !superseded && !later_open
     }
 
-    /// Retries the cleanup of every decided publication and compacts a large log; returns the commits still open.
+    /// Retries the cleanup of every decided publication, retiring them in one log force, and compacts a large log; returns the commits still open.
     pub fn drain(&mut self) -> Vec<CommitId> {
         let decided: Vec<CommitId> = self
             .unretired
@@ -2226,14 +2945,21 @@ impl WorldOwnership {
             .copied()
             .filter(|id| self.authority.may_cleanup(*id))
             .collect();
+        let mut cleaned = Vec::with_capacity(decided.len());
         // ORDER-FREE: sorted keys
         for id in decided {
-            if let Err(e) = self.cleanup(id) {
-                log::warn!(
+            match self.cleanup_files(id) {
+                Ok(true) => cleaned.push(id),
+                Ok(false) => {}
+                Err(e) => log::warn!(
                     "Sunrise: ownership cleanup of commit {} is retried: {e}",
                     id.0
-                );
+                ),
             }
+        }
+        let count = cleaned.len();
+        if let Err(e) = self.retire_all(cleaned) {
+            log::warn!("Sunrise: retiring {count} ownership commits is retried: {e}");
         }
         if self.log.len() > COMPACT_AT
             && let Err(e) = self.log.compact()

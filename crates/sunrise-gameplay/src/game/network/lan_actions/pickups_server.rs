@@ -306,21 +306,6 @@ impl crate::game::ServerGame<'_> {
         if mode == SPECTATOR || lp.common.lv.bodies.items.is_empty() {
             return;
         }
-        // The test below takes items whose position is less than 1.5 from
-        // the player's on x and z: their boxes reach these columns.
-        if !sunrise_gameplay_common::hoppers::items_reach_area(
-            &lp.common.lv.store,
-            (
-                (position[0] - 1.5).floor() as i32,
-                (position[0] + 1.5).floor() as i32,
-            ),
-            (
-                (position[2] - 1.5).floor() as i32,
-                (position[2] + 1.5).floor() as i32,
-            ),
-        ) {
-            return;
-        }
         let listens = mod_api::__private::listened(mod_api::HookId::ItemPickedUp);
         let lv = &lp.common.lv;
         let near: Vec<u32> = lv
@@ -330,20 +315,23 @@ impl crate::game::ServerGame<'_> {
             .filter_map(|(key, d)| {
                 let base = lv.store.base(key)?;
                 let p = base.position();
-                ((listens
-                    || Self::pickup_decision(
-                        d.pickup_delay,
-                        d.target,
-                        uuid,
-                        mod_api::TriState::Default,
-                    ))
-                    && (p.x - position[0]).abs() < 1.5
+                ((p.x - position[0]).abs() < 1.5
                     && (p.z - position[2]).abs() < 1.5
                     && p.y > position[1] - 0.6
-                    && p.y < position[1] + 2.4)
-                    .then_some(base.id.get())
+                    && p.y < position[1] + 2.4
+                    && (listens
+                        || Self::pickup_decision(
+                            d.pickup_delay,
+                            d.target,
+                            uuid,
+                            mod_api::TriState::Default,
+                        )))
+                .then_some(base.id.get())
             })
             .collect();
+        if near.is_empty() {
+            return;
+        }
         let mut taken = Vec::new();
         for item_id in near.into_iter().rev() {
             self.native_guest_pickup(lp, conn, item_id, uuid, &mut taken);

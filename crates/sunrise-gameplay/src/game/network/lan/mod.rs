@@ -138,6 +138,8 @@ pub struct LanHost {
     pub(in crate::game) states_next_entity: Option<u32>,
     /// Per-snapshot movement-speed lookup scratch, reused across ticks.
     pub(in crate::game) speeds: super::lan_attributes::SpeedByType,
+    /// The idle mobs and items the last tracking passes noted, which stay bare while no client could pair with them.
+    pub(in crate::game) idle_states: sunrise_gameplay_common::lan::idle::IdleStates,
 }
 
 impl crate::game::ServerGame<'_> {
@@ -567,6 +569,7 @@ impl crate::game::ServerGame<'_> {
             sleep_ignored: Default::default(),
             states_next_entity: None,
             speeds: Default::default(),
+            idle_states: Default::default(),
         });
         self.refresh_attachment_codec_context(lp);
         self.start_audio_capture();
@@ -1563,6 +1566,19 @@ impl crate::game::ServerGame<'_> {
         drain_minecart_steps: bool,
         after: u32,
     ) {
+        self.lan_entities_kept(lp, out, drain_minecart_steps, after, None);
+    }
+
+    /// [`Self::lan_entities`], where with `kept` the idle mobs and items no client could pair with are described bare.
+    pub(in crate::game) fn lan_entities_kept(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        out: &mut States,
+        drain_minecart_steps: bool,
+        after: u32,
+        mut kept: Option<&mut sunrise_gameplay_common::lan::idle::IdlePass<'_>>,
+    ) {
+        use sunrise_gameplay_common::lan::idle::Place;
         let mut laps = sunrise_level::spans::laps();
         out.clear();
         let mut speeds = self
@@ -1624,16 +1640,34 @@ impl crate::game::ServerGame<'_> {
             });
             let at = base.position();
             let velocity = base.velocity;
+            let idle = idle_at(at);
+            let place = Place {
+                position: [at.x, at.y, at.z],
+                rotation: (m.yaw, m.head_pitch, m.head_yaw),
+                on_ground: m.ground.on_ground,
+                velocity: [velocity.x, velocity.y, velocity.z],
+            };
+            let persist = &lp.common.lv.persist;
+            let bare = idle
+                && kept
+                    .as_deref_mut()
+                    .is_some_and(|k| k.bare(hub, key, id as i32, base.kind, &place))
+                && !m.needs_sync
+                && !persist.needs_sync_entities.contains(&id)
+                && !persist.sync_velocity_entities.contains(&id);
             let e = out.add(id as i32, base.uuid_u128(), base.kind);
-            e.position = [at.x, at.y, at.z];
-            (e.yaw, e.pitch, e.head_yaw) = (m.yaw, m.head_pitch, m.head_yaw);
-            e.on_ground = m.ground.on_ground;
-            e.velocity = [velocity.x, velocity.y, velocity.z];
+            e.position = place.position;
+            (e.yaw, e.pitch, e.head_yaw) = place.rotation;
+            e.on_ground = place.on_ground;
+            e.velocity = place.velocity;
             e.needs_sync = m.needs_sync;
             e.sync_position = m.sync_position;
             e.stepped = true;
-            e.idle = idle_at(at);
+            (e.idle, e.bare) = (idle, bare);
             e.leash = leash;
+            if bare {
+                continue;
+            }
             let untracked = !hub.tracks(lp.lv.hub_level(), e.id);
             pack_synced_data(store, key, untracked, e);
             self.fill_mob_state(lp, m, synced, hub, player_entity(), &mut speeds, e);
@@ -1660,11 +1694,31 @@ impl crate::game::ServerGame<'_> {
             };
             let at = base.position();
             let velocity = base.velocity;
-            let e = out.add(base.id.get() as i32, base.uuid_u128(), base.kind);
-            e.position = [at.x, at.y, at.z];
-            e.on_ground = d.ground.on_ground;
-            e.velocity = [velocity.x, velocity.y, velocity.z];
-            e.idle = idle_at(at);
+            let id = base.id.get();
+            let idle = idle_at(at);
+            let place = Place {
+                position: [at.x, at.y, at.z],
+                rotation: (0.0, 0.0, 0.0),
+                on_ground: d.ground.on_ground,
+                velocity: [velocity.x, velocity.y, velocity.z],
+            };
+            let persist = &lp.common.lv.persist;
+            let unchanged = idle
+                && hub
+                    .zip(kept.as_deref_mut())
+                    .is_some_and(|(hub, k)| k.bare(hub, key, id as i32, base.kind, &place));
+            let bare = unchanged
+                && !d.needs_sync
+                && !persist.needs_sync_entities.contains(&id)
+                && !persist.sync_velocity_entities.contains(&id);
+            let e = out.add(id as i32, base.uuid_u128(), base.kind);
+            e.position = place.position;
+            e.on_ground = place.on_ground;
+            e.velocity = place.velocity;
+            (e.idle, e.bare) = (idle, bare);
+            if bare {
+                continue;
+            }
             // `ServerEntity.getRequiresPrecisePosition` is false for an item, whose collision case the tracker owns.
             e.precise = false;
             e.needs_sync = d.needs_sync;
@@ -2764,13 +2818,24 @@ impl crate::game::ServerGame<'_> {
             );
             host.hub.entity_range_percent = sunrise_core::jmath::round_f64(scale * 100.0) as i32;
         }
+        let mut idle_states = std::mem::take(&mut host.idle_states);
+        let mut kept = idle_states.pass(
+            &host.hub,
+            level,
+            host.hub.entity_range_percent,
+            &ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl),
+        );
         sunrise_level::spans::time("lan_entity_states", || {
-            self.lan_entities(lp, states, true, 0);
+            self.lan_entities_kept(lp, states, true, 0, kept.as_mut());
+            if let Some(kept) = kept {
+                kept.finish();
+            }
             self.lan_entity_uuids(lp, states);
         });
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        host.idle_states = idle_states;
         host.states_next_entity = Some(self.server.next_entity);
         let Some(rest) = lp.common.lv.store.level_at_rest() else {
             return;
@@ -4351,6 +4416,7 @@ impl LanHost {
             sleep_ignored: Default::default(),
             states_next_entity: None,
             speeds: Default::default(),
+            idle_states: Default::default(),
         }
     }
 }
@@ -6481,6 +6547,7 @@ pub(in crate::game) mod merchant_packet_tests {
                     sleep_ignored: Default::default(),
                     states_next_entity: None,
                     speeds: Default::default(),
+                    idle_states: Default::default(),
                 });
 
                 use sunrise_gameplay_common::game::trading_common::MerchantState;

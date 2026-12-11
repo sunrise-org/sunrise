@@ -72,7 +72,6 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         mover: Mover,
         mut each: impl FnMut(&Candidate, Option<EntityKey>),
     ) {
-        let vehicle = self.side_player_vehicle(lp);
         let (rule, area) = match mover {
             Mover::Player => {
                 let Some(p) = lp.common.pl.player.as_ref() else {
@@ -81,7 +80,7 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 (
                     Rule::Player {
                         feet_y: p.position.y,
-                        riding: vehicle,
+                        riding: self.side_player_vehicle(lp),
                         side: if self.side_has_remote() {
                             Side::Client
                         } else {
@@ -132,17 +131,18 @@ pub trait CollisionSourceGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         match mover {
             Mover::Player | Mover::PlayerAt { .. } | Mover::Passive => {
                 for (key, m) in lp.common.lv.bodies.mobs.iter() {
+                    if !solids.takes(m.solid_kind()) {
+                        continue;
+                    }
                     let (Some(base), Some(synced)) = (
                         self.side_entity_base(lp, key),
                         self.side_mob_synced(lp, key),
                     ) else {
                         continue;
                     };
-                    if solids.takes(m.solid_kind()) {
-                        let c = m.solid_candidate(base, synced, &rides);
-                        if solids.accepts(&c, || None) {
-                            each(&c, Some(key));
-                        }
+                    let c = m.solid_candidate(base, synced, &rides);
+                    if solids.accepts(&c, || None) {
+                        each(&c, Some(key));
                     }
                 }
                 for (key, b) in lp.common.lv.bodies.boats.iter() {
