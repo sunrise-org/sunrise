@@ -1640,6 +1640,9 @@ pub struct ClientState {
     pub spectated_post_effect_active: bool,
     /// `LocalPlayer.experienceDisplayStartTick`: (last progress, seen a change, tick).
     pub(in crate::game::client_side) experience_display: (f32, bool, u64),
+    /// The mods pinning the experience bar (`set_experience_bar_pinned`):
+    /// calling-mod ids, counted only while the owner is an enabled mod.
+    pub(in crate::game::client_side) experience_bar_pins: Vec<&'static str>,
     pub(in crate::game::client_side) boat_models: boats_client::BoatModels,
     /// EndCrystalModel's baked layer.
     pub(in crate::game::client_side) crystal_model: Option<sunrise_client::mobs::Part>,
@@ -2242,6 +2245,7 @@ impl ClientState {
             spectated_post_effect: None,
             spectated_post_effect_active: false,
             experience_display: Default::default(),
+            experience_bar_pins: Vec::new(),
             boat_models: prepared.boat_models,
             crystal_model: prepared.crystal_model,
             cushion_model: prepared.cushion_model,
