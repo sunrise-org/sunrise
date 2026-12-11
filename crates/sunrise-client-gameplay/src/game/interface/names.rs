@@ -623,7 +623,8 @@ impl crate::game::ClientGame<'_> {
         // decision and per-entity partial tick as the display itself, within 64 blocks.
         let scale = self.view_scale();
         let now = std::time::Instant::now();
-        for (&id, display) in &self.client.text_displays.0 {
+        for display in self.displays() {
+            let id = display.wire;
             if !display.has_render_state() {
                 continue;
             }
@@ -633,7 +634,6 @@ impl crate::game::ClientGame<'_> {
             let entity_partial = self.display_partial(lp, id, alpha);
             if !self.display_visible_with_frustum(
                 lp,
-                id,
                 display,
                 camera,
                 entity_partial as f32,

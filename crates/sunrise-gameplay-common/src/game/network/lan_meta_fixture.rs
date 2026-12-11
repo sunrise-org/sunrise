@@ -3,7 +3,7 @@ use crate::game::villager_client::ResolvedProfessions;
 pub fn meta_hub(name: &str) -> sunrise_sim::lan::hub::Hub {
     profession_hub(name, false)
 }
-/// A hub with no players and empty registries, for `mob_meta`.
+/// A hub with no players and empty registries, for `write_back` / `sync_mob_species_mux`.
 pub fn profession_hub(name: &str, vanilla_professions: bool) -> sunrise_sim::lan::hub::Hub {
     use sunrise_sim::lan::{Lan, NetConfig, chunks::ChunkEncoder, data, hub};
     let mut sync = data::SyncData::empty();

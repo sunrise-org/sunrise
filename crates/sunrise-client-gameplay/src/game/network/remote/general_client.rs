@@ -15,6 +15,7 @@ use sunrise_gameplay_common::game::side_ops::mobs_rest::MobsRestSideGameExt as _
 use sunrise_mod_runtime::attachments::{Attachments, Holder};
 use sunrise_protocol::general_entity::{self, Message};
 use sunrise_sim::store::occupant::ClientOccupant;
+use sunrise_world::stepped_interpolation::PosRot;
 
 /// One general row the server shows the window.
 #[derive(Clone, Debug, PartialEq)]
@@ -85,19 +86,21 @@ pub(in crate::game) fn tick_remote_general(
         let Some(key) = replicas.key_by_wire_i32(id) else {
             continue;
         };
-        let Some(l) = replicas.lerp_mut(key).filter(|l| l.steps > 0) else {
+        let Some(linear) = replicas
+            .live_pose_mut(key)
+            .and_then(|pose| pose.linear.as_mut())
+        else {
             continue;
         };
-        let n = f64::from(l.steps);
-        for k in 0..3 {
-            row.position[k] += (l.target[k] - row.position[k]) / n;
+        let entity = PosRot {
+            position: row.position,
+            yaw: row.rotation[0],
+            pitch: row.rotation[1],
+        };
+        if let Some(at) = linear.step(entity, |_| true) {
+            row.position = at.position;
+            row.rotation = [at.yaw % 360.0, super::motion::clamp_pitch(at.pitch)];
         }
-        if let Some((yaw, pitch)) = l.rotation {
-            row.rotation[0] =
-                crate::game::remote_objects::lerp_yaw_step(row.rotation[0], yaw, l.steps);
-            row.rotation[1] += (pitch - row.rotation[1]) / l.steps as f32;
-        }
-        l.steps -= 1;
     }
 }
 
@@ -178,8 +181,13 @@ impl crate::game::ClientGame<'_> {
         );
         if let Some(r) = self.client.remote.as_mut() {
             r.general.rows.insert(id, row);
-            if let Some(key) = self.client.replicas.key_by_wire_i32(id) {
-                self.client.replicas.remove_lerp(key);
+            if let Some(pose) = self
+                .client
+                .replicas
+                .key_by_wire_i32(id)
+                .and_then(|key| self.client.replicas.live_pose_mut(key))
+            {
+                pose.linear = None;
             }
         }
         self.pick_section_sync_id(lp, id as u32);

@@ -88,7 +88,9 @@ impl crate::game::ClientGame<'_> {
         self.spawn_entity_with_uuid(lp, p.id, uuid, &kind, p.position, rotation);
         if let Some(key) = self.client.replicas.key_by_wire_i32(p.id) {
             self.client.replicas.remove_cart_lerp(key);
-            self.client.replicas.remove_lerp(key);
+            if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                pose.linear = None;
+            }
         }
         if !self.spawn_remote_object_with_uuid(lp, p.id, uuid, &kind, p.position, rotation, p.data)
         {
@@ -106,7 +108,7 @@ impl crate::game::ClientGame<'_> {
         {
             self.client.replicas.set_cart_lerp(key, CartLerp::new());
         }
-        self.move_remote_text_display(p.id, p.position, Some((rotation[0], rotation[1])));
+        self.move_display(p.id, Some(p.position), Some((rotation[0], rotation[1])));
         self.move_remote_interaction(p.id, p.position);
         self.pick_section_sync_id(lp, p.id as u32);
         self.entity_section_joined(lp, p.id as u32, p.position);
@@ -234,9 +236,9 @@ impl crate::game::ClientGame<'_> {
         if let Some(key) = self.client.replicas.key_by_wire_i32(p.id)
             && let Some(pose) = self.client.replicas.live_pose_mut(key)
         {
-            pose.interp
-                .get_or_insert_with(Interp::default)
-                .set_head_target(yaw, 3);
+            pose.head_step
+                .get_or_insert_with(HeadRotationStep::default)
+                .set_target(yaw, 3);
         }
     }
     /// `C::SetEntityLink`: its arms of `apply_packet`, guard and order kept.
@@ -469,8 +471,8 @@ impl crate::game::ClientGame<'_> {
             self.teleport_driven_vehicle(lp, key, position, rotation, delta, p.on_ground);
             return Ok(());
         }
-        if self.client.text_displays.0.contains_key(&p.id) {
-            self.teleport_remote_text_display(lp, p.id, p.position, p.yaw, p.pitch, p.relatives);
+        if self.has_display(p.id) {
+            self.teleport_display(lp, p.id, p.position, p.yaw, p.pitch, p.relatives);
             self.entity_section_moved_id(lp, p.id as u32);
             return Ok(());
         }
@@ -581,7 +583,7 @@ use sunrise_sim::store::occupant::ClientOccupant;
 
 use sunrise_sim::store::riding_authority::{Side, is_local_instance_authoritative};
 
-use sunrise_sim::store::sim_caps::Interp;
+use crate::game::client_side::replicas::HeadRotationStep;
 
 use sunrise_gameplay_common::game::side_ops::presentation::PresentationSideGameExt as _;
 

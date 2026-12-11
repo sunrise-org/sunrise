@@ -165,8 +165,8 @@ impl PickFingerprint {
             local_knots: column_fingerprint(&b.knots),
             crystals: column_fingerprint(&b.crystals),
             displays: (
-                game.client.text_displays.0.len(),
-                game.client.text_displays.0.last().map(|(id, _)| *id),
+                game.client.display_render.0.len(),
+                game.displays().last().map(|d| d.wire),
             ),
             items: column_fingerprint(&b.items),
             orbs: column_fingerprint(&b.orbs),
@@ -426,8 +426,12 @@ pub(in crate::game) fn visit_section_members(
     }
 
     if game.client.remote.is_some() {
-        for (&id, d) in &game.client.text_displays.0 {
-            consider(PickKind::RemoteDisplay, id as u32, d.position().to_array());
+        for d in game.displays() {
+            consider(
+                PickKind::RemoteDisplay,
+                d.wire as u32,
+                d.position().to_array(),
+            );
         }
         for (key, _) in b.items.iter() {
             if let Some((id, pos)) = game.pick_at(key) {
@@ -685,7 +689,7 @@ impl crate::game::ClientGame<'_> {
                 self.pick_member_position_of_kind(lp, PickKind::LocalPlayer, id)?,
             ));
         }
-        if self.client.text_displays.0.contains_key(&(id as i32)) {
+        if self.has_display(id as i32) {
             return Some((
                 PickKind::RemoteDisplay,
                 self.pick_member_position_of_kind(lp, PickKind::RemoteDisplay, id)?,
@@ -723,12 +727,7 @@ impl crate::game::ClientGame<'_> {
         id: u32,
     ) -> Option<[f64; 3]> {
         match kind {
-            PickKind::RemoteDisplay => self
-                .client
-                .text_displays
-                .0
-                .get(&(id as i32))
-                .map(|d| d.position().to_array()),
+            PickKind::RemoteDisplay => self.display(id as i32).map(|d| d.position().to_array()),
             PickKind::Item => self
                 .pick_family_key(lp, kind, id)
                 .and_then(|key| self.pick_base_pos(key)),

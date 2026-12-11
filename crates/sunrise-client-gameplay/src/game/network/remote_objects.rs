@@ -18,9 +18,9 @@ use sunrise_sim::store::classes_generated::{ArmorStandC, EntityC, LivingEntityC}
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     classes_generated::{
-        AbstractBoatC, AbstractMinecartC, BlockDisplayC, CushionC, HangingEntityC, ItemDisplayC,
-        ItemFrameC, MinecartCommandBlockC, MinecartFurnaceC, OminousItemSpawnerC, PaintingC,
-        VehicleEntityC, kind_spec,
+        AbstractBoatC, AbstractMinecartC, CushionC, HangingEntityC, ItemFrameC,
+        MinecartCommandBlockC, MinecartFurnaceC, OminousItemSpawnerC, PaintingC, VehicleEntityC,
+        kind_spec,
     },
     cold::ColdBase,
     family::Family,
@@ -77,15 +77,6 @@ pub(in crate::game) fn apply_stand_data(a: &mut ArmorStand, index: u8, value: &V
             a.marker = flags & 16 != 0;
         }
         _ => {}
-    }
-}
-
-/// One `LinearInterpolationHandler` step of a yaw with `steps` ticks left, so the last step lands on `target`.
-pub(in crate::game) fn lerp_yaw_step(yaw: f32, target: f32, steps: u32) -> f32 {
-    if steps == 0 {
-        yaw
-    } else {
-        sunrise_core::mth::rot_lerp_f32(1.0 / steps as f32, yaw, target)
     }
 }
 
@@ -327,11 +318,10 @@ impl ClientGame<'_> {
                 }
             }
         } else if let Some(shows) = super::text_displays::Shows::from_kind(kind) {
-            self.client.text_displays.0.insert(
-                id as i32,
-                super::text_displays::RemoteTextDisplay::new(shows, position, yaw)
-                    .with_pitch(pitch),
-            );
+            // The display's replica came with the entity (`spawn_entity_with_uuid`); its render state joins it.
+            if let Some(key) = self.object_key(id) {
+                self.admit_display(key, shows);
+            }
         } else if kind == "minecraft:ominous_item_spawner" {
             if let Some(key) = self.object_key(id) {
                 self.common
@@ -515,40 +505,6 @@ impl ClientGame<'_> {
         id: i32,
         values: &[(u8, i32, Value)],
     ) {
-        if self.client.text_displays.0.contains_key(&id) {
-            // ItemDisplay.DATA_ITEM_STACK, read with the server's registries.
-            let item = values.iter().find_map(|(index, _, value)| match value {
-                Value::Item(stack) if *index == ItemDisplayC::DATA_ITEM_STACK_ID.index() => {
-                    Some(self.to_stack(stack))
-                }
-                _ => None,
-            });
-            if let Some(display) = self.client.text_displays.0.get_mut(&id) {
-                for (index, _, value) in values {
-                    match (display.shows, value) {
-                        (super::text_displays::Shows::Block, Value::Id(state))
-                            if *index == BlockDisplayC::DATA_BLOCK_STATE_ID.index() =>
-                        {
-                            display.pending_block = Some(sunrise_world::registry::BlockStateId(
-                                u32::try_from(*state).unwrap_or(0),
-                            ));
-                        }
-                        (super::text_displays::Shows::Item, Value::Byte(context))
-                            if *index == ItemDisplayC::DATA_ITEM_DISPLAY_ID.index() =>
-                        {
-                            display.pending_item_display = *context as u8;
-                        }
-                        _ => {}
-                    }
-                }
-                if let Some(item) = item
-                    && display.shows == super::text_displays::Shows::Item
-                {
-                    display.pending_item = item;
-                }
-            }
-            return;
-        }
         if self.remote_interaction_data(id, values) {
             return;
         }
@@ -975,7 +931,7 @@ impl ClientGame<'_> {
 
     /// Every object a server sent, experience orbs too: `handleRespawn` replaces the `ClientLevel`, so no old orb may follow the player.
     pub(in crate::game) fn clear_remote_objects(&mut self, lp: &mut crate::game::ClientTurn) {
-        self.client.text_displays.0.clear();
+        self.client.display_render.0 = Default::default();
         self.client.interactions.clear();
         let bodies = &mut lp.common.lv.bodies;
         bodies.ominous_spawners = Default::default();
@@ -991,7 +947,7 @@ impl ClientGame<'_> {
     }
 
     pub fn remove_remote_object(&mut self, lp: &mut crate::game::ClientTurn, id: u32) {
-        self.client.text_displays.0.shift_remove(&(id as i32));
+        self.remove_display_render(id as i32);
         self.client.interactions.remove(&(id as i32));
         if let Some(key) = self.object_key(id)
             && self
@@ -1216,27 +1172,5 @@ mod tests {
         assert!((rot_lerp_f32(0.5, 10.0, 350.0) - 0.0).abs() < 1e-4);
         assert!((rot_lerp_f32(0.25, -90.0, 80.0) - -47.5).abs() < 1e-4);
         assert_eq!(rot_lerp_f32(0.0, 33.0, 200.0), 33.0);
-    }
-
-    #[test]
-    fn a_boat_turns_a_third_of_the_way_each_of_three_ticks() {
-        // The server says 120 degrees while the boat is at 0: 40, 80, 120.
-        let mut yaw = 0.0;
-        let mut seen = Vec::new();
-        for steps in (1..=3).rev() {
-            yaw = lerp_yaw_step(yaw, 120.0, steps);
-            seen.push(yaw);
-        }
-        for (got, want) in seen.iter().zip([40.0, 80.0, 120.0]) {
-            assert!((got - want).abs() < 1e-3, "{seen:?}");
-        }
-        // Across the wrap it still ends on the target, the short way.
-        let mut yaw = 350.0;
-        for steps in (1..=3).rev() {
-            yaw = lerp_yaw_step(yaw, 10.0, steps);
-        }
-        assert!((yaw - 370.0).abs() < 1e-3, "{yaw}");
-        // No steps left: the yaw is left alone.
-        assert_eq!(lerp_yaw_step(5.0, 90.0, 0), 5.0);
     }
 }

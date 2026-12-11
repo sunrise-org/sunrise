@@ -115,7 +115,6 @@ impl ClientEntityEffects<'_, '_> {
         self.game.remote_mob_data(self.lp, self.wire, single);
         self.game.remote_object_data(self.lp, self.wire, single);
         self.game.remote_projectile_data(self.lp, self.wire, single);
-        self.game.remote_dragon_data(self.lp, self.wire, single);
     }
 
     /// Updates client copy bounds from `onSyncedDataUpdated`: the family bodies take the new value first.
@@ -466,6 +465,10 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
             .update_render_state = true;
     }
 
+    fn ender_dragon_sync_phase(&mut self, _at: ClientOccupant) {
+        self.game.remote_dragon_sync_phase(self.lp, self.key);
+    }
+
     forwarded_effects!(
         mannequin_update_skin,
         display_update_culling,
@@ -475,7 +478,6 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
         nautilus_sync_dash_cooldown,
         frog_pose_animations,
         steering_on_synced,
-        ender_dragon_sync_phase,
         hanging_set_direction,
         item_frame_on_item_changed,
         hanging_recalculate_bounding_box,

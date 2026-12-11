@@ -7,6 +7,7 @@ use mod_api::client::hud_layout::HeartKind;
 use sunrise_client::hud_layout::{AirInputs, FoodInputs, HealthInputs, HotbarInputs};
 use sunrise_items::equipment::OFFHAND;
 use sunrise_sim::mobs::finalize::{self, Attr};
+use sunrise_sim::store::entity_store::FamilyBody;
 use sunrise_sim::store::occupant::ClientOccupant;
 
 /// `FoodData`'s defaults, which a client keeps for every player but itself.
@@ -107,7 +108,12 @@ impl ClientGame<'_> {
         let (default_max, health) = if let Some(dragon) = lp.common.lv.bodies.dragons.get(key) {
             (
                 sunrise_gameplay_common::game::dragon_common::MAX_HEALTH,
-                dragon.health,
+                self.client
+                    .replica_store
+                    .view()
+                    .body(key)
+                    .and_then(FamilyBody::health)
+                    .unwrap_or(dragon.health),
             )
         } else if let Some(m) = lp.common.lv.bodies.mobs.get(key) {
             (m.attrs.max_health, m.health)

@@ -366,13 +366,6 @@ impl crate::game::ClientGame<'_> {
     }
 
     fn sync_passenger_caches(&mut self, vehicle: u32, passengers: &[i32]) {
-        for (id, display) in &mut self.client.text_displays.0 {
-            if passengers.contains(id) {
-                display.vehicle = Some(vehicle);
-            } else if display.vehicle == Some(vehicle) {
-                display.vehicle = None;
-            }
-        }
         for (&id, i) in &mut self.client.interactions {
             if passengers.contains(&id) {
                 i.vehicle = Some(vehicle);

@@ -1743,7 +1743,8 @@ pub struct ClientState {
     pub see_through_collector: text_displays::SeeThroughCollector,
     pub(in crate::game::client_side) translucent_display_collector:
         text_displays::TranslucentDisplayCollector,
-    pub(in crate::game::client_side) display_visible_scratch: Vec<(i32, f64)>,
+    pub(in crate::game::client_side) display_visible_scratch:
+        Vec<(sunrise_sim::store::key::EntityKey, f64)>,
     pub(in crate::game::client_side) block_display_parts_scratch: Vec<u32>,
     pub(in crate::game::client_side) display_inline_profiles_scratch:
         Vec<std::sync::Arc<serde_json::Value>>,
@@ -1938,8 +1939,9 @@ pub struct ClientState {
     pub title: ClientShared<Option<Title>>,
     pub armor_stand_assets: ClientOnly<armor_stands_client::ArmorStandAssets>,
     pub client_item_extension_owners: client_item_extensions::ItemExtensionOwners,
-    // ORDER: ClientLevel.entityStorage
-    pub text_displays: ClientOnly<indexmap::IndexMap<i32, text_displays::RemoteTextDisplay>>,
+    /// Each display's render state by storage key; ticks and frames walk it in the replica store's lookup order.
+    pub display_render:
+        ClientOnly<sunrise_sim::store::column::SlotColumn<text_displays::DisplayRender>>,
     /// Player skin downloads, and which skin each atlas skin slot holds
     /// (least recently shown first).
     pub(in crate::game::client_side) skin_downloads:
@@ -2551,7 +2553,7 @@ impl ClientState {
             title: wc.title,
             armor_stand_assets: extra.armor_stand_assets,
             client_item_extension_owners: Default::default(),
-            text_displays: wc.text_displays,
+            display_render: wc.display_render,
             skin_downloads: extra.skin_downloads,
             recipe_ui: wc.recipe_ui,
             spawners: wc.spawners,

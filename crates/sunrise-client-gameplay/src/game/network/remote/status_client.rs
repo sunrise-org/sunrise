@@ -91,7 +91,7 @@ impl crate::game::ClientGame<'_> {
             // not while invisible).
             "own_body": self.player_model_shown(lp) && self.own_body_visible(lp),
             "text_display_vertices": self.client.text_display_vertices,
-            "text_displays": self.client.text_displays.0.len(),
+            "text_displays": self.client.display_render.0.len(),
             "health": r.health.0,
             "food": r.health.1,
             "decode_errors": r.decode_errors,

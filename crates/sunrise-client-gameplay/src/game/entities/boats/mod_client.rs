@@ -128,20 +128,26 @@ impl crate::game::ClientGame<'_> {
             .boats
             .get(key)
             .expect("boat key is live");
-        let Some([x, y, z]) = self
+        let Some(mut linear) = self
             .client
             .replicas
-            .lerp(key)
-            .filter(|lerp| lerp.steps > 0)
-            .map(|lerp| lerp.target)
+            .live_pose_mut(key)
+            .and_then(|pose| pose.linear.take())
+            .filter(|linear| linear.active())
         else {
             return;
         };
-        let to = Vec3::new(x, y, z).add_vector(delta);
-        if self.boat_lerp_target_fits(lp, id, boat, base.position(), to)
-            && let Some(lerp) = self.client.replicas.lerp_mut(key)
-        {
-            lerp.target = to.components();
+        linear.apply_predicted_movement(delta.components(), |to| {
+            self.boat_lerp_target_fits(
+                lp,
+                id,
+                boat,
+                base.position(),
+                Vec3::new(to[0], to[1], to[2]),
+            )
+        });
+        if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+            pose.linear = Some(linear);
         }
     }
 

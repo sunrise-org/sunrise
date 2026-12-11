@@ -94,6 +94,7 @@ pub mod json_file;
 pub mod json_folder;
 pub mod lazy_json;
 pub mod level;
+pub mod linear_interpolation;
 pub mod liquid_collision;
 pub mod live_attribute_updates;
 pub mod living_air;

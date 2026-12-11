@@ -24,15 +24,16 @@ use super::super::classes_generated::{
     WitherBossSlots, WitherSkullSlots, WolfSlots, ZoglinSlots, ZombieNautilusSlots, ZombieSlots,
     ZombieVillagerSlots,
 };
-use super::identity::{IdentifiedSlotMut, IdentifiedSlotRef, IdentitySlotValue};
+use super::super::key::Occupant;
+use super::identity::{IdentifiedSlotMut, IdentifiedSlotRef, IdentityAssign, IdentitySlotValue};
 use super::receive::SyncedWireValue;
 use super::types::{
-    Identified, SlotArmadilloState, SlotBlockState, SlotComponent, SlotCopperGolemState,
-    SlotDirection, SlotDyeColor, SlotHumanoidArm, SlotItemStack, SlotPaintingVariant,
-    SlotParticles, SlotResolvableProfile, SlotSnifferState, SlotValue, SlotVariantId,
-    SlotVillagerData, SlotWeatherState, SyncedHeader,
+    Accessor, Ancestor, Changed, Class, Identified, IdentityAccessor, SlotArmadilloState,
+    SlotBlockState, SlotComponent, SlotCopperGolemState, SlotDirection, SlotDyeColor,
+    SlotHumanoidArm, SlotItemStack, SlotPaintingVariant, SlotParticles, SlotResolvableProfile,
+    SlotSnifferState, SlotValue, SlotVariantId, SlotVillagerData, SlotWeatherState, SyncedHeader,
 };
-use super::write::{read_plain_slot, write_plain_slot};
+use super::write::{SyncedMut, ViewMut, read_plain_slot, write_plain_slot};
 use mod_api::{__private::entity_types, EntityTypeKey};
 use sunrise_core::nbt::Tag;
 use sunrise_items::items::ItemStack;
@@ -2240,6 +2241,52 @@ plain_slots_rw!(
     19 => data_description,
 );
 
+/// Typed synced writes for one family class `C` at the mutation site; journals and runs on-set effects per write.
+pub struct FamilySynced<'a, O: Occupant, C: Class> {
+    view: ViewMut<'a, O, C>,
+}
+
+impl<'a, O: Occupant, C: Class> FamilySynced<'a, O, C> {
+    /// `None` when the occupant is gone or its kind lineage lacks `C`.
+    pub fn of(synced: &'a mut SyncedMut<'_, O>) -> Option<Self> {
+        synced.view::<C>().map(|view| Self { view })
+    }
+
+    pub fn get<T: SlotValue, D: Ancestor<C>>(&self, a: Accessor<T, D>) -> T {
+        self.view.get(a)
+    }
+
+    /// Vanilla `set(a, v)`: `Unchanged` when `v` equals the current value by Java `equals`.
+    pub fn set<T: SlotValue, D: Ancestor<C>>(&mut self, a: Accessor<T, D>, v: T) -> Changed {
+        self.view.set(a, v)
+    }
+
+    pub fn get_identified<T: IdentitySlotValue, D: Ancestor<C>>(
+        &self,
+        a: IdentityAccessor<T, D>,
+    ) -> &Identified<T> {
+        self.view.get_identified(a)
+    }
+
+    /// Vanilla `set` on an identity slot; the replaced value moves into the undo record uncloned.
+    pub fn assign<T: IdentitySlotValue, D: Ancestor<C>>(
+        &mut self,
+        a: IdentityAccessor<T, D>,
+        m: IdentityAssign<T>,
+    ) -> Changed {
+        self.view.assign(a, m)
+    }
+
+    /// Vanilla in-place change of the held object: no comparison, no effect, no dirt, identity untouched.
+    pub fn mutate_held<T: IdentitySlotValue, D: Ancestor<C>, R>(
+        &mut self,
+        a: IdentityAccessor<T, D>,
+        f: impl FnOnce(&mut T) -> R,
+    ) -> R {
+        self.view.mutate_held(a, f)
+    }
+}
+
 fn default_vehicle_slots() -> VehicleEntitySlots {
     VehicleEntitySlots {
         data_id_hurt: 0,
@@ -3386,6 +3433,10 @@ impl TridentBody {
 
     pub fn flags(&self) -> i8 {
         self.synced.arrow.id_flags
+    }
+
+    pub fn is_critical(&self) -> bool {
+        (self.synced.arrow.id_flags & 1) != 0
     }
 
     pub fn no_physics(&self) -> bool {

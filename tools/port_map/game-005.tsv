@@ -69,7 +69,7 @@ Entity.forceSetRotation	inline	crates/sunrise-gameplay/src/game/administration/c
 Entity.placePortalTicket	port	crates/sunrise-gameplay/src/game/blocks/nether_portal.rs::Game::place_portal_ticket	a TicketType.PORTAL ticket of radius 3 on the chunk, 300 ticks, on the server only (a client has no levels of its own); the nether and end travel paths call it on arrival
 Entity.canTeleport	inline	crates/sunrise-gameplay/src/game/world/end.rs::Game::tick_end	leaving the End before the credits have been seen shows the credits instead of teleporting the player
 Entity.fillCrashReportCategory	skip:debug		crash report detail
-Entity.teleportPassengers	inline	crates/sunrise-gameplay/src/game/entities/vehicle_teleport.rs::teleport_passengers	a teleporting vehicle's riders are walked deepest first and teleported with it
+Entity.teleportPassengers	inline	crates/sunrise-gameplay/src/game/entities/vehicle_teleport.rs::ServerGame::teleport_tree_in_level	a teleporting vehicle's riders are walked deepest first and teleported with it
 Entity.teleportRelative	port	crates/sunrise-sim/src/landing.rs::MotionWorld::teleport_relative	gap: minor: only the player is lifted out of a block that turns solid; mobs are lifted by trample_farmland, dropped items and boats are not
 Entity.fixupDimensions	inline	crates/sunrise-sim/src/mobs/living.rs::Mob::dims	dimensions are worked out on each call from size, age and pose, so there is nothing to refresh after a slime resize
 Entity.createHoverEvent	inline	crates/sunrise-gameplay/src/game/network/lan_trading.rs::Game::merchant_display_name	gap: minor: only players and merchants get the show_entity hover in chat; other mobs' names have none

@@ -12,11 +12,12 @@ use {
         lan::track::settings::settings_for_kind,
         store::{base::EntityBase, key::EntityKey, occupant::ClientOccupant},
     },
+    sunrise_world::linear_interpolation::LinearInterpolation,
 };
 
 /// `Entity.setXRot`: `Math.clamp(xRot % 360.0F, -90.0F, 90.0F)`.
 #[cfg(feature = "client")]
-fn clamp_pitch(pitch: f32) -> f32 {
+pub(super) fn clamp_pitch(pitch: f32) -> f32 {
     (pitch % 360.0).clamp(-90.0, 90.0) // fallback: Entity.setXRot clamps a pitch, it is not a wire id
 }
 
@@ -59,6 +60,20 @@ impl crate::game::ClientGame<'_> {
             yaw: base.yaw,
             pitch: base.pitch,
         })
+    }
+    /// Starts or updates linear interpolation on `key` from `entity`.
+    fn interpolate_replica_linear(
+        &mut self,
+        key: EntityKey,
+        entity: PosRot,
+        position: Option<[f64; 3]>,
+        rotation: Option<(f32, f32)>,
+    ) {
+        if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+            pose.linear
+                .get_or_insert_with(LinearInterpolation::default)
+                .interpolate_to(entity, position, rotation);
+        }
     }
     /// The entity type tags `Entity.setOnGround`'s support scan reads.
     fn ground_tags(&self) -> &sunrise_items::items::EntityTypeTags {
@@ -697,14 +712,14 @@ impl crate::game::ClientGame<'_> {
                         ..Motion::default()
                     },
                 );
-                if self.client.remote.is_some() {
-                    self.client.replicas.set_lerp(
+                if self.client.remote.is_some()
+                    && let Some(entity) = self.replica_pos_rot(key)
+                {
+                    self.interpolate_replica_linear(
                         key,
-                        Lerp {
-                            target: position,
-                            rotation: None,
-                            steps: 3,
-                        },
+                        entity,
+                        path.is_some().then_some(position),
+                        None,
                     );
                 }
                 return;
@@ -732,26 +747,33 @@ impl crate::game::ClientGame<'_> {
                 && let Some(key) = key
                 && self.client.remote.is_some()
             {
-                // AbstractInterpolationHandler.interpolateTo keeps the heading rotation when absent.
-                let rotation =
-                    rotation.or_else(|| self.client.replicas.lerp(key).and_then(|l| l.rotation));
-                self.client.replicas.set_lerp(
-                    key,
-                    Lerp {
-                        target: position,
+                let general = self
+                    .client
+                    .remote
+                    .as_ref()
+                    .and_then(|r| r.general.rows.get(&id))
+                    .map(|row| PosRot {
+                        position: row.position,
+                        yaw: row.rotation[0],
+                        pitch: row.rotation[1],
+                    });
+                if let Some(entity) = general.or_else(|| self.replica_pos_rot(key)) {
+                    self.interpolate_replica_linear(
+                        key,
+                        entity,
+                        path.is_some().then_some(position),
                         rotation,
-                        steps: 3,
-                    },
-                );
+                    );
+                }
             }
         }
         self.turn_remote_object(lp, id, rotation.map(|(yaw, _)| yaw), on_ground);
         match packet {
             MovePacket::PositionSync | MovePacket::PositionSyncSnap => {
-                self.position_sync_remote_text_display(lp, id, position, rotation);
+                self.position_sync_display(lp, id, position, rotation);
             }
             MovePacket::Move | MovePacket::Teleport => {
-                self.move_remote_text_display_opt(id, path.is_some().then_some(position), rotation);
+                self.move_display(id, path.is_some().then_some(position), rotation);
             }
         }
         self.turn_remote_projectile(lp, id, rotation);

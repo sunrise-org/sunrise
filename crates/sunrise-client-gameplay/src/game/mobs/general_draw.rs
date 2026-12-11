@@ -96,7 +96,12 @@ impl crate::game::ClientGame<'_> {
         id: u32,
         out: &mut Vec<Vertex>,
     ) {
-        let Some(row) = lp.common.lv.bodies.general.get(key) else {
+        let Some(remote_row) = self
+            .client
+            .remote
+            .as_ref()
+            .and_then(|r| r.general.rows.get(&(id as i32)))
+        else {
             return;
         };
         let Some(pose) = self.client.replicas.live_pose(key) else {
@@ -106,21 +111,13 @@ impl crate::game::ClientGame<'_> {
         let (Some(base), Some(bounds)) = (view.base(key), view.bounds(key)) else {
             return;
         };
-        let Some(resolved) = frame.renderers.general(row.type_slot) else {
+        let type_slot = remote_row.type_slot;
+        let Some(resolved) = frame.renderers.general(type_slot) else {
             return;
         };
         if !resolved.is_enabled() {
             return;
         }
-        let type_slot = row.type_slot;
-        let Some(remote_row) = self
-            .client
-            .remote
-            .as_ref()
-            .and_then(|r| r.general.rows.get(&(id as i32)))
-        else {
-            return;
-        };
         let attachments = remote_row.render_attachments.clone();
         let position = DVec3::from_array(base.position().components());
         let previous = DVec3::from_array(pose.old_pos.components());

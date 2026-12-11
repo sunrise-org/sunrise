@@ -26,8 +26,8 @@ use sunrise_sim::{
         villager,
     },
     store::{
-        base::EntityBase, classes_generated::kind_spec, family::Family, key::EntityKey,
-        occupant::ClientOccupant,
+        base::EntityBase, classes_generated::kind_spec, entity_store::FamilyBody, family::Family,
+        key::EntityKey, occupant::ClientOccupant,
     },
 };
 use sunrise_world::collision_context::EntityContextKind;
@@ -1021,8 +1021,8 @@ impl ClientGame<'_> {
                 "minecraft:interaction",
             ));
         }
-        if let Some(d) = self.client.text_displays.0.get(&id) {
-            let mut camera = d.camera_entity();
+        if let Some(d) = self.display_view(key) {
+            let mut camera = replica_camera_entity(base, pose, false, 0.0, None);
             camera.mount = mount;
             return Some(non_living_subject(
                 camera,
@@ -1034,7 +1034,10 @@ impl ClientGame<'_> {
             Family::Dragon => {
                 let d = bodies.dragons.get(key)?;
                 let (scale, camera_distance) = self.remote_entity_living_values(id);
-                let dead = (d.health <= 0.0).then_some(d.death_time);
+                let dead = view
+                    .body(key)
+                    .is_some_and(FamilyBody::is_dead_or_dying)
+                    .then_some(d.death_time);
                 let fog_effects = CameraFogEffects::default();
                 let mut camera = replica_camera_entity(
                     base,

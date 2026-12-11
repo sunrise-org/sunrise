@@ -4,7 +4,7 @@
 //! and the fight activity's `SpearApproach`, `SpearAttack` and `SpearRetreat`
 //! of piglins.
 //! A mob's `using_item` counts the ticks of the use up from 1, which the
-//! living entity flags tell the clients (`mob_meta`), so the arm and the
+//! living entity flags tell the clients (`write_back` / `sync_mob_species_mux`), so the arm and the
 //! spear are drawn charging for them as well.
 use super::{
     Damage, DamageKind, Mob, MobEvent, MobWorld, Species, WeaponAttack, WeaponHit, Who,

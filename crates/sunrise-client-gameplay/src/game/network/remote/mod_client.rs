@@ -32,7 +32,6 @@ use sunrise_gameplay_common::game::remote::DryChanges;
 use sunrise_gameplay_common::game::remote::DryPlace;
 use sunrise_gameplay_common::game::remote::DrySound;
 use sunrise_gameplay_common::game::remote::DryUse;
-use sunrise_gameplay_common::game::remote::Lerp;
 use sunrise_gameplay_common::game::remote::MOUNT_MENU;
 use sunrise_gameplay_common::game::remote::SHIFT_INPUT;
 use sunrise_gameplay_common::game::remote::boat_interact_passes;

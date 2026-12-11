@@ -20,7 +20,9 @@ use sunrise_sim::{
 };
 use sunrise_world::{
     collision_context::CollisionContext,
+    linear_interpolation::LinearInterpolation,
     registry::BlockStateId,
+    stepped_interpolation::PosRot,
     world_ray::{RayBlockMode, RayFluidMode, RayWorld, clip_world},
 };
 
@@ -350,26 +352,21 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(mut l) = b.lerp.take() else {
             return;
         };
-        let moved = pos.subtract(l.last.0);
-        if moved.length_squared() > f64::from(1.0e-5_f32) {
-            let to = l.target.add_vector(moved);
-            if self.boat_lerp_target_fits(lp, id, b, *pos, to) {
-                l.target = to;
-            }
+        let entity = PosRot {
+            position: pos.components(),
+            yaw: b.yaw,
+            pitch: b.pitch,
+        };
+        let at = l.step(entity, |to| {
+            self.boat_lerp_target_fits(lp, id, b, *pos, Vec3::new(to[0], to[1], to[2]))
+        });
+        if let Some(at) = at {
+            *pos = Vec3::new(at.position[0], at.position[1], at.position[2]);
+            // Entity.setRot
+            b.yaw = at.yaw % 360.0;
+            b.pitch = (at.pitch % 360.0).clamp(-90.0, 90.0);
         }
-        l.yaw += b.yaw - l.last.1;
-        l.pitch += b.pitch - l.last.2;
-        let alpha = 1.0 / f64::from(l.steps);
-        *pos = pos.lerp(l.target, alpha);
-        let yaw = f64::from(b.yaw)
-            + alpha * sunrise_core::mth::wrap_degrees_f64(f64::from(l.yaw) - f64::from(b.yaw));
-        let pitch = f64::from(b.pitch) + alpha * (f64::from(l.pitch) - f64::from(b.pitch));
-        // Entity.setRot
-        b.yaw = yaw as f32 % 360.0;
-        b.pitch = pitch as f32 % 360.0;
-        l.steps -= 1;
-        l.last = (*pos, b.yaw, b.pitch);
-        if l.steps > 0 {
+        if l.active() {
             b.lerp = Some(l);
         }
     }
@@ -422,12 +419,9 @@ pub trait BoatsCommonGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let Some(mut lerp) = boat.lerp else {
             return false;
         };
-        let to = lerp.target.add_vector(delta);
-        if self.boat_lerp_target_fits(lp, id, boat, pos, to) {
-            lerp.target = to;
-        }
-        // The next step measures any *other* move since the last pose.
-        lerp.last.0 = lerp.last.0.add_vector(delta);
+        lerp.apply_predicted_movement(delta.components(), |to| {
+            self.boat_lerp_target_fits(lp, id, boat, pos, Vec3::new(to[0], to[1], to[2]))
+        });
         if let Some(boat) = lp.common.lv.bodies.boats.get_mut(key) {
             boat.lerp = Some(lerp);
         }
@@ -928,21 +922,10 @@ pub struct Boat {
     /// `Entity.tickCount`, for the 100 ticks a saved holder is waited for.
     pub age: i32,
     /// The server teleport the boat this client drives is easing to.
-    pub lerp: Option<DrivenLerp>,
+    pub lerp: Option<LinearInterpolation>,
     /// What `entity_size` answered at its last size refresh (`EntityEvent.Size`): its box takes
     /// the answer while it holds for its vanilla size.
     pub(in crate::game) size_answer: Option<sunrise_sim::pose::SizeAnswer>,
-}
-/// `LinearInterpolationHandler` of the boat this client drives: where a server
-/// teleport takes it (`interpolationData`), the steps left, and where the boat
-/// was after the last step (`lastPositionAndRotation`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct DrivenLerp {
-    pub target: Vec3,
-    pub yaw: f32,
-    pub pitch: f32,
-    pub(in crate::game) steps: u32,
-    pub(in crate::game) last: (Vec3, f32, f32),
 }
 /// `LinearInterpolationHandler.DEFAULT_INTERPOLATION_STEPS`, the length
 /// `AbstractBoat.createInterpolationHandler` gives it.
@@ -1083,39 +1066,49 @@ impl Boat {
             lerp: None,
         }
     }
-    /// `AbstractInterpolationHandler.interpolateTo` for the boat at `from`, a no-op when already easing there.
+    /// Starts or updates the boat's linear interpolation from `from`, a no-op when already easing there.
     pub fn interpolate_to(&mut self, from: Vec3, target: Vec3, yaw: f32, pitch: f32) {
-        if self
-            .lerp
-            .is_some_and(|l| l.yaw == yaw && l.pitch == pitch && l.target == target)
-        {
-            return;
-        }
-        self.lerp = Some(DrivenLerp {
-            target,
-            yaw,
-            pitch,
-            steps: LERP_STEPS,
-            last: (from, self.yaw, self.pitch),
-        });
+        let mut l = self.lerp.unwrap_or_default();
+        l.set_length(LERP_STEPS);
+        l.interpolate_to(
+            PosRot {
+                position: from.components(),
+                yaw: self.yaw,
+                pitch: self.pitch,
+            },
+            Some(target.components()),
+            Some((yaw, pitch)),
+        );
+        self.lerp = l.active().then_some(l);
     }
     /// The client took over the boat at `from`: its interpolation toward `target` goes on with `steps` left.
     pub fn go_on_easing(&mut self, from: Vec3, target: Vec3, rotation: (f32, f32), steps: u32) {
         if steps == 0 || self.lerp.is_some() {
             return;
         }
-        self.lerp = Some(DrivenLerp {
-            target,
-            yaw: rotation.0,
-            pitch: rotation.1,
-            steps,
-            last: (from, self.yaw, self.pitch),
-        });
+        let mut l = LinearInterpolation::new(steps);
+        l.interpolate_to(
+            PosRot {
+                position: from.components(),
+                yaw: self.yaw,
+                pitch: self.pitch,
+            },
+            Some(target.components()),
+            Some(rotation),
+        );
+        self.lerp = l.active().then_some(l);
     }
     /// `Entity.getClientPositionAndRotation` of the boat at `pos`.
     pub fn client_position(&self, pos: Vec3) -> (Vec3, f32, f32) {
         self.lerp
-            .map_or((pos, self.yaw, self.pitch), |l| (l.target, l.yaw, l.pitch))
+            .and_then(|l| l.target())
+            .map_or((pos, self.yaw, self.pitch), |t| {
+                (
+                    Vec3::new(t.position[0], t.position[1], t.position[2]),
+                    t.yaw,
+                    t.pitch,
+                )
+            })
     }
     /// A chest boat or chest raft.
     pub fn with_chest(mut self) -> Self {

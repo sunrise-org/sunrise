@@ -3,6 +3,7 @@ use sunrise_core::{
     random::{HookSyncRandom, RandomSource},
 };
 use sunrise_level::random_source;
+use sunrise_world::{linear_interpolation::LinearInterpolation, stepped_interpolation::PosRot};
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
@@ -52,7 +53,7 @@ pub struct Hook {
     /// table its catch rolls and the wait it draws. None in water.
     pub medium: Option<HookMedium>,
     /// The position a server's update put it heading for.
-    pub lerp: HookLerp,
+    pub lerp: LinearInterpolation,
     /// `FishingHook.syncronizedRandom`, reseeded each tick; never the entity's own random.
     pub sync_random: HookSyncRandom,
     /// The bobber's base entity state, which is never saved.
@@ -124,49 +125,6 @@ pub fn resting(was: bool, at: Vec3, target: [f64; 3], sent: bool) -> bool {
     sent || (was && target[1] <= at.y + 1.0e-3)
 }
 
-/// `LinearInterpolationHandler`: where a server's update has a hook heading
-/// and the steps left (`DEFAULT_INTERPOLATION_STEPS` 3).
-#[derive(Default)]
-pub struct HookLerp {
-    pub(in crate::game) target: Vec3,
-    pub(in crate::game) steps: u32,
-}
-
-impl HookLerp {
-    /// `interpolateTo`: a new target restarts the steps, the same one does not.
-    pub fn start(&mut self, target: [f64; 3]) {
-        let target = Vec3::new(target[0], target[1], target[2]);
-        if self.steps == 0 || self.target != target {
-            self.target = target;
-            self.steps = 3;
-        }
-    }
-    /// `doInterpolate`: a step of the way there.
-    pub fn step(&mut self, at: Vec3) -> Vec3 {
-        if self.steps == 0 {
-            return at;
-        }
-        let n = f64::from(self.steps);
-        self.steps -= 1;
-        Vec3::new(
-            at.x + (self.target.x - at.x) / n,
-            at.y + (self.target.y - at.y) / n,
-            at.z + (self.target.z - at.z) / n,
-        )
-    }
-    /// `applyPredictedMovement`: what the hook moved by itself carries the
-    /// target along while it is heading there.
-    pub fn moved(&mut self, by: Vec3) {
-        if self.steps > 0 {
-            self.target = Vec3::new(
-                self.target.x + by.x,
-                self.target.y + by.y,
-                self.target.z + by.z,
-            );
-        }
-    }
-}
-
 impl Hook {
     /// `FishingHook.tick` returns before `applyEffectsFromBlocks` while it
     /// holds an entity.
@@ -229,7 +187,12 @@ impl Hook {
     /// sets `onGround`).
     pub fn move_to(&mut self, at: Vec3, target: [f64; 3], on_ground: bool) {
         self.ground.on_ground = resting(self.ground.on_ground, at, target, on_ground);
-        self.lerp.start(target);
+        let entity = PosRot {
+            position: at.components(),
+            yaw: self.yaw,
+            pitch: self.pitch,
+        };
+        self.lerp.interpolate_to(entity, Some(target), None);
     }
     /// A hook a server sent (`handleAddEntity`), drawn and never ticked here; `at` seeds `previous`.
     pub fn remote(at: Vec3) -> Self {
@@ -260,7 +223,7 @@ impl Hook {
             luck: 0,
             lure: 0,
             medium: None,
-            lerp: HookLerp::default(),
+            lerp: LinearInterpolation::default(),
             sync_random: HookSyncRandom::for_hook(random_source::create()),
             base: Default::default(),
         }

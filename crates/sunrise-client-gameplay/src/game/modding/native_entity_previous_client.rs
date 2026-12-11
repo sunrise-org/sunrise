@@ -105,7 +105,7 @@ impl ClientGame<'_> {
                     return Some(row.previous);
                 }
                 self.native_client_tracked(entity)?;
-                if let Some(display) = self.client.text_displays.0.get(&id) {
+                if let Some(display) = self.display(id) {
                     return Some(display.previous_position().to_array());
                 }
                 self.client

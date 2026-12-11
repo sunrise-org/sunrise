@@ -11,8 +11,7 @@ use sunrise_gameplay_common::game::dragon_common::{
     Dragon, PART_SIZES, Phase, dragon_part_id, dragon_part_index, saved_dragon_phase,
 };
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
-use sunrise_protocol::entity_data::Value;
-use sunrise_sim::store::classes_generated::{EnderDragonC, LivingEntityC, MobC};
+use sunrise_sim::store::entity_store::FamilyBody;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
 
@@ -1051,41 +1050,18 @@ impl ClientGame<'_> {
             })
     }
 
-    /// The remote dragon, if `id` is it or one of its parts.
-    pub(in crate::game::client_side) fn remote_dragon_mut<'a>(
-        &mut self,
-        lp: &'a mut crate::game::ClientTurn,
-        id: i32,
-    ) -> Option<&'a mut Dragon> {
-        let key = self.remote_dragon_key(lp, id)?;
-        lp.common.lv.bodies.dragons.get_mut(key)
-    }
-
-    /// `handleSetEntityData`: LivingEntity.DATA_HEALTH_ID and
-    /// EnderDragon.DATA_PHASE (`onSyncedDataUpdated` sets the phase).
-    pub(in crate::game) fn remote_dragon_data(
+    /// `EnderDragon.onSyncedDataUpdated(DATA_PHASE)`: the phase manager takes the phase the store holds.
+    pub(in crate::game) fn remote_dragon_sync_phase(
         &mut self,
         lp: &mut crate::game::ClientTurn,
-        id: i32,
-        values: &[(u8, i32, Value)],
+        key: EntityKey,
     ) {
-        let Some(d) = self.remote_dragon_mut(lp, id) else {
-            return;
+        let phase = match self.client.replica_store.view().body(key) {
+            Some(FamilyBody::Dragon(body)) => body.phase(),
+            _ => return,
         };
-        for (index, _, value) in values {
-            match value {
-                Value::Float(health) if *index == LivingEntityC::DATA_HEALTH_ID.index() => {
-                    d.health = *health;
-                }
-                Value::Int(phase) if *index == EnderDragonC::DATA_PHASE.index() => {
-                    d.set_phase(Phase::from_id(*phase));
-                }
-                // Mob.DATA_MOB_FLAGS_ID: isNoAi and isLeftHanded.
-                Value::Byte(flags) if *index == MobC::DATA_MOB_FLAGS_ID.index() => {
-                    sunrise_gameplay_common::game::dragon_common::apply_mob_flags(d, *flags);
-                }
-                _ => {}
-            }
+        if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
+            d.set_phase(Phase::from_id(phase));
         }
     }
 
@@ -1112,9 +1088,11 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
         id: i32,
     ) {
-        if let Some(d) = self.remote_dragon_mut(lp, id) {
-            // `LivingEntity.handleDamageEvent`: the red flash. Its sound is the
-            // server's (`playHurtSound`); a client plays one only for its own player.
+        let Some(key) = self.remote_dragon_key(lp, id) else {
+            return;
+        };
+        if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
+            // `LivingEntity.handleDamageEvent`: the red flash; the hurt sound is the server's.
             d.hurt_time = 10;
         }
     }

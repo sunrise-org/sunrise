@@ -6,6 +6,7 @@ use crate::game::ServerGame;
 use crate::game::server_side::ServerTurn;
 use crate::game::server_side::levels::{LevelId, Levels};
 use mod_api::{__private::entity_types as vt, EntityId};
+use smallvec::SmallVec;
 use std::{collections::VecDeque, marker::PhantomData};
 use sunrise_core::{
     fast_hash::{FxHashMap, FxHashSet},
@@ -410,6 +411,113 @@ fn live_pose_of(source: &EntityStore<ServerOccupant>, occupant: ServerOccupant) 
     }
 }
 
+/// One node of a [`RidingTree`]: its live pose and vanilla `calculatePassengerTransition` result.
+#[derive(Clone, Copy)]
+pub(in crate::game) struct TreeNode {
+    pub(in crate::game) occupant: ServerOccupant,
+    pub(in crate::game) parent: Option<u16>,
+    /// Index among the parent's passengers; 0 for the root, which has no parent in the tree.
+    pub(in crate::game) seat: u16,
+    pub(in crate::game) pose: Pose,
+    pub(in crate::game) transition: Transition,
+}
+
+/// A pin-free pre-order walk of one riding tree with vanilla `calculatePassengerTransition` per node.
+pub(in crate::game) struct RidingTree {
+    nodes: SmallVec<[TreeNode; 4]>,
+}
+
+impl RidingTree {
+    /// Walks the live tree under `root` (node 0); `None` if any node is gone or the tree outgrows `u16`.
+    pub(in crate::game) fn walk(
+        source: &EntityStore<ServerOccupant>,
+        root: ServerOccupant,
+        root_transition: Transition,
+    ) -> Option<Self> {
+        let mut nodes: SmallVec<[TreeNode; 4]> = SmallVec::new();
+        nodes.push(TreeNode {
+            occupant: root,
+            parent: None,
+            seat: 0,
+            pose: live_pose_of(source, root)?,
+            transition: root_transition,
+        });
+        let mut stack: SmallVec<[u16; 4]> = SmallVec::new();
+        stack.push(0);
+        while let Some(parent) = stack.pop() {
+            let TreeNode {
+                occupant: parent_occ,
+                pose: parent_pose,
+                transition: parent_tr,
+                ..
+            } = nodes[usize::from(parent)];
+            let first = nodes.len();
+            for (seat, &occupant) in source.riding().passengers_of(parent_occ).iter().enumerate() {
+                let pose = live_pose_of(source, occupant)?;
+                if nodes.len() > usize::from(u16::MAX) {
+                    return None;
+                }
+                nodes.push(TreeNode {
+                    occupant,
+                    parent: Some(parent),
+                    seat: seat as u16,
+                    pose,
+                    transition: parent_tr.for_passenger(parent_pose, pose),
+                });
+            }
+            stack.extend((first..nodes.len()).rev().map(|i| i as u16));
+        }
+        Some(Self { nodes })
+    }
+
+    /// Vanilla `teleportSameDimension` recursion order: each passenger's subtree, in seat order, before its vehicle.
+    pub(in crate::game) fn post_order(&self) -> impl Iterator<Item = &TreeNode> {
+        let mut stack: SmallVec<[(u16, usize); 4]> = SmallVec::new();
+        if !self.nodes.is_empty() {
+            stack.push((0, 1));
+        }
+        PostOrder {
+            nodes: &self.nodes,
+            stack,
+        }
+    }
+
+    pub(in crate::game) fn nodes(&self) -> &[TreeNode] {
+        &self.nodes
+    }
+}
+
+/// Lazy post-order over a [`RidingTree`]; each frame is a node and the index its next child scan starts at.
+struct PostOrder<'a> {
+    nodes: &'a [TreeNode],
+    stack: SmallVec<[(u16, usize); 4]>,
+}
+
+impl<'a> Iterator for PostOrder<'a> {
+    type Item = &'a TreeNode;
+
+    fn next(&mut self) -> Option<&'a TreeNode> {
+        loop {
+            let (top, cursor) = self.stack.last_mut()?;
+            let top = *top;
+            let child = self.nodes[*cursor..]
+                .iter()
+                .position(|n| n.parent == Some(top))
+                .map(|at| *cursor + at);
+            match child {
+                Some(child) => {
+                    *cursor = child + 1;
+                    self.stack.push((child as u16, child + 1));
+                }
+                None => {
+                    self.stack.pop();
+                    return Some(&self.nodes[usize::from(top)]);
+                }
+            }
+        }
+    }
+}
+
 impl TransferPlan {
     pub(in crate::game) fn new(from: LevelPin, to: LevelPin, nodes: Vec<PlanNode>) -> Self {
         Self {
@@ -429,52 +537,35 @@ impl TransferPlan {
         root_occupant: ServerOccupant,
         root_transition: Transition,
     ) -> Option<Self> {
-        let root_pose = live_pose_of(source, root_occupant)?;
-        let root_kind = match root_occupant {
-            ServerOccupant::Entity(_) => NodeKind::Entity,
-            ServerOccupant::Player(_) => NodeKind::Player,
-        };
-        let root_seat = source
-            .riding()
-            .vehicle_of(root_occupant)
-            .zip(source.riding().seat_of(root_occupant));
-        let mut nodes = vec![PlanNode {
-            actor: root_actor,
-            occupant: root_occupant,
-            parent: None,
-            expected_seat: root_seat,
-            transition: root_transition,
-            kind: root_kind,
-        }];
-        let mut stack: Vec<(u16, ServerOccupant, Pose, Transition)> =
-            vec![(0, root_occupant, root_pose, root_transition)];
-        while let Some((parent_idx, parent_occ, parent_pose, parent_tr)) = stack.pop() {
-            let passengers = source.riding().passengers_of(parent_occ);
-            let mut children = Vec::with_capacity(passengers.len());
-            for (seat, &child_occ) in passengers.iter().enumerate() {
-                let child_pose = live_pose_of(source, child_occ)?;
-                let (child_actor, child_kind) = match child_occ {
-                    ServerOccupant::Entity(key) => {
-                        let base = source.base(key).filter(|b| !b.is_removed())?;
-                        (ActorRef::Entity(base.id), NodeKind::Entity)
-                    }
-                    ServerOccupant::Player(body) => (ActorRef::Player(body), NodeKind::Player),
-                };
-                let child_tr = parent_tr.for_passenger(parent_pose, child_pose);
-                let child_idx = u16::try_from(nodes.len()).ok()?;
-                nodes.push(PlanNode {
-                    actor: child_actor,
-                    occupant: child_occ,
-                    parent: Some(parent_idx),
-                    expected_seat: Some((parent_occ, seat as u16)),
-                    transition: child_tr,
-                    kind: child_kind,
-                });
-                children.push((child_idx, child_occ, child_pose, child_tr));
-            }
-            for child in children.into_iter().rev() {
-                stack.push(child);
-            }
+        let tree = RidingTree::walk(source, root_occupant, root_transition)?;
+        let tree_nodes = tree.nodes();
+        let mut nodes = Vec::with_capacity(tree_nodes.len());
+        for node in tree_nodes {
+            let (actor, kind) = match (node.parent, node.occupant) {
+                (None, ServerOccupant::Entity(_)) => (root_actor, NodeKind::Entity),
+                (None, ServerOccupant::Player(_)) => (root_actor, NodeKind::Player),
+                (Some(_), ServerOccupant::Entity(key)) => {
+                    (ActorRef::Entity(source.base(key)?.id), NodeKind::Entity)
+                }
+                (Some(_), ServerOccupant::Player(body)) => {
+                    (ActorRef::Player(body), NodeKind::Player)
+                }
+            };
+            let expected_seat = match node.parent {
+                None => source
+                    .riding()
+                    .vehicle_of(node.occupant)
+                    .zip(source.riding().seat_of(node.occupant)),
+                Some(parent) => Some((tree_nodes[usize::from(parent)].occupant, node.seat)),
+            };
+            nodes.push(PlanNode {
+                actor,
+                occupant: node.occupant,
+                parent: node.parent,
+                expected_seat,
+                transition: node.transition,
+                kind,
+            });
         }
         Some(Self::new(from, to, nodes))
     }

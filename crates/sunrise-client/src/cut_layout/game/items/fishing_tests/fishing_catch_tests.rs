@@ -4,7 +4,6 @@ use sunrise_core::random::LegacyRandom;
 use sunrise_core::random::LevelRandom;
 use sunrise_core::random::RandomSource;
 use sunrise_gameplay_common::game::fishing_common::Hook;
-use sunrise_gameplay_common::game::fishing_common::HookLerp;
 use sunrise_gameplay_common::game::fishing_common::State;
 use sunrise_gameplay_common::game::fishing_common::synchronized_random;
 use sunrise_items::items::ItemStack;
@@ -14,6 +13,7 @@ use sunrise_sim::store::{
     cold::ColdBase,
     entity_store::FamilyBody,
 };
+use sunrise_world::linear_interpolation::LinearInterpolation;
 use sunrise_world::loot::{bind::GenerationSources, bind::LootRegistry, kinds::RegistryKind};
 use sunrise_world::rows::{RegistryRows, RowRegistry};
 // Included as fishing's child so fixtures can construct its private hook state.
@@ -77,7 +77,7 @@ fn bobbing_hook() -> Hook {
         luck: 0,
         lure: 0,
         medium: None,
-        lerp: HookLerp::default(),
+        lerp: LinearInterpolation::default(),
         sync_random: synchronized_random([0; 4], 0),
         base: Default::default(),
     }

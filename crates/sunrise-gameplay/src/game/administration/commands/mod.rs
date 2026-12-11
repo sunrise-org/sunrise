@@ -567,7 +567,7 @@ impl crate::game::ServerGame<'_> {
         let requested = rotation;
         // Entity.teleportSameDimension teleports the riders before their vehicle.
         let riding =
-            self.teleport_riders_first(lp, t, v, relative, requested.filter(|_| turn_riders));
+            self.teleport_tree_in_level(lp, t, v, relative, requested.filter(|_| turn_riders));
         // PositionMoveRotation.calculateAbsolute clamps pitch before setXRot.
         let rotation = if matches!(t, Target::Player | Target::Guest(_)) {
             requested // Player placement applies the clamp itself.
@@ -636,7 +636,7 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Mob(id) => {
-                // Entity.teleport stops the ride first; a rider moved without it is seated again by the next sync.
+                // Entity.teleport stops the ride first.
                 self.dismount_mob(lp, id);
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && let Some(mut base) = lp.common.lv.store.base(key).copied()

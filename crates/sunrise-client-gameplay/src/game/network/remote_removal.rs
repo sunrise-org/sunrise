@@ -40,6 +40,7 @@ impl ClientGame<'_> {
             id,
             RemovalReason::Discarded,
         );
+        self.client.display_render.0.remove(key);
         if let Some(family) = family {
             lp.common.lv.bodies.remove(family, key);
         }
@@ -113,20 +114,13 @@ impl ClientGame<'_> {
             }
         }
         // Passenger caches of other entities can name a vehicle the graph no longer holds.
-        for id in self
-            .client
-            .text_displays
-            .0
-            .values()
-            .filter_map(|d| d.vehicle)
-            .chain(
-                lp.common
-                    .lv
-                    .bodies
-                    .armor_stands
-                    .iter()
-                    .filter_map(|(_, a)| a.vehicle),
-            )
+        for id in lp
+            .common
+            .lv
+            .bodies
+            .armor_stands
+            .iter()
+            .filter_map(|(_, a)| a.vehicle)
             .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
             .chain(self.local_vehicle())
         {

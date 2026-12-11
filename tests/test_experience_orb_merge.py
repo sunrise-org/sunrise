@@ -29,6 +29,16 @@ mod mod_api { pub mod __private {
         pub into_count: u32, pub from_value: i32, pub from_count: u32, pub canceled: &'a mut bool,
     }
 } }
+use std::marker::PhantomData;
+struct ServerOccupant;
+struct SyncedMut<'a, O>(PhantomData<&'a O>);
+struct ExperienceOrbC;
+impl ExperienceOrbC { const DATA_VALUE: i32 = 0; }
+struct FamilySynced<'a, O, C>(PhantomData<(&'a O, C)>);
+impl<'a, O, C> FamilySynced<'a, O, C> {
+    fn of(_: &'a mut SyncedMut<'_, O>) -> Option<Self> { Some(FamilySynced(PhantomData)) }
+    fn set(&mut self, _: i32, _: i32) {}
+}
 #[derive(Clone, Copy)] struct Aabb { lo: Vec3, hi: Vec3 }
 impl Aabb {
     fn new(lo: Vec3, hi: Vec3) -> Self { Aabb { lo, hi } }
@@ -115,7 +125,10 @@ impl ServerGame {
     fn add_orb(&mut self, _lp: &mut ServerTurn, _: [f64; 3], value: u32) { self.added.push(value); }
     // This isolated hook fixture has no open transaction.
     fn journal_orb_merge(&mut self, _lp: &mut ServerTurn, _: EntityKey, _: (i32, u32, i32)) {}
-    fn sync_orb_slots(&mut self, _lp: &mut ServerTurn, _: EntityKey) {}
+    fn with_synced<R>(&mut self, _lp: &mut ServerTurn, _: EntityKey,
+                      f: impl FnOnce(&mut SyncedMut<'_, ServerOccupant>, &mut ()) -> R) -> Option<R> {
+        Some(f(&mut SyncedMut(PhantomData), &mut ()))
+    }
     fn discard_orb_body(&mut self, lp: &mut ServerTurn, key: EntityKey, _: &'static str) -> Option<ExperienceOrb> {
         lp.common.lv.store.bases.iter_mut().find(|b| b.key == key).unwrap().removed = true;
         lp.common.lv.bodies.orbs.remove(key)

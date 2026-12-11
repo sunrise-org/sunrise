@@ -5,6 +5,7 @@ use sunrise_gameplay_common::game::commands_common::Target;
 use sunrise_gameplay_common::game::entity::{DragonPartRef, Entity as _, EntityProjection as _};
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::fishing_common::bounds;
+use sunrise_gameplay_common::game::general::general_type_catalog;
 use sunrise_gameplay_common::game::native_entity_motion_values::corners;
 use sunrise_gameplay_common::game::piston_push::{
     MoveWho, PistonPushGameExt1 as _, pushed_movement,
@@ -159,7 +160,7 @@ impl crate::game::ClientGame<'_> {
             inter.position = v;
             updated = true;
         } else if self.side_has_remote_text_display(id) {
-            self.move_remote_text_display_opt(id, Some(pos), None);
+            self.move_display(id, Some(pos), None);
             updated = true;
         }
         if !updated {
@@ -774,10 +775,16 @@ impl crate::game::ClientGame<'_> {
         }
         let uid = entity.id().get();
         if let Some(key) = self.client_walk_entity(uid)
-            && let Some(row) = lp.common.lv.bodies.general.get(key)
+            && let Some(row) = self
+                .client
+                .remote
+                .as_ref()
+                .and_then(|r| r.general.rows.get(&(uid as i32)))
             && let Some(base) = self.client.replica_store.base(key)
         {
-            return Some(corners(row.bounds(base)));
+            return Some(corners(
+                general_type_catalog().bounds(row.type_slot, base.position()),
+            ));
         }
         let t = self.native_client_entity_target(lp, entity)?;
         if t == Target::Player && self.client.remote.is_some() {

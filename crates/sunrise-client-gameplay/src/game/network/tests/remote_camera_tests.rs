@@ -325,10 +325,10 @@ pub(in crate::game::client_side) fn run_a_spectated_sleeping_villager_shows_the_
 #[test]
 #[ignore = "daily"]
 fn a_server_camera_follows_a_tracked_display() {
-    use crate::game::text_displays::{RemoteTextDisplay, Shows};
+    use crate::game::text_displays::Shows;
     with_camera_game(|game, lp| {
         let at = Vec3::new(3.0, 70.0, -4.0);
-        game.admit_object_replica(
+        let key = game.admit_object_replica(
             lp,
             42,
             vt::TEXT_DISPLAY,
@@ -336,8 +336,7 @@ fn a_server_camera_follows_a_tracked_display() {
             [90.0, 15.0],
             Aabb::new(at, at),
         );
-        let display = RemoteTextDisplay::new(Shows::Text, [3.0, 70.0, -4.0], 90.0).with_pitch(15.0);
-        game.client.text_displays.0.insert(42, display);
+        game.admit_display(key, Shows::Text);
         let view = camera_view(game, lp, 42);
         assert_eq!(view.position, [3.0, 70.0, -4.0]);
         assert_eq!(view.previous, [3.0, 70.0, -4.0]);

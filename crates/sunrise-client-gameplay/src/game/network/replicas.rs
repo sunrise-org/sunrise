@@ -2,7 +2,7 @@ use super::replica_facts::EndpointFactTable;
 use mod_api::{EntityId, EntityTypeKey, PlayerRecord, ReplicaSerial};
 use std::fmt;
 use sunrise_core::geometry::Vec3;
-use sunrise_gameplay_common::game::remote::{Lerp, minecarts::CartLerp};
+use sunrise_gameplay_common::game::remote::minecarts::CartLerp;
 use sunrise_protocol::packets::play::AttributeSnapshot;
 use sunrise_sim::{
     fast_hash::FxHashMap,
@@ -15,7 +15,7 @@ use sunrise_sim::{
         entity_store::{EntityStore, StoreView},
         key::{EntityKey, Occupant},
         occupant::ClientOccupant,
-        sim_caps::{Interp, Retire, RetireReason},
+        sim_caps::{Retire, RetireReason},
         synced::{
             SyncedEffects,
             identity::IdentifiedSlotMut,
@@ -24,7 +24,10 @@ use sunrise_sim::{
         },
     },
 };
-use sunrise_world::{attributes::Instance, stepped_interpolation::SteppedInterpolation};
+use sunrise_world::{
+    attributes::Instance, linear_interpolation::LinearInterpolation,
+    stepped_interpolation::SteppedInterpolation,
+};
 
 /// An exact client replica: one wire id held by one replica, never a later one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -101,6 +104,35 @@ impl fmt::Display for TransitionRefused {
 
 impl std::error::Error for TransitionRefused {}
 
+/// Vanilla `LivingEntity` head-yaw easing (`lerpHeadTo` / `lerpHeadRotationStep`).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct HeadRotationStep {
+    pub target: f32,
+    pub steps: u16,
+}
+
+impl HeadRotationStep {
+    pub fn set_target(&mut self, head_yaw: f32, steps: u16) {
+        self.target = head_yaw;
+        self.steps = steps;
+    }
+
+    pub fn cancel(&mut self) {
+        self.steps = 0;
+    }
+
+    pub fn step(&mut self, cur_head_yaw: f32) -> f32 {
+        if self.steps == 0 {
+            return cur_head_yaw;
+        }
+        let from = f64::from(cur_head_yaw);
+        let a = 1.0 / f64::from(self.steps);
+        let next = from + a * sunrise_core::mth::wrap_degrees_f64(f64::from(self.target) - from);
+        self.steps -= 1;
+        next as f32
+    }
+}
+
 /// The client-only pose state of one replica: the previous tick's values and what interpolates it.
 #[derive(Clone, Debug)]
 pub struct LivePose {
@@ -112,7 +144,8 @@ pub struct LivePose {
     pub codec_base: Vec3,
     pub tick_count: i32,
     pub size_answer: Option<SizeAnswer>,
-    pub interp: Option<Interp>,
+    pub linear: Option<LinearInterpolation>,
+    pub head_step: Option<HeadRotationStep>,
     pub stepped: Option<SteppedInterpolation>,
     pub mod_fire_immune: bool,
 }
@@ -128,7 +161,8 @@ impl LivePose {
             codec_base: pos,
             tick_count: 0,
             size_answer: None,
-            interp: None,
+            linear: None,
+            head_step: None,
             stepped: None,
             mod_fire_immune: false,
         }
@@ -219,7 +253,6 @@ pub struct ReplicaRegistry {
     local: Option<(EntityId, EntityKey, ReplicaSerial)>,
     live_poses: SlotColumn<LivePose>,
     present: SlotColumn<Presentation>,
-    lerps: SlotColumn<Lerp>,
     cart_lerps: SlotColumn<CartLerp>,
     hook_owners: SlotColumn<RemoteHookOwner>,
     pending_local_attributes: Option<(ReplicaId, PendingLocalAttributes)>,
@@ -236,7 +269,6 @@ impl fmt::Debug for ReplicaRegistry {
             .field("local", &self.local)
             .field("live_poses", &self.live_poses)
             .field("present", &self.present)
-            .field("lerps_len", &self.lerps.len())
             .field("cart_lerps_len", &self.cart_lerps.len())
             .field("hook_owners", &self.hook_owners)
             .field("pending_local_attributes", &self.pending_local_attributes)
@@ -255,7 +287,6 @@ impl ReplicaRegistry {
             local: None,
             live_poses: SlotColumn::new(),
             present: SlotColumn::new(),
-            lerps: SlotColumn::new(),
             cart_lerps: SlotColumn::new(),
             hook_owners: SlotColumn::new(),
             pending_local_attributes: None,
@@ -383,7 +414,6 @@ impl ReplicaRegistry {
         self.by_key.remove(&key);
         self.live_poses.remove(key);
         self.present.remove(key);
-        self.lerps.remove(key);
         self.cart_lerps.remove(key);
         self.clear_remote_hook_owner(key);
     }
@@ -447,9 +477,6 @@ impl ReplicaRegistry {
         if let Some(present) = self.present.remove(old_key) {
             self.present.insert(key, present);
         }
-        if let Some(lerp) = self.lerps.remove(old_key) {
-            self.lerps.insert(key, lerp);
-        }
         if let Some(cart_lerp) = self.cart_lerps.remove(old_key) {
             self.cart_lerps.insert(key, cart_lerp);
         }
@@ -485,7 +512,6 @@ impl ReplicaRegistry {
         self.local = None;
         self.live_poses = SlotColumn::new();
         self.present = SlotColumn::new();
-        self.lerps = SlotColumn::new();
         self.cart_lerps = SlotColumn::new();
         self.hook_owners = SlotColumn::new();
         self.pending_local_attributes = None;
@@ -521,39 +547,12 @@ impl ReplicaRegistry {
         self.live_poses.insert(key, pose);
     }
 
-    pub fn lerp(&self, key: EntityKey) -> Option<&Lerp> {
-        self.lerps.get(key)
+    pub fn iter_live_poses(&self) -> impl Iterator<Item = (EntityKey, &LivePose)> {
+        self.live_poses.iter()
     }
 
-    pub fn lerp_mut(&mut self, key: EntityKey) -> Option<&mut Lerp> {
-        self.lerps.get_mut(key)
-    }
-
-    pub fn set_lerp(&mut self, key: EntityKey, lerp: Lerp) {
-        self.lerps.insert(key, lerp);
-    }
-
-    pub fn remove_lerp(&mut self, key: EntityKey) -> Option<Lerp> {
-        self.lerps.remove(key)
-    }
-
-    pub fn iter_lerps(&self) -> impl Iterator<Item = (EntityKey, &Lerp)> {
-        self.lerps.iter()
-    }
-
-    pub fn iter_lerps_mut(&mut self) -> impl Iterator<Item = (EntityKey, &mut Lerp)> {
-        self.lerps.iter_mut()
-    }
-
-    pub fn prune_finished_lerps(&mut self) {
-        let finished: Vec<EntityKey> = self
-            .lerps
-            .iter()
-            .filter_map(|(key, lerp)| (lerp.steps == 0).then_some(key))
-            .collect();
-        for key in finished {
-            self.lerps.remove(key);
-        }
+    pub fn iter_live_poses_mut(&mut self) -> impl Iterator<Item = (EntityKey, &mut LivePose)> {
+        self.live_poses.iter_mut()
     }
 
     pub fn cart_lerp(&self, key: EntityKey) -> Option<&CartLerp> {
@@ -634,10 +633,16 @@ impl ReplicaRegistry {
             .expect("the presentation row was just ensured")
     }
 
-    /// Start of a client tick: every pose's current values become its previous ones.
-    pub fn advance_old_poses(&mut self, store: &StoreView<'_, ClientOccupant>) {
+    /// Start of a client tick: every pose its own tick does not step takes its current values as the previous ones.
+    pub fn advance_old_poses(
+        &mut self,
+        store: &StoreView<'_, ClientOccupant>,
+        ticks_itself: impl Fn(EntityKey) -> bool,
+    ) {
         for (key, pose) in self.live_poses.iter_mut() {
-            if let Some(base) = store.base(key) {
+            if !ticks_itself(key)
+                && let Some(base) = store.base(key)
+            {
                 pose.advance_old(base);
             }
         }

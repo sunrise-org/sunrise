@@ -1115,11 +1115,10 @@ impl crate::game::ClientGame<'_> {
             // and current-position distance fade as `EntityRenderer.extractShadow`.
             let display_scale = self.view_scale();
             let display_now = std::time::Instant::now();
-            casters.extend(self.client.text_displays.0.iter().filter_map(|(&id, d)| {
-                let entity_partial = self.display_partial(lp, id, a);
+            casters.extend(self.displays().filter_map(|d| {
+                let entity_partial = self.display_partial(lp, d.wire, a);
                 if !self.display_visible(
                     lp,
-                    id,
                     d,
                     camera,
                     entity_partial as f32,

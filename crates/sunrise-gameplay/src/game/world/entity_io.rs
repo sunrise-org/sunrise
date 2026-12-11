@@ -29,6 +29,7 @@ use sunrise_sim::{
     },
     store::{
         base::EntityBase,
+        classes_generated::{EntityC, ExperienceOrbC},
         codec::{
             Anchor, BASE_KNOWN_KEYS, NESTED_TOP, NodeOutcome, Occurrence, PlanRoot, PlanState,
             Provenance, RecordPlan, RetainedBranch, SavePurpose, SectionLedger, TopEncode,
@@ -40,6 +41,7 @@ use sunrise_sim::{
         key::EntityKey,
         occupant::ServerOccupant,
         query::{AnyKind, QueryControl, QueryHit, QueryRoute},
+        synced::{family_slots::FamilySynced, write::SyncedMut},
     },
 };
 
@@ -984,7 +986,20 @@ impl ServerGame<'_> {
         match family {
             Family::Mob => self.sync_and_drain_mob(lp, key),
             Family::Item => self.sync_item_slots(lp, key, true),
-            Family::Orb => self.sync_orb_slots(lp, key),
+            Family::Orb => {
+                let _ = self.with_synced(lp, key, |s, bodies| {
+                    let Some(orb) = bodies.orbs.get(key) else {
+                        return;
+                    };
+                    if let Some(mut view) = FamilySynced::<_, EntityC>::of(s) {
+                        let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, orb.air);
+                        let _ = view.set(EntityC::DATA_NO_GRAVITY, orb.no_gravity);
+                    }
+                    if let Some(mut view) = FamilySynced::<_, ExperienceOrbC>::of(s) {
+                        let _ = view.set(ExperienceOrbC::DATA_VALUE, orb.value);
+                    }
+                });
+            }
             Family::Projectile => self.sync_projectile_slots(lp, key),
             Family::Trident => {
                 let slots = lp
@@ -1025,15 +1040,36 @@ impl ServerGame<'_> {
             Family::EyeOfEnder => self.sync_eye_slots(lp, key),
             Family::Other => self.sync_other_slots(lp, key),
             Family::Crystal => self.sync_crystal_slots(lp, key),
-            Family::OminousSpawner => self.sync_ominous_spawner_slots(lp, key),
             Family::Cloud => {
                 self.sync_cloud_slots(lp, key);
                 self.sync_cloud_particle(lp, key);
             }
             Family::Dragon => self.sync_dragon_pose(lp),
-            // Hooks never load; bolts, fangs and general rows hold no slots beyond the base codec's.
-            Family::Hook | Family::Bolt | Family::Fangs | Family::General => {}
+            // Hooks never load; bolts, fangs and general rows hold no slots beyond the base codec's, and OminousSpawner writes its slot on admission.
+            Family::Hook
+            | Family::Bolt
+            | Family::Fangs
+            | Family::General
+            | Family::OminousSpawner => {}
         }
+    }
+
+    /// One short pinned edit for an out-of-turn synced write on `key`: runs `f`, then its on-set effects drain before commit; `None` when `key` is not live.
+    pub(in crate::game) fn with_synced<R>(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        f: impl FnOnce(&mut SyncedMut<'_, ServerOccupant>, &mut LevelBodies) -> R,
+    ) -> Option<R> {
+        let at = ServerOccupant::Entity(key);
+        self.edit_server_with_bodies(lp, |edit, bodies| {
+            let out = f(&mut edit.synced(at)?, bodies);
+            crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches(
+                edit, bodies, at,
+            );
+            Some(out)
+        })
+        .flatten()
     }
 }
 
@@ -1048,10 +1084,7 @@ mod family_slot_tests {
             HangingEntityC, InteractionC, ItemEntityC, ItemFrameC, OminousItemSpawnerC, PaintingC,
             ThrowableItemProjectileC,
         },
-        synced::{
-            types::{ENTITY_EFFECT_PARTICLE_ID, SlotDirection},
-            write::SyncedMut,
-        },
+        synced::types::{ENTITY_EFFECT_PARTICLE_ID, SlotDirection},
     };
 
     fn slots<R>(

@@ -490,8 +490,8 @@ impl ClientGame<'_> {
             let at = riders::seat(attachment, 0.0, base.position(), base.yaw);
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
-        if let Some(d) = self.client.text_displays.0.get(&(vehicle as i32)) {
-            return if let Some(parent) = d.vehicle {
+        if let Some(d) = self.display(vehicle as i32) {
+            return if let Some(parent) = self.client_entity_vehicle(vehicle) {
                 self.client_passenger_riding_position_inner(lp, parent, me, own_seat, index, path)
             } else {
                 Some(d.position())
@@ -639,11 +639,8 @@ impl ClientGame<'_> {
                     };
                     let offset = riders::vehicle_attachment(rider, 0.0);
                     let before = self
-                        .client
-                        .text_displays
-                        .0
-                        .get(&(v as i32))
-                        .map(|d| d.seat().1)
+                        .display(v as i32)
+                        .map(|d| d.previous_position())
                         .unwrap_or_else(|| glam::DVec3::new(old.x, old.y + offset, old.z));
                     let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
                         continue;
@@ -737,11 +734,8 @@ impl ClientGame<'_> {
         });
         for _ in 0..3 {
             let mut vehicles: Vec<u32> = self
-                .client
-                .text_displays
-                .0
-                .values()
-                .filter_map(|d| d.vehicle)
+                .displays()
+                .filter_map(|d| self.client_entity_vehicle(d.wire as u32))
                 .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
                 .collect();
             vehicles.sort_unstable();
@@ -754,12 +748,20 @@ impl ClientGame<'_> {
                         .map(|at| (v, at))
                 })
                 .collect();
-            let sections = self.client.client_pick.sections.get_mut();
-            for (&id, display) in &mut self.client.text_displays.0 {
-                if let Some(at) = display.vehicle.and_then(|v| seat_at.get(&v)) {
-                    display.ride(*at);
-                    sections.move_id(id as u32, display.position().to_array());
-                }
+            let seated: Vec<(EntityKey, i32, glam::DVec3)> = self
+                .displays()
+                .filter_map(|d| {
+                    let vehicle = self.client_entity_vehicle(d.wire as u32)?;
+                    Some((d.key, d.wire, *seat_at.get(&vehicle)?))
+                })
+                .collect();
+            for (key, id, at) in seated {
+                self.ride_display(key, at);
+                self.client
+                    .client_pick
+                    .sections
+                    .get_mut()
+                    .move_id(id as u32, at.to_array());
             }
             for interaction in self.client.interactions.values_mut() {
                 if let Some(at) = interaction.vehicle.and_then(|v| seat_at.get(&v)) {

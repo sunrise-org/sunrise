@@ -62,6 +62,11 @@ fn spawn_display(game: &mut crate::game::ClientGame<'_>, wire: u32) {
         .client
         .replicas
         .attach(&mut game.client.replica_serials, id, key);
+    game.client.replicas.set_live_pose(
+        key,
+        crate::game::client_side::replicas::LivePose::new(at, 0.0, 0.0),
+    );
+    game.admit_display(key, crate::game::text_displays::Shows::Text);
 }
 
 /// Writes `values` into display `wire`'s replica, as `SynchedEntityData.assignValues` does.
@@ -144,11 +149,6 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
             let translucent = if improved { MAGENTA } else { RED };
 
             // A text display in front of the camera, as a server's would arrive.
-            let display = super::text_displays::RemoteTextDisplay::new(
-                super::text_displays::Shows::Text,
-                [0.5, 65.5, 3.5],
-                0.0,
-            );
             spawn_display(game, 1);
             write_display(
                 game,
@@ -159,9 +159,8 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                     Value::Text(Tag::String("W".into())),
                 )],
             );
-            game.client.text_displays.0.insert(1, display);
             game.consume_display_latches();
-            game.tick_text_displays(lp, game.clock.runs_normally());
+            game.tick_displays(lp, game.clock.runs_normally());
             assert_eq!(
                 corner(game, lp, frame),
                 translucent,
@@ -182,7 +181,7 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                 ],
             );
             game.consume_display_latches();
-            game.tick_text_displays(lp, game.clock.runs_normally());
+            game.tick_displays(lp, game.clock.runs_normally());
             assert_eq!(corner(game, lp, frame), empty, "an empty display");
 
             write_display(
@@ -198,12 +197,12 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                 ],
             );
             game.consume_display_latches();
-            game.tick_text_displays(lp, game.clock.runs_normally());
+            game.tick_displays(lp, game.clock.runs_normally());
             assert_eq!(corner(game, lp, frame), GREEN, "a name tag");
 
             write_display(game, 1, &[(0, serializer::BYTE, Value::Byte(0x02))]);
             game.consume_display_latches();
-            game.tick_text_displays(lp, game.clock.runs_normally());
+            game.tick_displays(lp, game.clock.runs_normally());
             let discrete = if improved { MAGENTA } else { WHITE };
             assert_eq!(corner(game, lp, frame), discrete, "a discrete name tag");
 
@@ -221,7 +220,7 @@ fn a_packs_text_draws_world_text_with_and_without_improved_transparency() {
                     ],
                 );
                 game.consume_display_latches();
-                game.tick_text_displays(lp, game.clock.runs_normally());
+                game.tick_displays(lp, game.clock.runs_normally());
                 // Half blue over the tag's white glyphs: (0.5, 0.5, 1); a unorm byte rounds 127.5
                 // either way, so one step of tolerance. Drawn the other way round, the background's
                 // nearer depth hides the tag and the frame is half blue over the green text: (0, 128,
@@ -339,11 +338,6 @@ fn a_world_view_draws_the_name_tag() {
                 buffer.slice(..).get_mapped_range().unwrap().to_vec()
             };
             // An empty display, with no background: then named.
-            let display = super::text_displays::RemoteTextDisplay::new(
-                super::text_displays::Shows::Text,
-                [0.5, 65.5, 3.5],
-                0.0,
-            );
             spawn_display(game, 1);
             write_display(
                 game,
@@ -357,9 +351,8 @@ fn a_world_view_draws_the_name_tag() {
                     (25, serializer::INT, Value::Int(0)),
                 ],
             );
-            game.client.text_displays.0.insert(1, display);
             game.consume_display_latches();
-            game.tick_text_displays(lp, game.clock.runs_normally());
+            game.tick_displays(lp, game.clock.runs_normally());
             let unnamed = picture(game, lp);
             write_display(
                 game,
@@ -374,7 +367,7 @@ fn a_world_view_draws_the_name_tag() {
                 ],
             );
             game.consume_display_latches();
-            game.tick_text_displays(lp, game.clock.runs_normally());
+            game.tick_displays(lp, game.clock.runs_normally());
             let named = picture(game, lp);
             assert!(named != unnamed, "the view shows the name tag");
         })

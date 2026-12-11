@@ -133,7 +133,7 @@ pub(crate) mod tests {
                 assert_eq!(block.bounding_box(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }), Some([[15.5, 65.5, 3.0]; 2]));
                 assert_eq!(ids(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, level, LO, HI), [92, 55, 11, 31]);
 
-                game.tick_text_displays(lp, true);
+                game.tick_displays(lp, true);
                 assert_eq!(ids(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, level, LO, HI), [55, 11, 31, 92]);
                 let tight_lo = [16.25, 65.0, 2.5];
                 let tight_hi = [16.75, 66.0, 3.5];
@@ -151,7 +151,7 @@ pub(crate) mod tests {
                 let culling_only_lo = [16.5, 67.0, 2.5];
                 let culling_only_hi = [16.75, 68.0, 3.5];
                 assert!(ids(&sunrise_client_gameplay::game::client_side::ClientAtRef { g: game, lp: &*lp }, level, culling_only_lo, culling_only_hi).is_empty());
-                let (lo, hi) = game.client.text_displays.0[&92].interpolated_bounding_box(1.0);
+                let (lo, hi) = game.display(92).unwrap().interpolated_bounding_box(1.0);
                 let culling = sunrise_gameplay_common::game::pick_entity_common::aabb_extents((
                     lo.to_array(),
                     hi.to_array(),

@@ -117,10 +117,7 @@ impl crate::game::ClientGame<'_> {
             | "minecraft:experience_bottle"
             | "minecraft:fishing_bobber" => self.replica_position(key?)?,
             _ => self
-                .client
-                .text_displays
-                .0
-                .get(&id)
+                .display(id)
                 .map(|display| display.position().to_array())
                 .or_else(|| self.remote_simulated_entity_position(lp, id))
                 .unwrap_or(last_position),
@@ -149,7 +146,7 @@ impl crate::game::ClientGame<'_> {
         if let Some(entity) = self.client.interactions.get(&id) {
             return Some([entity.position.x, entity.position.y, entity.position.z]);
         }
-        if let Some(display) = self.client.text_displays.0.get(&id) {
+        if let Some(display) = self.display(id) {
             return Some(display.position().to_array());
         }
         let eid = u32::try_from(id).ok()?;

@@ -164,9 +164,9 @@ impl SideOps for crate::game::client_side::ClientState {
             .client
             .tracked(id)
             .is_some_and(|(kind, _)| Shows::from_kind(kind).is_some())
-            && let Some(display) = game.client.text_displays.0.get(&id)
+            && let Some(display) = game.display(id)
         {
-            return Some(display.custom_name.clone());
+            return Some(display.custom_name());
         }
         remote
             .general

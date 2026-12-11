@@ -639,7 +639,7 @@ pub(in crate::game) fn run_camera_entity_hidden_in_first_person_for_all_kinds_an
                             )],
                         }))
                         .unwrap();
-                        game.tick_text_displays(lp, true);
+                        game.tick_displays(lp, true);
                     }
                     "minecraft:item_display" => {
                         game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
@@ -651,7 +651,7 @@ pub(in crate::game) fn run_camera_entity_hidden_in_first_person_for_all_kinds_an
                             )],
                         }))
                         .unwrap();
-                        game.tick_text_displays(lp, true);
+                        game.tick_displays(lp, true);
                     }
                     "minecraft:text_display" => {
                         game.handle_packet(lp, C::SetEntityData(play::SetEntityData {
@@ -663,7 +663,7 @@ pub(in crate::game) fn run_camera_entity_hidden_in_first_person_for_all_kinds_an
                             )],
                         }))
                         .unwrap();
-                        game.tick_text_displays(lp, true);
+                        game.tick_displays(lp, true);
                     }
                     _ => {}
                 }

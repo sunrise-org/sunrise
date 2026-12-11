@@ -114,7 +114,13 @@ impl crate::game::ClientGame<'_> {
             Target::Cloud(_) => (0, false, Some(BuiltinKind::AreaEffectCloud)),
             Target::Tnt(_) => (0, false, Some(BuiltinKind::Tnt)),
             Target::General(_) => {
-                let row = lp.common.lv.bodies.general.get(key?)?;
+                let row = self
+                    .client
+                    .remote
+                    .as_ref()?
+                    .general
+                    .rows
+                    .get(&(entity.id().get() as i32))?;
                 (0, general_type_catalog().fire_immune(row.type_slot), None)
             }
             _ => (0, false, None),

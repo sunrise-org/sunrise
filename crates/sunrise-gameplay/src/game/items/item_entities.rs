@@ -12,6 +12,7 @@ use sunrise_sim::store::{
     key::EntityKey,
     occupant::ServerOccupant,
     query::{FamilyTest, QueryControl, QueryHit, QueryRoute},
+    synced::family_slots::FamilySynced,
 };
 
 /// The base row fields a dropped body's turn reads and writes back once.
@@ -350,29 +351,6 @@ impl crate::game::ServerGame<'_> {
         };
         if let Some(mut view) = synced.view::<ItemEntityC>() {
             view.assign(ItemEntityC::DATA_ITEM, assign);
-        }
-    }
-
-    /// Mirrors an orb's value, air supply and gravity into its synced slots.
-    pub(in crate::game) fn sync_orb_slots(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        key: EntityKey,
-    ) {
-        let Some(orb) = lp.common.lv.bodies.orbs.get(key) else {
-            return;
-        };
-        let (value, air, no_gravity) = (orb.value, orb.air, orb.no_gravity);
-        let mut edit = self.edit_server(lp);
-        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
-            return;
-        };
-        if let Some(mut view) = synced.view::<EntityC>() {
-            view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
-            view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
-        }
-        if let Some(mut view) = synced.view::<ExperienceOrbC>() {
-            view.set(ExperienceOrbC::DATA_VALUE, value);
         }
     }
 
@@ -967,7 +945,12 @@ impl crate::game::ServerGame<'_> {
                 o.count += 1;
             }
             o.age = 0;
-            self.sync_orb_slots(lp, key);
+            let value = o.value;
+            self.with_synced(lp, key, |s, _| {
+                if let Some(mut view) = FamilySynced::<_, ExperienceOrbC>::of(s) {
+                    let _ = view.set(ExperienceOrbC::DATA_VALUE, value);
+                }
+            });
             return true;
         }
         false
@@ -985,7 +968,11 @@ impl crate::game::ServerGame<'_> {
         if let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) {
             (orb.value, orb.count, orb.age) = (value, count, age);
         }
-        self.sync_orb_slots(lp, key);
+        self.with_synced(lp, key, |s, _| {
+            if let Some(mut view) = FamilySynced::<_, ExperienceOrbC>::of(s) {
+                let _ = view.set(ExperienceOrbC::DATA_VALUE, value);
+            }
+        });
     }
 
     /// Whether orb `into` takes orb `from` (0: a spawning orb of `from_value`),
@@ -1120,7 +1107,6 @@ impl crate::game::ServerGame<'_> {
                 a.count = count;
                 a.age = a.age.min(age);
             }
-            self.sync_orb_slots(lp, key);
             self.discard_orb_body(lp, from, "discarded");
         }
     }

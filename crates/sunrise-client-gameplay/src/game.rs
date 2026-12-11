@@ -1182,8 +1182,9 @@ pub(in crate::game) struct WrappedClientInit {
         client_side::ClientOnly<Vec<sunrise_client::debug_entries::ActiveDebugRenderer>>,
     pickups: client_side::ClientOnly<pickups::Pickups>,
     title: client_side::ClientShared<Option<Title>>,
-    text_displays:
-        client_side::ClientOnly<indexmap::IndexMap<i32, text_displays::RemoteTextDisplay>>, // ORDER: ClientLevel.entityStorage
+    display_render: client_side::ClientOnly<
+        sunrise_sim::store::column::SlotColumn<text_displays::DisplayRender>,
+    >,
     recipe_ui: client_side::ClientOnly<recipe_book::RecipeUi>,
     spawners: client_side::ClientOnly<client_side::spawner_client::SpawnerState>,
     mod_screen: client_side::ClientOnly<Option<client_side::native_hooks_client::OpenNativeScreen>>,
@@ -1242,7 +1243,7 @@ impl<const NO_SLOT: bool> ConstructInit<NO_SLOT> {
             debug_renderers: client_side::ClientOnly::new(Vec::new()),
             pickups: client_side::ClientOnly::new(Default::default()),
             title: client_side::ClientShared::new(None),
-            text_displays: client_side::ClientOnly::new(Default::default()),
+            display_render: client_side::ClientOnly::new(Default::default()),
             recipe_ui: client_side::ClientOnly::new(Default::default()),
             spawners: client_side::ClientOnly::new(Default::default()),
             mod_screen: client_side::ClientOnly::new(None),

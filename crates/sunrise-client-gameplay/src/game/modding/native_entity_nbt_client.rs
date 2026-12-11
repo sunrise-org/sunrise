@@ -15,7 +15,7 @@ use sunrise_sim::{
     entity_nbt::{self, Base, EntityTagWriter, MobSave},
     lan::playerdata::uuid_ints,
     mobs::leash::{self, Holder},
-    store::{entity_store::FamilyBody, occupant::ClientOccupant},
+    store::occupant::ClientOccupant,
 };
 
 impl ClientGame<'_> {
@@ -376,21 +376,16 @@ impl ClientGame<'_> {
                 let rotation = [base.yaw, base.pitch];
                 match kind {
                     kind if Shows::from_kind(kind).is_some() => {
-                        let display = self.client.text_displays.0.get(&wire_id)?;
+                        self.display_key(wire_id)?;
                         let mut tag = entity_nbt::entity_base_tag(
                             kind,
-                            vec3(display.position().to_array()),
+                            base.position(),
                             Vec3::ZERO,
-                            display.rotation,
+                            rotation,
                             uuid,
                             None,
                         );
-                        let body = self
-                            .client
-                            .replica_store
-                            .body(key)
-                            .and_then(FamilyBody::display_body)?;
-                        display.write_nbt(&mut tag, body, registry, items);
+                        self.write_display_nbt(&mut tag, key, registry, items)?;
                         tag
                     }
                     "minecraft:area_effect_cloud" => {

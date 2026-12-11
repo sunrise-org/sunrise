@@ -4,7 +4,7 @@ use sunrise_client::{
     gfx::{OIT_ENTITY, TEXT_POLYGON_OFFSET_OVERLAY},
     mesher::Vertex,
 };
-use sunrise_client_gameplay::game::client_side::text_displays::RemoteTextDisplay;
+use sunrise_client_gameplay::game::client_side::text_displays::DisplayView;
 use sunrise_core::nbt::{Compound, Tag};
 use sunrise_level::camera_math::CameraType;
 use sunrise_protocol::{
@@ -170,8 +170,8 @@ fn tick_displays(game: &mut Game<'_>, lp: &mut Turn) {
     game.tick_remote_entities(lp, game.clock.runs_normally());
 }
 
-fn display<'a>(game: &'a mut Game<'_>, id: i32) -> &'a mut RemoteTextDisplay {
-    game.client.text_displays.0.get_mut(&id).unwrap()
+fn display<'a>(game: &'a Game<'_>, id: i32) -> DisplayView<'a> {
+    game.display(id).unwrap()
 }
 
 /// The wire stack of `count` of `item`, in the server's item registry.
@@ -231,7 +231,7 @@ pub(crate) fn run_initial_start_min_value_and_duration_edge_cases_match_vanilla_
             p_half.to_bits(),
             hex_u32(&min_case["progress_at_half_bits"])
         );
-        let blended = d.shown.blend(&d.from, p0);
+        let blended = d.render.shown.blend(&d.render.from, p0);
         assert_eq!(
             blended.translation.map(f32::to_bits).to_vec(),
             hex_u32_vec(&min_case["translation_at_0_bits"])
@@ -268,7 +268,7 @@ pub(crate) fn run_initial_start_min_value_and_duration_edge_cases_match_vanilla_
             p_neg.to_bits(),
             hex_u32(&dur_case["neg_duration_progress_bits"])
         );
-        let b_neg = dn.shown.blend(&dn.from, p_neg);
+        let b_neg = dn.render.shown.blend(&dn.render.from, p_neg);
         assert_eq!(
             b_neg.translation.map(f32::to_bits).to_vec(),
             hex_u32_vec(&dur_case["neg_duration_translation_bits"])
@@ -310,13 +310,13 @@ pub(crate) fn run_teleport_duration_unclamped_negative_same_target_and_rotation_
         add_display(game, lp, 1, "minecraft:text_display", [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 1, &[(10, 1, Value::Int(100))]);
         tick_displays(game, lp);
-        display(game, 1).move_to([100.0, 0.0, 0.0], Some((0.0, 0.0)));
+        game.move_display(1, Some([100.0, 0.0, 0.0]), Some((0.0, 0.0)));
         for tick in 1..=100 {
             tick_displays(game, lp);
             if matches!(tick, 1 | 2 | 50 | 59 | 100) {
                 let key = format!("tick_{tick}_x_bits");
                 assert_eq!(
-                    display(game, 1).position.x.to_bits(),
+                    display(game, 1).position().x.to_bits(),
                     hex_u64(&c100[&key]),
                     "unclamped teleport_duration=100 at tick {tick}"
                 );
@@ -328,14 +328,14 @@ pub(crate) fn run_teleport_duration_unclamped_negative_same_target_and_rotation_
         add_display(game, lp, 2, "minecraft:text_display", [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 2, &[(10, 1, Value::Int(-5))]);
         tick_displays(game, lp);
-        display(game, 2).move_to([10.0, 0.0, 0.0], Some((45.0, 15.0)));
+        game.move_display(2, Some([10.0, 0.0, 0.0]), Some((45.0, 15.0)));
         assert_eq!(
-            display(game, 2).position.x.to_bits(),
+            display(game, 2).position().x.to_bits(),
             hex_u64(&neg["before_tick_x_bits"])
         );
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 2).position.x.to_bits(),
+            display(game, 2).position().x.to_bits(),
             hex_u64(&neg["after_tick_x_bits"])
         );
 
@@ -344,17 +344,17 @@ pub(crate) fn run_teleport_duration_unclamped_negative_same_target_and_rotation_
         add_display(game, lp, 3, "minecraft:text_display", [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 3, &[(10, 1, Value::Int(4))]);
         tick_displays(game, lp);
-        display(game, 3).move_to([4.0, 0.0, 0.0], Some((0.0, 0.0)));
+        game.move_display(3, Some([4.0, 0.0, 0.0]), Some((0.0, 0.0)));
         tick_displays(game, lp);
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 3).position.x.to_bits(),
+            display(game, 3).position().x.to_bits(),
             hex_u64(&same["x_after_2_ticks_bits"])
         );
-        display(game, 3).move_to([4.0, 0.0, 0.0], Some((0.0, 0.0)));
+        game.move_display(3, Some([4.0, 0.0, 0.0]), Some((0.0, 0.0)));
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 3).position.x.to_bits(),
+            display(game, 3).position().x.to_bits(),
             hex_u64(&same["x_after_repeat_and_tick3_bits"])
         );
 
@@ -368,29 +368,29 @@ pub(crate) fn run_teleport_duration_unclamped_negative_same_target_and_rotation_
             [0.0; 3],
             [350.0, 0.0],
         );
-        display(game, 4).move_to([0.0; 3], Some((350.0, -80.0)));
+        game.move_display(4, Some([0.0; 3]), Some((350.0, -80.0)));
         sync_display(game, lp, 4, &[(10, 1, Value::Int(2))]);
         tick_displays(game, lp);
-        display(game, 4).move_to([0.0; 3], Some((10.0, 80.0)));
+        game.move_display(4, Some([0.0; 3]), Some((10.0, 80.0)));
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 4).rotation[0].to_bits(),
+            display(game, 4).rotation()[0].to_bits(),
             hex_u32(&rot["step1_yRot_bits"])
         );
         assert_eq!(
-            display(game, 4).rotation[1].to_bits(),
+            display(game, 4).rotation()[1].to_bits(),
             hex_u32(&rot["step1_xRot_bits"])
         );
         sync_display(game, lp, 4, &[(10, 1, Value::Int(0))]);
         tick_displays(game, lp);
-        display(game, 4).move_to([0.0; 3], Some((0.0, 120.0)));
+        game.move_display(4, Some([0.0; 3]), Some((0.0, 120.0)));
         assert_eq!(
-            display(game, 4).rotation[1].to_bits(),
+            display(game, 4).rotation()[1].to_bits(),
             hex_u32(&rot["setXRot_120_bits"])
         );
-        display(game, 4).move_to([0.0; 3], Some((0.0, -120.0)));
+        game.move_display(4, Some([0.0; 3]), Some((0.0, -120.0)));
         assert_eq!(
-            display(game, 4).rotation[1].to_bits(),
+            display(game, 4).rotation()[1].to_bits(),
             hex_u32(&rot["setXRot_neg120_bits"])
         );
     });
@@ -499,7 +499,7 @@ pub(crate) fn run_display_camera_angles_and_billboard_use_active_camera_not_play
             );
 
             // Verify a block display renders with the witnessed active-camera pose (not player yaw/pitch).
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             let pos = [0.5, 301.62, 0.5];
             add_display(
                 game,
@@ -602,7 +602,7 @@ fn no_culling_text_displays_are_not_frustum_culled_26_3() {
             assert!(!normal.is_empty());
 
             // Finite culling box behind the camera must be frustum-culled.
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             add_display(
                 game,
                 lp,
@@ -629,7 +629,7 @@ fn no_culling_text_displays_are_not_frustum_culled_26_3() {
             assert!(normal.is_empty());
 
             // Infinite width alone must be frustum-culled (no +/-2 fallback) via JOML NaN rejection.
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             add_display(
                 game,
                 lp,
@@ -785,7 +785,7 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
             );
 
             // 2. ItemDisplay: pre-tick renders nothing; item & context swap defers to tick.
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             let id_case = &lc["item_display_pre_tick_and_swap"];
             add_display(game, lp, 2002, "minecraft:item_display", [0.0; 3], [0.0; 2]);
             let end_crystal = wire_item(game, "minecraft:end_crystal", 1);
@@ -827,7 +827,7 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
             );
 
             // 3. Live view_range without tick + uninterpolated distance check.
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             add_display(
                 game,
                 lp,
@@ -873,11 +873,10 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
             );
 
             // Moving display: distance uses uninterpolated `position`, not `previous.lerp(position, 0.0)`.
-            {
-                let d = display(game, 2003);
+            game.with_display_pose(2003, |d| {
                 d.previous = DVec3::new(0.5, 301.62, 0.5);
                 d.position = DVec3::new(2.5, 301.62, 0.5);
-            }
+            });
             normal.clear();
             collect_text_display_geometry(
                 game,
@@ -893,11 +892,10 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
                     .as_bool()
                     .unwrap()
             );
-            {
-                let d = display(game, 2003);
+            game.with_display_pose(2003, |d| {
                 d.previous = DVec3::new(2.5, 301.62, 0.5);
                 d.position = DVec3::new(0.5, 301.62, 0.5);
-            }
+            });
             normal.clear();
             collect_text_display_geometry(
                 game,
@@ -915,7 +913,7 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
             );
 
             // 4. last_progress must NOT advance during frames where the display is culled.
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             let culled_case = &lc["last_progress_while_culled"];
             add_display(game, lp, 2004, "minecraft:text_display", [0.0; 3], [0.0; 2]);
             sync_display(
@@ -952,7 +950,7 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
             );
             assert!(!normal.is_empty());
             assert_eq!(
-                game.client.text_displays.0[&2004].last_progress.to_bits(),
+                display(game, 2004).render.last_progress.to_bits(),
                 hex_u32(&culled_case["visible_progress_bits"])
             );
             tick_displays(game, lp); // tick 4: culled (camera 100 blocks away)
@@ -978,15 +976,16 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
                 ],
             );
             tick_displays(game, lp);
-            let d = &game.client.text_displays.0[&2004];
+            let d = display(game, 2004);
             let p = d.progress(0.0);
             assert_eq!(
                 p.to_bits(),
                 hex_u32(&culled_case["retarget_progress_0_bits"])
             );
             assert_eq!(
-                d.shown
-                    .blend(&d.from, p)
+                d.render
+                    .shown
+                    .blend(&d.render.from, p)
                     .translation
                     .map(f32::to_bits)
                     .to_vec(),
@@ -994,7 +993,7 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
             );
 
             // 5. Rendering during duration == 0 must return 1.0 without overwriting last_progress.
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             let dur_case = &lc["duration_zero_and_negative"];
             add_display(game, lp, 2005, "minecraft:text_display", [0.0; 3], [0.0; 2]);
             sync_display(
@@ -1029,7 +1028,7 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
                 &mut see_through,
             );
             assert_eq!(
-                game.client.text_displays.0[&2005].last_progress.to_bits(),
+                display(game, 2005).render.last_progress.to_bits(),
                 hex_u32(&dur_case["progress_before_zero_bits"])
             );
             sync_display(game, lp, 2005, &[(9, 1, Value::Int(0))]);
@@ -1054,15 +1053,16 @@ pub(crate) fn run_display_lifecycle_pre_tick_deferred_swap_live_culling_and_cull
                 ],
             );
             tick_displays(game, lp); // tick 5: must start from 0.25 * 8 = 2.0, not 8.0
-            let dz = &game.client.text_displays.0[&2005];
+            let dz = display(game, 2005);
             let p_after = dz.progress(0.0);
             assert_eq!(
                 p_after.to_bits(),
                 hex_u32(&dur_case["progress_after_zero_bits"])
             );
             assert_eq!(
-                dz.shown
-                    .blend(&dz.from, p_after)
+                dz.render
+                    .shown
+                    .blend(&dz.render.from, p_after)
                     .translation
                     .map(f32::to_bits)
                     .to_vec(),
@@ -1100,7 +1100,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
         game.client.settings.entity_distance = 1.0;
 
         // 1. Deterministic insertion order (including ID inversions and shift_remove), matching EntityLookup.byId.
-        game.client.text_displays.0.clear();
+        game.client.display_render.0 = Default::default();
         let initial_ids = [83226, 83191, 83242, 83102, 83249, 83232, 83100, 83250];
         let mut expected_bgs = Vec::new();
         for (idx, &eid) in initial_ids.iter().enumerate() {
@@ -1121,7 +1121,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
             );
         }
         // Removing a middle display must preserve the remaining displays' insertion order.
-        game.client.text_displays.0.shift_remove(&83242);
+        game.remove_display_render(83242);
         expected_bgs.retain(|&(eid, _)| eid != 83242);
         tick_displays(game, lp);
         let (mut normal, mut see_through) = (Vec::new(), Vec::new());
@@ -1159,7 +1159,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
             ("translucent_text_and_bg", "Fade", 0x8000_0000, 128u8 as i8),
         ];
         for (name, text, bg, opacity) in cases {
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             add_display(game, lp, 3001, "minecraft:text_display", [0.0; 3], [0.0; 2]);
             sync_display(
                 game,
@@ -1226,7 +1226,7 @@ pub(crate) fn run_text_display_render_order_solid_split_and_see_through_sort_26_
         }
 
         // 3. See-through per-submit far-to-near sort (stable on ties).
-        game.client.text_displays.0.clear();
+        game.client.display_render.0 = Default::default();
         let st_specs: [(&str, f64, u32); 4] = [
             ("near_2", -2.0, 0xFF00_0001),
             ("tie_first_4", -4.0, 0xFF00_0002),
@@ -1391,7 +1391,7 @@ fn block_display_backface_culling_translucent_pass_and_light_emission_26_3() {
                               id: i32,
                               block: &str|
              -> Vec<Vertex> {
-                game.client.text_displays.0.clear();
+                game.client.display_render.0 = Default::default();
                 game.client.glowing_vertices.borrow_mut().clear();
                 let state = game.pack.assets.registry.default_state(block).unwrap();
                 add_display(
@@ -1579,7 +1579,7 @@ fn display_name_tags_and_fire_block_light_match_vanilla_26_3() {
             );
 
             // 2. Burning display block light = 15 without brightness override; override wins when set.
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             let stone = game
                 .pack
                 .assets
@@ -1738,7 +1738,7 @@ fn section_compiled_and_visible_gates_displays_and_mobs_26_3() {
                 (7003, 340.0, "above_build_height_uncompiled"),
                 (7004, -80.0, "below_build_height_uncompiled"),
             ] {
-                game.client.text_displays.0.clear();
+                game.client.display_render.0 = Default::default();
                 add_display(
                     game,
                     lp,
@@ -1820,7 +1820,7 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
             game.client.posed_rotation = Some((cam_yaw, cam_pitch, 0.0));
             game.client.view.y_rot = cam_yaw;
             game.client.view.x_rot = cam_pitch;
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             add_display(
                 game,
                 lp,
@@ -1911,7 +1911,7 @@ pub(crate) fn run_bold_missing_glyph_displays_and_block_display_83224_match_vani
             .registry
             .default_state("minecraft:lime_concrete")
             .unwrap();
-        game.client.text_displays.0.clear();
+        game.client.display_render.0 = Default::default();
         add_display(game, lp, 83224, "minecraft:block_display", ent_pos, [0.0; 2]);
         sync_display(
             game,
@@ -2114,7 +2114,7 @@ fn set_camera_on_display_and_unbobbed_culling_match_vanilla_26_3() {
                 .unwrap();
             assert_eq!(game.remote_camera_id(), None);
             game.client.camera_type = CameraType::FirstPerson;
-            game.client.text_displays.0.clear();
+            game.client.display_render.0 = Default::default();
             add_display(
                 game,
                 lp,
@@ -2199,30 +2199,35 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         add_display(game, lp, 1, text, [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 1, &[(10, 1, Value::Int(10))]);
         tick_displays(game, lp);
-        display(game, 1).move_to([10.0, 0.0, 0.0], Some((30.0, 0.0)));
+        game.move_display(1, Some([10.0, 0.0, 0.0]), Some((30.0, 0.0)));
         let flags = rel::X | rel::Y | rel::Z | rel::Y_ROT;
         assert_eq!(
-            display(game, 1)
-                .apply_teleport_packet([0.0; 3], 15.0, 0.0, flags)
-                .1,
+            game.with_display_pose(1, |d| d.apply_teleport_packet([0.0; 3], 15.0, 0.0, flags).1)
+                .unwrap(),
             mv["rel_yaw_was_interpolated"].as_bool().unwrap()
         );
         for _ in 0..10 {
             tick_displays(game, lp);
         }
         assert_eq!(
-            display(game, 1).rotation[0].to_bits(),
+            display(game, 1).rotation()[0].to_bits(),
             hex_u32(&mv["rel_yaw_final_yRot_bits"])
         );
 
         add_display(game, lp, 2, text, [1.0, 2.0, 3.0], [10.0, 0.0]);
-        let df = display(game, 2);
-        df.snap_to(DVec3::new(1.0, 2.0, 3.0), 10.0, 5.0);
-        df.previous = DVec3::new(-4.0, -5.0, -6.0);
-        df.old_rotation = [20.0, -10.0];
+        let (df, far_interpolated) = game
+            .with_display_pose(2, |df| {
+                df.snap_to(DVec3::new(1.0, 2.0, 3.0), 10.0, 5.0);
+                df.previous = DVec3::new(-4.0, -5.0, -6.0);
+                df.old_rotation = [20.0, -10.0];
+                let interpolated = df
+                    .apply_teleport_packet([100.0, 0.0, 0.0], 15.0, 0.0, flags)
+                    .1;
+                (*df, interpolated)
+            })
+            .unwrap();
         assert_eq!(
-            df.apply_teleport_packet([100.0, 0.0, 0.0], 15.0, 0.0, flags)
-                .1,
+            far_interpolated,
             mv["far_was_interpolated"].as_bool().unwrap()
         );
         assert_eq!(
@@ -2246,15 +2251,19 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         add_display(game, lp, 3, text, [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 3, &[(10, 1, Value::Int(3))]);
         tick_displays(game, lp);
-        display(game, 3).move_to([0.0; 3], Some((0.0, 7.0)));
+        game.move_display(3, Some([0.0; 3]), Some((0.0, 7.0)));
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 3).rotation[1].to_bits(),
+            display(game, 3).rotation()[1].to_bits(),
             hex_u32(&rot["pitch_0_to_7_tick1_bits"])
         );
         add_display(game, lp, 4, text, [0.0; 3], [0.0; 2]);
-        let dsnap = display(game, 4);
-        dsnap.snap_to(DVec3::ZERO, 400.0, 400.0);
+        let dsnap = game
+            .with_display_pose(4, |d| {
+                d.snap_to(DVec3::ZERO, 400.0, 400.0);
+                *d
+            })
+            .unwrap();
         assert_eq!(
             dsnap.rotation[0].to_bits(),
             hex_u32(&rot["snap_400_yRot_bits"])
@@ -2263,8 +2272,13 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
             dsnap.rotation[1].to_bits(),
             hex_u32(&rot["snap_400_xRot_bits"])
         );
-        dsnap.set_y_rot_raw(f32::NAN);
-        dsnap.set_x_rot_raw(f32::INFINITY);
+        let dsnap = game
+            .with_display_pose(4, |d| {
+                d.set_y_rot(f32::NAN);
+                d.set_x_rot(f32::INFINITY);
+                *d
+            })
+            .unwrap();
         assert_eq!(
             dsnap.rotation[0].to_bits(),
             hex_u32(&rot["nonfinite_retained_yRot_bits"])
@@ -2273,10 +2287,12 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
             dsnap.rotation[1].to_bits(),
             hex_u32(&rot["nonfinite_retained_xRot_bits"])
         );
-        dsnap.snap_to(DVec3::ZERO, 0.0, 0.0);
-        dsnap.old_rotation[0] = 350.0;
+        game.with_display_pose(4, |d| {
+            d.snap_to(DVec3::ZERO, 0.0, 0.0);
+            d.old_rotation[0] = 350.0;
+        });
         assert_eq!(
-            dsnap.rotation_at(1.0)[0].to_bits(),
+            display(game, 4).rotation_at(1.0)[0].to_bits(),
             hex_u32(&rot["getYRot_partial1_bits"])
         );
 
@@ -2284,46 +2300,47 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         add_display(game, lp, 5, text, [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 5, &[(10, 1, Value::Int(4))]);
         tick_displays(game, lp);
-        display(game, 5).move_to([10.0, 0.0, 0.0], Some((0.0, 0.0)));
+        game.move_display(5, Some([10.0, 0.0, 0.0]), Some((0.0, 0.0)));
         tick_displays(game, lp);
         sync_display(game, lp, 5, &[(10, 1, Value::Int(0))]);
         tick_displays(game, lp);
-        display(game, 5).move_to_opt(None, Some((45.0, 0.0)));
+        game.move_display(5, None, Some((45.0, 0.0)));
         assert_eq!(
-            display(game, 5).position.x.to_bits(),
+            display(game, 5).position().x.to_bits(),
             hex_u64(&pm["partial_rot_at_dur0_x_bits"])
         );
         assert_eq!(
-            display(game, 5).rotation[0].to_bits(),
+            display(game, 5).rotation()[0].to_bits(),
             hex_u32(&pm["partial_rot_at_dur0_yRot_bits"])
         );
 
         add_display(game, lp, 6, text, [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 6, &[(10, 1, Value::Int(4))]);
         tick_displays(game, lp);
-        display(game, 6).move_to([4.0, 0.0, 0.0], Some((0.0, 0.0)));
+        game.move_display(6, Some([4.0, 0.0, 0.0]), Some((0.0, 0.0)));
         tick_displays(game, lp);
         sync_display(game, lp, 6, &[(10, 1, Value::Int(-2))]);
-        display(game, 6).move_to([4.0, 0.0, 0.0], Some((0.0, 0.0)));
+        game.move_display(6, Some([4.0, 0.0, 0.0]), Some((0.0, 0.0)));
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 6).position.x.to_bits(),
+            display(game, 6).position().x.to_bits(),
             hex_u64(&pm["repeat_same_target_neg_dur_x_bits"])
         );
 
         add_display(game, lp, 7, text, [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 7, &[(10, 1, Value::Int(4))]);
         tick_displays(game, lp);
-        display(game, 7).move_to([0.0; 3], Some((40.0, 0.0)));
+        game.move_display(7, Some([0.0; 3]), Some((40.0, 0.0)));
         tick_displays(game, lp);
-        display(game, 7).ride(DVec3::new(5.0, 2.0, -1.0));
+        load_column(lp, 0, -1);
+        game.with_display_pose(7, |d| d.ride(DVec3::new(5.0, 2.0, -1.0)));
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 7).position.to_array(),
+            display(game, 7).position().to_array(),
             hex_f64_arr::<3>(&pm["seated_adjust_pos_bits"])
         );
         assert_eq!(
-            display(game, 7).rotation[0].to_bits(),
+            display(game, 7).rotation()[0].to_bits(),
             hex_u32(&pm["seated_adjust_yRot_bits"])
         );
 
@@ -2348,7 +2365,7 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         );
         tick_displays(game, lp);
         assert_eq!(
-            display(game, 8).start,
+            display(game, 8).render.start,
             tx["wrapped_start_tick"].as_i64().unwrap()
         );
         assert_eq!(
@@ -2380,8 +2397,9 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         tick_displays(game, lp);
         sync_display(game, lp, 9, &[(8, 1, Value::Int(0)), (9, 1, Value::Int(4))]);
         tick_displays(game, lp);
-        let dsr = display(game, 9);
-        let sr_p = dsr.calculate_interpolation_progress(0.0);
+        let age = display(game, 9).pose.tick_count;
+        let dsr = game.display_render_mut(9).unwrap();
+        let sr_p = dsr.calculate_interpolation_progress(age, 0.0);
         assert_eq!(
             dsr.eval_render_state(sr_p).shadow_radius.to_bits(),
             hex_u32(&tx["neg_dur_then_start_only_shadow_r_at_0_bits"])
@@ -2432,12 +2450,12 @@ pub(crate) fn run_review_parity_witness_matches_vanilla_26_3() {
         add_display(game, lp, 11, "minecraft:block_display", [0.0; 3], [0.0; 2]);
         sync_display(game, lp, 11, &[(22, 1, Value::Int(0xFF0000))]);
         assert_eq!(
-            display(game, 11).data.glow_color as i64,
+            display(game, 11).glow_color() as i64,
             gl["red"].as_i64().unwrap()
         );
         sync_display(game, lp, 11, &[(22, 1, Value::Int(0x0000FF))]);
         assert_eq!(
-            display(game, 11).data.glow_color as i64,
+            display(game, 11).glow_color() as i64,
             gl["blue"].as_i64().unwrap()
         );
     });

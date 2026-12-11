@@ -61,31 +61,27 @@ impl crate::game::ClientGame<'_> {
             pose.tick_count = pose.tick_count.wrapping_add(1);
         }
     }
-    /// Clears the latched display changes of each replica into its text display and render version.
+    /// Clears the latched display changes of each replica into its display's render state and render version.
     pub(in crate::game) fn consume_display_latches(&mut self) {
-        let latched: Vec<(EntityId, EntityKey)> = self
+        let latched: Vec<EntityKey> = self
             .client
             .replicas
             .iter_wire()
-            .filter_map(|(wire, key, _)| {
+            .filter_map(|(_, key, _)| {
                 self.client
                     .replicas
                     .presentation(key)
                     .is_some_and(|p| p.latches.any())
-                    .then_some((wire, key))
+                    .then_some(key)
             })
             .collect();
-        for (wire, key) in latched {
+        for key in latched {
             let Some(presentation) = self.client.replicas.presentation_mut(key) else {
                 continue;
             };
             let latches = std::mem::take(&mut presentation.latches);
             presentation.render_version = presentation.render_version.wrapping_add(1);
-            if let Some(display) = self.client.text_displays.0.get_mut(&(wire.get() as i32)) {
-                display.start_dirty |= latches.update_start_tick;
-                display.duration_dirty |= latches.update_interpolation_duration;
-                display.dirty |= latches.update_render_state;
-            }
+            self.latch_display(key, latches);
         }
     }
     /// The visit of each entity of the client level whose kind is told no tick: its `Entity.commonTick` counts it here.
@@ -101,16 +97,12 @@ impl crate::game::ClientGame<'_> {
             .client
             .replicas
             .iter_wire()
-            .filter_map(|(wire, key, _)| {
+            .filter_map(|(_, key, _)| {
                 (Some(key) != local
                     && bodies.mobs.get(key).is_none()
                     && bodies.projectiles.get(key).is_none()
                     && bodies.tridents.get(key).is_none()
-                    && !self
-                        .client
-                        .text_displays
-                        .0
-                        .contains_key(&(wire.get() as i32))
+                    && !self.client.display_render.0.contains(key)
                     && (running || frozen_ticking.iter().any(|&(ticking, _)| ticking == key)))
                 .then_some(key)
             })
@@ -866,14 +858,17 @@ impl crate::game::ClientGame<'_> {
                 })
                 .unwrap_or_default()
         };
-        // Mobs, players, projectiles, tridents and text displays count in their own loops; the rest here.
+        // Mobs, players, projectiles, tridents and displays count in their own loops; the rest here.
         self.count_untold_client_ticks(lp, running, &frozen_ticking);
         self.consume_display_latches();
-        self.tick_text_displays(lp, running);
+        self.tick_displays(lp, running);
         if running {
+            let displays = &self.client.display_render.0;
             self.client
                 .replicas
-                .advance_old_poses(&self.client.replica_store.view());
+                .advance_old_poses(&self.client.replica_store.view(), |key| {
+                    displays.contains(key)
+                });
             for i in self.client.interactions.values_mut() {
                 crate::game::client_side::interactions::snapshot_previous(i);
             }
@@ -881,7 +876,8 @@ impl crate::game::ClientGame<'_> {
         } else {
             // ClientLevel.tickPassenger: non-players in a player-bearing passenger tree still tick.
             for &(key, wire) in &frozen_ticking {
-                if let Some(base) = self.replica_base(key)
+                if !self.client.display_render.0.contains(key)
+                    && let Some(base) = self.replica_base(key)
                     && let Some(pose) = self.client.replicas.live_pose_mut(key)
                 {
                     pose.advance_old(&base);
@@ -1354,9 +1350,9 @@ impl crate::game::ClientGame<'_> {
             );
             // LivingEntity.aiStep: the head's own interpolation.
             if let Some(pose) = self.client.replicas.live_pose_mut(key)
-                && let Some(interp) = pose.interp.as_mut()
+                && let Some(head) = pose.head_step.as_mut()
             {
-                let next = interp.step_head(pose.head_yaw);
+                let next = head.step(pose.head_yaw);
                 pose.head_yaw = next;
                 m.head_yaw = next;
             }
@@ -1575,14 +1571,23 @@ impl crate::game::ClientGame<'_> {
                 };
                 // Entity.commonTick: setOldPosAndRot, then the interpolation step toward the server's position.
                 let old = pos;
-                if let Some(l) = self.client.replicas.lerp_mut(key).filter(|l| l.steps > 0) {
-                    let alpha = 1.0 / f64::from(l.steps);
-                    pos = Vec3::new(
-                        pos.x + (l.target[0] - pos.x) * alpha,
-                        pos.y + (l.target[1] - pos.y) * alpha,
-                        pos.z + (l.target[2] - pos.z) * alpha,
-                    );
-                    l.steps -= 1;
+                if let Some(at) = self
+                    .client
+                    .replicas
+                    .live_pose_mut(key)
+                    .and_then(|pose| pose.linear.as_mut())
+                    .and_then(|l| {
+                        l.step(
+                            sunrise_world::stepped_interpolation::PosRot {
+                                position: pos.components(),
+                                yaw: 0.0,
+                                pitch: 0.0,
+                            },
+                            |_| true,
+                        )
+                    })
+                {
+                    pos = Vec3::new(at.position[0], at.position[1], at.position[2]);
                     sections.move_id(wire_id, pos.components());
                 }
                 let before = pos;
@@ -1628,28 +1633,28 @@ impl crate::game::ClientGame<'_> {
                     }
                 }
                 // AbstractInterpolationHandler.applyPredictedMovement: the orb's own move carries the target along while the box at the moved target is free.
-                if let Some(l) = self
-                    .client
-                    .replicas
-                    .lerp_mut(key)
-                    .filter(|l| l.steps > 0 && !first_tick)
+                if !first_tick
+                    && let Some(l) = self
+                        .client
+                        .replicas
+                        .live_pose_mut(key)
+                        .and_then(|pose| pose.linear.as_mut())
+                        .filter(|l| l.active())
                 {
-                    let moved_target = Vec3::new(
-                        l.target[0] + (pos.x - before.x),
-                        l.target[1] + (pos.y - before.y),
-                        l.target[2] + (pos.z - before.z),
+                    l.apply_predicted_movement(
+                        [pos.x - before.x, pos.y - before.y, pos.z - before.z],
+                        |to| {
+                            let mut scene = sunrise_level::collisions::SceneCollisions {
+                                world,
+                                binding: collision,
+                                subject: None,
+                            };
+                            sunrise_level::collisions::no_collision_empty(
+                                &mut scene,
+                                o.bounds_at(Vec3::new(to[0], to[1], to[2])),
+                            )
+                        },
                     );
-                    let mut scene = sunrise_level::collisions::SceneCollisions {
-                        world,
-                        binding: collision,
-                        subject: None,
-                    };
-                    if sunrise_level::collisions::no_collision_empty(
-                        &mut scene,
-                        o.bounds_at(moved_target),
-                    ) {
-                        l.target = moved_target.components();
-                    }
                 }
                 if kept {
                     sections.move_id(wire_id, pos.components());
@@ -1731,59 +1736,89 @@ impl crate::game::ClientGame<'_> {
             let active_lerp_keys: Vec<(i32, EntityKey)> = self
                 .client
                 .replicas
-                .iter_lerps()
-                .filter_map(|(key, l)| {
-                    if l.steps == 0 {
+                .iter_live_poses()
+                .filter_map(|(key, pose)| {
+                    pose.linear.filter(|l| l.active())?;
+                    if self.client.display_render.0.contains(key) {
                         return None;
                     }
                     let wire = self.client.replicas.wire_of_key(key)?;
                     Some((wire.get() as i32, key))
                 })
                 .collect();
+            type TakenLinear = (
+                EntityKey,
+                sunrise_world::linear_interpolation::LinearInterpolation,
+                f32,
+                f32,
+            );
             // LOOKUP
-            let mut lerps: sunrise_level::fast_hash::FxHashMap<i32, (EntityKey, Lerp)> =
+            let mut lerps: sunrise_level::fast_hash::FxHashMap<i32, TakenLinear> =
                 sunrise_level::fast_hash::FxHashMap::default();
             for (wire_id, key) in active_lerp_keys {
-                if let Some(l) = self.client.replicas.remove_lerp(key) {
-                    lerps.insert(wire_id, (key, l));
-                }
+                let Some(l) = self
+                    .client
+                    .replicas
+                    .live_pose_mut(key)
+                    .and_then(|pose| pose.linear.take())
+                else {
+                    continue;
+                };
+                let (yaw, pitch) = self
+                    .replica_base(key)
+                    .map_or((0.0, 0.0), |base| (base.yaw, base.pitch));
+                lerps.insert(wire_id, (key, l, yaw, pitch));
             }
             // Boat yaw eases toward the server's over the same steps as its position, read before `step` counts one off.
-            let turns: HashMap<i32, (f32, u32)> = lerps
+            let turns: HashMap<i32, (f32, f32, u32)> = lerps
                 .iter()
-                .filter_map(|(&id, (_, l))| l.rotation.map(|r| (id, (r.0, l.steps))))
+                .filter_map(|(&id, (_, l, _, _))| {
+                    l.target()
+                        .map(|t| (id, (t.yaw, l.last().yaw, l.remaining())))
+                })
                 .collect();
             // Boats, minecarts, projectiles and the rest ease toward the server's position over three ticks.
             let mut step = |id: u32, at: Vec3| match lerps.get_mut(&(id as i32)) {
-                Some((_, l)) if l.steps > 0 => {
-                    let n = f64::from(l.steps);
-                    l.steps -= 1;
-                    Vec3::new(
-                        at.x + (l.target[0] - at.x) / n,
-                        at.y + (l.target[1] - at.y) / n,
-                        at.z + (l.target[2] - at.z) / n,
+                Some((_, l, yaw, pitch)) => l
+                    .step(
+                        sunrise_world::stepped_interpolation::PosRot {
+                            position: at.components(),
+                            yaw: *yaw,
+                            pitch: *pitch,
+                        },
+                        |_| true,
                     )
-                }
-                _ => at,
+                    .map_or(at, |next| {
+                        Vec3::new(next.position[0], next.position[1], next.position[2])
+                    }),
+                None => at,
             };
             self.tick_remote_objects(
                 lp,
                 &mut step,
                 |id, yaw| {
-                    turns.get(&(id as i32)).map_or(yaw, |&(target, steps)| {
-                        super::super::remote_objects::lerp_yaw_step(yaw, target, steps)
-                    })
+                    turns
+                        .get(&(id as i32))
+                        .map_or(yaw, |&(target_yaw, last_yaw, remaining)| {
+                            let adjusted = target_yaw + (yaw - last_yaw);
+                            let alpha = 1.0 / f64::from(remaining);
+                            (sunrise_core::mth::rot_lerp_f64(
+                                alpha,
+                                f64::from(yaw),
+                                f64::from(adjusted),
+                            ) as f32)
+                                % 360.0
+                        })
                 },
                 |key, _| stepped_carts.contains(&key),
             );
             self.tick_remote_projectiles(lp, &mut step);
             // ORDER-FREE: inserts into disjoint EntityKey slots in ReplicaRegistry.
-            for (key, l) in lerps.into_values() {
-                if l.steps > 0
-                    && self.client.replicas.wire_of_key(key).is_some()
-                    && self.client.replicas.lerp(key).is_none()
+            for (key, l, _, _) in lerps.into_values() {
+                if let Some(pose) = self.client.replicas.live_pose_mut(key)
+                    && pose.linear.is_none()
                 {
-                    self.client.replicas.set_lerp(key, l);
+                    pose.linear = Some(l);
                 }
             }
             // LightningBolt.tick on a client.
@@ -1793,7 +1828,6 @@ impl crate::game::ClientGame<'_> {
                 frozen_ticking.iter().any(|&(ticking, _)| ticking == key)
             });
         }
-        self.client.replicas.prune_finished_lerps();
     }
     /// SteppedInterpolationHandler's step, as the mobs', `LivingEntity.baseTick`'s
     /// tickEffects, and the pick index's move.

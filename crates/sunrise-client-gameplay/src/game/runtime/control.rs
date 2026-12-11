@@ -13,6 +13,7 @@ use sunrise_game_data::Result;
 use sunrise_gameplay_common::game::integrated_link::NO_ANSWER;
 use sunrise_gameplay_common::game::owner_link::{ControlRequest, OwnerRequest};
 use sunrise_items::items::ItemStack;
+use sunrise_sim::store::entity_store::FamilyBody;
 use winit::{event::MouseButton, keyboard::KeyCode};
 
 /// The control protocol's version (`docs/api/stability.md`): before 1.0 an
@@ -1799,14 +1800,23 @@ impl crate::game::ClientGame<'_> {
                     self.client_own_profile_uuid()
                         .and_then(|owner| self.common.hook_status(&lp.common, owner)),
                     json!({
-                        "dragon": lp.common.lv.bodies.dragons.iter().next().map(|(_, d)| json!({
-                            "id": d.id,
-                            "position": [d.position.x, d.position.y, d.position.z],
-                            "health": d.health,
-                            "phase": d.phase.id(),
-                            "death_time": d.death_time,
-                            "strafing": Value::Null,
-                        })),
+                        "dragon": lp.common.lv.bodies.dragons.iter().next().map(|(key, d)| {
+                            let health = self
+                                .client
+                                .replica_store
+                                .view()
+                                .body(key)
+                                .and_then(FamilyBody::health)
+                                .unwrap_or(d.health);
+                            json!({
+                                "id": d.id,
+                                "position": [d.position.x, d.position.y, d.position.z],
+                                "health": health,
+                                "phase": d.phase.id(),
+                                "death_time": d.death_time,
+                                "strafing": Value::Null,
+                            })
+                        }),
                         "players": 0,
                         "crystals": lp.common.lv.bodies.crystals.len(),
                         "crystal_list": lp.common.lv.bodies.crystals.iter().map(|(_, c)| json!({

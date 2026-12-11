@@ -75,6 +75,11 @@ fn spawn_display(game: &mut crate::game::ClientGame<'_>, wire: u32) {
         .client
         .replicas
         .attach(&mut game.client.replica_serials, id, key);
+    game.client.replicas.set_live_pose(
+        key,
+        crate::game::client_side::replicas::LivePose::new(at, 0.0, 0.0),
+    );
+    game.admit_display(key, crate::game::text_displays::Shows::Text);
 }
 
 /// Writes `values` into display `wire`'s replica, as `SynchedEntityData.assignValues` does.
@@ -145,11 +150,6 @@ fn a_packs_text_draws_its_expression_uniforms() {
                 .as_mut()
                 .unwrap()
                 .upload((0, sy, 0), &sunrise_client::mesher::SectionMesh::default());
-            let display = super::text_displays::RemoteTextDisplay::new(
-                super::text_displays::Shows::Text,
-                [0.5, 65.5, 3.5],
-                0.0,
-            );
             spawn_display(game, 1);
             write_display(
                 game,
@@ -162,9 +162,8 @@ fn a_packs_text_draws_its_expression_uniforms() {
                     )),
                 )],
             );
-            game.client.text_displays.0.insert(1, display);
             game.consume_display_latches();
-            game.tick_text_displays(lp, game.clock.runs_normally());
+            game.tick_displays(lp, game.clock.runs_normally());
             // The world text over the frame with the GUI hidden (F1), then the GUI's (F3's text)
             // over it.
             game.client.chat_ui.hide_gui = true;

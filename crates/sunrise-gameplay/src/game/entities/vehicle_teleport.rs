@@ -7,9 +7,10 @@
 use super::actors::ActorRef;
 use super::commands::Target;
 use super::server_travel::TravelCause;
-use super::transfer::{TransferCause, TransferIntent};
+use super::transfer::{RidingTree, TransferCause, TransferIntent};
 use crate::game::ServerGame;
 use mod_api::EntityId;
+use smallvec::SmallVec;
 use sunrise_core::geometry::Vec3;
 pub use sunrise_gameplay::teleport_transition::TeleportMotion;
 pub(in crate::game) use sunrise_gameplay::teleport_transition::{Pose, Transition};
@@ -18,7 +19,7 @@ pub(in crate::game) use sunrise_gameplay::teleport_transition::{
     cart_known_movement_with, passenger_destination,
 };
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::lan::PlayerBodies as _;
+use sunrise_sim::lan::{PlayerBodies as _, player_record::PlayerBody};
 use sunrise_sim::store::{
     base::EntityBase, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
 };
@@ -340,7 +341,7 @@ impl ServerGame<'_> {
             if !game.travel_veto(lp, id, dest_dim, TravelCause::of_transfer(cause)) {
                 return None;
             }
-            Some(game.riding_players(lp, id, Vec3::new(at[0], at[1], at[2])))
+            Some(game.riding_player_landings(lp, id, Vec3::new(at[0], at[1], at[2])))
         });
         let Some(asked) = asked else {
             return Ok(Some(false));
@@ -378,72 +379,54 @@ impl ServerGame<'_> {
         Ok(Some(true))
     }
 
-    /// The server players riding anywhere in the tree under `root` in the level in place, with where each lands when the root goes to `at` and the angles they keep.
-    fn riding_players(
+    /// The connection of server player `body`: the acting one's, else its hub guest's.
+    fn player_conn(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+    ) -> Option<u32> {
+        if self.server_acting_body(lp) == Some(body) {
+            return self.server.players.actor_conn();
+        }
+        let host = self.server.lan.as_ref()?;
+        host.hub
+            .guests
+            .iter()
+            .find(|g| g.player == body.key)
+            .map(|g| g.conn)
+    }
+
+    /// Each server player riding the tree under `root`, with where it lands when the root goes to `at` and the angles it keeps.
+    fn riding_player_landings(
         &self,
         lp: &crate::game::server_side::ServerTurn,
         root: u32,
         at: Vec3,
     ) -> Vec<(u32, [f64; 3], [f32; 2])> {
-        let store = &lp.common.lv.store;
-        let Some(from) = EntityId::new(root)
-            .and_then(|id| store.by_id(id))
-            .and_then(|o| match o {
-                ServerOccupant::Entity(key) => store.base(key),
-                ServerOccupant::Player(_) => None,
-            })
-            .map(|base| base.position())
-        else {
+        let Some(tree) = entity_key(lp, root).and_then(|key| {
+            RidingTree::walk(
+                &lp.common.lv.store,
+                ServerOccupant::Entity(key),
+                Transition::to_level(at, TeleportMotion::Stop, None),
+            )
+        }) else {
             return Vec::new();
         };
-        let tree = self.vehicle_tree_ids(lp, root);
-        let land = |position: [f64; 3]| {
-            let to =
-                passenger_destination(from, at, Vec3::new(position[0], position[1], position[2]));
-            [to.x, to.y, to.z]
-        };
-        let mut players = Vec::new();
-        // A command runs with its source player swapped out of the hub.
-        if self
-            .server_acting_vehicle_id(lp)
-            .is_some_and(|id| tree.contains(&id))
-            && let (Some(conn), Some(player)) = (
-                self.server.players.actor_conn(),
-                lp.common.pl.player.as_ref(),
-            )
-        {
-            players.push((
-                conn,
-                land([player.position.x, player.position.y, player.position.z]),
-                [lp.common.pl.yaw, lp.common.pl.pitch],
-            ));
-        }
-        if let Some(host) = self.server.lan.as_ref() {
-            let records = crate::game::server_side::players::ServerPlayersRef::new(
-                &self.server.players,
-                &lp.common.pl,
-                &lp.pl,
-            );
-            for guest in host
-                .hub
-                .guests
-                .iter()
-                .filter_map(|g| sunrise_sim::lan::GuestRead::of(g, &records))
-            {
-                if Some(guest.conn) != self.server.players.actor_conn()
-                    && self
-                        .server_player_vehicle_id(lp, guest.row.player)
-                        .is_some_and(|id| tree.contains(&id))
-                {
-                    players.push((
-                        guest.conn,
-                        land(guest.position()),
-                        [guest.body.yaw, guest.body.pitch],
-                    ));
-                }
-            }
-        }
-        players
+        let from = tree.nodes()[0].pose.position;
+        tree.nodes()
+            .iter()
+            .filter_map(|node| {
+                let ServerOccupant::Player(body) = node.occupant else {
+                    return None;
+                };
+                let to = passenger_destination(from, at, node.pose.position);
+                Some((
+                    self.player_conn(lp, body)?,
+                    [to.x, to.y, to.z],
+                    node.pose.rotation,
+                ))
+            })
+            .collect()
     }
 
     /// The exact destination admitted at the ingress is still enterable.
@@ -489,125 +472,78 @@ impl ServerGame<'_> {
         }
     }
 
-    /// The riders of `t`, about to be placed at `to`, teleported before it; returns the riding players' connections.
-    pub(in crate::game) fn teleport_riders_first(
+    /// `Entity.teleportSameDimension` for the riders of `root`, deepest first, the root left to the caller's placement; returns the riding players' connections.
+    pub(in crate::game) fn teleport_tree_in_level(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        t: Target,
+        root: Target,
         to: Vec3,
         relative: [bool; 3],
         rotation: Option<[f32; 2]>,
-    ) -> Vec<u32> {
-        let (Some(id), Some(at)) = (entity_target_id(t), self.target_position(lp, t)) else {
-            return Vec::new();
+    ) -> SmallVec<[u32; 2]> {
+        let mut riding = SmallVec::new();
+        let (Some(id), Some(at)) = (entity_target_id(root), self.target_position(lp, root)) else {
+            return riding;
         };
         let from = Pose {
             position: Vec3::new(at[0], at[1], at[2]),
-            rotation: self.target_rotation(lp, t),
+            rotation: self.target_rotation(lp, root),
         };
-        self.teleport_passengers(
-            lp,
-            id,
-            from,
-            Transition::of_command(from, to, relative, rotation),
-        )
-    }
-
-    /// `Entity.teleportSameDimension`'s walk of `vehicle`'s riders, deepest first; returns the players' connections.
-    pub(in crate::game::server_side) fn teleport_passengers(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        vehicle: u32,
-        from: Pose,
-        transition: Transition,
-    ) -> Vec<u32> {
-        struct Frame {
-            id: u32,
-            from: Pose,
-            transition: Transition,
-            riders: std::vec::IntoIter<u32>,
-        }
-        let mut riding = Vec::new();
-        let mut stack = vec![Frame {
-            id: vehicle,
-            from,
-            transition,
-            riders: self.vehicle_passenger_ids(lp, vehicle).into_iter(),
-        }];
-        while let Some(frame) = stack.last_mut() {
-            if let Some(id) = frame.riders.next() {
-                let Some(pose) = self.rider_pose(lp, id) else {
-                    continue;
-                };
-                let transition = frame.transition.for_passenger(frame.from, pose);
-                stack.push(Frame {
-                    id,
-                    from: pose,
-                    transition,
-                    riders: self.vehicle_passenger_ids(lp, id).into_iter(),
-                });
-                continue;
-            }
-            let Some(done) = stack.pop() else { break };
-            self.teleport_riding_players(lp, done.id, done.from, done.transition, &mut riding);
-            if !stack.is_empty() {
-                self.commit_rider(lp, done.id, done.transition);
+        let Some(tree) = entity_key(lp, id).and_then(|key| {
+            RidingTree::walk(
+                &lp.common.lv.store,
+                ServerOccupant::Entity(key),
+                Transition::of_command(from, to, relative, rotation),
+            )
+        }) else {
+            return riding;
+        };
+        for node in tree.post_order().filter(|node| node.parent.is_some()) {
+            match node.occupant {
+                ServerOccupant::Entity(key) => self.carry_entity_rider(lp, key, node.transition),
+                ServerOccupant::Player(body) if self.server_acting_body(lp) == Some(body) => {
+                    self.carry_acting_rider(lp, node.transition, &mut riding);
+                }
+                ServerOccupant::Player(body) => {
+                    self.carry_guest_rider(lp, body, node.transition, &mut riding);
+                }
             }
         }
         riding
     }
 
-    fn rider_pose(&self, lp: &crate::game::server_side::ServerTurn, id: u32) -> Option<Pose> {
-        if let Some((_, m, base)) = self.mob_and_base(lp, id) {
-            return Some(Pose {
-                position: base.position(),
-                rotation: [m.yaw, m.head_pitch],
-            });
-        }
-        let key = entity_key(lp, id)?;
-        let row = lp.common.lv.bodies.general.get(key)?;
-        Some(Pose {
-            position: lp.common.lv.store.base(key)?.position(),
-            rotation: row.rotation,
-        })
-    }
-
     /// `Entity.teleportSetPosition` of one non-player rider, then its section step.
-    fn commit_rider(
+    fn carry_entity_rider(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-        id: u32,
+        key: EntityKey,
         transition: Transition,
     ) {
-        let mut carried = None;
-        if let Some((key, _, base)) = self.mob_and_base(lp, id) {
-            let mut base = *base;
-            if let Some(m) = self.mob_object_mut(lp, id) {
-                let from = base.position();
-                sunrise_sim::mobs::living::teleports::snap_to(
-                    m,
-                    &mut base,
-                    transition.position_for(from),
-                );
-                base.velocity = transition.velocity_for(base.velocity);
-                carried = Some((from, base.position()));
-                if let Some([yaw, pitch]) = transition.rotation_for([m.yaw, m.head_pitch]) {
-                    m.yaw = yaw;
-                    m.body_yaw = yaw;
-                    m.head_yaw = yaw;
-                    m.head_pitch = pitch;
-                    m.previous_yaw = yaw;
-                    m.previous_head_pitch = pitch;
-                    base.yaw = yaw;
-                    base.pitch = pitch;
-                }
+        let Some(mut base) = lp.common.lv.store.base(key).copied() else {
+            return;
+        };
+        let (id, from) = (base.id.get(), base.position());
+        let to = if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            sunrise_sim::mobs::living::teleports::snap_to(
+                m,
+                &mut base,
+                transition.position_for(from),
+            );
+            base.velocity = transition.velocity_for(base.velocity);
+            if let Some([yaw, pitch]) = transition.rotation_for([m.yaw, m.head_pitch]) {
+                m.yaw = yaw;
+                m.body_yaw = yaw;
+                m.head_yaw = yaw;
+                m.head_pitch = pitch;
+                m.previous_yaw = yaw;
+                m.previous_head_pitch = pitch;
+                base.yaw = yaw;
+                base.pitch = pitch;
             }
+            let to = base.position();
             self.commit_base(lp, key, &base);
-        } else if let Some(key) = entity_key(lp, id)
-            && let Some(base) = lp.common.lv.store.base(key).copied()
-            && let Some(row) = lp.common.lv.bodies.general.get_mut(key)
-        {
-            let from = base.position();
+            to
+        } else if let Some(row) = lp.common.lv.bodies.general.get_mut(key) {
             let to = transition.position_for(from);
             row.previous = to;
             if let Some(rotation) = transition.rotation_for(row.rotation) {
@@ -620,126 +556,89 @@ impl ServerGame<'_> {
             if let Some((mut actor, _)) = edit.turn_view(key) {
                 actor.set_velocity(velocity);
             }
-            carried = Some((from, to));
-        }
-        if let Some((from, to)) = carried {
-            self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
-        }
-    }
-
-    /// The players seated on `vehicle` take `transition`: the acting body here (the put-back at the end of `guest_turn` publishes it), the others through the hub.
-    fn teleport_riding_players(
-        &mut self,
-        lp: &mut crate::game::server_side::ServerTurn,
-        vehicle: u32,
-        from: Pose,
-        transition: Transition,
-        riding: &mut Vec<u32>,
-    ) {
-        let acting = self
-            .server
-            .players
-            .actor_conn()
-            .filter(|_| lp.common.pl.player.is_some());
-        if self.server_acting_vehicle_id(lp) == Some(vehicle)
-            && let Some(p) = lp.common.pl.player.as_mut()
-        {
-            let before = p.position;
-            let transition = transition.for_passenger(
-                from,
-                Pose {
-                    position: before,
-                    rotation: [lp.common.pl.yaw, lp.common.pl.pitch],
-                },
-            );
-            p.position = transition.position_for(before);
-            p.velocity = transition.velocity_for(p.velocity);
-            p.teleported = true;
-            p.teleported_delta = transition.delta;
-            self.common.previous_position = p.position;
-            let (to, own) = (p.position, self.own_entity_id(lp));
-            if let Ok(own) = u32::try_from(own) {
-                self.entity_section_step(
-                    lp,
-                    own,
-                    [before.x, before.y, before.z],
-                    [to.x, to.y, to.z],
-                );
-            }
-            if let Some([yaw, pitch]) =
-                transition.rotation_for([lp.common.pl.yaw, lp.common.pl.pitch])
-            {
-                lp.common.pl.yaw = yaw;
-                lp.common.pl.pitch = pitch;
-            }
-        }
-        let Some(host) = self.server.lan.as_ref() else {
+            to
+        } else {
             return;
         };
-        let seated: Vec<bool> = host
-            .hub
-            .guests
-            .iter()
-            .map(|g| self.server_player_vehicle_id(lp, g.player) == Some(vehicle))
-            .collect();
+        self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+    }
+
+    /// The acting player seated in the tree takes `transition`; the put-back at the end of `guest_turn` publishes it.
+    fn carry_acting_rider(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        transition: Transition,
+        riding: &mut SmallVec<[u32; 2]>,
+    ) {
+        let Some(p) = lp.common.pl.player.as_mut() else {
+            return;
+        };
+        let before = p.position;
+        p.position = transition.position_for(before);
+        p.velocity = transition.velocity_for(p.velocity);
+        p.teleported = true;
+        p.teleported_delta = transition.delta;
+        self.common.previous_position = p.position;
+        let (to, own) = (p.position, self.own_entity_id(lp));
+        if let Ok(own) = u32::try_from(own) {
+            self.entity_section_step(lp, own, [before.x, before.y, before.z], [to.x, to.y, to.z]);
+        }
+        if let Some([yaw, pitch]) = transition.rotation_for([lp.common.pl.yaw, lp.common.pl.pitch])
+        {
+            lp.common.pl.yaw = yaw;
+            lp.common.pl.pitch = pitch;
+        }
+        riding.extend(self.server.players.actor_conn());
+    }
+
+    /// A hub guest seated in the tree takes `transition` through the hub.
+    fn carry_guest_rider(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+        transition: Transition,
+        riding: &mut SmallVec<[u32; 2]>,
+    ) {
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
+        let Some(i) = host.hub.guests.iter().position(|g| g.player == body.key) else {
+            return;
+        };
+        let (conn, id) = (host.hub.guests[i].conn, host.hub.guests[i].entity_id as u32);
+        riding.push(conn);
         let mut players = crate::game::server_side::players::ServerPlayers::new(
             &mut self.server.players,
             &mut lp.common.pl,
             &mut lp.pl,
         );
-        let mut steps = Vec::new();
-        for i in 0..host.hub.guests.len() {
-            let conn = host.hub.guests[i].conn;
-            let key = host.hub.guests[i].player;
-            if !seated[i] {
-                continue;
-            }
-            riding.push(conn);
-            if acting == Some(conn) {
-                continue;
-            }
-            let Some(view) = players.body_view(key) else {
-                continue;
-            };
-            let [x, y, z] = view.body.position();
-            let before = Vec3::new(x, y, z);
-            let transition = transition.for_passenger(
-                from,
-                Pose {
-                    position: before,
-                    rotation: [view.yaw, view.pitch],
-                },
-            );
-            if transition.rotation.is_some()
-                && let Some(body) = players.body_parts(key)
-                && let Some([yaw, pitch]) = transition.rotation_for([*body.yaw, *body.pitch])
-            {
-                *body.yaw = yaw;
-                body.presence.head_yaw = yaw;
-                *body.pitch = pitch;
-            }
-            let id = host.hub.guests[i].entity_id as u32;
-            let at = transition.position_for(before);
-            host.hub.teleport_rider(
-                i,
-                [at.x, at.y, at.z],
-                transition.delta,
-                transition.rotation.is_none(),
-                &mut players,
-            );
-            if let Some(mut body) = players.body_parts(key)
-                && let Some(m) = body.body.motion_mut()
-            {
-                m.velocity = transition.velocity_for(m.velocity);
-            }
-            steps.push((id, before, at));
+        let Some(view) = players.body_view(body.key) else {
+            return;
+        };
+        let [x, y, z] = view.body.position();
+        let before = Vec3::new(x, y, z);
+        if transition.rotation.is_some()
+            && let Some(parts) = players.body_parts(body.key)
+            && let Some([yaw, pitch]) = transition.rotation_for([*parts.yaw, *parts.pitch])
+        {
+            *parts.yaw = yaw;
+            parts.presence.head_yaw = yaw;
+            *parts.pitch = pitch;
         }
-        for (id, from, to) in steps {
-            self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
+        let at = transition.position_for(before);
+        host.hub.teleport_rider(
+            i,
+            [at.x, at.y, at.z],
+            transition.delta,
+            transition.rotation.is_none(),
+            &mut players,
+        );
+        if let Some(mut parts) = players.body_parts(body.key)
+            && let Some(m) = parts.body.motion_mut()
+        {
+            m.velocity = transition.velocity_for(m.velocity);
         }
+        self.entity_section_step(lp, id, [x, y, z], [at.x, at.y, at.z]);
     }
 
     /// `Entity.sendTeleportTransitionToPlayers`: every player riding the tree hears the vehicle's written pose and motion.

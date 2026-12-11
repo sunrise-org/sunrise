@@ -10,6 +10,7 @@ use sunrise_sim::pose::Pose;
 use sunrise_sim::store::{
     classes_generated::FishingHookC, key::EntityKey, occupant::ClientOccupant, owner::EntityOwner,
 };
+use sunrise_world::stepped_interpolation::PosRot;
 
 impl crate::game::ClientGame<'_> {
     /// FishingHookRenderer: camera-facing half-block quads centred on each bobber.
@@ -450,7 +451,14 @@ impl crate::game::ClientGame<'_> {
             return;
         };
         hook.previous = position;
-        let stepped = hook.lerp.step(position);
+        let entity = PosRot {
+            position: position.components(),
+            yaw: hook.yaw,
+            pitch: hook.pitch,
+        };
+        let stepped = hook.lerp.step(entity, |_| true).map_or(position, |p| {
+            Vec3::new(p.position[0], p.position[1], p.position[2])
+        });
         let hook_owner = self.client.replicas.hook_owner(key);
         let own = hook_owner.is_none();
         let owner = match hook_owner {
@@ -497,7 +505,8 @@ impl crate::game::ClientGame<'_> {
         self.set_hook_velocity(key, motion);
         hook.state = state;
         hook.ground = ground;
-        hook.lerp.moved(at.subtract(stepped));
+        hook.lerp
+            .apply_predicted_movement(at.subtract(stepped).components(), |_| true);
         lp.common.lv.bodies.hooks.insert(key, hook);
     }
     /// `FishingHook.tick` on a client: expires stale remote hooks and steps all hook replicas.

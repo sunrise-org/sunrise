@@ -123,16 +123,6 @@ pub fn menu_title(tag: &Tag) -> sunrise_game_data::text::Text {
     remote_text(tag).resolve_legacy()
 }
 
-/// Smooth an entity toward a new position over three ticks (InterpolationHandler).
-#[derive(Clone, Copy)]
-/// `LinearInterpolationHandler`'s target: a position and rotation (yRot,
-/// xRot) reached in `steps` ticks.
-pub struct Lerp {
-    pub target: [f64; 3],
-    pub rotation: Option<(f32, f32)>,
-    pub steps: u32,
-}
-
 /// The open menu name of a server's horse inventory, then its chest's
 /// columns (the packet names no `MenuType`).
 pub const MOUNT_MENU: &str = "sunrise:mount";

@@ -736,11 +736,7 @@ impl crate::game::ClientGame<'_> {
             return None;
         }
         Shows::from_kind(self.client.tracked(id)?.0)?;
-        self.client
-            .text_displays
-            .0
-            .get(&id)
-            .map(|d| d.position().to_array())
+        self.display(id).map(|d| d.position().to_array())
     }
 
     pub(in crate::game) fn client_entity_position(
@@ -830,7 +826,16 @@ impl crate::game::ClientGame<'_> {
             Target::Spawner(id) => based!(bodies.ominous_spawners, id),
             Target::Eye(id) => based!(bodies.eyes, id),
             Target::Knot(id) => bodies.knots.get(key(id)?).map(|e| visit(e)),
-            Target::General(id) => based!(bodies.general, id),
+            Target::General(id) => {
+                let row = self
+                    .client
+                    .remote
+                    .as_ref()?
+                    .general
+                    .rows
+                    .get(&(id as i32))?;
+                Some(visit(&RemoteGeneralProjection(row)))
+            }
             Target::DragonPart(id) => {
                 let (key, dragon) = bodies.dragons.iter().next()?;
                 let dragon_id = self.client.replica_store.base(key)?.id.get();
@@ -939,7 +944,25 @@ impl crate::game::ClientGame<'_> {
     }
 
     pub(in crate::game) fn client_has_remote_text_display(&self, id: i32) -> bool {
-        self.client.text_displays.0.contains_key(&id)
+        self.has_display(id)
+    }
+}
+
+/// A remote general row as an entity projection: its interpolated pose and catalog bounds.
+struct RemoteGeneralProjection<'a>(
+    &'a crate::game::client_side::remote_client::general::RemoteGeneral,
+);
+
+impl EntityProjection for RemoteGeneralProjection<'_> {
+    fn projected_position(&self) -> Vec3 {
+        let [x, y, z] = self.0.position;
+        Vec3::new(x, y, z)
+    }
+    fn projected_rotation(&self) -> Option<[f32; 2]> {
+        Some(self.0.rotation)
+    }
+    fn projected_bounds(&self) -> Option<Aabb> {
+        Some(self.0.bounds())
     }
 }
 
