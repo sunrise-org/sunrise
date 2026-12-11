@@ -2112,19 +2112,6 @@ impl ClientState {
         true
     }
 
-    pub(in crate::game) fn set_tracked_position(&mut self, id: i32, position: [f64; 3]) {
-        let Some(key) = self.replicas.key_by_wire_i32(id) else {
-            return;
-        };
-        if self.replicas.is_local_key(key) {
-            return;
-        }
-        if let Some(pose) = self.replicas.live_pose_mut(key) {
-            pose.codec_base =
-                sunrise_core::geometry::Vec3::new(position[0], position[1], position[2]);
-        }
-    }
-
     pub(in crate::game) fn knot_fence_by_wire(&self, id: u32) -> Option<[i32; 3]> {
         let key = self.replicas.key_by_wire(mod_api::EntityId::new(id)?)?;
         let base = self.replica_store.view().base(key)?;

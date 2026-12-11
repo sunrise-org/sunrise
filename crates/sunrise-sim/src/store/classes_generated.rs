@@ -534,7 +534,7 @@ pub const FAMILY_OF: [Family; KIND_COUNT] = [
     Family::Mob,
     Family::Boat,
     Family::Boat,
-    Family::Other,
+    Family::Mob,
     Family::Other,
     Family::Cart,
     Family::Mob,
@@ -45994,7 +45994,7 @@ pub static KINDS: [KindSpec; KIND_COUNT] = [
     KindSpec {
         kind: entity_types::MANNEQUIN,
         id: "minecraft:mannequin",
-        family: Family::Other,
+        family: Family::Mob,
         lineage: &[
             ClassId::Entity,
             ClassId::LivingEntity,

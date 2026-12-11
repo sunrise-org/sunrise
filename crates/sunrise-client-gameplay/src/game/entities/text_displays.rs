@@ -846,9 +846,6 @@ impl ClientGame<'_> {
         let (resolved, interpolated) = self.with_display_pose(id, |pose| {
             pose.apply_teleport_packet(position, yaw, pitch, relatives)
         })?;
-        if self.client.remote.is_some() {
-            self.client.set_tracked_position(id, resolved);
-        }
         if !interpolated {
             self.file_snapped_display(id);
         }

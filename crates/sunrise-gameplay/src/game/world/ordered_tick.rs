@@ -208,9 +208,10 @@ impl crate::game::ServerGame<'_> {
         if !self.native_tick_pre_one(lp, hooks, id, name) {
             return Ok(());
         }
+        // ServerLevel.tickNonPassenger fires Post after any uncanceled Pre, even for an entity removed in its tick; one its Pre removed never ticks.
+        let ticks = lp.common.lv.store.view().is_live(key) && !entity_removed(lp, key);
         let result = self.turn_seam(lp, frame, |game, lp| game.tick_entity_body(lp, key, family));
-        let stored = lp.common.lv.store.view().is_live(key) && !entity_removed(lp, key);
-        if stored {
+        if ticks {
             self.native_tick_post_one(lp, hooks, id, name);
         }
         result

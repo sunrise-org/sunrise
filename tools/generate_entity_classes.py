@@ -1188,10 +1188,12 @@ def classify_family(lineage):
         return "Family::OminousSpawner"
     if "net.minecraft.world.entity.AreaEffectCloud" in lin_set:
         return "Family::Cloud"
+    # Mannequins live as `Species::Mannequin` rows in the mob column, so every family reader looks there.
+    if "net.minecraft.world.entity.decoration.Mannequin" in lin_set:
+        return "Family::Mob"
     other_roots = {
         "net.minecraft.world.entity.Display",
         "net.minecraft.world.entity.Interaction",
-        "net.minecraft.world.entity.decoration.Mannequin",
         "net.minecraft.world.entity.Marker",
         "net.minecraft.world.entity.player.Player",
     }

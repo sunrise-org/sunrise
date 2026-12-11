@@ -537,6 +537,7 @@ mod tests {
             (vt::ARMOR_STAND, Family::ArmorStand),
             (vt::EXPERIENCE_ORB, Family::Orb),
             (vt::ZOMBIE, Family::Mob),
+            (vt::MANNEQUIN, Family::Mob),
         ] {
             assert_eq!(kind_spec(kind).unwrap().family, family);
         }

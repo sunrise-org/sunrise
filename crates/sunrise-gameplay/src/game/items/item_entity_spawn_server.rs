@@ -39,6 +39,14 @@ impl ServerGame<'_> {
         item.pickup_delay = pickup_delay;
         let item = random.state.apply(item);
         let bounds = item.bounds_at(p);
+        // PersistentEntitySectionManager.addEntityUuid: addFreshEntity refuses an item whose UUID the level already holds.
+        if lp.common.lv.store.by_uuid(base.uuid_u128()).is_some() {
+            log::warn!(
+                "UUID of added entity already exists: {}",
+                self.server.next_entity
+            );
+            return velocity;
+        }
         let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,

@@ -4,6 +4,7 @@ use std::{collections::BTreeMap, fmt::Write as _, fs, num::NonZeroI64, path::Pat
 use sunrise_client::{
     assets::Assets,
     blocks::BlockFacts,
+    crafting::Recipes,
     items::{ItemStack, Items},
     mobs::{
         Mob, MobSyncedRef, MobSyncedWork, MobTypes, Species, cube, drops, enderman, gear, raider,
@@ -14,6 +15,7 @@ use sunrise_core::{
     equipment_slot::EquipmentSlot,
     geometry::Vec3,
     identifier::Identifier,
+    position::BlockPos,
     random::{LegacyRandom, RandomSource},
 };
 use sunrise_game_data::tags::{RegistrySource, TagGeneration, TagSources};
@@ -29,12 +31,14 @@ use sunrise_world::{
         LootAbilityTool, LootStackAccess, LootToolAccess,
         access::{
             BlockFacts as LootBlock, BlockPropertyKind, ClockLayout, ClockValues, DamageFacts,
-            EffectFacts, EntityFlagFacts, EntityKindFacts, LootBlockDefinition, LootEffectsRead,
-            LootEntityFacts, LootEntityReads, LootFacts, LootItems, LootNbtRead, LootOps,
-            LootParam, LootSlotSource, LootStreams, ParamSet, SlotRange,
+            EffectFacts, EntityFlagFacts, EntityKindFacts, EnvAttr, EnvValue, HolderSetRef,
+            LevelFacts, LootBlockDefinition, LootEffectsRead, LootEntityFacts, LootEntityReads,
+            LootError, LootFacts, LootItems, LootLevelReads, LootNbtRead, LootOps, LootParam,
+            LootSlotSource, LootStreams, ParamSet, SlotRange, WeatherFacts,
         },
         eval,
     },
+    native_load_context::{LoopContext, LoopSide},
     proof::k_p1::{ProofEffects, ProofReads},
     registry::{BlockRegistry, BlockStateId},
     rows::{BlockRow, EntityTypeRow, RowRegistry},
@@ -283,7 +287,57 @@ impl LootEntityReads for Subject {
 struct Operands<'a> {
     items: &'a Items,
     caps: ItemCaps<'a>,
-    reads: ProofReads,
+    reads: SmeltingReads<'a>,
+}
+
+/// The proof level's reads with `furnace_smelt`'s `RecipeType.SMELTING` lookup over the vanilla recipes.
+struct SmeltingReads<'a> {
+    inner: ProofReads,
+    recipes: &'a Recipes,
+    context: &'a LoopContext,
+}
+
+impl LootLevelReads for SmeltingReads<'_> {
+    fn level(&self) -> LevelFacts<'_> {
+        self.inner.level()
+    }
+    fn clocks(&self) -> &ClockValues {
+        self.inner.clocks()
+    }
+    fn weather(&self) -> WeatherFacts {
+        self.inner.weather()
+    }
+    fn block(&self, at: BlockPos) -> LootBlock<'_> {
+        self.inner.block(at)
+    }
+    fn biome_in(&self, at: BlockPos, set: HolderSetRef) -> bool {
+        self.inner.biome_in(at, set)
+    }
+    fn env(&self, attr: EnvAttr, at: Vec3) -> EnvValue {
+        self.inner.env(attr, at)
+    }
+    fn storage(&self, id: &Identifier) -> Option<&dyn LootNbtRead> {
+        self.inner.storage(id)
+    }
+    fn score(&self, holder: &str, objective: &str) -> Option<i32> {
+        self.inner.score(holder, objective)
+    }
+    fn smelting_result(
+        &self,
+        input: &dyn LootStackAccess,
+    ) -> Result<Option<(Identifier, i32)>, LootError> {
+        let stack = ItemStack::new(LootToolAccess::item_id(input), 1);
+        let Some(recipe) = self
+            .recipes
+            .cook(self.context, "minecraft:smelting", &stack)
+        else {
+            return Ok(None);
+        };
+        let id = Identifier::parse(&recipe.result.item).map_err(|error| {
+            LootError::Effect(format!("furnace_smelt: smelting result id: {error:?}"))
+        })?;
+        Ok(Some((id, recipe.result.count as i32)))
+    }
 }
 
 impl Operands<'_> {
@@ -625,10 +679,21 @@ pub fn main() -> sunrise_client::Result<()> {
     let layout = ClockLayout::builtin();
     let totals: Arc<[i64]> = layout.ids().map(|_| 0).collect();
     let clocks = ClockValues::new(layout, totals).map_err(|error| format!("{error:?}"))?;
+    let recipes = Recipes::load(
+        root,
+        &block_items,
+        &sunrise_world::loot::PackOverlay::NONE,
+        &crate::test_resources::server_load(),
+    )?;
+    let loop_context = crate::test_resources::loop_context(LoopSide::Server);
     let ops = Operands {
         items: &block_items,
         caps: ItemCaps::new(&block_items, &registries),
-        reads: ProofReads::new(clocks),
+        reads: SmeltingReads {
+            inner: ProofReads::new(clocks),
+            recipes: &recipes,
+            context: &loop_context,
+        },
     };
     // The stand-in level's random (RandomSource.create(0)), never reset.
     let mut level_random = LegacyRandom::new(0);
