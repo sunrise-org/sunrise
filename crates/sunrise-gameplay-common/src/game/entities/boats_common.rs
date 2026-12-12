@@ -1180,7 +1180,7 @@ impl Boat {
             &self.entity_type(),
             base.position(),
             base.velocity,
-            [self.yaw, self.pitch],
+            [base.yaw, base.pitch],
             (self.ground.on_ground, self.fall_distance),
             base.uuid,
             raw,

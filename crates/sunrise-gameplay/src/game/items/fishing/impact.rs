@@ -27,6 +27,7 @@ impl crate::game::ServerGame<'_> {
             velocity,
             (h.yaw, h.pitch),
             h.ground.on_ground,
+            h.fall_distance,
         );
         lp.common.lv.bodies.hooks.insert(key, h);
         let canceled = self.native_separate_projectile_impact(

@@ -33,7 +33,7 @@ use sunrise_core::mth::wrap_degrees_f32 as wrap_degrees;
 use sunrise_core::random::LegacyRandom;
 use sunrise_protocol::ids::play::clientbound as ids;
 use sunrise_protocol::{
-    entity_data::{Particle, ParticleData, Particles, Value},
+    entity_data::{Particle, ParticleData, Particles, Value, serializer},
     packets::play::{self, Clientbound as C, Serverbound as S},
     text::{literal, translatable},
 };
@@ -3427,8 +3427,14 @@ impl Hub {
         self.entity_out = outs;
         self.send_view_entities(lvl, views);
         drop(send_span);
-        for &i in &placed {
+        let drained = self.levels[lvl].entities.drained_dirty();
+        for (&i, state) in placed.iter().zip(self.track_guest_states.as_slice()) {
+            let drained_skin = drained.contains(&self.guests[i].entity_id)
+                && state.dirty_meta.iter().any(|entry| entry.index == 16);
             let sync_vel = self.guests.update(i, |g| {
+                if drained_skin {
+                    g.sent_model_customisation = g.info.model_customisation;
+                }
                 let sync = g.sync_velocity;
                 g.needs_sync = false;
                 g.sync_velocity = false;
@@ -3630,25 +3636,10 @@ impl Hub {
 
     // ---- per-player state ------------------------------------------------
 
-    /// ServerPlayer.doTick: health, food, experience and the inventory menu.
-    fn sync_player_state(&mut self, i: usize, players: &mut impl PlayerProgress) {
-        let first_tick = self.guests[i].sent_health.is_none();
-        let entity_id = self.guests[i].entity_id;
-        let after_first_batch = {
-            let g = &self.guests[i];
-            g.unacknowledged > 0 || g.max_unacknowledged > 1
-        };
+    /// Updates a guest's `PlayerEntity` live synced metadata slots from current body and client info.
+    fn sync_guest_live_metadata(&mut self, i: usize, players: &mut impl PlayerProgress) {
         let (_, mut body, progress, mode) = players.all(self.guests[i].player).expect(NO_RECORD);
         let progress = progress.as_ref();
-        // The first tick's attribute instances wait for the first chunk batch (#5560).
-        if let Some(m) = body
-            .body
-            .motion_mut()
-            .filter(|_| !first_tick && after_first_batch)
-        {
-            let values = super::attributes::take_dirty(&mut m.attributes);
-            self.stash_player_attribute_dirt(entity_id, values);
-        }
         let effect_meta = self.player_effect_meta(
             &self.guests[i],
             progress,
@@ -3679,6 +3670,28 @@ impl Hub {
         if let Some(entity) = body.body.entity_mut() {
             entity.sync_live_metadata(&input);
         }
+    }
+
+    /// ServerPlayer.doTick: health, food, experience and the inventory menu.
+    fn sync_player_state(&mut self, i: usize, players: &mut impl PlayerProgress) {
+        let first_tick = self.guests[i].sent_health.is_none();
+        let entity_id = self.guests[i].entity_id;
+        let after_first_batch = {
+            let g = &self.guests[i];
+            g.unacknowledged > 0 || g.max_unacknowledged > 1
+        };
+        self.sync_guest_live_metadata(i, players);
+        let (_, mut body, progress, _) = players.all(self.guests[i].player).expect(NO_RECORD);
+        let progress = progress.as_ref();
+        // The first tick's attribute instances wait for the first chunk batch (#5560).
+        if let Some(m) = body
+            .body
+            .motion_mut()
+            .filter(|_| !first_tick && after_first_batch)
+        {
+            let values = super::attributes::take_dirty(&mut m.attributes);
+            self.stash_player_attribute_dirt(entity_id, values);
+        }
         let view = body.view();
         let (hp, food, saturation) = (view.body.health(), view.body.food(), view.body.saturation());
         // Sent when the health or the food level changes, or the saturation reaches or leaves zero.
@@ -3696,6 +3709,14 @@ impl Hub {
                     saturation,
                 }));
                 g.sent_health = Some(health);
+            }
+            let bits = g.info.model_customisation;
+            if bits != g.sent_model_customisation {
+                g.sent_model_customisation = bits;
+                g.send(&C::SetEntityData(play::SetEntityData {
+                    id: g.entity_id,
+                    values: vec![(16, serializer::BYTE, Value::Byte(bits as i8))],
+                }));
             }
         });
         if self.guests[i].sent_xp != Some(xp) {
@@ -6421,6 +6442,10 @@ pub(super) mod tests {
                 let mut parts = parts_of(&hub, &mut slab, 0);
                 parts.body.install(|_| body);
                 parts.body.settle(crate::lan::HealthApply::Always);
+                if let Some(entity) = parts.body.entity_mut() {
+                    let g = &hub.guests[0];
+                    entity.sync_client_info(g.info.main_hand, g.info.model_customisation);
+                }
                 *parts.yaw = 15.0;
                 *parts.pitch = 24.0;
                 *parts.known_movement = Vec3::new(2.0, 0.5, 0.0);

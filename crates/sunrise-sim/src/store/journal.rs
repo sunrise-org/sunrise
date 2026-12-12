@@ -7,10 +7,12 @@ use mod_api::EntityId;
 use sunrise_core::{
     LevelKey,
     geometry::{Aabb, Vec3},
+    nbt::Tag,
 };
 
 use super::{
     base::{BaseFlags, RemovalReason},
+    codec::RetainedBranch,
     departures::DepartureMark,
     entity_store::PlayerSyncedBody,
     key::{EntityKey, Occupant},
@@ -87,6 +89,8 @@ pub enum CaptureKey<O: Occupant> {
     UnsyncedBase { key: EntityKey },
     UnsyncedBody { key: EntityKey },
     UnsyncedPlayer { body: PlayerBody },
+    PlayerUnknownNbt { body: PlayerBody },
+    PlayerRetained { body: PlayerBody },
 }
 
 #[derive(Debug)]
@@ -151,6 +155,14 @@ pub enum Inverse<O: Occupant> {
         body: PlayerBody,
         before: UnsyncedPlayerSnapshot,
     },
+    PlayerUnknownNbt {
+        body: PlayerBody,
+        before: Vec<(String, Tag)>,
+    },
+    PlayerRetained {
+        body: PlayerBody,
+        before: Vec<RetainedBranch<EntityId>>,
+    },
     PlayerBodyRegistered {
         body: PlayerBody,
     },
@@ -174,6 +186,10 @@ impl<O: Occupant> Inverse<O> {
             Self::PlayerBaseSnapshot { body, .. } => {
                 Some(CaptureKey::UnsyncedPlayer { body: *body })
             }
+            Self::PlayerUnknownNbt { body, .. } => {
+                Some(CaptureKey::PlayerUnknownNbt { body: *body })
+            }
+            Self::PlayerRetained { body, .. } => Some(CaptureKey::PlayerRetained { body: *body }),
             Self::Spawned { .. }
             | Self::Removed { .. }
             | Self::Moved { .. }
@@ -502,6 +518,45 @@ impl<O: Occupant> LevelJournal<O> {
         }
         self.inverse
             .push(Inverse::PlayerBaseSnapshot { body, before });
+        self.register_capture_in_scope(scope_idx, capture);
+        true
+    }
+
+    pub fn record_player_unknown_nbt(
+        &mut self,
+        body: PlayerBody,
+        before: Vec<(String, Tag)>,
+    ) -> bool {
+        self.flush_pending_tag_undo();
+        let Some(scope_idx) = self.scopes.len().checked_sub(1) else {
+            return false;
+        };
+        let capture = CaptureKey::PlayerUnknownNbt { body };
+        let start = self.scopes[scope_idx].inverse_start;
+        if self.scope_has_captured_in_range(scope_idx, start, capture) {
+            return false;
+        }
+        self.inverse
+            .push(Inverse::PlayerUnknownNbt { body, before });
+        self.register_capture_in_scope(scope_idx, capture);
+        true
+    }
+
+    pub fn record_player_retained(
+        &mut self,
+        body: PlayerBody,
+        before: Vec<RetainedBranch<EntityId>>,
+    ) -> bool {
+        self.flush_pending_tag_undo();
+        let Some(scope_idx) = self.scopes.len().checked_sub(1) else {
+            return false;
+        };
+        let capture = CaptureKey::PlayerRetained { body };
+        let start = self.scopes[scope_idx].inverse_start;
+        if self.scope_has_captured_in_range(scope_idx, start, capture) {
+            return false;
+        }
+        self.inverse.push(Inverse::PlayerRetained { body, before });
         self.register_capture_in_scope(scope_idx, capture);
         true
     }

@@ -173,6 +173,8 @@ pub fn tick_allays(level: &mut impl AllayLevel) {
             e.stack.count -= take;
             if e.stack.count == 0 {
                 level.discard_item(item_key);
+            } else if take > 0 {
+                level.sync_item_stack(item_key);
             }
             if let Some(m) = level.parts().mobs.get_mut(key) {
                 m.extra.point = None;

@@ -202,6 +202,7 @@ pub struct Provenance {
     pub path: OccPath,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RetainedBranch<E> {
     pub id: BranchId,
     pub anchor: Anchor<E>,

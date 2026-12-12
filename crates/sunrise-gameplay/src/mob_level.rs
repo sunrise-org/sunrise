@@ -91,6 +91,8 @@ pub trait MobLevel {
     fn take(&mut self, collector: u32, item_key: EntityKey, item: &ItemEntity);
     /// `Entity.discard` of the dropped item `key`; mods hear it.
     fn discard_item(&mut self, key: EntityKey);
+    /// Mirrors a dropped item's mutated stack into its synced `DATA_ITEM` slot.
+    fn sync_item_stack(&mut self, _key: EntityKey) {}
 }
 
 #[cfg(test)]

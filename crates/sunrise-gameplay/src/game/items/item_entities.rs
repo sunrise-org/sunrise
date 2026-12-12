@@ -552,6 +552,13 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         let server = self.common.is_logical_server();
+        {
+            let mut edit = self.edit_server(lp);
+            let Some((mut actor, _)) = edit.turn_view(key) else {
+                return Ok(());
+            };
+            *actor.tick_count_mut() = actor.tick_count_mut().wrapping_add(1);
+        }
         if server {
             self.merge_orb(lp, key);
             if !body_live(lp, key) {
@@ -586,7 +593,7 @@ impl crate::game::ServerGame<'_> {
                 orb.in_lava_for_base_tick(
                     state.pos,
                     state.vel,
-                    state.ticks,
+                    state.ticks.saturating_sub(1),
                     &lp.common.lv.world,
                     &self.common.res.motion().fluids,
                     &self.common.loop_context,
@@ -631,13 +638,14 @@ impl crate::game::ServerGame<'_> {
             let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) else {
                 return Ok(());
             };
+            let mut orb_ticks = state.ticks.saturating_sub(1);
             let mut orb_base = sunrise_sim::entities::OrbBase {
                 id,
                 pos: &mut state.pos,
                 vel: &mut state.vel,
                 fall_distance: &mut state.fall,
                 fire_ticks: &mut state.fire,
-                tick_count: &mut state.ticks,
+                tick_count: &mut orb_ticks,
             };
             let tick = orb.move_before_fall(
                 motion,
@@ -650,6 +658,7 @@ impl crate::game::ServerGame<'_> {
                 &self.common.res.motion().fluids,
                 &nearby,
             );
+            state.ticks = orb_ticks;
             state.on_ground = orb.ground.on_ground;
             tick
         };

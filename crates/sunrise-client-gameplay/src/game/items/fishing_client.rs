@@ -85,8 +85,19 @@ impl crate::game::ClientGame<'_> {
         lp.common.lv.bodies.hooks.contains(key).then_some(key)
     }
     fn own_hook_position(&self, lp: &crate::game::ClientTurn, alpha: f64) -> Option<glam::DVec3> {
-        let owner = self.client_own_profile_uuid()?;
-        self.hook_position(lp, owner, alpha)
+        let (key, _) = self.own_hook_entry(lp)?;
+        let at = self.client.replica_store.view().base(key)?.position();
+        let old = self
+            .client
+            .replicas
+            .live_pose(key)
+            .map_or(at, |p| p.old_pos);
+        let lerp = |a: f64, b: f64| a + (b - a) * alpha;
+        Some(glam::DVec3::new(
+            lerp(old.x, at.x),
+            lerp(old.y, at.y),
+            lerp(old.z, at.z),
+        ))
     }
     pub(in crate::game) fn discard_own_hook(&mut self, lp: &mut crate::game::ClientTurn) {
         if let Some((_, id)) = self.own_hook_entry(lp) {

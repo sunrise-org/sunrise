@@ -28,7 +28,7 @@ use sunrise_sim::{
         },
     },
     store::{
-        base::EntityBase,
+        base::{BaseFlags, EntityBase, SHARED_FLAG_ON_FIRE},
         classes_generated::{EntityC, ExperienceOrbC},
         codec::{
             Anchor, BASE_KNOWN_KEYS, NESTED_TOP, NodeOutcome, Occurrence, PlanRoot, PlanState,
@@ -47,6 +47,7 @@ use sunrise_sim::{
 
 use crate::game::{
     ServerGame,
+    deflect::with_flag,
     server_side::{ServerTurn, persist::ChunkKey},
 };
 
@@ -1022,11 +1023,19 @@ impl ServerGame<'_> {
             Family::Mob => self.sync_and_drain_mob(lp, key),
             Family::Item => self.sync_item_slots(lp, key, true),
             Family::Orb => {
+                let on_fire = lp.common.lv.store.base(key).is_some_and(|b| {
+                    b.fire_ticks > 0 || b.flags.contains(BaseFlags::HAS_VISUAL_FIRE)
+                });
                 let _ = self.with_synced(lp, key, |s, bodies| {
                     let Some(orb) = bodies.orbs.get(key) else {
                         return;
                     };
                     if let Some(mut view) = FamilySynced::<_, EntityC>::of(s) {
+                        let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                        let _ = view.set(
+                            EntityC::DATA_SHARED_FLAGS_ID,
+                            with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
+                        );
                         let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, orb.air);
                         let _ = view.set(EntityC::DATA_NO_GRAVITY, orb.no_gravity);
                     }

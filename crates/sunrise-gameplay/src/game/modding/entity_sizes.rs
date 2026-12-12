@@ -50,13 +50,28 @@ impl ServerGame<'_> {
                 continue;
             };
             let (pose, vanilla, previous) = (m.pose(), m.vanilla_dims(), m.size_answer);
-            let Some(id) = lp.common.lv.store.base(key).map(|base| base.id.get()) else {
+            let Some((id, at)) = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .map(|base| (base.id.get(), base.position()))
+            else {
                 continue;
             };
             if let Some(answer) = self.ask_entity_size(lp, id, pose, vanilla, previous)
                 && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
             {
                 m.size_answer = Some(answer);
+                let (width, height, eye) = m.dims();
+                let bounds = m.bounds_at(at);
+                self.edit_server(lp).set_bounds(
+                    ServerOccupant::Entity(key),
+                    width as f32,
+                    height as f32,
+                    eye as f32,
+                    bounds,
+                );
             }
         }
     }
@@ -100,6 +115,15 @@ impl ServerGame<'_> {
                 && let Some(e) = lp.common.lv.bodies.others.get_mut(key)
             {
                 e.size_answer = Some(answer);
+                if let Some(bounds) = e.display_marker_or_interaction_bounds() {
+                    self.edit_server(lp).set_bounds(
+                        ServerOccupant::Entity(key),
+                        0.0,
+                        0.0,
+                        0.0,
+                        bounds,
+                    );
+                }
             }
         }
         let keys: Vec<EntityKey> = lp
@@ -123,6 +147,9 @@ impl ServerGame<'_> {
                 && let Some(c) = lp.common.lv.bodies.crystals.get_mut(key)
             {
                 c.size_answer = Some(answer);
+                let bounds = c.bounds();
+                self.edit_server(lp)
+                    .set_bounds(ServerOccupant::Entity(key), 0.0, 0.0, 0.0, bounds);
             }
         }
     }

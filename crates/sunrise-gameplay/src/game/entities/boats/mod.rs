@@ -4,6 +4,7 @@ pub(in crate::game) mod below_world;
 use super::InteractTarget;
 use super::actors::ActorRef;
 use super::boat_leads::boat_key_by_id;
+use crate::game::deflect::with_flag;
 use crate::game::server_side::lan_entities::commit_next_entity_id;
 use std::sync::Arc;
 use sunrise_core::nbt::Tag;
@@ -20,7 +21,7 @@ use sunrise_items::{blocks::Fluid, items::ItemStack};
 use sunrise_sim::entities::Movement;
 use sunrise_sim::motion::RiddenBoat;
 use sunrise_sim::store::{
-    base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase},
+    base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, SHARED_FLAG_ON_FIRE},
     classes_generated::{AbstractBoatC, EntityC, VehicleEntityC},
     cold::ColdBase,
     entity_store::{FamilyBody, ServerEdit},
@@ -33,10 +34,18 @@ fn write_boat_slots(edit: &mut ServerEdit<'_>, bodies: &LevelBodies, key: Entity
     let Some(b) = bodies.boats.get(key) else {
         return;
     };
+    let on_fire = edit
+        .base(key)
+        .is_some_and(|base| base.fire_ticks > 0 || base.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
     let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
         return;
     };
     if let Some(mut view) = synced.view::<EntityC>() {
+        let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+        let _ = view.set(
+            EntityC::DATA_SHARED_FLAGS_ID,
+            with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
+        );
         let _ = view.set(EntityC::DATA_TICKS_FROZEN, b.ticks_frozen);
         let _ = view.set(EntityC::DATA_NO_GRAVITY, b.no_gravity);
     }

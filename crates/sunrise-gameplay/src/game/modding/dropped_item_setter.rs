@@ -23,6 +23,7 @@ impl ServerGame<'_> {
                 .get_mut(key)
                 .expect("live item entity key")
                 .stack = stack;
+            self.sync_item_slots(lp, key, true);
         }
         true
     }

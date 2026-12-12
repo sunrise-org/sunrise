@@ -44,10 +44,18 @@ impl crate::game::ServerGame<'_> {
                 let Some(key) = entity_key_of(&lv.store, id) else {
                     return false;
                 };
+                let cold_random = lv
+                    .store
+                    .cold(key)
+                    .and_then(|c| c.random.as_ref())
+                    .map(|r| (r.state(), r.cached_gaussian()));
                 let (Some(base), Some(mob)) = (lv.store.base(key), lv.bodies.mobs.get_mut(key))
                 else {
                     return false;
                 };
+                if let Some(state) = cold_random {
+                    mob.random = sunrise_core::random::LegacyRandom::from(state);
+                }
                 // Own random, effective fire immunity, sound outbox, then clearFire.
                 mob.extinguish_fire(base);
                 let fire_ticks = mob.fire_ticks;

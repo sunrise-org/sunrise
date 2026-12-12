@@ -1,5 +1,6 @@
 //! Server-side minecart operations split from common `minecarts.rs`, `minecarts/hit.rs`, and `minecarts/save_lending.rs`.
 use crate::game::ServerGame;
+use crate::game::deflect::with_flag;
 use crate::game::minecarts_server::CartHit;
 use sunrise_core::{geometry::Vec3, random::RandomSource};
 use sunrise_game_data::sound_source::BLOCKS;
@@ -11,6 +12,7 @@ use sunrise_gameplay_common::game::transactions::SaveGateLease;
 use sunrise_items::items::ItemStack;
 use sunrise_level::containers::BlockEntity;
 use sunrise_sim::store::{
+    base::{BaseFlags, SHARED_FLAG_ON_FIRE},
     classes_generated::{
         AbstractMinecartC, EntityC, MinecartCommandBlockC, MinecartFurnaceC, VehicleEntityC,
     },
@@ -90,8 +92,16 @@ fn write_cart_slots(
         return;
     };
     let is_command = c.kind == CartKind::CommandBlock;
+    let on_fire = edit
+        .base(key)
+        .is_some_and(|b| b.fire_ticks > 0 || b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
     if let Some(mut synced) = edit.synced(at) {
         if let Some(mut view) = synced.view::<EntityC>() {
+            let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            let _ = view.set(
+                EntityC::DATA_SHARED_FLAGS_ID,
+                with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
+            );
             let _ = view.set(EntityC::DATA_TICKS_FROZEN, c.ticks_frozen);
             let _ = view.set(EntityC::DATA_NO_GRAVITY, c.no_gravity);
         }

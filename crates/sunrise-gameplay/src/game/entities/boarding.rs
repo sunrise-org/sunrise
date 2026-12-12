@@ -296,6 +296,14 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
         {
             m.extra.passenger = true;
         }
+        if level == self.lp.common.lv.store.instance()
+            && seat == 0
+            && let ServerOccupant::Entity(vkey) = vehicle
+            && self.lp.common.lv.bodies.mobs.contains(vkey)
+        {
+            self.game
+                .refresh_mob_rider(self.lp, vkey, sunrise_sim::sprint::Keys::default());
+        }
         Ok(seat)
     }
 
@@ -312,6 +320,14 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
             && let Some(m) = self.lp.common.lv.bodies.mobs.get_mut(key)
         {
             m.extra.passenger = false;
+        }
+        if level == self.lp.common.lv.store.instance()
+            && left.1 == 0
+            && let ServerOccupant::Entity(vkey) = left.0
+            && self.lp.common.lv.bodies.mobs.contains(vkey)
+        {
+            self.game
+                .refresh_mob_rider(self.lp, vkey, sunrise_sim::sprint::Keys::default());
         }
         Some(left)
     }

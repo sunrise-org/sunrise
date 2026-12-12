@@ -125,6 +125,8 @@ struct OuterFrame {
     key: Option<PlayerKey>,
     level: LevelKey,
     installed: Option<InstalledActor>,
+    posed_rider: Option<u32>,
+    previous_position: sunrise_core::geometry::Vec3,
 }
 
 /// What the inverses restore from.
@@ -183,6 +185,8 @@ impl<'s, 'g> ActorScope<'s, 'g> {
             key: game.server.players.actor(),
             level: LevelKey::of(&lp.common.lv),
             installed: game.server.players.installed(),
+            posed_rider: game.common.posed_rider,
+            previous_position: game.common.previous_position,
         };
         let level = if entry.level == outer.level {
             None
@@ -204,6 +208,10 @@ impl<'s, 'g> ActorScope<'s, 'g> {
                 return Err(ActorRefusal::Turn(TurnRefused::Gone));
             }
         };
+        game.common.posed_rider = lp.pl.posed_rider;
+        let prev = lp.pl.presence.previous_position;
+        game.common.previous_position =
+            sunrise_core::geometry::Vec3::new(prev[0], prev[1], prev[2]);
         game.server.players.install(Some(InstalledActor {
             key: entry.key,
             body: entry.body,
@@ -244,6 +252,8 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         if !whole {
             return Err(ActorRefusal::Turn(TurnRefused::Gone));
         }
+        let posed_rider = game.common.posed_rider;
+        let previous_position = game.common.previous_position;
         Ok(Self {
             game,
             lp,
@@ -256,6 +266,8 @@ impl<'s, 'g> ActorScope<'s, 'g> {
                 key: Some(entry.key),
                 level: here,
                 installed,
+                posed_rider,
+                previous_position,
             },
             staging: Staging::default(),
             faulted: false,
@@ -316,6 +328,9 @@ impl<'s, 'g> ActorScope<'s, 'g> {
         }
         let mut outer_back = false;
         if let Some(ticket) = self.ticket.take() {
+            self.lp.pl.posed_rider = self.game.common.posed_rider;
+            let prev = self.game.common.previous_position;
+            self.lp.pl.presence.previous_position = [prev.x, prev.y, prev.z];
             match self.game.server.players.exit(ticket, self.lp) {
                 Ok(()) => outer_back = true,
                 Err(stranded) => {
@@ -324,6 +339,8 @@ impl<'s, 'g> ActorScope<'s, 'g> {
                     drop(stranded);
                 }
             }
+            self.game.common.posed_rider = self.outer.posed_rider;
+            self.game.common.previous_position = self.outer.previous_position;
         }
         if let Some(token) = self.level.take() {
             self.game.server.levels.0.swap_out(token, self.lp);
@@ -835,6 +852,8 @@ impl crate::game::ServerGame<'_> {
                         lp.pl.sculk_last_health = Default::default();
                         lp.pl.sculk_mount = Default::default();
                         lp.pl.score_recorded = Default::default();
+                        lp.pl.posed_rider = None;
+                        sg.common.posed_rider = None;
                     }
                     // A new body starts with no record of the last combat tracker.
                     if fresh {

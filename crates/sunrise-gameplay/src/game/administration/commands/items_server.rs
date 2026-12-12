@@ -813,19 +813,21 @@ impl crate::game::ServerGame<'_> {
                 body_by_id_mut(&lp.common.lv.store, &mut lp.common.lv.bodies.dragons, *id)
                     .is_some_and(|d| d.equipment.set(*i, stack))
             }
-            Slot::Item(id) => {
-                match body_by_id_mut(&lp.common.lv.store, &mut lp.common.lv.bodies.items, *id) {
-                    Some(entity) => {
-                        // `ItemEntity.setItem`: the stack is the entity's.
-                        match stack.filter(|s| &*s.item != "minecraft:air" && s.count > 0) {
-                            Some(stack) => entity.stack = stack,
-                            None => entity.stack = ItemStack::new("minecraft:air", 0),
-                        }
-                        true
+            Slot::Item(id) => match entity_key_of(&lp.common.lv.store, *id) {
+                Some(key) => {
+                    let Some(entity) = lp.common.lv.bodies.items.get_mut(key) else {
+                        return false;
+                    };
+                    // `ItemEntity.setItem`: the stack is the entity's.
+                    match stack.filter(|s| &*s.item != "minecraft:air" && s.count > 0) {
+                        Some(stack) => entity.stack = stack,
+                        None => entity.stack = ItemStack::new("minecraft:air", 0),
                     }
-                    None => false,
+                    self.sync_item_slots(lp, key, true);
+                    true
                 }
-            }
+                None => false,
+            },
             Slot::Frame(id) => match entity_key_of(&lp.common.lv.store, *id) {
                 Some(key) if lp.common.lv.bodies.item_frames.contains(key) => {
                     self.set_frame_item(lp, key, stack);

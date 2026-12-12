@@ -5,6 +5,7 @@
 use super::InteractTarget;
 use super::entity::Entity;
 use super::paintings::with_invisible;
+use crate::game::deflect::with_flag;
 use crate::game::server_side::creatures_server::borrowed_tick::drain_effect_latches;
 use crate::game::server_side::{
     ServerTurn,
@@ -23,7 +24,7 @@ use sunrise_sim::{
     entities::ArmorStand,
     mobs::Who,
     store::{
-        base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason, SHARED_FLAG_ON_FIRE},
         classes_generated::{ArmorStandC, EntityC, LivingEntityC},
         entity_store::{FamilyBody, ServerEdit},
         family::Family,
@@ -128,12 +129,15 @@ fn write_stand_slots(edit: &mut ServerEdit<'_>, bodies: &mut LevelBodies, key: E
     let (invisible, name_visible, no_gravity) =
         (stand.invisible, stand.name_visible, stand.no_gravity);
     let at = ServerOccupant::Entity(key);
+    let on_fire = edit
+        .base(key)
+        .is_some_and(|b| b.fire_ticks > 0 || b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
     if let Some(mut synced) = edit.synced(at) {
         if let Some(mut view) = synced.view::<EntityC>() {
-            let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            let shared = with_invisible(view.get(EntityC::DATA_SHARED_FLAGS_ID), invisible);
             let _ = view.set(
                 EntityC::DATA_SHARED_FLAGS_ID,
-                with_invisible(shared, invisible),
+                with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
             );
             let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
             let _ = view.set(EntityC::DATA_CUSTOM_NAME, name);
@@ -167,10 +171,18 @@ fn write_stand_vitals(edit: &mut ServerEdit<'_>, bodies: &LevelBodies, key: Enti
         return;
     };
     let (air, health) = (stand.air, stand.health);
+    let on_fire = edit
+        .base(key)
+        .is_some_and(|b| b.fire_ticks > 0 || b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
     let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
         return;
     };
     if let Some(mut view) = synced.view::<EntityC>() {
+        let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+        let _ = view.set(
+            EntityC::DATA_SHARED_FLAGS_ID,
+            with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
+        );
         let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, air);
     }
     if let Some(mut view) = synced.view::<LivingEntityC>() {
@@ -328,7 +340,11 @@ impl crate::game::ServerGame<'_> {
             return;
         };
         let held_health = store.body(key).and_then(FamilyBody::health);
-        if base.synced().air == stand.air && held_health == Some(stand.health) {
+        let on_fire = base.fire_ticks > 0 || base.flags.contains(BaseFlags::HAS_VISUAL_FIRE);
+        if base.synced().air == stand.air
+            && held_health == Some(stand.health)
+            && base.synced().shared_flag(SHARED_FLAG_ON_FIRE) == on_fire
+        {
             return;
         }
         self.edit_server_with_bodies(lp, |edit, bodies| write_stand_vitals(edit, bodies, key));
@@ -1678,6 +1694,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     map.remove(&"TicksFrozen".into());
                 }
+                self.sync_stand_vitals(lp, key);
             }
             return false;
         }

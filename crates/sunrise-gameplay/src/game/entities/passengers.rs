@@ -274,6 +274,22 @@ impl ServerGame<'_> {
                 actor.set_on_ground(false);
             }
         }
+        drop(edit);
+        for &(rider, at) in placements {
+            let ServerOccupant::Entity(key) = rider else {
+                continue;
+            };
+            let bodies = &mut lp.common.lv.bodies;
+            if let Some(other) = bodies.others.get_mut(key) {
+                other.position = at;
+            } else if let Some(crystal) = bodies.crystals.get_mut(key) {
+                crystal.position = at;
+            } else if let Some(cloud) = bodies.clouds.get_mut(key) {
+                cloud.at = [at.x, at.y, at.z];
+            } else if let Some(dragon) = bodies.dragons.get_mut(key) {
+                dragon.position = at;
+            }
+        }
     }
 
     /// `SkeletonHorse.customServerAiStep` and `SkeletonTrapGoal`: a trap horse lasts fifteen minutes and a player within ten blocks springs it.

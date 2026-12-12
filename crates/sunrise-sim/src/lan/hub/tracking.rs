@@ -357,7 +357,15 @@ impl Hub {
             self.sync_containers(level, ctx.world, players)
         });
         self.sync_hidden(&*players);
-        if publish_players || !ctx.entities.is_empty() {
+        for i in 0..self.guests.len() {
+            if self.here(level, &self.guests[i]) {
+                self.sync_guest_live_metadata(i, players);
+            }
+        }
+        let should_track = store_pass.is_some()
+            || (!self.levels[level].store_backed && publish_players)
+            || !ctx.entities.is_empty();
+        if should_track {
             crate::spans::time("lan_track_entities", || {
                 if let Some((store, rest)) = store_pass {
                     self.track_store_level(

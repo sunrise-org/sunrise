@@ -76,13 +76,7 @@ impl ServerGame<'_> {
                 return true;
             }
             self.break_leash(lp, id, true, false);
-            let was_empty = lp
-                .common
-                .lv
-                .bodies
-                .mobs
-                .get(key)
-                .is_some_and(|m| m.rider.is_none());
+            let was_empty = aboard == 0;
             // addPassenger: the rider is not standing on top, so no still timeout.
             if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                 m.extra.counter = 0;

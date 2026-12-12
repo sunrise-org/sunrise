@@ -89,4 +89,7 @@ impl MobLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn discard_item(&mut self, key: EntityKey) {
         self.g.remove_dropped(&mut *self.lp, key);
     }
+    fn sync_item_stack(&mut self, key: EntityKey) {
+        self.g.sync_item_slots(&mut *self.lp, key, true);
+    }
 }

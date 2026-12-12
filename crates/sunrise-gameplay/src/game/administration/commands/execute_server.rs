@@ -333,12 +333,43 @@ impl crate::game::ServerGame<'_> {
                 }
                 passengers
             }
-            Some("controller") => match entity {
-                Target::Mob(id) if mob_row(lp, id).is_some_and(|(m, _)| m.rider.is_some()) => {
-                    vec![Target::Player]
-                }
-                _ => Vec::new(),
-            },
+            Some("controller") => {
+                let vehicle = match entity {
+                    Target::Mob(id) | Target::Boat(id) | Target::Cart(id) => {
+                        self.level_occupant(lp, id)
+                    }
+                    _ => None,
+                };
+                vehicle
+                    .and_then(|v| {
+                        self.with_ride_facts(lp, |facts, graph| {
+                            facts.controlling_occupant(graph, v)
+                        })
+                    })
+                    .and_then(|controller| match controller {
+                        sunrise_sim::store::occupant::ServerOccupant::Player(body) => {
+                            let guest_conn = self.server.lan.as_ref().and_then(|host| {
+                                host.hub
+                                    .guests
+                                    .iter()
+                                    .find(|g| g.player == body.key)
+                                    .map(|g| g.conn)
+                            });
+                            match guest_conn {
+                                Some(conn) if self.server.players.actor_conn() != Some(conn) => {
+                                    Some(Target::Guest(conn))
+                                }
+                                _ => Some(Target::Player),
+                            }
+                        }
+                        sunrise_sim::store::occupant::ServerOccupant::Entity(key) => {
+                            entity_id_of(&lp.common.lv.store, key)
+                                .and_then(|id| self.level_entity(lp, id as i32))
+                        }
+                    })
+                    .into_iter()
+                    .collect()
+            }
             Some("target") | Some("attacker") => {
                 let attacker = c.literals.last().is_some_and(|l| l == "attacker");
                 match entity {

@@ -49,13 +49,16 @@ impl ServerGame<'_> {
         key: EntityKey,
         stack: ItemStack,
     ) {
-        let (item, kept) = self.journal_item_fields(lp, key);
-        if let Some(kept) = kept {
-            kept.stack
-                .get_or_insert_with(|| (item.stack.clone(), item.stack_revision));
+        {
+            let (item, kept) = self.journal_item_fields(lp, key);
+            if let Some(kept) = kept {
+                kept.stack
+                    .get_or_insert_with(|| (item.stack.clone(), item.stack_revision));
+            }
+            item.stack = stack;
+            item.stack_revision = item.stack_revision.wrapping_add(1);
         }
-        item.stack = stack;
-        item.stack_revision = item.stack_revision.wrapping_add(1);
+        self.sync_item_slots(lp, key, true);
     }
 
     /// Lend an item in the active level and the first-write journal of its innermost open frame.

@@ -10,7 +10,7 @@ use sunrise_gameplay_common::game::general::{
     nbt_size, quarantined_kind, read_general_record,
 };
 use sunrise_sim::store::{
-    base::{DEFAULT_MAX_AIR, EntityBase},
+    base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase},
     cold::ColdBase,
     key::EntityKey,
     occupant::ServerOccupant,
@@ -367,6 +367,7 @@ impl crate::game::ServerGame<'_> {
         base.velocity = Vec3::new(x, y, z);
         [base.yaw, base.pitch] = record.rotation;
         base.fall_distance = record.fall_distance;
+        base.flags.set(BaseFlags::ON_GROUND, record.on_ground);
         let mut row = GeneralRow {
             uuid: record.uuid,
             type_slot: slot,

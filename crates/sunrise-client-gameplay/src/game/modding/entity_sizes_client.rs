@@ -7,6 +7,13 @@ use sunrise_sim::store::classes_generated::kind_spec;
 use sunrise_sim::store::key::EntityKey;
 use sunrise_sim::store::occupant::ClientOccupant;
 
+fn aabb_from_extents((lo, hi): ([f64; 3], [f64; 3])) -> Aabb {
+    Aabb::new(
+        Vec3::new(lo[0], lo[1], lo[2]),
+        Vec3::new(hi[0], hi[1], hi[2]),
+    )
+}
+
 impl ClientGame<'_> {
     /// The replica key of the client copy with wire id `id`.
     fn copy_key(&self, id: u32) -> Option<EntityKey> {
@@ -40,6 +47,163 @@ impl ClientGame<'_> {
         Some((pose, self.client_object_dimensions(lp, id, kind)?, previous))
     }
 
+    fn apply_client_copy_size(
+        &self,
+        lp: &crate::game::ClientTurn,
+        wire: u32,
+        pos: Vec3,
+        vanilla: Aabb,
+        dims: [f32; 3],
+    ) -> (f32, f32, f32, Aabb) {
+        if let Some([w, h, eye]) = self.client_copy_answer(lp, wire) {
+            (
+                w,
+                h,
+                eye,
+                self.client_copy_box_inner(lp, wire, pos, vanilla),
+            )
+        } else {
+            (dims[0], dims[1], dims[2], vanilla)
+        }
+    }
+
+    /// Recomputes and writes `replica_store.bounds` for replica `key` from its live body and `SizeAnswer`.
+    pub(in crate::game) fn refresh_client_replica_bounds(
+        &mut self,
+        lp: &crate::game::ClientTurn,
+        key: EntityKey,
+    ) {
+        let Some(base) = self.client.replica_store.base(key) else {
+            return;
+        };
+        let pos = base.position();
+        let wire = base.id.get();
+        let (width, height, eye, bounds) = if let Some(m) = lp.common.lv.bodies.mobs.get(key) {
+            let (w, h, eye) = m.dims();
+            (w as f32, h as f32, eye as f32, m.bounds_at(pos))
+        } else if let Some(stand) = lp.common.lv.bodies.armor_stands.get(key) {
+            let dims = stand.default_dimensions();
+            let vanilla = if stand.marker {
+                Aabb::new(pos, pos)
+            } else {
+                stand.bounds_at(pos)
+            };
+            self.apply_client_copy_size(lp, wire, pos, vanilla, dims)
+        } else if let Some(p) = lp.common.lv.bodies.paintings.get(key) {
+            let vanilla = aabb_from_extents(p.bounds());
+            let min = vanilla.min_position();
+            let max = vanilla.max_position();
+            let w = (max.x - min.x).max(max.z - min.z) as f32;
+            let h = (max.y - min.y) as f32;
+            self.apply_client_copy_size(lp, wire, pos, vanilla, [w, h, h * 0.85])
+        } else if let Some(f) = lp.common.lv.bodies.item_frames.get(key) {
+            let vanilla = aabb_from_extents(f.bounds());
+            let min = vanilla.min_position();
+            let max = vanilla.max_position();
+            let w = (max.x - min.x).max(max.z - min.z) as f32;
+            let h = (max.y - min.y) as f32;
+            self.apply_client_copy_size(lp, wire, pos, vanilla, [w, h, h * 0.85])
+        } else if let Some(radius) = lp
+            .common
+            .lv
+            .bodies
+            .clouds
+            .get(key)
+            .map(|c| c.radius)
+            .or_else(|| {
+                self.client
+                    .remote_clouds
+                    .iter()
+                    .find(|c| c.id == wire)
+                    .map(|c| c.radius)
+            })
+        {
+            let w = radius * 2.0;
+            let half = f64::from(radius);
+            let vanilla = Aabb::new(
+                Vec3::new(pos.x - half, pos.y, pos.z - half),
+                Vec3::new(pos.x + half, pos.y + 0.5, pos.z + half),
+            );
+            self.apply_client_copy_size(lp, wire, pos, vanilla, [w, 0.5, 0.5 * 0.85])
+        } else if lp.common.lv.bodies.crystals.contains(key) {
+            let dims = sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS;
+            let vanilla = Aabb::new(
+                Vec3::new(pos.x - 1.0, pos.y, pos.z - 1.0),
+                Vec3::new(pos.x + 1.0, pos.y + 2.0, pos.z + 1.0),
+            );
+            let answer = self
+                .client
+                .replicas
+                .live_pose(key)
+                .and_then(|p| p.size_answer);
+            let bounds = SizeAnswer::sized_box(answer, dims, pos, vanilla);
+            let [w, h, eye] = answer
+                .and_then(|a| a.size.filter(|_| a.vanilla == dims))
+                .unwrap_or(dims);
+            (w, h, eye, bounds)
+        } else if let Some(i) = self.client.interactions.get(&(wire as i32)) {
+            let vanilla = i.bounds();
+            let dims = [i.width, i.height, i.eye_height()];
+            self.apply_client_copy_size(lp, wire, i.position, vanilla, dims)
+        } else if let Some(body) = self
+            .client
+            .replica_store
+            .body(key)
+            .and_then(sunrise_sim::store::entity_store::FamilyBody::display_body)
+        {
+            let slots = body.display();
+            let (w, h) = (slots.data_width_id, slots.data_height_id);
+            let vanilla = if w > 0.0 && h > 0.0 {
+                let half = f64::from(w) * 0.5;
+                Aabb::new(
+                    Vec3::new(pos.x - half, pos.y, pos.z - half),
+                    Vec3::new(pos.x + half, pos.y + f64::from(h), pos.z + half),
+                )
+            } else {
+                Aabb::new(pos, pos)
+            };
+            self.apply_client_copy_size(lp, wire, pos, vanilla, [w, h, h * 0.85])
+        } else {
+            let Some(current) = self.client.replica_store.bounds(key) else {
+                return;
+            };
+            let vanilla_dims = self
+                .copy_kind(key)
+                .and_then(|kind| self.client_object_dimensions(lp, wire, kind));
+            let (w, h, eye) = if let Some([w, h, eye]) = self.client_copy_answer(lp, wire) {
+                (w, h, eye)
+            } else if let Some([w, h, eye]) = vanilla_dims {
+                (w, h, eye)
+            } else {
+                let min = current.min_position();
+                let max = current.max_position();
+                let w = (max.x - min.x).max(max.z - min.z) as f32;
+                let h = (max.y - min.y) as f32;
+                (w, h, h * 0.85)
+            };
+            let bounds = if self.client_copy_answer(lp, wire).is_some() {
+                self.client_copy_box_inner(lp, wire, pos, current)
+            } else if let Some([vw, vh, _]) = vanilla_dims {
+                let half = f64::from(vw / 2.0);
+                let bottom = current.min_position().y;
+                Aabb::new(
+                    Vec3::new(pos.x - half, bottom, pos.z - half),
+                    Vec3::new(pos.x + half, bottom + f64::from(vh), pos.z + half),
+                )
+            } else {
+                current
+            };
+            (w, h, eye, bounds)
+        };
+        self.client.replica_store.edit().set_bounds(
+            ClientOccupant(key),
+            width,
+            height,
+            eye,
+            bounds,
+        );
+    }
+
     pub(in crate::game::client_side) fn set_client_copy_size(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -51,20 +215,10 @@ impl ClientGame<'_> {
         };
         if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
             m.size_answer = Some(answer);
-            // `refreshDimensions` ends in `setBoundingBox(makeBoundingBox())` with the size it took.
-            if let Some(position) = self.client.replica_store.base(key).map(|b| b.position()) {
-                let (width, height, eye) = m.dims();
-                self.client.replica_store.edit().set_bounds(
-                    ClientOccupant(key),
-                    width as f32,
-                    height as f32,
-                    eye as f32,
-                    m.bounds_at(position),
-                );
-            }
         } else if let Some(row) = self.client.replicas.live_pose_mut(key) {
             row.size_answer = Some(answer);
         }
+        self.refresh_client_replica_bounds(lp, key);
     }
 
     /// `refreshDimensions` on a client's copy `id` of a server entity.

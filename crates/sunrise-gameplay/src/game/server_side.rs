@@ -1128,6 +1128,11 @@ pub struct ServerState {
     pub players: players::Players,
     /// Console body leases in force (`with_console_body`).
     pub(in crate::game) console_lease_depth: u32,
+    /// Released departures buffered per level instance so deferred or unwinding drains keep the suffix. // LOOKUP
+    pub(in crate::game) pending_departures: std::collections::BTreeMap<
+        u64,
+        std::collections::VecDeque<sunrise_sim::store::departures::DepartureEvent>,
+    >,
     pub be_anims: sunrise_level::block_entity_ticks::BlockEntityTicks,
     pub settings: sunrise_level::sim_settings::SimSettings,
     pub(in crate::game) profile: crate::game::server_side::profile_capture_server::ServerProfile,
@@ -1565,6 +1570,8 @@ pub struct ServerPlayer {
     pub adv_unlocked: Vec<String>,
     /// Enchantment attribute modifiers on the player: (attribute, id, amount, operation).
     pub potion_enchant_modifiers: Vec<(String, String, f64, String)>,
+    /// The mount entity id whose seat last posed this player (`position_rider`).
+    pub(in crate::game) posed_rider: Option<u32>,
 }
 
 impl ServerPlayer {
@@ -1745,6 +1752,7 @@ impl ServerState {
             adv_changed: Default::default(),
             adv_unlocked: Default::default(),
             potion_enchant_modifiers: Default::default(),
+            posed_rider: None,
         });
         let server = Box::new(Self {
             wind_bursts,
@@ -1895,6 +1903,7 @@ impl ServerState {
             profile_resolver,
             players: players::Players::new(),
             console_lease_depth: 0,
+            pending_departures: std::collections::BTreeMap::new(),
         });
         (server, lv, pl)
     }

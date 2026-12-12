@@ -716,6 +716,19 @@ fn sync_mob_turn(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mob, work: Optio
         flags.set(BaseFlags::IN_LAVA, m.fluids.in_lava);
         flags.set(BaseFlags::NO_PHYSICS, m.no_physics);
     }
+    if let Some(pos) = edit.base(key).map(|base| base.position()) {
+        let bounds = m.bounds_at(pos);
+        if edit.store().bounds(key) != Some(bounds) {
+            let (width, height, eye) = m.dims();
+            edit.set_bounds(
+                ServerOccupant::Entity(key),
+                width as f32,
+                height as f32,
+                eye as f32,
+                bounds,
+            );
+        }
+    }
     let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
         return;
     };
@@ -1560,6 +1573,33 @@ impl crate::game::ServerGame<'_> {
         if !lp.common.lv.bodies.mobs.contains(key) {
             return Ok(());
         }
+        let has_passengers = !lp
+            .common
+            .lv
+            .store
+            .riding()
+            .passengers_of(ServerOccupant::Entity(key))
+            .is_empty();
+        let existing_rider = lp.common.lv.bodies.mobs.get(key).and_then(|m| m.rider);
+        if has_passengers || existing_rider.is_some() {
+            let host_keys = existing_rider.filter(|r| !r.client).map_or_else(
+                sunrise_sim::sprint::Keys::default,
+                |r| sunrise_sim::sprint::Keys {
+                    forward: r.forward > 0.0,
+                    backward: r.forward < 0.0,
+                    left: r.strafe > 0.0,
+                    right: r.strafe < 0.0,
+                    jump: r.jumping,
+                    shift: r.sneak,
+                    sprint: r.sprint,
+                    analog: Some([r.strafe, r.forward]),
+                },
+            );
+            let rider = self.controller_rider(lp, id, host_keys);
+            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                m.rider = rider;
+            }
+        }
         let level_id = lp.common.lv.dim().id();
         let entries = self.common.is_logical_server();
         if entries && self.mob_has_tick_enchantments(lp, key) {
@@ -2027,16 +2067,35 @@ impl crate::game::ServerGame<'_> {
             .row(key)
             .and_then(|r| {
                 sunrise_sim::mobs::equine::controlled(r.mob).then(|| {
-                    host_player
-                        .as_ref()
-                        .filter(|p| p.riding_vehicle == Some(id))
-                        .map(|p| p.velocity)
-                        .or_else(|| {
-                            st.guests
+                    let first_player = lp
+                        .common
+                        .lv
+                        .store
+                        .riding()
+                        .passengers_of(ServerOccupant::Entity(key))
+                        .first()
+                        .copied()
+                        .and_then(ServerOccupant::player);
+                    let guest_conn = first_player.and_then(|body| {
+                        self.server.lan.as_ref().and_then(|host| {
+                            host.hub
+                                .guests
                                 .iter()
-                                .find(|(_, p)| p.riding_vehicle == Some(id))
-                                .map(|(_, p)| p.velocity)
+                                .find(|g| g.player == body.key)
+                                .map(|g| g.conn)
                         })
+                    });
+                    match guest_conn {
+                        Some(conn) => st
+                            .guest_slots
+                            .get(&conn)
+                            .and_then(|&slot| st.guests.get(slot))
+                            .map(|(_, p)| p.velocity),
+                        None => host_player
+                            .as_ref()
+                            .filter(|p| p.riding_vehicle == Some(id))
+                            .map(|p| p.velocity),
+                    }
                 })
             })
             .flatten();
@@ -3147,9 +3206,13 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
                     && let Some(at) = self.base().map(|b| b.position().components())
                     && !mob_synced_ref(&self.lp.common.lv.store, self.key)
                         .is_some_and(MobSyncedRef::silent)
-                    && let Some(m) = self.mob_mut()
+                    && let Some(random) = self.lp.common.lv.store.random_mut(self.key)
                 {
-                    let pitch = 2.0 + m.random.next_float() * 0.4;
+                    let pitch = 2.0 + random.next_float() * 0.4;
+                    let state = (random.state(), random.cached_gaussian());
+                    if let Some(m) = self.lp.common.lv.bodies.mobs.get_mut(self.key) {
+                        m.random = sunrise_core::random::LegacyRandom::from(state);
+                    }
                     self.game
                         .server_play_sound("minecraft:entity.generic.burn", at, 0.4, pitch);
                 }

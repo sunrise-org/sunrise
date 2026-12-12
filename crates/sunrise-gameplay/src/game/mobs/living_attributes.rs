@@ -590,10 +590,22 @@ impl ServerGame<'_> {
             // `onAttributeUpdated(SCALE)`: the mob's dimensions follow.
             if name == "minecraft:scale"
                 && let Target::Mob(id) = t
-                && self.live_mob(lp, id).is_some()
-                && let Some(m) = self.mob_object_mut(lp, id)
+                && let Some((key, pos)) = self
+                    .mob_and_base(lp, id)
+                    .filter(|(_, m, base)| !m.removed && !base.is_removed())
+                    .map(|(key, _, base)| (key, base.position()))
+                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
             {
                 sunrise_sim::mobs::finalize::scale_changed(m);
+                let (width, height, eye) = m.dims();
+                let bounds = m.bounds_at(pos);
+                self.edit_server(lp).set_bounds(
+                    sunrise_sim::store::occupant::ServerOccupant::Entity(key),
+                    width as f32,
+                    height as f32,
+                    eye as f32,
+                    bounds,
+                );
             }
         }
         Some(done)

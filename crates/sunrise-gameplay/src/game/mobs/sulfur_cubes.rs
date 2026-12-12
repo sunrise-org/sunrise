@@ -348,18 +348,15 @@ impl ServerGame<'_> {
                 continue;
             }
             self.server_mob_take_item(lp, item_key, &taken_item, id);
-            let emptied = lp
-                .common
-                .lv
-                .bodies
-                .items
-                .get_mut(item_key)
-                .is_some_and(|e| {
-                    e.stack.count -= 1;
-                    e.stack.count == 0
-                });
-            if emptied {
-                self.remove_dropped(lp, item_key);
+            match lp.common.lv.bodies.items.get_mut(item_key).map(|e| {
+                e.stack.count -= 1;
+                e.stack.count
+            }) {
+                Some(0) => {
+                    let _ = self.remove_dropped(lp, item_key);
+                }
+                Some(_) => self.sync_item_slots(lp, item_key, true),
+                None => {}
             }
             if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
                 m.extra.set_body_stack(Some(swallowed.clone()));

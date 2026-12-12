@@ -218,7 +218,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    fn pre_lan_wire_stack(
+    pub(in crate::game) fn pre_lan_wire_stack(
         &self,
         item: &ItemStack,
         stack: &Option<ItemStack>,

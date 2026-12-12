@@ -130,7 +130,14 @@ impl ServerGame<'_> {
             return false;
         }
         let sneaking = self.server_acting_sneak(lp);
-        let (baby, tamed, vehicle) = (m.is_baby(), m.extra.tame, m.rider.is_some());
+        let vehicle = !lp
+            .common
+            .lv
+            .store
+            .riding()
+            .passengers_of(sunrise_sim::store::occupant::ServerOccupant::Entity(key))
+            .is_empty();
+        let (baby, tamed) = (m.is_baby(), m.extra.tame);
         let open_inventory = !baby && tamed && sneaking;
         if !vehicle && !open_inventory && !item.is_empty() {
             if m.kind.food.iter().any(|f| f == item) {

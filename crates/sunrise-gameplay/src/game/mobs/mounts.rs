@@ -11,7 +11,7 @@ use sunrise_core::{
     random::RandomSource,
 };
 use sunrise_gameplay_common::game::{item_abilities::ability, mounts_common::steering_item};
-use sunrise_sim::lan::PlayerBodies;
+use sunrise_sim::lan::{PlayerBodies, PlayerRecords};
 use sunrise_sim::store::{
     base::EntityBase, key::EntityKey, occupant::ServerOccupant, riding::RidingGraph,
 };
@@ -73,7 +73,6 @@ pub fn dismounts_underwater(tags: &EntityTypeTags, mount: &Mob) -> bool {
 }
 
 /// `AbstractHorse.onPlayerJump`: the pending scale a jump bar of `power` (0 to 100) stands for.
-#[allow(dead_code)]
 pub(in crate::game) fn jump_scale(power: u8) -> f32 {
     if power >= 90 {
         1.0
@@ -211,19 +210,27 @@ impl ServerGame<'_> {
         self.latch_riding_jump_actor(lp, rider, vehicle, power)
     }
 
-    /// The input of the player controlling mount `vehicle`, read live for the mount's own turn inside that player's scope.
-    #[allow(dead_code)]
-    pub(in crate::game) fn controller_rider(
+    fn build_rider(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         vehicle: u32,
         host_keys: Keys,
+        consume_jump: bool,
     ) -> Option<equine::Rider> {
-        let occupant = self.level_occupant(lp, vehicle)?;
-        let controller = self.with_ride_facts(lp, |facts, graph| {
-            facts.controlling_occupant(graph, occupant)
-        })?;
-        let body = controller.player()?;
+        let key = self.mob_key_by_id(lp, vehicle)?;
+        if !mob_synced_ref(&lp.common.lv.store, key).is_some_and(|s| s.alive()) {
+            return None;
+        }
+        let body = lp
+            .common
+            .lv
+            .store
+            .riding()
+            .passengers_of(ServerOccupant::Entity(key))
+            .first()
+            .copied()
+            .and_then(ServerOccupant::player)?;
+        let species = lp.common.lv.bodies.mobs.get(key)?.species();
         let guest = self.server.lan.as_ref().and_then(|h| {
             h.hub
                 .guests
@@ -231,46 +238,88 @@ impl ServerGame<'_> {
                 .find(|g| g.player == body.key)
                 .map(|g| (g.input, g.player))
         });
-        let (keys, yaw, pitch, sprint, client) = {
+        let (keys, yaw, pitch, sprint, steer, client) = {
             let players = crate::game::server_side::players::ServerPlayersRef::new(
                 &self.server.players,
                 &lp.common.pl,
                 &lp.pl,
             );
             match guest {
-                Some((input, key)) => {
-                    let view = players.body_view(key)?;
+                Some((input, player_key)) => {
+                    let view = players.body_view(player_key)?;
                     let keys = crate::game::lan_vehicles::input_keys(input);
+                    let (main, off) = players
+                        .view(player_key)
+                        .map(|p| {
+                            (
+                                p.main_hand().map(|s| s.item.as_ref()),
+                                p.items.offhand.as_ref().map(|s| s.item.as_ref()),
+                            )
+                        })
+                        .unwrap_or((None, None));
+                    let steer = steering_item(species, main, off);
                     (
                         keys,
                         view.yaw,
                         view.pitch,
                         keys.sprint || view.body.sprinting(),
+                        steer,
                         true,
                     )
                 }
-                None => (
-                    host_keys,
-                    lp.common.pl.yaw,
-                    lp.common.pl.pitch,
-                    host_keys.sprint || self.server_acting_sprint(lp),
-                    false,
-                ),
+                None => {
+                    let (main, off) = players
+                        .view(body.key)
+                        .map(|p| {
+                            (
+                                p.main_hand().map(|s| s.item.as_ref()),
+                                p.items.offhand.as_ref().map(|s| s.item.as_ref()),
+                            )
+                        })
+                        .unwrap_or_else(|| {
+                            (
+                                self.common.held(&lp.common).map(|s| s.item.as_ref()),
+                                lp.common.pl.offhand.as_ref().map(|s| s.item.as_ref()),
+                            )
+                        });
+                    let (yaw, pitch, sprinting) = players
+                        .body_view(body.key)
+                        .map(|view| (view.yaw, view.pitch, view.body.sprinting()))
+                        .unwrap_or_else(|| {
+                            (
+                                lp.common.pl.yaw,
+                                lp.common.pl.pitch,
+                                self.server_acting_sprint(lp),
+                            )
+                        });
+                    let steer = steering_item(species, main, off);
+                    (
+                        host_keys,
+                        yaw,
+                        pitch,
+                        host_keys.sprint || sprinting,
+                        steer,
+                        false,
+                    )
+                }
             }
         };
-        let jump = self
-            .level_actor(lp, vehicle)
-            .and_then(|v| self.take_riding_jump_actor(lp, v))
-            .map_or(0.0, jump_scale);
-        let key = self.mob_key_by_id(lp, vehicle)?;
-        let steer = steering_item(
-            lp.common.lv.bodies.mobs.get(key)?.species(),
-            self.common.held(&lp.common).map(|s| s.item.as_ref()),
-            lp.common.pl.offhand.as_ref().map(|s| s.item.as_ref()),
-        );
+        let jump = if consume_jump {
+            self.level_actor(lp, vehicle)
+                .and_then(|v| self.take_riding_jump_actor(lp, v))
+                .map_or(0.0, jump_scale)
+        } else {
+            0.0
+        };
+        let [strafe, forward] = keys.analog.unwrap_or_else(|| {
+            [
+                f32::from(u8::from(keys.left)) - f32::from(u8::from(keys.right)),
+                f32::from(u8::from(keys.forward)) - f32::from(u8::from(keys.backward)),
+            ]
+        });
         Some(equine::Rider {
-            strafe: f32::from(u8::from(keys.left)) - f32::from(u8::from(keys.right)),
-            forward: f32::from(u8::from(keys.forward)) - f32::from(u8::from(keys.backward)),
+            strafe,
+            forward,
             yaw,
             pitch,
             jump,
@@ -280,6 +329,36 @@ impl ServerGame<'_> {
             sneak: keys.shift,
             client,
         })
+    }
+
+    /// The input of the player riding mount `vehicle`, read live for the mount's own turn.
+    pub(in crate::game) fn controller_rider(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        vehicle: u32,
+        host_keys: Keys,
+    ) -> Option<equine::Rider> {
+        self.build_rider(lp, vehicle, host_keys, true)
+    }
+
+    /// Refreshes `Mob::rider` for `key` without consuming any latched riding jump.
+    pub(in crate::game) fn refresh_mob_rider(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        host_keys: Keys,
+    ) {
+        let rider = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .filter(|b| !b.is_removed())
+            .map(|b| b.id.get())
+            .and_then(|id| self.build_rider(lp, id, host_keys, false));
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            m.rider = rider;
+        }
     }
 
     /// `FoodOnAStickItem.use` while riding: boost the mount, wear the stick.
@@ -789,30 +868,39 @@ impl ServerGame<'_> {
                 && self.rider_eyes_in_water(lp))
         {
             self.dismount_mount(lp);
-            if lp.common.lv.store.riding().vehicle_of(me) != Some(direct) || !mount_alive(&*lp) {
+            if !mount_alive(&*lp) {
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    m.rider = None;
+                }
+                return true;
+            }
+            if lp.common.lv.store.riding().vehicle_of(me) != Some(direct) {
                 return true;
             }
         }
         let controls = self.with_ride_facts(lp, |facts, graph| {
             facts.controlling_occupant(graph, direct) == Some(me)
         });
-        if !controls {
-            return true;
+        if controls {
+            // LocalPlayer.aiStep: the riding jump charges while space is held, and the mount spends it on its own turn.
+            let saddled_jumpable = lp.common.lv.bodies.mobs.get(key).is_some_and(|m| {
+                m.extra.saddled()
+                    && sunrise_gameplay_common::game::mounts_common::jumps(m.species())
+            });
+            let jump = sunrise_gameplay_common::game::mounts_common::charge_mount_jump_state(
+                &mut lp.common.pl.mount,
+                saddled_jumpable,
+                keys,
+            );
+            if jump > 0.0
+                && let Some(rider) = self.acting_player_actor(lp)
+                && let Some(vehicle) = self.level_actor(lp, id)
+            {
+                self.latch_riding_jump_actor(lp, rider, vehicle, jump_power(jump));
+            }
         }
-        // LocalPlayer.aiStep: the riding jump charges while space is held, and the mount spends it on its own turn.
-        let saddled_jumpable = lp.common.lv.bodies.mobs.get(key).is_some_and(|m| {
-            m.extra.saddled() && sunrise_gameplay_common::game::mounts_common::jumps(m.species())
-        });
-        let jump = sunrise_gameplay_common::game::mounts_common::charge_mount_jump_state(
-            &mut lp.common.pl.mount,
-            saddled_jumpable,
-            keys,
-        );
-        if jump > 0.0
-            && let Some(rider) = self.acting_player_actor(lp)
-            && let Some(vehicle) = self.level_actor(lp, id)
-        {
-            self.latch_riding_jump_actor(lp, rider, vehicle, jump_power(jump));
+        if lp.common.lv.store.riding().passengers_of(direct).first() == Some(&me) {
+            self.refresh_mob_rider(lp, key, keys);
         }
         true
     }

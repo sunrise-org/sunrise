@@ -235,6 +235,7 @@ impl ServerGame<'_> {
                         continue;
                     };
                     m.extinguish_fire(base);
+                    self.write_back_mob(lp, key, None);
                 }
             }
         }

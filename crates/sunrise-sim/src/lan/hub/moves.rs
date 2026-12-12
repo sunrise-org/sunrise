@@ -471,9 +471,19 @@ impl Hub {
                 }
                 S::ClientInformation(info) => {
                     let effective = effective_view_distance(self.config.view_distance);
-                    let (was_hat, hat, uuid) = self.guests.update(i, |g| {
+                    let (
+                        was_hat,
+                        hat,
+                        uuid,
+                        old_main_hand,
+                        new_main_hand,
+                        old_skin_parts,
+                        new_skin_parts,
+                    ) = self.guests.update(i, |g| {
                         // PlayerModelPart.HAT (bit 6): the tab list shows the hat layer.
                         let was_hat = g.info.model_customisation & 0x40 != 0;
+                        let old_main_hand = g.info.main_hand;
+                        let old_skin_parts = g.info.model_customisation;
                         g.view_distance = i32::from(info.view_distance).clamp(2, effective);
                         let old_info = self.mods_loaded.then(|| Box::new(g.info.clone()));
                         g.info = info;
@@ -483,8 +493,25 @@ impl Hub {
                         }
                         g.view_dirty = true;
                         let hat = g.info.model_customisation & 0x40 != 0;
-                        (was_hat, hat, g.uuid)
+                        (
+                            was_hat,
+                            hat,
+                            g.uuid,
+                            old_main_hand,
+                            g.info.main_hand,
+                            old_skin_parts,
+                            g.info.model_customisation,
+                        )
                     });
+                    let mut body = players.body_parts(self.guests[i].player).expect(NO_RECORD);
+                    if let Some(entity) = body.body.entity_mut() {
+                        entity.apply_client_info(
+                            new_main_hand,
+                            new_main_hand != old_main_hand,
+                            new_skin_parts,
+                            new_skin_parts != old_skin_parts,
+                        );
+                    }
                     // ServerGamePacketListenerImpl.handleClientInformation: UPDATE_HAT to everyone.
                     if hat != was_hat {
                         self.broadcast(&C::PlayerInfoUpdate(play::PlayerInfoUpdate {

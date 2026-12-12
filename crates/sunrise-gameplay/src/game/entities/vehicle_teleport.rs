@@ -18,10 +18,11 @@ use sunrise_gameplay::teleport_transition::{absolute_pitch, is_horse};
 pub(in crate::game) use sunrise_gameplay::teleport_transition::{
     cart_known_movement_with, passenger_destination,
 };
+use sunrise_gameplay_common::game::native_entity_refs_common::store_family;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
 use sunrise_sim::lan::{PlayerBodies as _, player_record::PlayerBody};
 use sunrise_sim::store::{
-    base::EntityBase, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
+    base::EntityBase, family::Family, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
 };
 
 /// The store key of the live entity wire id `id` names in the installed level.
@@ -577,15 +578,164 @@ impl ServerGame<'_> {
         });
         let to = if let Some(to) = moved_mob {
             to
-        } else if let Some(row) = lp.common.lv.bodies.general.get_mut(key) {
+        } else {
             let to = transition.position_for(from);
-            row.previous = to;
             let angles = transition.rotation_for([base.yaw, base.pitch]);
-            if let Some(rotation) = angles {
-                row.rotation = rotation;
-            }
-            row.previous_rotation = row.rotation;
             let velocity = transition.velocity_for(base.velocity);
+            let bodies = &mut lp.common.lv.bodies;
+            match store_family(base.kind) {
+                Some(Family::General) => {
+                    if let Some(row) = bodies.general.get_mut(key) {
+                        row.previous = to;
+                        if let Some(rotation) = angles {
+                            row.rotation = rotation;
+                        }
+                        row.previous_rotation = row.rotation;
+                    }
+                }
+                Some(Family::ArmorStand) => {
+                    if let Some(a) = bodies.armor_stands.get_mut(key) {
+                        a.previous = to;
+                        if let Some([yaw, pitch]) = angles {
+                            a.head_yaw = yaw;
+                            a.previous_head_yaw = yaw;
+                            a.body_yaw = yaw;
+                            a.previous_body_yaw = yaw;
+                            a.previous_yaw = yaw;
+                            a.previous_pitch = pitch;
+                        }
+                    }
+                }
+                Some(Family::Boat) => {
+                    if let Some(b) = bodies.boats.get_mut(key) {
+                        b.previous = to;
+                        b.recorded_moves.clear();
+                        if let Some([yaw, pitch]) = angles {
+                            (b.yaw, b.pitch, b.previous_yaw) = (yaw, pitch, yaw);
+                        }
+                    }
+                }
+                Some(Family::Cart) => {
+                    if let Some(c) = bodies.carts.get_mut(key) {
+                        c.previous = to;
+                        c.recorded_moves.clear();
+                        if let Some([yaw, pitch]) = angles {
+                            (c.yaw, c.pitch, c.previous_yaw, c.previous_pitch) =
+                                (yaw, pitch, yaw, pitch);
+                        }
+                    }
+                }
+                Some(Family::Other) | None => {
+                    if let Some(o) = bodies.others.get_mut(key) {
+                        o.position = to;
+                        if let Some([yaw, pitch]) = angles {
+                            (o.yaw, o.pitch) = (yaw, pitch);
+                        }
+                    }
+                }
+                Some(Family::Item) => {
+                    if let Some(i) = bodies.items.get_mut(key) {
+                        i.previous = to;
+                    }
+                }
+                Some(Family::Orb) => {
+                    if let Some(o) = bodies.orbs.get_mut(key) {
+                        o.previous = to;
+                    }
+                }
+                Some(Family::Tnt) => {
+                    if let Some(tnt) = bodies.tnts.get_mut(key) {
+                        tnt.previous = to;
+                        if let Some(rot) = angles {
+                            tnt.rotation = rot;
+                        }
+                    }
+                }
+                Some(Family::Falling) => {
+                    if let Some(f) = bodies.falling.get_mut(key) {
+                        f.previous = to;
+                        if let Some(rot) = angles {
+                            f.rotation = rot;
+                        }
+                    }
+                }
+                Some(Family::Projectile) => {
+                    if let Some(p) = bodies.projectiles.get_mut(key) {
+                        p.previous = to;
+                        if let Some([yaw, pitch]) = angles {
+                            (p.yaw, p.pitch, p.previous_yaw, p.previous_pitch) =
+                                (yaw, pitch, yaw, pitch);
+                        }
+                    }
+                }
+                Some(Family::Trident) => {
+                    if let Some(t) = bodies.tridents.get_mut(key) {
+                        t.previous = to;
+                        if let Some([yaw, pitch]) = angles {
+                            (t.yaw, t.pitch, t.previous_yaw, t.previous_pitch) =
+                                (yaw, pitch, yaw, pitch);
+                        }
+                    }
+                }
+                Some(Family::Rocket) => {
+                    if let Some(r) = bodies.rockets.get_mut(key) {
+                        r.previous = to;
+                        if let Some(rot) = angles {
+                            r.rotation = rot;
+                            r.previous_rotation = rot;
+                        }
+                    }
+                }
+                Some(Family::Hook) => {
+                    if let Some(h) = bodies.hooks.get_mut(key) {
+                        h.previous = to;
+                        if let Some([yaw, pitch]) = angles {
+                            (h.yaw, h.pitch, h.previous_yaw, h.previous_pitch) =
+                                (yaw, pitch, yaw, pitch);
+                        }
+                    }
+                }
+                Some(Family::Crystal) => {
+                    if let Some(c) = bodies.crystals.get_mut(key) {
+                        c.position = to;
+                        c.previous = to;
+                    }
+                }
+                Some(Family::Cloud) => {
+                    if let Some(c) = bodies.clouds.get_mut(key) {
+                        c.at = [to.x, to.y, to.z];
+                    }
+                }
+                Some(Family::Dragon) => {
+                    if let Some(d) = bodies.dragons.get_mut(key) {
+                        d.position = to;
+                        d.previous = to;
+                        d.velocity = velocity;
+                    }
+                }
+                Some(Family::Cushion) => {
+                    if let Some(c) = bodies.cushions.get_mut(key) {
+                        c.pos = [
+                            to.x.floor() as i32,
+                            to.y.floor() as i32,
+                            to.z.floor() as i32,
+                        ];
+                        if let Some([yaw, _]) = angles {
+                            c.yaw = yaw;
+                        }
+                    }
+                }
+                Some(
+                    Family::Mob
+                    | Family::ItemFrame
+                    | Family::Painting
+                    | Family::Knot
+                    | Family::EyeOfEnder
+                    | Family::Bolt
+                    | Family::Fangs
+                    | Family::OminousSpawner,
+                ) => {}
+            }
             let mut edit = self.edit_server(lp);
             let _ = edit.set_position(ServerOccupant::Entity(key), to);
             if let Some((mut actor, _)) = edit.turn_view(key) {
@@ -595,8 +745,6 @@ impl ServerGame<'_> {
                 actor.set_velocity(velocity);
             }
             to
-        } else {
-            return;
         };
         self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
     }

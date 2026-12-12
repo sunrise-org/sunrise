@@ -1173,6 +1173,10 @@ mod hub_tests {
             resources: &crate::motion::MotionResources,
         ) -> &mut crate::motion::PlayerMotion {
             let entity_id = self.hub.guests[index].entity_id;
+            let (main_hand, skin_parts) = {
+                let g = &self.hub.guests[index];
+                (g.info.main_hand, g.info.model_customisation)
+            };
             let mut parts = self.body(index);
             let [x, y, z] = parts.view().body.position();
             let at = sunrise_core::geometry::Vec3::new(x, y, z);
@@ -1186,6 +1190,9 @@ mod hub_tests {
                 Box::new(body)
             });
             parts.body.settle(crate::lan::HealthApply::Always);
+            if let Some(entity) = parts.body.entity_mut() {
+                entity.sync_client_info(main_hand, skin_parts);
+            }
             parts
                 .body
                 .into_motion_mut()

@@ -778,7 +778,8 @@ impl crate::game::ServerGame<'_> {
                 .block_entities
                 .get(&(gateway[0], gateway[1], gateway[2])),
         );
-        if let Some(c) = job.source_chunk()
+        if lp.common.lv.dim() == Dim::End
+            && let Some(c) = job.source_chunk()
             && !self.common.end.areas.contains(&c)
         {
             self.common.end.areas.push(c);

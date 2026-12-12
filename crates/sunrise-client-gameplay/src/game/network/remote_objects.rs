@@ -18,7 +18,7 @@ use sunrise_sim::store::classes_generated::{ArmorStandC, EntityC, LivingEntityC}
 use sunrise_sim::store::{
     base::{DEFAULT_MAX_AIR, EntityBase},
     classes_generated::{
-        AbstractBoatC, AbstractMinecartC, CushionC, HangingEntityC, ItemFrameC,
+        AbstractBoatC, AbstractMinecartC, CushionC, HangingEntityC, InteractionC, ItemFrameC,
         MinecartCommandBlockC, MinecartFurnaceC, OminousItemSpawnerC, PaintingC, VehicleEntityC,
         kind_spec,
     },
@@ -527,11 +527,21 @@ impl ClientGame<'_> {
         values: &[(u8, i32, Value)],
     ) {
         if self.remote_interaction_data(id, values) {
+            if let Some(key) = self.object_key(id as u32)
+                && values.iter().any(|(index, _, _)| {
+                    *index == EntityC::DATA_POSE.index()
+                        || *index == InteractionC::DATA_WIDTH_ID.index()
+                        || *index == InteractionC::DATA_HEIGHT_ID.index()
+                })
+            {
+                self.refresh_client_replica_bounds(lp, key);
+            }
             return;
         }
         let Some(key) = self.object_key(id as u32) else {
             return;
         };
+        let mut bounds_changed = false;
         for (index, _, value) in values {
             if let Value::Item(stack) = value
                 && *index == OminousItemSpawnerC::DATA_ITEM.index()
@@ -575,6 +585,7 @@ impl ClientGame<'_> {
                 // `HangingEntity.onSyncedDataUpdated` runs `setDirection` again.
                 if let Some([yaw, pitch]) = faced {
                     self.face_hanging(id, yaw, Some(pitch));
+                    bounds_changed = true;
                 }
             } else if let Some(p) = lp.common.lv.bodies.paintings.get_mut(key) {
                 match value {
@@ -583,6 +594,7 @@ impl ClientGame<'_> {
                         if let Some(facing) = painting_facing(*direction) {
                             p.facing = facing;
                             self.face_hanging(id, f32::from(facing) * 90.0, None);
+                            bounds_changed = true;
                         }
                     }
                     // Painting.DATA_PAINTING_VARIANT_ID: the packet decoder resolved the holder.
@@ -600,11 +612,15 @@ impl ClientGame<'_> {
                             v.asset_id.strip_prefix("minecraft:").unwrap_or(&v.asset_id),
                         ));
                         (p.width, p.height) = (v.width, v.height);
+                        bounds_changed = true;
                     }
                     _ => {}
                 }
             } else if let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) {
                 apply_stand_data(a, *index, value);
+                if *index == ArmorStandC::DATA_CLIENT_FLAGS.index() {
+                    bounds_changed = true;
+                }
             } else if let Some(c) = lp.common.lv.bodies.cushions.get_mut(key) {
                 // Cushion.DATA_COLOR (DyeColor, a byte-backed id).
                 if let Value::Id(color) = value
@@ -699,6 +715,9 @@ impl ClientGame<'_> {
                     _ => {}
                 }
             }
+        }
+        if bounds_changed {
+            self.refresh_client_replica_bounds(lp, key);
         }
     }
 

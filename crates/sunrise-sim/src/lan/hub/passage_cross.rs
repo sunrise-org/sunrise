@@ -269,6 +269,10 @@ impl Hub {
             g.load_timeout = super::super::guest::CLIENT_LOADED_TIMEOUT;
             g.loading = true;
             g.sent_health = None;
+            g.sent_model_customisation = 0;
+            if let Some(entity) = body.body.entity_mut() {
+                entity.sync_client_info(g.info.main_hand, g.info.model_customisation);
+            }
             // ServerPlayer.restoreFrom: the game mode again (onUpdateAbilities).
             g.send(&abilities);
             // The new player faces the level's respawn direction (snapTo), or
@@ -439,6 +443,9 @@ impl Hub {
                 *body.pitch = pitch;
             }
             g.place(&mut body, at);
+            if let Some(entity) = body.body.entity_mut() {
+                entity.sync_client_info(g.info.main_hand, g.info.model_customisation);
+            }
         });
         if self.guests[i].placed && !self.guests[i].is_fake() {
             let uuid = self.guests[i].uuid;
@@ -496,6 +503,7 @@ impl Hub {
             // lastSentExp, lastSentHealth and lastSentFood.
             g.sent_health = None;
             g.sent_xp = None;
+            g.sent_model_customisation = 0;
             let (cx, cz) = g.chunk(body);
             g.send(&C::SetChunkCacheCenter(play::SetChunkCacheCenter {
                 x: cx,

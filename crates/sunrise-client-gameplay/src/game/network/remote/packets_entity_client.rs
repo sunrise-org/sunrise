@@ -145,6 +145,7 @@ impl ClientEntityEffects<'_, '_> {
         let (index, _, value) = self.entry;
         self.game
             .native_synched_size(self.lp, self.wire as u32, self.size_before, *index, value);
+        self.game.refresh_client_replica_bounds(self.lp, self.key);
     }
 
     fn local_pose_flags(&mut self, flags: i8) {
@@ -507,20 +508,36 @@ impl ClientEffectBodies<ClientOccupant> for ClientEntityEffects<'_, '_> {
         }
     }
 
+    fn display_update_culling(&mut self, _at: ClientOccupant) {
+        self.forward();
+        self.game.refresh_client_replica_bounds(self.lp, self.key);
+    }
+
+    fn hanging_set_direction(&mut self, _at: ClientOccupant) {
+        self.forward();
+        self.game.refresh_client_replica_bounds(self.lp, self.key);
+    }
+
+    fn hanging_recalculate_bounding_box(&mut self, _at: ClientOccupant) {
+        self.forward();
+        self.game.refresh_client_replica_bounds(self.lp, self.key);
+    }
+
+    fn shulker_rebuild_bounding_box(&mut self, _at: ClientOccupant) {
+        self.forward();
+        self.game.refresh_client_replica_bounds(self.lp, self.key);
+    }
+
     forwarded_effects!(
         mannequin_update_skin,
-        display_update_culling,
         display_set_pos_rot_interp_length,
         armadillo_reset_state_ticks,
         camel_sync_dash_cooldown,
         nautilus_sync_dash_cooldown,
         frog_pose_animations,
         steering_on_synced,
-        hanging_set_direction,
         item_frame_on_item_changed,
-        hanging_recalculate_bounding_box,
         guardian_reset_attack_target,
-        shulker_rebuild_bounding_box,
         breeze_pose_animations,
         sulfur_cube_sync_fuse,
         warden_pose_animations,

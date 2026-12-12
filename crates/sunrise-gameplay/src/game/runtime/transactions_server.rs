@@ -31,8 +31,10 @@ use sunrise_sim::{
     lan::{PlayerData, PlayerPartsRef, PlayerRecords as _, guest::Guest},
     mobs::{Mob, MobSyncedWork},
     store::{
-        base::RemovalReason, classes_generated::LivingEntityC,
-        level_lifetime::LevelRegistryPin as _, occupant::ServerOccupant,
+        base::RemovalReason,
+        classes_generated::{ItemEntityC, LivingEntityC},
+        level_lifetime::LevelRegistryPin as _,
+        occupant::ServerOccupant,
     },
 };
 use sunrise_world::registry::BlockStateId;
@@ -2248,12 +2250,17 @@ impl crate::game::ServerGame<'_> {
         }
         write_restored_health(level, directory, lives, &health);
         let mut velocities = Vec::new();
+        let mut restored_stacks = Vec::new();
         for (key, kept) in journal.item_entities.drain() {
             if let Some(item) = level.bodies.items.get_mut(key) {
                 if let Some(velocity) = kept.velocity {
                     velocities.push((key, velocity));
                 }
+                let stack_restored = kept.stack.is_some();
                 kept.restore(item);
+                if stack_restored {
+                    restored_stacks.push((key, item.stack.clone()));
+                }
             }
         }
         if !velocities.is_empty() {
@@ -2286,6 +2293,33 @@ impl crate::game::ServerGame<'_> {
         for (key, kept) in journal.orbs.drain() {
             if let Some(orb) = level.bodies.orbs.get_mut(key) {
                 (orb.value, orb.count, orb.age) = kept;
+            }
+        }
+        if !restored_stacks.is_empty() {
+            let assigns: Vec<_> = restored_stacks
+                .into_iter()
+                .map(|(item_key, stack)| (item_key, self.display_item_assign(&Some(stack))))
+                .collect();
+            if let Some((PhysicalLevel { level, .. }, directory, lives)) =
+                self.server.levels.0.physical_level_edit(lp, key)
+            {
+                match lives.pin(level.store.lifetime()) {
+                    Ok(pin) => {
+                        let mut edit = level.store.edit_server_direct(directory, pin);
+                        for (item_key, assign) in assigns {
+                            if let Some(mut synced) = edit.synced(ServerOccupant::Entity(item_key))
+                                && let Some(mut view) = synced.view::<ItemEntityC>()
+                            {
+                                view.assign(ItemEntityC::DATA_ITEM, assign);
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        log::error!(
+                            "Sunrise: an aborted transaction could not pin its level to restore item stack: {why}"
+                        );
+                    }
+                }
             }
         }
         out

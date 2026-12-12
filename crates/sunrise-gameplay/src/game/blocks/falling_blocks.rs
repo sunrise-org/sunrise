@@ -1,7 +1,8 @@
 //! Falling block entities (`FallingBlockEntity.tick`): the move (`fall_step`), its landing's end (`finish_falling_step`) and the drop (`drop_falling_block`).
 use super::*;
+use crate::game::deflect::with_flag;
 use sunrise_sim::store::{
-    base::{EntityBase, RemovalReason},
+    base::{BaseFlags, EntityBase, RemovalReason, SHARED_FLAG_ON_FIRE},
     classes_generated::{EntityC, FallingBlockEntityC},
     cold::ColdBase,
     entity_store::FamilyBody,
@@ -81,6 +82,9 @@ impl crate::game::ServerGame<'_> {
         no_gravity: bool,
     ) {
         let mut edit = self.edit_server(lp);
+        let on_fire = edit
+            .base(key)
+            .is_some_and(|b| b.fire_ticks > 0 || b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
         let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
             return;
         };
@@ -88,6 +92,11 @@ impl crate::game::ServerGame<'_> {
             view.set(FallingBlockEntityC::DATA_START_POS, start_pos);
         }
         if let Some(mut view) = synced.view::<EntityC>() {
+            let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            view.set(
+                EntityC::DATA_SHARED_FLAGS_ID,
+                with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
+            );
             view.set(EntityC::DATA_NO_GRAVITY, no_gravity);
         }
     }
@@ -100,10 +109,23 @@ impl crate::game::ServerGame<'_> {
         f: &FallingBlock,
     ) {
         let mut edit = self.edit_server(lp);
+        let on_fire = f.fire_ticks > 0
+            || edit
+                .base(key)
+                .is_some_and(|b| b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
         if let Some((mut actor, _)) = edit.turn_view(key) {
             actor.set_fall_distance(f.fall_distance);
             actor.set_fire_ticks(f.fire_ticks);
             actor.set_on_ground(f.ground.on_ground);
+        }
+        if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+            && let Some(mut view) = synced.view::<EntityC>()
+        {
+            let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            let next = with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire);
+            if next != shared {
+                view.set(EntityC::DATA_SHARED_FLAGS_ID, next);
+            }
         }
     }
 

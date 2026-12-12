@@ -40,17 +40,18 @@ impl ServerGame<'_> {
         }
         let kind_key = mod_api::__private::resolved_entity_type_key(kind);
         self.dispatch_general_tick(lp, kind, kind_key, epoch, id);
-        if let Some((on_ground, no_physics, [yaw, pitch])) = lp
+        if let Some((on_ground, no_physics, [yaw, pitch], fall_distance)) = lp
             .common
             .lv
             .bodies
             .general
             .get(key)
-            .map(|r| (r.on_ground, r.no_physics, r.rotation))
+            .map(|r| (r.on_ground, r.no_physics, r.rotation, r.fall_distance))
             && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
         {
             actor.set_on_ground(on_ground);
             actor.set_rotation(yaw, pitch);
+            actor.set_fall_distance(fall_distance);
             actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
         }
         Ok(())
@@ -98,10 +99,12 @@ impl ServerGame<'_> {
         let on_ground = row.on_ground;
         let no_physics = row.no_physics;
         let [yaw, pitch] = row.rotation;
+        let fall_distance = row.fall_distance;
         if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
             actor.set_velocity(velocity);
             actor.set_on_ground(on_ground);
             actor.set_rotation(yaw, pitch);
+            actor.set_fall_distance(fall_distance);
             actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
             *actor.tick_count_mut() = ticks;
         }

@@ -405,8 +405,10 @@ impl crate::game::ServerGame<'_> {
                 if let Some(key) = entity_key(lp, id)
                     && let Some(slot) = lp.common.lv.bodies.items.get_mut(key)
                 {
+                    let fire_ticks = entity_nbt::fire_ticks_from_nbt(&tag);
+                    let visual_fire = entity_nbt::flag(&tag, "HasVisualFire");
                     new.bob_offset = slot.bob_offset;
-                    new.synced_fire = slot.synced_fire;
+                    new.synced_fire = fire_ticks > 0 || visual_fire;
                     new.attachment_lifetime = std::mem::take(&mut slot.attachment_lifetime);
                     let on_ground = new.ground.on_ground;
                     *slot = new;
@@ -415,7 +417,7 @@ impl crate::game::ServerGame<'_> {
                         [base.yaw, base.pitch] = entity_nbt::rotation(&tag);
                         base.fall_distance =
                             sunrise_sim::save::float(tag.get("fall_distance")).unwrap_or(0.0);
-                        base.fire_ticks = entity_nbt::fire_ticks_from_nbt(&tag);
+                        base.fire_ticks = fire_ticks;
                         base.flags.set(BaseFlags::ON_GROUND, on_ground);
                     });
                 }
@@ -450,6 +452,7 @@ impl crate::game::ServerGame<'_> {
                     new.body_yaw = slot.body_yaw;
                     new.attachment_lifetime = std::mem::take(&mut slot.attachment_lifetime);
                     let on_ground = new.ground.on_ground;
+                    let no_physics = new.no_physics.unwrap_or(new.marker || new.no_gravity);
                     *slot = new;
                     self.write_loaded_base(lp, key, at, |base| {
                         base.velocity = velocity;
@@ -457,6 +460,7 @@ impl crate::game::ServerGame<'_> {
                         base.fall_distance = fall_distance;
                         base.fire_ticks = entity_nbt::fire_ticks_from_nbt(&tag);
                         base.flags.set(BaseFlags::ON_GROUND, on_ground);
+                        base.flags.set(BaseFlags::NO_PHYSICS, no_physics);
                     });
                 }
                 self.merge_portal_cooldown(lp, id, &tag);
@@ -805,8 +809,10 @@ impl crate::game::ServerGame<'_> {
                         .ok_or_else(stale)?;
                     p.fire_ticks = entity_nbt::fire_ticks_from_nbt(&tag);
                     p.has_visual_fire = entity_nbt::flag(&tag, "HasVisualFire");
+                    p.synced_fire = p.fire_ticks > 0 || p.has_visual_fire;
                     if let Some(a) = p.arrow.as_mut() {
                         a.fire_ticks = p.fire_ticks;
+                        a.synced_fire = p.synced_fire;
                     }
                 } else {
                     let thrown_item = shot.kind.is_throwable_item().then(|| {
@@ -833,6 +839,7 @@ impl crate::game::ServerGame<'_> {
                     p.ground.on_ground = entity_nbt::flag(&tag, "OnGround");
                     p.fire_ticks = entity_nbt::fire_ticks_from_nbt(&tag);
                     p.has_visual_fire = entity_nbt::flag(&tag, "HasVisualFire");
+                    p.synced_fire = p.fire_ticks > 0 || p.has_visual_fire;
                     if let Some(item) = thrown_item {
                         p.set_thrown_item(item);
                     }
@@ -1139,6 +1146,10 @@ impl crate::game::ServerGame<'_> {
             if let (Some(from), Some(to)) = (before, self.target_position(lp, t)) {
                 self.entity_section_moved(lp, id, Some(from), to);
             }
+        } else if let Target::Falling(id) = t
+            && let (Some(from), Some(to)) = (before, self.target_position(lp, t))
+        {
+            self.entity_section_moved(lp, id, Some(from), to);
         }
         Ok(())
     }
@@ -1388,11 +1399,12 @@ impl crate::game::ServerGame<'_> {
                 let key = entity_key(lp, id)?;
                 let f = lp.common.lv.bodies.falling.get(key)?.clone();
                 let base = *lp.common.lv.store.base(key)?;
+                let no_gravity = f.no_gravity || base.synced().no_gravity();
                 let (uuid, raw) = match &f.saved {
                     Some(saved) => (saved.0, Some(&saved.1)),
                     None => (self.uuid_for(lp, id), None),
                 };
-                let tag = entity_nbt::falling_block_to_nbt(
+                let tag = entity_nbt::falling_block_to_nbt_with_no_gravity(
                     self.common.state_to_nbt(f.state),
                     base.position(),
                     base.velocity,
@@ -1403,8 +1415,10 @@ impl crate::game::ServerGame<'_> {
                     f.ground.on_ground,
                     f.rotation,
                     uuid,
+                    no_gravity,
                 );
                 let mut tag = crate::game::persist::with_raw(tag, raw);
+                entity_nbt::set_no_gravity_tag(&mut tag, no_gravity);
                 if let Tag::Compound(fields) = &mut tag {
                     // Its simulated fire, not a saved copy's (`with_raw` keeps those).
                     fields.insert("Fire".into(), Tag::Short(f.fire_ticks as i16));
@@ -1416,10 +1430,28 @@ impl crate::game::ServerGame<'_> {
                 let key = entity_key(lp, id)?;
                 let r = lp.common.lv.bodies.rockets.get(key)?;
                 let base = lp.common.lv.store.base(key)?;
+                let owner_uuid = match r.guest {
+                    Some(conn) => self
+                        .server
+                        .lan
+                        .as_ref()
+                        .and_then(|host| {
+                            host.hub
+                                .guests
+                                .iter()
+                                .find(|g| g.conn == conn)
+                                .map(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid))
+                        })
+                        .or_else(|| {
+                            r.owner_ref
+                                .map(|o| sunrise_sim::store::base::u128_to_uuid(o.uuid()))
+                        }),
+                    None => player_uuid,
+                };
                 r.to_nbt(
                     uuid,
                     (base.position(), base.velocity),
-                    player_uuid,
+                    owner_uuid,
                     lp.common.lv.persist.raw.get(&id),
                     self.common.res.items(),
                 )

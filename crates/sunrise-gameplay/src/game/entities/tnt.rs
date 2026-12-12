@@ -2,6 +2,7 @@
 //! power 4, `TntRenderer` swell and white flash, and `TntBlock.useItemOn`
 //! (flint and steel / fire charge).
 use crate::game::ServerGame;
+use crate::game::deflect::with_flag;
 use sunrise_core::{geometry::Vec3, position::BlockPos, random::RandomSource};
 use sunrise_game_data::{Result, text::Text};
 use sunrise_gameplay_common::game::{
@@ -11,7 +12,7 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::lan::playerdata::uuid_ints;
 use sunrise_sim::mobs::Who;
 use sunrise_sim::store::{
-    base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+    base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason, SHARED_FLAG_ON_FIRE},
     classes_generated::{EntityC, PrimedTntC},
     cold::ColdBase,
     key::EntityKey,
@@ -195,9 +196,17 @@ impl ServerGame<'_> {
             .map(|state| SlotBlockState(state.0 as i32));
         let at = ServerOccupant::Entity(key);
         self.edit_server_with_bodies(lp, |edit, _| {
+            let on_fire = edit
+                .base(key)
+                .is_some_and(|b| b.fire_ticks > 0 || b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
             if let Some(mut synced) = edit.synced(at)
                 && let Some(mut view) = synced.view::<PrimedTntC>()
             {
+                let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                let _ = view.set(
+                    EntityC::DATA_SHARED_FLAGS_ID,
+                    with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
+                );
                 let _ = view.set(PrimedTntC::DATA_FUSE_ID, fuse);
                 if let Some(state) = state {
                     let _ = view.set(PrimedTntC::DATA_BLOCK_STATE_ID, state);

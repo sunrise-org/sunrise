@@ -2599,6 +2599,7 @@ impl crate::game::ServerGame<'_> {
         }
         let c = p.0.next_pos();
         p.0.advance();
+        self.pull_dragon_random(lp);
         let d = dragon_mut(lp)?;
         let y = loop {
             let y = f64::from(c[1]) + f64::from(d.random.next_float() * 20.0);
@@ -2606,6 +2607,7 @@ impl crate::game::ServerGame<'_> {
                 break y;
             }
         };
+        self.push_dragon_random(lp);
         Some(Vec3::new(f64::from(c[0]), y, f64::from(c[2])))
     }
     /// The holding-pattern style path step: around the outer or inner ring.
@@ -2614,12 +2616,12 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         clockwise: &mut bool,
     ) -> Option<Path> {
+        self.pull_dragon_random(lp);
         let d = dragon_mut(lp)?;
         let flip = d.random.next_int_bound(8).unwrap_or(1) == 0;
-        let current = {
-            let p = d.position;
-            self.closest_node(lp, p.x, p.y, p.z)
-        };
+        let p = d.position;
+        self.push_dragon_random(lp);
+        let current = self.closest_node(lp, p.x, p.y, p.z);
         let mut target = current as i32;
         if flip {
             *clockwise = !*clockwise;
@@ -2722,6 +2724,7 @@ impl crate::game::ServerGame<'_> {
                     let mut chosen = false;
                     if done {
                         let crystals = lp.lv.fight.alive_crystals;
+                        self.pull_dragon_random(lp);
                         let r = &mut dragon_mut(lp).expect("dragon").random;
                         if r.next_int_bound(crystals + 3).unwrap_or(1) == 0 {
                             next = Some(Phase::LandingApproach {
@@ -2748,6 +2751,7 @@ impl crate::game::ServerGame<'_> {
                                 chosen = true;
                             }
                         }
+                        self.push_dragon_random(lp);
                     }
                     if !chosen {
                         if path.as_ref().is_none_or(|p| p.0.done()) {
@@ -3135,7 +3139,10 @@ impl crate::game::ServerGame<'_> {
             // LivingEntity.getVoicePitch, from the dragon's own random.
             let r = &mut d.random;
             let pitch = (r.next_float() - r.next_float()) * 0.2 + 1.0;
+            self.push_dragon_random(lp);
             self.server_play_sound("minecraft:entity.ender_dragon.ambient", at, 5.0, pitch);
+        } else {
+            self.push_dragon_random(lp);
         }
         let d = dragon_mut(lp).expect("dragon");
         // Flapping, growls and the flap sound.
@@ -3162,6 +3169,7 @@ impl crate::game::ServerGame<'_> {
             d.growl -= 1;
             if d.growl < 0 {
                 d.growl = 200 + d.random.next_int_bound(200).unwrap_or(0);
+                self.push_dragon_random(lp);
                 let pitch = 0.8 + lp.common.lv.world.random.get_mut().next_float() * 0.3;
                 self.server_play_sound("minecraft:entity.ender_dragon.growl", at, 2.5, pitch);
             }
@@ -3175,8 +3183,11 @@ impl crate::game::ServerGame<'_> {
         }
         if d.random.next_int_bound(10).unwrap_or(1) == 0 {
             let p = d.position;
+            self.push_dragon_random(lp);
             let nearest = self.common.nearest_crystal_to(&lp.common, p);
             dragon_mut(lp).expect("dragon").nearest_crystal = nearest;
+        } else {
+            self.push_dragon_random(lp);
         }
         let d = dragon_mut(lp).expect("dragon");
         d.yaw = mth::wrap_degrees_f32(d.yaw);
@@ -3739,16 +3750,7 @@ impl crate::game::ServerGame<'_> {
             }
             T::Item => {
                 let stack = options.item_stack.as_ref()?;
-                let wire = sunrise_sim::item_sync::net_stack::stack_to_network(
-                    |name| {
-                        builtin
-                            .get("minecraft:item")
-                            .and_then(|r| r.id(name))
-                            .unwrap_or(0)
-                    },
-                    |registry, name| builtin.get(registry).and_then(|r| r.id(name)),
-                    &Some(stack.clone()),
-                )?;
+                let wire = self.pre_lan_wire_stack(stack, &options.item_stack)?;
                 Some(ParticleData::Item(wire))
             }
             _ => None,

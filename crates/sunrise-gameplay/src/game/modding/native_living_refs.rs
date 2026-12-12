@@ -162,6 +162,17 @@ impl ServerGame<'_> {
                 let Some(mut synced) = lend_mob_synced(&lp.common.lv.store, key) else {
                     return false;
                 };
+                if let Some(state) = lp
+                    .common
+                    .lv
+                    .store
+                    .cold(key)
+                    .and_then(|c| c.random.as_ref())
+                    .map(|r| (r.state(), r.cached_gaussian()))
+                    && let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key)
+                {
+                    mob.random = sunrise_core::random::LegacyRandom::from(state);
+                }
                 let knocked = {
                     let plan = self.prepare_knockback_credit(lp, id.get() as i32, None, &NO_ATTACK);
                     let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
@@ -193,22 +204,27 @@ impl ServerGame<'_> {
             }
             Target::Stand(id) => self.knock_back_armor_stand(lp, id, knock, SOURCE, &NO_ATTACK),
             Target::Dragon(dragon_id) => {
+                self.pull_dragon_random(lp);
                 let resistance = self.dragon_knockback_resistance(lp);
-                let plan = self.prepare_knockback_credit(lp, id.get() as i32, None, &NO_ATTACK);
-                let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
-                crate::game::server_side::entity_server::damage_level_of!(lp;
-                    self,
-                    &NO_ATTACK,
-                    &mut credit,
-                    None => level
-                );
-                let key = entity_key_of(&lp.common.lv.store, dragon_id);
-                key.and_then(|key| lp.common.lv.bodies.dragons.get_mut(key))
-                    .is_some_and(|d| {
-                        crate::game::server_side::dragon::knockback(
-                            d, level, knock, SOURCE, resistance,
-                        )
-                    })
+                let knocked = {
+                    let plan = self.prepare_knockback_credit(lp, id.get() as i32, None, &NO_ATTACK);
+                    let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
+                    crate::game::server_side::entity_server::damage_level_of!(lp;
+                        self,
+                        &NO_ATTACK,
+                        &mut credit,
+                        None => level
+                    );
+                    let key = entity_key_of(&lp.common.lv.store, dragon_id);
+                    key.and_then(|key| lp.common.lv.bodies.dragons.get_mut(key))
+                        .is_some_and(|d| {
+                            crate::game::server_side::dragon::knockback(
+                                d, level, knock, SOURCE, resistance,
+                            )
+                        })
+                };
+                self.push_dragon_random(lp);
+                knocked
             }
             _ => false,
         }
@@ -1564,6 +1580,10 @@ impl ServerGame<'_> {
         let (yaw, pitch, position, eye_y) = (m.yaw, m.head_pitch, base.position(), m.eye_y(base));
         let random = lp.common.lv.store.random_mut(key)?;
         let v = sunrise_sim::entities::drop_motion(random, yaw, pitch, randomly);
+        let state = (random.state(), random.cached_gaussian());
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            m.random = sunrise_core::random::LegacyRandom::from(state);
+        }
         let at = [position.x, eye_y - f64::from(0.3f32), position.z];
         let thrower = thrown_from_hand.then(|| self.uuid_for(lp, id));
         self.spawn_item(lp, stack, at, v, 40);

@@ -165,6 +165,8 @@ impl ServerGame<'_> {
             &stack,
             special,
         );
+        m.random =
+            sunrise_core::random::LegacyRandom::from((random.state(), random.cached_gaussian()));
         let slot = sunrise_sim::mobs::finalize::gear_slot(slot);
         for (enchantment, level) in picked {
             gear::upgrade(m, slot, &enchantment, level);
@@ -247,6 +249,8 @@ impl ServerGame<'_> {
             }
             _ => {}
         }
+        m.random =
+            sunrise_core::random::LegacyRandom::from((random.state(), random.cached_gaussian()));
     }
 }
 

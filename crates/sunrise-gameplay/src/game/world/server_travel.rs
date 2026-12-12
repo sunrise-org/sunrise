@@ -1151,7 +1151,6 @@ impl crate::game::ServerGame<'_> {
                 &ctx,
                 &mut ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl),
             );
-            g.remove_viewer_from_all_levels(lp, viewer, None);
             g.send_player_command_tree(lp, conn);
             let i = arrival_actor.map_or(i, |actor| {
                 actor.resume_transfer_slot(lp, g, source_level, i)
@@ -1166,6 +1165,7 @@ impl crate::game::ServerGame<'_> {
                     &mut ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl),
                 );
             }
+            g.remove_viewer_from_levels_except_kept_views(lp, conn, viewer, source.id());
             g.bind_player_attachments(lp, conn, false);
             if let Some(hold) = menu_hold.take() {
                 g.resume_menu_opens(lp, hold);
@@ -2004,7 +2004,6 @@ impl crate::game::ServerGame<'_> {
                 );
                 change.keep_motion =
                     matches!(t.motion, crate::teleport_transition::TeleportMotion::Keep);
-                g.remove_viewer_from_all_levels(lp, viewer, None);
                 // The destination Respawn packet is out: the hook's unwind waits until the server-side move commits.
                 let heard = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     g.send_player_command_tree(lp, conn);
@@ -2029,6 +2028,7 @@ impl crate::game::ServerGame<'_> {
                         ),
                     );
                 }
+                g.remove_viewer_from_levels_except_kept_views(lp, conn, viewer, source.id());
                 let seated = ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl)
                     .current_player_body(key)
                     .zip(t.vehicle.and_then(mod_api::EntityId::new));

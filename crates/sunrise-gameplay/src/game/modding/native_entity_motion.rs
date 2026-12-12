@@ -208,7 +208,13 @@ impl crate::game::ServerGame<'_> {
     pub fn native_steered(&self, lp: &crate::game::server_side::ServerTurn, t: Target) -> bool {
         match t {
             Target::Boat(_) => true,
-            Target::Mob(id) => mob_body(lp, id).is_some_and(sunrise_sim::mobs::equine::controlled),
+            Target::Mob(id) => self.level_occupant(lp, id).is_some_and(|occupant| {
+                self.with_ride_facts(lp, |facts, graph| {
+                    facts
+                        .controlling_occupant(graph, occupant)
+                        .is_some_and(|c| c.player().is_some())
+                })
+            }),
             _ => false,
         }
     }
@@ -296,8 +302,81 @@ impl crate::game::ServerGame<'_> {
             motion.fall_distance = 0.0;
             return Ok(());
         }
-        if let Some((key, _)) = self.walked(lp, entity) {
+        if let Some(key) = self.server_entity_key(lp, entity) {
+            let family = lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .and_then(|base| store_family(base.kind));
             self.edit_actor(lp, key, |actor| actor.set_fall_distance(0.0));
+            let bodies = &mut lp.common.lv.bodies;
+            match family {
+                Some(Family::Mob) => {
+                    if let Some(m) = bodies.mobs.get_mut(key) {
+                        m.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Boat) => {
+                    if let Some(b) = bodies.boats.get_mut(key) {
+                        b.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Cart) => {
+                    if let Some(c) = bodies.carts.get_mut(key) {
+                        c.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Tnt) => {
+                    if let Some(t) = bodies.tnts.get_mut(key) {
+                        t.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Falling) => {
+                    if let Some(f) = bodies.falling.get_mut(key) {
+                        f.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Projectile) => {
+                    if let Some(p) = bodies.projectiles.get_mut(key) {
+                        p.fall_distance = 0.0;
+                        if let Some(arrow) = p.arrow.as_deref_mut() {
+                            arrow.fall_distance = 0.0;
+                        }
+                    }
+                }
+                Some(Family::Rocket) => {
+                    if let Some(r) = bodies.rockets.get_mut(key) {
+                        r.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Trident) => {
+                    if let Some(t) = bodies.tridents.get_mut(key) {
+                        t.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::General) => {
+                    if let Some(g) = bodies.general.get_mut(key) {
+                        g.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Hook) => {
+                    if let Some(h) = bodies.hooks.get_mut(key) {
+                        h.fall_distance = 0.0;
+                    }
+                }
+                Some(Family::Crystal) => {
+                    if let Some(c) = bodies.crystals.get_mut(key) {
+                        c.fall.1 = 0.0;
+                    }
+                }
+                Some(Family::Cloud) => {
+                    if let Some(c) = bodies.clouds.get_mut(key) {
+                        c.fall_distance = 0.0;
+                    }
+                }
+                _ => {}
+            }
         }
         Ok(())
     }

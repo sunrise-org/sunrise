@@ -1,4 +1,5 @@
 use super::{Hit, InteractTarget, Keys};
+use crate::game::deflect::with_flag;
 use crate::game::server_side::ServerTurn;
 use crate::game::server_side::lan_entities::advance_entity_id_counter;
 use mod_api::EntityId;
@@ -38,7 +39,8 @@ use sunrise_level::containers::BlockEntity;
 use sunrise_sim::entity_rules::EntityRules;
 use sunrise_sim::mobs::seen_grid::SeenGrid;
 use sunrise_sim::mobs::{Species, Who};
-use sunrise_sim::store::base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, SHARED_FLAG_ON_FIRE};
+use sunrise_sim::store::classes_generated::EntityC;
 use sunrise_sim::store::cold::ColdBase;
 use sunrise_sim::store::column::SlotColumn;
 use sunrise_sim::store::entity_store::{EntityStore, FamilyBody};
@@ -333,23 +335,42 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Publish cart `key`'s rotation and ground state into its base.
+    /// Publish cart `key`'s rotation, ground state, fall distance, fire ticks and fire flag into its base.
     pub(in crate::game::server_side) fn put_cart_pose(
         &mut self,
         lp: &mut ServerTurn,
         key: EntityKey,
         c: &Minecart,
     ) {
-        if lp.common.lv.store.base(key).is_none_or(|base| {
-            base.yaw == c.yaw
-                && base.pitch == c.pitch
-                && base.flags.contains(BaseFlags::ON_GROUND) == c.ground.on_ground
-        }) {
+        let Some(base) = lp.common.lv.store.base(key) else {
+            return;
+        };
+        let on_fire = c.fire_ticks > 0 || base.flags.contains(BaseFlags::HAS_VISUAL_FIRE);
+        let fire_flag_dirty = base.synced().shared_flag(SHARED_FLAG_ON_FIRE) != on_fire;
+        let pose_dirty = base.yaw != c.yaw
+            || base.pitch != c.pitch
+            || base.flags.contains(BaseFlags::ON_GROUND) != c.ground.on_ground
+            || base.fall_distance != c.fall_distance
+            || base.fire_ticks != c.fire_ticks;
+        if !pose_dirty && !fire_flag_dirty {
             return;
         }
-        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+        let mut edit = self.edit_server(lp);
+        if pose_dirty && let Some((mut actor, _)) = edit.turn_view(key) {
             actor.set_rotation(c.yaw, c.pitch);
             actor.set_on_ground(c.ground.on_ground);
+            actor.set_fall_distance(c.fall_distance);
+            actor.set_fire_ticks(c.fire_ticks);
+        }
+        if fire_flag_dirty
+            && let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+            && let Some(mut view) = synced.view::<EntityC>()
+        {
+            let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            let _ = view.set(
+                EntityC::DATA_SHARED_FLAGS_ID,
+                with_flag(shared, SHARED_FLAG_ON_FIRE as i8, on_fire),
+            );
         }
     }
 

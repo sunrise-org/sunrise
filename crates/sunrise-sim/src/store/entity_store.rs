@@ -4,6 +4,7 @@ use mod_api::{__private::entity_types as vt, EntityId, EntityTypeKey};
 use sunrise_core::{
     LevelKey,
     geometry::{Aabb, Vec3},
+    nbt::Tag,
     random::EntityRandom,
 };
 use sunrise_world::entity_move::MoverType;
@@ -17,6 +18,7 @@ use super::{
         ItemEntitySyncedSlots, LivingSlots, MobBaseSyncedSlots, MobSlots, PlayerSlots,
         PlayerSyncedSlots, SlotSpec, TextDisplaySlots, VehicleEntitySlots, kind_spec,
     },
+    codec::RetainedBranch,
     cold::ColdBase,
     column::{OccupantKey, SlotColumn},
     departures::{DepartureEvent, Departures, LiveRecord},
@@ -43,9 +45,8 @@ use super::{
             EFFECT_LATCH_GUARDIAN_TARGET, EFFECT_LATCH_HOOK_BITING, EFFECT_LATCH_HOOK_ENTITY,
             EFFECT_LATCH_ITEM_FRAME_ITEM, EFFECT_LATCH_MOB_DIMENSIONS, EFFECT_LATCH_NAUTILUS_DASH,
             EFFECT_LATCH_SNIFFER_STATE, EFFECT_LATCH_SULFUR_FUSE, EFFECT_LATCH_WARDEN_POSE,
-            ServerEffectBodies, armor_stand_dimensions, centered_aabb, cube_mob_dimensions,
-            item_frame_aabb, painting_aabb, phantom_dimensions, pufferfish_dimensions,
-            salmon_dimensions, shulker_aabb,
+            ServerEffectBodies, armor_stand_dimensions, centered_aabb, item_frame_aabb,
+            painting_aabb,
         },
         family_slots::{
             default_avatar_slots, default_living_slots, read_avatar_plain, read_living_for_pack,
@@ -2763,6 +2764,16 @@ impl<O: Occupant> LivePlayerMut<'_, O> {
         self.capture();
         self.body.portal_cooldown = ticks;
     }
+
+    pub fn set_unknown_nbt(&mut self, unknown_nbt: Vec<(String, Tag)>) {
+        let prev = std::mem::replace(&mut self.body.cold.unknown_nbt, unknown_nbt);
+        self.journal.record_player_unknown_nbt(self.player, prev);
+    }
+
+    pub fn set_retained(&mut self, retained: Vec<RetainedBranch<EntityId>>) {
+        let prev = std::mem::replace(&mut self.body.cold.retained, retained);
+        self.journal.record_player_retained(self.player, prev);
+    }
 }
 
 /// One record's settled body with the exact `(key, guard)` its owner minted it for: one operand, so A's identity never pairs with B's entity.
@@ -3858,6 +3869,16 @@ impl<O: OccupantKey> EntityStore<O> {
                         player.restore_unsynced_snapshot(before);
                     }
                 }
+                Inverse::PlayerUnknownNbt { body, before } => {
+                    if let Some(player) = self.players.get_mut(body) {
+                        player.cold.unknown_nbt = before;
+                    }
+                }
+                Inverse::PlayerRetained { body, before } => {
+                    if let Some(player) = self.players.get_mut(body) {
+                        player.cold.retained = before;
+                    }
+                }
                 Inverse::PlayerBodyRegistered { body } => {
                     self.players.remove(body);
                 }
@@ -4607,34 +4628,12 @@ impl<O: OccupantKey> EntityStore<O> {
         let pos = base.position();
         let sized =
             |(width, height): (f32, f32)| (centered_aabb(pos, width, height), width, height);
-        let species = body.mob_species();
         let mut defer_mob = false;
         let derived = match body {
             FamilyBody::Cloud(b) => Some(sized((b.radius() * 2.0, 0.5))),
             FamilyBody::Interaction(b) => Some(sized(b.dims())),
             FamilyBody::ArmorStand(b) => Some(sized(armor_stand_dimensions(b.client_flags()))),
-            FamilyBody::Mob(_) => {
-                let special = species.and_then(|species| {
-                    if let Some(state) = species.pufferfish_puff_state() {
-                        Some(sized(pufferfish_dimensions(state)))
-                    } else if let Some(variant) = species.salmon_variant() {
-                        Some(sized(salmon_dimensions(variant)))
-                    } else if let Some(size) = species.cube_size() {
-                        Some(sized(cube_mob_dimensions(size)))
-                    } else if let Some(size) = species.phantom_size() {
-                        Some(sized(phantom_dimensions(size)))
-                    } else {
-                        species.shulker_attach_and_peek().map(|(face, peek)| {
-                            let aabb = shulker_aabb(pos, face, peek);
-                            let size = aabb.size();
-                            (aabb, size.x as f32, size.y as f32)
-                        })
-                    }
-                });
-                defer_mob = special.is_none();
-                special
-            }
-            FamilyBody::Mannequin(_) | FamilyBody::PlayerReplica(_) => {
+            FamilyBody::Mob(_) | FamilyBody::Mannequin(_) | FamilyBody::PlayerReplica(_) => {
                 defer_mob = true;
                 None
             }
@@ -4645,26 +4644,6 @@ impl<O: OccupantKey> EntityStore<O> {
         } else if defer_mob {
             self.latch_body(occupant, EFFECT_LATCH_MOB_DIMENSIONS);
         }
-    }
-
-    /// `Shulker.onSyncedDataUpdated` / `AbstractCubeMob.setSize` / `Phantom.updatePhantomSizeInfo`: a box from one mob slot.
-    fn refresh_mob_box(&mut self, occupant: O, pick: fn(&MobSpeciesSlots, Vec3) -> Option<Aabb>) {
-        let Some(key) = occupant.entity_key() else {
-            return;
-        };
-        let Some(pos) = self.bases.get(key).map(EntityBase::position) else {
-            return;
-        };
-        let Some(aabb) = self
-            .bodies
-            .get(key)
-            .and_then(FamilyBody::mob_species)
-            .and_then(|species| pick(species, pos))
-        else {
-            return;
-        };
-        let size = aabb.size();
-        self.set_derived_bounds(occupant, key, aabb, size.x as f32, size.y as f32);
     }
 
     /// `HangingEntity.recalculateBoundingBox` for item frames and paintings.
@@ -4769,22 +4748,13 @@ impl<O: OccupantKey> ServerEffectBodies<O> for StoreEffects<'_, O> {
         self.0.latch_body(at, EFFECT_LATCH_GUARDIAN_TARGET);
     }
     fn phantom_update_size_info(&mut self, at: O) {
-        self.0.refresh_mob_box(at, |species, pos| {
-            let (width, height) = phantom_dimensions(species.phantom_size()?);
-            Some(centered_aabb(pos, width, height))
-        });
+        self.0.latch_body(at, EFFECT_LATCH_MOB_DIMENSIONS);
     }
     fn shulker_rebuild_bounding_box(&mut self, at: O) {
-        self.0.refresh_mob_box(at, |species, pos| {
-            let (face, peek) = species.shulker_attach_and_peek()?;
-            Some(shulker_aabb(pos, face, peek))
-        });
+        self.0.latch_body(at, EFFECT_LATCH_MOB_DIMENSIONS);
     }
     fn cube_mob_sync_size(&mut self, at: O) {
-        self.0.refresh_mob_box(at, |species, pos| {
-            let (width, height) = cube_mob_dimensions(species.cube_size()?);
-            Some(centered_aabb(pos, width, height))
-        });
+        self.0.latch_body(at, EFFECT_LATCH_MOB_DIMENSIONS);
     }
     fn sulfur_cube_sync_fuse(&mut self, at: O) {
         self.0.latch_body(at, EFFECT_LATCH_SULFUR_FUSE);
@@ -6630,5 +6600,113 @@ mod family_body_coverage_tests {
             assert!(edit.commit().is_some());
         }
         assert_eq!(ids(&store), vec![4, 6, 7, 9]);
+    }
+
+    #[test]
+    fn mob_dimension_synced_effects_latch_without_clobbering_scaled_bounds() {
+        use crate::store::{
+            base::DEFAULT_MAX_AIR,
+            classes_generated::{AbstractCubeMobC, PhantomC, PufferfishC, SalmonC, ShulkerC},
+            level_lifetime::{LevelLives, LevelRegistryPin as _},
+        };
+
+        let mut lives = LevelLives::default();
+        let lifetime = lives.open(LevelKey::OVERWORLD);
+        let mut store = EntityStore::<ServerOccupant>::new(lifetime);
+        let mut directory = ServerDirectory::default();
+        let scaled_bounds = Aabb::new(Vec3::new(-5.0, 10.0, -5.0), Vec3::new(5.0, 20.0, 5.0));
+
+        let make_base = |id: u32, kind: EntityTypeKey| {
+            EntityBase::new(
+                EntityId::new(id).unwrap(),
+                kind,
+                [0, 0, 0, id as i32],
+                Vec3::new(0.0, 10.0, 0.0),
+                DEFAULT_MAX_AIR,
+            )
+        };
+
+        let pin = lives.pin(lifetime).unwrap();
+        let mut edit = store.edit_server_direct(&mut directory, pin);
+        let puffer = edit
+            .spawn(
+                make_base(1, vt::PUFFERFISH),
+                ColdBase::new(),
+                scaled_bounds,
+                true,
+            )
+            .unwrap();
+        let salmon = edit
+            .spawn(
+                make_base(2, vt::SALMON),
+                ColdBase::new(),
+                scaled_bounds,
+                true,
+            )
+            .unwrap();
+        let phantom = edit
+            .spawn(
+                make_base(3, vt::PHANTOM),
+                ColdBase::new(),
+                scaled_bounds,
+                true,
+            )
+            .unwrap();
+        let shulker = edit
+            .spawn(
+                make_base(4, vt::SHULKER),
+                ColdBase::new(),
+                scaled_bounds,
+                true,
+            )
+            .unwrap();
+        let slime = edit
+            .spawn(
+                make_base(5, vt::SLIME),
+                ColdBase::new(),
+                scaled_bounds,
+                true,
+            )
+            .unwrap();
+
+        edit.synced(ServerOccupant::Entity(puffer))
+            .unwrap()
+            .view::<PufferfishC>()
+            .unwrap()
+            .set(PufferfishC::PUFF_STATE, 2);
+        edit.synced(ServerOccupant::Entity(salmon))
+            .unwrap()
+            .view::<SalmonC>()
+            .unwrap()
+            .set(SalmonC::DATA_TYPE, 2);
+        edit.synced(ServerOccupant::Entity(phantom))
+            .unwrap()
+            .view::<PhantomC>()
+            .unwrap()
+            .set(PhantomC::ID_SIZE, 3);
+        edit.synced(ServerOccupant::Entity(shulker))
+            .unwrap()
+            .view::<ShulkerC>()
+            .unwrap()
+            .set(ShulkerC::DATA_ATTACH_FACE_ID, SlotDirection(1));
+        edit.synced(ServerOccupant::Entity(slime))
+            .unwrap()
+            .view::<AbstractCubeMobC>()
+            .unwrap()
+            .set(AbstractCubeMobC::ID_SIZE, 4);
+
+        for key in [puffer, salmon, phantom, shulker, slime] {
+            let latches = edit.take_effect_latches(ServerOccupant::Entity(key));
+            assert_ne!(
+                latches & EFFECT_LATCH_MOB_DIMENSIONS,
+                0,
+                "expected EFFECT_LATCH_MOB_DIMENSIONS for {key:?}"
+            );
+        }
+        drop(edit);
+
+        for key in [puffer, salmon, phantom, shulker, slime] {
+            assert_eq!(store.bounds(key), Some(scaled_bounds));
+        }
     }
 }

@@ -105,14 +105,15 @@ impl crate::game::ServerGame<'_> {
                     return false;
                 }
                 mob.no_physics = no_physics;
-                true
+                self.set_stored_no_physics(lp, id, no_physics)
             }
             Some(Target::General(id)) => {
                 let lv = &mut lp.common.lv;
-                body_by_id_mut(&lv.store, &mut lv.bodies.general, id).is_some_and(|row| {
-                    row.no_physics = no_physics;
-                    true
-                })
+                let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) else {
+                    return false;
+                };
+                row.no_physics = no_physics;
+                self.set_stored_no_physics(lp, id, no_physics)
             }
             Some(
                 Target::Dragon(id) | Target::Cloud(id) | Target::Spawner(id) | Target::Bolt(id),
@@ -125,21 +126,26 @@ impl crate::game::ServerGame<'_> {
                 if matches!(p.kind, ProjectileKind::ShulkerBullet { .. }) {
                     return self.set_stored_no_physics(lp, id, no_physics);
                 }
-                p.set_no_physics(no_physics)
+                if !p.set_no_physics(no_physics) {
+                    return false;
+                }
+                self.set_stored_no_physics(lp, id, no_physics)
             }
             Some(Target::Trident(id)) => {
                 let lv = &mut lp.common.lv;
-                body_by_id_mut(&lv.store, &mut lv.bodies.tridents, id).is_some_and(|t| {
-                    t.set_no_physics(no_physics);
-                    true
-                })
+                let Some(t) = body_by_id_mut(&lv.store, &mut lv.bodies.tridents, id) else {
+                    return false;
+                };
+                t.set_no_physics(no_physics);
+                self.set_stored_no_physics(lp, id, no_physics)
             }
             Some(Target::Stand(id)) => {
                 let lv = &mut lp.common.lv;
-                body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id).is_some_and(|s| {
-                    s.no_physics = Some(no_physics);
-                    true
-                })
+                let Some(s) = body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id) else {
+                    return false;
+                };
+                s.no_physics = Some(no_physics);
+                self.set_stored_no_physics(lp, id, no_physics)
             }
             Some(Target::Other(id)) => {
                 if body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.others, id).is_none() {
@@ -156,7 +162,7 @@ impl crate::game::ServerGame<'_> {
                     compound.remove(&sunrise_core::nbt::JavaString::from("NoPhysics"));
                 }
                 lp.common.lv.persist.raw.insert(id, Tag::Compound(compound));
-                true
+                self.set_stored_no_physics(lp, id, no_physics)
             }
             _ => false,
         }

@@ -812,10 +812,14 @@ impl ClientGame<'_> {
             for (key, id, at) in seated {
                 self.client_seat_display(key, id, at);
             }
-            for interaction in self.client.interactions.values_mut() {
-                if let Some(at) = interaction.vehicle.and_then(|v| seat_at.get(&v)) {
-                    crate::game::client_side::interactions::ride_to(interaction, *at);
-                }
+            let seated_interactions: Vec<(i32, glam::DVec3)> = self
+                .client
+                .interactions
+                .iter()
+                .filter_map(|(&id, i)| Some((id, *seat_at.get(&i.vehicle?)?)))
+                .collect();
+            for (id, at) in seated_interactions {
+                self.client_seat_interaction(id, at);
             }
         }
         let stands: Vec<(EntityKey, u32)> = {
@@ -847,6 +851,21 @@ impl ClientGame<'_> {
             .sections
             .get_mut()
             .move_id(id as u32, at.to_array());
+    }
+
+    /// Seats an interaction on its vehicle's passenger point, syncing pick sections and replica base.
+    fn client_seat_interaction(&mut self, id: i32, at: glam::DVec3) {
+        let Some(interaction) = self.client.interactions.get_mut(&id) else {
+            return;
+        };
+        crate::game::client_side::interactions::ride_to(interaction, at);
+        let pos = Vec3::new(at.x, at.y, at.z);
+        self.pick_section_move(id as u32, pos.components());
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id) {
+            let mut edit = self.client.replica_store.edit();
+            edit.set_position(ClientOccupant(key), pos);
+            edit.commit();
+        }
     }
 
     /// Seats an armor stand on the passenger point of `vehicle`.
@@ -962,9 +981,8 @@ impl ClientGame<'_> {
         } else if self.client.interactions.contains_key(&(rider_wire as i32)) {
             if let Some(at) =
                 self.client_passenger_riding_position(lp, vehicle_wire, None, None, index)
-                && let Some(interaction) = self.client.interactions.get_mut(&(rider_wire as i32))
             {
-                crate::game::client_side::interactions::ride_to(interaction, at);
+                self.client_seat_interaction(rider_wire as i32, at);
             }
         } else if lp.common.lv.bodies.armor_stands.contains(rider) {
             self.client_seat_stand(lp, rider, vehicle_wire, (None, None), index);

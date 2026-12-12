@@ -7736,7 +7736,7 @@ impl crate::game::ServerGame<'_> {
     /// the break event.
     pub fn wear_sun_protection(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         use sunrise_core::equipment_slot::EquipmentSlot;
-        let Some((_, m, base)) = self.mob_and_base(lp, id) else {
+        let Some((key, m, base)) = self.mob_and_base(lp, id) else {
             return;
         };
         let slot = m.sun_protection_slot();
@@ -7748,10 +7748,21 @@ impl crate::game::ServerGame<'_> {
             return;
         }
         let at = base.position().components();
-        let Some(m) = self.mob_object_mut(lp, id) else {
+        let Some((amount, synced)) = lp.common.lv.store.random_mut(key).map(|random| {
+            let amount = random.next_int_bound(2).unwrap_or(0) as u32;
+            (
+                amount,
+                sunrise_core::random::LegacyRandom::from((
+                    random.state(),
+                    random.cached_gaussian(),
+                )),
+            )
+        }) else {
             return;
         };
-        let amount = m.random.next_int_bound(2).unwrap_or(0) as u32;
+        if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+            m.random = synced;
+        }
         if amount == 0 {
             return;
         }
@@ -9300,10 +9311,15 @@ impl crate::game::ServerGame<'_> {
             actor.set_velocity(vel);
             actor.set_rotation(p.yaw, p.pitch);
             actor.set_on_ground(p.ground.on_ground);
-            if let Some(arrow) = p.arrow.as_ref() {
+            if let Some(arrow) = p.arrow.as_deref() {
+                actor.set_fire_ticks(arrow.fire_ticks);
+                actor.set_fall_distance(arrow.fall_distance);
                 actor
                     .flags_mut()
                     .set(BaseFlags::NO_PHYSICS, arrow.no_physics);
+            } else {
+                actor.set_fire_ticks(p.fire_ticks);
+                actor.set_fall_distance(p.fall_distance);
             }
         }
         drop(edit);
@@ -10058,16 +10074,27 @@ impl crate::game::ServerGame<'_> {
         // flip, and every other roll spends the coin flip that can only pick
         // that same colour again. Both come from the parent's own random.
         let variant = if species == Species::Mooshroom {
-            let Some(parent) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            let Some((flipped, synced)) = lp.common.lv.store.random_mut(key).map(|random| {
+                let flipped = if random.next_int_bound(1024).unwrap_or(1) == 0 {
+                    if variant == 1 { 0 } else { 1 }
+                } else {
+                    let _ = random.next_boolean();
+                    variant
+                };
+                (
+                    flipped,
+                    sunrise_core::random::LegacyRandom::from((
+                        random.state(),
+                        random.cached_gaussian(),
+                    )),
+                )
+            }) else {
                 return false;
             };
-            let random = &mut parent.random;
-            if random.next_int_bound(1024).unwrap_or(1) == 0 {
-                if variant == 1 { 0 } else { 1 }
-            } else {
-                let _ = random.next_boolean();
-                variant
+            if let Some(parent) = lp.common.lv.bodies.mobs.get_mut(key) {
+                parent.random = synced;
             }
+            flipped
         } else {
             variant
         };

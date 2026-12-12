@@ -45,6 +45,8 @@ pub(in crate::game) struct TridentSlots {
     no_gravity: bool,
     on_ground: bool,
     on_fire: bool,
+    fire_ticks: i32,
+    fall_distance: f64,
 }
 
 impl TridentSlots {
@@ -58,6 +60,8 @@ impl TridentSlots {
             no_gravity: t.no_gravity,
             on_ground: t.ground.on_ground,
             on_fire: t.fire_ticks > 0,
+            fire_ticks: t.fire_ticks,
+            fall_distance: t.fall_distance,
         }
     }
 
@@ -346,10 +350,18 @@ impl crate::game::ServerGame<'_> {
         key: EntityKey,
         slots: TridentSlots,
     ) {
+        let visual_fire = lp
+            .common
+            .lv
+            .store
+            .base(key)
+            .is_some_and(|b| b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
         let at = ServerOccupant::Entity(key);
         self.edit_server_with_bodies(lp, |edit, bodies| {
             if let Some((mut actor, _)) = edit.turn_view(key) {
                 actor.set_on_ground(slots.on_ground);
+                actor.set_fire_ticks(slots.fire_ticks);
+                actor.set_fall_distance(slots.fall_distance);
                 actor
                     .flags_mut()
                     .set(BaseFlags::NO_PHYSICS, slots.no_physics);
@@ -363,7 +375,11 @@ impl crate::game::ServerGame<'_> {
                 let _ = view.set(AbstractArrowC::ID_FLAGS, flags);
                 let _ = view.set(AbstractArrowC::IN_GROUND, slots.in_ground);
                 let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
-                let fire = with_flag(shared, SHARED_FLAG_ON_FIRE as i8, slots.on_fire);
+                let fire = with_flag(
+                    shared,
+                    SHARED_FLAG_ON_FIRE as i8,
+                    slots.on_fire || visual_fire,
+                );
                 let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, fire);
                 let _ = view.set(EntityC::DATA_NO_GRAVITY, slots.no_gravity);
             }
@@ -551,11 +567,22 @@ impl crate::game::ServerGame<'_> {
         (pos, vel): (Vec3, Vec3),
         (yaw, pitch): (f32, f32),
     ) {
+        let state = lp
+            .common
+            .lv
+            .bodies
+            .tridents
+            .get(key)
+            .map(|t| (t.fire_ticks, t.fall_distance));
         let mut edit = self.edit_server(lp);
         let _ = edit.set_position(ServerOccupant::Entity(key), pos);
         if let Some((mut actor, _)) = edit.turn_view(key) {
             actor.set_velocity(vel);
             actor.set_rotation(yaw, pitch);
+            if let Some((fire_ticks, fall_distance)) = state {
+                actor.set_fire_ticks(fire_ticks);
+                actor.set_fall_distance(fall_distance);
+            }
         }
     }
     /// Takes the trident out of the level.
@@ -1446,6 +1473,8 @@ mod tests {
             no_gravity: false,
             on_ground: false,
             on_fire: false,
+            fire_ticks: 0,
+            fall_distance: 0.0,
         }
     }
 

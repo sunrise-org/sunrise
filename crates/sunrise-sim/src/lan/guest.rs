@@ -373,6 +373,8 @@ pub struct Guest {
     /// `lastSentHealth`, `lastSentFood` and `lastFoodSaturationZero`.
     pub sent_health: Option<(f32, i32, bool)>,
     pub sent_xp: Option<(f32, i32, i32)>,
+    /// Last `DATA_PLAYER_MODE_CUSTOMISATION` bits sent to this client.
+    pub sent_model_customisation: u8,
     /// The last action sequence to acknowledge at the next tick (-1: none).
     pub ack_up_to: std::cell::Cell<i32>,
     /// Packets waiting for the player's next turn, and their bytes on the wire.
@@ -855,6 +857,7 @@ impl Guest {
             menu_state: 0,
             sent_health: None,
             sent_xp: None,
+            sent_model_customisation: 0,
             ack_up_to: std::cell::Cell::new(-1),
             inbox: VecDeque::new(),
             joined_tick: 0,
@@ -1556,6 +1559,9 @@ mod tests {
             let mut parts = parts(&mut slab, &g);
             parts.body.install(|_| Box::new(body));
             parts.body.settle(HealthApply::Always);
+            if let Some(entity) = parts.body.entity_mut() {
+                entity.sync_client_info(g.info.main_hand, g.info.model_customisation);
+            }
         }
         assert!(!g.within_block_range(view(&slab, &g), mode(&slab, &g), [6, 65, 0], 4.0));
 
@@ -1619,12 +1625,18 @@ mod tests {
             let mut parts = parts(&mut slab, &g);
             parts.body.install(|_| Box::new(m));
             parts.body.settle(HealthApply::Always);
+            if let Some(entity) = parts.body.entity_mut() {
+                entity.sync_client_info(g.info.main_hand, g.info.model_customisation);
+            }
             let old = parts.body.take().unwrap();
             let at = Vec3::new(0.5, 64.0, 0.5);
             parts
                 .body
                 .install(|_| Box::new(PlayerMotion::new(&resources, at)));
             parts.body.settle(HealthApply::Always);
+            if let Some(entity) = parts.body.entity_mut() {
+                entity.sync_client_info(g.info.main_hand, g.info.model_customisation);
+            }
             let body = parts.body.into_motion_mut().unwrap();
             body.apply_saved_attributes(Some(&old.carried_attributes(false)));
             assert_eq!(body.max_health(), want, "base {base}");
@@ -1649,6 +1661,9 @@ mod tests {
                 let mut parts = parts(&mut slab, &g);
                 parts.body.install(|_| Box::new(m));
                 parts.body.settle(HealthApply::Always);
+                if let Some(entity) = parts.body.entity_mut() {
+                    entity.sync_client_info(g.info.main_hand, g.info.model_customisation);
+                }
                 parts.body.set_fall_flying(true);
             }
             let body = view(&slab, &g);

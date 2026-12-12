@@ -1199,17 +1199,31 @@ impl crate::game::ClientGame<'_> {
                     .remote
                     .as_ref()
                     .is_some_and(|r| self.entity_ticks_while_frozen(lp, r, id));
+            let sync_previous = |this: &Self, lp: &mut crate::game::ClientTurn| {
+                if let Some(base) = this.replica_base(key)
+                    && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+                {
+                    m.previous = base.position();
+                }
+            };
             let passenger = match eligibility {
-                TickEligibility::Skip => continue,
+                TickEligibility::Skip => {
+                    sync_previous(self, lp);
+                    continue;
+                }
                 TickEligibility::Root => false,
                 TickEligibility::Passenger if ticks_frozen => true,
-                TickEligibility::Passenger => continue,
+                TickEligibility::Passenger => {
+                    sync_previous(self, lp);
+                    continue;
+                }
             };
             // A passenger's ride visit counts it before its own Pre is told, whatever it answers.
             if passenger {
                 self.count_client_tick(id);
             }
             if round.canceled(id) {
+                sync_previous(self, lp);
                 continue;
             }
             let kind = told.then(|| {
@@ -1224,6 +1238,7 @@ impl crate::game::ClientGame<'_> {
             {
                 let ticks = self.native_tick_pre_one(lp, &mut round, id, kind.id());
                 if !ticks || lp.common.lv.bodies.mobs.get(key).is_none() {
+                    sync_previous(self, lp);
                     continue;
                 }
                 if let Some(base) = self.replica_base(key)
@@ -1551,6 +1566,11 @@ impl crate::game::ClientGame<'_> {
             let section_id = id;
             let section_to = base.position();
             let sleeping_player = player && m.extra.ints[1] != 0;
+            if sleeping_player {
+                m.previous = section_to;
+            }
+            let head_yaw = m.head_yaw;
+            let is_shulker = m.species() == sunrise_sim::mobs::Species::Shulker;
             {
                 let mut edit = self.client.replica_store.edit();
                 edit.set_position(ClientOccupant(key), base.position());
@@ -1559,9 +1579,12 @@ impl crate::game::ClientGame<'_> {
                     live.set_rotation(base.yaw, base.pitch);
                 }
             }
-            if sleeping_player && let Some(pose) = self.client.replicas.live_pose_mut(key) {
-                pose.old_pos = section_to;
-                pose.old_pitch = 0.0;
+            if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                pose.head_yaw = head_yaw;
+                if sleeping_player {
+                    pose.old_pos = section_to;
+                    pose.old_pitch = 0.0;
+                }
             }
             // The committed body is where the index finds it before any hook reads it; the
             // section events stay at their own turn below.
@@ -1569,6 +1592,9 @@ impl crate::game::ClientGame<'_> {
             // `refreshDimensions` from its tick: a `minecraft:scale` the server sent since
             // (`LivingEntity.refreshDirtyAttributes`), a shulker's lid (`onPeekAmountChange`).
             self.native_client_copy_size(lp, section_id, None);
+            if is_shulker {
+                self.refresh_client_replica_bounds(lp, key);
+            }
             if let Some(player) = player_ref {
                 self.native_player_tick_post(lp, mod_api::__private::PlayerTickPostCall { player });
             }

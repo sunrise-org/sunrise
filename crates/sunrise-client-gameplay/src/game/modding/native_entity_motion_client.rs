@@ -152,7 +152,8 @@ impl crate::game::ClientGame<'_> {
             if let Some(c) = lp.common.lv.bodies.cushions.get_mut(key) {
                 c.pos = [v.x.floor() as i32, v.y.floor() as i32, v.z.floor() as i32];
             }
-            if lp.common.lv.bodies.dragons.contains(key) {
+            if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
+                d.position = v;
                 self.common.place_dragon_parts(&mut lp.common);
             }
             updated = true;
@@ -241,10 +242,15 @@ impl crate::game::ClientGame<'_> {
             .common
             .pushed_no_physics(self.client.replica_store.view(), target)
         {
+            let new_pos = from.add_vector(delta);
             self.client
                 .replica_store
                 .edit()
-                .set_position(ClientOccupant(key), from.add_vector(delta));
+                .set_position(ClientOccupant(key), new_pos);
+            if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
+                d.position = new_pos;
+                self.common.place_dragon_parts(&mut lp.common);
+            }
             self.entity_section_moved_id(lp, uid);
             let after = self
                 .client
@@ -294,10 +300,15 @@ impl crate::game::ClientGame<'_> {
         let placed = moved.length_squared() > 1.0e-7
             || wanted.length_squared() - moved.length_squared() < 1.0e-7;
         if placed {
+            let new_pos = from.add_vector(moved);
             self.client
                 .replica_store
                 .edit()
-                .set_position(ClientOccupant(key), from.add_vector(moved));
+                .set_position(ClientOccupant(key), new_pos);
+            if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
+                d.position = new_pos;
+                self.common.place_dragon_parts(&mut lp.common);
+            }
         }
         let base = self
             .client
@@ -835,14 +846,19 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Crystal(id) => {
                 let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
-                let c = lp.common.lv.bodies.crystals.get(key)?;
+                if !lp.common.lv.bodies.crystals.contains(key) {
+                    return None;
+                }
                 let p = self.client.replica_store.view().base(key)?.position();
                 let vanilla = sunrise_core::geometry::Aabb::new(
                     Vec3::new(p.x - 1.0, p.y, p.z - 1.0),
                     Vec3::new(p.x + 1.0, p.y + 2.0, p.z + 1.0),
                 );
                 let bounds = sunrise_sim::pose::SizeAnswer::sized_box(
-                    c.size_answer,
+                    self.client
+                        .replicas
+                        .live_pose(key)
+                        .and_then(|p| p.size_answer),
                     sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS,
                     p,
                     vanilla,

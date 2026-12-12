@@ -338,6 +338,40 @@ impl PlayerEntity {
         store_slot(&mut player.data_shoulder_parrot_left, left, header, 19);
         store_slot(&mut player.data_shoulder_parrot_right, right, header, 20);
     }
+
+    /// Updates main-hand and skin-layer slots, marking dirty only on value change.
+    pub fn sync_client_info(&mut self, main_hand: i32, skin_parts: u8) {
+        self.apply_client_info(main_hand, false, skin_parts, false);
+    }
+
+    /// Applies `ClientInformation` slots and forces dirty bits for fields that changed.
+    pub fn apply_client_info(
+        &mut self,
+        main_hand: i32,
+        main_hand_changed: bool,
+        skin_parts: u8,
+        skin_parts_changed: bool,
+    ) {
+        let SyncedSlotsMut { header, avatar, .. } = SyncedSlotsMut::of(&mut self.synced);
+        store_slot(
+            &mut avatar.data_player_main_hand,
+            SlotHumanoidArm(main_hand),
+            header,
+            15,
+        );
+        if main_hand_changed {
+            header.mark_dirty(SyncedHeader::bit_of(15));
+        }
+        store_slot(
+            &mut avatar.data_player_mode_customisation,
+            skin_parts as i8,
+            header,
+            16,
+        );
+        if skin_parts_changed {
+            header.mark_dirty(SyncedHeader::bit_of(16));
+        }
+    }
 }
 
 /// What a player's synced slots say beyond what its own body holds: the input of `PlayerEntity::sync_live_metadata`.

@@ -817,8 +817,7 @@ impl ServerEntity {
     ) -> bool {
         !e.dirty_meta.is_empty()
             || !e.dirty_attributes.is_empty()
-            || e.equipment != self.equipment
-            || e.attributes != self.attributes
+            || (!e.bare && (e.equipment != self.equipment || e.attributes != self.attributes))
             || store_read.is_some_and(|sr| sr.has_dirty(id))
     }
 
@@ -860,7 +859,7 @@ impl ServerEntity {
         for value in &e.dirty_attributes {
             self.queue_attribute(value);
         }
-        if e.attributes != self.attributes {
+        if !e.bare && e.attributes != self.attributes {
             for value in &e.attributes {
                 if !self.attributes.contains(value) {
                     self.queue_attribute(value);
@@ -1193,7 +1192,7 @@ impl ServerEntity {
         e: &EntityState,
         view: &mut TrackingView<'_, PlayerBody>,
     ) {
-        if e.equipment != self.equipment {
+        if !e.bare && e.equipment != self.equipment {
             let mut slots: SmallVec<[(u8, Option<Stack>); 6]> = SmallVec::new();
             for m in &e.equipment {
                 if !self.equipment.contains(m) {
@@ -4132,9 +4131,16 @@ mod tests {
             c.tick(&mut level, std::slice::from_ref(&zombie));
             assert!(level.drained_dirty().is_empty());
 
+            zombie.dirty_meta.clear();
             zombie.idle = true;
             zombie.leash = Some(1);
             c.tick(&mut level, std::slice::from_ref(&zombie));
+            assert!(level.drained_dirty().is_empty());
+
+            zombie.dirty_meta = vec![float_entry(9, 10.0)];
+            c.tick(&mut level, std::slice::from_ref(&zombie));
+            assert_eq!(level.drained_dirty(), &[7]);
+            assert_eq!(level.take_drained_dirty(), vec![7]);
             assert!(level.drained_dirty().is_empty());
 
             zombie.idle = false;
@@ -4146,6 +4152,84 @@ mod tests {
             zombie.dirty_meta.clear();
             c.tick(&mut level, std::slice::from_ref(&zombie));
             assert!(level.drained_dirty().is_empty());
+        }
+    }
+
+    #[test]
+    fn bare_idle_entity_keeps_equipment_and_attributes_intact() {
+        let speed = |base| AttributeSnapshot {
+            attribute: 26,
+            base,
+            modifiers: Vec::new(),
+        };
+        let orig_equipment = vec![(0, Some(Stack::new(5, 1)))];
+        let orig_attributes = vec![speed(0.23)];
+        for parallel in [false, true] {
+            let mut level = Entities {
+                send_apart_always: Some(parallel),
+                ..Entities::default()
+            };
+            let mut c = Client::new();
+            let mut zombie = state(0.0);
+            zombie.equipment = orig_equipment.clone();
+            zombie.attributes = orig_attributes.clone();
+            c.tick(&mut level, std::slice::from_ref(&zombie));
+            assert!(c.tracker.is_tracking(7));
+
+            zombie.idle = true;
+            zombie.bare = true;
+            zombie.equipment.clear();
+            zombie.attributes.clear();
+            zombie.dirty_meta.clear();
+            zombie.dirty_attributes.clear();
+            for _ in 0..4 {
+                c.tick(&mut level, std::slice::from_ref(&zombie));
+                assert!(level.drained_dirty().is_empty());
+                let pkts: Vec<_> = c.sent.iter().map(decode_body).collect();
+                assert!(
+                    !pkts.iter().any(|p| matches!(
+                        p,
+                        play::Clientbound::SetEquipment(_) | play::Clientbound::UpdateAttributes(_)
+                    )),
+                    "bare idle tick emitted unexpected packets: {pkts:?}"
+                );
+            }
+
+            let updated_speed = speed(0.35);
+            zombie.dirty_attributes = vec![updated_speed.clone()];
+            c.tick(&mut level, std::slice::from_ref(&zombie));
+            let pkts: Vec<_> = c.sent.iter().map(decode_body).collect();
+            assert!(
+                pkts.iter().any(|p| matches!(
+                    p,
+                    play::Clientbound::UpdateAttributes(a)
+                        if a.id == 7 && a.values == vec![updated_speed.clone()]
+                )),
+                "expected UpdateAttributes on bare idle dirty_attributes: {pkts:?}"
+            );
+            assert!(
+                !pkts
+                    .iter()
+                    .any(|p| matches!(p, play::Clientbound::SetEquipment(_))),
+                "bare idle tick must not emit SetEquipment: {pkts:?}"
+            );
+
+            zombie.idle = false;
+            zombie.bare = false;
+            zombie.dirty_attributes.clear();
+            zombie.equipment = orig_equipment.clone();
+            zombie.attributes = orig_attributes.clone();
+            for _ in 0..4 {
+                c.tick(&mut level, std::slice::from_ref(&zombie));
+                let pkts: Vec<_> = c.sent.iter().map(decode_body).collect();
+                assert!(
+                    !pkts.iter().any(|p| matches!(
+                        p,
+                        play::Clientbound::SetEquipment(_) | play::Clientbound::UpdateAttributes(_)
+                    )),
+                    "restored non-bare tick emitted unexpected diff: {pkts:?}"
+                );
+            }
         }
     }
 

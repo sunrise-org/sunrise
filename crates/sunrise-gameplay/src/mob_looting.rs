@@ -102,6 +102,8 @@ pub fn tick_mob_looting(level: &mut impl LootingLevel) {
             e.stack.count = e.stack.count.saturating_sub(taken);
             if e.stack.count == 0 {
                 level.discard_item(item_key);
+            } else {
+                level.sync_item_stack(item_key);
             }
         }
     }

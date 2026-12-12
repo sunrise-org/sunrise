@@ -585,6 +585,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(row) = lp.common.lv.bodies.general.get_mut(key)
                 {
                     row.previous = v;
+                    row.on_ground = true;
                     if let Some([yaw, pitch]) = rotation {
                         if yaw.is_finite() {
                             row.rotation[0] = yaw;
@@ -676,6 +677,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(i) = lp.common.lv.bodies.items.get_mut(key)
                 {
                     i.previous = v;
+                    i.ground.on_ground = true;
                     let angles = base_angles(lp, key, rotation);
                     self.teleport_store_pose(lp, key, v, angles);
                 }
@@ -685,6 +687,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(o) = lp.common.lv.bodies.orbs.get_mut(key)
                 {
                     o.previous = v;
+                    o.ground.on_ground = true;
                     let angles = base_angles(lp, key, rotation);
                     self.teleport_store_pose(lp, key, v, angles);
                 }
@@ -694,6 +697,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(a) = lp.common.lv.bodies.projectiles.get_mut(key)
                 {
                     a.previous = v;
+                    a.ground.on_ground = true;
                     let angles = rotation.map(|r| {
                         let [yaw, pitch] = teleport_angles([a.yaw, a.pitch], r);
                         (a.yaw, a.pitch, a.previous_yaw, a.previous_pitch) =
@@ -729,6 +733,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(b) = lp.common.lv.bodies.boats.get_mut(key)
                 {
                     b.previous = v;
+                    b.ground.on_ground = true;
                     // teleportSetPosition: clearMovementThisTick.
                     b.recorded_moves.clear();
                     let angles = rotation.map(|r| {
@@ -744,6 +749,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(c) = lp.common.lv.bodies.carts.get_mut(key)
                 {
                     c.previous = v;
+                    c.ground.on_ground = true;
                     // teleportSetPosition: clearMovementThisTick.
                     c.recorded_moves.clear();
                     let angles = rotation.map(|r| {
@@ -807,6 +813,7 @@ impl crate::game::ServerGame<'_> {
                     // `PrimedTnt.teleport` includes same-level command teleports.
                     tnt.used_portal = true;
                     tnt.previous = v;
+                    tnt.ground.on_ground = true;
                     let angles = rotation.map(|r| {
                         tnt.rotation = teleport_angles(tnt.rotation, r);
                         tnt.rotation
@@ -834,6 +841,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(f) = lp.common.lv.bodies.falling.get_mut(key)
                 {
                     f.previous = v;
+                    f.ground.on_ground = true;
                     let angles = rotation.map(|r| {
                         f.rotation = teleport_angles(f.rotation, r);
                         f.rotation
@@ -846,6 +854,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(r) = lp.common.lv.bodies.rockets.get_mut(key)
                 {
                     r.previous = v;
+                    r.ground.on_ground = true;
                     let angles = rotation.map(|rot| {
                         r.rotation = teleport_angles(r.rotation, rot);
                         r.previous_rotation = r.rotation;
@@ -859,6 +868,7 @@ impl crate::game::ServerGame<'_> {
                     && let Some(t) = lp.common.lv.bodies.tridents.get_mut(key)
                 {
                     t.previous = v;
+                    t.ground.on_ground = true;
                     let angles = rotation.map(|r| {
                         let [yaw, pitch] = teleport_angles([t.yaw, t.pitch], r);
                         (t.yaw, t.pitch, t.previous_yaw, t.previous_pitch) =

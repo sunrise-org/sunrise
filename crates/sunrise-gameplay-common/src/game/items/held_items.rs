@@ -459,6 +459,16 @@ impl crate::game::CommonGame<'_> {
     }
 }
 
+/// Interpolated hook position between `old_pos` and `pos` at `alpha`.
+pub fn hook_position_with_old(old_pos: Vec3, pos: Vec3, alpha: f64) -> glam::DVec3 {
+    let lerp = |a: f64, b: f64| a + (b - a) * alpha;
+    glam::DVec3::new(
+        lerp(old_pos.x, pos.x),
+        lerp(old_pos.y, pos.y),
+        lerp(old_pos.z, pos.z),
+    )
+}
+
 pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// `Entity.getKnownSpeed` of the mob under `key`, per second: its root vehicle's.
     fn mob_speed(&self, lp: &crate::game::Turn<Self::TurnSide>, key: EntityKey) -> Option<Vec3> {
@@ -491,12 +501,7 @@ pub trait HeldItemsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     ) -> Option<glam::DVec3> {
         let (key, h) = self.own_hook(&lp.common, owner)?;
         let at = self.side_entity_base(lp, key)?.position();
-        let lerp = |a: f64, b: f64| a + (b - a) * alpha;
-        Some(glam::DVec3::new(
-            lerp(h.previous.x, at.x),
-            lerp(h.previous.y, at.y),
-            lerp(h.previous.z, at.z),
-        ))
+        Some(hook_position_with_old(h.previous, at, alpha))
     }
 
     /// Run `f` with `hand` acting (`held`, `consume_held`, `swing_arm`).

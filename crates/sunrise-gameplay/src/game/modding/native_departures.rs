@@ -46,7 +46,50 @@ fn kind_name(record: sunrise_sim::store::departures::LiveRecord) -> Option<mod_a
     mod_api::__private::entity_type_key_id(record.kind)
 }
 
+fn take_live_entity(lp: &mut ServerTurn, id: u32) -> bool {
+    if let Ok(i) = lp.common.lv.persist.live.binary_search_by_key(&id, |l| l.0) {
+        lp.common.lv.persist.live.remove(i);
+        true
+    } else {
+        false
+    }
+}
+
 impl ServerGame<'_> {
+    fn stage_pending_departures(&mut self, lp: &mut ServerTurn, instance: u64) -> bool {
+        if !lp.common.lv.store.departures().released().is_empty() {
+            self.server
+                .pending_departures
+                .entry(instance)
+                .or_default()
+                .extend(lp.common.lv.store.departures_mut().drain_released());
+        }
+        self.server
+            .pending_departures
+            .get(&instance)
+            .is_some_and(|queue| !queue.is_empty())
+    }
+
+    fn pop_pending_departure(
+        &mut self,
+        instance: u64,
+    ) -> Option<sunrise_sim::store::departures::DepartureEvent> {
+        let event = self
+            .server
+            .pending_departures
+            .get_mut(&instance)
+            .and_then(std::collections::VecDeque::pop_front);
+        if self
+            .server
+            .pending_departures
+            .get(&instance)
+            .is_some_and(std::collections::VecDeque::is_empty)
+        {
+            self.server.pending_departures.remove(&instance);
+        }
+        event
+    }
+
     /// Tells the installed level's owed departures, each at most once, in removal order.
     pub(in crate::game) fn drain_departures(&mut self, lp: &mut ServerTurn) -> DrainReport {
         if DrainGuard::active() {
@@ -55,40 +98,29 @@ impl ServerGame<'_> {
         if !self.common.transactions.is_empty() {
             return DrainReport::Deferred;
         }
-        let mut events: Vec<_> = lp
-            .common
-            .lv
-            .store
-            .departures_mut()
-            .drain_released()
-            .collect();
-        if events.is_empty() {
+        let key = LevelKey::of(&lp.common.lv);
+        if !self.stage_pending_departures(lp, key.instance) {
             return DrainReport::Empty;
         }
-        let key = LevelKey::of(&lp.common.lv);
         let _guard = DrainGuard::enter();
         let mut told = 0;
-        while !events.is_empty() {
-            for event in events.drain(..) {
-                let record = event.record();
-                if let Some(kind) = kind_name(record) {
-                    self.native_entity_leave_level(
-                        lp,
-                        key.dim.id(),
-                        record.id.wire() as u32,
-                        &kind,
-                    );
-                }
-                if lp.common.lv.instance_id() != key.instance {
-                    log::error!(
-                        "a leave hook left {} installed elsewhere; the rest wait",
-                        key.dim.id()
-                    );
-                    return DrainReport::Deferred;
-                }
+        while let Some(event) = self.pop_pending_departure(key.instance) {
+            let record = event.record();
+            let id = record.id.wire() as u32;
+            if take_live_entity(lp, id)
+                && let Some(kind) = kind_name(record)
+            {
+                self.native_entity_leave_level(lp, key.dim.id(), id, &kind);
                 told += 1;
             }
-            events.extend(lp.common.lv.store.departures_mut().drain_released());
+            if lp.common.lv.instance_id() != key.instance {
+                log::error!(
+                    "a leave hook left {} installed elsewhere; the rest wait",
+                    key.dim.id()
+                );
+                return DrainReport::Deferred;
+            }
+            self.stage_pending_departures(lp, key.instance);
         }
         DrainReport::Drained(told)
     }
@@ -102,41 +134,30 @@ impl ServerGame<'_> {
         if lp.common.lv.instance_id() != key.instance {
             return DrainReport::Deferred;
         }
-        let mut events: Vec<_> = lp
-            .common
-            .lv
-            .store
-            .departures_mut()
-            .drain_released()
-            .collect();
-        if events.is_empty() {
+        if !self.stage_pending_departures(lp, key.instance) {
             return DrainReport::Empty;
         }
         let _guard = DrainGuard::enter();
         let mut told = 0;
-        while !events.is_empty() {
-            for event in events.drain(..) {
-                let record = event.record();
+        while let Some(event) = self.pop_pending_departure(key.instance) {
+            let record = event.record();
+            let id = record.id.wire() as u32;
+            if take_live_entity(lp, id)
+                && let Some(kind) = kind_name(record)
+            {
                 let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    if let Some(kind) = kind_name(record) {
-                        self.native_entity_leave_level(
-                            lp,
-                            key.dim.id(),
-                            record.id.wire() as u32,
-                            &kind,
-                        );
-                    }
+                    self.native_entity_leave_level(lp, key.dim.id(), id, &kind);
                 }));
-                if lp.common.lv.instance_id() != key.instance {
-                    log::error!(
-                        "a leave hook left {} installed elsewhere during its close",
-                        key.dim.id()
-                    );
-                    return DrainReport::Deferred;
-                }
                 told += u32::from(outcome.is_ok());
             }
-            events.extend(lp.common.lv.store.departures_mut().drain_released());
+            if lp.common.lv.instance_id() != key.instance {
+                log::error!(
+                    "a leave hook left {} installed elsewhere during its close",
+                    key.dim.id()
+                );
+                return DrainReport::Deferred;
+            }
+            self.stage_pending_departures(lp, key.instance);
         }
         DrainReport::Drained(told)
     }

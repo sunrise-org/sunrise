@@ -513,9 +513,9 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(a) = bodies.armor_stands.get_mut(key) {
             (a.previous_yaw, a.previous_pitch) = (yaw, pitch);
         } else if let Some(b) = bodies.boats.get_mut(key) {
-            b.yaw = to.yaw(b.yaw);
-            b.previous_yaw = b.yaw;
-            b.pitch = to.pitch(b.pitch);
+            b.yaw = yaw;
+            b.previous_yaw = yaw;
+            b.pitch = pitch;
         } else if let Some(c) = bodies.carts.get_mut(key) {
             c.yaw = to.yaw(c.yaw);
             c.previous_yaw = c.yaw;
@@ -538,9 +538,14 @@ impl crate::game::ClientGame<'_> {
             f.rotation = to.rotation(f.rotation);
         } else if let Some(t) = bodies.tnts.get_mut(key) {
             t.rotation = to.rotation(t.rotation);
-        } else if let Some(row) = bodies.general.get_mut(key) {
-            row.rotation = to.rotation(row.rotation);
-            row.previous_rotation = row.rotation;
+        } else if let Some(row) = self
+            .client
+            .remote
+            .as_mut()
+            .and_then(|r| r.general.rows.get_mut(&passenger))
+        {
+            row.rotation = [yaw, pitch];
+            row.previous_rotation = [yaw, pitch];
         }
         self.snap_replica_rotation(key, yaw, pitch);
         if let Some(pose) = self.client.replicas.live_pose_mut(key) {

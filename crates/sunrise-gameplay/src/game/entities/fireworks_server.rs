@@ -1001,10 +1001,12 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         let on_ground = rocket.ground.on_ground;
+        let fall_distance = rocket.fall_distance;
         lp.common.lv.bodies.rockets.insert(key, rocket);
         self.sync_rocket_pose(lp, key, pos, vel);
         if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
             actor.set_on_ground(on_ground);
+            actor.set_fall_distance(fall_distance);
         }
         true
     }
@@ -1144,12 +1146,14 @@ impl crate::game::ServerGame<'_> {
         {
             let rotation = r.rotation;
             let on_ground = r.ground.on_ground;
+            let fall_distance = r.fall_distance;
             lp.common.lv.bodies.rockets.insert(key, r);
             self.sync_rocket_pose(lp, key, pos, vel);
             let mut edit = self.edit_server(lp);
             if let Some((mut actor, _)) = edit.turn_view(key) {
                 actor.set_rotation(rotation[0], rotation[1]);
                 actor.set_on_ground(on_ground);
+                actor.set_fall_distance(fall_distance);
             }
         }
         Ok(())

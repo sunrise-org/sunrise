@@ -12,6 +12,14 @@ impl crate::game::ServerGame<'_> {
         running: bool,
     ) -> Result<()> {
         self.refresh_codec_cache(lp);
+        let console_acting = self
+            .server
+            .players
+            .actor()
+            .is_none_or(|key| key == crate::game::server_side::players::PlayerKey::CONSOLE);
+        if console_acting {
+            self.sync_acting_player_store_body(lp);
+        }
         for phase in LEVEL_SCHEDULE {
             let steps = match phase {
                 Phase::Always(steps) => steps,
@@ -114,6 +122,11 @@ impl crate::game::ServerGame<'_> {
                         self.drain_transfers(lp);
                     }
                     Step::HubLevelPass => {
+                        if self.server.players.actor().is_none_or(|key| {
+                            key == crate::game::server_side::players::PlayerKey::CONSOLE
+                        }) {
+                            self.sync_acting_player_store_body(lp);
+                        }
                         sunrise_level::spans::time("tick_lan", || self.tick_level_hub(lp));
                     }
                     Step::Sleep => {

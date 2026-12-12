@@ -164,6 +164,40 @@ impl ServerGame<'_> {
         done
     }
 
+    /// Writes the store's fire ticks and no-physics flag for `key` through a journaled edit.
+    fn set_store_fire_and_no_physics(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        fire_ticks: i32,
+        no_physics: bool,
+    ) -> bool {
+        self.ensure_host_store_scope(lp);
+        let Ok(pin) = self
+            .server
+            .levels
+            .0
+            .pin_lifetime(lp.common.lv.store.lifetime())
+        else {
+            return false;
+        };
+        let mut edit = lp
+            .common
+            .lv
+            .store
+            .edit_server(self.server.levels.0.directory_mut(), pin);
+        let done = match edit.turn_view(key) {
+            Some((mut actor, _)) => {
+                actor.set_fire_ticks(fire_ticks);
+                actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
+                true
+            }
+            None => false,
+        };
+        edit.commit();
+        done
+    }
+
     /// Clears stale `NoGravity` from an existing saved compound when `NO_GRAVITY` is body-owned.
     fn clear_stale_saved_no_gravity(
         &mut self,
@@ -591,7 +625,8 @@ impl ServerGame<'_> {
                     return false;
                 };
                 s.no_gravity = new.no_gravity;
-                return self.set_store_fire_ticks(lp, key, new.fire_ticks);
+                let no_physics = s.no_physics.unwrap_or(s.marker || s.no_gravity);
+                return self.set_store_fire_and_no_physics(lp, key, new.fire_ticks, no_physics);
             }
             Target::Item(id) => {
                 let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
@@ -625,12 +660,20 @@ impl ServerGame<'_> {
                 return self.set_store_fire_ticks(lp, key, new.fire_ticks);
             }
             Target::Cart(id) => {
-                let lv = &mut lp.common.lv;
-                let Some(c) = body_by_id_mut(&lv.store, &mut lv.bodies.carts, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return false;
+                };
+                let Some(c) = lp.common.lv.bodies.carts.get_mut(key) else {
                     return false;
                 };
                 c.fire_ticks = new.fire_ticks;
                 c.no_gravity = new.no_gravity;
+                return self.set_store_fire_and_invulnerable(
+                    lp,
+                    key,
+                    new.fire_ticks,
+                    new.invulnerable,
+                );
             }
             Target::Projectile(id) => {
                 let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
@@ -669,11 +712,19 @@ impl ServerGame<'_> {
                 );
             }
             Target::Tnt(id) => {
-                let lv = &mut lp.common.lv;
-                let Some(t) = body_by_id_mut(&lv.store, &mut lv.bodies.tnts, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return false;
+                };
+                let Some(t) = lp.common.lv.bodies.tnts.get_mut(key) else {
                     return false;
                 };
                 t.no_gravity = new.no_gravity;
+                return self.set_store_fire_and_invulnerable(
+                    lp,
+                    key,
+                    new.fire_ticks,
+                    new.invulnerable,
+                );
             }
             Target::Falling(id) => {
                 let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
@@ -717,11 +768,14 @@ impl ServerGame<'_> {
                 return self.write_bolt_base(lp, key, new);
             }
             Target::Rocket(id) => {
-                let lv = &mut lp.common.lv;
-                let Some(r) = body_by_id_mut(&lv.store, &mut lv.bodies.rockets, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return false;
+                };
+                let Some(r) = lp.common.lv.bodies.rockets.get_mut(key) else {
                     return false;
                 };
                 r.silent = new.silent;
+                return self.set_store_fire_ticks(lp, key, new.fire_ticks);
             }
             Target::Fangs(id) => {
                 let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
@@ -769,6 +823,12 @@ impl ServerGame<'_> {
                     return false;
                 };
                 hook.base = *new;
+                return self.set_store_fire_and_invulnerable(
+                    lp,
+                    key,
+                    new.fire_ticks,
+                    new.invulnerable,
+                );
             }
             Target::Knot(id) => {
                 let Some(key) = entity_key_of(&lp.common.lv.store, id) else {

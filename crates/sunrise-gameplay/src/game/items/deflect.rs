@@ -313,17 +313,15 @@ impl ServerGame<'_> {
         key: EntityKey,
         with_item: bool,
     ) {
+        let base = lp.common.lv.store.base(key);
         let holds_item = with_item
-            && lp
-                .common
-                .lv
-                .store
-                .base(key)
+            && base
                 .and_then(|base| kind_spec(base.kind))
                 .is_some_and(|spec| {
                     spec.has_class(ClassId::Fireball)
                         || spec.has_class(ClassId::ThrowableItemProjectile)
                 });
+        let visual_fire = base.is_some_and(|b| b.flags.contains(BaseFlags::HAS_VISUAL_FIRE));
         let Some(p) = lp.common.lv.bodies.projectiles.get(key) else {
             return;
         };
@@ -340,7 +338,12 @@ impl ServerGame<'_> {
         let color = p.arrow_effect_color();
         let dangerous = matches!(p.kind, ProjectileKind::WitherSkull { dangerous: true });
         let (no_gravity, air) = (p.no_gravity, p.air_supply);
-        let on_fire = p.arrow.as_deref().map_or(p.synced_fire, |a| a.synced_fire);
+        let on_fire = p
+            .arrow
+            .as_deref()
+            .map_or(p.synced_fire || p.fire_ticks > 0, |a| a.on_fire())
+            || p.has_visual_fire
+            || visual_fire;
         let stack = holds_item.then(|| p.item.clone().or_else(|| p.thrown_item_stack()));
         let assign = stack.map(|stack| self.display_item_assign(&stack));
         let at = ServerOccupant::Entity(key);

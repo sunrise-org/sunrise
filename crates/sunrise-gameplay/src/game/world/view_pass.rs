@@ -96,6 +96,9 @@ impl crate::game::ServerGame<'_> {
             .end
             .locator()
             .map_or(63, |terrain| terrain.sea_level());
+        let Some(rest) = lp.common.lv.store.level_at_rest() else {
+            return;
+        };
         let Some(host) = self.server.lan.as_mut() else {
             return;
         };
@@ -121,8 +124,10 @@ impl crate::game::ServerGame<'_> {
             streaming: Some(&lp.lv.streaming),
             ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
         };
-        host.hub.viewed_pass(
+        host.hub.viewed_pass_in_store(
             &mut ctx,
+            &mut lp.common.lv.store,
+            &rest,
             &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
         );
         if viewed {

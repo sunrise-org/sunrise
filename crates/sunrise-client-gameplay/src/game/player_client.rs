@@ -5,7 +5,7 @@ use mod_api::{
 use sunrise_command::args::GameMode;
 use sunrise_core::geometry::{Aabb, Vec3};
 use sunrise_items::items::ItemStack;
-use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::{key::EntityKey, occupant::ClientOccupant};
 use sunrise_world::stepped_interpolation::PosRot;
 use {
     crate::game::client_side::interactions,
@@ -647,7 +647,7 @@ impl crate::game::ClientGame<'_> {
     fn client_special_targets(&self, lp: &crate::game::ClientTurn) -> Vec<(u32, Aabb)> {
         let view = self.client.replica_store.view();
         let mut out = Vec::new();
-        for (key, c) in lp.common.lv.bodies.crystals.iter() {
+        for (key, _) in lp.common.lv.bodies.crystals.iter() {
             let Some(wire) = self.client.replicas.wire_of_key(key) else {
                 continue;
             };
@@ -660,7 +660,10 @@ impl crate::game::ClientGame<'_> {
                 Vec3::new(p.x + 1.0, p.y + 2.0, p.z + 1.0),
             );
             let bounds = sunrise_sim::pose::SizeAnswer::sized_box(
-                c.size_answer,
+                self.client
+                    .replicas
+                    .live_pose(key)
+                    .and_then(|p| p.size_answer),
                 sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS,
                 p,
                 vanilla,
@@ -858,10 +861,15 @@ impl crate::game::ClientGame<'_> {
             Target::Crystal(id) => {
                 let key = key(id)?;
                 let base = self.client.replica_store.view().base(key)?;
+                let size_answer = self
+                    .client
+                    .replicas
+                    .live_pose(key)
+                    .and_then(|p| p.size_answer);
                 bodies
                     .crystals
-                    .get(key)
-                    .map(|c| visit(&ClientCrystalProjection(c, base)))
+                    .contains(key)
+                    .then(|| visit(&ClientCrystalProjection(base, size_answer)))
             }
             Target::Dragon(id) => {
                 let key = key(id)?;
@@ -976,6 +984,31 @@ impl crate::game::ClientGame<'_> {
                 interactions::set_rot(i, yaw, pitch);
             }
         }
+        let final_pos = i.position;
+        let final_rot = (i.yaw, i.pitch);
+        let old_pose = (i.previous, i.previous_yaw, i.previous_pitch);
+        if snap || has_path {
+            self.pick_section_move(id as u32, final_pos.components());
+        }
+        if let Some(key) = self.client.replicas.key_by_wire_i32(id) {
+            if snap || has_path || rotation.is_some() {
+                let mut edit = self.client.replica_store.edit();
+                if snap || has_path {
+                    edit.set_position(ClientOccupant(key), final_pos);
+                }
+                if (snap || rotation.is_some())
+                    && let Some((mut live, _)) = edit.turn_view(key)
+                {
+                    live.set_rotation(final_rot.0, final_rot.1);
+                }
+                edit.commit();
+            }
+            if snap && let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                pose.old_pos = old_pose.0;
+                pose.old_yaw = old_pose.1;
+                pose.old_pitch = old_pose.2;
+            }
+        }
         true
     }
 
@@ -1016,25 +1049,25 @@ impl crate::game::ClientGame<'_> {
 
 /// A client crystal replica projected from its canonical store base.
 struct ClientCrystalProjection<'a>(
-    &'a sunrise_gameplay_common::game::dragon_common::Crystal,
     &'a sunrise_sim::store::base::EntityBase,
+    Option<sunrise_sim::pose::SizeAnswer>,
 );
 
 impl EntityProjection for ClientCrystalProjection<'_> {
     fn projected_position(&self) -> Vec3 {
-        self.1.position()
+        self.0.position()
     }
     fn projected_rotation(&self) -> Option<[f32; 2]> {
-        Some([self.1.yaw, self.1.pitch])
+        Some([self.0.yaw, self.0.pitch])
     }
     fn projected_bounds(&self) -> Option<Aabb> {
-        let p = self.1.position();
+        let p = self.0.position();
         let vanilla = Aabb::new(
             Vec3::new(p.x - 1.0, p.y, p.z - 1.0),
             Vec3::new(p.x + 1.0, p.y + 2.0, p.z + 1.0),
         );
         Some(sunrise_sim::pose::SizeAnswer::sized_box(
-            self.0.size_answer,
+            self.1,
             sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS,
             p,
             vanilla,

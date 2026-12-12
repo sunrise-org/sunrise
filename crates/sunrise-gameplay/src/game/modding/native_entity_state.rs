@@ -8,7 +8,7 @@
 //! use the client's own cached state.
 //! Ticks lived (`Entity.tickCount`) are read for players, mobs, items, orbs and minecarts.
 use super::commands::{Target, body_by_id, entity_key_of};
-use super::native_mob_refs::{mob_body_mut, mob_key, mob_read_row};
+use super::native_mob_refs::{mob_key, mob_read_row};
 use mod_api::EntityRef;
 use sunrise_gameplay_common::game::native_entity_state_common::Body;
 use sunrise_sim::mobs::{MobSyncedWork, sync};
@@ -216,14 +216,26 @@ impl crate::game::ServerGame<'_> {
                 }
                 done
             }
-            Some(Target::Mob(id)) => mob_body_mut(lp, id).is_some_and(|m| {
-                if !sync::pose_settable(m) {
+            Some(Target::Mob(id)) => {
+                let Some(key) = mob_key(lp, id) else {
+                    return false;
+                };
+                if !lp
+                    .common
+                    .lv
+                    .bodies
+                    .mobs
+                    .get(key)
+                    .is_some_and(sync::pose_settable)
+                {
                     return false;
                 }
-                m.extra.pose = pose.id() as u8;
-                m.needs_sync = true;
-                true
-            }),
+                self.with_mob_turn(lp, key, |t| {
+                    t.mob.extra.pose = pose.id() as u8;
+                    t.mob.needs_sync = true;
+                })
+                .is_some()
+            }
             _ => false,
         }
     }
@@ -264,11 +276,21 @@ impl crate::game::ServerGame<'_> {
         let server = self.common.is_logical_server();
         let (grant, ticks) = match target {
             Target::Mob(id) => {
-                let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
+                let Some(key) = mob_key(lp, id) else {
+                    return false;
+                };
+                let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key).filter(|m| !m.removed) else {
                     return false;
                 };
                 mob.needs_sync |= server && mob.mod_fire_immune != immune;
-                (&mut mob.mod_fire_immune, &mut mob.fire_ticks)
+                mob.mod_fire_immune = immune;
+                if immune && server {
+                    mob.fire_ticks = mob.fire_ticks.min(0);
+                }
+                if server {
+                    self.write_back_mob(lp, key, None);
+                }
+                return true;
             }
             Target::Stand(id) => {
                 let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
@@ -636,7 +658,7 @@ impl crate::game::ServerGame<'_> {
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
     #[cfg(test)]
-    use super::super::native_mob_refs::mob_body;
+    use super::super::native_mob_refs::{mob_body, mob_body_mut};
     use super::*;
     #[cfg(test)]
     use std::ops::ControlFlow;

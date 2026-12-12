@@ -1041,7 +1041,7 @@ fn end_entities(
     crystals.append(out, "end_crystals");
 
     let mut dragon = Group::default();
-    for (id, _, e) in rows(lp, &lp.common.lv.bodies.dragons) {
+    for (id, base, e) in rows(lp, &lp.common.lv.bodies.dragons) {
         let h = dragon.row(id);
         vec3(h, e.position);
         vec3(h, e.velocity);
@@ -1057,7 +1057,7 @@ fn end_entities(
             e.in_wall,
             e.ticks,
             e.no_ai,
-            random_words(&e.random),
+            cold_random(lp, base).unwrap_or_else(|| random_words(&e.random)),
         )
             .hash(h);
         (

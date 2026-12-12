@@ -324,7 +324,7 @@ impl crate::game::ServerGame<'_> {
         self.target_by_uuid(lp, owner.uuid())
             .filter(|target| matches!(target, Target::Player | Target::Guest(_)))
     }
-    /// Publishes the hook's position, motion, rotation and ground flag to the store.
+    /// Publishes the hook's position, motion, rotation, ground flag and fall distance to the store.
     fn sync_hook_pose(
         &mut self,
         lp: &mut ServerTurn,
@@ -333,6 +333,7 @@ impl crate::game::ServerGame<'_> {
         vel: Vec3,
         (yaw, pitch): (f32, f32),
         on_ground: bool,
+        fall_distance: f64,
     ) {
         let mut edit = self.edit_server(lp);
         let _ = edit.set_position(ServerOccupant::Entity(key), pos);
@@ -340,6 +341,7 @@ impl crate::game::ServerGame<'_> {
             actor.set_velocity(vel);
             actor.set_rotation(yaw, pitch);
             actor.set_on_ground(on_ground);
+            actor.set_fall_distance(fall_distance);
         }
     }
     /// Takes the hook out of the level (`Entity.discard`).
@@ -510,7 +512,15 @@ impl crate::game::ServerGame<'_> {
             let Some(key) = self.spawn_fishing_hook(lp, base, seeded_random(seed), hook) else {
                 continue;
             };
-            self.sync_hook_pose(lp, key, at, Vec3::new(0.1, 0.03, -0.2), (0.0, 0.0), false);
+            self.sync_hook_pose(
+                lp,
+                key,
+                at,
+                Vec3::new(0.1, 0.03, -0.2),
+                (0.0, 0.0),
+                false,
+                0.0,
+            );
             self.tick_hook_body(lp, key)
                 .expect("the bobbing hook ticks");
             let velocity = lp
@@ -1155,8 +1165,13 @@ impl crate::game::ServerGame<'_> {
         };
         match kept {
             Some(hook) => {
-                let (yaw, pitch, on_ground) = (hook.yaw, hook.pitch, hook.ground.on_ground);
-                self.sync_hook_pose(lp, key, pos, vel, (yaw, pitch), on_ground);
+                let (yaw, pitch, on_ground, fall_distance) = (
+                    hook.yaw,
+                    hook.pitch,
+                    hook.ground.on_ground,
+                    hook.fall_distance,
+                );
+                self.sync_hook_pose(lp, key, pos, vel, (yaw, pitch), on_ground, fall_distance);
                 lp.common.lv.bodies.hooks.insert(key, hook);
             }
             None => self.discard_fishing_hook(lp, key),
@@ -1642,6 +1657,9 @@ impl crate::game::ServerGame<'_> {
             return Err(mod_api::MoveWriteError::Stale);
         };
         hook.ground = ground;
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_on_ground(ground.on_ground);
+        }
         scan.map_err(|_| mod_api::MoveWriteError::Unavailable)
     }
 

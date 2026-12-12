@@ -4,7 +4,7 @@ use mod_api::{EntityId, EntityRef, LevelRef, PlayerAbilities, PlayerRef};
 use sunrise_command::args::GameMode;
 use sunrise_core::{
     geometry::{Aabb, Vec3},
-    nbt::JavaString,
+    nbt::{JavaString, Tag},
 };
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::{
@@ -87,6 +87,8 @@ pub(in crate::game) struct PlayerStoreSync {
     no_gravity: bool,
     custom_name: Option<Option<SlotComponent>>,
     tags: Option<Vec<JavaString>>,
+    unknown_nbt: Option<Vec<(String, Tag)>>,
+    retained: Option<Vec<RetainedBranch<EntityId>>>,
 }
 
 fn capture_player_store_sync(
@@ -135,6 +137,8 @@ fn capture_player_store_sync(
     let existing_base = existing.synced_base();
     let name_differs = existing.cold().custom_name() != entity.cold().custom_name();
     let tags_differs = existing.cold().tags() != entity.cold().tags();
+    let unknown_nbt_differs = existing.cold().unknown_nbt != entity.cold().unknown_nbt;
+    let retained_differs = existing.cold().retained != entity.cold().retained;
     let unchanged = existing.position() == position
         && existing.yaw().to_bits() == yaw.to_bits()
         && existing.pitch().to_bits() == pitch.to_bits()
@@ -149,7 +153,9 @@ fn capture_player_store_sync(
         && existing_base.silent() == silent
         && existing_base.no_gravity() == no_gravity
         && !name_differs
-        && !tags_differs;
+        && !tags_differs
+        && !unknown_nbt_differs
+        && !retained_differs;
     if unchanged {
         return None;
     }
@@ -169,6 +175,8 @@ fn capture_player_store_sync(
         no_gravity,
         custom_name: name_differs.then(|| entity.cold().custom_name().cloned().map(SlotComponent)),
         tags: tags_differs.then(|| entity.cold().tags().iter().cloned().collect()),
+        unknown_nbt: unknown_nbt_differs.then(|| entity.cold().unknown_nbt.clone()),
+        retained: retained_differs.then(|| entity.cold().retained.clone()),
     })
 }
 
@@ -545,19 +553,7 @@ impl crate::game::ServerGame<'_> {
         cold.load_initial_tags(entity.cold().tags().iter().cloned());
         cold.custom_name = entity.cold().custom_name.clone();
         cold.unknown_nbt = entity.cold().unknown_nbt.clone();
-        cold.retained = entity
-            .cold()
-            .retained
-            .iter()
-            .map(|branch| RetainedBranch {
-                id: branch.id,
-                anchor: branch.anchor,
-                after: branch.after,
-                ordinal: branch.ordinal,
-                tag: branch.tag.clone(),
-                intake: branch.intake.clone(),
-            })
-            .collect();
+        cold.retained = entity.cold().retained.clone();
         PlayerSyncedBody::with_health_and_cold(entity.motion.health.health(), cold).with_pose(
             entity.motion.position,
             common.yaw,
@@ -592,6 +588,12 @@ impl crate::game::ServerGame<'_> {
             }
             if live.portal_cooldown() != sync.portal_cooldown {
                 live.set_portal_cooldown(sync.portal_cooldown);
+            }
+            if let Some(unknown_nbt) = sync.unknown_nbt {
+                live.set_unknown_nbt(unknown_nbt);
+            }
+            if let Some(retained) = sync.retained {
+                live.set_retained(retained);
             }
         }
         if let Some(mut slots) = edit.synced(ServerOccupant::Player(body))

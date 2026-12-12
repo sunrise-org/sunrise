@@ -132,9 +132,11 @@ impl ClientGame<'_> {
         let speed = self.remote_attribute_value("minecraft:movement_speed", values);
         let jump = self.remote_attribute_value("minecraft:jump_strength", values);
         let nameplate = self.remote_nameplate_values(values);
-        let key = self.client.replicas.key_by_wire_i32(id);
-        let Some(m) = key.and_then(|key| lp.common.lv.bodies.mobs.get_mut(key)) else {
-            if let Some(a) = key.and_then(|key| lp.common.lv.bodies.armor_stands.get_mut(key)) {
+        let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
+            return;
+        };
+        let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+            if let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) {
                 if let Some(value) = nameplate.name_tag {
                     a.nameplate.name_tag = Some(value);
                 }
@@ -189,6 +191,9 @@ impl ClientGame<'_> {
         }
         if let Some(value) = nameplate.below_name {
             m.set_below_name_distance(value);
+        }
+        if scale.is_some() {
+            self.refresh_client_replica_bounds(lp, key);
         }
     }
 }
