@@ -295,14 +295,54 @@ impl ClientGame<'_> {
                     None,
                 )
             }
-            Some(Target::Crystal(_)) => lp.common.lv.bodies.crystals.get(key)?.to_nbt(uuid, None),
-            Some(Target::Dragon(_)) => lp
-                .common
-                .lv
-                .bodies
-                .dragons
-                .get(key)?
-                .to_nbt(uuid, None, items),
+            Some(Target::Crystal(_)) => {
+                let c = lp.common.lv.bodies.crystals.get(key)?;
+                let b = self.client.replica_store.base(key)?;
+                let mut tag = c.to_nbt(uuid, None);
+                if let Tag::Compound(fields) = &mut tag {
+                    let p = b.position();
+                    fields.insert("Pos".into(), sunrise_sim::save::doubles(&[p.x, p.y, p.z]));
+                    fields.insert(
+                        "Rotation".into(),
+                        sunrise_sim::save::floats(&[b.yaw, b.pitch]),
+                    );
+                    fields.insert("Fire".into(), Tag::Short(b.fire_ticks as i16));
+                }
+                tag
+            }
+            Some(Target::Dragon(_)) => {
+                let d = lp.common.lv.bodies.dragons.get(key)?;
+                let view = self.client.replica_store.view();
+                let b = view.base(key)?;
+                let mut tag = d.to_nbt(uuid, None, items);
+                if let Tag::Compound(fields) = &mut tag {
+                    let p = b.position();
+                    fields.insert("Pos".into(), sunrise_sim::save::doubles(&[p.x, p.y, p.z]));
+                    fields.insert(
+                        "Motion".into(),
+                        sunrise_sim::save::doubles(&[b.velocity.x, b.velocity.y, b.velocity.z]),
+                    );
+                    fields.insert(
+                        "Rotation".into(),
+                        sunrise_sim::save::floats(&[b.yaw, b.pitch]),
+                    );
+                    if let Some(body) = view.body(key) {
+                        if let Some(health) = body.health() {
+                            fields.insert("Health".into(), Tag::Float(health.to_bits()));
+                        }
+                        if let Some(dragon) = body.dragon() {
+                            fields.insert("DragonPhase".into(), Tag::Int(dragon.data_phase));
+                        }
+                        if body.no_ai() {
+                            fields.insert("NoAI".into(), Tag::Byte(1));
+                        } else {
+                            fields.remove_str("NoAI");
+                        }
+                        fields.insert("LeftHanded".into(), Tag::Byte(i8::from(body.left_handed())));
+                    }
+                }
+                tag
+            }
             Some(Target::Cushion(_)) => entity_nbt::cushion_to_nbt(
                 lp.common.lv.bodies.cushions.get(key)?,
                 self.client.replica_store.base(key)?,

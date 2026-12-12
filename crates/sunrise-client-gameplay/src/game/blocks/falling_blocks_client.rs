@@ -24,12 +24,21 @@ impl crate::game::ClientGame<'_> {
         if self.common.res.facts().is_air(f.state) {
             return Ok(self.retire_replica(lp, base.id.get() as i32));
         }
-        let (mut at, mut velocity) = (base.position(), base.velocity);
-        let result = self.client_fall_motion(lp, base.id.get(), f, &mut at, &mut velocity);
+        let (mut at, mut velocity, mut fire_ticks) =
+            (base.position(), base.velocity, base.fire_ticks);
+        let result = self.client_fall_motion(
+            lp,
+            base.id.get(),
+            f,
+            &mut at,
+            &mut velocity,
+            &mut fire_ticks,
+        );
         let mut edit = self.client.replica_store.edit();
         let _ = edit.set_position(sunrise_sim::store::occupant::ClientOccupant(key), at);
         if let Some((mut actor, _)) = edit.turn_view(key) {
             actor.set_velocity(velocity);
+            actor.set_fire_ticks(fire_ticks);
         }
         result.map(|()| false)
     }
@@ -41,6 +50,7 @@ impl crate::game::ClientGame<'_> {
         f: &mut FallingBlock,
         at: &mut Vec3,
         velocity: &mut Vec3,
+        fire_ticks: &mut i32,
     ) -> Result<()> {
         let area = f
             .bounds_at(*at)
@@ -201,7 +211,7 @@ impl crate::game::ClientGame<'_> {
                 },
             ) > 0
         };
-        let previous_fire = f.fire_ticks;
+        let previous_fire = *fire_ticks;
         let mut fire = previous_fire;
         if in_lava {
             fire = fire.max(300);
@@ -212,6 +222,7 @@ impl crate::game::ClientGame<'_> {
         if fire <= 0 && fire <= previous_fire {
             fire = 0;
         }
+        *fire_ticks = fire;
         f.fire_ticks = fire;
         *velocity = sunrise_sim::entity_rules::scale_air_drag(*velocity);
         Ok(())

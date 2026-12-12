@@ -38,7 +38,7 @@ use sunrise_level::containers::BlockEntity;
 use sunrise_sim::entity_rules::EntityRules;
 use sunrise_sim::mobs::seen_grid::SeenGrid;
 use sunrise_sim::mobs::{Species, Who};
-use sunrise_sim::store::base::{DEFAULT_MAX_AIR, EntityBase};
+use sunrise_sim::store::base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase};
 use sunrise_sim::store::cold::ColdBase;
 use sunrise_sim::store::column::SlotColumn;
 use sunrise_sim::store::entity_store::{EntityStore, FamilyBody};
@@ -330,6 +330,26 @@ impl crate::game::ServerGame<'_> {
         }
         if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
             actor.set_velocity(velocity);
+        }
+    }
+
+    /// Publish cart `key`'s rotation and ground state into its base.
+    pub(in crate::game::server_side) fn put_cart_pose(
+        &mut self,
+        lp: &mut ServerTurn,
+        key: EntityKey,
+        c: &Minecart,
+    ) {
+        if lp.common.lv.store.base(key).is_none_or(|base| {
+            base.yaw == c.yaw
+                && base.pitch == c.pitch
+                && base.flags.contains(BaseFlags::ON_GROUND) == c.ground.on_ground
+        }) {
+            return;
+        }
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_rotation(c.yaw, c.pitch);
+            actor.set_on_ground(c.ground.on_ground);
         }
     }
 
@@ -666,6 +686,7 @@ impl crate::game::ServerGame<'_> {
         let Some(id) = cart_id(lp, key) else {
             return false;
         };
+        self.put_cart_pose(lp, key, c);
         let Some(stored) = lp.common.lv.bodies.carts.get_mut(key) else {
             return false;
         };
@@ -2362,6 +2383,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let alive = self.tick_cart_steps(lp, key, id, c, intent, index);
+        self.put_cart_pose(lp, key, c);
         if self
             .server
             .broken_cart

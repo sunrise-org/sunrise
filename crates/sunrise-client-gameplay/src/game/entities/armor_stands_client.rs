@@ -1160,7 +1160,7 @@ impl ClientGame<'_> {
             ridden: rides.passenger_count(wire) > 0,
         };
         let mut humanoid = anim::Hum::new(ArmPose::Empty, ArmPose::Empty);
-        humanoid.passenger = a.vehicle.is_some();
+        humanoid.passenger = rides.vehicle(wire).is_some();
         anim::humanoid_with_setup(poses, &state, &humanoid, |poses| {
             if !mod_api::__private::listened(mod_api::HookId::HumanoidSetupAnim) {
                 return;
@@ -1585,9 +1585,11 @@ pub(in crate::game) mod setup_anim_tests {
             ));
             super::super::native_entity_refs::tests::with_client_game(|game| {
                 game.with_here(|game, lp| {
+                    game.spawn_entity(lp, 9, "minecraft:oak_boat", [0.0; 3], [0.0; 3]);
+                    game.spawn_entity(lp, 73, "minecraft:armor_stand", [0.0; 3], [0.0; 3]);
+                    game.remote_set_passengers(lp, 9, vec![73]);
                     let mut stand = ArmorStand::new(Vec3::ZERO, 0.0);
                     stand.show_arms = true;
-                    stand.vehicle = Some(9);
                     stand.pose = [[10.0, 20.0, 30.0]; 6];
                     let pose = stand_pose(0.0, 30.0);
                     let model = game.client.armor_stand_assets.0.main.as_ref().unwrap();

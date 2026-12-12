@@ -142,6 +142,11 @@ impl<O: Occupant> SectionIndex<O> {
         self.tombstones
     }
 
+    #[inline]
+    pub fn needs_compact(&self) -> bool {
+        !self.dirty_sections.is_empty() || self.seats.needs_compact()
+    }
+
     pub fn section_len(&self, section: u64) -> usize {
         self.sections.get(&section).map_or(0, |b| b.live)
     }
@@ -297,47 +302,52 @@ impl<O: OccupantKey> SectionIndex<O> {
 
     pub fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
         barrier.check_compact()?;
+        if !self.needs_compact() {
+            return Ok(0);
+        }
         let mut reclaimed = 0;
-        let dirty: Vec<u64> = self.dirty_sections.drain().collect();
-        for section in dirty {
-            let mut updates = Vec::new();
-            let remove_empty = match self.sections.get_mut(&section) {
-                Some(bucket) if bucket.live == 0 => {
-                    reclaimed += bucket.tombstones;
-                    self.tombstones -= bucket.tombstones;
-                    true
-                }
-                Some(bucket) if bucket.tombstones > 0 => {
-                    let mut write = 0usize;
-                    for read in 0..bucket.entries.len() {
-                        if let Some(occ) = bucket.entries[read] {
-                            if write != read {
-                                bucket.entries[write] = Some(occ);
-                                updates.push((occ, write as u32));
-                            }
-                            write += 1;
-                        }
+        if !self.dirty_sections.is_empty() {
+            let dirty: Vec<u64> = self.dirty_sections.drain().collect();
+            for section in dirty {
+                let mut updates = Vec::new();
+                let remove_empty = match self.sections.get_mut(&section) {
+                    Some(bucket) if bucket.live == 0 => {
+                        reclaimed += bucket.tombstones;
+                        self.tombstones -= bucket.tombstones;
+                        true
                     }
-                    let dropped = bucket.entries.len() - write;
-                    bucket.entries.truncate(write);
-                    reclaimed += dropped;
-                    self.tombstones -= bucket.tombstones;
-                    bucket.tombstones = 0;
-                    false
-                }
-                _ => false,
-            };
-            if remove_empty {
-                self.sections.remove(&section);
-            } else {
-                for (occ, new_at) in updates {
-                    self.set_seat(
-                        occ,
-                        SectionSeat {
-                            section,
-                            at: new_at,
-                        },
-                    );
+                    Some(bucket) if bucket.tombstones > 0 => {
+                        let mut write = 0usize;
+                        for read in 0..bucket.entries.len() {
+                            if let Some(occ) = bucket.entries[read] {
+                                if write != read {
+                                    bucket.entries[write] = Some(occ);
+                                    updates.push((occ, write as u32));
+                                }
+                                write += 1;
+                            }
+                        }
+                        let dropped = bucket.entries.len() - write;
+                        bucket.entries.truncate(write);
+                        reclaimed += dropped;
+                        self.tombstones -= bucket.tombstones;
+                        bucket.tombstones = 0;
+                        false
+                    }
+                    _ => false,
+                };
+                if remove_empty {
+                    self.sections.remove(&section);
+                } else {
+                    for (occ, new_at) in updates {
+                        self.set_seat(
+                            occ,
+                            SectionSeat {
+                                section,
+                                at: new_at,
+                            },
+                        );
+                    }
                 }
             }
         }

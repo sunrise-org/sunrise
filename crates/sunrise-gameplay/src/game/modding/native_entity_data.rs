@@ -203,6 +203,9 @@ impl crate::game::ServerGame<'_> {
             }
             Target::General(_) => body_by_id(&lp.common.lv.store, &lp.common.lv.bodies.general, id)
                 .is_some_and(|row| row.custom_name_visible),
+            Target::Bolt(_) => entity_key_of(&lp.common.lv.store, id)
+                .and_then(|key| lp.common.lv.store.base(key))
+                .is_some_and(|base| base.synced().custom_name_visible()),
             _ => self
                 .common
                 .persist_raw(&lp.common, id)

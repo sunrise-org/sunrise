@@ -24,11 +24,20 @@ macro_rules! level_bodies {
                 }
             }
 
+            #[inline]
+            pub fn needs_compact(&self) -> bool {
+                false $(|| self.$field.needs_compact())*
+            }
+
             /// Frees vacated slots in every column once the store's barrier allows it.
             pub fn compact(
                 &mut self,
                 barrier: &StoreBarrier,
             ) -> std::result::Result<usize, BarrierActive> {
+                barrier.check_compact()?;
+                if !self.needs_compact() {
+                    return Ok(0);
+                }
                 let mut freed = 0;
                 $(freed += self.$field.compact(barrier)?;)*
                 Ok(freed)

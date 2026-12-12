@@ -193,13 +193,11 @@ impl crate::game::ClientGame<'_> {
             .replica_store
             .edit()
             .set_position(sunrise_sim::store::occupant::ClientOccupant(key), at);
-        if let Some(handler) = self
-            .client
-            .replicas
-            .live_pose_mut(key)
-            .and_then(|pose| pose.stepped.as_mut())
-        {
-            handler.cancel();
+        if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+            pose.old_pos = at;
+            if let Some(handler) = pose.stepped.as_mut() {
+                handler.cancel();
+            }
         }
     }
     /// MultiPlayerGameMode.useItemOn inside startPrediction, for a block item:

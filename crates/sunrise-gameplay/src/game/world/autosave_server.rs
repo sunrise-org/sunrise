@@ -118,6 +118,56 @@ impl crate::game::ServerGame<'_> {
             .collect()
     }
 
+    pub(in crate::game) fn sync_owner_persistent_fields(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let owner_key = self.server.lan.as_ref().and_then(|host| {
+            let uuid = host.owner.as_ref()?.uuid;
+            host.hub
+                .guests
+                .iter()
+                .find(|g| g.uuid == uuid)
+                .map(|g| g.player)
+        });
+        self.sync_owner_persistent_fields_for(lp, owner_key);
+    }
+
+    pub(in crate::game) fn sync_owner_persistent_fields_for(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        owner_key: Option<sunrise_sim::lan::PlayerKey>,
+    ) {
+        let warden = self.warden_tracker_tag();
+        let raid_omen = self
+            .server
+            .raiding
+            .0
+            .omen_loaded
+            .then_some(self.server.raiding.0.omen_position);
+        if warden.is_none() && raid_omen.is_none() {
+            return;
+        }
+        if let Some(key) = owner_key {
+            let mut records = crate::game::server_side::players::ServerPlayers::new(
+                &mut self.server.players,
+                &mut lp.common.pl,
+                &mut lp.pl,
+            );
+            if let Some(progress) = records.progress_parts(key) {
+                sunrise_sim::lan::playerdata::with_warden(progress.data, warden);
+                if let Some(pos) = raid_omen {
+                    sunrise_sim::lan::playerdata::with_raid_omen_position(progress.data, pos);
+                }
+                return;
+            }
+        }
+        sunrise_sim::lan::playerdata::with_warden(&mut lp.pl.data, warden);
+        if let Some(pos) = raid_omen {
+            sunrise_sim::lan::playerdata::with_raid_omen_position(&mut lp.pl.data, pos);
+        }
+    }
+
     pub(in crate::game) fn save_placed_players(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -130,6 +180,7 @@ impl crate::game::ServerGame<'_> {
             .writes_singleplayer_player()
             && !self.server.crash_save.keep_owner_file
         {
+            self.sync_owner_persistent_fields(lp);
             let stored_owner = self.store_owner(lp);
 
             if stored_owner.is_some()
@@ -137,6 +188,8 @@ impl crate::game::ServerGame<'_> {
             {
                 if stored_owner.is_none() {
                     self.sync_level(lp);
+                    self.save_warden_tracker();
+                    self.save_raid_omen_position();
                 }
 
                 let _ = self.finish_player_autosaves(lp, true);
@@ -249,6 +302,7 @@ impl crate::game::ServerGame<'_> {
         self.save_bossbars();
         self.save_schedule();
         self.save_warden_tracker();
+        self.save_raid_omen_position();
         self.sync_world_level_data(lp);
         if self
             .common

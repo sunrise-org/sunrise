@@ -73,11 +73,11 @@ impl Remote {
     }
 }
 
-/// One client tick of the rows: `setOldPosAndRot`, then a step of the non-living
-/// `InterpolationHandler` (`Entity.moveOrInterpolateTo`, 3 steps) toward the server's last move.
-pub(in crate::game) fn tick_remote_general(
+/// One client tick of the rows: `setOldPosAndRot`, then a step of `InterpolationHandler`.
+pub(in crate::game) fn tick_remote_general_in_store(
     rows: &mut IndexMap<i32, RemoteGeneral>,
     replicas: &mut crate::game::client_side::replicas::ReplicaRegistry,
+    mut replica_store: Option<&mut sunrise_sim::store::entity_store::EntityStore<ClientOccupant>>,
 ) {
     for (&id, row) in rows.iter_mut() {
         row.previous = row.position;
@@ -98,10 +98,30 @@ pub(in crate::game) fn tick_remote_general(
             pitch: row.rotation[1],
         };
         if let Some(at) = linear.step(entity, |_| true) {
+            let yaw = at.yaw % 360.0;
+            let pitch = super::motion::clamp_pitch(at.pitch);
             row.position = at.position;
-            row.rotation = [at.yaw % 360.0, super::motion::clamp_pitch(at.pitch)];
+            row.rotation = [yaw, pitch];
+            if let Some(store) = replica_store.as_deref_mut() {
+                let mut edit = store.edit();
+                edit.set_position(
+                    ClientOccupant(key),
+                    Vec3::new(at.position[0], at.position[1], at.position[2]),
+                );
+                if let Some((mut live, _)) = edit.turn_view(key) {
+                    live.set_rotation(yaw, pitch);
+                }
+            }
         }
     }
+}
+
+#[cfg(test)]
+pub(in crate::game) fn tick_remote_general(
+    rows: &mut IndexMap<i32, RemoteGeneral>,
+    replicas: &mut crate::game::client_side::replicas::ReplicaRegistry,
+) {
+    tick_remote_general_in_store(rows, replicas, None);
 }
 
 #[cfg(feature = "client")]

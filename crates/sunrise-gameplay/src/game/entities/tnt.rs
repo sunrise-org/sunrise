@@ -488,7 +488,8 @@ impl ServerGame<'_> {
         let owner = self.tnt_owner_uuid(lp, owner, guest);
         let base = lp.common.lv.store.base(key).expect(LIVE);
         let t = lp.common.lv.bodies.tnts.get(key).expect(LIVE);
-        sunrise_sim::entity_nbt::tnt_to_nbt(
+        let no_gravity = base.synced().no_gravity();
+        let mut tag = sunrise_sim::entity_nbt::tnt_to_nbt(
             base.position(),
             base.velocity,
             t.ground.on_ground,
@@ -500,7 +501,15 @@ impl ServerGame<'_> {
             uuid,
             owner,
             lp.common.lv.persist.raw.get(&id),
-        )
+        );
+        if let sunrise_core::nbt::Tag::Compound(map) = &mut tag {
+            if no_gravity {
+                map.insert("NoGravity".into(), sunrise_core::nbt::Tag::Byte(1));
+            } else {
+                map.remove_str("NoGravity");
+            }
+        }
+        tag
     }
     /// `EntityReference.of(owner)`: the UUID of the player or mob that lit it.
     pub(in crate::game::server_side) fn tnt_owner_uuid(

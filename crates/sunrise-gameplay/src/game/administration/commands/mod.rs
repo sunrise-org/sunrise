@@ -46,7 +46,9 @@ use sunrise_core::{
 use sunrise_game_data::gamerules::{self, Value};
 use sunrise_gameplay_common::game::api_values::block_edit::block_predicate_matches_state;
 use sunrise_protocol::packets::play::{self, Clientbound as C};
-use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant, owner::ServerTarget};
+use sunrise_sim::store::{
+    base::BaseFlags, key::EntityKey, occupant::ServerOccupant, owner::ServerTarget,
+};
 use sunrise_world::registry::BlockStateId;
 
 #[allow(unused_imports)]
@@ -648,6 +650,7 @@ impl crate::game::ServerGame<'_> {
                     base.velocity = teleport_velocity(base.velocity, relative, fall_flying);
                     if !fall_flying {
                         m.ground.on_ground = true;
+                        base.flags.set(BaseFlags::ON_GROUND, true);
                     }
                     sunrise_sim::mobs::living::teleports::snap_to(m, &mut base, v);
                     m.needs_sync = true;
@@ -701,16 +704,20 @@ impl crate::game::ServerGame<'_> {
                 }
             }
             Target::Stand(id) => {
+                if let Some(actor) = self.mint_wire_actor(lp, id) {
+                    let _ = self.stop_riding_actor(lp, actor, true);
+                }
                 if let Some(key) = entity_key_of(&lp.common.lv.store, id)
                     && let Some(base) = lp.common.lv.store.base(key).copied()
                     && let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key)
                 {
                     a.previous = v;
-                    a.vehicle = None;
+                    a.ground.on_ground = true;
                     let current = [base.yaw, base.pitch];
                     let [yaw, pitch] = teleport_angles(current, rotation.unwrap_or(current));
                     a.head_yaw = yaw;
                     a.previous_head_yaw = yaw;
+                    a.body_yaw = yaw;
                     a.previous_body_yaw = yaw;
                     a.previous_yaw = yaw;
                     a.previous_pitch = pitch;
@@ -904,6 +911,7 @@ impl crate::game::ServerGame<'_> {
                 && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
             {
                 actor.set_velocity(teleport_velocity(velocity, relative, false));
+                actor.set_on_ground(true);
             }
             if let Target::Dragon(_) = t
                 && let Some(dragon) = lp.common.lv.bodies.dragons.get_mut(key)

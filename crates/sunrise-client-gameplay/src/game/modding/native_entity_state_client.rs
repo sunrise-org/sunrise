@@ -103,11 +103,7 @@ impl crate::game::ClientGame<'_> {
             }
             Target::Trident(_) => (base_fire()?, false, None),
             Target::Falling(_) => (base_fire()?, false, None),
-            Target::Crystal(_) => (
-                lp.common.lv.bodies.crystals.get(key?)?.fire,
-                false,
-                Some(BuiltinKind::EndCrystal),
-            ),
+            Target::Crystal(_) => (base_fire()?, false, Some(BuiltinKind::EndCrystal)),
             Target::Bolt(_) => (base_fire()?, false, None),
             Target::Fangs(_) => (base_fire()?, false, None),
             Target::Dragon(_) | Target::DragonPart(_) => (0, false, Some(BuiltinKind::EnderDragon)),

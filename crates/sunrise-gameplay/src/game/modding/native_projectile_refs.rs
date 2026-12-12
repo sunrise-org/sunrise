@@ -303,6 +303,7 @@ impl crate::game::ServerGame<'_> {
         let Some(random) = lv.store.random_mut(key) else {
             return false;
         };
+        let mut rotation = None;
         let applied = match backing {
             // `deflect` takes the `EntityReference` overload of `setOwner`: an
             // arrow's pickup does not change, unlike `set_owner`.
@@ -313,6 +314,7 @@ impl crate::game::ServerGame<'_> {
                 let applied = p.deflect(&mut velocity, random, turn, power, owner, by_attack);
                 if applied {
                     p.owner_vehicle = vehicle;
+                    rotation = Some((p.yaw, p.pitch));
                 }
                 applied
             }
@@ -323,9 +325,10 @@ impl crate::game::ServerGame<'_> {
                 let Some(t) = lv.bodies.tridents.get_mut(key) else {
                     return false;
                 };
-                if let Some((turned, rotation)) = turn.apply(velocity, power, random) {
+                if let Some((turned, delta)) = turn.apply(velocity, power, random) {
                     velocity = turned;
-                    t.yaw += rotation;
+                    t.yaw += delta;
+                    rotation = Some((t.yaw, t.pitch));
                 }
                 t.guest = owner.2;
                 true
@@ -341,11 +344,19 @@ impl crate::game::ServerGame<'_> {
                 true
             }
         };
-        if velocity != before {
+        if velocity != before || rotation.is_some() {
             let mut edit = self.edit_server(lp);
             if let Some((mut actor, _)) = edit.turn_view(key) {
-                actor.set_velocity(velocity);
+                if velocity != before {
+                    actor.set_velocity(velocity);
+                }
+                if let Some((yaw, pitch)) = rotation {
+                    actor.set_rotation(yaw, pitch);
+                }
             }
+        }
+        if applied && matches!(backing, Backing::List(_)) {
+            self.sync_projectile_slots(lp, key);
         }
         applied
     }
@@ -457,6 +468,7 @@ impl crate::game::ServerGame<'_> {
         let key = self.native_arrow_key(lp, projectile)?;
         let p = lp.common.lv.bodies.projectiles.get_mut(key).unwrap();
         p.arrow.as_mut().unwrap().pierce = level as u8;
+        self.sync_projectile_slots(lp, key);
         Ok(())
     }
 
@@ -531,6 +543,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         }
         p.set_critical(critical);
+        self.sync_projectile_slots(lp, key);
         true
     }
 }

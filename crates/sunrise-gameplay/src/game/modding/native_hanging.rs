@@ -1,8 +1,12 @@
 //! Turning hanging entities for mods: a painting's or item frame's facing
 //! (`entity_set_hanging_direction`) and an item frame's item (`entity_set_item_frame_rotation`).
 use super::commands::Target;
+use super::frames::item_frame_on_item_changed;
+use super::paintings::{hanging_box, hanging_origin};
 use mod_api::EntityRef;
-use sunrise_core::geometry::Direction;
+use sunrise_core::geometry::{Direction, Vec3};
+use sunrise_gameplay_common::game::frames_common::center;
+use sunrise_sim::store::occupant::ServerOccupant;
 
 impl crate::game::ServerGame<'_> {
     /// `HangingEntity.setDirection`: the facing, from which the yaw, pitch and bounds follow.
@@ -14,27 +18,53 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let pos = match self.native_entity_target(lp, entity) {
             Some(Target::Frame(id)) => {
-                let Some(frame) = self
-                    .riding_wire_key(lp, id)
-                    .and_then(|key| lp.common.lv.bodies.item_frames.get_mut(key))
-                else {
+                let Some(key) = self.riding_wire_key(lp, id) else {
+                    return false;
+                };
+                let Some(frame) = lp.common.lv.bodies.item_frames.get_mut(key) else {
                     return false;
                 };
                 frame.facing = data_3d(direction);
-                frame.pos
+                let pos = frame.pos;
+                let at_center = center(frame);
+                let origin = Vec3::new(at_center[0], at_center[1], at_center[2]);
+                let [yaw, pitch] = frame.entity_rotation();
+                self.edit_server_with_bodies(lp, |edit, bodies| {
+                    let at = ServerOccupant::Entity(key);
+                    let _ = edit.set_position(at, origin);
+                    if let Some((mut actor, _)) = edit.turn_view(key) {
+                        actor.set_rotation(yaw, pitch);
+                    }
+                    item_frame_on_item_changed(edit, bodies, at);
+                });
+                self.sync_frame_slots(lp, key);
+                pos
             }
             Some(Target::Painting(id)) => {
                 let Some(facing) = data_2d(direction) else {
                     return false;
                 };
-                let Some(painting) = self
-                    .riding_wire_key(lp, id)
-                    .and_then(|key| lp.common.lv.bodies.paintings.get_mut(key))
-                else {
+                let Some(key) = self.riding_wire_key(lp, id) else {
+                    return false;
+                };
+                let Some(painting) = lp.common.lv.bodies.paintings.get_mut(key) else {
                     return false;
                 };
                 painting.facing = facing;
-                painting.pos
+                let pos = painting.pos;
+                let origin = hanging_origin(pos, painting.step());
+                let yaw = f32::from(painting.facing & 3) * 90.0;
+                let bounds = hanging_box(painting.bounds());
+                let mut edit = self.edit_server(lp);
+                let at = ServerOccupant::Entity(key);
+                let _ = edit.set_position(at, origin);
+                if let Some((mut actor, _)) = edit.turn_view(key) {
+                    actor.set_rotation(yaw, 0.0);
+                }
+                edit.set_bounds(at, 0.0, 0.0, 0.0, bounds);
+                drop(edit);
+                self.sync_painting_slots(lp, key);
+                pos
             }
             _ => return false,
         };
@@ -56,14 +86,15 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Frame(id)) = self.native_entity_target(lp, entity) else {
             return false;
         };
-        let Some(frame) = self
-            .riding_wire_key(lp, id)
-            .and_then(|key| lp.common.lv.bodies.item_frames.get_mut(key))
-        else {
+        let Some(key) = self.riding_wire_key(lp, id) else {
+            return false;
+        };
+        let Some(frame) = lp.common.lv.bodies.item_frames.get_mut(key) else {
             return false;
         };
         frame.rotation = (rotation % 8) as i8;
         let pos = frame.pos;
+        self.sync_frame_slots(lp, key);
         lp.common
             .lv
             .world

@@ -648,11 +648,18 @@ impl crate::game::ServerGame<'_> {
         let body = sunrise_sim::lan::player_record::PlayerBody { key, guard };
         let level = lp.common.lv.store.instance();
         if lp.common.lv.store.player_body(body).is_none() && self.pin_level(level).is_some() {
-            let _ = self.edit_server(lp).register_player_body(
-                body,
-                sunrise_sim::store::entity_store::PlayerSyncedBody::new(),
-            );
+            let initial = if let Some(record) = self.server.players.get(key)
+                && record.common.player.current_guard() == Some(guard)
+            {
+                Self::initial_player_synced_body(&record.common)
+            } else if self.server_acting_body(lp) == Some(body) {
+                Self::initial_player_synced_body(&lp.common.pl)
+            } else {
+                sunrise_sim::store::entity_store::PlayerSyncedBody::new()
+            };
+            let _ = self.edit_server(lp).register_player_body(body, initial);
         }
+        self.sync_player_store_body(lp, body);
         if let Some(prev) = self.server.levels.0.player_homes().home(key) {
             let _ = self.server.levels.0.directory_mut().remove_exact(
                 prev.level,
@@ -1207,6 +1214,7 @@ impl crate::game::ServerGame<'_> {
             indexed_return_probe();
             (stat_events, teleport)
         });
+        sg.sync_acting_player_store_body(lp);
         let guest_digging =
             lp.pl.digging.is_some() || lp.pl.delayed.is_some() || lp.pl.destroy_pos.is_some();
         #[cfg(test)]
@@ -1391,6 +1399,9 @@ impl crate::game::ServerGame<'_> {
             Some(self.common.collision),
             &mut players,
         );
+        if let Some(body) = self.server.players.player_body_of(player_key) {
+            self.sync_player_store_body(lp, body);
+        }
         let guest_dead = self
             .server
             .players

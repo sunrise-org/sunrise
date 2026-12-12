@@ -587,8 +587,9 @@ impl crate::game::ClientGame<'_> {
         let boat_yaw = self
             .local_vehicle()
             .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
-            .and_then(|key| lp.common.lv.bodies.boats.get(key))
-            .map(|b| b.yaw);
+            .filter(|&key| lp.common.lv.bodies.boats.get(key).is_some())
+            .and_then(|key| self.client.replica_store.view().base(key))
+            .map(|base| base.yaw);
         let blocking = boat_yaw.is_none()
             && lp.common.pl.using.is_some_and(|(slot, ticks)| {
                 self.common
@@ -806,16 +807,18 @@ impl crate::game::ClientGame<'_> {
         // Entity.turn ends in AbstractBoat.onPassengerTurned: clampRotation
         // keeps the view within 105 degrees of the boat at every turn, not
         // only at the tick, so it never swings past and back.
-        if let Some(b) = self
+        if let Some(boat_yaw) = self
             .local_vehicle()
             .and_then(|id| self.client.replicas.key_by_wire_i32(id as i32))
-            .and_then(|key| lp.common.lv.bodies.boats.get(key))
+            .filter(|&key| lp.common.lv.bodies.boats.get(key).is_some())
+            .and_then(|key| self.client.replica_store.view().base(key))
+            .map(|base| base.yaw)
         {
             let (yaw, clamped) =
-                sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, b.yaw);
+                sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, boat_yaw);
             lp.common.pl.yaw = yaw;
             if let Some(m) = self.client.player_model.as_mut() {
-                m.body_yaw = b.yaw;
+                m.body_yaw = boat_yaw;
             }
             // clampRotation moves `yRotO` with the view.
             self.client.rope_rot_old.0 += clamped;
@@ -939,7 +942,9 @@ impl crate::game::ClientGame<'_> {
     fn own_model_pose(&self, m: &Mob) -> Option<(u32, OwnedPose, EntityBase)> {
         let wire = self.client.replicas.local_id()?.wire.get();
         let (key, _) = self.client.replicas.local()?;
+        let crouching = self.own_model_synced().is_some_and(|s| s.crouching());
         let base = *self.client.replica_store.base(key)?;
+        let base = base.with_position(crouch_drop(base.position(), crouching));
         Some((wire, self.replica_owned_pose(key, m)?, base))
     }
     /// The player's model for the entity pass in third person.

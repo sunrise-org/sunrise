@@ -289,8 +289,16 @@ impl<T> Column<T> {
         true
     }
 
+    #[inline]
+    pub fn needs_compact(&self) -> bool {
+        !self.pending_free.is_empty()
+    }
+
     pub fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
         barrier.check_compact()?;
+        if !self.needs_compact() {
+            return Ok(0);
+        }
         let mut reclaimed = 0;
         for slot_idx in self.pending_free.drain(..) {
             let slot = &mut self.sparse[slot_idx as usize];
@@ -483,8 +491,16 @@ impl<T> SlotColumn<T> {
         Some(removed)
     }
 
+    #[inline]
+    pub fn needs_compact(&self) -> bool {
+        self.sparse_dense.last() == Some(&NOT_DENSE)
+    }
+
     pub fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
         barrier.check_compact()?;
+        if !self.needs_compact() {
+            return Ok(0);
+        }
         let before = self.sparse_dense.len();
         while self.sparse_dense.last() == Some(&NOT_DENSE) {
             self.sparse_dense.pop();

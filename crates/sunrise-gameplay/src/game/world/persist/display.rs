@@ -210,11 +210,55 @@ impl crate::game::ServerGame<'_> {
             .server
             .lan
             .as_mut()
-            .and_then(|host| host.hub.stack(stack));
+            .and_then(|host| host.hub.stack(stack))
+            .or_else(|| self.pre_lan_wire_stack(item, stack));
         match wire {
             Some(wire) => IdentityAssign::Distinct(SlotItemStack::from_stack(Some(wire))),
             None => IdentityAssign::Distinct(SlotItemStack::new(1, item.count as i32)),
         }
+    }
+
+    fn pre_lan_wire_stack(
+        &self,
+        item: &ItemStack,
+        stack: &Option<ItemStack>,
+    ) -> Option<sunrise_protocol::item::Stack> {
+        let sync = self
+            .server
+            .world_tables
+            .0
+            .as_ref()
+            .and_then(|tables| {
+                let items = self.common.res.items();
+                let loot_generation = items.loot_generation_arc();
+                sunrise_gameplay_common::game::lan_common::sync::sync_data(
+                    &self.common.options.resources,
+                    &self.common.res.core.item_data,
+                    items,
+                    &sunrise_gameplay_common::game::pack_files(&self.server.world_tables.0),
+                    &loot_generation,
+                    &crate::game::loot_facts::generation_sources(tables.tag_generation(), items),
+                )
+                .ok()
+            })
+            .or_else(sunrise_gameplay_common::game::lan_common::sync::cached_reload_sync)?;
+        let mut wire = sunrise_sim::item_sync::net_stack::stack_to_network(
+            |name| {
+                sync.builtin
+                    .get("minecraft:item")
+                    .and_then(|ids| ids.id(name))
+                    .unwrap_or(0)
+            },
+            |registry, name| sync.id(registry, name),
+            stack,
+        )?;
+        sunrise_sim::item_sync::net_stack::canonicalize_stack_patch(
+            &mut wire,
+            item,
+            self.common.res.items(),
+            &sync.builtin,
+        );
+        Some(wire)
     }
 
     /// Writes a loaded display's saved values into the synced slots of the entity at `key`.

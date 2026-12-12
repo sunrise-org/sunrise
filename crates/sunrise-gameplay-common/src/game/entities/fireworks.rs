@@ -121,15 +121,18 @@ impl Rocket {
         (self.owner, self.guest) = (who, guest);
         self.owner_ref = uuid.filter(|_| who.is_none()).map(owner_of);
     }
-    /// `FireworkRocketEntity.addAdditionalSaveData`; the owner when it is `player`, or an entity that is neither a player nor a mob.
+    /// `FireworkRocketEntity.addAdditionalSaveData`; `owner_uuid` is the resolved player/guest UUID when owned by a player or guest, else `owner_ref`.
     pub fn to_nbt(
         &self,
         uuid: [i32; 4],
         pose: (Vec3, Vec3),
-        player: Option<[i32; 4]>,
+        owner_uuid: Option<[i32; 4]>,
         raw: Option<&sunrise_core::nbt::Tag>,
         items: &sunrise_items::items::Items,
     ) -> sunrise_core::nbt::Tag {
+        let fallback = self
+            .owner_ref
+            .map(|owner| sunrise_sim::store::base::u128_to_uuid(owner.uuid()));
         sunrise_sim::entity_nbt::firework_rocket_to_nbt(
             &sunrise_sim::entity_nbt::RocketSave {
                 rotation: self.rotation,
@@ -139,11 +142,10 @@ impl Rocket {
                 lifetime: self.lifetime,
                 item: &self.item,
                 angled: self.angled,
-                owner: if matches!(self.owner, Some(Who::Player)) {
-                    player
+                owner: if matches!(self.owner, Some(Who::Player)) || self.guest.is_some() {
+                    owner_uuid.or(fallback)
                 } else {
-                    self.owner_ref
-                        .map(|owner| sunrise_sim::store::base::u128_to_uuid(owner.uuid()))
+                    fallback
                 },
                 left_owner: self.left_owner,
                 on_ground: self.ground.on_ground,

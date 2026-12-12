@@ -238,7 +238,7 @@ impl crate::game::ClientGame<'_> {
                 if self.hides_as_camera(lp, wire) {
                     return None;
                 }
-                let h = lp.common.lv.bodies.hooks.get(key)?;
+                let _ = lp.common.lv.bodies.hooks.get(key)?;
                 let hook_base = view.base(key)?;
                 let owner_key = self.client.replicas.key_by_wire_i32(meta.owner as i32)?;
                 let owner = lp.common.lv.bodies.mobs.get(owner_key)?;
@@ -260,7 +260,13 @@ impl crate::game::ClientGame<'_> {
                         eye - 0.45,
                         -sin * 0.35 + cos * 0.8,
                     );
-                Some((lerp(h.previous, hook_base.position()), hand))
+                let hook_pos = hook_base.position();
+                let hook_old = self
+                    .client
+                    .replicas
+                    .live_pose(key)
+                    .map_or(hook_pos, |pose| pose.old_pos);
+                Some((lerp(hook_old, hook_pos), hand))
             })
             .collect()
     }

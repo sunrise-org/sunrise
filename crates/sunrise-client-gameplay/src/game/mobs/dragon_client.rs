@@ -88,13 +88,14 @@ fn dragon_keys(lp: &crate::game::ClientTurn) -> Vec<EntityKey> {
         .collect()
 }
 
-/// A world dragon's wire id, position, previous position and yaw from its replica.
+/// A world dragon's wire id, position, previous position, yaw, and liveness from its replica.
 #[derive(Clone, Copy)]
 struct DragonPose {
     id: u32,
     pos: Vec3,
     old_pos: Vec3,
     yaw: f32,
+    alive: bool,
 }
 
 /// Detached GUI dragon state, without dragon parts or entity seeds.
@@ -225,11 +226,13 @@ impl ClientGame<'_> {
         let store = self.client.replica_store.view();
         let base = store.base(key)?;
         let live = self.client.replicas.live_pose(key)?;
+        let alive = !store.body(key).is_some_and(FamilyBody::is_dead_or_dying);
         Some(DragonPose {
             id: self.client.replicas.wire_of_key(key)?.get(),
             pos: base.position(),
             old_pos: live.old_pos,
             yaw: base.yaw,
+            alive,
         })
     }
 
@@ -286,7 +289,7 @@ impl ClientGame<'_> {
             _ => glam::DVec3::ZERO,
         };
         let h = |delay: usize| match world {
-            Some((d, _)) if !GUI => d.sample_lerp(delay, a),
+            Some((d, w)) if !GUI => d.sample_lerp(delay, if w.alive { a } else { 0.0 }),
             _ => (0.0, gui.body_yaw),
         };
         let yr = h(7).1;
@@ -754,20 +757,43 @@ impl ClientGame<'_> {
     }
     /// One client tick of the dragon at `key`: its `SteppedInterpolationHandler` step, then its aiStep.
     fn tick_remote_dragon_at(&mut self, lp: &mut crate::game::ClientTurn, key: EntityKey) {
-        let (mut position, mut yaw, mut pitch, velocity) = {
+        let (mut position, mut yaw, mut pitch, velocity, health, no_ai) = {
             let store = self.client.replica_store.view();
             let Some(base) = store.base(key) else {
                 return;
             };
-            (base.position(), base.yaw, base.pitch, base.velocity)
+            let body = store.body(key);
+            (
+                base.position(),
+                base.yaw,
+                base.pitch,
+                base.velocity,
+                body.and_then(FamilyBody::health),
+                body.is_some_and(FamilyBody::no_ai),
+            )
         };
+        let wire = self.client.replicas.wire_of_key(key).map(|w| w.get());
         if let Some(live) = self.client.replicas.live_pose_mut(key) {
             live.old_pos = position;
             live.old_yaw = yaw;
+            live.old_pitch = pitch;
         }
         let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) else {
             return;
         };
+        if let Some(wire) = wire {
+            d.id = wire;
+        }
+        d.previous = position;
+        d.previous_yaw = yaw;
+        d.position = position;
+        d.yaw = yaw;
+        d.pitch = pitch;
+        d.velocity = velocity;
+        if let Some(health) = health {
+            d.health = health;
+        }
+        d.no_ai = no_ai;
         d.old_flap = d.flap;
         d.ticks += 1;
         d.hurt_time = (d.hurt_time - 1).max(0);
@@ -785,7 +811,7 @@ impl ClientGame<'_> {
             yaw = at.yaw;
             pitch = (at.pitch % 360.0).clamp(-90.0, 90.0); // fallback: Entity.setXRot clamps a pitch, it is not a wire id
         }
-        let alive = d.alive();
+        let alive = health.map_or_else(|| d.alive(), |h| h > 0.0);
         if !alive {
             // EnderDragon.tickDeath on a client: it rises, and bursts
             // from tick 180 to 200; the server removes it.
@@ -819,6 +845,9 @@ impl ClientGame<'_> {
             for part in &mut d.parts {
                 part.0.y += rise;
             }
+            d.position = position;
+            d.yaw = yaw;
+            d.pitch = pitch;
             self.set_remote_dragon_pose(key, position, yaw, pitch);
             // `EnderDragon.aiStep` after `tickDeath`: the client growl is
             // before the `isDeadOrDying` branch, then a dead dragon adds
@@ -910,7 +939,9 @@ impl ClientGame<'_> {
             .get_mut(key)
             .is_some_and(|d| d.random.next_int_bound(10).unwrap_or(1) == 0);
         if search {
-            let nearest = self.common.nearest_crystal_to(&lp.common, position);
+            let nearest =
+                self.common
+                    .nearest_crystal_to_in(&lp.common, &self.client.replica_store, position);
             if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
                 d.nearest_crystal = nearest;
             }
@@ -920,8 +951,11 @@ impl ClientGame<'_> {
         let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) else {
             return;
         };
+        d.position = position;
+        d.yaw = yaw;
+        d.pitch = pitch;
         // EnderDragon.aiStep on a client with isNoAi, as on the server.
-        if d.no_ai {
+        if no_ai {
             d.flap = 0.5;
             return;
         }
@@ -1019,12 +1053,20 @@ impl ClientGame<'_> {
         position: [f64; 3],
         yaw: f32,
     ) {
-        let at = Vec3::new(position[0], position[1], position[2]);
-        let mut d = Dragon::new(at, yaw, sunrise_level::random_source::fresh_entity_random());
-        d.phase = Phase::from_id(10);
         let Some(key) = self.client.replicas.key_by_wire_i32(id) else {
             return;
         };
+        let wire = self
+            .client
+            .replicas
+            .wire_of_key(key)
+            .map_or(id as u32, |w| w.get());
+        let at = Vec3::new(position[0], position[1], position[2]);
+        let mut d = Dragon::new(at, yaw, sunrise_level::random_source::fresh_entity_random());
+        d.id = wire;
+        d.previous = d.position;
+        d.previous_yaw = d.yaw;
+        d.phase = Phase::from_id(10);
         lp.common.lv.bodies.dragons.insert(key, d);
         self.common.place_dragon_parts(&mut lp.common);
         if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {

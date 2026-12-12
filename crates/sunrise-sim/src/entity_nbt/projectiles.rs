@@ -464,6 +464,8 @@ pub fn arrow_to_nbt(
     // Entity.saveWithoutId writes NoGravity only when set.
     if p.no_gravity {
         put(&mut tag, "NoGravity", Tag::Byte(1));
+    } else if let Tag::Compound(map) = &mut tag {
+        map.remove_str("NoGravity");
     }
     if let Some(owner) = owner {
         put(&mut tag, "Owner", Tag::IntArray(owner.to_vec()));
@@ -622,6 +624,8 @@ fn put_projectile_flags(
     // Entity.saveWithoutId writes NoGravity only when set.
     if no_gravity {
         put(tag, "NoGravity", Tag::Byte(1));
+    } else if let Tag::Compound(map) = tag {
+        map.remove_str("NoGravity");
     }
     put(tag, "HasBeenShot", Tag::Byte(i8::from(has_been_shot)));
     if let Some(owner) = owner {

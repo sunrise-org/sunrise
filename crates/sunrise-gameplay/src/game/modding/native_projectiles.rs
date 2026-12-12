@@ -557,15 +557,14 @@ impl crate::game::ServerGame<'_> {
             let _ = edit.set_position(ServerOccupant::Entity(key), p.position);
             edit.commit();
         }
-        if lp
-            .common
-            .lv
-            .store
-            .base(key)
-            .is_some_and(|base| base.velocity != p.velocity)
-            && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+        if lp.common.lv.store.base(key).is_some_and(|base| {
+            base.velocity != p.velocity
+                || base.yaw.to_bits() != p.body.yaw.to_bits()
+                || base.pitch.to_bits() != p.body.pitch.to_bits()
+        }) && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
         {
             actor.set_velocity(p.velocity);
+            actor.set_rotation(p.body.yaw, p.body.pitch);
         }
         if let Some(random) = lp.common.lv.store.random_mut(key) {
             *random = p.random.clone();

@@ -169,13 +169,18 @@ impl ServerGame<'_> {
         let key = match vehicle {
             ServerOccupant::Player(body) => {
                 let player = view.player_body(body)?;
-                let top = player_box_top(player.synced_base().pose as u8, 1.0);
-                let at = riders::seat(
-                    [0.0, top, 0.0],
-                    offset(PLAYER_WIDTH),
-                    player.position(),
-                    player.yaw(),
-                );
+                let (position, yaw, pose) = self
+                    .live_player_pose(lp, body)
+                    .map(|(pos, [yaw, _], pose)| (pos, yaw, pose))
+                    .unwrap_or_else(|| {
+                        (
+                            player.position(),
+                            player.yaw(),
+                            player.synced_base().pose as u8,
+                        )
+                    });
+                let top = player_box_top(pose, 1.0);
+                let at = riders::seat([0.0, top, 0.0], offset(PLAYER_WIDTH), position, yaw);
                 return Some(glam::DVec3::new(at.x, at.y, at.z));
             }
             ServerOccupant::Entity(key) => key,

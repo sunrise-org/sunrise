@@ -4,6 +4,10 @@ use super::{
     powder_snow::extinguish_pitch,
 };
 use mod_api::{EntityRef, SoundSource};
+use sunrise_gameplay_common::game::entity_ids::entity_id_bits;
+use sunrise_sim::store::{
+    base::SHARED_FLAG_ON_FIRE, classes_generated::EntityC, occupant::ServerOccupant,
+};
 
 impl crate::game::ServerGame<'_> {
     pub(in crate::game) fn entity_extinguish_fire(
@@ -46,7 +50,10 @@ impl crate::game::ServerGame<'_> {
                 };
                 // Own random, effective fire immunity, sound outbox, then clearFire.
                 mob.extinguish_fire(base);
+                let fire_ticks = mob.fire_ticks;
                 mob.needs_sync = true;
+                self.edit_actor(lp, key, |actor| actor.set_fire_ticks(fire_ticks));
+                self.write_back_mob(lp, key, None);
                 true
             }
             Some(Target::Item(id)) => {
@@ -71,6 +78,10 @@ impl crate::game::ServerGame<'_> {
                 {
                     return false;
                 }
+                if let Some(item) = lp.common.lv.bodies.items.get_mut(key) {
+                    item.synced_fire = false;
+                }
+                self.sync_item_slots(lp, key, false);
                 if let Some(pitch) = pitch {
                     self.server_play_sound_on(
                         SoundSource::Ambient.index(),
@@ -86,11 +97,37 @@ impl crate::game::ServerGame<'_> {
                 let Some(view) = self.read_entity_base(lp, target) else {
                     return false;
                 };
+                let fire_ticks = view.base.fire_ticks.min(0);
                 let burning = view.base.fire_ticks > 0 && !view.fire_immune;
                 let at = self.target_position(lp, target);
                 let pitch = burning.then(|| extinguish_pitch(&mut self.server.effect_rng));
-                if !self.update_entity_base(lp, target, |b| b.fire_ticks = b.fire_ticks.min(0)) {
+                if !self.update_entity_base(lp, target, |b| b.fire_ticks = fire_ticks) {
                     return false;
+                }
+                if let Some(key) = self
+                    .network_entity_id(lp, target)
+                    .and_then(|id| entity_key_of(&lp.common.lv.store, entity_id_bits(id)))
+                {
+                    if let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key) {
+                        if let Some(a) = p.arrow.as_mut() {
+                            a.synced_fire = false;
+                        } else {
+                            p.synced_fire = false;
+                        }
+                    }
+                    let mut edit = self.edit_server(lp);
+                    if let Some((mut actor, _)) = edit.turn_view(key) {
+                        actor.set_fire_ticks(fire_ticks);
+                    }
+                    if let Some(mut synced) = edit.synced(ServerOccupant::Entity(key))
+                        && let Some(mut view) = synced.view::<EntityC>()
+                    {
+                        let flags = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                        let _ = view.set(
+                            EntityC::DATA_SHARED_FLAGS_ID,
+                            flags & !(SHARED_FLAG_ON_FIRE as i8),
+                        );
+                    }
                 }
                 if let (Some(at), Some(pitch)) = (at, pitch) {
                     self.server_play_sound_on(

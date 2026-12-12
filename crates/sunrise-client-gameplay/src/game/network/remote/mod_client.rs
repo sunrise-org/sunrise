@@ -1271,7 +1271,7 @@ impl crate::game::ClientGame<'_> {
     }
     pub(in crate::game) fn remote_player_uuid(&self, id: u32) -> Option<u128> {
         let remote = self.client.remote.as_ref()?;
-        if self.client.player_model.is_some() && id == 0 {
+        if self.client.player_model.is_some() && id == remote.entity_id as u32 {
             Some(remote.profile)
         } else {
             remote.level_players.get(&(id as i32)).copied()

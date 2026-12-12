@@ -83,9 +83,17 @@ pub fn tnt_power(tag: &Tag) -> f32 {
     explosion_power_value(tag.get("explosion_power"))
 }
 
-/// `PrimedTnt.addAdditionalSaveData`: its `fuse` and, when it is not the default, its `explosion_power`, the encoded live block state, and its `owner` (`EntityReference.store`). With no live owner, a loaded `owner` stays as the raw compound has it.
+/// Set or clear `NoGravity` on an entity compound tag.
+pub fn set_no_gravity_tag(tag: &mut Tag, no_gravity: bool) {
+    if no_gravity {
+        put(tag, "NoGravity", Tag::Byte(1));
+    } else if let Tag::Compound(map) = tag {
+        map.remove_str("NoGravity");
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
-pub fn tnt_to_nbt(
+fn tnt_to_nbt_inner(
     position: Vec3,
     motion: Vec3,
     on_ground: bool,
@@ -96,6 +104,7 @@ pub fn tnt_to_nbt(
     rotation: [f32; 2],
     uuid: [i32; 4],
     owner: Option<[i32; 4]>,
+    no_gravity: Option<bool>,
     raw: Option<&Tag>,
 ) -> Tag {
     let mut tag = Base {
@@ -120,7 +129,73 @@ pub fn tnt_to_nbt(
     if let Some(owner) = owner {
         put(&mut tag, "owner", Tag::IntArray(owner.to_vec()));
     }
+    if let Some(no_gravity) = no_gravity {
+        set_no_gravity_tag(&mut tag, no_gravity);
+    }
     tag
+}
+
+/// `PrimedTnt.addAdditionalSaveData`: its `fuse` and, when it is not the default, its `explosion_power`, the encoded live block state, and its `owner` (`EntityReference.store`). With no live owner, a loaded `owner` stays as the raw compound has it.
+#[allow(clippy::too_many_arguments)]
+pub fn tnt_to_nbt(
+    position: Vec3,
+    motion: Vec3,
+    on_ground: bool,
+    fall_distance: f64,
+    fuse: i32,
+    power: f32,
+    block_state: Tag,
+    rotation: [f32; 2],
+    uuid: [i32; 4],
+    owner: Option<[i32; 4]>,
+    raw: Option<&Tag>,
+) -> Tag {
+    tnt_to_nbt_inner(
+        position,
+        motion,
+        on_ground,
+        fall_distance,
+        fuse,
+        power,
+        block_state,
+        rotation,
+        uuid,
+        owner,
+        None,
+        raw,
+    )
+}
+
+/// `tnt_to_nbt` with an explicit live `NoGravity` flag that sets or clears `raw`.
+#[allow(clippy::too_many_arguments)]
+pub fn tnt_to_nbt_with_no_gravity(
+    position: Vec3,
+    motion: Vec3,
+    on_ground: bool,
+    fall_distance: f64,
+    fuse: i32,
+    power: f32,
+    block_state: Tag,
+    rotation: [f32; 2],
+    uuid: [i32; 4],
+    owner: Option<[i32; 4]>,
+    no_gravity: bool,
+    raw: Option<&Tag>,
+) -> Tag {
+    tnt_to_nbt_inner(
+        position,
+        motion,
+        on_ground,
+        fall_distance,
+        fuse,
+        power,
+        block_state,
+        rotation,
+        uuid,
+        owner,
+        Some(no_gravity),
+        raw,
+    )
 }
 /// `PrimedTnt.readAdditionalSaveData`: `EntityReference.read(input, "owner")`.
 pub fn tnt_owner(tag: &Tag) -> Option<[i32; 4]> {

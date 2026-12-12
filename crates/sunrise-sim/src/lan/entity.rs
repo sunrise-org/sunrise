@@ -809,6 +809,19 @@ impl ServerEntity {
         view.emit(TrackOutput::Broadcast { id, to, packet });
     }
 
+    fn has_idle_bypass_dirty(
+        &self,
+        id: u32,
+        e: &EntityState,
+        store_read: Option<&StoreTrackRead<'_>>,
+    ) -> bool {
+        !e.dirty_meta.is_empty()
+            || !e.dirty_attributes.is_empty()
+            || e.equipment != self.equipment
+            || e.attributes != self.attributes
+            || store_read.is_some_and(|sr| sr.has_dirty(id))
+    }
+
     fn emit_k9_changes(
         &mut self,
         id: u32,
@@ -2339,6 +2352,47 @@ impl Entities {
         self.states.insert(id, s);
     }
 
+    pub(in crate::lan) fn remove_aux(&mut self, id: u32) {
+        self.states.remove(id);
+    }
+
+    pub(in crate::lan) fn seed_transient_order(
+        &self,
+        order: &mut TrackOrder<PlayerBody>,
+        rest: &LevelAtRest,
+        include_world: bool,
+        mut key_and_delivery: impl FnMut(u32) -> Option<(TrackKey<PlayerBody>, Delivery)>,
+        mut viewers_of: impl FnMut(u32) -> Audience,
+    ) {
+        let mut drop_stream = Vec::new();
+        let mut view = TrackingView::at_rest(order, rest, &mut drop_stream);
+        for (id, s) in self.states.iter() {
+            let (key, delivery) = match key_and_delivery(id) {
+                Some(pair) => pair,
+                None if include_world => (TrackKey::Entity(TrackTag { id }), Delivery::Trackers),
+                None => continue,
+            };
+            let row = TrackedRow::new(
+                key,
+                SentState {
+                    position: s.base,
+                    velocity: s.velocity,
+                    yaw: s.rotation.1 as u8,
+                    pitch: s.rotation.0 as u8,
+                    head_yaw: s.head as u8,
+                    on_ground: s.was_on_ground,
+                    passengers: SmallVec::from_slice(&s.passengers),
+                },
+                s.clock,
+                delivery,
+                s.pairing.clone(),
+                section_pack(s.base),
+            );
+            let viewers = viewers_of(id);
+            view.admit(row, viewers, empty_pairing_inputs());
+        }
+    }
+
     pub(in crate::lan) fn retire_k9(
         &mut self,
         view: &mut TrackingView<'_, PlayerBody>,
@@ -2742,6 +2796,7 @@ impl Entities {
                     && e.idle
                     && !e.needs_sync
                     && !e.sync_velocity
+                    && !s.has_idle_bypass_dirty(key, e, store_read)
                     && e.leash == s.leash,
             );
             let at = (
@@ -3040,7 +3095,12 @@ impl Entities {
                 let run_changes = |s: &mut ServerEntity,
                                    view: &mut TrackingView<'_, PlayerBody>,
                                    drained_dirty: &mut Vec<i32>| {
-                    if e.idle && !is_moved && !e.needs_sync && !e.sync_velocity {
+                    if e.idle
+                        && !is_moved
+                        && !e.needs_sync
+                        && !e.sync_velocity
+                        && !s.has_idle_bypass_dirty(id, e, store_read)
+                    {
                         s.emit_k9_leash(id, e, view);
                     } else if s.emit_k9_changes(id, e, riding, view, self_caps, store_read) {
                         drained_dirty.push(e.id);

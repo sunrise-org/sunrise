@@ -407,6 +407,11 @@ impl crate::game::ServerGame<'_> {
                 .expect(NO_RECORD)
                 .death
                 .dead = true;
+            let synced_body = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .current_player_body(player);
+            if let Some(body) = synced_body {
+                self.sync_player_store_body(lp, body);
+            }
             // ServerPlayer.die opens with `gameEvent(ENTITY_DIE)` at the player:
             // sculk sensors and wardens hear the death.
             if here {
@@ -908,7 +913,9 @@ impl crate::game::ServerGame<'_> {
             streaming: Some(&lp.lv.streaming),
             ticking: Some(lp.lv.chunk_ticking.tickets.levels()),
         };
+        let mut respawn_viewer = None;
         if let Some(host) = self.server.lan.as_mut() {
+            respawn_viewer = host.hub.guests.get(i).map(|g| g.incarnation());
             if missing {
                 host.hub.missing_respawn_block(conn);
             }
@@ -920,6 +927,9 @@ impl crate::game::ServerGame<'_> {
                 &ctx,
                 &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
             );
+        }
+        if let Some(incarnation) = respawn_viewer {
+            self.remove_viewer_from_all_levels(lp, incarnation, None);
         }
         if let Some(operand) = slot.as_mut() {
             operand.begun = true;
@@ -967,6 +977,18 @@ impl crate::game::ServerGame<'_> {
         self.bind_player_attachments(lp, conn, false);
         // The listener follows the new body before any callback can unwind past it.
         self.adopt_respawned_body(conn);
+        if let Some((key, incarnation)) = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| host.hub.guest(conn))
+            .map(|g| (g.player, g.incarnation()))
+            && let Some(guard) = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl)
+                .body_view(key)
+                .and_then(|view| view.body.current_guard())
+        {
+            self.register_settled_guest_body(lp, key, guard, incarnation);
+        }
         if hooks
             && mod_api::__private::listened(mod_api::HookId::PlayerRespawned)
             && let Some(guest) = self.command_guest(conn)
@@ -1051,19 +1073,21 @@ impl crate::game::ServerGame<'_> {
             }
             let (mut cancel, mut to) = (false, GameMode::Spectator);
             self.native_player_game_mode_changed(lp, uuid, &name, from, &mut to, &mut cancel);
-            if !cancel
-                && to != from
-                && let Some(host) = self.server.lan.as_mut()
-            {
-                let mut players =
-                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-                host.hub.set_game_mode(
-                    conn,
-                    to.id(),
-                    &lp.common.lv.world,
-                    Some(self.common.collision),
-                    &mut players,
-                );
+            if !cancel && to != from {
+                if let Some(host) = self.server.lan.as_mut() {
+                    let mut players =
+                        ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                    host.hub.set_game_mode(
+                        conn,
+                        to.id(),
+                        &lp.common.lv.world,
+                        Some(self.common.collision),
+                        &mut players,
+                    );
+                }
+                if let Some(body) = self.server.players.player_body_of(key) {
+                    self.sync_player_store_body(lp, body);
+                }
             }
         }
     }
@@ -1135,9 +1159,11 @@ impl crate::game::ServerGame<'_> {
         let Some(entity) = entity else {
             return;
         };
+        let mut removed_viewer = None;
         if let Some(host) = self.server.lan.as_mut()
             && let Some(i) = host.hub.guests.connection_index(conn)
         {
+            removed_viewer = host.hub.guests.get(i).map(|g| g.incarnation());
             host.hub.remove_player_for_respawn(
                 i,
                 &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
@@ -1146,6 +1172,9 @@ impl crate::game::ServerGame<'_> {
                 header.attachments.retire();
                 header.attachments.unbind_index();
             }
+        }
+        if let Some(incarnation) = removed_viewer {
+            self.remove_viewer_from_all_levels(lp, incarnation, Some(entity));
         }
         self.entity_section_forget(lp, entity);
     }

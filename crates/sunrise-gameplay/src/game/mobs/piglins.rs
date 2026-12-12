@@ -451,6 +451,8 @@ impl ServerGame<'_> {
                 };
                 if e.stack.count == 0 {
                     self.remove_dropped(lp, item_key);
+                } else {
+                    self.sync_item_slots(lp, item_key, true);
                 }
                 one
             };

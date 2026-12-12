@@ -292,6 +292,63 @@ pub(in crate::game::server_side) fn mob_equipment(
     }
 }
 
+fn mob_equipment_dirty(m: &Mob) -> bool {
+    if m.extra.live.has_pending_equipment() {
+        return true;
+    }
+    if m.extra.equipment.is_empty() && !m.extra.live.has_worn() {
+        return false;
+    }
+    sunrise_core::equipment_slot::EquipmentSlot::ALL
+        .into_iter()
+        .any(|slot| sunrise_sim::mobs::finalize::changed_equipment_slot(m, slot).is_some())
+}
+
+fn apply_modified_effect_particles(
+    view: &mut sunrise_sim::store::synced::write::ViewMut<
+        '_,
+        ServerOccupant,
+        sunrise_sim::store::classes_generated::LivingEntityC,
+    >,
+    modified: Option<&ModifiedEffectParticles>,
+) {
+    use sunrise_protocol::entity_data::{Particle, Value};
+    use sunrise_sim::store::classes_generated::LivingEntityC;
+    use sunrise_sim::store::synced::identity::IdentityAssign;
+    use sunrise_sim::store::synced::types::{Identified, SlotParticle, SlotParticles};
+    let mut next: smallvec::SmallVec<[Particle; 4]> = smallvec::SmallVec::new();
+    let mut ambient = false;
+    if let Some(modified) = modified {
+        for (index, _, value) in &modified.meta {
+            match (*index, value) {
+                (10, Value::Particles(list)) => {
+                    next.extend(list.iter().map(std::borrow::Cow::into_owned));
+                }
+                (11, Value::Bool(flag)) => ambient = *flag,
+                _ => {}
+            }
+        }
+    }
+    let _ = view.set(LivingEntityC::DATA_EFFECT_AMBIENCE_ID, ambient);
+    let cur = &view
+        .get_identified(LivingEntityC::DATA_EFFECT_PARTICLES)
+        .value()
+        .0;
+    if cur.len() == next.len() && cur.iter().zip(&next).all(|(a, b)| a.value().0 == *b) {
+        return;
+    }
+    let assign = if next.is_empty() {
+        IdentityAssign::CanonicalDefault
+    } else {
+        IdentityAssign::Distinct(SlotParticles(
+            next.into_iter()
+                .map(|p| Identified::fresh(SlotParticle(p)))
+                .collect(),
+        ))
+    };
+    let _ = view.assign(LivingEntityC::DATA_EFFECT_PARTICLES, assign);
+}
+
 /// With the game mode forced, the guests online take the default mode
 /// (setting a mode does nothing when it is already theirs). A world open to
 /// LAN is an integrated server, which leaves out the players who have game
@@ -639,6 +696,34 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    pub(crate) fn remove_viewer_from_all_levels(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        viewer: ConnIncarnation,
+        retire_entity: Option<u32>,
+    ) {
+        if let Some(rest) = lp.common.lv.store.level_at_rest() {
+            if let Some(id) = retire_entity {
+                lp.common.lv.store.tracking_with_rest(&rest).retire(id);
+            }
+            lp.common
+                .lv
+                .store
+                .remove_viewer_from_tracker_at_rest(viewer, &rest);
+        }
+        for (_, record) in self.server.levels.0.iter_home_mut() {
+            if let Some(rest) = record.common.store.level_at_rest() {
+                if let Some(id) = retire_entity {
+                    record.common.store.tracking_with_rest(&rest).retire(id);
+                }
+                record
+                    .common
+                    .store
+                    .remove_viewer_from_tracker_at_rest(viewer, &rest);
+            }
+        }
+    }
+
     /// A guest the hub reports gone: logout, save, and the end of its session; `None` when the hub is lost.
     fn depart_guest(
         &mut self,
@@ -693,13 +778,7 @@ impl crate::game::ServerGame<'_> {
                                 g.guest_disconnected(lp, conn);
                             })
                             .ok()?;
-                        if let Some(rest) = lp.common.lv.store.level_at_rest() {
-                            lp.common.lv.store.tracking_with_rest(&rest).retire(carrier);
-                            lp.common
-                                .lv
-                                .store
-                                .remove_viewer_from_tracker_at_rest(relisted.incarnation(), &rest);
-                        }
+                        g.remove_viewer_from_all_levels(lp, relisted.incarnation(), Some(carrier));
                         crate::game::record_departure!(
                             _theirs,
                             carrier,
@@ -715,6 +794,11 @@ impl crate::game::ServerGame<'_> {
                 Ok(guest) => guest?,
                 Err(error) => {
                     let mut guest = slot.take().expect("the scope never ran");
+                    self.remove_viewer_from_all_levels(
+                        lp,
+                        guest.incarnation(),
+                        Some(guest.entity_id as u32),
+                    );
                     log::error!(
                         "Could not remove player {} in {}: {error}",
                         guest.name,
@@ -906,6 +990,9 @@ impl crate::game::ServerGame<'_> {
                     .as_ref()
                     .and_then(|host| host.owner.as_ref())
                     .is_some_and(|o| o.uuid == guest.uuid);
+                if is_owner {
+                    self.sync_owner_persistent_fields_for(lp, Some(guest.player));
+                }
                 let records = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
                 let (player, body, progress, mode) = records
                     .all_view(guest.player)
@@ -1654,7 +1741,9 @@ impl crate::game::ServerGame<'_> {
                     .is_some_and(|k| k.bare(hub, key, id as i32, base.kind, &place))
                 && !m.needs_sync
                 && !persist.needs_sync_entities.contains(&id)
-                && !persist.sync_velocity_entities.contains(&id);
+                && !persist.sync_velocity_entities.contains(&id)
+                && !lan::track::entity_has_dirty_data(store, key)
+                && !mob_equipment_dirty(m);
             let e = out.add(id as i32, base.uuid_u128(), base.kind);
             e.position = place.position;
             (e.yaw, e.pitch, e.head_yaw) = place.rotation;
@@ -1710,7 +1799,8 @@ impl crate::game::ServerGame<'_> {
             let bare = unchanged
                 && !d.needs_sync
                 && !persist.needs_sync_entities.contains(&id)
-                && !persist.sync_velocity_entities.contains(&id);
+                && !persist.sync_velocity_entities.contains(&id)
+                && !lan::track::entity_has_dirty_data(store, key);
             let e = out.add(id as i32, base.uuid_u128(), base.kind);
             e.position = place.position;
             e.on_ground = place.on_ground;
@@ -1786,12 +1876,25 @@ impl crate::game::ServerGame<'_> {
                 updates.push((key, update));
             }
         }
-        for (key, update) in updates {
-            if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
-                m.extra.modified_effect_particles = update;
+        let guest_count = host.hub.guests.len();
+        if !updates.is_empty() {
+            let mut edit = self.edit_server(lp);
+            for (key, update) in &updates {
+                if let Some(mut synced) = edit.synced(ServerOccupant::Entity(*key))
+                    && let Some(mut view) =
+                        synced.view::<sunrise_sim::store::classes_generated::LivingEntityC>()
+                {
+                    apply_modified_effect_particles(&mut view, update.as_ref());
+                }
+            }
+            drop(edit);
+            for (key, update) in updates {
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    m.extra.modified_effect_particles = update;
+                }
             }
         }
-        for i in 0..host.hub.guests.len() {
+        for i in 0..guest_count {
             let Some(host) = self.server.lan.as_ref() else {
                 return;
             };
@@ -2749,6 +2852,21 @@ impl crate::game::ServerGame<'_> {
         }
         host.hub
             .prune_retired_aux(level, lp.common.lv.store.tracker());
+        if !host.mob_players.is_empty() {
+            let levels = &self.server.levels.0;
+            let directory = levels.directory();
+            let current = &lp.common.lv.store;
+            // ORDER-FREE: lookup map prune removing departed entity ids.
+            host.mob_players.retain(|&id, _| {
+                mod_api::EntityId::new(id).is_some_and(|eid| {
+                    directory.entry(eid).is_some()
+                        || current.by_id(eid).is_some()
+                        || levels
+                            .iter_home()
+                            .any(|(_, record)| record.common.store.by_id(eid).is_some())
+                })
+            });
+        }
         lp.common
             .lv
             .store
@@ -2943,32 +3061,21 @@ impl crate::game::ServerGame<'_> {
             let mut states = States::default();
             self.lan_entities(lp, &mut states, false, next);
             self.lan_entity_uuids(lp, &mut states);
-            if let Some(host) = self.server.lan.as_mut() {
-                if let Some(rest) = lp.common.lv.store.level_at_rest() {
-                    host.hub.note_joined_in_store(
-                        level,
-                        &mut lp.common.lv.store,
-                        &rest,
-                        states.as_slice(),
-                        Some(&*self.common.entity_attachments),
-                        &mut ServerPlayers::new(
-                            &mut self.server.players,
-                            &mut lp.common.pl,
-                            &mut lp.pl,
-                        ),
-                    );
-                } else {
-                    host.hub.note_joined(
-                        level,
-                        states.as_slice(),
-                        Some(&*self.common.entity_attachments),
-                        &mut ServerPlayers::new(
-                            &mut self.server.players,
-                            &mut lp.common.pl,
-                            &mut lp.pl,
-                        ),
-                    );
-                }
+            if let Some(host) = self.server.lan.as_mut()
+                && let Some(rest) = lp.common.lv.store.level_at_rest()
+            {
+                host.hub.note_joined_in_store(
+                    level,
+                    &mut lp.common.lv.store,
+                    &rest,
+                    states.as_slice(),
+                    Some(&*self.common.entity_attachments),
+                    &mut ServerPlayers::new(
+                        &mut self.server.players,
+                        &mut lp.common.pl,
+                        &mut lp.pl,
+                    ),
+                );
             }
         }
         if let Some(host) = self.server.lan.as_mut() {

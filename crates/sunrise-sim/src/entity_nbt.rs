@@ -35,9 +35,13 @@ pub use cushion_nbt::{CushionCodec, CushionFields, cushion_from_nbt, cushion_to_
 mod falling_block_nbt;
 pub use falling_block_nbt::{
     FallingBlockCodec, FallingBlockFields, falling_block_from_nbt, falling_block_to_nbt,
+    falling_block_to_nbt_with_no_gravity,
 };
 mod tnt_nbt;
-pub use tnt_nbt::{TntCodec, TntFields, tnt_owner, tnt_power, tnt_to_nbt};
+pub use tnt_nbt::{
+    TntCodec, TntFields, set_no_gravity_tag, tnt_owner, tnt_power, tnt_to_nbt,
+    tnt_to_nbt_with_no_gravity,
+};
 mod projectile_fields;
 pub use projectile_fields::PassthroughKeys;
 use projectile_fields::{load_projectile_entity_fields, put_projectile_entity_fields};

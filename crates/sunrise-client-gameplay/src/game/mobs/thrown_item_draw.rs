@@ -39,7 +39,7 @@ impl ClientGame<'_> {
             || super::native_render_state_modifiers::has_render_state_modifiers(entity_type)
         {
             let partial = alpha as f32;
-            let [width, height, eye_height] = a
+            let [width, height, eye_height] = live
                 .size_answer
                 .filter(|s| s.vanilla == a.kind.dimensions())
                 .and_then(|s| s.size)

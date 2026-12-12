@@ -18,7 +18,7 @@ use sunrise_sim::{
     mobs::{Damage, DamageKind, Species, Who},
     projectiles::Hit,
     store::{
-        base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason, SHARED_FLAG_ON_FIRE},
         classes_generated::{AbstractArrowC, EntityC, ThrownTridentC},
         cold::ColdBase,
         entity_store::FamilyBody,
@@ -34,7 +34,7 @@ use crate::game::server_side::creatures_server::borrowed_tick::{
 use sunrise_gameplay::trident::breeze_deflect;
 use sunrise_sim::thrown_trident::ThrownTrident;
 
-/// What a thrown trident syncs, read off its domain state: Loyalty, foil, the arrow flags, in-ground and no-gravity.
+/// What a thrown trident syncs, read off its domain state: Loyalty, foil, arrow flags, in-ground, ground, fire and no-gravity.
 #[derive(Clone, Copy)]
 pub(in crate::game) struct TridentSlots {
     loyalty: i8,
@@ -43,6 +43,8 @@ pub(in crate::game) struct TridentSlots {
     no_physics: bool,
     in_ground: bool,
     no_gravity: bool,
+    on_ground: bool,
+    on_fire: bool,
 }
 
 impl TridentSlots {
@@ -54,6 +56,8 @@ impl TridentSlots {
             no_physics: t.no_physics,
             in_ground: t.in_ground,
             no_gravity: t.no_gravity,
+            on_ground: t.ground.on_ground,
+            on_fire: t.fire_ticks > 0,
         }
     }
 
@@ -61,40 +65,6 @@ impl TridentSlots {
     fn arrow_flags(self, flags: i8) -> i8 {
         let flags = with_flag(flags, ARROW_FLAG_CRIT, self.critical);
         with_flag(flags, ARROW_FLAG_NO_PHYSICS, self.no_physics)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn slots(critical: bool, no_physics: bool) -> TridentSlots {
-        TridentSlots {
-            loyalty: 0,
-            foil: false,
-            critical,
-            no_physics,
-            in_ground: false,
-            no_gravity: false,
-        }
-    }
-
-    #[test]
-    fn critical_sets_only_the_crit_arrow_flag() {
-        assert_eq!(slots(true, false).arrow_flags(0), ARROW_FLAG_CRIT);
-        assert_eq!(
-            slots(true, true).arrow_flags(0),
-            ARROW_FLAG_CRIT | ARROW_FLAG_NO_PHYSICS
-        );
-    }
-
-    #[test]
-    fn cleared_critical_drops_the_crit_flag_and_keeps_others() {
-        let flags = ARROW_FLAG_CRIT | ARROW_FLAG_NO_PHYSICS | 4;
-        assert_eq!(
-            slots(false, true).arrow_flags(flags),
-            ARROW_FLAG_NO_PHYSICS | 4
-        );
     }
 }
 
@@ -378,6 +348,12 @@ impl crate::game::ServerGame<'_> {
     ) {
         let at = ServerOccupant::Entity(key);
         self.edit_server_with_bodies(lp, |edit, bodies| {
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_on_ground(slots.on_ground);
+                actor
+                    .flags_mut()
+                    .set(BaseFlags::NO_PHYSICS, slots.no_physics);
+            }
             if let Some(mut synced) = edit.synced(at)
                 && let Some(mut view) = synced.view::<ThrownTridentC>()
             {
@@ -386,6 +362,9 @@ impl crate::game::ServerGame<'_> {
                 let flags = slots.arrow_flags(view.get(AbstractArrowC::ID_FLAGS));
                 let _ = view.set(AbstractArrowC::ID_FLAGS, flags);
                 let _ = view.set(AbstractArrowC::IN_GROUND, slots.in_ground);
+                let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+                let fire = with_flag(shared, SHARED_FLAG_ON_FIRE as i8, slots.on_fire);
+                let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, fire);
                 let _ = view.set(EntityC::DATA_NO_GRAVITY, slots.no_gravity);
             }
             drain_effect_latches(edit, bodies, at);
@@ -721,6 +700,10 @@ impl crate::game::ServerGame<'_> {
         t.previous_yaw = t.yaw;
         t.previous_pitch = t.pitch;
         t.age += 1;
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            let count = actor.tick_count_mut();
+            *count = count.wrapping_add(1);
+        }
         t.tick_timers();
         // ThrownTrident.tick: Loyalty needs its owner, who is in this level.
         let owner_uuid = t.owner_uuid();
@@ -1448,3 +1431,39 @@ use sunrise_gameplay_common::game::held_items::HeldItemsGameExt1 as _;
 use sunrise_gameplay_common::game::piston_push::PistonPushGameExt1 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn slots(critical: bool, no_physics: bool) -> TridentSlots {
+        TridentSlots {
+            loyalty: 0,
+            foil: false,
+            critical,
+            no_physics,
+            in_ground: false,
+            no_gravity: false,
+            on_ground: false,
+            on_fire: false,
+        }
+    }
+
+    #[test]
+    fn critical_sets_only_the_crit_arrow_flag() {
+        assert_eq!(slots(true, false).arrow_flags(0), ARROW_FLAG_CRIT);
+        assert_eq!(
+            slots(true, true).arrow_flags(0),
+            ARROW_FLAG_CRIT | ARROW_FLAG_NO_PHYSICS
+        );
+    }
+
+    #[test]
+    fn cleared_critical_drops_the_crit_flag_and_keeps_others() {
+        let flags = ARROW_FLAG_CRIT | ARROW_FLAG_NO_PHYSICS | 4;
+        assert_eq!(
+            slots(false, true).arrow_flags(flags),
+            ARROW_FLAG_NO_PHYSICS | 4
+        );
+    }
+}

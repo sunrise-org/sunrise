@@ -9,6 +9,7 @@ use sunrise_sim::{
     lan::view_transition::{InvalidTransition, RoleBinding, ViewEpoch, ViewRole, ViewTransition},
     pose::SizeAnswer,
     store::{
+        barrier::{BarrierActive, StoreBarrier},
         base::{EntityBase, RemovalReason},
         classes_generated::{ClassId, EffectId, EqRule, SlotSpec, class_spec, kind_spec},
         column::SlotColumn,
@@ -646,6 +647,16 @@ impl ReplicaRegistry {
                 pose.advance_old(base);
             }
         }
+    }
+
+    /// Frees vacated slots in every per-replica column once the store's barrier allows it.
+    pub fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
+        let mut freed = 0;
+        freed += self.live_poses.compact(barrier)?;
+        freed += self.present.compact(barrier)?;
+        freed += self.cart_lerps.compact(barrier)?;
+        freed += self.hook_owners.compact(barrier)?;
+        Ok(freed)
     }
 
     pub fn pending_local_attributes(&self) -> Option<(ReplicaId, &PendingLocalAttributes)> {

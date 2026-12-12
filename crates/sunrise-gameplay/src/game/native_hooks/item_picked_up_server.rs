@@ -257,6 +257,7 @@ impl crate::game::ServerGame<'_> {
                 if let Some(item) = lp.common.lv.bodies.items.get_mut(key) {
                     item.stack = during;
                 }
+                self.sync_item_slots(lp, key, true);
             }
             let rest_before = rest.clone();
             // A refused turn heard nothing: what `Inventory.add` left stays the remainder.
@@ -307,10 +308,11 @@ impl crate::game::ServerGame<'_> {
             return;
         };
 
-        if ((!stack_replaced && !listens_post) || post_changed)
-            && let Some(item) = lp.common.lv.bodies.items.get_mut(key)
-        {
-            item.stack = rem.clone();
+        if (!stack_replaced && !listens_post) || post_changed {
+            if let Some(item) = lp.common.lv.bodies.items.get_mut(key) {
+                item.stack = rem.clone();
+            }
+            self.sync_item_slots(lp, key, true);
         }
         let taken_count = before.saturating_sub(rem.count);
         if taken_count > 0 {

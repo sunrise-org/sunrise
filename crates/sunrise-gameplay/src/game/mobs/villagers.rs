@@ -537,6 +537,7 @@ impl ServerGame<'_> {
                         if let Some(e) = lp.common.lv.bodies.items.get_mut(item_key) {
                             e.stack.count = count;
                         }
+                        self.sync_item_slots(lp, item_key, true);
                     }
                 }
             }

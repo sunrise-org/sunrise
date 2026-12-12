@@ -1,10 +1,13 @@
 //! The entities beyond mobs and items that a server tracks to its clients, and who rides what.
 use crate::game::ServerGame;
+use crate::game::server_side::players::ServerPlayersRef;
 use mod_api::EntityId;
 use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 use sunrise_sim::{
     lan::{
+        PlayerBodies as _, PlayerKey,
         entity::{EntityState, Riding, States},
+        player_record::PlayerBody,
         track::{entity_has_dirty_data, entity_pairing_snapshot, pack_entity_dirty},
     },
     store::{
@@ -208,18 +211,67 @@ impl ServerGame<'_> {
             }
         }
         // Players carry passengers only when a mod seated a mob on one.
-        for &(_, guest) in guests {
-            let Some(vehicle) = self
-                .level_occupant(lp, guest as u32)
-                .filter(|vehicle| vehicle.player().is_some())
+        let players = ServerPlayersRef::new(&self.server.players, &lp.common.pl, &lp.pl);
+        let mut add_player_passengers = |body: PlayerBody, id: i32| {
+            if store.player_body(body).is_none() {
+                return;
+            }
+            for &rider in graph.passengers_of(ServerOccupant::Player(body)) {
+                if let Some(rider) = wire(rider) {
+                    riding.add(id, rider);
+                }
+            }
+        };
+        if let Some(id) = self
+            .server
+            .players
+            .header(PlayerKey::CONSOLE)
+            .map(|header| header.identity.entity_id)
+            .filter(|&id| id != 0)
+        {
+            let body = self
+                .server
+                .levels
+                .0
+                .player_homes()
+                .home(PlayerKey::CONSOLE)
+                .filter(|home| home.level == store.instance())
+                .map(|home| home.body)
+                .or_else(|| {
+                    (self.server.players.actor().is_none())
+                        .then(|| lp.common.pl.player.current_guard())
+                        .flatten()
+                        .map(|guard| PlayerBody {
+                            key: PlayerKey::CONSOLE,
+                            guard,
+                        })
+                });
+            if let Some(body) = body {
+                add_player_passengers(body, id);
+            }
+        }
+        for key in self
+            .server
+            .players
+            .iter()
+            .map(|(key, _)| key)
+            .chain(self.server.players.actor())
+        {
+            if key == PlayerKey::CONSOLE {
+                continue;
+            }
+            let Some(body) = players.current_player_body(key) else {
+                continue;
+            };
+            let Some(id) = self
+                .server
+                .players
+                .header(key)
+                .map(|header| header.identity.entity_id)
             else {
                 continue;
             };
-            for &rider in graph.passengers_of(vehicle) {
-                if let Some(rider) = wire(rider) {
-                    riding.add(guest, rider);
-                }
-            }
+            add_player_passengers(body, id);
         }
         self.tell_vehicle_players(riding);
     }

@@ -73,8 +73,8 @@ impl ServerGame<'_> {
             lp.common.lv.bodies.fangs.get(key)?,
         );
         let id = base.id.get();
-        let owner_id = mod_api::EntityId::new(f.owner)?;
-        let owner = self.entity_uuid_in_level(lp, owner_id.get());
+        let owner = mod_api::EntityId::new(f.owner)
+            .and_then(|owner_id| self.entity_uuid_in_level(lp, owner_id.get()));
         Some(sunrise_sim::entity_nbt::evoker_fangs_to_nbt(
             base.position(),
             base.velocity,

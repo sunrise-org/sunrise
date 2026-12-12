@@ -57,6 +57,14 @@ impl Departures {
         &self.staged
     }
 
+    pub fn released(&self) -> &[DepartureEvent] {
+        &self.released
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.staged.is_empty() && self.released.is_empty()
+    }
+
     /// Takes the released departures a drain point delivers.
     pub fn drain_released(&mut self) -> std::vec::Drain<'_, DepartureEvent> {
         self.released.drain(..)

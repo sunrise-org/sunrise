@@ -1971,7 +1971,7 @@ impl<O: Occupant> Notices<O> {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct CompactionReport {
     pub base_slots: usize,
     pub cold_slots: usize,
@@ -2163,6 +2163,11 @@ impl<T> SplitColumn<T> {
         Some(removed)
     }
 
+    #[inline]
+    fn needs_compact(&self) -> bool {
+        !self.pending_free.is_empty()
+    }
+
     fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
         barrier.check_compact()?;
         let mut reclaimed = 0;
@@ -2330,6 +2335,11 @@ impl<T> SplitSlotColumn<T> {
         }
         self.sparse_dense[idx] = NOT_DENSE;
         Some(removed)
+    }
+
+    #[inline]
+    fn needs_compact(&self) -> bool {
+        self.sparse_dense.last() == Some(&NOT_DENSE)
     }
 
     fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
@@ -3046,6 +3056,21 @@ impl<O: Occupant> LiveActorMut<'_, O> {
         self.base.flags.set(BaseFlags::ON_GROUND, on_ground);
     }
 
+    pub fn set_in_water(&mut self, value: bool) {
+        self.capture_base();
+        self.base.flags.set(BaseFlags::IN_WATER, value);
+    }
+
+    pub fn set_in_lava(&mut self, value: bool) {
+        self.capture_base();
+        self.base.flags.set(BaseFlags::IN_LAVA, value);
+    }
+
+    pub fn set_no_physics(&mut self, value: bool) {
+        self.capture_base();
+        self.base.flags.set(BaseFlags::NO_PHYSICS, value);
+    }
+
     pub fn set_fire_ticks(&mut self, fire_ticks: i32) {
         self.capture_base();
         self.base.fire_ticks = fire_ticks;
@@ -3197,6 +3222,27 @@ impl StoreTrackRead<'_> {
                         out,
                     );
                     return true;
+                }
+            }
+            None => {}
+        }
+        false
+    }
+
+    pub fn has_dirty(&self, id: u32) -> bool {
+        let Some(eid) = EntityId::new(id) else {
+            return false;
+        };
+        match self.directory.by_id(eid) {
+            Some(ServerOccupant::Entity(key)) => {
+                if let (Some(base), Some(body)) = (self.bases.get(key), self.bodies.get(key)) {
+                    return base.synced().dirty != 0 || body.header().any_dirty();
+                }
+            }
+            Some(ServerOccupant::Player(body)) => {
+                if let Some(player) = self.players.get(body) {
+                    return player.synced_base().dirty != 0
+                        || player.synced_slots().header.any_dirty();
                 }
             }
             None => {}
@@ -3858,8 +3904,21 @@ impl<O: OccupantKey> EntityStore<O> {
         (true, aborted.released_pin)
     }
 
+    #[inline]
+    pub fn needs_compact(&self) -> bool {
+        self.bases.needs_compact()
+            || self.cold.needs_compact()
+            || self.bounds.needs_compact()
+            || self.bodies.needs_compact()
+            || self.sections.needs_compact()
+            || self.tick_list.needs_compact()
+    }
+
     pub fn compact(&mut self) -> Result<CompactionReport, BarrierActive> {
         self.barrier.check_compact()?;
+        if !self.needs_compact() {
+            return Ok(CompactionReport::default());
+        }
         let base_slots = self.bases.compact(&self.barrier)?;
         let cold_slots = self.cold.compact(&self.barrier)?;
         let bounds_slots = self.bounds.compact(&self.barrier)?;
@@ -5733,6 +5792,11 @@ impl<'a> ServerEdit<'a> {
     #[inline]
     pub fn store(&self) -> &EntityStore<ServerOccupant> {
         self.core.store
+    }
+
+    #[inline]
+    pub fn needs_compact(&self) -> bool {
+        self.core.store.needs_compact()
     }
 
     pub fn compact(&mut self) -> Result<CompactionReport, BarrierActive> {

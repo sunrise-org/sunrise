@@ -2,7 +2,10 @@ use super::*;
 use crate::game::server_side::players::{PlayerKey, PlayerRestFault};
 use mod_api::{EntityId, EntityRef, LevelRef, PlayerAbilities, PlayerRef};
 use sunrise_command::args::GameMode;
-use sunrise_core::geometry::{Aabb, Vec3};
+use sunrise_core::{
+    geometry::{Aabb, Vec3},
+    nbt::JavaString,
+};
 use sunrise_game_data::text::Text;
 use sunrise_gameplay_common::game::{
     Hit,
@@ -18,18 +21,155 @@ use sunrise_items::items::ItemStack;
 use sunrise_sim::{
     lan::{player_record::PlayerBody, playerdata::ints_uuid},
     store::{
-        classes_generated::kind_spec,
+        base::{
+            EntityPose, SHARED_FLAG_FALL_FLYING, SHARED_FLAG_GLOWING, SHARED_FLAG_INVISIBLE,
+            SHARED_FLAG_ON_FIRE, SHARED_FLAG_SHIFT_KEY_DOWN, SHARED_FLAG_SPRINTING,
+            SHARED_FLAG_SWIMMING,
+        },
+        classes_generated::{EntityC, LivingEntityC, PlayerC, kind_spec},
+        codec::RetainedBranch,
+        cold::ColdBase,
         column::SlotColumn,
+        entity_store::{EntityStore, PlayerSyncedBody, ServerEdit},
         family::Family,
         key::EntityKey,
         occupant::ServerOccupant,
         query::{QueryControl, QueryHit, QueryRoute},
+        synced::types::{SlotComponent, SlotPose},
     },
 };
 use sunrise_world::stepped_interpolation::PosRot;
 
 fn v3(a: [f64; 3]) -> Vec3 {
     Vec3::new(a[0], a[1], a[2])
+}
+
+/// Live player pose matching `Guest::pose` without needing a hub row.
+fn player_live_pose(
+    common: &sunrise_gameplay_common::game::CommonPlayer,
+    server: &crate::game::server_side::ServerPlayer,
+) -> sunrise_sim::pose::Pose {
+    if let Some(m) = common.player.as_ref() {
+        if let Some(held) = m.held_pose {
+            return held;
+        }
+        if common.sleeping.is_some() {
+            return sunrise_sim::pose::Pose::Sleeping;
+        }
+        if m.fall_flying {
+            return sunrise_sim::pose::Pose::FallFlying;
+        }
+        return m.pose;
+    }
+    if common.sleeping.is_some() {
+        sunrise_sim::pose::Pose::Sleeping
+    } else if server.presence.sneaking && !common.abilities.flying {
+        sunrise_sim::pose::Pose::Crouching
+    } else {
+        sunrise_sim::pose::Pose::Standing
+    }
+}
+
+/// Diff snapshot of live player fields to mirror into `EntityStore::players`.
+pub(in crate::game) struct PlayerStoreSync {
+    position: Vec3,
+    yaw: f32,
+    pitch: f32,
+    portal_cooldown: i32,
+    shared_flags: u8,
+    air: i32,
+    ticks_frozen: i32,
+    pose: EntityPose,
+    health: f32,
+    score: i32,
+    custom_name_visible: bool,
+    silent: bool,
+    no_gravity: bool,
+    custom_name: Option<Option<SlotComponent>>,
+    tags: Option<Vec<JavaString>>,
+}
+
+fn capture_player_store_sync(
+    existing: &PlayerSyncedBody,
+    common: &sunrise_gameplay_common::game::CommonPlayer,
+    server: &crate::game::server_side::ServerPlayer,
+) -> Option<PlayerStoreSync> {
+    let entity = common.player.entity()?;
+    let motion = &entity.motion;
+    let position = motion.position;
+    let yaw = common.yaw;
+    let pitch = common.pitch;
+    let portal_cooldown = common.portal_player.cooldown;
+    let mut shared_flags = 0u8;
+    if motion.is_on_fire() {
+        shared_flags |= SHARED_FLAG_ON_FIRE;
+    }
+    if server.presence.sneaking {
+        shared_flags |= SHARED_FLAG_SHIFT_KEY_DOWN;
+    }
+    if motion.sprinting {
+        shared_flags |= SHARED_FLAG_SPRINTING;
+    }
+    if motion.swimming {
+        shared_flags |= SHARED_FLAG_SWIMMING;
+    }
+    if common.potion_effects.get("invisibility").is_some() || common.mode == GameMode::Spectator {
+        shared_flags |= SHARED_FLAG_INVISIBLE;
+    }
+    if common.potion_effects.get("glowing").is_some() {
+        shared_flags |= SHARED_FLAG_GLOWING;
+    }
+    if motion.fall_flying {
+        shared_flags |= SHARED_FLAG_FALL_FLYING;
+    }
+    let air = motion.air;
+    let ticks_frozen = motion.ticks_frozen;
+    let pose = EntityPose::from_id(player_live_pose(common, server).id());
+    let health = motion.health.health();
+    let score = common.player_score;
+    let entity_base = entity.synced_base();
+    let custom_name_visible = entity_base.custom_name_visible();
+    let silent = entity_base.silent();
+    let no_gravity = entity_base.no_gravity();
+
+    let existing_base = existing.synced_base();
+    let name_differs = existing.cold().custom_name() != entity.cold().custom_name();
+    let tags_differs = existing.cold().tags() != entity.cold().tags();
+    let unchanged = existing.position() == position
+        && existing.yaw().to_bits() == yaw.to_bits()
+        && existing.pitch().to_bits() == pitch.to_bits()
+        && existing.portal_cooldown() == portal_cooldown
+        && existing_base.shared_flags == shared_flags
+        && existing_base.air == air
+        && existing_base.ticks_frozen == ticks_frozen
+        && existing_base.pose == pose
+        && existing.health().to_bits() == health.to_bits()
+        && existing.score() == score
+        && existing_base.custom_name_visible() == custom_name_visible
+        && existing_base.silent() == silent
+        && existing_base.no_gravity() == no_gravity
+        && !name_differs
+        && !tags_differs;
+    if unchanged {
+        return None;
+    }
+    Some(PlayerStoreSync {
+        position,
+        yaw,
+        pitch,
+        portal_cooldown,
+        shared_flags,
+        air,
+        ticks_frozen,
+        pose,
+        health,
+        score,
+        custom_name_visible,
+        silent,
+        no_gravity,
+        custom_name: name_differs.then(|| entity.cold().custom_name().cloned().map(SlotComponent)),
+        tags: tags_differs.then(|| entity.cold().tags().iter().cloned().collect()),
+    })
 }
 
 fn server_knot_bounds(block: [i32; 3]) -> Aabb {
@@ -278,6 +418,7 @@ impl crate::game::ServerGame<'_> {
         mode: GameMode,
     ) {
         if self.set_game_mode(lp, mode) {
+            self.sync_acting_player_store_body(lp);
             let name = Text::translate(&format!("gameMode.{}", mode.name()), &[]);
             self.feedback(
                 lp,
@@ -362,6 +503,146 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
+    /// Resolves `body`'s live player boxes from the slab or active turn when the guard matches.
+    fn live_player_boxes<'a>(
+        &'a self,
+        lp: &'a crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+    ) -> Option<(
+        &'a sunrise_gameplay_common::game::CommonPlayer,
+        &'a crate::game::server_side::ServerPlayer,
+    )> {
+        if let Some(record) = self.server.players.get(body.key) {
+            return (record.common.player.current_guard() == Some(body.guard))
+                .then_some((&*record.common, &*record.server));
+        }
+        (self.server_acting_body(lp) == Some(body)).then_some((&lp.common.pl, &lp.pl))
+    }
+
+    /// Reads `body`'s live position, `[yaw, pitch]`, and pose id directly from the player boxes.
+    pub(in crate::game) fn live_player_pose(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+    ) -> Option<(Vec3, [f32; 2], u8)> {
+        let (common, server) = self.live_player_boxes(lp, body)?;
+        let motion = common.player.as_ref()?;
+        Some((
+            motion.position,
+            [common.yaw, common.pitch],
+            player_live_pose(common, server).id() as u8,
+        ))
+    }
+
+    /// Builds an initial `PlayerSyncedBody` seeded with the player's real pose, health, and cold state.
+    pub(in crate::game) fn initial_player_synced_body(
+        common: &sunrise_gameplay_common::game::CommonPlayer,
+    ) -> PlayerSyncedBody {
+        let Some(entity) = common.player.entity() else {
+            return PlayerSyncedBody::new();
+        };
+        let mut cold = ColdBase::for_player();
+        cold.load_initial_tags(entity.cold().tags().iter().cloned());
+        cold.custom_name = entity.cold().custom_name.clone();
+        cold.unknown_nbt = entity.cold().unknown_nbt.clone();
+        cold.retained = entity
+            .cold()
+            .retained
+            .iter()
+            .map(|branch| RetainedBranch {
+                id: branch.id,
+                anchor: branch.anchor,
+                after: branch.after,
+                ordinal: branch.ordinal,
+                tag: branch.tag.clone(),
+                intake: branch.intake.clone(),
+            })
+            .collect();
+        PlayerSyncedBody::with_health_and_cold(entity.motion.health.health(), cold).with_pose(
+            entity.motion.position,
+            common.yaw,
+            common.pitch,
+        )
+    }
+
+    /// Captures any diff between `body`'s live player boxes and its registered row in `store`.
+    pub(in crate::game) fn capture_player_sync_for(
+        &self,
+        lp: &crate::game::server_side::ServerTurn,
+        store: &EntityStore<ServerOccupant>,
+        body: PlayerBody,
+    ) -> Option<PlayerStoreSync> {
+        let existing = store.player_body(body)?;
+        let (common, server) = self.live_player_boxes(lp, body)?;
+        capture_player_store_sync(existing, common, server)
+    }
+
+    /// Applies a captured player diff to `body`'s row in `edit`.
+    pub(in crate::game) fn apply_player_store_sync(
+        edit: &mut ServerEdit<'_>,
+        body: PlayerBody,
+        sync: PlayerStoreSync,
+    ) {
+        if let Some(mut live) = edit.player_live(body) {
+            if live.position() != sync.position
+                || live.yaw().to_bits() != sync.yaw.to_bits()
+                || live.pitch().to_bits() != sync.pitch.to_bits()
+            {
+                live.set_pose(sync.position, sync.yaw, sync.pitch);
+            }
+            if live.portal_cooldown() != sync.portal_cooldown {
+                live.set_portal_cooldown(sync.portal_cooldown);
+            }
+        }
+        if let Some(mut slots) = edit.synced(ServerOccupant::Player(body))
+            && let Some(mut view) = slots.view::<PlayerC>()
+        {
+            let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, sync.shared_flags as i8);
+            let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, sync.air);
+            if let Some(name) = sync.custom_name {
+                let _ = view.set(EntityC::DATA_CUSTOM_NAME, name);
+            }
+            let _ = view.set(EntityC::DATA_CUSTOM_NAME_VISIBLE, sync.custom_name_visible);
+            let _ = view.set(EntityC::DATA_SILENT, sync.silent);
+            let _ = view.set(EntityC::DATA_NO_GRAVITY, sync.no_gravity);
+            let _ = view.set(EntityC::DATA_POSE, SlotPose(sync.pose.id()));
+            let _ = view.set(EntityC::DATA_TICKS_FROZEN, sync.ticks_frozen);
+            let _ = view.set(LivingEntityC::DATA_HEALTH_ID, sync.health);
+            let _ = view.set(PlayerC::DATA_SCORE_ID, sync.score);
+        }
+        if let Some(tags) = sync.tags
+            && let Some(mut live_tags) = edit.tags(ServerOccupant::Player(body))
+        {
+            live_tags.reload_in_place(tags);
+        }
+    }
+
+    /// Mirrors `body`'s live player pose, vitals, flags, and tags into `EntityStore::players` when changed.
+    pub(in crate::game) fn sync_player_store_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        body: PlayerBody,
+    ) {
+        let Some(sync) = self.capture_player_sync_for(lp, &lp.common.lv.store, body) else {
+            return;
+        };
+        if self.pin_level(lp.common.lv.store.instance()).is_none() {
+            return;
+        }
+        let mut edit = self.edit_server(lp);
+        Self::apply_player_store_sync(&mut edit, body, sync);
+    }
+
+    /// Mirrors the currently acting (or console) player into `EntityStore::players` when changed.
+    pub(in crate::game) fn sync_acting_player_store_body(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        if let Some(body) = self.server_acting_body(lp) {
+            self.sync_player_store_body(lp, body);
+        }
+    }
+
     fn admit_console_body(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let Some(guard) = lp.common.pl.player.current_guard() else {
             return;
@@ -372,11 +653,10 @@ impl crate::game::ServerGame<'_> {
         };
         let level = lp.common.lv.store.instance();
         if lp.common.lv.store.player_body(body).is_none() && self.pin_level(level).is_some() {
-            let _ = self.edit_server(lp).register_player_body(
-                body,
-                sunrise_sim::store::entity_store::PlayerSyncedBody::new(),
-            );
+            let initial = Self::initial_player_synced_body(&lp.common.pl);
+            let _ = self.edit_server(lp).register_player_body(body, initial);
         }
+        self.sync_player_store_body(lp, body);
         let uuid = self.common.level.player_uuid.map_or(0, ints_uuid);
         let entity_id = self.server_own_entity_id(lp);
         let id = mod_api::EntityId::from_wire(entity_id);

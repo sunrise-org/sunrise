@@ -69,20 +69,24 @@ impl crate::game::ServerGame<'_> {
         let kind = sunrise_sim::lan::track::settings::kind_by_name("minecraft:ender_dragon")?;
         let uuid =
             uuid.unwrap_or_else(|| sunrise_sim::save::insecure_uuid(&mut random_source::entity()));
-        let base = EntityBase::new(
+        let mut base = EntityBase::new(
             EntityId::new(id)?,
             kind,
             uuid,
             dragon.position,
             DEFAULT_MAX_AIR,
         );
+        base.yaw = dragon.yaw;
+        base.pitch = dragon.pitch;
+        base.velocity = dragon.velocity;
         let bounds = dragon_box(dragon.position);
+        let cold = ColdBase::with_random(dragon.random.clone());
         let parts: Vec<EntityId> = (1..=8).filter_map(|n| EntityId::new(id + n)).collect();
         let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
             lp,
             base,
-            ColdBase::new(),
+            cold,
             bounds,
             FamilyBody::for_kind(kind),
             &parts,
@@ -95,7 +99,39 @@ impl crate::game::ServerGame<'_> {
         Some(key)
     }
 
-    /// Publishes the dragon's position and its eight part boxes to the store.
+    /// Pulls `ColdBase.random` into `Dragon.random` before dragon draws.
+    pub(in crate::game) fn pull_dragon_random(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let Some(key) = dragon_key(lp) else {
+            return;
+        };
+        let Some(random) = lp.common.lv.store.cold(key).and_then(|c| c.random.clone()) else {
+            return;
+        };
+        if let Some(d) = dragon_mut(lp) {
+            d.random = random;
+        }
+    }
+
+    /// Writes `Dragon.random` back into `ColdBase.random` after dragon draws.
+    pub(in crate::game) fn push_dragon_random(
+        &self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
+        let Some(key) = dragon_key(lp) else {
+            return;
+        };
+        let Some(random) = dragon_ref(lp).map(|d| d.random.clone()) else {
+            return;
+        };
+        if let Some(slot) = lp.common.lv.store.random_mut(key) {
+            *slot = random;
+        }
+    }
+
+    /// Publishes the dragon's pose, velocity, random state, and eight part boxes to the store.
     pub(in crate::game) fn sync_dragon_pose(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -106,14 +142,19 @@ impl crate::game::ServerGame<'_> {
         let Some(d) = dragon_ref(lp) else {
             return;
         };
-        let position = d.position;
+        let (position, yaw, pitch, velocity) = (d.position, d.yaw, d.pitch, d.velocity);
         let boxes: [Aabb; 8] = std::array::from_fn(|part| d.part_box(part));
         let mut edit = self.edit_server(lp);
         let _ = edit.set_position(ServerOccupant::Entity(key), position);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_rotation(yaw, pitch);
+            actor.set_velocity(velocity);
+        }
         for (part, bounds) in boxes.into_iter().enumerate() {
             edit.set_dragon_part_bounds(key, part as u8, bounds);
         }
         drop(edit);
+        self.push_dragon_random(lp);
         self.sync_dragon_synced(lp);
     }
 

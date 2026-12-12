@@ -92,6 +92,7 @@ struct Flight {
     vel: Vec3,
     rotation: Option<[f32; 2]>,
     live: Option<LivePose>,
+    fire_ticks: Option<i32>,
 }
 
 #[cfg(feature = "client")]
@@ -204,6 +205,9 @@ impl crate::game::ClientGame<'_> {
                 actor.set_velocity(flight.vel);
                 if let Some([yaw, pitch]) = flight.rotation {
                     actor.set_rotation(yaw, pitch);
+                }
+                if let Some(fire) = flight.fire_ticks {
+                    actor.set_fire_ticks(fire);
                 }
             }
         }
@@ -748,6 +752,7 @@ impl crate::game::ClientGame<'_> {
                 vel,
                 rotation: None,
                 live: None,
+                fire_ticks: None,
             }]);
             self.rocket_spark(lp, key);
         }
@@ -853,6 +858,7 @@ impl crate::game::ClientGame<'_> {
                         vel,
                         rotation: None,
                         live: None,
+                        fire_ticks: None,
                     });
                 }
             },
@@ -900,6 +906,7 @@ impl crate::game::ClientGame<'_> {
                         vel: pose.vel,
                         rotation: None,
                         live: None,
+                        fire_ticks: None,
                     }]);
                     if game
                         .client_fall_step(lp, key, f)
@@ -956,6 +963,7 @@ impl crate::game::ClientGame<'_> {
             vel,
             rotation: Some([p.yaw, p.pitch]),
             live: None,
+            fire_ticks: None,
         };
         (flight, discarded)
     }
@@ -972,6 +980,9 @@ impl crate::game::ClientGame<'_> {
     ) -> Option<(Flight, bool)> {
         let (mut at, mut vel) = (pose.at, pose.vel);
         let mut live = self.client.replicas.live_pose(key)?.clone();
+        if let Some(base) = self.client.replica_store.view().base(key) {
+            t.fire_ticks = base.fire_ticks;
+        }
         let owner = self.remote_return_owner(lp, t.owner);
         let discarded = crate::game::client_side::trident_client::remote_tick(
             t,
@@ -990,6 +1001,7 @@ impl crate::game::ClientGame<'_> {
             vel,
             rotation: Some([t.yaw, t.pitch]),
             live: Some(live),
+            fire_ticks: Some(t.fire_ticks),
         };
         Some((flight, discarded))
     }
@@ -1325,6 +1337,7 @@ impl crate::game::ClientGame<'_> {
                         vel,
                         rotation: None,
                         live: None,
+                        fire_ticks: None,
                     }]);
                     if sparks {
                         game.rocket_spark(lp, key);
@@ -1358,6 +1371,7 @@ impl crate::game::ClientGame<'_> {
                 vel: pose.vel,
                 rotation: None,
                 live: None,
+                fire_ticks: None,
             }]);
         }
     }

@@ -390,7 +390,6 @@ impl ClientGame<'_> {
             if in_level || player {
                 r.camera = next;
                 r.detached_camera = None;
-                r.detached_camera_pose = None;
             }
         }
         // Minecraft.setCameraEntity recomputes the spectated entity post effect in either perspective.
@@ -1492,19 +1491,10 @@ mod fog_blend_tests {
                 // The live snapshot before removal shows the interpolation the
                 // detached one no longer follows.
                 assert_eq!(before.darkness_at(1.0), Some(0.75));
-                assert!(
-                    game.client
-                        .remote
-                        .as_ref()
-                        .unwrap()
-                        .detached_camera_pose
-                        .is_some(),
-                    "the removed camera keeps its owned pose"
-                );
                 let own = game.client.remote.as_ref().unwrap().entity_id;
                 game.remote_set_camera(lp, own);
                 let remote = game.client.remote.as_ref().unwrap();
-                assert!(remote.detached_camera.is_none() && remote.detached_camera_pose.is_none());
+                assert!(remote.detached_camera.is_none());
             });
         });
     }

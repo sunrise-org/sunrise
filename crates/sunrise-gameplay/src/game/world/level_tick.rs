@@ -190,6 +190,15 @@ impl crate::game::ServerGame<'_> {
                 }
             }
         }
+        if !lp.common.lv.store.departures().released().is_empty() {
+            let _ = lp.common.lv.store.departures_mut().drain_released();
+        }
+        if lp.common.lv.store.needs_compact() {
+            let _ = lp.common.lv.store.compact();
+        }
+        if lp.common.lv.bodies.needs_compact() {
+            let _ = lp.common.lv.bodies.compact(lp.common.lv.store.barrier());
+        }
         Ok(())
     }
 

@@ -712,7 +712,7 @@ fn params(
             Wet => flag(m.fluids.in_water),
             Invisible => flag(synced.invisible()),
             OnGround => flag(m.ground.on_ground),
-            Riding => flag(m.extra.passenger),
+            Riding => flag(s.vehicle.is_some()),
             // `Entity.isVehicle`: the replica riding graph, or a player SetPassengers names.
             Ridden => flag(s.ridden || m.rider.is_some()),
             Climbing => flag(m.climbing),

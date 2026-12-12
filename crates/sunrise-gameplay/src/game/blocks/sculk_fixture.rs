@@ -521,7 +521,7 @@ impl crate::game::ServerGame<'_> {
         });
         lp.common.lv.level_events.clear();
         lp.lv.sculk.known = lp.common.lv.world.chunks.keys().copied().collect();
-        game.server.sculk.known_revision = Some(lp.common.lv.world.chunks.membership_revision());
+        lp.lv.sculk.known_revision = Some(lp.common.lv.world.chunks.membership_revision());
         game.sculk_sync_index(lp);
         let mut names: FxHashMap<u32, String> = FxHashMap::default(); // LOOKUP
         let mut sources: Vec<u32> = Vec::new();

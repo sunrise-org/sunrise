@@ -6,6 +6,7 @@ impl crate::game::ServerGame<'_> {
         let Some(key) = dragon_key(lp) else {
             return;
         };
+        self.pull_dragon_random(lp);
         let Some(d) = dragon_mut(lp) else {
             return;
         };

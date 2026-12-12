@@ -394,6 +394,12 @@ impl EntityBase {
     }
 
     #[inline]
+    pub const fn with_position(mut self, position: Vec3) -> Self {
+        self.position = position;
+        self
+    }
+
+    #[inline]
     pub(super) fn set_position_raw(&mut self, position: Vec3) {
         self.position = position;
     }

@@ -26,8 +26,7 @@ use {
     crate::game::client_side::raw_backlog::Received,
     crate::game::client_side::remote_chunks::ChunkDecoder,
     crate::game::client_side::remote_chunks::ChunkFormat,
-    crate::game::client_side::remote_chunks::RemoteLight,
-    crate::game::client_side::replicas::DetachedCamera, sunrise_gameplay_common::game::Dim,
+    crate::game::client_side::remote_chunks::RemoteLight, sunrise_gameplay_common::game::Dim,
     sunrise_gameplay_common::game::Hit,
     sunrise_gameplay_common::game::remote::chat_received::QueuedChat,
 };
@@ -198,8 +197,6 @@ pub struct Remote {
     /// Detached camera snapshot retained after `RemoveEntities` until `SetCamera` replaces it.
     pub(in crate::game) detached_camera:
         Option<Box<crate::game::client_side::remote_camera::ResolvedCameraEntity>>,
-    /// The owned pose of the camera subject's replica, kept when it was retired.
-    pub(in crate::game) detached_camera_pose: Option<DetachedCamera>,
     pub(in crate::game) dimension: DimensionType,
     /// The level's name (`minecraft:overworld`).
     pub level: String,

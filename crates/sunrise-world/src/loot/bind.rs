@@ -1240,16 +1240,20 @@ impl<'a> Binder<'a> {
                 Ok(self.const_float(value))
             }
             Value::Object(obj) => {
-                let id = type_id(obj, p)?;
-                let kind = FloatProviderKind::from_id(id.as_str()).ok_or_else(|| {
-                    fail(
-                        &at(p, "type"),
-                        BindErrorKind::UnknownKind {
-                            registry: "float provider type",
-                            id: id.to_string(),
-                        },
-                    )
-                })?;
+                let kind = if opt(obj, "type").is_none() {
+                    FloatProviderKind::Uniform
+                } else {
+                    let id = type_id(obj, p)?;
+                    FloatProviderKind::from_id(id.as_str()).ok_or_else(|| {
+                        fail(
+                            &at(p, "type"),
+                            BindErrorKind::UnknownKind {
+                                registry: "float provider type",
+                                id: id.to_string(),
+                            },
+                        )
+                    })?
+                };
                 let body = self.bind_float_body(kind, obj, p)?;
                 Ok(FloatId::at(self.arenas.floats.push(body)))
             }
@@ -1331,6 +1335,9 @@ impl<'a> Binder<'a> {
     }
 
     pub(super) fn b_float_range(&mut self, v: &Value, p: &str) -> Result<FloatRange, BindError> {
+        if matches!(v, Value::Object(obj) if opt(obj, "type").is_none()) {
+            return self.float_line(v, p);
+        }
         let mark = self.mark();
         let first = match self.b_float_provider(v, p) {
             Ok(id) => return Ok(FloatRange::Point(id)),

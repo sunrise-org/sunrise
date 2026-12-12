@@ -108,19 +108,32 @@ impl crate::game::ServerGame<'_> {
                 .inflate(Vec3::new(1.0, 1.0, 1.0));
             r.left_owner = owner.is_none_or(|o| self.outside_owner_collision_range(lp, o, reach));
         }
-        // Entity.baseTick already ran in this turn: its fluid flags are the base's.
-        let flags = lp
-            .common
-            .lv
-            .store
-            .base(key)
-            .map_or(BaseFlags::EMPTY, |b| b.flags);
-        let water = flags.contains(BaseFlags::IN_WATER);
+        // Entity.baseTick fluid check: currents push, water resets fall and splashes, lava halves fall.
+        let before = *vel;
+        let (water_height, lava_height, _) = sunrise_sim::entities::update_entity_fluids(
+            r.bounds_of(*pos),
+            *pos,
+            pos.y + f64::from(0.2125_f32),
+            vel,
+            &lp.common.lv.world,
+            &self.common.res.motion().fluids,
+            &self.common.loop_context,
+        );
+        let water = water_height > 0.0;
+        let lava = lava_height > 0.0;
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            let flags = actor.flags_mut();
+            flags.set(BaseFlags::IN_WATER, water);
+            flags.set(BaseFlags::IN_LAVA, lava);
+        }
         if water {
             r.fall_distance = 0.0;
+            if !r.was_touching_water && !r.first_tick {
+                self.rocket_splash(lp, key, r, *pos, before);
+            }
         }
         // Entity.isInLava is false on the first tick (firstTick).
-        if flags.contains(BaseFlags::IN_LAVA) && !r.first_tick {
+        if lava && !r.first_tick {
             r.fall_distance *= 0.5;
         }
         r.was_touching_water = water;
@@ -933,6 +946,36 @@ impl crate::game::ServerGame<'_> {
         let g = host.hub.guests.iter().find(|g| g.conn == conn)?;
         Some(Who::Mob(g.entity_id as u32))
     }
+    /// Water splash effect for a rocket entering water after its first tick.
+    fn rocket_splash(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: EntityKey,
+        r: &Rocket,
+        pos: Vec3,
+        velocity: Vec3,
+    ) {
+        let mut random = lp
+            .common
+            .lv
+            .store
+            .random_mut(key)
+            .cloned()
+            .unwrap_or_else(random_source::fresh_entity_random);
+        let mut emit = |splash| self.server_apply_item_splash(splash);
+        sunrise_sim::entities::water_splash_effect(pos, velocity, 0.25, &mut random, &mut emit);
+        if let Some(slot) = lp.common.lv.store.random_mut(key) {
+            *slot = random;
+        }
+        self.projectile_own_event(
+            lp,
+            "minecraft:splash",
+            r.owner,
+            r.guest,
+            [pos.x, pos.y, pos.z],
+            None,
+        );
+    }
     /// Refuse a removed target before putting its body back into the column.
     pub(in crate::game::server_side) fn store_rocket_back(
         &mut self,
@@ -957,8 +1000,12 @@ impl crate::game::ServerGame<'_> {
         {
             return false;
         }
+        let on_ground = rocket.ground.on_ground;
         lp.common.lv.bodies.rockets.insert(key, rocket);
         self.sync_rocket_pose(lp, key, pos, vel);
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            actor.set_on_ground(on_ground);
+        }
         true
     }
     /// `FireworkRocketEntity.tick` after `baseTick`: one turn of the rocket `key`, ended by an explosion or a removal.
@@ -1096,11 +1143,13 @@ impl crate::game::ServerGame<'_> {
             .is_some_and(|base| !base.is_removed())
         {
             let rotation = r.rotation;
+            let on_ground = r.ground.on_ground;
             lp.common.lv.bodies.rockets.insert(key, r);
             self.sync_rocket_pose(lp, key, pos, vel);
             let mut edit = self.edit_server(lp);
             if let Some((mut actor, _)) = edit.turn_view(key) {
                 actor.set_rotation(rotation[0], rotation[1]);
+                actor.set_on_ground(on_ground);
             }
         }
         Ok(())

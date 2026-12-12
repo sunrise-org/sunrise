@@ -675,7 +675,8 @@ mod tests {
             .unwrap()
             .unwrap();
 
-        host.players.get_mut(1).unwrap().entity = 20;
+        host.players = Default::default();
+        host.join(1, 20);
         let changed = host.player(1).unwrap();
         assert!(player.container_menu(&host).is_none());
         assert!(host.menus.for_player(changed).is_none());

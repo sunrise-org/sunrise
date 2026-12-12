@@ -5,8 +5,6 @@ use sunrise_core::{geometry::Vec3, nbt::Tag};
 /// What Sunrise remembers about loaded entities to save them faithfully.
 #[derive(Default)]
 pub struct EntityMemory {
-    /// Leave notices this lifetime owes the mods (I-SET.6); retires with the level.
-    pub departures: crate::game::departures::PendingDepartures,
     /// Runtime-only opt-outs from saving the entity as a root.
     pub transient: HashSet<u32>,
     /// Live entity (id, uuid) pairs tracked for scoreboard cleanup on destruction.
@@ -54,23 +52,6 @@ pub struct EntityMemory {
 }
 
 impl EntityMemory {
-    /// Moves object-owned save state with entity `id` to `destination`.
-    pub fn move_object_to(&mut self, id: u32, destination: &mut Self) {
-        if let Some(&(_, uuid)) = self.scored_entities.iter().find(|&&(e, _)| e == id) {
-            self.untrack_scored(id);
-            destination.track_scored(id, uuid);
-        }
-        if let Some(raw) = self.raw.remove(&id) {
-            destination.raw.insert(id, raw);
-        }
-        if self.transient.remove(&id) {
-            destination.transient.insert(id);
-        }
-        if self.score_destroyed.remove(&id) {
-            destination.score_destroyed.insert(id);
-        }
-    }
-
     /// Starts or refreshes scoreboard-cleanup tracking of entity `id` under `uuid`.
     pub fn track_scored(&mut self, id: u32, uuid: [i32; 4]) {
         match self.scored_entities.iter_mut().find(|(e, _)| *e == id) {

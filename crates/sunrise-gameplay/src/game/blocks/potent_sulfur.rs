@@ -285,7 +285,7 @@ impl ServerGame<'_> {
             let Some(base) = lp.common.lv.store.base(key) else {
                 continue;
             };
-            let (velocity_y, fall_distance) = (base.velocity.y, base.fall_distance);
+            let velocity_y = base.velocity.y;
             let mut lowers_fall = false;
             let launches = if kind_spec(base.kind).map(|spec| spec.family) == Some(Family::Mob) {
                 let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
@@ -296,6 +296,7 @@ impl ServerGame<'_> {
                 {
                     continue;
                 }
+                let fall_distance = mob.fall_distance.max(base.fall_distance);
                 // Entity.checkFallDistanceAccumulation.
                 lowers_fall = velocity_y > -0.5 && fall_distance > 1.0;
                 !lp.common
@@ -323,6 +324,10 @@ impl ServerGame<'_> {
             }
             if launches {
                 actor.velocity_mut().y += push;
+            }
+            drop(edit);
+            if lowers_fall && let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key) {
+                mob.fall_distance = 1.0;
             }
         }
     }

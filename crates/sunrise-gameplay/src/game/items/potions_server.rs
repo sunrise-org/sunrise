@@ -177,22 +177,13 @@ impl crate::game::ServerGame<'_> {
             lp.common.pl.potion_effects.clear();
             if !ids.is_empty() {
                 self.remove_player_effect_attributes(lp, &indices);
-                self.effects_on_death(
-                    lp,
-                    &ids,
-                    bounds,
-                    sunrise_sim::save::number(
-                        self.common
-                            .level
-                            .player_extra
-                            .as_ref()
-                            .and_then(|tag| tag.get("Silent")),
-                    )
-                    .unwrap_or(0)
-                        != 0,
-                    None,
-                    None,
-                );
+                let silent = sunrise_gameplay_common::game::entity_sounds_common::saved_silent(
+                    lp.pl.data.persistent.as_ref(),
+                ) || self
+                    .server_acting_body(lp)
+                    .and_then(|body| lp.common.lv.store.player_body(body))
+                    .is_some_and(|body| body.synced_base().silent());
+                self.effects_on_death(lp, &ids, bounds, silent, None, None);
             }
         }
         // Keep `self.common.potions.effects` live on `ServerGame` during the pass so

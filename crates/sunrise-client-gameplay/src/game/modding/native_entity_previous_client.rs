@@ -76,8 +76,10 @@ impl ClientGame<'_> {
             | Target::Dragon(_)
             | Target::Crystal(_) => self.client_live_old(key?),
             Target::DragonPart(_) => self.target_old_resident(lp, target, key),
+            Target::Hook(_) => key
+                .and_then(|key| self.client_live_old(key))
+                .or_else(current),
             Target::Guest(_)
-            | Target::Hook(_)
             | Target::Frame(_)
             | Target::Painting(_)
             | Target::Other(_)
@@ -131,6 +133,13 @@ impl ClientGame<'_> {
     /// `Entity.isAlive` of the entity a handle names.
     pub fn entity_is_alive(&self, lp: &crate::game::ClientTurn, entity: EntityRef) -> Option<bool> {
         let (target, key) = self.native_entity_read_row(lp, entity)?;
+        if matches!(target, Target::Dragon(_)) {
+            let key = key?;
+            let view = self.client.replica_store.view();
+            if let Some(body) = view.body(key) {
+                return Some(!view.base(key)?.is_removed() && !body.is_dead_or_dying());
+            }
+        }
         self.target_alive_common(lp, target, key)
     }
 }

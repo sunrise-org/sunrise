@@ -48,9 +48,14 @@ impl ClientGame<'_> {
             self.enter_remote_dimension_with_roles(lp, &p.spawn, entry, reason, Some(None));
             return;
         };
-        self.rebuild_view_roles(lp, &p.spawn.dimension, Some(travel.slot));
         self.keep_as_viewed(lp, travel.slot, travel.entered.columns, p.spawn.seed);
-        self.enter_remote_dimension(lp, &p.spawn, entry, reason);
+        self.enter_remote_dimension_with_roles(
+            lp,
+            &p.spawn,
+            entry,
+            reason,
+            Some(Some(travel.slot)),
+        );
         self.adopt_viewed_world(lp, travel.entered);
     }
 

@@ -502,8 +502,6 @@ pub struct Hub {
     /// The name the server's user cache knew a joining player by, by UUID, looked up before the
     /// cache learns the new one (PlayerList.placeNewPlayer's `oldName`); taken by the join line.
     pub former_names: crate::fast_hash::FxHashMap<u128, String>, // LOOKUP
-    /// The Overworld clock's total, written by every clock sync (server-global, not per level).
-    pub overworld_day: i64,
     ticking: (f32, bool),
     /// The `tick_steps` count last broadcast.
     stepping: u32,
@@ -1051,7 +1049,6 @@ impl Hub {
             flat_world: false,
             debug_world: false,
             riding: Default::default(),
-            overworld_day: 0,
             ticking: (20.0, false),
             stepping: 0,
             ops: Default::default(),
@@ -3027,13 +3024,31 @@ impl Hub {
         conn: super::track::ConnIncarnation,
         retire_entity_id: Option<u32>,
     ) {
-        let rest = super::track::LevelAtRest::assert_at_rest(0).expect("hub tracker at rest");
+        let entry = (conn, retire_entity_id);
+        for row in self.levels.rows_mut() {
+            if !row.pending_k9_removals.contains(&entry) {
+                row.pending_k9_removals.push(entry);
+            }
+            if let Some(eid) = retire_entity_id {
+                row.entities.remove_aux(eid);
+            }
+        }
+    }
+
+    pub(in crate::lan) fn apply_pending_k9_removals(
+        &mut self,
+        lvl: HubLevelId,
+        order: &mut super::track::TrackOrder<super::player_record::PlayerBody>,
+        rest: &super::track::LevelAtRest,
+    ) {
+        let pending = std::mem::take(&mut self.levels[lvl].pending_k9_removals);
+        if pending.is_empty() {
+            return;
+        }
         let mut ids = std::mem::take(&mut self.track_gone);
         let mut drop_stream = Vec::new();
-        for row in self.levels.rows_mut() {
-            let Some(order) = row.k9_order.as_mut() else {
-                continue;
-            };
+        let level = &mut self.levels[lvl].entities;
+        for (conn, retire_entity_id) in pending {
             ids.clear();
             for (id, tracked) in order.iter() {
                 if tracked.seen_by().contains(conn) {
@@ -3041,15 +3056,90 @@ impl Hub {
                 }
             }
             drop_stream.clear();
-            let mut view = super::track::TrackingView::at_rest(order, &rest, &mut drop_stream);
+            let mut view = super::track::TrackingView::at_rest(order, rest, &mut drop_stream);
             for &id in &ids {
                 view.remove_viewer(id, conn);
             }
             if let Some(eid) = retire_entity_id {
-                row.entities.retire_k9(&mut view, eid);
+                level.retire_k9(&mut view, eid);
             }
         }
         self.track_gone = ids;
+    }
+
+    /// Flushes queued K9 viewer removals and entity retirements into `store`'s tracker at rest.
+    pub fn flush_pending_k9_removals(
+        &mut self,
+        lvl: HubLevelId,
+        store: &mut crate::store::entity_store::EntityStore<crate::store::occupant::ServerOccupant>,
+        rest: &super::track::LevelAtRest,
+    ) {
+        self.levels[lvl].store_backed = true;
+        let (order, _) = store.split_tracker_at_rest(rest);
+        self.apply_pending_k9_removals(lvl, order, rest);
+    }
+
+    pub(in crate::lan) fn seed_transient_k9_order(
+        &self,
+        lvl: HubLevelId,
+        order: &mut super::track::TrackOrder<super::player_record::PlayerBody>,
+        rest: &super::track::LevelAtRest,
+        players: &impl PlayerBodies,
+        include_world: bool,
+    ) {
+        let dimension = self.row(lvl).key.id();
+        let viewing = self.viewed.active();
+        let viewer_ok = |g: &Guest| {
+            g.watches_level(dimension)
+                || (viewing && super::viewed_levels::entities::tracks_view(g, dimension))
+        };
+        // LOOKUP
+        let mut player_rows: crate::fast_hash::FxHashMap<
+            u32,
+            (
+                super::player_record::PlayerBody,
+                super::track::ConnIncarnation,
+            ),
+        > = Default::default();
+        for i in 0..self.guests.len() {
+            let g = &self.guests[i];
+            if self.here(lvl, g) && g.body_present(players.body_view(g.player).expect(NO_RECORD)) {
+                let body = players.current_player_body(g.player).unwrap_or(
+                    super::player_record::PlayerBody {
+                        key: g.player,
+                        guard: super::player_record::BodyGuard::FIRST,
+                    },
+                );
+                player_rows.insert(g.entity_id as u32, (body, g.incarnation()));
+            }
+        }
+        self.levels[lvl].entities.seed_transient_order(
+            order,
+            rest,
+            include_world,
+            |id| {
+                player_rows.get(&id).map(|&(body, conn)| {
+                    (
+                        super::track::TrackKey::Player(super::track::PlayerTrack { id, body }),
+                        super::track::Delivery::TrackersAndSelf(conn),
+                    )
+                })
+            },
+            |id| {
+                let mut audience = super::track::Audience::new();
+                for g in self.guests.iter() {
+                    if viewer_ok(g) && g.tracker.is_tracking(id as i32) {
+                        audience.push(
+                            g.incarnation(),
+                            super::track::ViewerCaps {
+                                sunrise_mod_particles: g.is_sunrise(),
+                            },
+                        );
+                    }
+                }
+                audience
+            },
+        );
     }
 
     /// `ChunkMap.tick`'s K9 entity pass driven directly against `store`'s `TrackOrder` at rest.
@@ -3064,6 +3154,7 @@ impl Hub {
         >,
         players: &impl PlayerProgress,
     ) {
+        self.levels[lvl].store_backed = true;
         let (order, stream, store_read) = store.split_for_k9_pass(rest);
         self.run_k9_level_tracking(
             lvl,
@@ -3087,9 +3178,11 @@ impl Hub {
         >,
         players: &impl PlayerProgress,
     ) {
-        let mut order = self.levels[lvl].k9_order.take().unwrap_or_default();
-        let mut stream = std::mem::take(&mut self.levels[lvl].k9_stream);
+        let mut order = super::track::TrackOrder::default();
+        let mut stream = Vec::new();
         let rest = super::track::LevelAtRest::assert_at_rest(0).expect("hub level tracker at rest");
+        let include_world = !self.levels[lvl].store_backed;
+        self.seed_transient_k9_order(lvl, &mut order, &rest, players, include_world);
         self.run_k9_level_tracking(
             lvl,
             &mut order,
@@ -3100,8 +3193,6 @@ impl Hub {
             entity_attachments,
             players,
         );
-        self.levels[lvl].k9_order = Some(order);
-        self.levels[lvl].k9_stream = stream;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -3119,6 +3210,10 @@ impl Hub {
         players: &impl PlayerProgress,
     ) {
         let prepare_span = crate::spans::guard("lan_track_prepare");
+        let store_backed = self.levels[lvl].store_backed;
+        if store_read.is_some() || !store_backed {
+            self.apply_pending_k9_removals(lvl, order, rest);
+        }
         let dimension = self.row(lvl).key.id();
         let mut placed = std::mem::take(&mut self.track_placed);
         placed.clear();
@@ -3234,7 +3329,9 @@ impl Hub {
                     level.retire_k9(&mut view, id);
                 }
             }
-            level.prune_retired_aux(order);
+            if store_read.is_some() || (!store_backed && !world_entities.is_empty()) {
+                level.prune_retired_aux(order);
+            }
         }
         self.track_present = present;
         self.track_gone = gone;

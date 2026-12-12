@@ -285,12 +285,10 @@ pub struct Creatures {
     pub seen_buf: Vec<Seen>,
     /// Per-tick scratch retained between creature ticks.
     pub event_buf: Vec<MobEvent>,
-    pub keep_buf: Vec<bool>,
     pub seen_grid: sunrise_sim::mobs::seen_grid::SeenGrid,
     pub seen_index: FxHashMap<u32, u32>, // LOOKUP
     pub villager_slots_buf: Vec<u32>,
     pub solid_slots_buf: Vec<u32>,
-    pub pickable_projectile_targets: Vec<sunrise_sim::projectiles::TargetCandidate>,
     pub arrow_hit_scratch: sunrise_sim::entities::arrows::ArrowHitScratch,
     pub pending: FxHashMap<&'static str, PendingMobBatch>, // LOOKUP
     /// The mobs whose own tick ran in the last `tick_creature_entities`:

@@ -10,7 +10,11 @@ use sunrise_sim::mobs::{
 };
 use sunrise_sim::store::column::SlotColumn;
 use sunrise_sim::store::entity_store::{EntityStore, ServerEdit};
-use sunrise_sim::store::{base::EntityBase, key::EntityKey, occupant::ServerOccupant};
+use sunrise_sim::store::{
+    base::{BaseFlags, EntityBase},
+    key::EntityKey,
+    occupant::ServerOccupant,
+};
 
 /// Drains all non-display server `EFFECT_LATCH_*` bits on `at` into their owning family effects.
 pub(crate) fn drain_effect_latches(
@@ -701,6 +705,17 @@ fn sync_mob_species_mux(
 
 /// Writes `work`'s changed slots (when a turn held them), `m`'s derived base slots and its species mux.
 fn sync_mob_turn(edit: &mut ServerEdit<'_>, key: EntityKey, m: &Mob, work: Option<&MobSyncedWork>) {
+    if let Some((mut actor, _)) = edit.turn_view(key) {
+        actor.set_fire_ticks(m.fire_ticks);
+        actor.set_fall_distance(m.fall_distance);
+        actor.set_on_ground(m.ground.on_ground);
+        actor.set_rotation(m.yaw, m.head_pitch);
+        *actor.tick_count_mut() = m.age;
+        let flags = actor.flags_mut();
+        flags.set(BaseFlags::IN_WATER, m.fluids.in_water);
+        flags.set(BaseFlags::IN_LAVA, m.fluids.in_lava);
+        flags.set(BaseFlags::NO_PHYSICS, m.no_physics);
+    }
     let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
         return;
     };
@@ -1256,6 +1271,11 @@ impl crate::game::ServerGame<'_> {
             .pin_lifetime(lp.common.lv.store.lifetime())
             .expect("installed level lifetime is open");
         let lv = &mut lp.common.lv;
+        if let Some(m) = lv.bodies.mobs.get(key)
+            && let Some(slot) = lv.store.random_mut(key)
+        {
+            *slot = sunrise_core::random::EntityRandom::own(m.random.clone());
+        }
         let mut edit = lv
             .store
             .edit_server(self.server.levels.0.directory_mut(), pin);
@@ -1279,7 +1299,17 @@ impl crate::game::ServerGame<'_> {
             ..
         } = lend_held(&lp.common.lv.store, key)?;
         let mut base = before;
+        let cold_random = lp
+            .common
+            .lv
+            .store
+            .cold(key)
+            .and_then(|c| c.random.as_ref())
+            .map(|r| (r.state(), r.cached_gaussian()));
         let mob = lp.common.lv.bodies.mobs.get_mut(key)?;
+        if let Some(state) = cold_random {
+            mob.random = sunrise_core::random::LegacyRandom::from(state);
+        }
         let out = f(&mut MobTurn {
             mob,
             base: &mut base,
@@ -1721,6 +1751,17 @@ impl crate::game::ServerGame<'_> {
         self.ensure_walk_mob_world_inputs(lp);
         let mut lent = sunrise_sim::health::LentLevel::take(&mut lp.common.lv.world)
             .map_err(|r| format!("mob {id}: level random lent: {r:?}"))?;
+        if let Some(state) = lp
+            .common
+            .lv
+            .store
+            .cold(key)
+            .and_then(|c| c.random.as_ref())
+            .map(|r| (r.state(), r.cached_gaussian()))
+            && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+        {
+            m.random = sunrise_core::random::LegacyRandom::from(state);
+        }
         let column = std::mem::take(&mut lp.common.lv.bodies.mobs);
         let mut credit = std::mem::take(&mut self.server.last_hurt_by_player);
         let mut pushes = self
@@ -2951,6 +2992,11 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
     fn set_remaining_fire_ticks(&mut self, ticks: i32) {
         if let Some(m) = self.mob_mut() {
             m.fire_ticks = ticks;
+        } else {
+            return;
+        }
+        if let Some((mut actor, _)) = self.game.edit_server(self.lp).turn_view(self.key) {
+            actor.set_fire_ticks(ticks);
         }
     }
 
@@ -3057,8 +3103,13 @@ impl mod_api::InsideEntityAccess for GameMobInsideAccess<'_, '_> {
                 });
             }
             mod_api::InsideEffect::Extinguish => {
-                if let Some(m) = self.mob_mut() {
-                    m.fire_ticks = m.fire_ticks.min(0);
+                let Some(m) = self.mob_mut() else {
+                    return;
+                };
+                let ticks = m.fire_ticks.min(0);
+                m.fire_ticks = ticks;
+                if let Some((mut actor, _)) = self.game.edit_server(self.lp).turn_view(self.key) {
+                    actor.set_fire_ticks(ticks);
                 }
             }
         }

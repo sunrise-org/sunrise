@@ -23,7 +23,7 @@ use sunrise_sim::{
     entities::ArmorStand,
     mobs::Who,
     store::{
-        base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+        base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason},
         classes_generated::{ArmorStandC, EntityC, LivingEntityC},
         entity_store::{FamilyBody, ServerEdit},
         family::Family,
@@ -100,6 +100,10 @@ pub(crate) fn armor_stand_sync_client_flags(
         stand.marker = marker;
         stand.no_physics = None;
     }
+    let no_physics = stand.no_physics();
+    if let Some((mut actor, _)) = edit.turn_view(key) {
+        actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
+    }
 }
 
 /// Packs a stand's four client flags into `ArmorStand.DATA_CLIENT_FLAGS`.
@@ -150,6 +154,11 @@ fn write_stand_slots(edit: &mut ServerEdit<'_>, bodies: &mut LevelBodies, key: E
         }
     }
     drain_effect_latches(edit, bodies, at);
+    if let Some(no_physics) = bodies.armor_stands.get(key).map(ArmorStand::no_physics)
+        && let Some((mut actor, _)) = edit.turn_view(key)
+    {
+        actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
+    }
 }
 
 /// Writes the stand `key`'s `Entity.airSupply` and `LivingEntity.DATA_HEALTH_ID` after the tick or a hit changed them.
@@ -280,10 +289,11 @@ impl crate::game::ServerGame<'_> {
     pub fn admit_new_armor_stand(
         &mut self,
         lp: &mut ServerTurn,
-        base: EntityBase,
+        mut base: EntityBase,
         cold: sunrise_sim::store::cold::ColdBase,
         stand: ArmorStand,
     ) -> EntityKey {
+        base.flags.set(BaseFlags::NO_PHYSICS, stand.no_physics());
         let bounds = stand.bounds_at(base.position());
         let kind = base.kind;
         let key = crate::game::server_side::entity_io::admit_loaded_body(
@@ -332,6 +342,13 @@ impl crate::game::ServerGame<'_> {
         (pos, vel, fall, fire): (Vec3, Vec3, f64, i32),
         on_ground: bool,
     ) {
+        let no_physics = lp
+            .common
+            .lv
+            .bodies
+            .armor_stands
+            .get(key)
+            .is_some_and(ArmorStand::no_physics);
         let mut edit = self.edit_server(lp);
         if edit.base(key).is_some_and(|b| b.position() != pos) {
             let _ = edit.set_position(ServerOccupant::Entity(key), pos);
@@ -341,6 +358,7 @@ impl crate::game::ServerGame<'_> {
             actor.set_fall_distance(fall);
             actor.set_fire_ticks(fire);
             actor.set_on_ground(on_ground);
+            actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
         }
     }
 
@@ -1310,7 +1328,12 @@ impl crate::game::ServerGame<'_> {
         }
         let stand_pos = base.position();
         let stand_box = stand.bounds_at(stand_pos);
-        let vehicle = stand.vehicle;
+        let vehicle = lp
+            .common
+            .lv
+            .store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(key));
         let mut applied = Vec::new();
         for (cart_key, cart) in lp.common.lv.bodies.carts.iter() {
             let (Some(cart_base), Some(cart_box)) = (
@@ -1325,7 +1348,7 @@ impl crate::game::ServerGame<'_> {
                 cart_base.position(),
                 cart_box,
                 cart.kind,
-                vehicle == Some(cart_base.id.get()),
+                vehicle == Some(ServerOccupant::Entity(cart_key)),
             ) else {
                 continue;
             };

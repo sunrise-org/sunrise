@@ -94,6 +94,32 @@ impl crate::game::ClientGame<'_> {
             pose.old_pitch = old.pitch;
         }
     }
+    /// Whether a `NO_OP`-interpolated entity snaps its old pose on this packet.
+    fn is_no_op_snap(&self, key: EntityKey, at: Vec3, packet: MovePacket) -> bool {
+        match packet {
+            MovePacket::PositionSyncSnap => true,
+            MovePacket::Teleport | MovePacket::PositionSync => self
+                .client
+                .replica_store
+                .view()
+                .base(key)
+                .is_some_and(|base| {
+                    let d = at.subtract(base.position());
+                    d.x * d.x + d.y * d.y + d.z * d.z > 4096.0
+                }),
+            MovePacket::Move => false,
+        }
+    }
+    /// Updates `LivePose.old_*` after a `NO_OP` move/teleport snap.
+    fn snap_no_op_old_pose(&mut self, key: EntityKey, snap: bool, snap_old: Option<PosRot>) {
+        if snap && let Some(now) = self.replica_pos_rot(key) {
+            let old = snap_old.map_or(now, |old| PosRot {
+                pitch: clamp_pitch(old.pitch),
+                ..old
+            });
+            self.set_replica_old_pose(key, old);
+        }
+    }
     /// `SteppedInterpolationHandler.doInterpolate`'s `setPos` and `setRot` on a mob, its yaw kept continuous and its pitch clamped.
     fn place_mob(&mut self, key: EntityKey, m: &mut Mob, at: PosRot) -> PosRot {
         set_mob_rotation(m, at.yaw, at.pitch);
@@ -146,7 +172,6 @@ impl crate::game::ClientGame<'_> {
             .filter(|&vehicle| self.controls_vehicle(vehicle))
     }
     /// `handleMoveVehicle`'s `getInterpolation().cancel()` for the mount this client steers.
-    #[allow(dead_code)]
     pub(in crate::game::client_side) fn cancel_driven_mount_interpolation(&mut self, id: u32) {
         if let Some(key) = self.client.replicas.key_by_wire_i32(id as i32)
             && let Some(handler) = self
@@ -269,7 +294,6 @@ impl crate::game::ClientGame<'_> {
         Some(before)
     }
     /// The mount this client steers teleported to `at` (`moveOrInterpolateTo`): it eases there over its type's update interval.
-    #[allow(dead_code)]
     pub(in crate::game::client_side) fn interpolate_driven_mount_to(
         &mut self,
         lp: &mut crate::game::ClientTurn,
@@ -297,7 +321,11 @@ impl crate::game::ClientGame<'_> {
             Some(Path::Linear(at.position)),
             Some((at.yaw, at.pitch)),
         ) {
-            self.place_mob(key, m, to);
+            let placed = self.place_mob(key, m, to);
+            m.previous = Vec3::new(placed.position[0], placed.position[1], placed.position[2]);
+            m.previous_yaw = placed.yaw;
+            m.previous_head_pitch = placed.pitch;
+            self.set_replica_old_pose(key, placed);
         }
     }
     /// A move packet for entity `id`: to the end of `path` (None: a rotation alone), turned to `rotation` if it has one; `packet` says whether a living entity more than 64 blocks away is put there at once (its `snaps`).
@@ -411,19 +439,39 @@ impl crate::game::ClientGame<'_> {
                 let stepped =
                     self.stepped_replica_move(key, &base, (packet, position), (path, rotation));
                 if let Some(to) = stepped {
+                    let to_pos = Vec3::new(to.position[0], to.position[1], to.position[2]);
+                    let to_pitch = clamp_pitch(to.pitch);
+                    let to_pose = PosRot {
+                        position: to.position,
+                        yaw: to.yaw,
+                        pitch: to_pitch,
+                    };
                     self.write_replica_motion(
                         key,
                         Motion {
-                            position: Some(Vec3::new(
-                                to.position[0],
-                                to.position[1],
-                                to.position[2],
-                            )),
-                            rotation: Some((to.yaw, to.pitch)),
+                            position: Some(to_pos),
+                            rotation: Some((to.yaw, to_pitch)),
                             ..Motion::default()
                         },
                     );
-                    self.set_replica_old_pose(key, snap_old.unwrap_or(to));
+                    let old = snap_old.map_or(to_pose, |old| PosRot {
+                        pitch: clamp_pitch(old.pitch),
+                        ..old
+                    });
+                    self.set_replica_old_pose(key, old);
+                    if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
+                        d.position = to_pos;
+                        d.yaw = to.yaw;
+                        d.pitch = to_pitch;
+                        d.previous = Vec3::new(old.position[0], old.position[1], old.position[2]);
+                        d.previous_yaw = old.yaw;
+                    }
+                    self.common.place_dragon_parts(&mut lp.common);
+                    if let Some(d) = lp.common.lv.bodies.dragons.get_mut(key) {
+                        for part in &mut d.parts {
+                            part.1 = part.0;
+                        }
+                    }
                 }
                 return;
             }
@@ -433,6 +481,7 @@ impl crate::game::ClientGame<'_> {
             {
                 // Shulker uses NO_OP interpolation: setPos immediately, keeping old block.
                 if m.species() == sunrise_sim::mobs::Species::Shulker {
+                    let snap = self.is_no_op_snap(key, at, packet);
                     if let Some(pose) = self.client.replicas.live_pose_mut(key) {
                         pose.stepped = None;
                     }
@@ -480,6 +529,26 @@ impl crate::game::ClientGame<'_> {
                                 ..Motion::default()
                             },
                         );
+                    }
+                    if snap {
+                        let placed = PosRot {
+                            position: moved.position().components(),
+                            yaw: m.yaw,
+                            pitch: m.head_pitch,
+                        };
+                        let old = snap_old.map_or(placed, |old| PosRot {
+                            pitch: clamp_pitch(old.pitch),
+                            ..old
+                        });
+                        m.previous = Vec3::new(old.position[0], old.position[1], old.position[2]);
+                        m.previous_yaw = old.yaw;
+                        m.previous_head_pitch = old.pitch;
+                        self.set_replica_old_pose(key, old);
+                    } else if moved.position() != base.position()
+                        && m.previous == moved.position()
+                        && let Some(pose) = self.client.replicas.live_pose_mut(key)
+                    {
+                        pose.old_pos = moved.position();
                     }
                     let Some(synced) =
                         sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
@@ -592,7 +661,9 @@ impl crate::game::ClientGame<'_> {
             if let Some(key) = key
                 && let Some(p) = lp.common.lv.bodies.projectiles.get_mut(key)
             {
-                if let Some((yaw, pitch)) = rotation {
+                let snap = self.is_no_op_snap(key, at, packet);
+                let rot = rotation.map(|(yaw, pitch)| (yaw, clamp_pitch(pitch)));
+                if let Some((yaw, pitch)) = rot {
                     p.yaw = yaw;
                     p.pitch = pitch;
                 }
@@ -600,10 +671,11 @@ impl crate::game::ClientGame<'_> {
                     key,
                     Motion {
                         position: path.is_some().then_some(at),
-                        rotation,
+                        rotation: rot,
                         ..Motion::default()
                     },
                 );
+                self.snap_no_op_old_pose(key, snap, snap_old);
                 return;
             }
             // EyeOfEnder keeps Entity's NO_OP InterpolationHandler too: placed at once, flown on by `tick_remote_eyes`.
@@ -672,14 +744,62 @@ impl crate::game::ClientGame<'_> {
                 return;
             }
             // EndCrystal has no interpolation handler: the server's position replaces its own at once.
-            if let Some(key) = key.filter(|&k| lp.common.lv.bodies.crystals.contains(k)) {
+            if let Some(key) = key
+                && let Some(c) = lp.common.lv.bodies.crystals.get_mut(key)
+            {
+                let snap = self.is_no_op_snap(key, at, packet);
                 self.write_replica_motion(
                     key,
                     Motion {
                         position: path.is_some().then_some(at),
+                        rotation: rotation.map(|(yaw, pitch)| (yaw, clamp_pitch(pitch))),
                         ..Motion::default()
                     },
                 );
+                if path.is_some() {
+                    c.position = at;
+                }
+                if snap {
+                    self.snap_no_op_old_pose(key, true, snap_old);
+                    if let Some(live) = self.client.replicas.live_pose(key) {
+                        c.previous = live.old_pos;
+                    }
+                }
+                return;
+            }
+            // AreaEffectCloud keeps Entity's NO_OP InterpolationHandler: sync EntityBase and RemoteCloud.at.
+            if self.client.remote_clouds.iter().any(|c| c.id == id as u32) {
+                let mut synced_at = path.is_some().then_some(position);
+                if let Some(key) = key {
+                    let snap = self.is_no_op_snap(key, at, packet);
+                    self.write_replica_motion(
+                        key,
+                        Motion {
+                            position: path.is_some().then_some(at),
+                            rotation: rotation.map(|(yaw, pitch)| (yaw, clamp_pitch(pitch))),
+                            ..Motion::default()
+                        },
+                    );
+                    if let Some(pos) = self
+                        .client
+                        .replica_store
+                        .view()
+                        .base(key)
+                        .map(EntityBase::position)
+                    {
+                        synced_at = Some(pos.components());
+                    }
+                    self.snap_no_op_old_pose(key, snap, snap_old);
+                }
+                if let Some(pos) = synced_at
+                    && let Some(c) = self
+                        .client
+                        .remote_clouds
+                        .iter_mut()
+                        .find(|c| c.id == id as u32)
+                {
+                    c.at = pos;
+                }
                 return;
             }
             // ItemEntity, FallingBlockEntity and PrimedTnt keep Entity's NO_OP InterpolationHandler: placed at once, moved on by their own tick between updates.
@@ -698,13 +818,16 @@ impl crate::game::ClientGame<'_> {
                 return;
             }
             if let Some(key) = key.filter(|&k| lp.common.lv.bodies.falling.contains(k)) {
+                let snap = self.is_no_op_snap(key, at, packet);
                 self.write_replica_motion(
                     key,
                     Motion {
-                        position: Some(at),
+                        position: path.is_some().then_some(at),
+                        rotation: rotation.map(|(yaw, pitch)| (yaw, clamp_pitch(pitch))),
                         ..Motion::default()
                     },
                 );
+                self.snap_no_op_old_pose(key, snap, snap_old);
                 return;
             }
             if let Some(key) = key
@@ -826,10 +949,13 @@ impl crate::game::ClientGame<'_> {
                 || bodies.tridents.contains(k)
                 || bodies.rockets.contains(k)
                 || bodies.hooks.contains(k)
-                || bodies
-                    .dragons
-                    .get(k)
-                    .is_some_and(|d| d.death_time > 0 || !d.alive())
+                || bodies.dragons.get(k).is_some_and(|d| {
+                    d.death_time > 0
+                        || !d.alive()
+                        || self.client.replica_store.view().body(k).is_some_and(
+                            sunrise_sim::store::entity_store::FamilyBody::is_dead_or_dying,
+                        )
+                })
         })
     }
 

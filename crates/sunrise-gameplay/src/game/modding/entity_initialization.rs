@@ -99,6 +99,8 @@ pub struct TransferredEntityState {
     pub(in crate::game) accepted_hit: Option<std::sync::Arc<sunrise_sim::health::AcceptedHit>>,
     pub(in crate::game) died: bool,
     pub(in crate::game) transient: bool,
+    pub(in crate::game) raw: Option<sunrise_core::nbt::Tag>,
+    pub(in crate::game) scored_uuid: Option<[i32; 4]>,
     /// The source id whose attachment map a transaction open at the take kept: the
     /// arrival moves that keeping to the new id.
     pub(in crate::game) journaled: Option<u32>,
@@ -152,11 +154,25 @@ impl ServerGame<'_> {
             .mob_object_mut(lp, id)
             .and_then(|mob| mob.accepted_hit.take());
         let died = self.server.died.remove(&id);
+        let raw = lp.common.lv.persist.raw.remove(&id);
+        let scored_uuid = lp
+            .common
+            .lv
+            .persist
+            .scored_entities
+            .iter()
+            .find(|&&(e, _)| e == id)
+            .map(|&(_, uuid)| uuid);
+        if scored_uuid.is_some() {
+            lp.common.lv.persist.untrack_scored(id);
+        }
         TransferredEntityState {
             attachments,
             accepted_hit,
             died,
             transient: lp.common.lv.persist.transient.remove(&id),
+            raw,
+            scored_uuid,
             journaled,
             rollback,
             source: id,
@@ -174,7 +190,7 @@ impl ServerGame<'_> {
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        state: TransferredEntityState,
+        mut state: TransferredEntityState,
     ) {
         let level = lp.common.lv.dim();
         self.common
@@ -186,6 +202,24 @@ impl ServerGame<'_> {
         }
         let now = self.level_data.game_time;
         self.server.levels.0.note_travel(state.source, id, now);
+        if let Some(raw) = state.raw.take() {
+            lp.common.lv.persist.raw.insert(id, raw);
+        }
+        if let Some(uuid) = state.scored_uuid {
+            lp.common.lv.persist.track_scored(id, uuid);
+        }
+        if let Some(key) = super::commands::entity_key_of(&lp.common.lv.store, id) {
+            let lv = &mut lp.common.lv;
+            if let Some(mob) = lv.bodies.mobs.get_mut(key)
+                && let Some(synced) = lv.store.base(key).and_then(|base| {
+                    let cold = lv.store.cold(key)?;
+                    let body = lv.store.body(key)?;
+                    sunrise_sim::mobs::MobSyncedWork::lend(base, cold, body)
+                })
+            {
+                state.restore_mob(mob, &synced);
+            }
+        }
         if state.died {
             self.server.died.insert(id);
         }

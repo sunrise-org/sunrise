@@ -54,6 +54,11 @@ pub fn item_entity_to_nbt(
     } else if let Tag::Compound(map) = &mut tag {
         map.remove(&"Lifespan".into());
     }
+    if e.no_gravity || base.synced().no_gravity() {
+        put(&mut tag, "NoGravity", Tag::Byte(1));
+    } else if let Tag::Compound(map) = &mut tag {
+        map.remove_str("NoGravity");
+    }
     tag
 }
 

@@ -22,10 +22,14 @@ use sunrise_gameplay_common::game::resident_state::LevelBodies;
 use sunrise_sim::{
     lan::{PlayerKey, player_record::PlayerBody, track::ConnIncarnation},
     store::{
-        base::{EntityBase, RemovalReason},
+        base::{EntityBase, RemovalReason, SyncedBase},
+        classes_generated::{EntityC, PlayerC},
+        codec::{Anchor, RetainedBranch, SiblingMark},
         cold::ColdBase,
         departures::DepartureEvent,
-        entity_store::{EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerTransferEdit},
+        entity_store::{
+            EntityStore, FamilyBody, Notice, PlayerSyncedBody, ServerEdit, ServerTransferEdit,
+        },
         family::Family,
         key::EntityKey,
         level_lifetime::{LevelInstance, LevelLifetime, LevelLives, LevelPin},
@@ -33,6 +37,7 @@ use sunrise_sim::{
         owner::{DirectoryEntry, ServerDirectory, ServerTarget},
         riding::{RideRules, RidingGraph},
         riding_authority::Side,
+        synced::types::SlotPose,
     },
 };
 
@@ -611,6 +616,7 @@ impl TransferPlan {
 
 pub(in crate::game) struct PreparedEntityBody {
     pub(in crate::game) base: EntityBase,
+    pub(in crate::game) synced: SyncedBase,
     pub(in crate::game) cold: ColdBase,
     pub(in crate::game) bounds: Aabb,
     pub(in crate::game) body: FamilyBody,
@@ -621,6 +627,233 @@ pub(in crate::game) struct PreparedEntityBody {
 pub(in crate::game) struct PreparedPlayerBody {
     pub(in crate::game) ticket: PlayerTransitTicket,
     pub(in crate::game) body: PlayerSyncedBody,
+    pub(in crate::game) synced: SyncedBase,
+    pub(in crate::game) score: i32,
+    pub(in crate::game) portal_cooldown: i32,
+}
+
+fn clone_retained_branch(
+    branch: &RetainedBranch<EntityId>,
+    remap: Option<(EntityId, EntityId)>,
+) -> RetainedBranch<EntityId> {
+    let anchor = match (branch.anchor, remap) {
+        (Anchor::Live(id), Some((from, to))) if id == from => Anchor::Live(to),
+        (anchor, _) => anchor,
+    };
+    let after = match (branch.after, remap) {
+        (Some(SiblingMark::Live(id)), Some((from, to))) if id == from => {
+            Some(SiblingMark::Live(to))
+        }
+        (after, _) => after,
+    };
+    RetainedBranch {
+        id: branch.id,
+        anchor,
+        after,
+        ordinal: branch.ordinal,
+        tag: branch.tag.clone(),
+        intake: branch.intake.clone(),
+    }
+}
+
+fn apply_synced_base(edit: &mut ServerEdit<'_>, at: ServerOccupant, synced: SyncedBase) {
+    let Some(mut slots) = edit.synced(at) else {
+        return;
+    };
+    let Some(mut view) = slots.view::<EntityC>() else {
+        return;
+    };
+    let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, synced.shared_flags as i8);
+    let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, synced.air);
+    let _ = view.set(
+        EntityC::DATA_CUSTOM_NAME_VISIBLE,
+        synced.custom_name_visible(),
+    );
+    let _ = view.set(EntityC::DATA_SILENT, synced.silent());
+    let _ = view.set(EntityC::DATA_NO_GRAVITY, synced.no_gravity());
+    let _ = view.set(EntityC::DATA_POSE, SlotPose(synced.pose.id()));
+    let _ = view.set(EntityC::DATA_TICKS_FROZEN, synced.ticks_frozen);
+}
+
+fn sync_settled_body_shadows(
+    bodies: &mut LevelBodies,
+    family: Family,
+    dst: EntityKey,
+    base: &EntityBase,
+) {
+    let pos = base.position();
+    let vel = base.velocity;
+    let (yaw, pitch) = (base.yaw, base.pitch);
+    let id = base.id.get();
+    let block_pos = [
+        pos.x.floor() as i32,
+        pos.y.floor() as i32,
+        pos.z.floor() as i32,
+    ];
+    match family {
+        Family::Mob => {
+            if let Some(m) = bodies.mobs.get_mut(dst) {
+                m.previous = pos;
+                m.yaw = yaw;
+                m.previous_yaw = yaw;
+                m.body_yaw = yaw;
+                m.previous_body_yaw = yaw;
+                m.head_yaw = yaw;
+                m.previous_head_yaw = yaw;
+                m.head_pitch = pitch;
+                m.previous_head_pitch = pitch;
+            }
+        }
+        Family::Item => {
+            if let Some(item) = bodies.items.get_mut(dst) {
+                item.previous = pos;
+            }
+        }
+        Family::Orb => {
+            if let Some(orb) = bodies.orbs.get_mut(dst) {
+                orb.previous = pos;
+            }
+        }
+        Family::Projectile => {
+            if let Some(p) = bodies.projectiles.get_mut(dst) {
+                p.previous = pos;
+                p.yaw = yaw;
+                p.pitch = pitch;
+                p.previous_yaw = yaw;
+                p.previous_pitch = pitch;
+            }
+        }
+        Family::Trident => {
+            if let Some(t) = bodies.tridents.get_mut(dst) {
+                t.previous = pos;
+                t.yaw = yaw;
+                t.pitch = pitch;
+                t.previous_yaw = yaw;
+                t.previous_pitch = pitch;
+            }
+        }
+        Family::Rocket => {
+            if let Some(r) = bodies.rockets.get_mut(dst) {
+                r.previous = pos;
+                r.rotation = [yaw, pitch];
+                r.previous_rotation = [yaw, pitch];
+            }
+        }
+        Family::Tnt => {
+            if let Some(t) = bodies.tnts.get_mut(dst) {
+                t.previous = pos;
+                t.rotation = [yaw, pitch];
+            }
+        }
+        Family::Falling => {
+            if let Some(f) = bodies.falling.get_mut(dst) {
+                f.previous = pos;
+                f.rotation = [yaw, pitch];
+            }
+        }
+        Family::Boat => {
+            if let Some(b) = bodies.boats.get_mut(dst) {
+                b.previous = pos;
+                b.yaw = yaw;
+                b.previous_yaw = yaw;
+                b.pitch = pitch;
+            }
+        }
+        Family::Cart => {
+            if let Some(c) = bodies.carts.get_mut(dst) {
+                c.previous = pos;
+                c.yaw = yaw;
+                c.previous_yaw = yaw;
+                c.pitch = pitch;
+                c.previous_pitch = pitch;
+            }
+        }
+        Family::ArmorStand => {
+            if let Some(a) = bodies.armor_stands.get_mut(dst) {
+                a.previous = pos;
+                a.previous_yaw = yaw;
+                a.body_yaw = yaw;
+                a.previous_body_yaw = yaw;
+                a.head_yaw = yaw;
+                a.previous_head_yaw = yaw;
+                a.previous_pitch = pitch;
+            }
+        }
+        Family::ItemFrame => {
+            if let Some(f) = bodies.item_frames.get_mut(dst) {
+                f.pos = block_pos;
+            }
+        }
+        Family::Painting => {
+            if let Some(p) = bodies.paintings.get_mut(dst) {
+                p.pos = block_pos;
+            }
+        }
+        Family::Cushion => {
+            if let Some(c) = bodies.cushions.get_mut(dst) {
+                c.pos = block_pos;
+                c.yaw = yaw;
+            }
+        }
+        Family::Knot => {
+            if let Some(k) = bodies.knots.get_mut(dst) {
+                k.fence = block_pos;
+            }
+        }
+        Family::Hook => {
+            if let Some(h) = bodies.hooks.get_mut(dst) {
+                h.previous = pos;
+                h.yaw = yaw;
+                h.pitch = pitch;
+                h.previous_yaw = yaw;
+                h.previous_pitch = pitch;
+            }
+        }
+        Family::Crystal => {
+            if let Some(c) = bodies.crystals.get_mut(dst) {
+                c.id = id;
+                c.position = pos;
+                c.previous = pos;
+                c.rotation = [yaw, pitch];
+            }
+        }
+        Family::Cloud => {
+            if let Some(c) = bodies.clouds.get_mut(dst) {
+                c.at = [pos.x, pos.y, pos.z];
+                c.motion = [vel.x, vel.y, vel.z];
+            }
+        }
+        Family::Dragon => {
+            if let Some(d) = bodies.dragons.get_mut(dst) {
+                d.id = id;
+                d.position = pos;
+                d.previous = pos;
+                d.velocity = vel;
+                d.yaw = yaw;
+                d.previous_yaw = yaw;
+                d.body_yaw = yaw;
+                d.head_yaw = yaw;
+                d.pitch = pitch;
+            }
+        }
+        Family::Other => {
+            if let Some(o) = bodies.others.get_mut(dst) {
+                o.id = id;
+                o.position = pos;
+                o.yaw = yaw;
+                o.pitch = pitch;
+            }
+        }
+        Family::General => {
+            if let Some(row) = bodies.general.get_mut(dst) {
+                let rotation = [yaw, pitch];
+                row.rotation = rotation;
+                row.previous_rotation = rotation;
+                row.previous = pos;
+            }
+        }
+        Family::EyeOfEnder | Family::Bolt | Family::Fangs | Family::OminousSpawner => {}
+    }
 }
 
 pub(in crate::game) enum PreparedNodeBody {
@@ -1269,7 +1502,10 @@ pub(in crate::game) fn admit(
                     saved.insert(JavaString::from("Health"), Tag::Float(health.to_bits()));
                 }
                 let state = TransferredState::capture(scope, saved, src_cold.tags());
-                let mut dest_cold = ColdBase::with_tags(state.tags().clone());
+                let mut dest_cold = match src_cold.random.clone() {
+                    Some(random) => ColdBase::with_random_and_tags(random, state.tags().clone()),
+                    None => ColdBase::with_tags(state.tags().clone()),
+                };
                 dest_cold.custom_name = src_cold.custom_name.clone();
                 dest_cold.unknown_nbt = src_cold.unknown_nbt.clone();
                 let delta = src_pose.position.vector_to(dest_pose.position);
@@ -1292,6 +1528,13 @@ pub(in crate::game) fn admit(
                     operand.alloc_contiguous_entity_ids(1 + part_count, &reserved_ids);
                 let dest_id = alloc_ids.remove(0);
                 let part_ids = alloc_ids;
+                if let Some(src_cold) = operand.source.cold(key) {
+                    dest_cold.retained = src_cold
+                        .retained
+                        .iter()
+                        .map(|branch| clone_retained_branch(branch, Some((src_base.id, dest_id))))
+                        .collect();
+                }
                 let mut dest_base = EntityBase::new(
                     dest_id,
                     src_base.kind,
@@ -1329,6 +1572,7 @@ pub(in crate::game) fn admit(
                     dest_part_ids: part_ids.clone(),
                     prepared: PreparedNodeBody::Entity(PreparedEntityBody {
                         base: dest_base,
+                        synced: *src_base.synced(),
                         cold: dest_cold,
                         bounds: dest_bounds,
                         body: dest_body,
@@ -1354,21 +1598,37 @@ pub(in crate::game) fn admit(
                     plan.exclude(plan_index, TransferRefusal::Canceled);
                     continue;
                 }
-                let Some((src_pose, src_air, src_health, src_score, src_tags, src_name, src_nbt)) =
-                    operand.source.player_body(source_body).map(|src_player| {
-                        (
-                            Pose {
-                                position: src_player.position(),
-                                rotation: [src_player.yaw(), src_player.pitch()],
-                            },
-                            src_player.synced_base().air,
-                            src_player.health(),
-                            src_player.score(),
-                            src_player.cold().tags().clone(),
-                            src_player.cold().custom_name.clone(),
-                            src_player.cold().unknown_nbt.clone(),
-                        )
-                    })
+                let Some((
+                    src_pose,
+                    src_synced,
+                    src_health,
+                    src_score,
+                    src_portal_cooldown,
+                    src_tags,
+                    src_name,
+                    src_nbt,
+                    src_retained,
+                )) = operand.source.player_body(source_body).map(|src_player| {
+                    (
+                        Pose {
+                            position: src_player.position(),
+                            rotation: [src_player.yaw(), src_player.pitch()],
+                        },
+                        *src_player.synced_base(),
+                        src_player.health(),
+                        src_player.score(),
+                        src_player.portal_cooldown(),
+                        src_player.cold().tags().clone(),
+                        src_player.cold().custom_name.clone(),
+                        src_player.cold().unknown_nbt.clone(),
+                        src_player
+                            .cold()
+                            .retained
+                            .iter()
+                            .map(|branch| clone_retained_branch(branch, None))
+                            .collect::<Vec<_>>(),
+                    )
+                })
                 else {
                     if plan_index == 0 {
                         return Err((plan, TransferRefusal::Canceled));
@@ -1451,13 +1711,15 @@ pub(in crate::game) fn admit(
                     continue;
                 }
                 let mut saved = Compound::new();
-                saved.insert(JavaString::from("Air"), Tag::Int(src_air));
+                saved.insert(JavaString::from("Air"), Tag::Int(src_synced.air));
                 saved.insert(JavaString::from("Health"), Tag::Float(src_health.to_bits()));
                 saved.insert(JavaString::from("Score"), Tag::Int(src_score));
                 let state = TransferredState::capture(scope, saved, &src_tags);
-                let mut dest_cold = ColdBase::with_tags(state.tags().clone());
+                let mut dest_cold = ColdBase::for_player();
+                dest_cold.load_initial_tags(state.tags().iter().cloned());
                 dest_cold.custom_name = src_name;
                 dest_cold.unknown_nbt = src_nbt;
+                dest_cold.retained = src_retained;
                 let dest_player = PlayerSyncedBody::with_health_and_cold(src_health, dest_cold)
                     .with_pose(
                         dest_pose.position,
@@ -1486,6 +1748,9 @@ pub(in crate::game) fn admit(
                     prepared: PreparedNodeBody::Player(PreparedPlayerBody {
                         ticket,
                         body: dest_player,
+                        synced: src_synced,
+                        score: src_score,
+                        portal_cooldown: src_portal_cooldown,
                     }),
                 });
             }
@@ -1640,10 +1905,8 @@ fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_, '_>) -> ServerOccupant {
                 .source_edit()
                 .remove(src_key, RemovalReason::ChangedDimension)
                 .expect("admitted live source entity must exist");
-            let new_key = ctx
-                .settlement
-                .tx()
-                .dest_edit()
+            let mut dest_edit = ctx.settlement.tx().dest_edit();
+            let new_key = dest_edit
                 .spawn_with_body_and_parts(
                     prepared.base,
                     prepared.cold,
@@ -1653,6 +1916,11 @@ fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_, '_>) -> ServerOccupant {
                     prepared.ticking,
                 )
                 .expect("certified destination entity spawn cannot clash");
+            apply_synced_base(
+                &mut dest_edit,
+                ServerOccupant::Entity(new_key),
+                prepared.synced,
+            );
             ServerOccupant::Entity(new_key)
         }
         PreparedNodeBody::Player(prepared) => {
@@ -1666,11 +1934,25 @@ fn commit_subtree(slot: usize, ctx: &mut CommitCtx<'_, '_>) -> ServerOccupant {
                     .unregister_player_body(src_body)
                     .expect("admitted source player body must exist");
             }
-            ctx.settlement
-                .tx()
-                .dest_edit()
-                .register_player_body(dst_body, prepared.body)
-                .expect("certified destination player body cannot clash");
+            {
+                let mut dest_edit = ctx.settlement.tx().dest_edit();
+                dest_edit
+                    .register_player_body(dst_body, prepared.body)
+                    .expect("certified destination player body cannot clash");
+                apply_synced_base(
+                    &mut dest_edit,
+                    ServerOccupant::Player(dst_body),
+                    prepared.synced,
+                );
+                if let Some(mut slots) = dest_edit.synced(ServerOccupant::Player(dst_body))
+                    && let Some(mut view) = slots.view::<PlayerC>()
+                {
+                    let _ = view.set(PlayerC::DATA_SCORE_ID, prepared.score);
+                }
+                if let Some(mut live) = dest_edit.player_live(dst_body) {
+                    live.set_portal_cooldown(prepared.portal_cooldown);
+                }
+            }
             ctx.settlement.settle_player(ticket);
             ServerOccupant::Player(dst_body)
         }
@@ -2190,14 +2472,8 @@ impl GameTransferSteps<'_, '_> {
                 if let Some(body) = body {
                     body.put(dest.bodies, dst);
                 }
-                if family == Family::General
-                    && let Some(base) = dest.store.base(dst)
-                    && let Some(row) = dest.bodies.general.get_mut(dst)
-                {
-                    let rotation = [base.yaw, base.pitch];
-                    row.rotation = rotation;
-                    row.previous_rotation = rotation;
-                    row.previous = base.position();
+                if let Some(base) = dest.store.base(dst) {
+                    sync_settled_body_shadows(dest.bodies, family, dst, base);
                 }
                 if let (Some(new), Some(cooldown)) = (new, cooldown.filter(|&c| c != 0)) {
                     dest.portals.entities.insert(
@@ -2238,13 +2514,25 @@ impl GameTransferSteps<'_, '_> {
             return arrivals;
         };
         let mut edit = parts.dest.edit_server_direct(parts.directory, pin);
-        if let Some((mut actor, _)) = edit.turn_view(dst) {
+        let new_velocity = edit.turn_view(dst).map(|(mut actor, _)| {
             let velocity = actor.base().velocity;
-            actor.set_velocity(match arrival.motion {
+            let next = match arrival.motion {
                 ArrivalMotion::Keep => velocity,
                 ArrivalMotion::Turn(degrees) => rotate_y(velocity, -degrees),
                 ArrivalMotion::Set(motion) => motion,
-            });
+            };
+            actor.set_velocity(next);
+            next
+        });
+        drop(edit);
+        if let Some(vel) = new_velocity
+            && let Some(dest) = level_side(&mut self.game.server.levels.0, self.lp, to)
+        {
+            if let Some(c) = dest.bodies.clouds.get_mut(dst) {
+                c.motion = [vel.x, vel.y, vel.z];
+            } else if let Some(d) = dest.bodies.dragons.get_mut(dst) {
+                d.velocity = vel;
+            }
         }
         arrivals
     }
@@ -2278,6 +2566,49 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
         }
         let from_pin = levels.pin_lifetime(from).ok()?;
         let to_pin = levels.pin_lifetime(intent.to).ok()?;
+        let players_to_sync: SmallVec<
+            [(
+                PlayerBody,
+                crate::game::server_side::player_server::PlayerStoreSync,
+            ); 2],
+        > = {
+            let source = if self.lp.common.lv.store.lifetime() == from {
+                &self.lp.common.lv.store
+            } else {
+                levels
+                    .parked_stores()
+                    .find(|store| store.lifetime() == from)?
+            };
+            let mut stack: SmallVec<[ServerOccupant; 4]> = SmallVec::new();
+            let mut out = SmallVec::new();
+            stack.push(occupant);
+            while let Some(cur) = stack.pop() {
+                if let ServerOccupant::Player(body) = cur
+                    && let Some(sync) = self.game.capture_player_sync_for(self.lp, source, body)
+                {
+                    out.push((body, sync));
+                }
+                for &child in source.riding().passengers_of(cur) {
+                    stack.push(child);
+                }
+            }
+            out
+        };
+        if !players_to_sync.is_empty()
+            && let Some(parts) = self.game.server.levels.0.commit_parts(
+                &mut self.lp.common.lv.store,
+                from,
+                intent.to,
+            )
+        {
+            let mut edit = parts
+                .source
+                .edit_server_direct(parts.directory, from_pin.clone());
+            for (body, sync) in players_to_sync {
+                ServerGame::apply_player_store_sync(&mut edit, body, sync);
+            }
+        }
+        let levels = &self.game.server.levels.0;
         let source = if self.lp.common.lv.store.lifetime() == from {
             &self.lp.common.lv.store
         } else {
@@ -2344,6 +2675,33 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
     fn sync_before_commit(&mut self, plan: &TransferPlan) {
         let from = plan.from.lifetime();
         let to = plan.to.lifetime();
+        let players_to_sync: SmallVec<
+            [(
+                PlayerBody,
+                crate::game::server_side::player_server::PlayerStoreSync,
+            ); 2],
+        > = {
+            let levels = &self.game.server.levels.0;
+            let source = if self.lp.common.lv.store.lifetime() == from {
+                Some(&self.lp.common.lv.store)
+            } else {
+                levels
+                    .parked_stores()
+                    .find(|store| store.lifetime() == from)
+            };
+            let Some(source) = source else {
+                return;
+            };
+            plan.included()
+                .filter_map(|(_, node)| {
+                    let ServerOccupant::Player(body) = node.occupant else {
+                        return None;
+                    };
+                    let sync = self.game.capture_player_sync_for(self.lp, source, body)?;
+                    Some((body, sync))
+                })
+                .collect()
+        };
         let rotations: Vec<(EntityKey, [f32; 2])> = {
             let Some(source) = level_side(&mut self.game.server.levels.0, self.lp, from) else {
                 return;
@@ -2358,7 +2716,7 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
                 })
                 .collect()
         };
-        if rotations.is_empty() {
+        if rotations.is_empty() && players_to_sync.is_empty() {
             return;
         }
         let state = &mut self.game.server;
@@ -2376,6 +2734,9 @@ impl TransferOuterSteps for GameTransferSteps<'_, '_> {
             if let Some((mut actor, _)) = edit.turn_view(key) {
                 actor.set_rotation(yaw, pitch);
             }
+        }
+        for (body, sync) in players_to_sync {
+            ServerGame::apply_player_store_sync(&mut edit, body, sync);
         }
     }
 

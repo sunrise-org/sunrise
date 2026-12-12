@@ -189,6 +189,7 @@ impl ClientGame<'_> {
         let Some(b) = lp.common.lv.bodies.boats.get_mut(vehicle) else {
             return;
         };
+        b.yaw = base.yaw;
         b.previous = old;
         b.previous_yaw = old_yaw;
         let b = &*b;
@@ -219,7 +220,7 @@ impl ClientGame<'_> {
                 offset,
                 b.seat(base.position(), index, count, animal, offset, false),
                 b.seat(base.position(), index, count, animal, offset, true),
-                turns.then(|| boat_seat_facing(b.yaw, b.previous_yaw, animal, full, rider)),
+                turns.then(|| boat_seat_facing(base.yaw, old_yaw, animal, full, rider)),
             ));
         }
         for (key, offset, at, previous, facing) in seats {
@@ -244,6 +245,9 @@ impl ClientGame<'_> {
             let limit = m.kind.max_head_y_rot;
             let d = wrap_degrees(body - m.head_yaw);
             m.head_yaw += d - d.clamp(-limit, limit);
+            if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                pose.head_yaw = m.head_yaw;
+            }
         }
     }
 
@@ -389,9 +393,17 @@ impl ClientGame<'_> {
         if let Some(k) = key
             && let Some(b) = lp.common.lv.bodies.boats.get(k)
         {
-            let position = self.client_replica_base(k)?.position();
+            let base = self.client_replica_base(k)?;
             let (index, count) = self.client_passenger_place(vehicle, rider);
-            return Some(b.seat(position, index, count, false, 0.0, false));
+            return Some(crate::game::client_side::boats_client::boat_seat_at(
+                b,
+                base.position(),
+                base.yaw,
+                index,
+                count,
+                false,
+                0.0,
+            ));
         }
         if let Some(k) = key
             && lp.common.lv.bodies.carts.contains(k)
@@ -512,9 +524,17 @@ impl ClientGame<'_> {
         if let Some(k) = wire_key
             && let Some(b) = lp.common.lv.bodies.boats.get(k)
         {
-            let position = self.client_replica_base(k)?.position();
+            let base = self.client_replica_base(k)?;
             let count = self.client_passenger_order(vehicle).len().max(1);
-            let at = b.seat(position, 0, count, false, 0.0, false);
+            let at = crate::game::client_side::boats_client::boat_seat_at(
+                b,
+                base.position(),
+                base.yaw,
+                0,
+                count,
+                false,
+                0.0,
+            );
             return Some(glam::DVec3::new(at.x, at.y, at.z));
         }
         if let Some(k) = wire_key
@@ -534,7 +554,15 @@ impl ClientGame<'_> {
             } else {
                 f64::from(1.975_f32)
             };
-            let at = if let Some(parent) = a.vehicle {
+            let parent = self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .vehicle_of(ClientOccupant(k))
+                .and_then(|v| self.client.replicas.wire_of_key(v.key()))
+                .map(|id| id.get());
+            let at = if let Some(parent) = parent {
                 self.client_passenger_riding_position_inner(lp, parent, me, own_seat, index, path)?
             } else {
                 let p = self.client_replica_base(k)?.position();
@@ -712,6 +740,14 @@ impl ClientGame<'_> {
 
     /// Client-side `Entity.positionRider` for mobs, displays, interactions, and stands.
     pub fn client_position_riders(&mut self, lp: &mut crate::game::ClientTurn) {
+        {
+            let graph = self.client.replica_store.view().riding();
+            for (key, m) in lp.common.lv.bodies.mobs.iter_mut() {
+                if !graph.is_passenger(ClientOccupant(key)) {
+                    m.extra.passenger = false;
+                }
+            }
+        }
         let riding = self.client_riding_mobs(lp);
         for (&vehicle, riders) in &riding {
             self.client_seat_vehicle_mobs(lp, vehicle, riders);
@@ -782,14 +818,20 @@ impl ClientGame<'_> {
                 }
             }
         }
-        let stands: Vec<(EntityKey, u32)> = lp
-            .common
-            .lv
-            .bodies
-            .armor_stands
-            .iter()
-            .filter_map(|(key, stand)| Some((key, stand.vehicle?)))
-            .collect();
+        let stands: Vec<(EntityKey, u32)> = {
+            let graph = self.client.replica_store.view().riding();
+            lp.common
+                .lv
+                .bodies
+                .armor_stands
+                .iter()
+                .filter_map(|(key, _)| {
+                    let vehicle = graph.vehicle_of(ClientOccupant(key))?;
+                    let wire = self.client.replicas.wire_of_key(vehicle.key())?.get();
+                    Some((key, wire))
+                })
+                .collect()
+        };
         for (key, vehicle) in stands {
             self.client_seat_stand(lp, key, vehicle, (me, own_seat), &index);
         }
@@ -810,7 +852,7 @@ impl ClientGame<'_> {
     /// Seats an armor stand on the passenger point of `vehicle`.
     fn client_seat_stand(
         &mut self,
-        lp: &crate::game::ClientTurn,
+        lp: &mut crate::game::ClientTurn,
         key: EntityKey,
         vehicle: u32,
         (me, own_seat): (Option<u32>, Option<Vec3>),
@@ -837,6 +879,9 @@ impl ClientGame<'_> {
             })
             .unwrap_or(old);
         let at = Vec3::new(at.x, at.y, at.z);
+        if let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) {
+            a.previous = before;
+        }
         self.place_replica(key, at, before);
     }
 
@@ -957,7 +1002,7 @@ impl ClientGame<'_> {
         lp: &mut crate::game::ClientTurn,
     ) {
         let (Some(me), Some(p)) = (
-            self.client.replicas.local_id().map(|id| id.wire.get()),
+            self.client.replicas.local().map(|(key, _)| key),
             lp.common.pl.player.as_ref(),
         ) else {
             return;
@@ -967,14 +1012,23 @@ impl ClientGame<'_> {
             p.position.add_vector(up),
             self.common.previous_position.add_vector(up),
         );
-        for (key, _) in lp
-            .common
-            .lv
-            .bodies
-            .armor_stands
-            .iter()
-            .filter(|(_, a)| a.vehicle == Some(me))
-        {
+        let stands: Vec<EntityKey> = {
+            let graph = self.client.replica_store.view().riding();
+            lp.common
+                .lv
+                .bodies
+                .armor_stands
+                .iter()
+                .filter(|&(key, _)| {
+                    graph.vehicle_of(ClientOccupant(key)) == Some(ClientOccupant(me))
+                })
+                .map(|(key, _)| key)
+                .collect()
+        };
+        for key in stands {
+            if let Some(a) = lp.common.lv.bodies.armor_stands.get_mut(key) {
+                a.previous = before;
+            }
             self.place_replica(key, at, before);
         }
     }

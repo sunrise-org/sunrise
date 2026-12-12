@@ -1,9 +1,9 @@
 //! Server boarding: seats are read off the level's riding graph and every change goes through `ride_transitions`.
 use super::actors::{ActorRef, ActorResolveError, Actors, Located};
 use super::ride_transitions::{
-    RideCause, RideNotice, RideTransitionHost, RideVeto, ServerRidePolicy, ServerRideRules,
-    StoreRideEdit, VanillaRidePolicy, can_latch_jump, ride_eject, ride_input, ride_start,
-    ride_stop, ride_take_jump,
+    RideCause, RideTransitionHost, RideVeto, ServerRidePolicy, ServerRideRules, StoreRideEdit,
+    VanillaRidePolicy, can_latch_jump, ride_eject, ride_input, ride_start, ride_stop,
+    ride_take_jump,
 };
 use crate::game::ServerGame;
 use crate::game::ordered_tick;
@@ -289,7 +289,14 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
         vehicle: ServerOccupant,
         force: bool,
     ) -> Result<u16, RideRefusal> {
-        self.with_ride_edit(level, |edit| edit.start_riding(rider, vehicle, force))?
+        let seat =
+            self.with_ride_edit(level, |edit| edit.start_riding(rider, vehicle, force))??;
+        if let ServerOccupant::Entity(key) = rider
+            && let Some(m) = self.lp.common.lv.bodies.mobs.get_mut(key)
+        {
+            m.extra.passenger = true;
+        }
+        Ok(seat)
     }
 
     fn edit_stop_riding(
@@ -297,9 +304,16 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
         level: LevelInstance,
         rider: ServerOccupant,
     ) -> Option<(ServerOccupant, u16)> {
-        self.with_ride_edit(level, |edit| edit.stop_riding(rider))
+        let left = self
+            .with_ride_edit(level, |edit| edit.stop_riding(rider))
             .ok()
-            .flatten()
+            .flatten()?;
+        if let ServerOccupant::Entity(key) = rider
+            && let Some(m) = self.lp.common.lv.bodies.mobs.get_mut(key)
+        {
+            m.extra.passenger = false;
+        }
+        Some(left)
     }
 
     fn persisted_owner_changed(
@@ -348,10 +362,6 @@ impl RideTransitionHost for ServerGameRideHost<'_, '_> {
         self.with_ride_edit(level, |edit| edit.take_jump(vehicle))
             .ok()
             .flatten()
-    }
-
-    fn queue_notice(&mut self, notice: RideNotice) {
-        self.game.server.ride_notices.push(notice);
     }
 }
 
@@ -1042,7 +1052,7 @@ mod tests {
         dismount_veto: RideVeto,
         dismount_vetoes: usize,
         leave_on_mount_veto: Option<ServerOccupant>,
-        notices: Vec<RideNotice>,
+        stopped: Vec<(ServerOccupant, u16)>,
     }
 
     fn entity(n: u32) -> (ActorRef, ServerOccupant) {
@@ -1070,7 +1080,7 @@ mod tests {
                 dismount_veto: RideVeto::Allow,
                 dismount_vetoes: 0,
                 leave_on_mount_veto: None,
-                notices: Vec::new(),
+                stopped: Vec::new(),
             }
         }
 
@@ -1163,7 +1173,9 @@ mod tests {
             rider: ServerOccupant,
         ) -> Option<(ServerOccupant, u16)> {
             let undo = self.graph.stop_riding(rider)?;
-            undo.was
+            let was = undo.was?;
+            self.stopped.push((rider, was.1));
+            Some(was)
         }
 
         fn persisted_owner_changed(
@@ -1186,10 +1198,6 @@ mod tests {
 
         fn edit_take_jump(&mut self, _level: LevelInstance, vehicle: ServerOccupant) -> Option<u8> {
             self.graph.take_jump(vehicle)
-        }
-
-        fn queue_notice(&mut self, notice: RideNotice) {
-            self.notices.push(notice);
         }
     }
 
@@ -1241,7 +1249,7 @@ mod tests {
             Err(RideRefusal::Vetoed)
         );
         assert_eq!(host.graph.vehicle_of(mob_at), None);
-        assert!(host.notices.is_empty());
+        assert!(host.seated(boat_at).is_empty());
     }
 
     #[test]
@@ -1251,30 +1259,16 @@ mod tests {
         let (mob, mob_at) = entity(3);
         let mut host = MockHost::new(&[(first, first_at), (second, second_at), (mob, mob_at)]);
         ride_start(&mut host, mob, first, false, RideCause::MobGoal).unwrap();
-        host.notices.clear();
+        host.stopped.clear();
         assert_eq!(
             ride_start(&mut host, mob, second, false, RideCause::MobGoal),
             Ok(0)
         );
         assert_eq!(host.dismount_vetoes, 1);
-        assert_eq!(
-            host.notices,
-            vec![
-                RideNotice::Stopped {
-                    level: host.level,
-                    rider: mob,
-                    vehicle: first,
-                    seat: 0
-                },
-                RideNotice::Started {
-                    level: host.level,
-                    rider: mob,
-                    vehicle: second,
-                    seat: 0
-                },
-            ]
-        );
+        assert_eq!(host.stopped, vec![(mob_at, 0)]);
         assert!(host.seated(first_at).is_empty());
+        assert_eq!(host.seated(second_at), vec![mob_at]);
+        assert_eq!(host.graph.vehicle_of(mob_at), Some(second_at));
     }
 
     #[test]
@@ -1284,22 +1278,14 @@ mod tests {
         let (mob, mob_at) = entity(3);
         let mut host = MockHost::new(&[(first, first_at), (second, second_at), (mob, mob_at)]);
         ride_start(&mut host, mob, first, false, RideCause::MobGoal).unwrap();
-        host.notices.clear();
+        host.stopped.clear();
         host.leave_on_mount_veto = Some(mob_at);
         assert_eq!(
             ride_start(&mut host, mob, second, false, RideCause::MobGoal),
             Ok(0)
         );
         assert_eq!(host.dismount_vetoes, 0);
-        assert_eq!(
-            host.notices,
-            vec![RideNotice::Started {
-                level: host.level,
-                rider: mob,
-                vehicle: second,
-                seat: 0
-            }]
-        );
+        assert!(host.stopped.is_empty());
         assert_eq!(host.graph.vehicle_of(mob_at), Some(second_at));
     }
 
@@ -1327,19 +1313,11 @@ mod tests {
         for (rider, _) in riders {
             ride_start(&mut host, rider, boat, true, RideCause::Load).unwrap();
         }
-        host.notices.clear();
+        host.stopped.clear();
         assert_eq!(ride_eject(&mut host, boat), 3);
-        let stopped: Vec<_> = host
-            .notices
-            .iter()
-            .map(|n| match n {
-                RideNotice::Stopped { rider, seat, .. } => (*rider, *seat),
-                other => panic!("an eject only stops riders, got {other:?}"),
-            })
-            .collect();
         assert_eq!(
-            stopped,
-            vec![(riders[2].0, 2), (riders[1].0, 1), (riders[0].0, 0)]
+            host.stopped,
+            vec![(riders[2].1, 2), (riders[1].1, 1), (riders[0].1, 0)]
         );
         assert!(host.seated(boat_at).is_empty());
     }

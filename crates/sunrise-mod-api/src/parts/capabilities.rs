@@ -570,12 +570,9 @@ pub mod tests {
                 install_registrar(registrar, &rule_schema()).unwrap();
                 // Completing the registry requires only the concrete pig key, not the family id.
                 mod_vocab::__private::resolve_entity_types(
-                    [
-                        "minecraft:cow",
-                        "minecraft:oak_boat",
-                        "minecraft:pig",
-                        "minecraft:player",
-                    ],
+                    mod_vocab::__private::entity_types::VANILLA_NAMES
+                        .iter()
+                        .copied(),
                     |id| Some(id != "minecraft:oak_boat"),
                 )
                 .unwrap();
@@ -700,7 +697,9 @@ pub mod tests {
             assert!(registrar.refused.is_empty(), "{:?}", registrar.refused);
             install_registrar(registrar, &rule_schema()).unwrap();
             mod_vocab::__private::resolve_entity_types(
-                ["minecraft:oak_boat", "minecraft:pig", "minecraft:player"],
+                mod_vocab::__private::entity_types::VANILLA_NAMES
+                    .iter()
+                    .copied(),
                 |id| Some(id != "minecraft:oak_boat"),
             )
             .unwrap();
@@ -772,6 +771,21 @@ pub mod tests {
                 let living_cb = Arc::clone(&living_calls);
                 let all_cb = Arc::clone(&all_calls);
 
+                // Before entity resolution, living-family coverage is false and does not collide.
+                {
+                    let mut probe = PartRegistrar::new("disjoint");
+                    let probe_reg = &mut probe as &mut dyn Registrar;
+                    probe_reg.entity_capability(
+                        &EXPOSURE,
+                        crate::LIVING_ENTITY_FAMILY,
+                        |_, _, ()| Some(Box::new(Marked(1))),
+                    );
+                    let literal_living = probe_reg.entity_type_key(crate::LIVING_ENTITY_FAMILY);
+                    let probe_pig = probe_reg.entity_type_key("minecraft:pig");
+                    assert!(!probe_reg.is_entity_capability_registered(&EXPOSURE, &literal_living));
+                    assert!(!probe_reg.is_entity_capability_registered(&EXPOSURE, &probe_pig));
+                }
+
                 let mut registrar = PartRegistrar::new("disjoint");
                 let registration = &mut registrar as &mut dyn Registrar;
                 registration.entity_capability(
@@ -782,10 +796,7 @@ pub mod tests {
                         Some(Box::new(Marked(1)))
                     },
                 );
-                // Before entity resolution, living-family coverage is false and does not collide.
-                let literal_living = registration.entity_type_key(crate::LIVING_ENTITY_FAMILY);
                 let pig = registration.entity_type_key("minecraft:pig");
-                assert!(!registration.is_entity_capability_registered(&EXPOSURE, &literal_living));
                 assert!(!registration.is_entity_capability_registered(&EXPOSURE, &pig));
                 // ALL_ENTITY_FAMILY reports coverage immediately during registration.
                 registration.entity_capability_all(&ALL_ONLY, |_, _, ()| None);
@@ -800,18 +811,17 @@ pub mod tests {
                 assert!(has_entity_providers(&EXPOSURE));
                 assert!(has_entity_providers(&ALL_ONLY));
                 mod_vocab::__private::resolve_entity_types(
-                    [
-                        crate::ALL_ENTITY_FAMILY,
-                        crate::LIVING_ENTITY_FAMILY,
-                        "minecraft:pig",
-                    ],
+                    mod_vocab::__private::entity_types::VANILLA_NAMES
+                        .iter()
+                        .copied()
+                        .chain(["test:living_entity", "test:entity"]),
                     |id| Some(id == "minecraft:pig"),
                 )
                 .unwrap();
 
                 let mut host = FakeHost::new();
-                host.level.entity(2, crate::LIVING_ENTITY_FAMILY);
-                host.level.entity(3, crate::ALL_ENTITY_FAMILY);
+                host.level.entity(2, "test:living_entity");
+                host.level.entity(3, "test:entity");
                 host.level.entity(4, "minecraft:pig");
                 let exposure = |host: &mut dyn ServerHost, id: u32| {
                     EntityRef::new(
@@ -822,11 +832,11 @@ pub mod tests {
                     .capability(host, &EXPOSURE, ())
                     .map(|found| found.size(host))
                 };
-                // Non-living entity named minecraft:living_entity skips the living-family provider.
+                // Non-living entity skips the living-family provider and falls through to all.
                 assert_eq!(exposure(&mut host, 2), None);
                 assert_eq!(living_calls.load(Ordering::Relaxed), 0);
                 assert_eq!(all_calls.load(Ordering::Relaxed), 1);
-                // Entity named minecraft:entity invokes a declining all-family provider once.
+                // Second non-living entity invokes the declining all-family provider once.
                 assert_eq!(exposure(&mut host, 3), None);
                 assert_eq!(living_calls.load(Ordering::Relaxed), 0);
                 assert_eq!(all_calls.load(Ordering::Relaxed), 2);
@@ -855,7 +865,9 @@ pub mod tests {
             install_registrar(registrar, &rule_schema()).unwrap();
             assert!(has_entity_providers(&EXPOSURE));
             mod_vocab::__private::resolve_entity_types(
-                ["minecraft:cow", "minecraft:oak_boat", "minecraft:player"],
+                mod_vocab::__private::entity_types::VANILLA_NAMES
+                    .iter()
+                    .copied(),
                 |id| Some(id != "minecraft:oak_boat"),
             )
             .unwrap();

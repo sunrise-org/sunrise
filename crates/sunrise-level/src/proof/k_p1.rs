@@ -216,14 +216,13 @@ fn chest_table() -> Value {
     })
 }
 
-/// Two offers whose weights wrap the `i32` total negative.
+/// A uniform roll provider whose span wraps the `i32` bound negative.
 fn negative_table() -> Value {
     json!({
         "pools": [{
-            "rolls": 1,
+            "rolls": {"type": "minecraft:uniform", "min": -1_073_741_824, "max": 1_073_741_824},
             "entries": [
-                {"type": "minecraft:item", "name": "minecraft:stick", "weight": 1_073_741_824},
-                {"type": "minecraft:item", "name": "minecraft:stone", "weight": 1_073_741_824}
+                {"type": "minecraft:item", "name": "minecraft:stick"}
             ]
         }]
     })

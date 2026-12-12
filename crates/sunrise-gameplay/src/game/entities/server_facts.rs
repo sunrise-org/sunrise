@@ -4,7 +4,7 @@ use mod_api::{__private::entity_types as vt, EntityTypeKey};
 use sunrise_gameplay_common::game::mounts_common::steering_item;
 use sunrise_items::items::EntityTypeTags;
 use sunrise_sim::{
-    lan::PlayerKey,
+    lan::{PlayerKey, player_record::PlayerBody},
     mobs::{Mob, Species, happy_ghast},
     store::{
         classes_generated::kind_spec,
@@ -39,6 +39,10 @@ pub(in crate::game) trait ServerControlExt {
 
     fn on_still_timeout(&self, _o: ServerOccupant) -> bool {
         false
+    }
+
+    fn player_dead_or_dying(&self, _body: PlayerBody) -> Option<bool> {
+        None
     }
 }
 
@@ -132,6 +136,31 @@ impl ServerControlExt for LiveServerControlExt<'_, '_> {
 
     fn on_still_timeout(&self, o: ServerOccupant) -> bool {
         self.mob(o).is_some_and(happy_ghast::on_still_timeout)
+    }
+
+    fn player_dead_or_dying(&self, body: PlayerBody) -> Option<bool> {
+        let players = &self.game.server.players;
+        if let Some(record) = players.get(body.key) {
+            return (record.common.player.current_guard() == Some(body.guard)).then(|| {
+                record
+                    .common
+                    .player
+                    .as_ref()
+                    .is_some_and(|m| m.health.health() <= 0.0)
+            });
+        }
+        let in_turn = match players.actor() {
+            Some(actor) => actor == body.key,
+            None => body.key == PlayerKey::CONSOLE,
+        };
+        (in_turn && self.lp.common.pl.player.current_guard() == Some(body.guard)).then(|| {
+            self.lp
+                .common
+                .pl
+                .player
+                .as_ref()
+                .is_some_and(|m| m.health.health() <= 0.0)
+        })
     }
 }
 
@@ -281,10 +310,11 @@ impl MoveFacts<ServerOccupant> for ServerFacts<'_> {
             }
             ServerOccupant::Player(body) => {
                 self.actors.mint_player_body(body.key) == Some(body)
-                    && self
-                        .store
-                        .player_body(body)
-                        .is_some_and(PlayerSyncedBody::is_dead_or_dying)
+                    && self.ext.player_dead_or_dying(body).unwrap_or_else(|| {
+                        self.store
+                            .player_body(body)
+                            .is_some_and(PlayerSyncedBody::is_dead_or_dying)
+                    })
             }
         }
     }

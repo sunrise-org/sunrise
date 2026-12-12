@@ -1747,9 +1747,9 @@ impl crate::game::ServerGame<'_> {
         let (gravity, body_fall) = nonliving_body!(lp.common.lv.bodies, family, key, get, body => {
             (body.get_gravity(), body.body_fall_distance())
         })?;
-        // Items, orbs and projectiles keep `Entity.fallDistance` on their base.
+        // Items and orbs keep `Entity.fallDistance` on their base.
         let fall = match family {
-            Family::Item | Family::Orb | Family::Projectile => base.fall_distance,
+            Family::Item | Family::Orb => base.fall_distance,
             _ => body_fall,
         };
         let response = {

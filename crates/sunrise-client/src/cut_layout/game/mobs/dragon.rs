@@ -524,22 +524,15 @@ pub(crate) mod tests {
                 );
                 dragon.id = 15;
                 game.replace_resident_dragon(lp, dragon);
-                let state = game.lan_dragon_state(lp).unwrap();
-                let defaults: Vec<_> = state
-                    .pairing_meta
-                    .unwrap()
+                let key = dragon_key(lp).unwrap();
+                let snapshot =
+                    sunrise_sim::lan::track::entity_pairing_snapshot(&lp.common.lv.store, key);
+                let entries: Vec<_> = snapshot
                     .as_slice()
                     .iter()
                     .map(|entry| entry.to_wire())
                     .collect();
-                assert_eq!(
-                    defaults,
-                    vec![
-                        (9, serializer::FLOAT, Value::Float(1.0)),
-                        (15, serializer::BYTE, Value::Byte(0)),
-                        (16, serializer::INT, Value::Int(10)),
-                    ]
-                );
+                assert_eq!(entries, vec![(9, serializer::FLOAT, Value::Float(200.0))]);
             });
         });
     }

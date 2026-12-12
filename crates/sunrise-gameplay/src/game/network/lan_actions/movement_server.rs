@@ -71,10 +71,16 @@ impl crate::game::ServerGame<'_> {
             }
         }
         if self.guest_can_glide(lp, conn) != Some(true) {
-            let mut players =
-                ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
-            if let Some(mut body) = players.body_parts(key) {
-                body.body.set_fall_flying(false);
+            let synced_body = {
+                let mut players =
+                    ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl);
+                if let Some(mut body) = players.body_parts(key) {
+                    body.body.set_fall_flying(false);
+                }
+                players.current_player_body(key)
+            };
+            if let Some(body) = synced_body {
+                self.sync_player_store_body(lp, body);
             }
             return;
         }
@@ -180,6 +186,7 @@ impl crate::game::ServerGame<'_> {
             })
             .unwrap_or(true);
         let mut changed = None;
+        let mut changed_key = None;
         let mut stopped = None;
         if let Some(host) = self.server.lan.as_mut() {
             let mut players =
@@ -192,10 +199,22 @@ impl crate::game::ServerGame<'_> {
                 if body.body.view().fall_flying() != gliding {
                     body.body.set_fall_flying(gliding);
                     changed = Some((g.uuid, g.name.clone(), gliding));
+                    changed_key = Some(g.player);
                 } else if !gliding {
                     stopped = Some(g.player);
                 }
             });
+        }
+        if let Some(key) = changed_key {
+            let synced_body = crate::game::server_side::players::ServerPlayersRef::new(
+                &self.server.players,
+                &lp.common.pl,
+                &lp.pl,
+            )
+            .current_player_body(key);
+            if let Some(body) = synced_body {
+                self.sync_player_store_body(lp, body);
+            }
         }
         if let Some(key) = stopped
             && let Some(body) = self.server.players.player_body_of(key)

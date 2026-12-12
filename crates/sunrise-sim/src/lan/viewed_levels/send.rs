@@ -153,11 +153,39 @@ impl Hub {
     /// ticked it, or a view pass): its changes go to the viewers, then its viewed-level sending.
     /// False, and nothing done, while nobody views it.
     pub fn viewed_pass(&mut self, ctx: &mut TickCtx, players: &mut impl PlayerProgress) -> bool {
+        self.viewed_pass_inner(ctx, None, players)
+    }
+
+    /// `viewed_pass` driven directly against `store`'s K9 tracker at rest.
+    pub fn viewed_pass_in_store(
+        &mut self,
+        ctx: &mut TickCtx,
+        store: &mut crate::store::entity_store::EntityStore<crate::store::occupant::ServerOccupant>,
+        rest: &crate::lan::track::LevelAtRest,
+        players: &mut impl PlayerProgress,
+    ) -> bool {
+        self.levels[ctx.level].store_backed = true;
+        self.viewed_pass_inner(ctx, Some((store, rest)), players)
+    }
+
+    fn viewed_pass_inner(
+        &mut self,
+        ctx: &mut TickCtx,
+        store_pass: Option<(
+            &mut crate::store::entity_store::EntityStore<crate::store::occupant::ServerOccupant>,
+            &crate::lan::track::LevelAtRest,
+        )>,
+        players: &mut impl PlayerProgress,
+    ) -> bool {
         if !self.viewed_broadcast_in(ctx.level, ctx.world, true) {
             return false;
         }
         self.send_viewed(ctx, &*players);
-        self.track_level_entities(ctx.level, ctx.entities, None, players);
+        if let Some((store, rest)) = store_pass {
+            self.track_store_level(ctx.level, store, rest, ctx.entities, None, players);
+        } else {
+            self.track_level_entities(ctx.level, ctx.entities, None, players);
+        }
         true
     }
 

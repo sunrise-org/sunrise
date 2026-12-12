@@ -621,7 +621,7 @@ impl crate::game::ServerGame<'_> {
                 size_answer: None,
                 used_portal,
                 attachment_lifetime: Default::default(),
-                rotation: [0.0, 0.0],
+                rotation: [parts.0.yaw, parts.0.pitch],
                 no_gravity: entity_nbt::flag(&tag, "NoGravity"),
                 previous: position,
                 fuse,

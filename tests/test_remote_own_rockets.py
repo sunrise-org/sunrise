@@ -93,7 +93,7 @@ impl EntityId { fn get(self) -> u32 { self.0 } }
 #[derive(Clone, Copy)]
 struct ClientOccupant(EntityKey);
 #[derive(Clone, Copy, Default)]
-struct EntityBase { position: Vec3, velocity: Vec3, yaw: f32, pitch: f32 }
+struct EntityBase { position: Vec3, velocity: Vec3, yaw: f32, pitch: f32, fire_ticks: i32 }
 impl EntityBase { fn position(&self) -> Vec3 { self.position } }
 #[derive(Clone, Copy, Default)]
 struct LivePose { old_pos: Vec3, old_yaw: f32, old_pitch: f32 }
@@ -124,10 +124,11 @@ impl StoreEdit<'_> {
 impl Actor<'_> {
     fn set_velocity(&mut self, v: Vec3) { self.0.velocity = v; }
     fn set_rotation(&mut self, yaw: f32, pitch: f32) { (self.0.yaw, self.0.pitch) = (yaw, pitch); }
+    fn set_fire_ticks(&mut self, ticks: i32) { self.0.fire_ticks = ticks; }
 }
 #[derive(Clone, Copy)]
 struct Pose { id: u32, at: Vec3, vel: Vec3 }
-struct Flight { key: EntityKey, id: u32, at: Vec3, vel: Vec3, rotation: Option<[f32; 2]>, live: Option<LivePose> }
+struct Flight { key: EntityKey, id: u32, at: Vec3, vel: Vec3, rotation: Option<[f32; 2]>, live: Option<LivePose>, fire_ticks: Option<i32> }
 #[derive(Default)]
 struct Rocket { attached_to: Option<u32> }
 struct Rockets(Vec<(EntityKey, Rocket)>);

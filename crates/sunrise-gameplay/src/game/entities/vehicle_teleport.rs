@@ -428,12 +428,12 @@ impl ServerGame<'_> {
                 let ServerOccupant::Player(body) = node.occupant else {
                     return None;
                 };
-                let to = passenger_destination(from, at, node.pose.position);
-                Some((
-                    self.player_conn(lp, body)?,
-                    [to.x, to.y, to.z],
-                    node.pose.rotation,
-                ))
+                let (pos, rot) = self
+                    .live_player_pose(lp, body)
+                    .map(|(p, r, _)| (p, r))
+                    .unwrap_or((node.pose.position, node.pose.rotation));
+                let to = passenger_destination(from, at, pos);
+                Some((self.player_conn(lp, body)?, [to.x, to.y, to.z], rot))
             })
             .collect()
     }
@@ -481,6 +481,28 @@ impl ServerGame<'_> {
         }
     }
 
+    /// Syncs any players seated in the riding tree under `root` into `EntityStore::players`.
+    fn sync_riding_players_in_store(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        root: ServerOccupant,
+    ) {
+        let mut stack: SmallVec<[ServerOccupant; 4]> = SmallVec::new();
+        let mut players: SmallVec<[PlayerBody; 4]> = SmallVec::new();
+        stack.push(root);
+        while let Some(cur) = stack.pop() {
+            if let ServerOccupant::Player(body) = cur {
+                players.push(body);
+            }
+            for &child in lp.common.lv.store.riding().passengers_of(cur) {
+                stack.push(child);
+            }
+        }
+        for body in players {
+            self.sync_player_store_body(lp, body);
+        }
+    }
+
     /// `Entity.teleportSameDimension` for the riders of `root`, deepest first, the root left to the caller's placement; returns the riding players' connections.
     pub(in crate::game) fn teleport_tree_in_level(
         &mut self,
@@ -498,13 +520,15 @@ impl ServerGame<'_> {
             position: Vec3::new(at[0], at[1], at[2]),
             rotation: self.target_rotation(lp, root),
         };
-        let Some(tree) = entity_key(lp, id).and_then(|key| {
-            RidingTree::walk(
-                &lp.common.lv.store,
-                ServerOccupant::Entity(key),
-                Transition::of_command(from, to, relative, rotation),
-            )
-        }) else {
+        let Some(key) = entity_key(lp, id) else {
+            return riding;
+        };
+        self.sync_riding_players_in_store(lp, ServerOccupant::Entity(key));
+        let Some(tree) = RidingTree::walk(
+            &lp.common.lv.store,
+            ServerOccupant::Entity(key),
+            Transition::of_command(from, to, relative, rotation),
+        ) else {
             return riding;
         };
         for node in tree.post_order().filter(|node| node.parent.is_some()) {
@@ -602,6 +626,7 @@ impl ServerGame<'_> {
             lp.common.pl.yaw = yaw;
             lp.common.pl.pitch = pitch;
         }
+        self.sync_acting_player_store_body(lp);
         riding.extend(self.server.players.actor_conn());
     }
 
@@ -652,6 +677,7 @@ impl ServerGame<'_> {
         {
             m.velocity = transition.velocity_for(m.velocity);
         }
+        self.sync_player_store_body(lp, body);
         self.entity_section_step(lp, id, [x, y, z], [at.x, at.y, at.z]);
     }
 
@@ -718,6 +744,7 @@ impl ServerGame<'_> {
                 if let Some(pitch) = pitch {
                     lp.common.pl.pitch = pitch;
                 }
+                self.sync_acting_player_store_body(lp);
                 // A server's player hears the turn alone when its turn ends.
                 lp.pl.out.rotation_forced = self.server.players.actor_conn().is_some();
             }
@@ -749,6 +776,8 @@ impl ServerGame<'_> {
                     if let Some(pitch) = pitch {
                         o.pitch = pitch;
                     }
+                    let (yaw, pitch) = (o.yaw, o.pitch);
+                    self.write_base_rotation(lp, key, yaw, pitch);
                 }
             }
             Target::Stand(id) => {

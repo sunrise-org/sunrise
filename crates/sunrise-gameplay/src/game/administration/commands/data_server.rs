@@ -16,10 +16,12 @@ use sunrise_sim::{
     entity_nbt,
     save::{self, random_uuid},
     store::{
-        base::{BaseFlags, EntityBase},
+        base::{BaseFlags, EntityBase, SHARED_FLAG_GLOWING, SHARED_FLAG_ON_FIRE},
+        classes_generated::EntityC,
         codec::{BaseCodec as _, EntityBaseCodec},
         cold::ColdBase,
         occupant::ServerOccupant,
+        synced::types::SlotComponent,
     },
 };
 
@@ -78,6 +80,90 @@ impl crate::game::ServerGame<'_> {
         };
         load(&mut base);
         self.commit_base(lp, key, &base);
+    }
+
+    /// Commits `EntityBase` flags, `SyncedBase` slots, and `ColdBase::custom_name` decoded by `EntityBaseCodec::read_base`.
+    fn commit_loaded_base_synced_and_cold(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: sunrise_sim::store::key::EntityKey,
+        loaded_base: &EntityBase,
+        loaded_cold: ColdBase,
+    ) {
+        let synced_in = *loaded_base.synced();
+        let invulnerable = loaded_base.flags.contains(BaseFlags::INVULNERABLE);
+        let visual_fire = loaded_base.flags.contains(BaseFlags::HAS_VISUAL_FIRE);
+        let on_fire = loaded_base.fire_ticks > 0 || visual_fire;
+        let glowing = synced_in.shared_flag(SHARED_FLAG_GLOWING);
+        let custom_name = loaded_cold.custom_name.map(|name| SlotComponent(*name));
+        let at = ServerOccupant::Entity(key);
+        let mut edit = self.edit_server(lp);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            let flags = actor.flags_mut();
+            flags.set(BaseFlags::INVULNERABLE, invulnerable);
+            flags.set(BaseFlags::HAS_VISUAL_FIRE, visual_fire);
+            actor.set_fire_ticks(loaded_base.fire_ticks);
+            actor.set_portal_cooldown(loaded_base.portal_cooldown);
+        }
+        if let Some(mut synced) = edit.synced(at)
+            && let Some(mut view) = synced.view::<EntityC>()
+        {
+            let mut shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+            if on_fire {
+                shared |= SHARED_FLAG_ON_FIRE as i8;
+            } else {
+                shared &= !(SHARED_FLAG_ON_FIRE as i8);
+            }
+            if glowing {
+                shared |= SHARED_FLAG_GLOWING as i8;
+            } else {
+                shared &= !(SHARED_FLAG_GLOWING as i8);
+            }
+            let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared);
+            let _ = view.set(EntityC::DATA_AIR_SUPPLY_ID, synced_in.air);
+            let _ = view.set(EntityC::DATA_CUSTOM_NAME, custom_name);
+            let _ = view.set(
+                EntityC::DATA_CUSTOM_NAME_VISIBLE,
+                synced_in.custom_name_visible(),
+            );
+            let _ = view.set(EntityC::DATA_SILENT, synced_in.silent());
+            let _ = view.set(EntityC::DATA_NO_GRAVITY, synced_in.no_gravity());
+            let _ = view.set(EntityC::DATA_TICKS_FROZEN, synced_in.ticks_frozen);
+        }
+    }
+
+    /// Decodes `EntityBase` synced slots and `ColdBase::custom_name` from `tag` and commits them to `key`.
+    fn commit_loaded_nbt_synced_and_cold(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        key: sunrise_sim::store::key::EntityKey,
+        tag: &Tag,
+    ) {
+        let Some(current) = lp.common.lv.store.base(key).copied() else {
+            return;
+        };
+        let Tag::Compound(fields) = tag else {
+            return;
+        };
+        let mut loaded = (current, ColdBase::new());
+        let ok = if fields.get_str("Pos").is_some() {
+            EntityBaseCodec.read_base(fields, &mut loaded).is_ok()
+        } else {
+            let at = current.position();
+            let mut with_pos = fields.clone();
+            with_pos.insert(
+                "Pos".into(),
+                Tag::List(
+                    [at.x, at.y, at.z]
+                        .map(|v| Tag::Double(if v == 0.0 { 0 } else { v.to_bits() }))
+                        .to_vec(),
+                ),
+            );
+            EntityBaseCodec.read_base(&with_pos, &mut loaded).is_ok()
+        };
+        if ok {
+            self.commit_loaded_base_synced_and_cold(lp, key, &loaded.0, loaded.1);
+        }
     }
 
     /// `Entity.load` of new data (`EntityDataAccessor.setData`): the entity is
@@ -183,6 +269,16 @@ impl crate::game::ServerGame<'_> {
                         unreadable_brain && slot.species() == sunrise_sim::mobs::Species::Allay;
                     new.random = slot.random.clone();
                     let old = std::mem::replace(slot, new);
+                    // Entity.load updates saved data on the existing entity; lastTradedPlayer survives a live NoAI edit.
+                    if slot.species() == sunrise_sim::mobs::Species::Villager {
+                        sunrise_sim::mobs::villager::ext_mut(slot).last_traded_player =
+                            sunrise_sim::mobs::villager::ext(&old)
+                                .and_then(|ext| ext.last_traded_player);
+                    }
+                    if slot.species() == sunrise_sim::mobs::Species::Shulker {
+                        sunrise_sim::mobs::shulker::keep_eased_peek(slot, &old);
+                    }
+                    slot.attachment_lifetime = old.attachment_lifetime;
                     // Entity.load does not replace the live passenger graph or
                     // the runtime seating state, even for an off-level vehicle.
                     slot.extra.passenger = old.extra.passenger;
@@ -224,16 +320,6 @@ impl crate::game::ServerGame<'_> {
                     // Entity.isInPowderSnow isn't saved data either: a skeleton in
                     // powder snow stays afflicted through a merge.
                     slot.in_powder_snow = old.in_powder_snow;
-                    // Entity.load updates saved data on the existing entity;
-                    // lastTradedPlayer is transient and survives a live NoAI edit.
-                    if slot.species() == sunrise_sim::mobs::Species::Villager {
-                        sunrise_sim::mobs::villager::ext_mut(slot).last_traded_player =
-                            sunrise_sim::mobs::villager::ext(&old)
-                                .and_then(|ext| ext.last_traded_player);
-                    }
-                    if slot.species() == sunrise_sim::mobs::Species::Shulker {
-                        sunrise_sim::mobs::shulker::keep_eased_peek(slot, &old);
-                    }
                     if unreadable_brain
                         && let (Some(st), Some(was)) =
                             (slot.extra.warden.as_mut(), old.extra.warden)
@@ -285,15 +371,23 @@ impl crate::game::ServerGame<'_> {
                     .ok_or_else(stale)?
                     .kind
                     .clone();
-                let new = self.other_from_nbt(&tag, id, &kind).ok_or_else(stale)?;
+                let mut new = self.other_from_nbt(&tag, id, &kind).ok_or_else(stale)?;
                 let display = self.read_display_nbt(&kind, &tag);
                 if let Some(display) = &display {
                     crate::game::persist::display::strip_display_nbt(display, &mut tag);
                 }
                 let (position, yaw, pitch) = (new.position, new.yaw, new.pitch);
-                *lp.common.lv.bodies.others.get_mut(key).ok_or_else(stale)? = new;
+                let slot = lp.common.lv.bodies.others.get_mut(key).ok_or_else(stale)?;
+                new.attachment_lifetime = std::mem::take(&mut slot.attachment_lifetime);
+                *slot = new;
                 self.write_loaded_base(lp, key, position, |base| {
+                    base.velocity = entity_nbt::loaded_motion(&tag);
                     (base.yaw, base.pitch) = (yaw, pitch);
+                    base.fall_distance =
+                        sunrise_sim::save::float(tag.get("fall_distance")).unwrap_or(0.0);
+                    base.fire_ticks = entity_nbt::fire_ticks_from_nbt(&tag);
+                    base.flags
+                        .set(BaseFlags::ON_GROUND, entity_nbt::flag(&tag, "OnGround"));
                 });
                 if let Some(display) = &display {
                     self.apply_display_nbt(lp, key, display);
@@ -313,6 +407,7 @@ impl crate::game::ServerGame<'_> {
                 {
                     new.bob_offset = slot.bob_offset;
                     new.synced_fire = slot.synced_fire;
+                    new.attachment_lifetime = std::mem::take(&mut slot.attachment_lifetime);
                     let on_ground = new.ground.on_ground;
                     *slot = new;
                     self.write_loaded_base(lp, key, at, |base| {
@@ -353,6 +448,7 @@ impl crate::game::ServerGame<'_> {
                     // Entity.load keeps the existing entity's firstTick state.
                     new.first_tick = slot.first_tick;
                     new.body_yaw = slot.body_yaw;
+                    new.attachment_lifetime = std::mem::take(&mut slot.attachment_lifetime);
                     let on_ground = new.ground.on_ground;
                     *slot = new;
                     self.write_loaded_base(lp, key, at, |base| {
@@ -393,7 +489,32 @@ impl crate::game::ServerGame<'_> {
                     let item = new.item.take();
                     new.set_item(item);
                     if let Some(slot) = lp.common.lv.bodies.item_frames.get_mut(key) {
+                        new.attachment_lifetime = std::mem::take(&mut slot.attachment_lifetime);
                         *slot = new;
+                    }
+                    if let Some((at, [yaw, pitch])) =
+                        lp.common.lv.bodies.item_frames.get(key).map(|f| {
+                            (
+                                sunrise_gameplay_common::game::frames_common::center(f),
+                                f.entity_rotation(),
+                            )
+                        })
+                    {
+                        self.write_loaded_base(
+                            lp,
+                            key,
+                            sunrise_core::geometry::Vec3::new(at[0], at[1], at[2]),
+                            |base| {
+                                (base.yaw, base.pitch) = (yaw, pitch);
+                            },
+                        );
+                        self.edit_server_with_bodies(lp, |edit, bodies| {
+                            crate::game::server_side::frames::item_frame_on_item_changed(
+                                edit,
+                                bodies,
+                                ServerOccupant::Entity(key),
+                            );
+                        });
                     }
                 }
             }
@@ -503,6 +624,7 @@ impl crate::game::ServerGame<'_> {
                     base.velocity = entity_nbt::motion(&tag);
                     [base.yaw, base.pitch] = rotation;
                     base.fall_distance = fall_distance;
+                    base.fire_ticks = entity_nbt::fire_ticks_from_nbt(&tag);
                     base.flags.set(BaseFlags::ON_GROUND, on_ground);
                 });
                 // Runtime id/join, owner binding and guest attribution stay live.
@@ -566,6 +688,7 @@ impl crate::game::ServerGame<'_> {
                     .ok_or_else(stale)?
                     .load_nbt(loaded, &tag, self.common.pack.assets.registry);
                 self.commit_base(lp, key, &base.0);
+                self.commit_loaded_base_synced_and_cold(lp, key, &base.0, base.1);
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
             Target::Rocket(id) => {
@@ -592,6 +715,7 @@ impl crate::game::ServerGame<'_> {
                     .ok_or_else(stale)?
                     .load_nbt(loaded);
                 self.commit_base(lp, key, &base.0);
+                self.commit_loaded_base_synced_and_cold(lp, key, &base.0, base.1);
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
             Target::Cart(id) => {
@@ -605,7 +729,14 @@ impl crate::game::ServerGame<'_> {
                     .get(key)
                     .ok_or_else(stale)?
                     .clone();
-                cart.load(&tag).ok_or_else(stale)?;
+                let (position, velocity) = cart.load(&tag).ok_or_else(stale)?;
+                let (yaw, pitch, fall_distance, fire_ticks, on_ground) = (
+                    cart.yaw,
+                    cart.pitch,
+                    cart.fall_distance,
+                    cart.fire_ticks,
+                    cart.ground.on_ground,
+                );
                 sunrise_gameplay_common::game::minecarts::forget_unreadable_display(
                     &mut cart,
                     |t| self.state_from_nbt(t).is_some(),
@@ -613,6 +744,13 @@ impl crate::game::ServerGame<'_> {
                 if !self.common.store_cart_back(&mut lp.common, key, cart) {
                     return Err(stale());
                 }
+                self.write_loaded_base(lp, key, position, |base| {
+                    base.velocity = velocity;
+                    (base.yaw, base.pitch) = (yaw, pitch);
+                    base.fall_distance = fall_distance;
+                    base.fire_ticks = fire_ticks;
+                    base.flags.set(BaseFlags::ON_GROUND, on_ground);
+                });
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
             Target::Painting(id) => {
@@ -624,13 +762,26 @@ impl crate::game::ServerGame<'_> {
                 let (pos, facing, variant) =
                     entity_nbt::painting_from_nbt(&tag).ok_or_else(stale)?;
                 let known = variant.and_then(|key| world_paintings!(self).get(&key).cloned());
-                let p = entity_key(lp, id)
-                    .and_then(|key| lp.common.lv.bodies.paintings.get_mut(key))
+                let key = entity_key(lp, id).ok_or_else(stale)?;
+                let p = lp
+                    .common
+                    .lv
+                    .bodies
+                    .paintings
+                    .get_mut(key)
                     .ok_or_else(stale)?;
                 (p.pos, p.facing) = (pos, facing);
                 if let Some(v) = known {
                     (p.variant, p.asset, p.width, p.height) = (Some(v.id), None, v.width, v.height);
                 }
+                let origin = crate::game::server_side::paintings::hanging_origin(p.pos, p.step());
+                let yaw = f32::from(p.facing & 3) * 90.0;
+                let area = crate::game::server_side::paintings::hanging_box(p.bounds());
+                self.write_loaded_base(lp, key, origin, |base| {
+                    (base.yaw, base.pitch) = (yaw, 0.0);
+                });
+                self.edit_server(lp)
+                    .set_bounds(ServerOccupant::Entity(key), 0.0, 0.0, 0.0, area);
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
             Target::Projectile(id) => {
@@ -787,6 +938,17 @@ impl crate::game::ServerGame<'_> {
                     c.potion = Some(potion);
                     c.victims = old_victims;
                 }
+                let (motion, fall_distance, fire_ticks) = (c.motion, c.fall_distance, c.fire_ticks);
+                self.write_loaded_base(lp, key, at, |base| {
+                    base.velocity =
+                        sunrise_core::geometry::Vec3::new(motion[0], motion[1], motion[2]);
+                    [base.yaw, base.pitch] = entity_nbt::rotation(&tag);
+                    base.fall_distance = fall_distance;
+                    base.fire_ticks = fire_ticks;
+                    base.flags
+                        .set(BaseFlags::ON_GROUND, entity_nbt::flag(&tag, "OnGround"));
+                });
+                self.commit_loaded_nbt_synced_and_cold(lp, key, &load_tag);
                 // Keep the raw compound the entity already had, apply only the
                 // fields `Entity.load` reads, and drop arbitrary new keys a
                 // command supplied. `Passengers` is never read by `Entity.load`.
@@ -859,6 +1021,7 @@ impl crate::game::ServerGame<'_> {
                     .read_base(&fields, &mut loaded)
                     .map_err(|()| stale())?;
                 self.commit_base(lp, key, &loaded.0);
+                self.commit_loaded_base_synced_and_cold(lp, key, &loaded.0, loaded.1);
                 self.join_saved_team(lp, id, &tag);
                 let mut kept = Compound::new();
                 if let Some(tags @ Tag::List(_)) = tag.get("Tags") {
@@ -908,6 +1071,7 @@ impl crate::game::ServerGame<'_> {
                     .ok_or_else(stale)?
                     .item = std::sync::Arc::new(item);
                 self.commit_base(lp, key, &loaded.0);
+                self.commit_loaded_base_synced_and_cold(lp, key, &loaded.0, loaded.1);
                 self.join_saved_team(lp, id, &tag);
                 set_key(&mut tag, "UUID", Tag::IntArray(uuid.to_vec()));
             }
@@ -926,6 +1090,17 @@ impl crate::game::ServerGame<'_> {
         self.with_live_tags(lp, t, |live| live.reload_in_place(nbt_tags));
         // `Entity.load`'s setters (`setItem`, `setRadius`, `setVariant`, ...) publish what they read.
         if let Some(key) = super::target_id(t).and_then(|id| entity_key(lp, id)) {
+            if !matches!(
+                t,
+                Target::Mob(_)
+                    | Target::Trident(_)
+                    | Target::Rocket(_)
+                    | Target::Bolt(_)
+                    | Target::Eye(_)
+                    | Target::Cloud(_)
+            ) {
+                self.commit_loaded_nbt_synced_and_cold(lp, key, &tag);
+            }
             self.sync_family_slots(lp, key);
         }
         if let Target::Mob(id)

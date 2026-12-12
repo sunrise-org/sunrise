@@ -1111,8 +1111,6 @@ pub struct ServerState {
     /// Sweep attacks from a guest's turn, waiting for it to end
     /// (game/network/lan_pvp.rs).
     pub(in crate::game::server_side) sweeps: Vec<crate::game::lan_pvp::Sweep>,
-    /// Queued ride-transition notices from `ServerGameRideHost`.
-    pub(in crate::game) ride_notices: Vec<ride_transitions::RideNotice>,
     /// The wandering trader spawner's clock.
     pub(in crate::game::server_side) trader: sunrise_gameplay::wandering_trader::Spawner,
     /// The cat spawner (`CatSpawner`): its countdown.
@@ -1753,7 +1751,6 @@ impl ServerState {
             hook_pulls,
             smash_pushes,
             sweeps,
-            ride_notices: Vec::new(),
             trader,
             cat,
             portals,

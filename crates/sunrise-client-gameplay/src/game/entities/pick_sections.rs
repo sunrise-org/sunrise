@@ -648,8 +648,8 @@ impl crate::game::ClientGame<'_> {
                 storage.move_id(id, pos);
             }
         }
-        for (key, a) in lp.common.lv.bodies.armor_stands.iter() {
-            if a.vehicle.is_some()
+        for (key, _) in lp.common.lv.bodies.armor_stands.iter() {
+            if riding.vehicle_of(ClientOccupant(key)).is_some()
                 && let Some((id, pos)) = self.pick_at(key)
             {
                 storage.move_id(id, pos);

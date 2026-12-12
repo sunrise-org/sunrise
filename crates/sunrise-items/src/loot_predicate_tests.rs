@@ -425,9 +425,12 @@ fn the_games_own_silk_touch_predicate_still_drops_stone() {
 
 const LUCK_ITEMS: &str = r#"{"minecraft:coal":{},"minecraft:diamond":{},"minecraft:stick":{}}"#;
 
+static NEXT_LUCK_DIR: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 fn luck_items(nested: Option<&str>) -> (Items, Rows, std::path::PathBuf) {
+    let seq = NEXT_LUCK_DIR.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let root = std::env::temp_dir().join(format!(
-        "sunrise-loot-luck-{}-{}",
+        "sunrise-loot-luck-{}-{seq}-{}",
         std::process::id(),
         nested.map_or(0, str::len)
     ));

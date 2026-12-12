@@ -87,7 +87,7 @@ impl crate::game::ServerGame<'_> {
 
     /// The hub's viewed-level sending for the level in place, without its tick.
     fn view_pass_send(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        let states = self.view_pass_states(lp);
+        let (states, viewed) = self.view_pass_states(lp);
         let spawn = self.world_spawn_position();
         let clock_rate = self.network_clock_rate();
         let sea_level = lp
@@ -125,14 +125,16 @@ impl crate::game::ServerGame<'_> {
             &mut ctx,
             &mut ServerPlayers::new(&mut self.server.players, &mut lp.common.pl, &mut lp.pl),
         );
+        if viewed {
+            self.lan_syncs_looked(lp);
+        }
     }
 
-    /// The level's entities as `tick_lan` describes them for the tracking pass: nobody is in the
-    /// level, so no player rides one.
+    /// The level's entities as `tick_lan` describes them for the tracking pass (nobody rides one).
     fn view_pass_states(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
-    ) -> sunrise_sim::lan::entity::States {
+    ) -> (sunrise_sim::lan::entity::States, bool) {
         let mut states = sunrise_sim::lan::entity::States::default();
         if !self
             .server
@@ -140,10 +142,10 @@ impl crate::game::ServerGame<'_> {
             .as_ref()
             .is_some_and(|h| h.hub.viewed_here(lp.lv.hub_level()))
         {
-            return states;
+            return (states, false);
         }
         let Some(host) = self.server.lan.as_mut() else {
-            return states;
+            return (states, false);
         };
         let mut riding = std::mem::take(&mut host.hub.riding);
         self.lan_riding(lp, &[], &mut riding);
@@ -152,8 +154,7 @@ impl crate::game::ServerGame<'_> {
         }
         self.lan_entities(lp, &mut states, true, 0);
         self.lan_entity_uuids(lp, &mut states);
-        self.lan_syncs_looked(lp);
-        states
+        (states, true)
     }
 }
 

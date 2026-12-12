@@ -826,7 +826,7 @@ impl crate::game::ClientGame<'_> {
             }
             Target::DragonPart(id) => {
                 let (dragon_key, dragon) = lp.common.lv.bodies.dragons.iter().next()?;
-                let dragon_id = self.client.replica_store.base(dragon_key)?.id.get();
+                let dragon_id = self.client.replicas.wire_of_key(dragon_key)?.get();
                 let part =
                     sunrise_gameplay_common::game::dragon_common::dragon_part_index(dragon_id, id)?;
                 return DragonPartRef::new(id, dragon, part)
@@ -836,12 +836,18 @@ impl crate::game::ClientGame<'_> {
             Target::Crystal(id) => {
                 let key = self.client.replicas.key_by_wire(EntityId::new(id)?)?;
                 let c = lp.common.lv.bodies.crystals.get(key)?;
-                return Some(corners(self.client_copy_box(
-                    lp,
-                    id,
-                    c.projected_position(),
-                    c.projected_bounds()?,
-                )));
+                let p = self.client.replica_store.view().base(key)?.position();
+                let vanilla = sunrise_core::geometry::Aabb::new(
+                    Vec3::new(p.x - 1.0, p.y, p.z - 1.0),
+                    Vec3::new(p.x + 1.0, p.y + 2.0, p.z + 1.0),
+                );
+                let bounds = sunrise_sim::pose::SizeAnswer::sized_box(
+                    c.size_answer,
+                    sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS,
+                    p,
+                    vanilla,
+                );
+                return Some(corners(self.client_copy_box(lp, id, p, bounds)));
             }
             Target::Cushion(_) | Target::Frame(_) | Target::Painting(_) => {
                 let key = self.client_walk_entity(uid)?;

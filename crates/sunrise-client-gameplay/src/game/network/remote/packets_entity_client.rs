@@ -171,12 +171,30 @@ impl ClientEntityEffects<'_, '_> {
         if let Some(m) = mob_in_mut(&self.game.client.replicas, self.lp, self.wire) {
             m.extra.ints[1] = code;
             if bed.is_some() {
-                if let Some(at) = at {
-                    if let Some(key) = self.game.client.replicas.key_by_wire_i32(self.wire) {
-                        let mut edit = self.game.client.replica_store.edit();
+                if let Some(key) = self.game.client.replicas.key_by_wire_i32(self.wire) {
+                    let yaw = self
+                        .game
+                        .client
+                        .replica_store
+                        .view()
+                        .base(key)
+                        .map_or(m.yaw, |base| base.yaw);
+                    let mut edit = self.game.client.replica_store.edit();
+                    if let Some(at) = at {
                         edit.set_position(ClientOccupant(key), at);
-                        edit.commit();
                     }
+                    if let Some((mut live, _)) = edit.turn_view(key) {
+                        live.set_rotation(yaw, 0.0);
+                    }
+                    edit.commit();
+                    if let Some(pose) = self.game.client.replicas.live_pose_mut(key) {
+                        if let Some(at) = at {
+                            pose.old_pos = at;
+                        }
+                        pose.old_pitch = 0.0;
+                    }
+                }
+                if let Some(at) = at {
                     m.previous = at;
                 }
                 m.head_pitch = 0.0;

@@ -76,7 +76,7 @@ fn with_constructor_uuid(saved: Option<[i32; 4]>) -> Option<[i32; 4]> {
     Some(saved.unwrap_or(made))
 }
 
-/// Constructor random and UUID for `Entity.<init>`: one seed supplies both `ColdBase.random` and the fallback UUID.
+/// Constructor random and UUID for `Entity.<init>`: one seed supplies both the cold random and fallback UUID.
 fn with_constructor_random_and_uuid(
     saved: Option<[i32; 4]>,
 ) -> (sunrise_core::random::EntityRandom, Option<[i32; 4]>) {
@@ -191,8 +191,8 @@ fn anon_key(kind: &str, p: Vec3) -> (String, [u64; 3]) {
 pub(in crate::game::server_side) fn with_raw(modelled: Tag, raw: Option<&Tag>) -> Tag {
     with_raw_over(modelled, raw, &[])
 }
-/// The orb saves ticked Fire and stored (not ticked) Air over the loaded compound.
-pub const ORB_LIVE: &[&str] = &["Fire", "Air"];
+/// The orb saves ticked Fire, stored Air, and live NoGravity over the loaded compound.
+pub const ORB_LIVE: &[&str] = &["Fire", "Air", "NoGravity"];
 /// [`with_raw`] for a writer that simulates some of the fields Sunrise
 /// otherwise invents: the keys in `live` keep the writer's value.
 pub fn with_raw_over(mut modelled: Tag, raw: Option<&Tag>, live: &[&str]) -> Tag {
@@ -208,6 +208,9 @@ pub fn with_raw_over(mut modelled: Tag, raw: Option<&Tag>, live: &[&str]) -> Tag
             if !(invented && out.contains_key(key)) {
                 out.insert(key.clone(), value.clone());
             }
+        }
+        if live.contains(&"NoGravity") && fields.get_str("NoGravity").is_none() {
+            out.remove_str("NoGravity");
         }
         modelled = Tag::Compound(out);
     }
@@ -2048,6 +2051,8 @@ impl crate::game::ServerGame<'_> {
     pub fn forget_entity(&mut self, lp: &mut crate::game::server_side::ServerTurn, id: u32) {
         forget_entity_in_level(&mut lp.common.lv, id);
         self.server.last_hurt_by_player.remove(&id);
+        self.server.love_cause.remove(&id);
+        self.server.died.remove(&id);
         self.forget_entity_initialization(lp, mod_api::Holder::Entity(id));
         self.common.entity_attachments.remove(&id);
         self.common.entity_attachments.remove_collider(id);
@@ -2055,6 +2060,8 @@ impl crate::game::ServerGame<'_> {
     /// What a discarded entity leaves in the game's own tables, once its level's are forgotten.
     pub(in crate::game) fn forget_entity_globals(&mut self, id: u32) {
         self.server.last_hurt_by_player.remove(&id);
+        self.server.love_cause.remove(&id);
+        self.server.died.remove(&id);
         self.common
             .entity_initialization
             .initialized
@@ -2458,21 +2465,43 @@ impl crate::game::ServerGame<'_> {
                 raw,
                 self.common.res.items(),
             ),
-            Family::Rocket => bodies.rockets.get(key)?.to_nbt(
-                uuid,
-                (at, velocity),
-                self.common.level.player_uuid,
-                raw,
-                self.common.res.items(),
-            ),
+            Family::Rocket => {
+                let r = bodies.rockets.get(key)?;
+                let owner_uuid = match r.guest {
+                    Some(conn) => self
+                        .server
+                        .lan
+                        .as_ref()
+                        .and_then(|host| {
+                            host.hub
+                                .guests
+                                .iter()
+                                .find(|g| g.conn == conn)
+                                .map(|g| sunrise_sim::lan::playerdata::uuid_ints(g.uuid))
+                        })
+                        .or_else(|| {
+                            r.owner_ref
+                                .map(|o| sunrise_sim::store::base::u128_to_uuid(o.uuid()))
+                        }),
+                    None => self.common.level.player_uuid,
+                };
+                r.to_nbt(
+                    uuid,
+                    (at, velocity),
+                    owner_uuid,
+                    raw,
+                    self.common.res.items(),
+                )
+            }
             Family::Tnt => self.tnt_nbt(lp, key),
             Family::Falling => {
                 let f = bodies.falling.get(key)?;
+                let no_gravity = f.no_gravity || base.synced().no_gravity();
                 let saved = match &f.saved {
                     Some(saved) => Some(saved.1.clone()),
                     None => anon_raw(&lp.common.lv.persist, "minecraft:falling_block", at),
                 };
-                let tag = entity_nbt::falling_block_to_nbt(
+                let tag = entity_nbt::falling_block_to_nbt_with_no_gravity(
                     self.state_to_nbt(f.state),
                     at,
                     velocity,
@@ -2483,8 +2512,10 @@ impl crate::game::ServerGame<'_> {
                     f.ground.on_ground,
                     f.rotation,
                     uuid,
+                    no_gravity,
                 );
                 let mut tag = with_raw(tag, saved.as_ref());
+                entity_nbt::set_no_gravity_tag(&mut tag, no_gravity);
                 if let Tag::Compound(fields) = &mut tag {
                     fields.insert("PortalCooldown".into(), Tag::Int(f.portal.cooldown));
                     // Its simulated fire, not a saved copy's (`with_raw` keeps those).
@@ -2843,6 +2874,23 @@ impl crate::game::ServerGame<'_> {
         let alive = self.live_entity_ids(lp);
         self.prune_entity_attachments(lp);
         self.prune_entity_initializations(lp, &alive);
+        let dir = self.server.levels.0.directory();
+        let here = lp.common.lv.instance_id();
+        let live_anywhere = |id: u32| {
+            alive.contains(&id)
+                || mod_api::EntityId::new(id)
+                    .and_then(|eid| dir.resolve(eid))
+                    .is_some_and(|target| match target {
+                        sunrise_sim::store::owner::ServerTarget::Entity(entry) => {
+                            entry.level.get() != here
+                        }
+                        sunrise_sim::store::owner::ServerTarget::Part(alias) => {
+                            alias.level.get() != here
+                        }
+                    })
+        };
+        self.server.love_cause.retain(|&id, _| live_anywhere(id));
+        self.server.died.retain(|&id| live_anywhere(id));
         lp.common
             .lv
             .persist
@@ -2854,6 +2902,11 @@ impl crate::game::ServerGame<'_> {
             .scored_entities
             .retain(|&(id, _)| alive.contains(&id));
         lp.common.lv.persist.raw.retain(|id, _| alive.contains(id));
+        lp.common
+            .lv
+            .persist
+            .piston_movement
+            .retain(|id, _| alive.contains(id));
         lp.common
             .lv
             .persist
@@ -3052,6 +3105,7 @@ impl crate::game::ServerGame<'_> {
         let shot = tag.get("HasBeenShot").cloned();
         let fire = tag.get("Fire").cloned();
         let mut tag = with_raw(tag, lp.common.lv.persist.raw.get(&id));
+        entity_nbt::set_no_gravity_tag(&mut tag, p.no_gravity || base.synced().no_gravity());
         if let Tag::Compound(map) = &mut tag {
             if let Some(shot) = shot {
                 map.insert("HasBeenShot".into(), shot);

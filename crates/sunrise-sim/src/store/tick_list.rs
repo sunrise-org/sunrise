@@ -172,9 +172,14 @@ impl<O: Occupant> TickList<O> {
             .map(|e| e.occupant)
     }
 
+    #[inline]
+    pub fn needs_compact(&self) -> bool {
+        self.entries.len() != self.live.len()
+    }
+
     pub fn compact(&mut self, barrier: &StoreBarrier) -> Result<usize, BarrierActive> {
         barrier.check_compact()?;
-        if self.entries.len() == self.live.len() {
+        if !self.needs_compact() {
             return Ok(0);
         }
         let mut write = 0usize;

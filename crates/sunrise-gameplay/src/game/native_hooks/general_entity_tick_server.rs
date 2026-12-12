@@ -16,6 +16,8 @@ pub(in crate::game) struct ResidentGeneralRow<'a> {
     pub(in crate::game) row: &'a mut GeneralRow,
     pub(in crate::game) base: &'a EntityBase,
     pub(in crate::game) staged_velocity: &'a mut Option<Vec3>,
+    pub(in crate::game) staged_rotation: &'a mut Option<[f32; 2]>,
+    pub(in crate::game) staged_reset_fall_distance: &'a mut bool,
     pub(in crate::game) journal: &'a mut OpenTransactions,
     pub(in crate::game) level: sunrise_gameplay_common::game::transactions::LevelKey,
     pub(in crate::game) kind: &'a str,
@@ -86,19 +88,31 @@ impl EntityServerAccess for GeneralTickAccess<'_, '_, '_> {
             return;
         };
         let mut staged_velocity = None;
+        let mut staged_rotation = None;
+        let mut staged_reset_fall_distance = false;
         let mut data = ResidentGeneralRow {
             row,
             base,
             staged_velocity: &mut staged_velocity,
+            staged_rotation: &mut staged_rotation,
+            staged_reset_fall_distance: &mut staged_reset_fall_distance,
             journal: &mut common.transactions,
             level,
             kind: self.kind,
         };
         call(EntitySubjectView::new(self.subject, &mut data));
-        if let Some(velocity) = staged_velocity {
+        if staged_velocity.is_some() || staged_rotation.is_some() || staged_reset_fall_distance {
             let mut edit = self.at.g.edit_server(self.at.lp);
             if let Some((mut actor, _)) = edit.turn_view(key) {
-                actor.set_velocity(velocity);
+                if let Some(velocity) = staged_velocity {
+                    actor.set_velocity(velocity);
+                }
+                if let Some([yaw, pitch]) = staged_rotation {
+                    actor.set_rotation(yaw, pitch);
+                }
+                if staged_reset_fall_distance {
+                    actor.set_fall_distance(0.0);
+                }
             }
         }
     }
@@ -189,7 +203,9 @@ impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
         {
             kept.rotation.get_or_insert(self.row.rotation);
         }
-        self.row.rotation = [yaw, entity_pitch(pitch)];
+        let rotation = [yaw, entity_pitch(pitch)];
+        self.row.rotation = rotation;
+        *self.staged_rotation = Some(rotation);
         true
     }
     fn reset_fall_distance(&mut self) {
@@ -200,6 +216,7 @@ impl ResidentGeneralEntity for ResidentGeneralRow<'_> {
             kept.fall_distance.get_or_insert(self.row.fall_distance);
         }
         self.row.fall_distance = 0.0;
+        *self.staged_reset_fall_distance = true;
     }
 }
 

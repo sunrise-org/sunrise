@@ -232,6 +232,14 @@ pub struct SculkLevelState {
     /// The sculk block entities in the order they were added.
     pub(in crate::game) index: Index,
     pub known: FxHashSet<(i32, i32)>, // LOOKUP
+    /// The chunk map's membership revision `known` was taken at.
+    pub known_revision: Option<u64>,
+    /// Items that have fallen since last touching the ground or water.
+    pub(in crate::game) falling_items: FxHashSet<u32>, // LOOKUP
+    /// The vehicle each rider had last tick and where it stood.
+    pub(in crate::game) mounts: FxHashMap<Who, (u32, [f64; 3])>, // LOOKUP
+    pub damaged: FxHashMap<u32, i64>, // LOOKUP
+    pub(in crate::game) ticks: u32,
     /// Which sections may hold a redstone ore, for the tick and block revisions it was read at.
     pub(in crate::game) ore_sections: OreSections,
 }
@@ -257,13 +265,6 @@ pub struct SculkState {
     /// The player's warning level toward a warden.
     pub tracker: WardenSpawnTracker,
     pub(in crate::game) tables: Tables,
-    /// The chunk map's membership revision `known` was taken at.
-    pub known_revision: Option<u64>,
-    /// Items that have fallen since last touching the ground or water.
-    pub(in crate::game) falling_items: FxHashSet<u32>, // LOOKUP
-    /// The vehicle each rider had last tick and where it stood.
-    pub(in crate::game) mounts: FxHashMap<Who, (u32, [f64; 3])>, // LOOKUP
-    pub damaged: FxHashMap<u32, i64>, // LOOKUP
     /// Published mob slot lookup while `tick_mob_sculk_events` runs.
     pub(in crate::game) active: Option<MobSlots>,
     /// Recyclable buffers for `active`, kept separate from the published scope.
@@ -274,7 +275,6 @@ pub struct SculkState {
     pub(in crate::game) standing_scratch: Vec<Standing>,
     /// Who causes the block changes being processed (the player's actions).
     pub actor: Option<Who>,
-    pub(in crate::game) ticks: u32,
     pub tracker_loaded: bool,
     /// Recyclable buffer for the listener keys of an event posted outside the mobs' own events.
     pub(in crate::game) listeners: Vec<EntityKey>,
@@ -868,7 +868,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         self.tick_player_sculk_events(lp);
         self.tick_mob_sculk_events(lp);
-        if !self.server.sculk.falling_items.is_empty() {
+        if !lp.lv.sculk.falling_items.is_empty() {
             let mut present = std::mem::take(&mut self.server.sculk.present_scratch);
             present.clear();
             let view = lp.common.lv.store.view();
@@ -877,10 +877,8 @@ impl crate::game::ServerGame<'_> {
                     .filter(|(key, _)| matches!(view.body(*key), Some(FamilyBody::Item(_))))
                     .map(|(_, base)| base.id.get()),
             );
-            self.server
-                .sculk
-                .falling_items
-                .retain(|id| present.contains(id));
+            // ORDER-FREE: set membership prune against present item entity ids.
+            lp.lv.sculk.falling_items.retain(|id| present.contains(id));
             present.clear();
             self.server.sculk.present_scratch = present;
         }
@@ -960,7 +958,7 @@ impl crate::game::ServerGame<'_> {
                 id: base.id.get(),
                 at: [at.x, at.y, at.z],
                 on_ground: base.flags.contains(BaseFlags::ON_GROUND),
-                in_water: base.flags.contains(BaseFlags::IN_WATER),
+                in_water: base.flags.contains(BaseFlags::IN_WATER) || m.fluids.in_water,
                 species: m.species(),
                 damaged: m.last_damage.map(|(_, t)| t),
                 vehicle: view
@@ -1037,9 +1035,9 @@ impl crate::game::ServerGame<'_> {
                         }
                     }
                     if let Some(t) = damaged
-                        && game.server.sculk.damaged.get(&id) != Some(&t)
+                        && lp.lv.sculk.damaged.get(&id) != Some(&t)
                     {
-                        game.server.sculk.damaged.insert(id, t);
+                        lp.lv.sculk.damaged.insert(id, t);
                         game.post_entity_event(lp, "minecraft:entity_damage", Who::Mob(id));
                     }
                 }
@@ -1050,7 +1048,7 @@ impl crate::game::ServerGame<'_> {
         if let Err(payload) = result {
             std::panic::resume_unwind(payload);
         }
-        if !self.server.sculk.damaged.is_empty() || !self.server.sculk.mounts.is_empty() {
+        if !lp.lv.sculk.damaged.is_empty() || !lp.lv.sculk.mounts.is_empty() {
             let mut alive = std::mem::take(&mut self.server.sculk.present_scratch);
             alive.clear();
             let view = lp.common.lv.store.view();
@@ -1060,9 +1058,9 @@ impl crate::game::ServerGame<'_> {
                     .map(|(_, base)| base.id.get()),
             );
             // ORDER-FREE: drops the entries of gone mobs, each decided alone.
-            self.server.sculk.damaged.retain(|id, _| alive.contains(id));
+            lp.lv.sculk.damaged.retain(|id, _| alive.contains(id));
             // ORDER-FREE: drops the entries of gone mobs, each decided alone.
-            self.server.sculk.mounts.retain(|who, _| match who {
+            lp.lv.sculk.mounts.retain(|who, _| match who {
                 Who::Player => false,
                 Who::Mob(id) => alive.contains(id),
             });
@@ -1523,10 +1521,8 @@ impl crate::game::ServerGame<'_> {
         // Chunks that arrived or left (every half second is plenty).
         // Nothing to do while no chunk came or went.
         let revision = lp.common.lv.world.chunks.membership_revision();
-        if self.server.sculk.ticks.is_multiple_of(10)
-            && self.server.sculk.known_revision != Some(revision)
-        {
-            self.server.sculk.known_revision = Some(revision);
+        if lp.lv.sculk.ticks.is_multiple_of(10) && lp.lv.sculk.known_revision != Some(revision) {
+            lp.lv.sculk.known_revision = Some(revision);
             let chunks = &lp.common.lv.world.chunks;
             let loaded: FxHashSet<(i32, i32)> = chunks.keys().copied().collect(); // LOOKUP
             let arrived: Vec<(i32, i32)> = chunks
@@ -1897,7 +1893,7 @@ impl crate::game::ServerGame<'_> {
             .and_then(|key| lp.common.lv.bodies.mobs.get(key))
             .and_then(|m| m.last_damage.map(|(_, t)| t))
         {
-            self.server.sculk.damaged.insert(id, t);
+            lp.lv.sculk.damaged.insert(id, t);
         }
         self.post_entity_event(lp, "minecraft:entity_damage", Who::Mob(id));
     }
@@ -2159,15 +2155,14 @@ impl crate::game::ServerGame<'_> {
     /// tracker (`ServerPlayer.tick`), and the events of entities standing on
     /// and moving over blocks.
     pub fn tick_sculk_entities(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
-        self.server.sculk.ticks = self.server.sculk.ticks.wrapping_add(1);
+        lp.lv.sculk.ticks = lp.lv.sculk.ticks.wrapping_add(1);
         // Its steps as spans for `sunrise-report` (nothing is read while spans are off).
         let mut laps = sunrise_level::spans::laps();
         self.sculk_prepare(lp);
         laps.lap("sculk_prepare");
         self.load_warden_tracker(lp);
-        // ServerPlayer.tick's wardenSpawnTracker: the owner's, which a mod's Pre that canceled
-        // the owner's tick stops this tick (game/network/lan_actions/tick.rs).
-        if !self.owner_tick_canceled() {
+        // Tick the owner's warden spawn tracker once per server tick unless canceled.
+        if self.server.level_pass.first && !self.owner_tick_canceled() {
             self.server.sculk.tracker.tick();
         }
         laps.lap("sculk_wardens");
@@ -2993,13 +2988,13 @@ impl crate::game::ServerGame<'_> {
     ) {
         let at = [position.x, position.y, position.z];
         if self.in_water_at(lp, at) {
-            self.server.sculk.falling_items.remove(&id);
+            lp.lv.sculk.falling_items.remove(&id);
             return;
         }
         if position.y < previous.y {
-            self.server.sculk.falling_items.insert(id);
+            lp.lv.sculk.falling_items.insert(id);
         }
-        if on_ground && self.server.sculk.falling_items.remove(&id) {
+        if on_ground && lp.lv.sculk.falling_items.remove(&id) {
             // EntityType.ITEM: 0.25 by 0.25.
             let bounds = Aabb::new(
                 Vec3::new(position.x - 0.125, position.y, position.z - 0.125),
@@ -3067,7 +3062,7 @@ impl crate::game::ServerGame<'_> {
     ) -> bool {
         let world = &lp.common.lv.world;
         let stamp = (
-            self.server.sculk.ticks,
+            lp.lv.sculk.ticks,
             world.revision,
             world.chunks.membership_revision(),
         );
@@ -3155,7 +3150,7 @@ impl crate::game::ServerGame<'_> {
     ) {
         let last = match who {
             Who::Player => lp.pl.sculk_mount,
-            Who::Mob(_) => self.server.sculk.mounts.get(&who).copied(),
+            Who::Mob(_) => lp.lv.sculk.mounts.get(&who).copied(),
         };
         // Riding nothing, as last tick: nothing to tell or keep.
         if vehicle.is_none() && last.is_none() {
@@ -3182,10 +3177,10 @@ impl crate::game::ServerGame<'_> {
             Who::Player => lp.pl.sculk_mount = entry,
             Who::Mob(_) => match entry {
                 Some(entry) => {
-                    self.server.sculk.mounts.insert(who, entry);
+                    lp.lv.sculk.mounts.insert(who, entry);
                 }
                 None => {
-                    self.server.sculk.mounts.remove(&who);
+                    lp.lv.sculk.mounts.remove(&who);
                 }
             },
         }

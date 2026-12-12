@@ -67,7 +67,7 @@ impl ClientGame<'_> {
                     previous.z + (pos.z - previous.z) * alpha,
                 );
                 let vanilla = t.vanilla_dimensions().expect("primed TNT dimensions");
-                let [width, height, eye_height] = t
+                let [width, height, eye_height] = pose
                     .size_answer
                     .filter(|s| s.vanilla == vanilla)
                     .and_then(|s| s.size)

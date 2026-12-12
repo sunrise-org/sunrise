@@ -1669,12 +1669,12 @@ impl crate::game::ClientGame<'_> {
                 (pitch, yaw),
             );
         }
-        for (key, h) in lp.common.lv.bodies.hooks.iter() {
-            let Some(base) = store.base(key) else {
+        for (key, _) in lp.common.lv.bodies.hooks.iter() {
+            let Some((base, pose)) = entity(key) else {
                 continue;
             };
             g.hitbox(
-                at(h.previous, base.position()),
+                at(pose.old_pos, base.position()),
                 (0.25, 0.25),
                 0.2125,
                 false,
@@ -1697,7 +1697,7 @@ impl crate::game::ClientGame<'_> {
         // The dragon: 16 by 8, a living entity; its parts follow.
         if let Some((key, _)) = lp.common.lv.bodies.dragons.iter().next()
             && let Some((base, pose)) = entity(key)
-            && hide_camera != Some(base.id.get())
+            && hide_camera != replicas.wire_of_key(key).map(mod_api::EntityId::get)
         {
             g.hitbox(
                 at(pose.old_pos, base.position()),
@@ -1708,11 +1708,11 @@ impl crate::game::ClientGame<'_> {
             );
         }
         // The dragon's parts.
-        for (id, b) in self.common.special_targets(&lp.common) {
-            if (sunrise_gameplay_common::game::dragon_common::SPECIAL
-                ..sunrise_gameplay_common::game::dragon_common::SPECIAL + 8)
-                .contains(&id)
-            {
+        if let Some(boxes) = self
+            .common
+            .dragon_part_boxes_in(&lp.common, &self.client.replica_store)
+        {
+            for b in boxes {
                 g.cuboid(
                     [b.min(Axis::X), b.min(Axis::Y), b.min(Axis::Z)],
                     [b.max(Axis::X), b.max(Axis::Y), b.max(Axis::Z)],

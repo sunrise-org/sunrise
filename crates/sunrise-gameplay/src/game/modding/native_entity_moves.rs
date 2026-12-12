@@ -8,7 +8,7 @@ use super::native_mob_refs::{mob_body, mob_body_mut};
 use super::transfer::{TransferCause, TransferIntent};
 use super::{
     Dim,
-    commands::{Target, body_by_id, body_by_id_mut, entity_pitch, target_id},
+    commands::{Target, body_by_id, body_by_id_mut, entity_key_of, entity_pitch, target_id},
     vehicle_teleport::{TeleportMotion, Transition},
 };
 use mod_api::{EntityRef, MoveCause, MoveWriteError};
@@ -482,29 +482,60 @@ impl crate::game::ServerGame<'_> {
                 }) == Some(true)
             }
             Target::Mob(id) => {
-                let Some(m) = mob_body_mut(lp, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
                     return false;
                 };
-                m.yaw = yaw;
-                m.head_pitch = pitch;
-                m.needs_sync = true;
+                if !lp.common.lv.bodies.mobs.contains(key) {
+                    return false;
+                }
+                if self
+                    .edit_actor(lp, key, |actor| actor.set_rotation(yaw, pitch))
+                    .is_none()
+                {
+                    return false;
+                }
+                if let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) {
+                    m.yaw = yaw;
+                    m.head_pitch = pitch;
+                    m.needs_sync = true;
+                }
                 true
             }
             Target::Other(id) => {
-                let lv = &mut lp.common.lv;
-                let Some(o) = body_by_id_mut(&lv.store, &mut lv.bodies.others, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
                     return false;
                 };
-                o.yaw = yaw;
-                o.pitch = pitch;
+                if !lp.common.lv.bodies.others.contains(key) {
+                    return false;
+                }
+                if self
+                    .edit_actor(lp, key, |actor| actor.set_rotation(yaw, pitch))
+                    .is_none()
+                {
+                    return false;
+                }
+                if let Some(o) = lp.common.lv.bodies.others.get_mut(key) {
+                    o.yaw = yaw;
+                    o.pitch = pitch;
+                }
                 true
             }
             Target::General(id) => {
-                let lv = &mut lp.common.lv;
-                let Some(row) = body_by_id_mut(&lv.store, &mut lv.bodies.general, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
                     return false;
                 };
-                row.rotation = [yaw, pitch];
+                if !lp.common.lv.bodies.general.contains(key) {
+                    return false;
+                }
+                if self
+                    .edit_actor(lp, key, |actor| actor.set_rotation(yaw, pitch))
+                    .is_none()
+                {
+                    return false;
+                }
+                if let Some(row) = lp.common.lv.bodies.general.get_mut(key) {
+                    row.rotation = [yaw, pitch];
+                }
                 true
             }
             _ => false,
@@ -562,15 +593,26 @@ impl crate::game::ServerGame<'_> {
     ) -> Result<bool, mod_api::LevelWriteError> {
         Ok(match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => {
-                let Some(m) = mob_body_mut(lp, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return Ok(false);
+                };
+                let Some(species) = lp.common.lv.bodies.mobs.get(key).map(|m| m.species()) else {
                     return Ok(false);
                 };
                 use sunrise_sim::mobs::Species;
-                // Silverfish and endermites call Entity.setYRot too. Only that
-                // side effect rejects non-finite values, not the body assignment.
-                if matches!(m.species(), Species::Silverfish | Species::Endermite)
-                    && yaw.is_finite()
-                {
+                // Silverfish and endermites also call Entity.setYRot, which rejects non-finite yaw.
+                let set_yaw =
+                    matches!(species, Species::Silverfish | Species::Endermite) && yaw.is_finite();
+                if set_yaw {
+                    let _ = self.edit_actor(lp, key, |actor| {
+                        let pitch = actor.base().pitch;
+                        actor.set_rotation(yaw, pitch);
+                    });
+                }
+                let Some(m) = lp.common.lv.bodies.mobs.get_mut(key) else {
+                    return Ok(false);
+                };
+                if set_yaw {
                     m.yaw = yaw;
                 }
                 m.body_yaw = yaw;

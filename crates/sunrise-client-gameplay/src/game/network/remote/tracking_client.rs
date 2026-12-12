@@ -245,6 +245,7 @@ impl crate::game::ClientGame<'_> {
             {
                 mob.extra.spectator = r.remote_player_info_game_mode(id) == Some(SPECTATOR);
             }
+            mob.previous = at;
             (mob.yaw, mob.previous_yaw) = (yaw, yaw);
             (mob.head_pitch, mob.previous_head_pitch) = (pitch, pitch);
             mob
@@ -286,10 +287,13 @@ impl crate::game::ClientGame<'_> {
                     && let Some(mut base) = self.client.replica_store.base(key).copied()
                 {
                     sunrise_sim::mobs::shulker::snap_spawn(&mut mob, &mut base);
-                    self.client
-                        .replica_store
-                        .edit()
-                        .set_position(ClientOccupant(key), base.position());
+                    let snapped = base.position();
+                    let mut edit = self.client.replica_store.edit();
+                    edit.set_position(ClientOccupant(key), snapped);
+                    edit.commit();
+                    if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                        pose.old_pos = snapped;
+                    }
                 }
                 lp.common.lv.bodies.mobs.insert(key, mob);
             }

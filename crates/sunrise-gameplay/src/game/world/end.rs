@@ -1334,26 +1334,24 @@ impl crate::game::ServerGame<'_> {
         None
     }
 
-    /// The chunks the entities waiting to arrive need, kept loaded like the
-    /// areas a server keeps around its players.
+    /// The chunks the entities waiting to arrive need, kept loaded in the End.
     pub(in crate::game::server_side) fn keep_gateway_destinations(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
     ) {
+        if lp.common.lv.dim() != Dim::End {
+            return;
+        }
         let areas = &self.common.end.areas;
         lp.lv
             .streaming
             .extra
             .retain(|&(c, r)| !(r == 1 && areas.contains(&c)));
-        // The pearls' portal tickets hold End chunks, and run out there
-        // (TicketType.PORTAL's timeout).
-        let in_end = lp.common.lv.dim() == Dim::End;
-        if in_end {
-            self.common.end.tickets.retain_mut(|(_, ticks)| {
-                *ticks = ticks.saturating_sub(1);
-                *ticks > 0
-            });
-        }
+        // The pearls' portal tickets hold End chunks and expire on TicketType.PORTAL's timeout.
+        self.common.end.tickets.retain_mut(|(_, ticks)| {
+            *ticks = ticks.saturating_sub(1);
+            *ticks > 0
+        });
         let mut areas = Vec::new();
         let arrivals = self.common.end.arrivals.iter().map(|a| {
             (
@@ -1361,7 +1359,7 @@ impl crate::game::ServerGame<'_> {
                 (a.target.z.floor() as i32) >> 4,
             )
         });
-        let tickets = self.common.end.tickets.iter().filter(|_| in_end);
+        let tickets = self.common.end.tickets.iter().map(|&(c, _)| c);
         let sources = self
             .common
             .end
@@ -1369,7 +1367,7 @@ impl crate::game::ServerGame<'_> {
             .iter()
             .filter_map(|a| a.job.source_chunk());
         for c in arrivals
-            .chain(tickets.map(|&(c, _)| c))
+            .chain(tickets)
             .chain(sources)
             .chain(self.gateway_source_chunks(lp))
         {

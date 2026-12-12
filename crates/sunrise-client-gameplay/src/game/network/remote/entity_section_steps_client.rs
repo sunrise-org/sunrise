@@ -70,6 +70,7 @@ pub(in crate::game) fn tick_items(
                 actor.set_fall_distance(fall);
                 actor.set_fire_ticks(fire);
                 actor.set_on_ground(on_ground);
+                *actor.tick_count_mut() = ticks;
             }
         }
         if discarded {
@@ -162,17 +163,19 @@ impl ClientGame<'_> {
         let Some(root) = self.remote_move_vehicle(position, rotation) else {
             return;
         };
-        if let Some(pose) = self.client.replicas.live_pose_mut(root) {
-            if let Some(linear) = pose.linear.as_mut() {
-                linear.cancel();
-            }
-            if let Some(head) = pose.head_step.as_mut() {
-                head.cancel();
-            }
-        }
-        if let Some(id) = self.client.replicas.wire_of_key(root).map(|w| w.get()) {
-            self.entity_section_moved_id(lp, id);
-        }
+        let Some(base) = self.client.replica_store.view().base(root).copied() else {
+            return;
+        };
+        let on_ground = base
+            .flags
+            .contains(sunrise_sim::store::base::BaseFlags::ON_GROUND);
+        self.snap_driven_vehicle(
+            lp,
+            root,
+            base.position(),
+            (base.yaw, base.pitch),
+            Some(on_ground),
+        );
     }
     pub(in crate::game::client_side) fn remote_position_sync_and_file(
         &mut self,

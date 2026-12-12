@@ -475,10 +475,9 @@ impl crate::game::ClientGame<'_> {
                 removed: base.is_removed(),
             }
         });
-        let dragon = bodies.dragons.iter().next().and_then(|(key, _)| {
-            let wire = self.client.replicas.wire_of_key(key)?;
-            Some((wire.get() as i32, view.base(key)?.position().components()))
-        });
+        let dragon = key
+            .filter(|&k| bodies.dragons.contains(k))
+            .and_then(|k| Some((id, view.base(k)?.position().components())));
         let mut state = entity_sound_state(id, player, replica, dragon)?;
         // Body-backed states already use the live position, and the dragon's own body is its movement.
         if key.is_some_and(|key| bodies.mobs.contains(key)) || dragon.is_some_and(|d| d.0 == id) {
@@ -657,7 +656,6 @@ impl crate::game::ClientGame<'_> {
                 lp.common.pl.player.set_live(player);
                 self.client.sway = Default::default();
                 lp.common.pl.eye = 1.62;
-                self.client.previous_eye = 1.62;
                 self.common.clock.reset();
                 self.apply_remote_health(lp);
                 self.apply_remote_abilities(lp);

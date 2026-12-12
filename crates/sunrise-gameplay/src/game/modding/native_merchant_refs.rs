@@ -140,8 +140,12 @@ impl crate::game::ServerGame<'_> {
         });
         let mut level = mob.extra.villager_level.max(1);
         let done = edit(&mut trader.offers, &mut trader.xp, &mut level);
-        if done && mob.species() == Species::Villager {
+        let sync_villager = done && mob.species() == Species::Villager;
+        if sync_villager {
             mob.extra.villager_level = level.max(1);
+        }
+        if sync_villager && let Some(key) = mob_key(lp, id) {
+            self.write_back_mob(lp, key, None);
         }
         done
     }
@@ -297,6 +301,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         villager::set_profession(mob, &table, profession);
+        if let Some(key) = mob_key(lp, id) {
+            self.write_back_mob(lp, key, None);
+        }
         true
     }
 
@@ -369,6 +376,9 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         mob.extra.variant = kind;
+        if let Some(key) = mob_key(lp, id) {
+            self.write_back_mob(lp, key, None);
+        }
         true
     }
 

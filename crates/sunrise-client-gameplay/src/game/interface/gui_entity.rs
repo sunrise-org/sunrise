@@ -418,7 +418,12 @@ impl ClientGame<'_> {
                 let base = drawn_base(&mob, id)?;
                 // A screen copy is drawn about its own origin, so the origin is its pose.
                 let pose = drawn_pose(&mob);
-                let synced = MobSyncedWork::for_mob(&mob, Some(self.common.res.variants()));
+                let synced = self
+                    .client
+                    .player_model_synced
+                    .as_ref()
+                    .ok_or(GuiEntityError::NoEntity)?
+                    .clone();
                 Ok((base, mob, synced, id, pose))
             }
             _ => Err(GuiEntityError::NoEntity),

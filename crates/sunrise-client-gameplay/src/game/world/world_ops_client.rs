@@ -557,8 +557,10 @@ impl crate::game::ClientGame<'_> {
                     "minecraft:experience_orb",
                 )
             {
-                let [width, height, eye_height] = o
-                    .size_answer
+                let [width, height, eye_height] = mod_api::EntityId::new(id)
+                    .and_then(|wire| self.client.replicas.key_by_wire(wire))
+                    .and_then(|key| self.client.replicas.live_pose(key))
+                    .and_then(|p| p.size_answer)
                     .filter(|s| s.vanilla == sunrise_sim::entities::ExperienceOrb::DIMENSIONS)
                     .and_then(|s| s.size)
                     .unwrap_or(sunrise_sim::entities::ExperienceOrb::DIMENSIONS);

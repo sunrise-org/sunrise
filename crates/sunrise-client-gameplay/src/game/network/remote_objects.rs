@@ -778,13 +778,26 @@ impl ClientGame<'_> {
             let Some(id) = self.client.replicas.wire_of_key(key).map(EntityId::get) else {
                 continue;
             };
-            let Some((from, _)) = self.begin_object_tick(key) else {
-                continue;
+            let lerped = {
+                let Some(c) = lp.common.lv.bodies.carts.get_mut(key) else {
+                    continue;
+                };
+                lerp_cart(key, c)
+            };
+            let from = if lerped {
+                let Some(pose) = self.client.replicas.live_pose(key) else {
+                    continue;
+                };
+                pose.old_pos
+            } else {
+                let Some((from, _)) = self.begin_object_tick(key) else {
+                    continue;
+                };
+                from
             };
             let Some(c) = lp.common.lv.bodies.carts.get_mut(key) else {
                 continue;
             };
-            let lerped = lerp_cart(key, c);
             // MinecartTNT.tick on the client: the fuse counts down in smoke.
             let fuse = c.kind == super::minecarts::CartKind::Tnt && c.fuse > 0;
             if fuse {
@@ -862,27 +875,6 @@ impl ClientGame<'_> {
             if next_yaw.is_finite() {
                 self.turn_object(key, next_yaw);
             }
-            let to = step(id, from);
-            self.move_object(key, to);
-            if from != to {
-                self.entity_section_step(lp, id, [from.x, from.y, from.z], [to.x, to.y, to.z]);
-            }
-        }
-        let stands: Vec<EntityKey> = lp
-            .common
-            .lv
-            .bodies
-            .armor_stands
-            .iter()
-            .map(|(k, _)| k)
-            .collect();
-        for key in stands {
-            let Some(id) = self.client.replicas.wire_of_key(key).map(EntityId::get) else {
-                continue;
-            };
-            let Some((from, _, _)) = self.object_pose(key) else {
-                continue;
-            };
             let to = step(id, from);
             self.move_object(key, to);
             if from != to {

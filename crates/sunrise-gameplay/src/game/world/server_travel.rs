@@ -1141,6 +1141,7 @@ impl crate::game::ServerGame<'_> {
                 }
                 return;
             };
+            let viewer = host.hub.guests[i].incarnation();
             let change = host.hub.begin_level_change(
                 i,
                 at,
@@ -1150,6 +1151,7 @@ impl crate::game::ServerGame<'_> {
                 &ctx,
                 &mut ServerPlayers::new(&mut g.server.players, &mut lp.common.pl, &mut lp.pl),
             );
+            g.remove_viewer_from_all_levels(lp, viewer, None);
             g.send_player_command_tree(lp, conn);
             let i = arrival_actor.map_or(i, |actor| {
                 actor.resume_transfer_slot(lp, g, source_level, i)
@@ -1979,6 +1981,7 @@ impl crate::game::ServerGame<'_> {
                     return;
                 };
                 let key = host.hub.guests[i].player;
+                let viewer = host.hub.guests[i].incarnation();
                 let (current_look, origin) = {
                     let players = ServerPlayersRef::new(&g.server.players, &lp.common.pl, &lp.pl);
                     let view = players.body_view(key).expect(NO_RECORD);
@@ -2001,6 +2004,7 @@ impl crate::game::ServerGame<'_> {
                 );
                 change.keep_motion =
                     matches!(t.motion, crate::teleport_transition::TeleportMotion::Keep);
+                g.remove_viewer_from_all_levels(lp, viewer, None);
                 // The destination Respawn packet is out: the hook's unwind waits until the server-side move commits.
                 let heard = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     g.send_player_command_tree(lp, conn);

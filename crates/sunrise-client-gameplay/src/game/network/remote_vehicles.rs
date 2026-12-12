@@ -256,16 +256,18 @@ impl crate::game::ClientGame<'_> {
             let p = sunrise_sim::mobs::leash::knot_state(k.fence).position;
             return Some([p.x, p.y, p.z]);
         }
-        if let Some(crystal) = replica.and_then(|key| lp.common.lv.bodies.crystals.get(key)) {
-            let p = crystal.position;
+        if let Some(key) = replica.filter(|&key| lp.common.lv.bodies.crystals.contains(key))
+            && let Some(base) = self.client.replica_store.view().base(key)
+        {
+            let p = base.position();
             return Some([p.x, p.y, p.z]);
         }
-        for (_, d) in lp.common.lv.bodies.dragons.iter() {
-            if d.id == 0 && self.client.remote.is_none() {
+        for (key, d) in lp.common.lv.bodies.dragons.iter() {
+            let Some(dragon_id) = self.client.replicas.wire_of_key(key).map(EntityId::get) else {
                 continue;
-            }
+            };
             if let Some(part) =
-                sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, id)
+                sunrise_gameplay_common::game::dragon_common::dragon_part_index(dragon_id, id)
             {
                 let p = d.parts[part].0;
                 return Some([p.x, p.y, p.z]);
@@ -337,6 +339,15 @@ impl crate::game::ClientGame<'_> {
             kind
         };
         let was_aboard = local.is_some_and(|me| self.has_indirect_passenger(vehicle_key, me));
+        let previous_passengers: Vec<EntityKey> = self
+            .client
+            .replica_store
+            .view()
+            .riding()
+            .passengers_of(ClientOccupant(vehicle_key))
+            .iter()
+            .map(|p| p.key())
+            .collect();
         let mut seated = Vec::with_capacity(passengers.len());
         {
             let facts = ReplicaFacts::new(&self.client.replicas, &self.client.endpoint_facts);
@@ -369,6 +380,14 @@ impl crate::game::ClientGame<'_> {
                 }
             }
             edit.commit();
+        }
+        let riding = self.client.replica_store.view().riding();
+        for key in previous_passengers {
+            if riding.vehicle_of(ClientOccupant(key)).is_none()
+                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
+            {
+                m.extra.passenger = false;
+            }
         }
         self.sync_passenger_caches(vehicle as u32, &seated);
         self.snap_admitted_riders(lp, vehicle_key, &seated, was_aboard);
@@ -438,12 +457,12 @@ impl crate::game::ClientGame<'_> {
         } else if let Some(me) = me
             && !was_aboard
             && passengers.contains(&me)
-            && let Some(boat_yaw) = lp
-                .common
-                .lv
-                .bodies
-                .boats
-                .get(vehicle)
+            && lp.common.lv.bodies.boats.contains(vehicle)
+            && let Some(boat_yaw) = self
+                .client
+                .replica_store
+                .view()
+                .base(vehicle)
                 .map(|b| b.yaw)
                 .filter(|y| y.is_finite())
         {
@@ -548,11 +567,29 @@ impl crate::game::ClientGame<'_> {
     }
 
     /// Removing a vehicle ejects its passengers even without a final packet.
-    pub(in crate::game::client_side) fn remote_clear_passengers(&mut self, vehicle: i32) {
+    pub(in crate::game::client_side) fn remote_clear_passengers(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        vehicle: i32,
+    ) {
         if let Some(vehicle_key) = self.replica_key(vehicle) {
+            let ejected: Vec<EntityKey> = self
+                .client
+                .replica_store
+                .view()
+                .riding()
+                .passengers_of(ClientOccupant(vehicle_key))
+                .iter()
+                .map(|o| o.key())
+                .collect();
             let mut edit = self.client.replica_store.edit();
             edit.eject_passengers(ClientOccupant(vehicle_key));
             edit.commit();
+            for rider_key in ejected {
+                if let Some(mob) = lp.common.lv.bodies.mobs.get_mut(rider_key) {
+                    mob.extra.passenger = false;
+                }
+            }
         }
         self.sync_passenger_caches(vehicle as u32, &[]);
     }
@@ -766,9 +803,18 @@ impl crate::game::ClientGame<'_> {
             let Some(boat) = lp.common.lv.bodies.boats.get(vehicle) else {
                 return;
             };
+            let Some(boat_yaw) = self
+                .client
+                .replica_store
+                .view()
+                .base(vehicle)
+                .map(|b| b.yaw)
+            else {
+                return;
+            };
             lp.common.pl.yaw += boat.delta_rotation;
             lp.common.pl.yaw =
-                sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, boat.yaw).0;
+                sunrise_level::camera_math::clamp_boat_rotation(lp.common.pl.yaw, boat_yaw).0;
             return;
         }
         let Some(base) = self.client.replica_store.view().base(vehicle).copied() else {
@@ -778,6 +824,24 @@ impl crate::game::ClientGame<'_> {
         let Some(mut boat) = lp.common.lv.bodies.boats.remove(vehicle) else {
             return;
         };
+        boat.yaw = base.yaw;
+        boat.pitch = base.pitch;
+        if let Some(mut linear) = self
+            .client
+            .replicas
+            .live_pose_mut(vehicle)
+            .and_then(|pose| pose.linear.take())
+        {
+            if let Some(target) = linear.target() {
+                boat.go_on_easing(
+                    pos,
+                    Vec3::new(target.position[0], target.position[1], target.position[2]),
+                    (target.yaw, target.pitch),
+                    linear.remaining(),
+                );
+            }
+            linear.cancel();
+        }
         self.tick_boat(lp, vehicle, &mut boat, &mut pos, &mut vel, true);
         boat.input = [keys.left, keys.right, keys.forward, keys.backward];
         lp.common.pl.yaw += boat.delta_rotation;
@@ -870,6 +934,55 @@ impl crate::game::ClientGame<'_> {
         edit.commit();
     }
 
+    /// Cancels interpolation, snaps old pose and body fields, and files section crossing for a driven vehicle.
+    pub(in crate::game::client_side) fn snap_driven_vehicle(
+        &mut self,
+        lp: &mut crate::game::ClientTurn,
+        vehicle: EntityKey,
+        at: Vec3,
+        (yaw, pitch): (f32, f32),
+        on_ground: Option<bool>,
+    ) {
+        if let Some(wire) = self.client.replicas.wire_of_key(vehicle).map(EntityId::get) {
+            self.cancel_driven_mount_interpolation(wire);
+        }
+        if let Some(pose) = self.client.replicas.live_pose_mut(vehicle) {
+            if let Some(linear) = pose.linear.as_mut() {
+                linear.cancel();
+            }
+            if let Some(head) = pose.head_step.as_mut() {
+                head.cancel();
+            }
+            pose.old_pos = at;
+            pose.old_yaw = yaw;
+            pose.old_pitch = pitch;
+            pose.head_yaw = yaw;
+            pose.old_head_yaw = yaw;
+        }
+        if let Some(b) = lp.common.lv.bodies.boats.get_mut(vehicle) {
+            b.lerp = None;
+            b.yaw = yaw;
+            b.previous_yaw = yaw;
+            b.pitch = pitch;
+            b.previous = at;
+            if let Some(on_ground) = on_ground {
+                b.ground.on_ground = on_ground;
+            }
+        } else if let Some(m) = lp.common.lv.bodies.mobs.get_mut(vehicle) {
+            m.yaw = yaw;
+            m.previous_yaw = yaw;
+            m.head_pitch = pitch;
+            m.previous_head_pitch = pitch;
+            m.previous = at;
+            if let Some(on_ground) = on_ground {
+                m.ground.on_ground = on_ground;
+            }
+        }
+        if let Some(wire) = self.client.replicas.wire_of_key(vehicle).map(EntityId::get) {
+            self.entity_section_moved_id(lp, wire);
+        }
+    }
+
     /// `handleTeleportEntity` of the vehicle this client moves: true when it was put there and reported (over 64 blocks), false when it eases there.
     pub(in crate::game::client_side) fn teleport_driven_vehicle(
         &mut self,
@@ -881,7 +994,7 @@ impl crate::game::ClientGame<'_> {
         on_ground: bool,
     ) -> bool {
         let at = Vec3::new(to[0], to[1], to[2]);
-        let Some(base) = self.client.replica_store.view().base(vehicle) else {
+        let Some(base) = self.client.replica_store.view().base(vehicle).copied() else {
             return false;
         };
         let far = base.position().distance_squared(at) > 4096.0;
@@ -891,8 +1004,33 @@ impl crate::game::ClientGame<'_> {
             Some(velocity),
             Some(on_ground),
         );
-        if far && let Some(report) = self.driven_move_vehicle() {
-            self.send(lp, report);
+        if far {
+            self.snap_driven_vehicle(lp, vehicle, at, rotation, Some(on_ground));
+            if let Some(report) = self.driven_move_vehicle() {
+                self.send(lp, report);
+            }
+        } else if let Some(b) = lp.common.lv.bodies.boats.get_mut(vehicle) {
+            b.yaw = base.yaw;
+            b.pitch = base.pitch;
+            b.interpolate_to(base.position(), at, rotation.0, rotation.1);
+            if let Some(linear) = self
+                .client
+                .replicas
+                .live_pose_mut(vehicle)
+                .and_then(|pose| pose.linear.as_mut())
+            {
+                linear.cancel();
+            }
+        } else if lp.common.lv.bodies.mobs.contains(vehicle) {
+            self.interpolate_driven_mount_to(
+                lp,
+                vehicle,
+                sunrise_world::stepped_interpolation::PosRot {
+                    position: to,
+                    yaw: rotation.0,
+                    pitch: rotation.1,
+                },
+            );
         }
         far
     }
@@ -968,7 +1106,7 @@ impl crate::game::ClientGame<'_> {
             let Some(base) = self.client.replica_store.view().base(key) else {
                 continue;
             };
-            let (pos, mut vel) = (base.position(), base.velocity);
+            let (pos, mut vel, yaw) = (base.position(), base.velocity, base.yaw);
             let Some(boat) = lp.common.lv.bodies.boats.get(key) else {
                 continue;
             };
@@ -997,7 +1135,7 @@ impl crate::game::ClientGame<'_> {
                     .replica_store
                     .random_mut(key)
                     .expect("boat key is a live replica");
-                Self::tick_boat_paddles(b, pos, random, &mut self.client.audio.0);
+                Self::tick_boat_paddles(b, pos, yaw, random, &mut self.client.audio.0);
             }
         }
     }
@@ -1115,12 +1253,17 @@ impl crate::game::ClientGame<'_> {
             mob.previous_head_pitch = pitch;
         }
         let on_ground = mob.ground.on_ground;
+        let (head_yaw, old_head_yaw) = (mob.head_yaw, mob.previous_head_yaw);
         let mut slots = self.client.replica_store.edit();
         if let Some(mut stored) = slots.synced(ClientOccupant(key)) {
             synced.write_back(&mob, &mut stored);
         }
         slots.commit();
         lp.common.lv.bodies.mobs.insert(key, mob);
+        if let Some(pose) = self.client.replicas.live_pose_mut(key) {
+            pose.head_yaw = head_yaw;
+            pose.old_head_yaw = old_head_yaw;
+        }
         let to = base.position();
         self.write_vehicle_state(
             key,

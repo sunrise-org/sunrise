@@ -159,16 +159,19 @@ mod tests {
                     }),
                     Some(true)
                 );
-                let state = game.lan_dragon_state(lp).unwrap();
-                assert!(state.dirty_meta.iter().any(|m| m.index == 15
+                let key = entity_key(&lp.common, 15).unwrap();
+                let snapshot =
+                    sunrise_sim::lan::track::entity_pairing_snapshot(&lp.common.lv.store, key);
+                assert!(snapshot.as_slice().iter().any(|m| m.index == 15
                     && m.serializer == serializer::BYTE
                     && m.value == Value::Byte(4)));
                 assert!(mob.set_aggressive(
                     &mut sunrise_gameplay::game::server_side::ServerAt { g: game, lp },
                     false
                 ));
-                let state = game.lan_dragon_state(lp).unwrap();
-                assert!(state.dirty_meta.iter().all(|m| m.index != 15));
+                let snapshot =
+                    sunrise_sim::lan::track::entity_pairing_snapshot(&lp.common.lv.store, key);
+                assert!(snapshot.as_slice().iter().all(|m| m.index != 15));
                 assert_eq!(
                     mob.persistence_required(&sunrise_gameplay::game::server_side::ServerAtRef {
                         g: game,
@@ -380,9 +383,11 @@ mod tests {
                         }),
                         Some(phase)
                     );
-                    let state = game.lan_dragon_state(lp).unwrap();
-                    let synced = state
-                        .dirty_meta
+                    let key = entity_key(&lp.common, 15).unwrap();
+                    let snapshot =
+                        sunrise_sim::lan::track::entity_pairing_snapshot(&lp.common.lv.store, key);
+                    let synced = snapshot
+                        .as_slice()
                         .iter()
                         .find(|m| m.index == 16)
                         .map(|m| (m.serializer, m.value.clone()));

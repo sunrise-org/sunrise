@@ -603,12 +603,16 @@ impl crate::game::ClientGame<'_> {
             self.mark_entity(start, a.entity_type());
             let outline = self.thing_outline(lp, p.wire, a.kind.id());
             let pose = &p.pose;
+            let key = mod_api::EntityId::new(p.wire)
+                .and_then(|wire| self.client.replicas.key_by_wire(wire));
             self.arrow_geometry(
                 lp,
                 camera,
                 alpha,
+                key,
                 p.wire,
                 pose.pos,
+                pose.old_pos,
                 pose.yaw,
                 pose.old_yaw,
                 pose.pitch,
@@ -622,18 +626,20 @@ impl crate::game::ClientGame<'_> {
             }
         }
     }
-    /// The light a projectile is drawn with, and its packed form, probed at `pos`.
+    /// The light a projectile is drawn with, and its packed form, probed from `old_pos` to `pos`.
     fn projectile_light(
         lp: &crate::game::ClientTurn,
         a: &Projectile,
         pos: Vec3,
+        old_pos: Vec3,
         at: [f64; 3],
         alpha: f64,
     ) -> (u8, u32) {
         // EntityRenderer.getPackedLightCoords: the block the light probe (the eye) is in.
+        let probe_y = old_pos.y + (pos.y - old_pos.y) * alpha + a.kind.eye_height();
         let light = lp.common.lv.world.light(
             at[0].floor() as i32,
-            a.light_probe_y(pos, alpha).floor() as i32,
+            probe_y.floor() as i32,
             at[2].floor() as i32,
         );
         let mut packed = (u32::from(light >> 4) * 16) | ((u32::from(light & 15) * 16) << 8);
@@ -649,8 +655,10 @@ impl crate::game::ClientGame<'_> {
         lp: &crate::game::ClientTurn,
         camera: glam::DVec3,
         alpha: f64,
+        key: Option<EntityKey>,
         wire: u32,
         pos: Vec3,
+        old_pos: Vec3,
         base_yaw: f32,
         old_yaw: f32,
         base_pitch: f32,
@@ -662,11 +670,12 @@ impl crate::game::ClientGame<'_> {
         let atlas = &self.client.gui.atlas;
         let p = glam::DVec3::from_array(at) - camera;
         let c = p.as_vec3();
-        let (light, packed) = Self::projectile_light(lp, a, pos, at, alpha);
+        let (light, packed) = Self::projectile_light(lp, a, pos, old_pos, at, alpha);
         self.run_stock_render_state_modifiers(lp, a.kind.id(), wire, || {
             let partial = alpha as f32;
-            let [width, height, eye_height] = a
-                .size_answer
+            let [width, height, eye_height] = key
+                .and_then(|key| self.client.replicas.live_pose(key))
+                .and_then(|p| p.size_answer)
                 .filter(|s| s.vanilla == a.kind.dimensions())
                 .and_then(|s| s.size)
                 .unwrap_or_else(|| a.kind.dimensions());
@@ -769,8 +778,10 @@ impl crate::game::ClientGame<'_> {
                     lp,
                     camera,
                     alpha,
+                    Some(key),
                     wire,
                     base.position(),
+                    live.old_pos,
                     base.yaw,
                     live.old_yaw,
                     base.pitch,
@@ -783,7 +794,8 @@ impl crate::game::ClientGame<'_> {
             }
             let p = glam::DVec3::from_array(at) - camera;
             let c = p.as_vec3();
-            let (light, packed) = Self::projectile_light(lp, a, base.position(), at, alpha);
+            let (light, packed) =
+                Self::projectile_light(lp, a, base.position(), live.old_pos, at, alpha);
             // WindChargeRenderer.
             if matches!(
                 a.kind,

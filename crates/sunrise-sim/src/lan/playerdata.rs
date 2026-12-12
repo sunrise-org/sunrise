@@ -111,6 +111,29 @@ pub fn with_warden(data: &mut PlayerData, tracker: Option<Tag>) -> &mut PlayerDa
     data
 }
 
+/// The key `ServerPlayer.addAdditionalSaveData` stores `raidOmenPosition` under.
+pub const RAID_OMEN_POSITION_KEY: &str = "raid_omen_position";
+
+/// Put or clear a player's `raid_omen_position` in `data.persistent` so saves do not leave stale values.
+pub fn with_raid_omen_position(data: &mut PlayerData, pos: Option<[i32; 3]>) -> &mut PlayerData {
+    match pos {
+        Some(pos) => {
+            let saved = data
+                .persistent
+                .get_or_insert_with(|| Tag::Compound(Default::default()));
+            if let Tag::Compound(map) = saved {
+                map.insert(RAID_OMEN_POSITION_KEY.into(), Tag::IntArray(pos.to_vec()));
+            }
+        }
+        None => {
+            if let Some(Tag::Compound(map)) = data.persistent.as_mut() {
+                map.remove(&RAID_OMEN_POSITION_KEY.into());
+            }
+        }
+    }
+    data
+}
+
 /// `PlayerDataStorage.load`: the player's file, else its `.dat_old` (what a
 /// save cut off between its two renames leaves).
 fn read_saved(world: &Path, uuid: u128) -> Option<Tag> {

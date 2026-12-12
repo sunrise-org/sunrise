@@ -752,10 +752,6 @@ pub struct Extra {
     /// The effects above that are ambient (`MobEffectInstance.isAmbient`: a beacon's), whose swirls
     /// are faint.
     pub ambient_effects: Vec<&'static str>,
-    /// `LivingEntity.DATA_EFFECT_PARTICLES` and `DATA_EFFECT_AMBIENCE_ID` as a
-    /// server gave them: the swirls around it, and whether they are all faint.
-    pub effect_particles: Vec<sunrise_level::particle_options::ParticleOptions>,
-    pub effect_ambient: bool,
     /// The swirls of `effects` as the native mods left them
     /// (`effect_particle_modification`), sent while one listens.
     pub modified_effect_particles: Option<crate::effects::ModifiedEffectParticles>,

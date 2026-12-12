@@ -20,7 +20,14 @@ impl crate::game::ServerGame<'_> {
         }
         let (position, velocity) = (*pos, *vel);
         let target = self.native_impact_target(lp, hit);
-        self.sync_hook_pose(lp, key, position, velocity);
+        self.sync_hook_pose(
+            lp,
+            key,
+            position,
+            velocity,
+            (h.yaw, h.pitch),
+            h.ground.on_ground,
+        );
         lp.common.lv.bodies.hooks.insert(key, h);
         let canceled = self.native_separate_projectile_impact(
             lp,

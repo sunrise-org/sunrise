@@ -256,9 +256,9 @@ impl<'r> crate::game::ServerGame<'r> {
                 .and_then(|h| h.hub.guests.iter().find(|g| g.entity_id as u32 == id))
                 .and_then(|g| self.server_player_vehicle_id(lp, g.player))
                 .or_else(|| sunrise_sim::mobs::MobRides::vehicle(&self.mob_rides(lp), id))
-                .or_else(|| body_of(lp, id, |b| &b.armor_stands).and_then(|a| a.vehicle))
                 .or_else(|| {
-                    let key = body_key(lp, id, |b| &b.general)?;
+                    let key = body_key(lp, id, |b| &b.armor_stands)
+                        .or_else(|| body_key(lp, id, |b| &b.general))?;
                     let vehicle = lp
                         .common
                         .lv

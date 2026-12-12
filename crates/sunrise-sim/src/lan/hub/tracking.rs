@@ -228,7 +228,22 @@ impl Hub {
         >,
         players: &mut impl PlayerProgress,
     ) -> Vec<HostEvent> {
-        self.tick_level_inner(ctx, entity_attachments, true, players)
+        self.tick_level_inner(ctx, None, entity_attachments, true, players)
+    }
+
+    /// `tick_level` driven directly against `store`'s K9 tracker at rest.
+    pub fn tick_level_in_store(
+        &mut self,
+        ctx: &mut TickCtx,
+        store: &mut crate::store::entity_store::EntityStore<crate::store::occupant::ServerOccupant>,
+        rest: &super::super::track::LevelAtRest,
+        entity_attachments: Option<
+            &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
+        >,
+        players: &mut impl PlayerProgress,
+    ) -> Vec<HostEvent> {
+        self.levels[ctx.level].store_backed = true;
+        self.tick_level_inner(ctx, Some((store, rest)), entity_attachments, true, players)
     }
 
     /// The level snapshot when `ServerPlayer.doTick` will run after all levels.
@@ -240,12 +255,31 @@ impl Hub {
         >,
         players: &mut impl PlayerProgress,
     ) -> Vec<HostEvent> {
-        self.tick_level_inner(ctx, entity_attachments, false, players)
+        self.tick_level_inner(ctx, None, entity_attachments, false, players)
+    }
+
+    /// `tick_level_before_connections` driven directly against `store`'s K9 tracker at rest.
+    pub fn tick_level_before_connections_in_store(
+        &mut self,
+        ctx: &mut TickCtx,
+        store: &mut crate::store::entity_store::EntityStore<crate::store::occupant::ServerOccupant>,
+        rest: &super::super::track::LevelAtRest,
+        entity_attachments: Option<
+            &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
+        >,
+        players: &mut impl PlayerProgress,
+    ) -> Vec<HostEvent> {
+        self.levels[ctx.level].store_backed = true;
+        self.tick_level_inner(ctx, Some((store, rest)), entity_attachments, false, players)
     }
 
     fn tick_level_inner(
         &mut self,
         ctx: &mut TickCtx,
+        store_pass: Option<(
+            &mut crate::store::entity_store::EntityStore<crate::store::occupant::ServerOccupant>,
+            &super::super::track::LevelAtRest,
+        )>,
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
@@ -270,7 +304,12 @@ impl Hub {
                 self.ticking = (ctx.tick_rate, ctx.tick_frozen);
                 self.stepping = ctx.tick_steps.revision;
             }
-            if self.viewed_pass(ctx, players) {
+            let viewed = if let Some((store, rest)) = store_pass {
+                self.viewed_pass_in_store(ctx, store, rest, players)
+            } else {
+                self.viewed_pass(ctx, players)
+            };
+            if viewed {
                 return Vec::new();
             }
             if !self
@@ -320,7 +359,18 @@ impl Hub {
         self.sync_hidden(&*players);
         if publish_players || !ctx.entities.is_empty() {
             crate::spans::time("lan_track_entities", || {
-                self.track_level_entities(ctx.level, ctx.entities, entity_attachments, players)
+                if let Some((store, rest)) = store_pass {
+                    self.track_store_level(
+                        ctx.level,
+                        store,
+                        rest,
+                        ctx.entities,
+                        entity_attachments,
+                        players,
+                    );
+                } else {
+                    self.track_level_entities(ctx.level, ctx.entities, entity_attachments, players);
+                }
             });
         }
         if publish_players {
@@ -416,6 +466,7 @@ impl Hub {
     ) -> Guest {
         let behind = self.guests.iter().take(i).map(|g| g.conn).collect();
         let mut g = self.guests.remove(i, slab);
+        self.player_attribute_dirt.remove(&g.entity_id);
         self.record_guest_left(&g);
         g.listed_behind = behind;
         super::super::chunk_watch::unwatch_all(&mut self.chunk_watches, &mut g);

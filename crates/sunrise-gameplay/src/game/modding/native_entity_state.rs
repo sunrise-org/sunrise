@@ -7,7 +7,7 @@
 //! the local client's live semantic sneak state; fire and underwater reads also
 //! use the client's own cached state.
 //! Ticks lived (`Entity.tickCount`) are read for players, mobs, items, orbs and minecarts.
-use super::commands::{Target, body_by_id, body_by_id_mut, entity_key_of};
+use super::commands::{Target, body_by_id, entity_key_of};
 use super::native_mob_refs::{mob_body_mut, mob_key, mob_read_row};
 use mod_api::EntityRef;
 use sunrise_gameplay_common::game::native_entity_state_common::Body;
@@ -581,21 +581,32 @@ impl crate::game::ServerGame<'_> {
         match self.native_entity_target(lp, entity) {
             Some(Target::Mob(id)) => self.mob_write_synced(lp, id, |w| w.set_invisible(invisible)),
             Some(Target::Stand(id)) => {
-                let lv = &mut lp.common.lv;
-                body_by_id_mut(&lv.store, &mut lv.bodies.armor_stands, id).is_some_and(|s| {
-                    s.invisible = invisible;
-                    true
-                })
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return false;
+                };
+                let Some(stand) = lp.common.lv.bodies.armor_stands.get_mut(key) else {
+                    return false;
+                };
+                stand.invisible = invisible;
+                self.sync_stand_slots(lp, key);
+                true
             }
             // `ItemFrame` saves the flag with its chunk.
             Some(Target::Frame(id)) => {
-                let lv = &mut lp.common.lv;
-                let Some(frame) = body_by_id_mut(&lv.store, &mut lv.bodies.item_frames, id) else {
+                let Some(key) = entity_key_of(&lp.common.lv.store, id) else {
+                    return false;
+                };
+                let Some(frame) = lp.common.lv.bodies.item_frames.get_mut(key) else {
                     return false;
                 };
                 frame.invisible = invisible;
                 let pos = frame.pos;
-                lv.world.modified.insert((pos[0] >> 4, pos[2] >> 4));
+                lp.common
+                    .lv
+                    .world
+                    .modified
+                    .insert((pos[0] >> 4, pos[2] >> 4));
+                self.sync_frame_slots(lp, key);
                 true
             }
             _ => false,

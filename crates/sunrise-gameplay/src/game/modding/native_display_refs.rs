@@ -16,8 +16,7 @@ use sunrise_sim::store::classes_generated::{
 };
 use sunrise_sim::store::entity_store::DisplayBody;
 use sunrise_sim::store::occupant::ServerOccupant;
-use sunrise_sim::store::synced::identity::IdentityAssign;
-use sunrise_sim::store::synced::types::{SlotBlockState, SlotComponent, SlotItemStack};
+use sunrise_sim::store::synced::types::{SlotBlockState, SlotComponent};
 use sunrise_sim::store::synced::write::ViewMut;
 use sunrise_world::registry::BlockStateId;
 
@@ -699,21 +698,7 @@ impl crate::game::ServerGame<'_> {
             return false;
         };
         let normalized = value.filter(|item| item.count != 0 && &*item.item != "minecraft:air");
-        let wire_stack = normalized.as_ref().and_then(|_| {
-            self.server
-                .lan
-                .as_mut()
-                .and_then(|host| host.hub.stack(&normalized))
-        });
-        let slot_assign = match (&normalized, wire_stack) {
-            (None, _) => IdentityAssign::CanonicalDefault,
-            (Some(_), Some(wire)) => {
-                IdentityAssign::Distinct(SlotItemStack::from_stack(Some(wire)))
-            }
-            (Some(item), None) => {
-                IdentityAssign::Distinct(SlotItemStack::new(1, item.count as i32))
-            }
-        };
+        let slot_assign = self.display_item_assign(&normalized);
         let mut turn = self.edit_server(lp);
         let stored = turn
             .body_live(key)

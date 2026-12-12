@@ -262,12 +262,12 @@ pub(crate) mod command_damage_listener_tests {
                 );
                 assert_eq!(tick, before);
                 assert_eq!(
-                    game.server.sculk.damaged.get(&id).copied(),
+                    lp.lv.sculk.damaged.get(&id).copied(),
                     mob.last_damage.map(|(_, tick)| tick)
                 );
             } else {
                 assert!(selected(game, lp, origin).is_none());
-                assert!(!game.server.sculk.damaged.contains_key(&id));
+                assert!(!lp.lv.sculk.damaged.contains_key(&id));
             }
             assert!(game.run_command(lp, &format!("tp {uuid} 36.5 200 4.5")));
             assert_eq!(game.level_data.game_time, before);

@@ -596,7 +596,6 @@ impl crate::game::ClientGame<'_> {
         // server (ServerboundPlayerCommandPacket START_FALL_FLYING).
         let started_gliding = player.fall_flying && !was_gliding;
         let events = std::mem::take(&mut player.events);
-        self.client.previous_eye = lp.common.pl.eye;
         lp.common.pl.eye += (player.dimensions.eye_height - lp.common.pl.eye) * 0.5;
         for event in events {
             match event {
@@ -859,6 +858,34 @@ impl crate::game::ClientGame<'_> {
     /// turn.
     pub fn tick_remote_entities(&mut self, lp: &mut crate::game::ClientTurn, running: bool) {
         self.tick_remote_entity_turns(lp, running);
+        self.drain_and_compact_replicas(lp);
+    }
+    fn drain_and_compact_replicas(&mut self, lp: &mut crate::game::ClientTurn) {
+        let notices = self
+            .client
+            .replica_store
+            .notices_mut()
+            .drain_released()
+            .len();
+        let departures = self
+            .client
+            .replica_store
+            .departures_mut()
+            .drain_released()
+            .len();
+        let drained = (notices + departures).min(u32::MAX as usize) as u32;
+        if drained == 0 && self.client.compact_churn < 64 {
+            return;
+        }
+        self.client.compact_churn = self.client.compact_churn.saturating_add(drained);
+        if self.client.compact_churn >= 64 && self.client.replica_store.barrier().can_compact() {
+            self.client.compact_churn = 0;
+            let _ = self.client.replica_store.compact();
+            let barrier = self.client.replica_store.barrier();
+            let _ = lp.common.lv.bodies.compact(barrier);
+            let _ = self.client.replicas.compact(barrier);
+            let _ = self.client.display_render.0.compact(barrier);
+        }
     }
     pub(in crate::game::client_side) fn tick_remote_entity_turns(
         &mut self,
@@ -1465,6 +1492,7 @@ impl crate::game::ClientGame<'_> {
                 if m.extra.ints[1] != 0 {
                     m.head_pitch = 0.0;
                     m.previous_head_pitch = 0.0;
+                    base.pitch = 0.0;
                 }
             } else if synced.alive()
                 && !sunrise_sim::mobs::ai::client_body_control(m, &base, synced, &self.mob_rides())
@@ -1522,6 +1550,7 @@ impl crate::game::ClientGame<'_> {
             }
             let section_id = id;
             let section_to = base.position();
+            let sleeping_player = player && m.extra.ints[1] != 0;
             {
                 let mut edit = self.client.replica_store.edit();
                 edit.set_position(ClientOccupant(key), base.position());
@@ -1529,6 +1558,10 @@ impl crate::game::ClientGame<'_> {
                     live.set_velocity(base.velocity);
                     live.set_rotation(base.yaw, base.pitch);
                 }
+            }
+            if sleeping_player && let Some(pose) = self.client.replicas.live_pose_mut(key) {
+                pose.old_pos = section_to;
+                pose.old_pitch = 0.0;
             }
             // The committed body is where the index finds it before any hook reads it; the
             // section events stay at their own turn below.
@@ -1747,7 +1780,11 @@ impl crate::game::ClientGame<'_> {
             self.tick_remote_dragon(lp);
             // A mod's general rows: the non-living interpolation, and no mod code.
             if let Some(r) = self.client.remote.as_mut() {
-                general::tick_remote_general(&mut r.general.rows, &mut self.client.replicas);
+                general::tick_remote_general_in_store(
+                    &mut r.general.rows,
+                    &mut self.client.replicas,
+                    Some(&mut self.client.replica_store),
+                );
             }
             self.tick_remote_armor_stands(lp, |_| true);
             let cart_keys: Vec<EntityKey> = lp
@@ -1927,6 +1964,11 @@ impl crate::game::ClientGame<'_> {
                 if let Some((mut live, _)) = edit.turn_view(key) {
                     live.set_rotation(yaw, pitch);
                 }
+            }
+            if let Some(pose) = self.client.replicas.live_pose_mut(key)
+                && let Some(head) = pose.head_step.as_mut()
+            {
+                pose.head_yaw = head.step(pose.head_yaw);
             }
             // LivingEntity.baseTick's tickEffects.
             super::super::potions::client_tick_effects(

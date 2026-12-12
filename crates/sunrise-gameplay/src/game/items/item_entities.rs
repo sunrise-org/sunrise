@@ -586,7 +586,7 @@ impl crate::game::ServerGame<'_> {
                 orb.in_lava_for_base_tick(
                     state.pos,
                     state.vel,
-                    state.ticks.saturating_sub(1),
+                    state.ticks,
                     &lp.common.lv.world,
                     &self.common.res.motion().fluids,
                     &self.common.loop_context,
@@ -631,15 +631,13 @@ impl crate::game::ServerGame<'_> {
             let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) else {
                 return Ok(());
             };
-            // baseTick already counted this tick and the orb's move counts it once more.
-            let mut orb_ticks = state.ticks.saturating_sub(1);
             let mut orb_base = sunrise_sim::entities::OrbBase {
                 id,
                 pos: &mut state.pos,
                 vel: &mut state.vel,
                 fall_distance: &mut state.fall,
                 fire_ticks: &mut state.fire,
-                tick_count: &mut orb_ticks,
+                tick_count: &mut state.ticks,
             };
             let tick = orb.move_before_fall(
                 motion,
@@ -755,15 +753,13 @@ impl crate::game::ServerGame<'_> {
         let Some(orb) = lp.common.lv.bodies.orbs.get_mut(key) else {
             return Ok(());
         };
-        // baseTick already counted this tick and the orb's move counts it once more.
-        let mut orb_ticks = state.ticks.saturating_sub(1);
         let mut orb_base = sunrise_sim::entities::OrbBase {
             id,
             pos: &mut state.pos,
             vel: &mut state.vel,
             fall_distance: &mut state.fall,
             fire_ticks: &mut state.fire,
-            tick_count: &mut orb_ticks,
+            tick_count: &mut state.ticks,
         };
         let mut bubble_tops = Vec::new();
         let stays = orb.finish_tick(

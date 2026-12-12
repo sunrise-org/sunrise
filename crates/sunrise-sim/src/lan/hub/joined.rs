@@ -22,6 +22,7 @@ impl Hub {
         >,
         players: &mut impl PlayerBodies,
     ) {
+        self.levels[level].store_backed = true;
         if entities.is_empty() {
             return;
         }
@@ -31,6 +32,7 @@ impl Hub {
             order,
             stream,
             rest,
+            true,
             entities,
             entity_attachments,
             players,
@@ -50,20 +52,21 @@ impl Hub {
         if entities.is_empty() {
             return;
         }
-        let mut order = self.levels[level].k9_order.take().unwrap_or_default();
-        let mut stream = std::mem::take(&mut self.levels[level].k9_stream);
+        let mut order = TrackOrder::default();
+        let mut stream = Vec::new();
         let rest = LevelAtRest::assert_at_rest(0).expect("hub level tracker at rest");
+        let include_world = !self.levels[level].store_backed;
+        self.seed_transient_k9_order(level, &mut order, &rest, players, include_world);
         self.note_joined_with_order(
             level,
             &mut order,
             &mut stream,
             &rest,
+            false,
             entities,
             entity_attachments,
             players,
         );
-        self.levels[level].k9_order = Some(order);
-        self.levels[level].k9_stream = stream;
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -73,12 +76,16 @@ impl Hub {
         order: &mut TrackOrder<PlayerBody>,
         stream: &mut Vec<TrackOutput>,
         rest: &LevelAtRest,
+        is_store: bool,
         entities: &[EntityState],
         entity_attachments: Option<
             &crate::fast_hash::FxHashMap<u32, sunrise_mod_runtime::attachments::Attachments>,
         >,
         players: &mut impl PlayerBodies,
     ) {
+        if is_store || !self.levels[level].store_backed {
+            self.apply_pending_k9_removals(level, order, rest);
+        }
         let dimension = self.row(level).key.id();
         let watches = |g: &Guest| g.watches_level(dimension);
         let mut viewer_meta = std::mem::take(&mut self.track_viewer_conns);

@@ -49,7 +49,11 @@ use sunrise_gameplay_common::game::level_sounds_common::LevelSound;
 use sunrise_gameplay_common::projectile_world::ProjWorld;
 use sunrise_sim::health::source_damage_type;
 use sunrise_sim::mobs::{MobRead, MobSyncedRef, MobSyncedWork};
-use sunrise_sim::store::{base::EntityBase, key::EntityKey, occupant::ServerOccupant};
+use sunrise_sim::store::{
+    base::{BaseFlags, EntityBase},
+    key::EntityKey,
+    occupant::ServerOccupant,
+};
 use {
     sunrise_game_data::Result, sunrise_items::items::ItemStack,
     sunrise_level::particle_options::ParticleType, sunrise_sim::entities::arrows::EntityHit,
@@ -220,6 +224,10 @@ impl crate::game::ServerGame<'_> {
         base.velocity = velocity;
         base.yaw = p.yaw;
         base.pitch = p.pitch;
+        base.flags.set(BaseFlags::ON_GROUND, p.ground.on_ground);
+        if let Some(arrow) = p.arrow.as_ref() {
+            base.flags.set(BaseFlags::NO_PHYSICS, arrow.no_physics);
+        }
         let bounds = p.bounds_at(position);
         let key = super::entity_io::admit_loaded_body(
             self,
@@ -725,10 +733,18 @@ impl crate::game::ServerGame<'_> {
                 }
                 Who::Mob(_) => {
                     if let Some((key, ticks)) = mob_fire
-                        && let Some(m) =
-                            lp.common.lv.bodies.mobs.get_mut(key).filter(|m| !m.removed)
+                        && lp
+                            .common
+                            .lv
+                            .bodies
+                            .mobs
+                            .get_mut(key)
+                            .filter(|m| !m.removed)
+                            .map(|m| m.fire_ticks = ticks)
+                            .is_some()
+                        && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
                     {
-                        m.fire_ticks = ticks;
+                        actor.set_fire_ticks(ticks);
                     }
                 }
             }
@@ -6359,10 +6375,18 @@ impl crate::game::ServerGame<'_> {
                                     lp, shot, p, id, 5.0, source, aim,
                                 ) {
                                     self.shot_post_attack(lp, shot, p, who, "minecraft:fireball");
-                                } else if let Some(m) =
-                                    lp.common.lv.bodies.mobs.get_mut(mk).filter(|m| !m.removed)
+                                } else if lp
+                                    .common
+                                    .lv
+                                    .bodies
+                                    .mobs
+                                    .get_mut(mk)
+                                    .filter(|m| !m.removed)
+                                    .map(|m| m.fire_ticks = remaining)
+                                    .is_some()
+                                    && let Some((mut actor, _)) = self.edit_server(lp).turn_view(mk)
                                 {
-                                    m.fire_ticks = remaining;
+                                    actor.set_fire_ticks(remaining);
                                 }
                             } else {
                                 let info = ProjectileHitInfo::from_projectile(
@@ -8908,6 +8932,10 @@ impl crate::game::ServerGame<'_> {
             return Ok(());
         }
         crate::game::record_turn!(lp.common.lv.dim(), pid, p.entity_type(), None);
+        if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
+            let tick_count = actor.tick_count_mut();
+            *tick_count = tick_count.wrapping_add(1);
+        }
         let section_from = pos;
         let before = (self.native_hears_impacts() && !p.stuck).then(|| ProjectileSnapshot {
             key,
@@ -9266,7 +9294,19 @@ impl crate::game::ServerGame<'_> {
         random: &sunrise_core::random::EntityRandom,
         p: &Projectile,
     ) {
-        self.commit_projectile_motion(lp, key, pos, vel, (p.yaw, p.pitch));
+        let mut edit = self.edit_server(lp);
+        let _ = edit.set_position(ServerOccupant::Entity(key), pos);
+        if let Some((mut actor, _)) = edit.turn_view(key) {
+            actor.set_velocity(vel);
+            actor.set_rotation(p.yaw, p.pitch);
+            actor.set_on_ground(p.ground.on_ground);
+            if let Some(arrow) = p.arrow.as_ref() {
+                actor
+                    .flags_mut()
+                    .set(BaseFlags::NO_PHYSICS, arrow.no_physics);
+            }
+        }
+        drop(edit);
         self.commit_projectile_random(lp, key, random);
     }
 

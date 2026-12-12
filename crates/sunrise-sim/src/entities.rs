@@ -2253,10 +2253,6 @@ pub struct ArmorStand {
     /// `DATA_HEAD_POSE` to `DATA_RIGHT_LEG_POSE`: head, body, left arm, right
     /// arm, left leg, right leg, in degrees (`POSE_KEYS` order).
     pub pose: [[f32; 3]; 6],
-    /// `Entity.vehicle` on a server's client (`SetPassengers`): the mob it
-    /// rides, which seats it every tick (`positionRider`), as NPC plugins hang
-    /// a second name over a player's head.
-    pub vehicle: Option<u32>,
     /// `ArmorStand.disabledSlots`: bit `filterFlag` locks a slot, bit
     /// `filterFlag + 8` takes from it and bit `filterFlag + 16` puts into it.
     pub disabled_slots: i32,
@@ -2526,7 +2522,6 @@ impl ArmorStand {
                 name_visible: false,
                 last_hit: i64::MIN / 2,
                 pose: Self::DEFAULT_POSE,
-                vehicle: None,
                 disabled_slots: 0,
                 enchantment_block: None,
                 enchantment_equipment: Default::default(),

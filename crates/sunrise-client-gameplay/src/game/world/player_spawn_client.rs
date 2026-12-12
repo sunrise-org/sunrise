@@ -32,7 +32,6 @@ impl crate::game::ClientGame<'_> {
         self.client.sway = Default::default();
         self.apply_equipment(lp);
         lp.common.pl.eye = 1.62;
-        self.client.previous_eye = 1.62;
         self.common.clock.reset();
         self.capture_loaded_world(lp);
     }

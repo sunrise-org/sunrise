@@ -9,7 +9,7 @@ use super::ownership::{
 use crate::lan::playerdata;
 use smallvec::SmallVec;
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     fs::{self, File, OpenOptions},
     io::{self, Seek, SeekFrom, Write},
     path::{Path, PathBuf},
@@ -27,6 +27,7 @@ const MAX_RECORD: usize = 1 << 24;
 const FORCE_ATTEMPTS: u32 = 3;
 const COMPACT_AT: u64 = 1 << 20;
 const NO_DIGEST: [u8; 16] = [0; 16];
+const MAX_RETAINED_OUTCOMES: usize = 256;
 
 fn invalid(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
@@ -1432,7 +1433,7 @@ pub struct WorldOwnership {
     log: OwnershipLog,
     authority: OwnershipAuthority,
     unretired: BTreeSet<CommitId>, // LOOKUP
-    outcomes: Vec<WriteOutcome>,
+    outcomes: VecDeque<WriteOutcome>,
     // Bumped whenever a region header is installed through a handle other than its cached one.
     region_epochs: BTreeMap<PhysicalSaveFile, u64>, // LOOKUP
     // Records a group commit fenced and decides with this lock released; nobody else reconciles them meanwhile.
@@ -1469,7 +1470,7 @@ impl WorldOwnership {
             log,
             authority,
             unretired,
-            outcomes: Vec::new(),
+            outcomes: VecDeque::new(),
             region_epochs: BTreeMap::new(),
             in_flight: BTreeSet::new(),
             published: Arc::new(Condvar::new()),
@@ -1678,9 +1679,9 @@ impl WorldOwnership {
         }
     }
 
-    /// The outcomes posted since the last drain, one per publication request.
+    /// The outcomes posted since the last drain, bounded to the most recent entries.
     pub fn drain_outcomes(&mut self) -> Vec<WriteOutcome> {
-        std::mem::take(&mut self.outcomes)
+        Vec::from(std::mem::take(&mut self.outcomes))
     }
 
     /// Runs a tree operation on the authority and makes the log entries it queued durable.
@@ -1707,8 +1708,15 @@ impl WorldOwnership {
         Ok(())
     }
 
+    fn push_outcome(&mut self, outcome: WriteOutcome) {
+        if self.outcomes.len() >= MAX_RETAINED_OUTCOMES {
+            self.outcomes.pop_front();
+        }
+        self.outcomes.push_back(outcome);
+    }
+
     fn post(&mut self, published: Published) -> Published {
-        self.outcomes.push(published.outcome.clone());
+        self.push_outcome(published.outcome.clone());
         published
     }
 
@@ -2387,7 +2395,7 @@ impl WorldOwnership {
         }
         for entry in group.iter() {
             if let GroupState::Done(published) = &entry.state {
-                self.outcomes.push(published.outcome.clone());
+                self.push_outcome(published.outcome.clone());
             }
         }
     }

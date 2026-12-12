@@ -285,8 +285,23 @@ impl crate::game::ClientGame<'_> {
             if self.hides_as_camera(lp, id) {
                 continue;
             }
-            let p =
-                f.model_origin(position, alpha, |state, x, z| tables.offset(state, x, z)) - camera;
+            let previous = self
+                .client
+                .replicas
+                .live_pose(key)
+                .map_or(position, |pose| pose.old_pos);
+            let [dx, dy, dz] = tables
+                .offset(
+                    f.state,
+                    position.x.floor() as i32,
+                    position.z.floor() as i32,
+                )
+                .unwrap_or([0.0; 3]);
+            let p = glam::DVec3::new(
+                previous.x + (position.x - previous.x) * alpha - 0.5 + dx,
+                previous.y + (position.y - previous.y) * alpha + dy,
+                previous.z + (position.z - previous.z) * alpha - 0.5 + dz,
+            ) - camera;
             let o = p.as_vec3();
             // Only rear-origin models pay for the envelope/depth check before full frustum culling.
             if falling_forward.dot(o) < 0.0
@@ -327,7 +342,7 @@ impl crate::game::ClientGame<'_> {
             let Some((_, tint)) = self.falling_block_face_sprite(f.state) else {
                 continue;
             };
-            let (age, rotation, previous) = (f.age, f.rotation, f.previous);
+            let (age, rotation) = (f.age, f.rotation);
             self.run_stock_render_state_modifiers(lp, "minecraft:falling_block", id, || {
                 let partial = alpha as f32;
                 let at = [
@@ -904,7 +919,12 @@ impl crate::game::ClientGame<'_> {
                         if self.hides_as_camera(lp, id) {
                             return None;
                         }
-                        let (p, q) = (o.previous, base.position());
+                        let q = base.position();
+                        let p = self
+                            .client
+                            .replicas
+                            .live_pose(key)
+                            .map_or(q, |pose| pose.old_pos);
                         let at = [
                             p.x + (q.x - p.x) * alpha,
                             p.y + (q.y - p.y) * alpha,
@@ -1106,12 +1126,18 @@ impl crate::game::ClientGame<'_> {
                 Some((p, p, item.0, item.1))
             }));
             let orb = sunrise_client::shadows::shadow_params("minecraft:experience_orb");
-            casters.extend(lp.common.lv.bodies.orbs.iter().filter_map(|(key, o)| {
+            casters.extend(lp.common.lv.bodies.orbs.iter().filter_map(|(key, _)| {
                 let base = self.client.replica_store.base(key)?;
                 if self.hides_as_camera(lp, base.id.get()) {
                     return None;
                 }
-                let p = lerp(o.previous, base.position());
+                let q = base.position();
+                let old_pos = self
+                    .client
+                    .replicas
+                    .live_pose(key)
+                    .map_or(q, |pose| pose.old_pos);
+                let p = lerp(old_pos, q);
                 Some((p, p, orb.0, orb.1))
             }));
             // Text, block and item displays: same visibility gate, per-entity partial tick,

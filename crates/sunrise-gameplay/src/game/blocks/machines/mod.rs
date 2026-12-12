@@ -1036,6 +1036,7 @@ impl ServerGame<'_> {
                     if let Some(item) = lp.common.lv.bodies.items.get_mut(entity) {
                         item.stack = rest;
                     }
+                    self.sync_item_slots(lp, entity, true);
                 }
             }
         }
@@ -1914,6 +1915,7 @@ impl ServerGame<'_> {
                     if let Some(item) = lp.common.lv.bodies.items.get_mut(entity) {
                         item.stack = rest;
                     }
+                    self.sync_item_slots(lp, entity, true);
                 }
             }
         }

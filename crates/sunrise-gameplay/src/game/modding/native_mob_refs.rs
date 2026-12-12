@@ -616,13 +616,19 @@ impl crate::game::ServerGame<'_> {
                         .is_some(),
                 }
             }
-            Some(Target::Dragon(_)) => self
-                .native_dragon_mut(lp, mob.entity())
-                .map(|d| match flag {
-                    MobFlag::Aggressive => d.aggressive = value,
+            Some(Target::Dragon(_)) => {
+                let Some(d) = self.native_dragon_mut(lp, mob.entity()) else {
+                    return false;
+                };
+                match flag {
+                    MobFlag::Aggressive => {
+                        d.aggressive = value;
+                        self.sync_dragon_synced(lp);
+                    }
                     MobFlag::Persistent => d.persistent = value,
-                })
-                .is_some(),
+                }
+                true
+            }
             _ => false,
         }
     }
@@ -674,7 +680,10 @@ impl crate::game::ServerGame<'_> {
         let Some(Target::Mob(id)) = self.native_entity_target(lp, mob.entity()) else {
             return false;
         };
-        let Some(mob) = mob_body_mut(lp, id).filter(|m| !m.removed) else {
+        let Some(key) = mob_key(lp, id) else {
+            return false;
+        };
+        let Some(mob) = lp.common.lv.bodies.mobs.get_mut(key).filter(|m| !m.removed) else {
             return false;
         };
         if !mob.is_tamable_animal() {
@@ -682,6 +691,7 @@ impl crate::game::ServerGame<'_> {
         }
         mob.extra.sitting_pose = sitting;
         mob.needs_sync = true;
+        self.sync_and_drain_mob(lp, key);
         true
     }
 

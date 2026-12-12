@@ -118,6 +118,36 @@ pub fn falling_block_to_nbt(
     rotation: [f32; 2],
     uuid: [i32; 4],
 ) -> Tag {
+    falling_block_to_nbt_with_no_gravity(
+        state,
+        position,
+        motion,
+        time,
+        drop_item,
+        damage,
+        fall_distance,
+        on_ground,
+        rotation,
+        uuid,
+        false,
+    )
+}
+
+/// `falling_block_to_nbt` with an explicit live `NoGravity` flag.
+#[allow(clippy::too_many_arguments)]
+pub fn falling_block_to_nbt_with_no_gravity(
+    state: Tag,
+    position: Vec3,
+    motion: Vec3,
+    time: i32,
+    drop_item: bool,
+    damage: crate::falling_block::Damage,
+    fall_distance: f64,
+    on_ground: bool,
+    rotation: [f32; 2],
+    uuid: [i32; 4],
+    no_gravity: bool,
+) -> Tag {
     let base = Base {
         id: "minecraft:falling_block",
         uuid,
@@ -138,6 +168,7 @@ pub fn falling_block_to_nbt(
         };
         FallingBlockCodec::write_fields(&fields, map);
     }
+    super::tnt_nbt::set_no_gravity_tag(&mut tag, no_gravity);
     tag
 }
 /// (block state tag, position, motion, time, fall distance)

@@ -35,28 +35,6 @@ pub(in crate::game) enum RideVeto {
     Veto,
 }
 
-/// What a committed transition publishes, in the order vanilla raises it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::game) enum RideNotice {
-    Started {
-        level: LevelInstance,
-        rider: ActorRef,
-        vehicle: ActorRef,
-        seat: u16,
-    },
-    Stopped {
-        level: LevelInstance,
-        rider: ActorRef,
-        vehicle: ActorRef,
-        seat: u16,
-    },
-    JumpLatched {
-        level: LevelInstance,
-        vehicle: ActorRef,
-        power: u8,
-    },
-}
-
 /// The entity type of an occupant still admitted in `store`; players are `vt::PLAYER`.
 pub(in crate::game) fn occupant_kind(
     store: &StoreView<'_, ServerOccupant>,
@@ -417,7 +395,6 @@ pub(in crate::game) trait RideTransitionHost {
         vehicle: ServerOccupant,
         rider: ServerOccupant,
     );
-    fn queue_notice(&mut self, notice: RideNotice);
 }
 
 fn resolve_pair<H: RideTransitionHost + ?Sized>(
@@ -450,7 +427,7 @@ fn check_not_riding<H: RideTransitionHost + ?Sized>(
     }
 }
 
-/// Vanilla `startRiding`: checks, mount veto, re-resolve and recheck, stop any previous ride, attach, notice.
+/// Vanilla `startRiding`: checks, mount veto, re-resolve and recheck, stop any previous ride, attach.
 pub(in crate::game) fn ride_start<H: RideTransitionHost + ?Sized>(
     host: &mut H,
     rider: ActorRef,
@@ -475,12 +452,6 @@ pub(in crate::game) fn ride_start<H: RideTransitionHost + ?Sized>(
     };
     let seat = host.edit_start_riding(r.level, r.at, v.at, force)?;
     host.persisted_owner_changed(r.level, v.at, r.at);
-    host.queue_notice(RideNotice::Started {
-        level: r.level,
-        rider,
-        vehicle,
-        seat,
-    });
     Ok(seat)
 }
 
@@ -508,16 +479,10 @@ pub(in crate::game) fn ride_stop<H: RideTransitionHost + ?Sized>(
     {
         return Ok(false);
     }
-    let Some((left, seat)) = host.edit_stop_riding(r.level, r.at) else {
+    let Some((left, _)) = host.edit_stop_riding(r.level, r.at) else {
         return Ok(false);
     };
     host.persisted_owner_changed(r.level, left, r.at);
-    host.queue_notice(RideNotice::Stopped {
-        level: r.level,
-        rider,
-        vehicle,
-        seat,
-    });
     Ok(true)
 }
 
@@ -553,15 +518,7 @@ pub(in crate::game) fn ride_input<H: RideTransitionHost + ?Sized>(
     let Ok((r, v)) = resolve_pair(host, rider, vehicle) else {
         return false;
     };
-    if !host.edit_latch_jump(r.level, r.at, v.at, jump_power) {
-        return false;
-    }
-    host.queue_notice(RideNotice::JumpLatched {
-        level: v.level,
-        vehicle,
-        power: jump_power,
-    });
-    true
+    host.edit_latch_jump(r.level, r.at, v.at, jump_power)
 }
 
 /// The vehicle's turn consumes its latched jump once.

@@ -238,9 +238,15 @@ impl crate::game::ClientGame<'_> {
                     .dragons
                     .iter()
                     .next()
-                    .is_none_or(|(_, d)| {
+                    .filter(|&(key, _)| {
+                        !self.client.replica_store.view().body(key).is_some_and(
+                            sunrise_sim::store::entity_store::FamilyBody::is_dead_or_dying,
+                        )
+                    })
+                    .and_then(|(key, _)| self.client.replicas.wire_of_key(key))
+                    .is_none_or(|wire| {
                         sunrise_gameplay_common::game::dragon_common::dragon_part_index(
-                            d.id,
+                            wire.get(),
                             entity.id().get(),
                         )
                         .is_none()
@@ -392,8 +398,18 @@ impl crate::game::ClientGame<'_> {
             Target::Crystal(id) => self.client_pick_at(&bodies.crystals, id),
             Target::Dragon(id) => self.client_pick_at(&bodies.dragons, id),
             Target::Cushion(id) => self.client_pick_at(&bodies.cushions, id),
-            Target::DragonPart(id) => bodies.dragons.iter().next().and_then(|(_, d)| {
-                let i = sunrise_gameplay_common::game::dragon_common::dragon_part_index(d.id, id)?;
+            Target::DragonPart(id) => bodies.dragons.iter().next().and_then(|(key, d)| {
+                if self
+                    .client
+                    .replica_store
+                    .view()
+                    .body(key)
+                    .is_some_and(sunrise_sim::store::entity_store::FamilyBody::is_dead_or_dying)
+                {
+                    return None;
+                }
+                let wire = self.client.replicas.wire_of_key(key)?.get();
+                let i = sunrise_gameplay_common::game::dragon_common::dragon_part_index(wire, id)?;
                 let p = d.parts[i].0;
                 Some([p.x, p.y, p.z])
             }),
@@ -490,8 +506,8 @@ impl crate::game::ClientGame<'_> {
                 .client_pick_turn(&bodies.fangs, id)
                 .map_or([0.0; 2], |[yaw, _]| [yaw, saved_rotation(id)[1]]),
             Target::Crystal(id) => self
-                .client_pick_body(&bodies.crystals, id)
-                .map_or([0.0; 2], |(_, c)| c.rotation),
+                .client_pick_turn(&bodies.crystals, id)
+                .unwrap_or([0.0; 2]),
             Target::Cloud(id) => saved_rotation(id),
             Target::Bolt(id) => self.client_pick_turn(&bodies.bolts, id).unwrap_or([0.0; 2]),
             Target::Dragon(id) => self

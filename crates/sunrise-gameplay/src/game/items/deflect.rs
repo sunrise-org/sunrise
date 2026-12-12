@@ -11,7 +11,7 @@ use sunrise_sim::{
     mobs::Who,
     projectiles::{Projectile, ProjectileKind, Turn},
     store::{
-        base::{SHARED_FLAG_ON_FIRE, u128_to_uuid, uuid_to_u128},
+        base::{BaseFlags, SHARED_FLAG_ON_FIRE, u128_to_uuid, uuid_to_u128},
         classes_generated::{
             AbstractArrowC, ArrowC, ClassId, EntityC, FireballC, ThrowableItemProjectileC,
             WitherSkullC, kind_spec,
@@ -345,6 +345,11 @@ impl ServerGame<'_> {
         let assign = stack.map(|stack| self.display_item_assign(&stack));
         let at = ServerOccupant::Entity(key);
         self.edit_server_with_bodies(lp, |edit, bodies| {
+            if let Some(a) = arrow
+                && let Some((mut actor, _)) = edit.turn_view(key)
+            {
+                actor.flags_mut().set(BaseFlags::NO_PHYSICS, a.no_physics);
+            }
             if let Some(mut synced) = edit.synced(at) {
                 if let Some(mut view) = synced.view::<EntityC>() {
                     let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);

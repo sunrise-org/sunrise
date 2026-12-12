@@ -72,6 +72,7 @@ impl crate::game::ServerGame<'_> {
         };
         d.set_native_phase(phase);
         self.end_dragon_flame(lp);
+        self.sync_dragon_synced(lp);
         true
     }
 

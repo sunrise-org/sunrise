@@ -41,7 +41,7 @@ use sunrise_gameplay_common::game::dragon_common::{
     breath_expired, dragon_part_id,
 };
 use sunrise_sim::store::{
-    base::{DEFAULT_MAX_AIR, EntityBase, RemovalReason},
+    base::{BaseFlags, DEFAULT_MAX_AIR, EntityBase, RemovalReason},
     cold::ColdBase,
     entity_store::FamilyBody,
     key::EntityKey,
@@ -1417,13 +1417,18 @@ impl crate::game::ServerGame<'_> {
         uuid: [i32; 4],
     ) -> Option<EntityKey> {
         let kind = sunrise_sim::lan::track::settings::kind_by_name("minecraft:end_crystal")?;
-        let base = EntityBase::new(
+        let mut base = EntityBase::new(
             EntityId::new(crystal.id)?,
             kind,
             uuid,
             crystal.position,
             DEFAULT_MAX_AIR,
         );
+        base.yaw = crystal.rotation[0];
+        base.pitch = crystal.rotation[1];
+        base.fire_ticks = crystal.fire;
+        base.fall_distance = crystal.fall.1;
+        base.flags.set(BaseFlags::ON_GROUND, crystal.fall.0);
         let bounds = crystal.bounds();
         let key = crate::game::server_side::entity_io::admit_loaded_body(
             self,
@@ -1512,6 +1517,17 @@ impl crate::game::ServerGame<'_> {
         crystal.time += 1;
         let p = crystal.position;
         self.crystal_block_effects(lp, key);
+        if let Some((on_ground, fall_distance)) =
+            lp.common.lv.bodies.crystals.get(key).map(|c| c.fall)
+            && lp.common.lv.store.base(key).is_some_and(|b| {
+                b.flags.contains(BaseFlags::ON_GROUND) != on_ground
+                    || b.fall_distance != fall_distance
+            })
+            && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+        {
+            actor.set_on_ground(on_ground);
+            actor.set_fall_distance(fall_distance);
+        }
         let b = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
         if let Some(fire) = fire
             && self
@@ -2253,6 +2269,7 @@ impl crate::game::ServerGame<'_> {
             resistance: self.dragon_knockback_resistance(lp),
         });
         let dim = lp.common.lv.dim();
+        self.pull_dragon_random(lp);
         let (id, DragonHurt { hurt, lethal }) = {
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             let Some(d) = dragon_in_mut(&mut lp.common.lv.bodies) else {
@@ -2290,7 +2307,20 @@ impl crate::game::ServerGame<'_> {
             }
             (id, outcome)
         };
+        self.push_dragon_random(lp);
         let key = dragon_key(lp);
+        if let Some(key) = key
+            && let Some(velocity) = dragon_ref(lp).map(|d| d.velocity)
+            && lp
+                .common
+                .lv
+                .store
+                .base(key)
+                .is_some_and(|b| b.velocity != velocity)
+            && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+        {
+            actor.set_velocity(velocity);
+        }
         let same_dragon = |game: &Self, lp: &crate::game::server_side::ServerTurn| {
             lp.common.lv.dim() == dim
                 && !game.target_removed(lp, &Target::Dragon(id))
@@ -3075,6 +3105,7 @@ impl crate::game::ServerGame<'_> {
         let target_dead = dragon_ref(lp)
             .and_then(|d| d.last_hurt_mob)
             .is_some_and(|(id, _)| !self.last_hurt_target_alive(lp, id));
+        self.pull_dragon_random(lp);
         let Some(d) = dragon_mut(lp) else {
             return;
         };
@@ -3153,6 +3184,7 @@ impl crate::game::ServerGame<'_> {
         // else moves it (no flight history, phase, steering or parts).
         if d.no_ai {
             d.flap = 0.5;
+            self.sync_dragon_pose(lp);
             return;
         }
         d.record();
@@ -3578,11 +3610,10 @@ impl crate::game::ServerGame<'_> {
                 data: Some(ParticleData::Scalar(1.0)),
             }),
             Some(potion) => match &potion.custom_particle {
-                Some(custom) => self
-                    .server
-                    .lan
-                    .as_ref()
-                    .and_then(|host| host.hub.particle(&custom.options, None)),
+                Some(custom) => match self.server.lan.as_ref() {
+                    Some(host) => host.hub.particle(&custom.options, None),
+                    None => self.encode_cloud_particle_without_lan(&custom.options),
+                },
                 None => Some(Particle {
                     id: ENTITY_EFFECT_PARTICLE_ID,
                     data: Some(ParticleData::Color((potion.color | 0xFF00_0000) as i32)),
@@ -3608,6 +3639,121 @@ impl crate::game::ServerGame<'_> {
                 );
             }
         });
+    }
+
+    /// Encodes a cloud's `ParticleOptions` from built-in registries when `self.server.lan` is not up yet.
+    fn encode_cloud_particle_without_lan(
+        &self,
+        options: &sunrise_level::particle_options::ParticleOptions,
+    ) -> Option<sunrise_protocol::entity_data::Particle> {
+        use sunrise_level::particle_options::ParticleType as T;
+        use sunrise_protocol::entity_data::{MOD_PARTICLE_ID, Particle, ParticleData};
+        if let Some(name) = &options.mod_particle {
+            let bytes = if let Some((value, _)) = &options.typed_particle {
+                match mod_api::__private::encode_particle_stream(
+                    value,
+                    sunrise_protocol::frame::MAX_UNCOMPRESSED,
+                ) {
+                    Ok(bytes) => bytes,
+                    Err(error) => {
+                        log::warn!("Cannot encode particle {name}: {error}");
+                        return None;
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            return Some(Particle {
+                id: MOD_PARTICLE_ID,
+                data: Some(ParticleData::Mod {
+                    name: name.to_string(),
+                    options: bytes,
+                }),
+            });
+        }
+        let builtin = sunrise_gameplay_common::game::villager_client::builtin_registries(
+            &self.common.options.resources,
+        )?;
+        let particles = builtin.get("minecraft:particle_type")?;
+        let id = {
+            const PREFIX: &[u8] = b"minecraft:";
+            let path = options.ty.name();
+            let mut buf = [0u8; 96];
+            let total = PREFIX.len() + path.len();
+            if total <= buf.len() {
+                buf[..PREFIX.len()].copy_from_slice(PREFIX);
+                buf[PREFIX.len()..total].copy_from_slice(path.as_bytes());
+                std::str::from_utf8(&buf[..total])
+                    .ok()
+                    .and_then(|full| particles.id(full))?
+            } else {
+                particles.id(&format!("minecraft:{path}"))?
+            }
+        };
+        let rgb_int = |c: [f32; 3]| {
+            let b = |v: f32| sunrise_core::jmath::round_f32(v.clamp(0.0, 1.0) * 255.0) & 255;
+            (b(c[0]) << 16) | (b(c[1]) << 8) | b(c[2])
+        };
+        let c = options.color;
+        let rgb = rgb_int([c[0], c[1], c[2]]);
+        let data = match options.ty {
+            T::Block
+            | T::BlockMarker
+            | T::FallingDust
+            | T::DustPillar
+            | T::BlockCrumble
+            | T::Trail => return None,
+            T::Dust => Some(ParticleData::ColorScale(rgb, options.scale)),
+            T::DustColorTransition => Some(ParticleData::ColorScale2(
+                rgb,
+                rgb_int(options.to_color),
+                options.scale,
+            )),
+            T::Effect | T::InstantEffect => Some(ParticleData::ColorPower(rgb, options.scale)),
+            T::EntityEffect | T::TintedLeaves | T::Flash => Some(ParticleData::Color(
+                (sunrise_core::jmath::round_f32(c[3].clamp(0.0, 1.0) * 255.0) << 24) | rgb,
+            )),
+            T::DragonBreath | T::SculkCharge => Some(ParticleData::Scalar(options.scale)),
+            T::Shriek => Some(ParticleData::Delay(options.scale as i32)),
+            T::Geyser | T::GeyserPlume => Some(ParticleData::Geyser(options.geyser?.0)),
+            T::GeyserBase | T::GeyserPoof => {
+                let (water_blocks, burst_impulse_base) = options.geyser?;
+                Some(ParticleData::GeyserBase(water_blocks, burst_impulse_base))
+            }
+            T::Vibration => {
+                use mod_api::PositionSource;
+                use sunrise_protocol::entity_data::PositionSource as NetworkPositionSource;
+                let (source, _, ticks) = options.vibration.as_ref()?;
+                let source = match source {
+                    PositionSource::Block(pos) => NetworkPositionSource::Block(*pos),
+                    PositionSource::Entity { id, y_offset } => NetworkPositionSource::Entity {
+                        id: *id,
+                        y_offset: *y_offset,
+                    },
+                    _ => return None,
+                };
+                Some(ParticleData::Vibration {
+                    source,
+                    ticks: *ticks,
+                })
+            }
+            T::Item => {
+                let stack = options.item_stack.as_ref()?;
+                let wire = sunrise_sim::item_sync::net_stack::stack_to_network(
+                    |name| {
+                        builtin
+                            .get("minecraft:item")
+                            .and_then(|r| r.id(name))
+                            .unwrap_or(0)
+                    },
+                    |registry, name| builtin.get(registry).and_then(|r| r.id(name)),
+                    &Some(stack.clone()),
+                )?;
+                Some(ParticleData::Item(wire))
+            }
+            _ => None,
+        };
+        Some(Particle { id, data })
     }
     /// Takes a breath cloud out of the store; its body column entry is already gone or follows.
     fn discard_breath_cloud(
@@ -4131,84 +4277,13 @@ impl crate::game::ServerGame<'_> {
                 d.velocity.y + push[1],
                 d.velocity.z + push[2],
             );
+            let velocity = d.velocity;
+            if let Some(key) = dragon_key(lp)
+                && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+            {
+                actor.set_velocity(velocity);
+            }
         }
-    }
-}
-impl crate::game::ServerGame<'_> {
-    /// The dragon as guests track it (`EnderDragon.getAddEntityPacket` and
-    /// the synched data that differs from the defaults: its health, defined
-    /// as 1, and `DATA_PHASE`, defined as hovering). Vanilla pairs it with no
-    /// attribute instances.
-    pub fn lan_dragon_state(
-        &self,
-        lp: &crate::game::server_side::ServerTurn,
-    ) -> Option<sunrise_sim::lan::entity::EntityState> {
-        use sunrise_protocol::entity_data::{Value, serializer};
-        use sunrise_sim::lan::track::{DataEntry, PairingSnapshot};
-        let d = dragon_ref(lp).filter(|d| d.id != 0)?;
-        let mut meta = Vec::new();
-        let health = d.health.max(0.0);
-        if health != 1.0 {
-            meta.push(DataEntry {
-                index: 9,
-                serializer: serializer::FLOAT,
-                value: Value::Float(health),
-            });
-        }
-        // Mob.DATA_MOB_FLAGS_ID: NoAI bit 0, LeftHanded bit 1, aggressive bit 2,
-        // in one entry (two pushes on index 15 would overwrite each other).
-        meta.extend(
-            sunrise_gameplay_common::game::dragon_common::mob_flags_meta(d).map(
-                |(index, serializer, value)| DataEntry {
-                    index,
-                    serializer,
-                    value,
-                },
-            ),
-        );
-        let phase = d.phase.id();
-        if phase != 10 {
-            meta.push(DataEntry {
-                index: 16,
-                serializer: serializer::INT,
-                value: Value::Int(phase),
-            });
-        }
-        Some(sunrise_sim::lan::entity::EntityState {
-            id: d.id as i32,
-            uuid: super::lan::entity_uuid(d.id),
-            kind: mod_api::__private::entity_types::ENDER_DRAGON,
-            custom_kind: None,
-            position: [d.position.x, d.position.y, d.position.z],
-            yaw: d.yaw,
-            pitch: 0.0,
-            head_yaw: d.yaw,
-            on_ground: false,
-            velocity: [d.velocity.x, d.velocity.y, d.velocity.z],
-            minecart_steps: None,
-            data: 0,
-            pairing_meta: Some(PairingSnapshot::new(meta.clone())),
-            dirty_meta: meta,
-            dirty_attributes: Vec::new(),
-            equipment: Vec::new(),
-            attributes: Vec::new(),
-            precise: false,
-            sync_when_precise: false,
-            acceleration: None,
-            vertical_collision: false,
-            horizontal_collision: false,
-            needs_sync: false,
-            sync_position: false,
-            sync_velocity: false,
-            stepped: true,
-            idle: false,
-            bare: false,
-            leash: None,
-            spectator: false,
-            watching: false,
-            hidden: None,
-            general: None,
-        })
     }
 }
 impl crate::game::ServerGame<'_> {
@@ -4994,11 +5069,13 @@ impl crate::game::ServerGame<'_> {
         lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
     ) -> bool {
+        self.pull_dragon_random(lp);
         let Some(d) = dragon_mut(lp).filter(|d| d.id == id) else {
             return false;
         };
         let at = [d.position.x, d.position.y, d.position.z];
         let pitch = (d.random.next_float() - d.random.next_float()) * 0.2 + 1.0;
+        self.push_dragon_random(lp);
         self.server_play_sound("minecraft:entity.ender_dragon.ambient", at, 5.0, pitch);
         true
     }

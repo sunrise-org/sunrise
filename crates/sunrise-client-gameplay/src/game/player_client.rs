@@ -644,6 +644,40 @@ impl crate::game::ClientGame<'_> {
         best
     }
 
+    fn client_special_targets(&self, lp: &crate::game::ClientTurn) -> Vec<(u32, Aabb)> {
+        let view = self.client.replica_store.view();
+        let mut out = Vec::new();
+        for (key, c) in lp.common.lv.bodies.crystals.iter() {
+            let Some(wire) = self.client.replicas.wire_of_key(key) else {
+                continue;
+            };
+            let Some(base) = view.base(key) else {
+                continue;
+            };
+            let p = base.position();
+            let vanilla = Aabb::new(
+                Vec3::new(p.x - 1.0, p.y, p.z - 1.0),
+                Vec3::new(p.x + 1.0, p.y + 2.0, p.z + 1.0),
+            );
+            let bounds = sunrise_sim::pose::SizeAnswer::sized_box(
+                c.size_answer,
+                sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS,
+                p,
+                vanilla,
+            );
+            out.push((wire.get(), bounds));
+        }
+        if let Some(boxes) = self
+            .common
+            .dragon_part_boxes_in(&lp.common, &self.client.replica_store)
+        {
+            for (i, part) in boxes.into_iter().enumerate() {
+                out.push((SPECIAL + i as u32, part));
+            }
+        }
+        out
+    }
+
     pub(in crate::game) fn client_dragon_hit(
         &self,
         lp: &mut crate::game::ClientTurn,
@@ -652,18 +686,23 @@ impl crate::game::ClientGame<'_> {
             let (entity, distance, _) = hit?;
             let id = entity.id().get();
             if let Some((dragon_key, _)) = lp.common.lv.bodies.dragons.iter().next()
-                && let Some(dragon_id) = self
+                && !self
                     .client
                     .replica_store
-                    .base(dragon_key)
-                    .map(|base| base.id.get())
+                    .view()
+                    .body(dragon_key)
+                    .is_some_and(sunrise_sim::store::entity_store::FamilyBody::is_dead_or_dying)
+                && let Some(dragon_id) = self
+                    .client
+                    .replicas
+                    .wire_of_key(dragon_key)
+                    .map(EntityId::get)
                 && let Some(part) = dragon_part_index(dragon_id, id)
             {
                 return Some((SPECIAL + part as u32, distance));
             }
             return self
-                .common
-                .special_targets(&lp.common)
+                .client_special_targets(lp)
                 .into_iter()
                 .any(|(special, _)| special == id)
                 .then_some((id, distance));
@@ -673,7 +712,7 @@ impl crate::game::ClientGame<'_> {
         let (from, to) = pick_ray_segment(eye, dir, reach);
         let mut pick = PickAccumulator::new(reach * reach);
         let mut best = None;
-        for (id, b) in self.common.special_targets(&lp.common) {
+        for (id, b) in self.client_special_targets(lp) {
             if pick.consider_box(lp, self, id, from, to, b) {
                 best = Some((id, pick.hovered.unwrap().distance_sq.sqrt()));
             }
@@ -816,8 +855,22 @@ impl crate::game::ClientGame<'_> {
             Target::Painting(id) => bodies.paintings.get(key(id)?).map(|e| visit(e)),
             Target::Boat(id) => based!(bodies.boats, id),
             Target::Cart(id) => based!(bodies.carts, id),
-            Target::Crystal(id) => bodies.crystals.get(key(id)?).map(|e| visit(e)),
-            Target::Dragon(id) => bodies.dragons.get(key(id)?).map(|e| visit(e)),
+            Target::Crystal(id) => {
+                let key = key(id)?;
+                let base = self.client.replica_store.view().base(key)?;
+                bodies
+                    .crystals
+                    .get(key)
+                    .map(|c| visit(&ClientCrystalProjection(c, base)))
+            }
+            Target::Dragon(id) => {
+                let key = key(id)?;
+                let base = self.client.replica_store.view().base(key)?;
+                bodies
+                    .dragons
+                    .contains(key)
+                    .then(|| visit(&ClientDragonProjection(base)))
+            }
             Target::Cushion(id) => based!(bodies.cushions, id),
             Target::Tnt(id) => based!(bodies.tnts, id),
             Target::Falling(id) => based!(bodies.falling, id),
@@ -842,7 +895,16 @@ impl crate::game::ClientGame<'_> {
             }
             Target::DragonPart(id) => {
                 let (key, dragon) = bodies.dragons.iter().next()?;
-                let dragon_id = self.client.replica_store.base(key)?.id.get();
+                if self
+                    .client
+                    .replica_store
+                    .view()
+                    .body(key)
+                    .is_some_and(sunrise_sim::store::entity_store::FamilyBody::is_dead_or_dying)
+                {
+                    return None;
+                }
+                let dragon_id = self.client.replicas.wire_of_key(key)?.get();
                 let part = dragon_part_index(dragon_id, id)?;
                 Some(visit(&DragonPartRef::new(id, dragon, part)))
             }
@@ -949,6 +1011,53 @@ impl crate::game::ClientGame<'_> {
 
     pub(in crate::game) fn client_has_remote_text_display(&self, id: i32) -> bool {
         self.has_display(id)
+    }
+}
+
+/// A client crystal replica projected from its canonical store base.
+struct ClientCrystalProjection<'a>(
+    &'a sunrise_gameplay_common::game::dragon_common::Crystal,
+    &'a sunrise_sim::store::base::EntityBase,
+);
+
+impl EntityProjection for ClientCrystalProjection<'_> {
+    fn projected_position(&self) -> Vec3 {
+        self.1.position()
+    }
+    fn projected_rotation(&self) -> Option<[f32; 2]> {
+        Some([self.1.yaw, self.1.pitch])
+    }
+    fn projected_bounds(&self) -> Option<Aabb> {
+        let p = self.1.position();
+        let vanilla = Aabb::new(
+            Vec3::new(p.x - 1.0, p.y, p.z - 1.0),
+            Vec3::new(p.x + 1.0, p.y + 2.0, p.z + 1.0),
+        );
+        Some(sunrise_sim::pose::SizeAnswer::sized_box(
+            self.0.size_answer,
+            sunrise_gameplay_common::game::dragon_common::Crystal::DIMENSIONS,
+            p,
+            vanilla,
+        ))
+    }
+}
+
+/// A client dragon replica projected from its canonical store base.
+struct ClientDragonProjection<'a>(&'a sunrise_sim::store::base::EntityBase);
+
+impl EntityProjection for ClientDragonProjection<'_> {
+    fn projected_position(&self) -> Vec3 {
+        self.0.position()
+    }
+    fn projected_rotation(&self) -> Option<[f32; 2]> {
+        Some([self.0.yaw, self.0.pitch])
+    }
+    fn projected_bounds(&self) -> Option<Aabb> {
+        let p = self.0.position();
+        Some(Aabb::new(
+            Vec3::new(p.x - 8.0, p.y, p.z - 8.0),
+            Vec3::new(p.x + 8.0, p.y + 8.0, p.z + 8.0),
+        ))
     }
 }
 

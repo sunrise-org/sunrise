@@ -429,18 +429,42 @@ impl crate::game::ServerGame<'_> {
         self.save_raid_omen_position();
     }
     /// `ServerPlayer.raidOmenPosition` from the player data.
-    pub(in crate::game::server_side) fn load_raid_omen_position(&mut self) {
+    pub(in crate::game::server_side) fn load_raid_omen_position(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
         if self.server.raiding.0.omen_loaded {
             return;
         }
         self.server.raiding.0.omen_loaded = true;
-        self.server.raiding.0.omen_position = match self
-            .common
-            .level
-            .player_extra
+        use sunrise_sim::lan::PlayerProgress as _;
+        let players = crate::game::server_side::players::ServerPlayersRef::new(
+            &self.server.players,
+            &lp.common.pl,
+            &lp.pl,
+        );
+        let owner_extra = self
+            .server
+            .lan
+            .as_ref()
+            .and_then(|host| {
+                let uuid = host.owner.as_ref()?.uuid;
+                host.hub.guests.iter().find(|g| g.uuid == uuid)
+            })
+            .and_then(|g| players.progress_view(g.player))
+            .map(|p| &p.data.persistent)
+            .unwrap_or(&lp.pl.data.persistent);
+        let tag = owner_extra
             .as_ref()
             .and_then(|p| p.get("raid_omen_position"))
-        {
+            .or_else(|| {
+                self.common
+                    .level
+                    .player_extra
+                    .as_ref()
+                    .and_then(|p| p.get("raid_omen_position"))
+            });
+        self.server.raiding.0.omen_position = match tag {
             Some(sunrise_core::nbt::Tag::IntArray(v)) if v.len() == 3 => Some([v[0], v[1], v[2]]),
             _ => None,
         };
@@ -519,7 +543,7 @@ impl crate::game::ServerGame<'_> {
             return OmenTick::Continue;
         };
         self.load_raids(lp);
-        self.load_raid_omen_position();
+        self.load_raid_omen_position(lp);
         match e.id {
             "bad_omen" => {
                 if self.difficulty_id(lp) != 0

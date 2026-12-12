@@ -2,8 +2,7 @@
 use crate::game::ClientGame;
 use mod_api::__private::entity_types as vt;
 use sunrise_core::by_id::ById;
-use sunrise_level::particle_options::{ParticleOptions, ParticleType};
-use sunrise_protocol::entity_data::{ParticleData, Particles, Value};
+use sunrise_protocol::entity_data::Value;
 use sunrise_protocol::registry::Builtin;
 #[cfg(test)]
 use sunrise_sim::mobs::villager::VILLAGER_TYPES;
@@ -47,8 +46,6 @@ mod slot {
         SHARED_FLAGS = EntityC::DATA_SHARED_FLAGS_ID;
         POSE = EntityC::DATA_POSE;
         LIVING_FLAGS = LivingEntityC::DATA_LIVING_ENTITY_FLAGS;
-        EFFECT_PARTICLES = LivingEntityC::DATA_EFFECT_PARTICLES;
-        EFFECT_AMBIENT = LivingEntityC::DATA_EFFECT_AMBIENCE_ID;
         SLEEPING_POS = LivingEntityC::SLEEPING_POS_ID;
         ABSORPTION = PlayerC::DATA_PLAYER_ABSORPTION_ID;
         SHOULDER_PARROT_LEFT = PlayerC::DATA_SHOULDER_PARROT_LEFT;
@@ -177,10 +174,6 @@ pub(in crate::game) fn apply(
                     m.extra.using_item = 1;
                 }
             }
-            (slot::EFFECT_PARTICLES, Value::Particles(list)) => {
-                m.extra.effect_particles = swirls(list, builtin);
-            }
-            (slot::EFFECT_AMBIENT, Value::Bool(ambient)) => m.extra.effect_ambient = *ambient,
             // AgeableMob.isBaby: `canBeABaby` too, so a parrot or a slime sent as one is drawn grown.
             (i, Value::Bool(b)) if Some(i) == baby => {
                 m.extra.age = if *b && can_be_a_baby(species) {
@@ -597,34 +590,6 @@ fn player_poses(m: &mut Mob, values: &[(u8, i32, Value)]) {
             _ => {}
         }
     }
-}
-
-/// The options of a synched particle list: an entity effect carries its ARGB colour, the omens none.
-fn swirls(list: &Particles, builtin: &Builtin) -> Vec<ParticleOptions> {
-    let channel = |argb: i32, shift: u32| ((argb >> shift) & 255) as f32 / 255.0;
-    list.iter()
-        .filter_map(|p| {
-            if let Some(ParticleData::Mod { name, options }) = &p.data {
-                return sunrise_gameplay_common::game::lan_particle_data::decode_mod_particle(
-                    name, options,
-                );
-            }
-            let name = builtin.get("minecraft:particle_type")?.name(p.id)?;
-            let ty = ParticleType::from_name(name)?;
-            Some(match &p.data {
-                Some(ParticleData::Color(argb)) => ParticleOptions::colored(
-                    ty,
-                    [
-                        channel(*argb, 16),
-                        channel(*argb, 8),
-                        channel(*argb, 0),
-                        channel(*argb, 24),
-                    ],
-                ),
-                _ => ParticleOptions::simple(ty),
-            })
-        })
-        .collect()
 }
 
 use sunrise_gameplay_common::game::villager_client::villager_data;

@@ -89,11 +89,17 @@ impl crate::game::ClientGame<'_> {
                     _ => return None,
                 };
                 let base = replicas.base(key)?;
+                let position = base.position();
+                let previous = self
+                    .client
+                    .replicas
+                    .live_pose(key)
+                    .map_or(position, |pose| pose.old_pos);
                 Some(ThrownPotionView {
                     id: base.id.get(),
                     age: p.age,
-                    previous: p.previous,
-                    position: base.position(),
+                    previous,
+                    position,
                     stack,
                 })
             })

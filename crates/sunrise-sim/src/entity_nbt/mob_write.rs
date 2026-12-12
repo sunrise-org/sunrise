@@ -394,13 +394,16 @@ pub fn write_mob(
         }
     }
     // A save keeps its own `CustomName` while it still reads as this name, style included.
-    if let Some(name) = synced.custom_name()
-        && map
+    if let Some(name) = synced.custom_name() {
+        if map
             .saved
             .get_str("CustomName")
             .is_none_or(|saved| name_text(saved) != name_text(name))
-    {
-        map.saved.insert("CustomName".into(), name.clone());
+        {
+            map.saved.insert("CustomName".into(), name.clone());
+        }
+    } else {
+        map.saved.remove_str("CustomName");
     }
     for (key, time) in [
         ("invulnerable_time", m.invulnerable_time),

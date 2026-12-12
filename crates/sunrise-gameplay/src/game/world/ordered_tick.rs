@@ -395,10 +395,82 @@ impl crate::game::ServerGame<'_> {
         let ServerOccupant::Entity(key) = at else {
             return;
         };
-        let mut edit = self.edit_server(lp);
-        if let Some((mut actor, _)) = edit.turn_view(key) {
-            actor.set_velocity(Vec3::ZERO);
-            actor.set_fall_distance(0.0);
+        let Some(family) = lp.common.lv.store.base(key).map(|b| family_of(b.kind)) else {
+            return;
+        };
+        {
+            let mut edit = self.edit_server(lp);
+            if let Some((mut actor, _)) = edit.turn_view(key) {
+                actor.set_velocity(Vec3::ZERO);
+                actor.set_fall_distance(0.0);
+            }
+        }
+        let bodies = &mut lp.common.lv.bodies;
+        match family {
+            Family::Mob => {
+                if let Some(m) = bodies.mobs.get_mut(key) {
+                    m.fall_distance = 0.0;
+                }
+            }
+            Family::Cart => {
+                if let Some(c) = bodies.carts.get_mut(key) {
+                    c.fall_distance = 0.0;
+                }
+            }
+            Family::Boat => {
+                if let Some(b) = bodies.boats.get_mut(key) {
+                    b.fall_distance = 0.0;
+                }
+            }
+            Family::Projectile => {
+                if let Some(p) = bodies.projectiles.get_mut(key) {
+                    p.fall_distance = 0.0;
+                    if let Some(arrow) = p.arrow.as_deref_mut() {
+                        arrow.fall_distance = 0.0;
+                    }
+                }
+            }
+            Family::Trident => {
+                if let Some(t) = bodies.tridents.get_mut(key) {
+                    t.fall_distance = 0.0;
+                }
+            }
+            Family::Rocket => {
+                if let Some(r) = bodies.rockets.get_mut(key) {
+                    r.fall_distance = 0.0;
+                }
+            }
+            Family::Falling => {
+                if let Some(f) = bodies.falling.get_mut(key) {
+                    f.fall_distance = 0.0;
+                }
+            }
+            Family::Tnt => {
+                if let Some(t) = bodies.tnts.get_mut(key) {
+                    t.fall_distance = 0.0;
+                }
+            }
+            Family::General => {
+                if let Some(g) = bodies.general.get_mut(key) {
+                    g.fall_distance = 0.0;
+                }
+            }
+            Family::Hook => {
+                if let Some(h) = bodies.hooks.get_mut(key) {
+                    h.fall_distance = 0.0;
+                }
+            }
+            Family::Crystal => {
+                if let Some(c) = bodies.crystals.get_mut(key) {
+                    c.fall.1 = 0.0;
+                }
+            }
+            Family::Cloud => {
+                if let Some(c) = bodies.clouds.get_mut(key) {
+                    c.fall_distance = 0.0;
+                }
+            }
+            _ => {}
         }
     }
 

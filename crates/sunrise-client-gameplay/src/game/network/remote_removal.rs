@@ -1,12 +1,12 @@
 //! Removing entities a server dropped (`RemoveEntities`), out of remote.rs,
 //! which may not grow.
-use super::replicas::{DetachedCamera, OwnedPose, replica_kind_name};
+use super::replicas::replica_kind_name;
 use crate::game::ClientGame;
 use mod_api::EntityId;
 use sunrise_gameplay_common::game::entity_sections::EntitySectionsGameExt1 as _;
 use sunrise_gameplay_common::game::native_hooks::entity_leave_level::GameHooks as _;
 use sunrise_sim::store::{
-    base::RemovalReason, classes_generated::kind_spec, key::EntityKey, occupant::ClientOccupant,
+    base::RemovalReason, classes_generated::kind_spec, occupant::ClientOccupant,
 };
 
 impl ClientGame<'_> {
@@ -27,7 +27,6 @@ impl ClientGame<'_> {
             return false;
         };
         self.detach_camera_if_matching(lp, |camera| camera == wire);
-        self.snapshot_detached_pose(wire, id, key);
         let family = self
             .client
             .replica_store
@@ -48,42 +47,6 @@ impl ClientGame<'_> {
         // Remote players (Family::Other) and mod mobs (no kind_spec) also live in `bodies.mobs`.
         lp.common.lv.bodies.mobs.remove(key);
         true
-    }
-
-    /// `Minecraft.cameraEntity` outlives its removal until `SetCamera`: its owned pose is kept for the view.
-    fn snapshot_detached_pose(&mut self, wire: i32, id: EntityId, key: EntityKey) {
-        let Some(eye_height) = self.client.remote.as_ref().and_then(|r| {
-            (r.camera == Some(wire) && r.detached_camera_pose.is_none())
-                .then(|| r.detached_camera.as_deref().map(|d| d.camera.eye_height))
-                .flatten()
-        }) else {
-            return;
-        };
-        let Some(subject) = self.client.replicas.mint_by_wire(id) else {
-            return;
-        };
-        let view = self.client.replica_store.view();
-        let (Some(base), Some(pose)) = (view.base(key), self.client.replicas.live_pose(key)) else {
-            return;
-        };
-        let snapshot = OwnedPose {
-            pos: base.position(),
-            old_pos: pose.old_pos,
-            yaw: base.yaw,
-            old_yaw: pose.old_yaw,
-            pitch: base.pitch,
-            old_pitch: pose.old_pitch,
-            head_yaw: pose.head_yaw,
-            old_head_yaw: pose.old_head_yaw,
-            eye_height,
-            kind: base.kind,
-        };
-        if let Some(r) = self.client.remote.as_mut() {
-            r.detached_camera_pose = Some(DetachedCamera {
-                subject: Some(subject),
-                snapshot,
-            });
-        }
     }
 
     /// `ClientboundRemoveEntitiesPacket`: a packet's ids go together, the big
@@ -115,14 +78,11 @@ impl ClientGame<'_> {
             }
         }
         // Passenger caches of other entities can name a vehicle the graph no longer holds.
-        for id in lp
-            .common
-            .lv
-            .bodies
-            .armor_stands
-            .iter()
-            .filter_map(|(_, a)| a.vehicle)
-            .chain(self.client.interactions.values().filter_map(|i| i.vehicle))
+        for id in self
+            .client
+            .interactions
+            .values()
+            .filter_map(|i| i.vehicle)
             .chain(self.local_vehicle())
         {
             include(id);
@@ -158,7 +118,7 @@ impl ClientGame<'_> {
             // SetPassengers packet preceded the vehicle's removal. Otherwise
             // mobs and other players keep their passenger pose after it is gone.
             if vehicles.contains(&(id as u32)) {
-                self.remote_clear_passengers(id);
+                self.remote_clear_passengers(lp, id);
             }
             if notify_leave
                 && self.client.remote.is_some()

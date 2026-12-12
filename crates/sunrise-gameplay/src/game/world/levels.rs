@@ -986,7 +986,7 @@ impl Levels {
             | SlotState::Shell {
                 record: Some(record),
                 ..
-            } => !record.common.persist.departures.owes_nothing(),
+            } => !record.common.store.departures().is_empty(),
             _ => false,
         };
         if owes {

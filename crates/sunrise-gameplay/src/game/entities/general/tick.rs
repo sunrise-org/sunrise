@@ -5,7 +5,7 @@ use mod_api::{EntityId, EntityRef, Incarnation};
 use sunrise_gameplay_common::game::{
     commands_common::Target, general::general_type_catalog, transactions::TransactionsGameExt as _,
 };
-use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant};
+use sunrise_sim::store::{base::BaseFlags, key::EntityKey, occupant::ServerOccupant};
 
 impl ServerGame<'_> {
     /// One general row's turn after `baseTick`: its type's subscribed tick behavior, contained in a transaction.
@@ -40,6 +40,19 @@ impl ServerGame<'_> {
         }
         let kind_key = mod_api::__private::resolved_entity_type_key(kind);
         self.dispatch_general_tick(lp, kind, kind_key, epoch, id);
+        if let Some((on_ground, no_physics, [yaw, pitch])) = lp
+            .common
+            .lv
+            .bodies
+            .general
+            .get(key)
+            .map(|r| (r.on_ground, r.no_physics, r.rotation))
+            && let Some((mut actor, _)) = self.edit_server(lp).turn_view(key)
+        {
+            actor.set_on_ground(on_ground);
+            actor.set_rotation(yaw, pitch);
+            actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
+        }
         Ok(())
     }
 
@@ -82,8 +95,14 @@ impl ServerGame<'_> {
             },
         );
         let ticks = row.tick_count as u32;
+        let on_ground = row.on_ground;
+        let no_physics = row.no_physics;
+        let [yaw, pitch] = row.rotation;
         if let Some((mut actor, _)) = self.edit_server(lp).turn_view(key) {
             actor.set_velocity(velocity);
+            actor.set_on_ground(on_ground);
+            actor.set_rotation(yaw, pitch);
+            actor.flags_mut().set(BaseFlags::NO_PHYSICS, no_physics);
             *actor.tick_count_mut() = ticks;
         }
         let target = Target::General(id.get());

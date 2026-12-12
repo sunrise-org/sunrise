@@ -22,14 +22,27 @@ pub fn dragon_part_index(dragon_id: u32, candidate_id: u32) -> Option<usize> {
 impl crate::game::CommonGame<'_> {
     /// The boxes of the living dragon's parts a projectile can hit, in `getSubEntities` order.
     pub fn dragon_part_boxes(&self, lp: &crate::game::CommonTurn) -> Option<[Aabb; 8]> {
+        self.dragon_part_boxes_in(lp, &lp.lv.store)
+    }
+
+    /// The boxes of the living dragon's parts, reading live health from `store` when present.
+    pub fn dragon_part_boxes_in<O: sunrise_sim::store::column::OccupantKey>(
+        &self,
+        lp: &crate::game::CommonTurn,
+        store: &sunrise_sim::store::entity_store::EntityStore<O>,
+    ) -> Option<[Aabb; 8]> {
         lp.lv
             .bodies
             .dragons
             .iter()
             .next()
-            .map(|(_, d)| d)
-            .filter(|d| d.alive())
-            .map(|d| std::array::from_fn(|i| d.part_box(i)))
+            .filter(|&(key, d)| {
+                store
+                    .body(key)
+                    .and_then(|b| b.health())
+                    .map_or_else(|| d.alive(), |h| h > 0.0)
+            })
+            .map(|(_, d)| std::array::from_fn(|i| d.part_box(i)))
     }
 
     /// Whether `id` is a live End crystal entity id.
@@ -114,9 +127,18 @@ impl crate::game::CommonGame<'_> {
         }
     }
 
-    /// `EnderDragon.checkCrystals`' search: the nearest crystal whose box
-    /// meets the dragon's box grown by 32.
+    /// `EnderDragon.checkCrystals`' search: the nearest crystal whose box meets the dragon's box grown by 32.
     pub fn nearest_crystal_to(&self, lp: &crate::game::CommonTurn, p: Vec3) -> Option<EntityKey> {
+        self.nearest_crystal_to_in(lp, &lp.lv.store, p)
+    }
+
+    /// `EnderDragon.checkCrystals`' search using live crystal positions from `store` when present.
+    pub fn nearest_crystal_to_in<O: sunrise_sim::store::column::OccupantKey>(
+        &self,
+        lp: &crate::game::CommonTurn,
+        store: &sunrise_sim::store::entity_store::EntityStore<O>,
+        p: Vec3,
+    ) -> Option<EntityKey> {
         // The dragon's 16 by 8 box.
         let reach = Aabb::new(
             Vec3::new(p.x - 8.0, p.y, p.z - 8.0),
@@ -127,20 +149,17 @@ impl crate::game::CommonGame<'_> {
             .bodies
             .crystals
             .iter()
-            .filter(|(_, c)| {
+            .map(|(key, c)| (key, store.base(key).map_or(c.position, |b| b.position())))
+            .filter(|&(_, pos)| {
                 // An end crystal's 2 by 2 box.
                 reach.intersects(Aabb::new(
-                    Vec3::new(c.position.x - 1.0, c.position.y, c.position.z - 1.0),
-                    Vec3::new(c.position.x + 1.0, c.position.y + 2.0, c.position.z + 1.0),
+                    Vec3::new(pos.x - 1.0, pos.y, pos.z - 1.0),
+                    Vec3::new(pos.x + 1.0, pos.y + 2.0, pos.z + 1.0),
                 ))
             })
             .min_by(|a, b| {
-                let da = (a.1.position.x - p.x).powi(2)
-                    + (a.1.position.y - p.y).powi(2)
-                    + (a.1.position.z - p.z).powi(2);
-                let db = (b.1.position.x - p.x).powi(2)
-                    + (b.1.position.y - p.y).powi(2)
-                    + (b.1.position.z - p.z).powi(2);
+                let da = (a.1.x - p.x).powi(2) + (a.1.y - p.y).powi(2) + (a.1.z - p.z).powi(2);
+                let db = (b.1.x - p.x).powi(2) + (b.1.y - p.y).powi(2) + (b.1.z - p.z).powi(2);
                 da.total_cmp(&db)
             })
             .map(|(key, _)| key)
@@ -912,10 +931,14 @@ impl Dragon {
             map.insert("DragonDeathTime".into(), Tag::Int(self.death_time));
             if self.persistent {
                 map.insert("PersistenceRequired".into(), Tag::Byte(1));
+            } else {
+                map.remove(&"PersistenceRequired".into());
             }
             // Mob.addAdditionalSaveData writes NoAI only when set.
             if self.no_ai {
                 map.insert("NoAI".into(), Tag::Byte(1));
+            } else {
+                map.remove(&"NoAI".into());
             }
             // `Mob.addAdditionalSaveData` writes the flag either way.
             map.insert("LeftHanded".into(), Tag::Byte(i8::from(self.left_handed)));

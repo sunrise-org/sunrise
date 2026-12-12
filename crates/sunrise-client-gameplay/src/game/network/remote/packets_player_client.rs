@@ -260,6 +260,9 @@ impl crate::game::ClientGame<'_> {
             r.sequence = 0;
             r.own_invisible = false;
             r.own_on_fire = false;
+            r.own_arrows = 0;
+            r.own_stingers = 0;
+            r.own_shoulders = [None; 2];
             r.glowing.remove(&p.player_id);
             r.online_mode = p.online_mode;
             r.levels.clone_from(&p.levels);
@@ -269,7 +272,6 @@ impl crate::game::ClientGame<'_> {
             // handleLogin: the new LocalPlayer is the camera.
             r.camera = None;
             r.detached_camera = None;
-            r.detached_camera_pose = None;
             r.logged_in = true;
             r.view_distance = p.chunk_radius;
             r.simulation_distance = p.simulation_distance;
@@ -703,6 +705,9 @@ impl crate::game::ClientGame<'_> {
             if let Some(r) = self.client.remote.as_mut() {
                 r.own_invisible = false;
                 r.own_on_fire = false;
+                r.own_arrows = 0;
+                r.own_stingers = 0;
+                r.own_shoulders = [None; 2];
                 r.glowing.remove(&r.entity_id);
                 r.local_entity_silent = false;
                 r.last_input = 0;
@@ -781,7 +786,6 @@ impl crate::game::ClientGame<'_> {
             // handleRespawn: the new LocalPlayer is the camera.
             r.camera = None;
             r.detached_camera = None;
-            r.detached_camera_pose = None;
         }
         self.clear_spectated_entity_post_effect();
         self.capture(lp, true);

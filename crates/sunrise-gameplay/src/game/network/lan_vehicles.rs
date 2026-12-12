@@ -633,6 +633,9 @@ impl crate::game::ServerGame<'_> {
             let fall =
                 self.common
                     .vehicle_fall_reset(&lp.common, base.fall_distance, old, resolved);
+            if let Some(b) = lp.common.lv.bodies.boats.get_mut(root_key) {
+                b.fall_distance = fall;
+            }
             self.set_vehicle_fall(lp, root_key, fall);
         } else {
             let fall = lp.common.lv.bodies.mobs.get(root_key).map(|m| {

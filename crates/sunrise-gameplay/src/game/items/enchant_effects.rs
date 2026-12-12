@@ -32,7 +32,7 @@ use sunrise_items::{
 use sunrise_level::random_source;
 use sunrise_sim::health::{Attack, HurtSource};
 use sunrise_sim::mobs::{Damage, DamageKind, Who};
-use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::{key::EntityKey, occupant::ServerOccupant};
 use sunrise_world::enchant_values::eval_json_level_value;
 use sunrise_world::loot::bind::GenerationSources;
 use sunrise_world::{fluid::FluidKind, level::LevelAccess, registry::BlockStateId};
@@ -2178,6 +2178,13 @@ impl ServerGame<'_> {
         };
         let at = base.position().components();
         let who = Who::Mob(base.id.get());
+        let riding = lp
+            .common
+            .lv
+            .store
+            .riding()
+            .vehicle_of(ServerOccupant::Entity(key))
+            .is_some();
         let equipment = stand
             .equipment
             .iter()
@@ -2213,7 +2220,7 @@ impl ServerGame<'_> {
             "minecraft:armor_stand",
             equipment,
             stand.ground.on_ground,
-            stand.vehicle.is_some(),
+            riding,
             lp.common.lv.world.random.get_mut(),
             &self.common.ui.clocks.loot_values(),
         );

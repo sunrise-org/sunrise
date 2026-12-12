@@ -31,8 +31,10 @@ pub fn orb_to_nbt(o: &ExperienceOrb, base: &EntityBase) -> Tag {
         put(&mut tag, key, value);
     }
     // Entity.saveWithoutId writes NoGravity only when set.
-    if o.no_gravity {
+    if o.no_gravity || base.synced().no_gravity() {
         put(&mut tag, "NoGravity", Tag::Byte(1));
+    } else if let Tag::Compound(map) = &mut tag {
+        map.remove_str("NoGravity");
     }
     tag
 }

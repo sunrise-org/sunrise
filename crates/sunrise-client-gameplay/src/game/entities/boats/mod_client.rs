@@ -54,6 +54,32 @@ impl BoatModels {
         }
     }
 }
+/// Computes a boat seat from canonical position and yaw without reading `Boat::yaw`.
+pub(in crate::game) fn boat_seat_at(
+    b: &Boat,
+    at: Vec3,
+    yaw: f32,
+    index: usize,
+    count: usize,
+    animal: bool,
+    rider_offset: f64,
+) -> Vec3 {
+    let mut z = if b.chest { 0.15f32 } else { 0.0 };
+    if count > 1 {
+        z = if index == 0 { 0.2 } else { -0.6 };
+        if animal {
+            z += 0.2;
+        }
+    }
+    let height = HEIGHT as f32;
+    let ride_height = f64::from(if &*b.wood == "bamboo" {
+        height * 0.888_888_9
+    } else {
+        height / 3.0
+    });
+    sunrise_sim::mobs::riders::seat([0.0, ride_height, f64::from(z)], rider_offset, at, yaw)
+}
+
 fn fixture_boat(lp: &mut crate::game::ClientTurn, key: EntityKey) -> &mut Boat {
     lp.common
         .lv
@@ -90,9 +116,19 @@ impl crate::game::ClientGame<'_> {
             .boats
             .remove(key)
             .expect("boat key is live");
+        boat.yaw = base.yaw;
+        boat.pitch = base.pitch;
         self.tick_boat(lp, key, &mut boat, &mut pos, &mut vel, true);
+        let (yaw, pitch, on_ground) = (boat.yaw, boat.pitch, boat.ground.on_ground);
         self.common.store_boat_back(&mut lp.common, key, id, boat);
-        self.set_boat_motion(key, pos, vel);
+        let mut edit = self.client.replica_store.edit();
+        edit.set_position(ClientOccupant(key), pos);
+        if let Some((mut live, _)) = edit.turn_view(key) {
+            live.set_rotation(yaw, pitch);
+            live.set_velocity(vel);
+            live.set_on_ground(on_ground);
+        }
+        edit.commit();
     }
 
     /// The fixture's local player rides `boat` while this client owns it, and nothing otherwise.
@@ -155,6 +191,7 @@ impl crate::game::ClientGame<'_> {
     pub(in crate::game::client_side) fn tick_boat_paddles(
         b: &mut Boat,
         pos: Vec3,
+        yaw: f32,
         random: &mut EntityRandom,
         audio: &mut super::Audio,
     ) {
@@ -171,7 +208,7 @@ impl crate::game::ClientGame<'_> {
                         Status::InAir => None,
                     };
                     if let Some(sound) = sound {
-                        let v = view_vector(b.yaw, 0.0);
+                        let v = view_vector(yaw, 0.0);
                         let (dx, dz) = if i == 1 { (-v[2], v[0]) } else { (v[2], -v[0]) };
                         let pitch = 0.8 + 0.4 * random.next_float();
                         audio.play(sound, Some([pos.x + dx, pos.y, pos.z + dz]), 1.0, pitch);
@@ -294,7 +331,7 @@ impl crate::game::ClientGame<'_> {
                 old_pos.y + (now.y - old_pos.y) * alpha,
                 old_pos.z + (now.z - old_pos.z) * alpha,
             ) - camera;
-            let yaw = old_yaw + (b.yaw - old_yaw) * a;
+            let yaw = old_yaw + (base.yaw - old_yaw) * a;
             if super::native_render_state_modifiers::any_render_state_modifiers() {
                 let kind = b.entity_type();
                 self.run_stock_render_state_modifiers(lp, &kind, id, || {
@@ -303,7 +340,7 @@ impl crate::game::ClientGame<'_> {
                         a,
                         b.age as f32 + a,
                         yaw,
-                        b.pitch,
+                        base.pitch,
                         (p + camera).to_array(),
                         [WIDTH as f32, HEIGHT as f32],
                         (HEIGHT as f32) * 0.85,
@@ -451,13 +488,12 @@ impl crate::game::ClientGame<'_> {
             .boats
             .get(key)
             .expect("boat key is live");
-        let pos = self
+        let base = *self
             .client
             .replica_store
             .view()
             .base(key)
-            .expect("boat key is a live replica")
-            .position();
+            .expect("boat key is a live replica");
         let passengers = self
             .client
             .replica_store
@@ -473,7 +509,15 @@ impl crate::game::ClientGame<'_> {
             Some(index) => (index, passengers.len().max(1)),
             None => (0, passengers.len() + 1),
         };
-        b.seat(pos, index, count, false, PLAYER_RIDING_OFFSET, false)
+        boat_seat_at(
+            b,
+            base.position(),
+            base.yaw,
+            index,
+            count,
+            false,
+            PLAYER_RIDING_OFFSET,
+        )
     }
 
     pub(in crate::game) fn run_boat_authority_fixture(

@@ -442,6 +442,8 @@ impl crate::game::ClientGame<'_> {
             if let Some(r) = self.client.remote.as_mut() {
                 r.synced_attributes.clear();
                 r.general.clear();
+                r.colliders.clear();
+                r.glowing.clear();
                 // The entity ids are the old world's; the new dimension's
                 // player entities re-map to their profiles on AddEntity.
                 r.level_players.clear();
@@ -549,6 +551,7 @@ impl crate::game::ClientGame<'_> {
     fn clear_replica_state(&mut self, lp: &mut crate::game::ClientTurn, level: LevelKey) {
         self.client.replica_store = EntityStore::new(LevelLives::default().open(level));
         self.client.endpoint_facts.clear();
+        self.client.display_render.0 = Default::default();
         lp.common.lv.bodies.clear();
     }
 
@@ -1213,7 +1216,6 @@ impl crate::game::ClientGame<'_> {
             entity_id: 0,
             camera: None,
             detached_camera: None,
-            detached_camera_pose: None,
             dimension: DimensionType::vanilla("minecraft:overworld"),
             level: "minecraft:overworld".into(),
             level_key: mod_api::DimensionKey::OVERWORLD,
