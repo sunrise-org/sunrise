@@ -842,6 +842,9 @@ fn refreshes_selection(pause: Option<&Pause>) -> bool {
     )
 }
 
+/// The live count a removal leaves in `seen_live_count`: it matches no resident count, so the next turn rebuilds the view.
+const SEEN_VIEW_STALE: usize = usize::MAX;
+
 #[cfg(test)]
 fn guest_slot_index<T>(guests: &[(u32, T)]) -> sunrise_level::fast_hash::FxHashMap<u32, usize> {
     guests
@@ -1426,6 +1429,7 @@ impl crate::game::ServerGame<'_> {
         self.common.creatures.seen_grid = grid;
     }
 
+    /// Rebuilds the others' view unless it is current and holds mob `id`.
     fn ensure_seen_cache(&mut self, lp: &crate::game::server_side::ServerTurn, id: u32) {
         let creatures = &self.common.creatures;
         if creatures.seen_buf.is_empty()
@@ -1436,7 +1440,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// Marks mob `id`'s row of the others' view as gone and drops it from the index, so later reads miss it.
+    /// Marks mob `id`'s row of the others' view as gone and stale, so the next turn rebuilds the view without it in resident order.
     pub(in crate::game) fn mark_seen_removed(&mut self, id: u32) {
         let creatures = &mut self.common.creatures;
         let Some(slot) = creatures.seen_index.remove(&id) else {
@@ -1446,8 +1450,7 @@ impl crate::game::ServerGame<'_> {
             row.alive = false;
             row.removed = true;
         }
-        let live = &mut self.server.ordered.seen_live_count;
-        *live = live.saturating_sub(1);
+        self.server.ordered.seen_live_count = SEEN_VIEW_STALE;
     }
 
     /// Removes mob `key`'s store row and its resident body together.
@@ -1864,6 +1867,7 @@ impl crate::game::ServerGame<'_> {
                 server_damage_tags!(self),
                 &rides,
             )
+            .with_clocks(self.common.ui.clocks.loot_values())
             .with_variants(world_variants!(self))
             .with_mob_hurt_handoff(&mut paused_hurt)
             .with_player_resolver(
@@ -3238,6 +3242,40 @@ mod turn_tests {
                 })
                 .expect("the sniffer is live");
                 assert_box(lp, sniffer_key, (width, height - 0.4));
+            });
+        });
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn a_despawned_mob_is_gone_from_both_spatial_reads_in_the_same_walk() {
+        with_resident_game(|game| {
+            game.with_turn(|game, lp| {
+                let gone = put_as(game, lp, 1, Species::Cow, vt::COW);
+                put_as(game, lp, 2, Species::Sheep, vt::SHEEP);
+                game.ensure_seen_cache(lp, 2);
+                assert_eq!(game.common.creatures.seen_buf.len(), 2);
+
+                game.remove_mob_row(lp, gone, sunrise_sim::store::base::RemovalReason::Discarded);
+                game.mark_seen_removed(1);
+                game.ensure_seen_cache(lp, 2);
+
+                let creatures = &game.common.creatures;
+                let area = creatures.seen_buf[0]
+                    .bounds
+                    .inflate(Vec3::new(4.0, 4.0, 4.0));
+                let mut near = Vec::new();
+                let indexed = creatures.seen_grid.candidates(area, &mut near);
+                assert!(indexed, "the grid answers a small area");
+                let ids: Vec<u32> = near
+                    .iter()
+                    .map(|&i| creatures.seen_buf[i as usize].id)
+                    .collect();
+                assert_eq!(ids, [2], "indexed read");
+                let all: Vec<u32> = creatures.seen_buf.iter().map(|s| s.id).collect();
+                assert_eq!(all, [2], "scan-all read");
+                assert!(!creatures.seen_index.contains_key(&1));
+                assert_eq!(creatures.seen_index.get(&2), Some(&0));
             });
         });
     }

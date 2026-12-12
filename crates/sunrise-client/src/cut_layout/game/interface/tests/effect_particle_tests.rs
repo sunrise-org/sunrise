@@ -131,6 +131,9 @@ fn with_game(test: impl FnOnce(&mut sunrise_client_gameplay::game::ClientGame<'_
 fn an_oozing_player_swirls_slime_ball_crumbs() {
     with_game(|g| {
         g.with_here(|g, lp| {
+            let (client, _server) = sunrise_protocol::connection::Pipe::pair();
+            g.connect_local(lp, client, "OozingSwirlTest").unwrap();
+            crate::game::remote::tests::spawn_menu_test(g, lp);
             let oozing = sunrise_level::brewing::effect("oozing").unwrap().id;
             lp.common
                 .pl
@@ -140,6 +143,46 @@ fn an_oozing_player_swirls_slime_ball_crumbs() {
                 .pl
                 .player
                 .set_live(PlayerMotion::new(g.motion, Vec3::new(0.5, 64.0, 0.5)));
+            // `LivingEntity.tickEffects` reads the synced slots 10 and 11 the server sends for the effect.
+            let slime = g
+                .client
+                .remote
+                .as_ref()
+                .unwrap()
+                .builtin
+                .get("minecraft:particle_type")
+                .unwrap()
+                .id("minecraft:item_slime")
+                .unwrap();
+            let own = g.client.remote.as_ref().unwrap().entity_id;
+            g.handle_packet(
+                lp,
+                sunrise_protocol::packets::play::Clientbound::SetEntityData(
+                    sunrise_protocol::packets::play::SetEntityData {
+                        id: own,
+                        values: vec![
+                            (
+                                10,
+                                sunrise_protocol::entity_data::serializer::PARTICLES,
+                                sunrise_protocol::entity_data::Value::Particles(
+                                    vec![sunrise_protocol::entity_data::Particle {
+                                        id: slime,
+                                        data: None,
+                                    }]
+                                    .into(),
+                                ),
+                            ),
+                            (
+                                11,
+                                sunrise_protocol::entity_data::serializer::BOOLEAN,
+                                sunrise_protocol::entity_data::Value::Bool(false),
+                            ),
+                        ],
+                    },
+                ),
+            )
+            .unwrap();
+            assert!(g.client.replicas.local().is_some(), "no local replica");
             // `ParticleEngine.add` records what the level is asked for instead of
             // drawing it, so the swirls are read exactly.
             g.client.particles.0.requested = Some(Vec::new());

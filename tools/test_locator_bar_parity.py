@@ -220,11 +220,10 @@ def _world_cache_key(server_command):
         print(f'world cache: not used, the JDK has no content identity ({error})', file=sys.stderr, flush=True)
         return None
     values, entries = _classpath_entries(server_command)
-    jars = sorted((Path(entry).name, lab.digest(Path(entry), 'sha256')) for entry in entries
-                  if entry.endswith('.jar') and Path(entry).is_file())
-    absent = sorted(Path(entry).name for entry in entries if not (entry.endswith('.jar') and Path(entry).is_file()))
+    classpath = [[Path(entry).name, lab.digest(Path(entry), 'sha256')] if entry.endswith('.jar') and Path(entry).is_file()
+                 else [Path(entry).name] for entry in entries]
     command = [str(part) for part in server_command[1:] if str(part) not in values]
-    identity = {'format': WORLD_CACHE_FORMAT, 'jars': jars, 'absent': absent, 'command': command,
+    identity = {'format': WORLD_CACHE_FORMAT, 'classpath': classpath, 'command': command,
                 'properties': {k: v for k, v in sorted(PROPERTIES.items()) if k != 'server-port'},
                 'commands': [list(pair) for pair in GENERATE_COMMANDS] + [GENERATE_FINAL],
                 'jdk': json.dumps(jdk, sort_keys=True, default=str)}

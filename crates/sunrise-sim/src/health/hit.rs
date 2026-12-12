@@ -633,6 +633,8 @@ pub struct DamageLevel<'a> {
     /// The world's frozen mob variant tables, for variant-backed hurt and death sounds
     /// (`Wolf.getHurtSound`/`getDeathSound`, `Cat.getHurtSound`/`getDeathSound`).
     variants: Option<&'a crate::mobs::variants::VariantTables>,
+    /// The world's clock snapshot, for enchantment `minecraft:time_check` conditions.
+    clocks: Option<sunrise_world::loot::access::ClockValues>,
     /// The level's riding graph, for hurt code that reads a mob's passengers (`getFirstPassenger`).
     pub rides: &'a dyn crate::mobs::MobRides,
 }
@@ -680,6 +682,7 @@ impl<'a> DamageLevel<'a> {
             victim: None,
             causing: 0,
             variants: None,
+            clocks: None,
             rides,
         }
     }
@@ -769,6 +772,14 @@ impl<'a> DamageLevel<'a> {
     pub(crate) fn variants(&self) -> Option<&crate::mobs::variants::VariantTables> {
         self.variants
     }
+    /// Attach the world's clock snapshot for enchantment `minecraft:time_check` conditions.
+    pub fn with_clocks(mut self, clocks: sunrise_world::loot::access::ClockValues) -> Self {
+        self.clocks = Some(clocks);
+        self
+    }
+    pub(crate) fn clocks(&self) -> Option<&sunrise_world::loot::access::ClockValues> {
+        self.clocks.as_ref()
+    }
     /// The same level, for a shorter borrow.
     pub fn reborrow(&mut self) -> DamageLevel<'_> {
         DamageLevel {
@@ -798,6 +809,7 @@ impl<'a> DamageLevel<'a> {
             victim: self.victim,
             causing: self.causing,
             variants: self.variants,
+            clocks: self.clocks.clone(),
             rides: self.rides,
         }
     }

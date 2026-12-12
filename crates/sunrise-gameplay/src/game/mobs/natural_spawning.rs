@@ -46,6 +46,7 @@ use sunrise_sim::store::{
     entity_store::FamilyBody,
     key::EntityKey,
     occupant::ServerOccupant,
+    owner::ServerClash,
 };
 use sunrise_sim::vanillagen::{GeneratedMob, VanillaTerrain};
 use sunrise_world::dimension_type::DimensionFacts;
@@ -180,7 +181,7 @@ impl NewMob {
     }
 }
 
-/// A natural candidate taken out of its level by a veto or a transfer, or refused for a UUID the level holds, kept whole for the pass.
+/// A natural candidate taken out of its level by a veto or a transfer, or refused for a UUID the server holds, kept whole for the pass.
 #[allow(dead_code)]
 pub(in crate::game) struct DetachedNaturalCandidate {
     base: EntityBase,
@@ -2482,16 +2483,7 @@ impl<'a> crate::game::ServerGame<'a> {
                 if turn == 0 {
                     primary_id = Some(body_id);
                 }
-                // PersistentEntitySectionManager.addEntityUuid: a body whose UUID the level already holds is not added, and the pass goes on.
-                let refused = !(turn == 0 && veto_admission)
-                    && lp.common.lv.store.by_uuid(base.uuid_u128()).is_some();
-                if refused {
-                    log::warn!("UUID of added entity already exists: {}", body_id.get());
-                }
-                if refused && turn != 0 {
-                    continue;
-                }
-                if turn == 0 && (veto_admission || refused) {
+                if turn == 0 && veto_admission {
                     self.server.natural_admission =
                         Some(NaturalAdmission::Detached(DetachedNaturalCandidate {
                             base,
@@ -2502,8 +2494,31 @@ impl<'a> crate::game::ServerGame<'a> {
                         }));
                     continue;
                 }
-                let Some(key) = self.spawn_natural_body(lp, base, cold, mob, &synced) else {
-                    continue;
+                let spare = (turn == 0).then(|| {
+                    let cold = candidate_cold(&cold).expect("a natural mob carries its own random");
+                    (base, cold)
+                });
+                let key = match self.spawn_natural_body(lp, base, cold, mob, &synced) {
+                    Ok(key) => key,
+                    Err((clash, refused)) => {
+                        // PersistentEntitySectionManager.addEntityUuid: a body whose UUID the server already holds is not added, and the pass goes on.
+                        if matches!(clash, ServerClash::Uuid(_)) {
+                            log::warn!("UUID of added entity already exists: {}", body_id.get());
+                        } else {
+                            log::error!("natural spawn of {} clashed: {clash:?}", body_id.get());
+                        }
+                        if let Some((base, cold)) = spare {
+                            self.server.natural_admission =
+                                Some(NaturalAdmission::Detached(DetachedNaturalCandidate {
+                                    base,
+                                    cold,
+                                    mob: refused,
+                                    synced,
+                                    level: lp.common.lv.dim(),
+                                }));
+                        }
+                        continue;
+                    }
                 };
                 if turn == 0 {
                     self.server.natural_admission = Some(NaturalAdmission::Placed {
@@ -2581,7 +2596,7 @@ impl<'a> crate::game::ServerGame<'a> {
         mut cold: ColdBase,
         mob: Mob,
         synced: &MobSyncedWork,
-    ) -> Option<EntityKey> {
+    ) -> Result<EntityKey, (ServerClash, Box<Mob>)> {
         let bounds = mob.bounds_at(base.position());
         let mut body = FamilyBody::for_kind(base.kind);
         synced.install(&mob, &mut base, &mut cold, &mut body);
@@ -2601,12 +2616,9 @@ impl<'a> crate::game::ServerGame<'a> {
         match spawned {
             Ok(key) => {
                 lp.common.lv.bodies.mobs.insert(key, mob);
-                Some(key)
+                Ok(key)
             }
-            Err(clash) => {
-                log::error!("natural spawn of {} clashed: {clash:?}", base.id.get());
-                None
-            }
+            Err(clash) => Err((clash, Box::new(mob))),
         }
     }
     /// `NoiseBasedChunkGenerator.spawnOriginalMobs`: creature packs for a
@@ -5003,6 +5015,99 @@ mod tests {
                         if !veto {
                             assert_eq!(store.riding().vehicle_of(rider_row.unwrap()), horse_row);
                         }
+                    });
+                });
+            });
+        }
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn natural_admission_refuses_a_uuid_a_player_holds_without_a_panic() {
+        use crate::game::native_entity_refs::tests::{
+            bind_local_player, run_fresh_cases, with_game,
+        };
+        if run_fresh_cases(
+            &format!(
+                "{}::natural_admission_refuses_a_uuid_a_player_holds_without_a_panic",
+                module_path!().split_once("::").unwrap().1
+            ),
+            "SUNRISE_TEST_SEEDS",
+            &["1"],
+        ) {
+            return;
+        }
+        for (held, refused_primary) in [(HORSE_UUID, true), (RIDER_UUID, false)] {
+            with_game(|game| {
+                game.with_turn(|game, lp| {
+                    spawn_check_world(game, lp, Vec3::new(0.5, 64.0, 0.5));
+                    let stone = game
+                        .pack
+                        .assets
+                        .registry
+                        .default_state("minecraft:stone")
+                        .unwrap();
+                    for x in 32..48 {
+                        for z in 32..48 {
+                            lp.common.lv.world.set(x, 63, z, stone).unwrap();
+                        }
+                    }
+                    bind_local_player(game, lp, 900, held);
+                    assert!(
+                        lp.common.lv.store.by_uuid(held).is_none(),
+                        "only the server directory holds the player's UUID"
+                    );
+                    let joined = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+                    let mods = vec![mod_api::ModEntry::new(
+                        "natural-player-uuid",
+                        Box::new(HorseIdentityMod {
+                            veto: false,
+                            joined: joined.clone(),
+                        }),
+                    )];
+                    mod_platform::testing::with_mods(mods.into(), || {
+                        sunrise_level::random_source::set_thread_uniquifier(12345).unwrap();
+                        let mut random = LevelRandom::for_level(LegacyRandom::new(42));
+                        let (mut cluster, mut state, candidate, spawn) = {
+                            let at = game.at_ref(lp);
+                            at.with_natural_level(|level| {
+                                let players = vec![SpawnPlayer {
+                                    position: [0.5, 64.0, 0.5],
+                                    spectator: false,
+                                }];
+                                let mut state =
+                                    SpawnState::new(level, 289, players, &[], |_, _| true);
+                                let mut cluster = SpawnCluster::new(
+                                    level,
+                                    &mut state,
+                                    Category::Monster,
+                                    (2, 2),
+                                    [40, 64, 40],
+                                )
+                                .unwrap();
+                                let candidate = cluster
+                                    .next_candidate(level, &mut random, &mut state, &mut |_| {})
+                                    .unwrap();
+                                let spawn = level
+                                    .finalize_spawned(
+                                        &*lp,
+                                        &cluster.request(candidate),
+                                        &mut random,
+                                    )
+                                    .unwrap();
+                                (cluster, state, candidate, spawn)
+                            })
+                        };
+                        complete_spawn(game, lp, &mut cluster, candidate, spawn, &mut state);
+                        let store = &lp.common.lv.store;
+                        assert_eq!(store.by_uuid(HORSE_UUID).is_none(), refused_primary);
+                        assert_eq!(store.by_uuid(RIDER_UUID).is_none(), !refused_primary);
+                        let level = lp.common.lv.store.instance();
+                        assert!(matches!(
+                            game.server.levels.0.directory().by_uuid(level, held),
+                            Some(ServerOccupant::Player(_))
+                        ));
+                        assert!(game.server.natural_admission.is_none());
                     });
                 });
             });

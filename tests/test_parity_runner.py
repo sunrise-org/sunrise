@@ -1347,6 +1347,24 @@ class RunnerSetupTests(unittest.TestCase):
             with mock.patch.dict(os.environ, {**setup, "JAVA_HOME": ""}):
                 self.assertEqual(parity.java_first_path(), setup["PATH"])
 
+    @unittest.skipIf(os.name == "nt", "the stub JDKs are shell scripts")
+    def test_the_environment_key_follows_java_home_with_path_fixed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            homes = []
+            for version in ("17.0.1", "25.0.2"):
+                home = Path(temp, f"jdk-{version}")
+                (home / "bin").mkdir(parents=True)
+                for tool in ("java", "javac"):
+                    (home / "bin" / tool).write_text(f"#!/bin/sh\necho '{tool} {version}' >&2\n", encoding="utf-8")
+                    (home / "bin" / tool).chmod(0o755)
+                homes.append(home)
+            keys = []
+            for home in (*homes, homes[0]):
+                with mock.patch.dict(os.environ, {"JAVA_HOME": str(home)}):
+                    keys.append(parity.environment_key(lambda path: "digest"))
+        self.assertNotEqual(keys[0], keys[1])
+        self.assertEqual(keys[0], keys[2])
+
 
 class SoloTests(unittest.TestCase):
     """Harnesses driving game windows run alone on a small machine (playsunrise's 4-CPU runner)."""

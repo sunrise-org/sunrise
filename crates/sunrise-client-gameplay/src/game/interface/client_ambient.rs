@@ -5,19 +5,21 @@
 //! a server: nothing of them goes over the network.
 use crate::game::ClientGame;
 use mod_api::EntityRef;
-use sunrise_client::particles::{ParticleEngine, ParticleLevel};
+use sunrise_client::particles::ParticleLevel;
 use sunrise_client_gameplay::mob_ambient as ambient;
 use sunrise_core::{
     geometry::Vec3,
     random::{EntityRandom, RandomSource},
 };
 use sunrise_items::blocks::RenderShape;
-use sunrise_level::effects::effect_particle;
 use sunrise_level::particle_options::{ParticleOptions, ParticleType};
+use sunrise_protocol::entity_data::Particle;
 use sunrise_sim::mobs::MobEvent;
 use sunrise_sim::motion::{LAVA, WATER};
 use sunrise_sim::pose::Pose;
+use sunrise_sim::store::entity_store::FamilyBody;
 use sunrise_sim::store::key::EntityKey;
+use sunrise_sim::store::synced::types::SlotParticles;
 
 impl ClientGame<'_> {
     pub(in crate::game::client_side) fn tick_client_ambient(
@@ -300,53 +302,33 @@ impl ClientGame<'_> {
         );
     }
 
-    /// `LivingEntity.tickEffects` on a client: the swirls around an entity
-    /// with visible effects, from the particles its synched data lists. The
-    /// window's player has its own effects, a server's mobs and players the
-    /// list the server sent, and the mobs and guests of a game in the frame
-    /// theirs.
+    /// `LivingEntity.tickEffects` on a client: each living replica's swirl, from its synced slots 10 and 11.
     pub fn effect_swirls(&mut self, lp: &mut crate::game::ClientTurn) {
-        // `ITEM_SLIME` and `ITEM_COBWEB` crumbs draw the item's model, which
-        // `BreakingItemParticle`'s providers resolve as they spawn: the sprites
-        // are kept per type here, and this resolves them once (it returns at
-        // once after).
         self.ensure_item_particle_sprites(lp);
-        let level = ParticleLevel::new(
-            &lp.common.lv.world,
-            self.common.res.facts(),
-            self.common.collision,
-        );
+        let mut drawn: Vec<(Particle, [f64; 3])> = Vec::new();
         let invisible = self.own_invisible(lp);
-        if let Some(p) = lp.common.pl.player.as_mut() {
-            let effects = &lp.common.pl.potion_effects.list;
-            let list: Vec<_> = effects
-                .iter()
-                .filter(|e| e.visible)
-                .filter_map(|e| effect_particle(e.id, e.ambient))
-                .collect();
-            Swirl {
-                feet: p.position,
-                size: (
-                    f64::from(p.dimensions.width),
-                    f64::from(p.dimensions.height),
-                ),
-                list: &list,
-                ambient: effects.iter().filter(|e| e.visible).all(|e| e.ambient),
-                invisible,
-            }
-            .tick(&mut self.client.particles.0, &level, &mut p.random);
+        if let Some(p) = lp.common.pl.player.as_mut()
+            && let Some((local, _)) = self.client.replicas.local()
+            && let Some(swirl) = self.client.replica_store.body(local).and_then(|body| {
+                let size = || {
+                    (
+                        f64::from(p.dimensions.width),
+                        f64::from(p.dimensions.height),
+                    )
+                };
+                Swirl::of(body, p.position, size, invisible)
+            })
+            && let Some((pick, at)) = swirl.draw(&mut p.random)
+            && let Some(particle) = self.swirl_particle(local, pick)
+        {
+            drawn.push((particle, at));
         }
         for (key, m) in lp.common.lv.bodies.mobs.iter() {
-            // A mob with no effects swirls nothing: skipped before its size
-            // is worked out, which every mob in a crowded world would pay
-            // for (#14053).
             let Some(synced) = sunrise_sim::mobs::mob_synced_ref(&self.client.replica_store, key)
             else {
                 continue;
             };
-            if !synced.alive()
-                || (m.extra.effect_particles.is_empty() && m.extra.effects.is_empty())
-            {
+            if !synced.alive() {
                 continue;
             }
             let invisible = synced.invisible();
@@ -354,88 +336,257 @@ impl ClientGame<'_> {
                 continue;
             };
             let feet = base.position();
-            let size = (f64::from(m.width()), f64::from(m.height()));
-            // `DATA_EFFECT_AMBIENCE_ID`, the synched slot both kinds of mob read.
-            let Some(ambient) = self
-                .client
-                .replica_store
-                .body(key)
-                .and_then(|body| body.effect_ambient())
-            else {
+            let Some(body) = self.client.replica_store.body(key) else {
                 continue;
             };
-            // `LivingEntity.tickEffects` draws from the entity's own `random`.
+            let size = || (f64::from(m.width()), f64::from(m.height()));
+            let Some(swirl) = Swirl::of(body, feet, size, invisible) else {
+                continue;
+            };
             let Some(random) = self.client.replica_store.random_mut(key) else {
                 continue;
             };
-            if m.extra.effect_particles.is_empty() {
-                // A mob of this game: its own effects, visible, each faint when ambient.
-                let list: Vec<_> = m
-                    .extra
-                    .effects
-                    .iter()
-                    .filter(|e| !m.extra.hidden_effects.contains(&e.id))
-                    .filter_map(|e| effect_particle(e.id, m.extra.ambient_effects.contains(&e.id)))
-                    .collect();
-                Swirl {
-                    feet,
-                    size,
-                    list: &list,
-                    ambient,
-                    invisible,
-                }
-                .tick(&mut self.client.particles.0, &level, random);
-            } else {
-                Swirl {
-                    feet,
-                    size,
-                    list: &m.extra.effect_particles,
-                    ambient,
-                    invisible,
-                }
-                .tick(&mut self.client.particles.0, &level, random);
+            let Some((pick, at)) = swirl.draw(random) else {
+                continue;
+            };
+            if let Some(particle) = self.swirl_particle(key, pick) {
+                drawn.push((particle, at));
             }
         }
+        for (particle, at) in drawn {
+            let Some(options) = self.received_particle(lp, &particle, at) else {
+                continue;
+            };
+            let level = ParticleLevel::new(
+                &lp.common.lv.world,
+                self.common.res.facts(),
+                self.common.collision,
+            );
+            self.client
+                .particles
+                .0
+                .add_with(Some(&level), &options, at, [1.0; 3], false, false);
+        }
+    }
+
+    /// The `pick`th particle of replica `key`'s synced `DATA_EFFECT_PARTICLES`.
+    fn swirl_particle(&self, key: EntityKey, pick: usize) -> Option<Particle> {
+        let list = self.client.replica_store.body(key)?.effect_particles()?;
+        list.0.get(pick).map(|entry| entry.value().0.clone())
     }
 }
 
-/// What `LivingEntity.tickEffects`' client branch swirls around one entity.
-struct Swirl<'a> {
+/// What `LivingEntity.tickEffects`' client branch draws around one entity.
+#[derive(Clone, Copy)]
+struct Swirl {
     feet: Vec3,
     size: (f64, f64),
-    list: &'a [ParticleOptions],
+    count: usize,
     ambient: bool,
     invisible: bool,
 }
 
-impl Swirl<'_> {
-    /// One tick, drawing from the entity's own `random`: one in four (fifteen invisible, five times rarer ambient).
-    fn tick(
-        &self,
-        particles: &mut ParticleEngine,
-        level: &ParticleLevel<'_>,
-        r: &mut EntityRandom,
-    ) {
+impl Swirl {
+    /// The swirl of a replica's synced `DATA_EFFECT_PARTICLES` and `DATA_EFFECT_AMBIENCE_ID`; none while no particle is listed.
+    fn of(
+        body: &FamilyBody,
+        feet: Vec3,
+        size: impl FnOnce() -> (f64, f64),
+        invisible: bool,
+    ) -> Option<Self> {
+        let count = body.effect_particles().map_or(0, SlotParticles::len);
+        if count == 0 {
+            return None;
+        }
+        Some(Self {
+            feet,
+            size: size(),
+            count,
+            ambient: body.effect_ambient()?,
+            invisible,
+        })
+    }
+
+    /// One tick on the entity's own `random`: the gate, the particle pick, then the three position draws; the picked index and place when it fires.
+    fn draw(&self, r: &mut EntityRandom) -> Option<(usize, [f64; 3])> {
         let Self {
             feet,
             size,
-            list,
+            count,
             ambient,
             invisible,
         } = *self;
-        if list.is_empty() {
-            return;
-        }
         let bound = if invisible { 15 } else { 4 } * if ambient { 5 } else { 1 };
         let Ok(0) = r.next_int_bound(bound) else {
-            return;
+            return None;
         };
-        // Util.getRandom, then getRandomX(0.5), getRandomY and getRandomZ.
-        let pick = r.next_int_bound(list.len() as i32).unwrap_or_default() as usize;
+        let pick = r.next_int_bound(count as i32).unwrap_or_default() as usize;
         let x = feet.x + size.0 * (2.0 * r.next_double() - 1.0) * 0.5;
         let y = feet.y + size.1 * r.next_double();
         let z = feet.z + size.0 * (2.0 * r.next_double() - 1.0) * 0.5;
-        particles.add_with(Some(level), &list[pick], [x, y, z], [1.0; 3], false, false);
+        Some((pick, [x, y, z]))
+    }
+}
+
+#[cfg(test)]
+mod effect_swirl_tests {
+    use super::Swirl;
+    use crate::game::client_side::replicas::ReplicaReceiveTarget;
+    use mod_api::{__private::entity_types as vt, EntityId};
+    use sunrise_core::{
+        LevelKey,
+        geometry::{Aabb, Vec3},
+        random::{EntityRandom, LegacyRandom, RandomSource},
+    };
+    use sunrise_protocol::entity_data::{Particle, Particles, Value, serializer};
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::{EntityStore, FamilyBody, MobBody},
+        level_lifetime::LevelLives,
+        occupant::ClientOccupant,
+        synced::{
+            receive::{ReceiveCallbacks, WireSyncedEntry, apply_entity_data},
+            types::{Identified, SlotParticle, SlotParticles},
+        },
+    };
+
+    fn body(ids: &[i32], ambient: bool) -> FamilyBody {
+        let list = SlotParticles(
+            ids.iter()
+                .map(|&id| Identified::fresh(SlotParticle(Particle { id, data: None })))
+                .collect(),
+        );
+        let mob =
+            MobBody::for_kind(vt::ZOMBIE).init_effect_particles(Identified::fresh(list), ambient);
+        FamilyBody::Mob(mob)
+    }
+
+    fn swirl(body: &FamilyBody) -> Option<Swirl> {
+        Swirl::of(body, Vec3::new(0.5, 64.0, 0.5), || (0.6, 1.8), false)
+    }
+
+    fn fires(seed: i64, bound: i32) -> bool {
+        LegacyRandom::new(seed).next_int_bound(bound).unwrap() == 0
+    }
+
+    #[test]
+    fn the_synced_slots_alone_decide_whether_and_how_the_swirl_draws() {
+        assert!(swirl(&body(&[], true)).is_none());
+        let seed = (0..).find(|&s| fires(s, 4) && !fires(s, 20)).unwrap();
+        let plain = swirl(&body(&[7, 8, 9], false)).unwrap();
+        let mut r = EntityRandom::own(LegacyRandom::new(seed));
+        let mut twin = LegacyRandom::new(seed);
+        assert_eq!(twin.next_int_bound(4).unwrap(), 0);
+        let pick = twin.next_int_bound(3).unwrap() as usize;
+        let x = 0.5 + 0.6 * (2.0 * twin.next_double() - 1.0) * 0.5;
+        let y = 64.0 + 1.8 * twin.next_double();
+        let z = 0.5 + 0.6 * (2.0 * twin.next_double() - 1.0) * 0.5;
+        assert_eq!(plain.draw(&mut r), Some((pick, [x, y, z])));
+        assert_eq!(r.state(), twin.state());
+        let ambient = swirl(&body(&[7, 8, 9], true)).unwrap();
+        let mut r = EntityRandom::own(LegacyRandom::new(seed));
+        let mut twin = LegacyRandom::new(seed);
+        assert_ne!(twin.next_int_bound(20).unwrap(), 0);
+        assert_eq!(ambient.draw(&mut r), None);
+        assert_eq!(r.state(), twin.state());
+    }
+
+    #[test]
+    fn metadata_only_slots_on_player_replica_drive_the_swirl_and_rng() {
+        struct Assigned;
+        impl ReceiveCallbacks<ReplicaReceiveTarget<'_>> for Assigned {
+            fn on_assign(&mut self, _: &mut ReplicaReceiveTarget<'_>, _: u8) {}
+            fn on_batch_end(&mut self, _: &mut ReplicaReceiveTarget<'_>) {}
+        }
+        let mut store =
+            EntityStore::<ClientOccupant>::new(LevelLives::default().open(LevelKey::OVERWORLD));
+        let pos = Vec3::new(0.5, 64.0, 0.5);
+        let base = EntityBase::new(
+            EntityId::new(1).expect("nonzero"),
+            vt::PLAYER,
+            [0, 0, 0, 1],
+            pos,
+            DEFAULT_MAX_AIR,
+        );
+        let bounds = Aabb::new(pos, pos.add_vector(Vec3::new(0.6, 1.8, 0.6)));
+        let mut edit = store.edit();
+        let key = edit
+            .spawn(base, ColdBase::new(), bounds, true)
+            .expect("fresh store");
+        edit.commit();
+        assert!(swirl(store.body(key).expect("player replica")).is_none());
+        let list: Particles = [7, 8, 9]
+            .into_iter()
+            .map(|id| Particle { id, data: None })
+            .collect::<Vec<_>>()
+            .into();
+        let mut target = ReplicaReceiveTarget::new(&mut store, key, vt::PLAYER);
+        apply_entity_data(
+            &mut target,
+            [
+                WireSyncedEntry {
+                    index: 10,
+                    serializer: serializer::PARTICLES,
+                    value: Value::Particles(list),
+                },
+                WireSyncedEntry {
+                    index: 11,
+                    serializer: serializer::BOOLEAN,
+                    value: Value::Bool(false),
+                },
+            ],
+            &mut Assigned,
+        )
+        .expect("slots 10 and 11 apply");
+        let seed = (0..).find(|&s| fires(s, 4) && !fires(s, 20)).unwrap();
+        let mut r = EntityRandom::own(LegacyRandom::new(seed));
+        let mut twin = LegacyRandom::new(seed);
+        assert_eq!(twin.next_int_bound(4).unwrap(), 0);
+        let pick = twin.next_int_bound(3).unwrap() as usize;
+        let x = 0.5 + 0.6 * (2.0 * twin.next_double() - 1.0) * 0.5;
+        let y = 64.0 + 1.8 * twin.next_double();
+        let z = 0.5 + 0.6 * (2.0 * twin.next_double() - 1.0) * 0.5;
+        assert_eq!(
+            swirl(store.body(key).expect("player replica"))
+                .expect("nonempty slot 10")
+                .draw(&mut r),
+            Some((pick, [x, y, z]))
+        );
+        assert_eq!(r.state(), twin.state());
+        let mut target = ReplicaReceiveTarget::new(&mut store, key, vt::PLAYER);
+        apply_entity_data(
+            &mut target,
+            [WireSyncedEntry {
+                index: 11,
+                serializer: serializer::BOOLEAN,
+                value: Value::Bool(true),
+            }],
+            &mut Assigned,
+        )
+        .expect("slot 11 applies");
+        let mut r = EntityRandom::own(LegacyRandom::new(seed));
+        let mut twin = LegacyRandom::new(seed);
+        assert_ne!(twin.next_int_bound(20).unwrap(), 0);
+        assert_eq!(
+            swirl(store.body(key).expect("player replica"))
+                .expect("ambient slot 10")
+                .draw(&mut r),
+            None
+        );
+        assert_eq!(r.state(), twin.state());
+        let mut target = ReplicaReceiveTarget::new(&mut store, key, vt::PLAYER);
+        apply_entity_data(
+            &mut target,
+            [WireSyncedEntry {
+                index: 10,
+                serializer: serializer::PARTICLES,
+                value: Value::Particles(Particles::new()),
+            }],
+            &mut Assigned,
+        )
+        .expect("empty slot 10 applies");
+        assert!(swirl(store.body(key).expect("player replica")).is_none());
     }
 }
 

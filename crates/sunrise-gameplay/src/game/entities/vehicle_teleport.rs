@@ -556,7 +556,8 @@ impl ServerGame<'_> {
         } else if let Some(row) = lp.common.lv.bodies.general.get_mut(key) {
             let to = transition.position_for(from);
             row.previous = to;
-            if let Some(rotation) = transition.rotation_for(row.rotation) {
+            let angles = transition.rotation_for([base.yaw, base.pitch]);
+            if let Some(rotation) = angles {
                 row.rotation = rotation;
             }
             row.previous_rotation = row.rotation;
@@ -564,6 +565,9 @@ impl ServerGame<'_> {
             let mut edit = self.edit_server(lp);
             let _ = edit.set_position(ServerOccupant::Entity(key), to);
             if let Some((mut actor, _)) = edit.turn_view(key) {
+                if let Some([yaw, pitch]) = angles {
+                    actor.set_rotation(yaw, pitch);
+                }
                 actor.set_velocity(velocity);
             }
             to
@@ -838,3 +842,118 @@ use sunrise_gameplay_common::game::minecarts::MinecartRailGameExt as _;
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
 use sunrise_gameplay_common::game::player_identity::PlayerIdentityGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::native_entity_refs::tests::{
+        prepare_entity_ticking_neighborhood, with_game_at,
+    };
+    use mod_api::{EntitySpawn, Hooks, SpawnBody};
+    use std::sync::Arc;
+    use sunrise_core::position::ChunkPos;
+    use sunrise_gameplay_common::game::{
+        Dim, chat_common::ChatCommonGameExt1 as _, commands_common::target_id,
+        test_fixtures::run_with_game_stack,
+    };
+
+    const ROW: &str = "vehicle_teleport_fixture:row";
+
+    struct Listen;
+
+    #[mod_api::__subscriptions]
+    impl Hooks for Listen {
+        fn register(
+            &self,
+            registrar: &mut dyn mod_api::Registrar,
+            _: &mod_api::RegistrationContext,
+        ) {
+            registrar
+                .declare_general_entity(
+                    "row",
+                    mod_api::GeneralEntityCategory::Misc,
+                    0.8,
+                    1.0,
+                    None,
+                    mod_api::GeneralSavePolicy::Save,
+                    true,
+                    false,
+                    false,
+                    None,
+                    8,
+                    3,
+                    1,
+                    &[],
+                )
+                .unwrap();
+        }
+    }
+
+    fn pose_of(lp: &crate::game::server_side::ServerTurn, target: Target) -> ([f32; 2], [f32; 2]) {
+        let key = entity_key(lp, target_id(target).expect("numbered entity")).expect("live entity");
+        let base = lp.common.lv.store.base(key).expect("a live base");
+        let row = lp.common.lv.bodies.general.get(key);
+        (
+            [base.yaw, base.pitch],
+            row.map_or([f32::NAN; 2], |row| row.rotation),
+        )
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn carried_general_rider_keeps_base_and_row_angles_across_two_rotated_teleports() {
+        run_with_game_stack(|| {
+            mod_platform::__private::initialize().expect("mod API runtime");
+            let _registration = mod_platform::__private::RegistrationGuard::open();
+            let entry = mod_api::ModEntry::new("vehicle_teleport_fixture", Box::new(Listen));
+            mod_platform::testing::with_mods(Arc::from([entry]), || {
+                let root = crate::prepared_test_root::prepared_root(&[
+                    sunrise_core::prepared_test_support::SERVER_INPUTS,
+                    sunrise_core::prepared_test_support::WORLDGEN_INPUTS,
+                ]);
+                with_game_at(root, |game| {
+                    game.with_turn(|game, lp| {
+                        game.options.dedicated = Some(Vec::new());
+                        game.native_level_opened(lp, Dim::Overworld);
+                        game.build_registries();
+                        prepare_entity_ticking_neighborhood(game, lp, ChunkPos::new(0, 0));
+                        game.sync_tick_chunks(lp);
+                        let boat = game
+                            .summon_with_nbt(lp, "minecraft:oak_boat", [5.5, 100.0, 10.5], "{}")
+                            .unwrap()
+                            .expect("summon the boat");
+                        let level = game
+                            .level(&*lp, lp.common.lv.dim().id())
+                            .expect("open level");
+                        let row = game
+                            .level_spawn_entity(
+                                lp,
+                                level,
+                                ROW,
+                                [5.5, 100.0, 10.5],
+                                &EntitySpawn::new(SpawnBody::General),
+                            )
+                            .expect("spawn the general rider");
+                        let rider = Target::General(row.id().get());
+                        assert!(game.start_riding_target(lp, rider, boat, true));
+                        assert_eq!(pose_of(lp, boat).0, [0.0, 0.0]);
+                        assert_eq!(pose_of(lp, rider), ([0.0, 0.0], [0.0, 0.0]));
+
+                        for yaw in [20.0, 40.0] {
+                            game.teleport_to_relative(
+                                lp,
+                                boat,
+                                [8.5, 100.0, 12.5],
+                                Some([yaw, 0.0]),
+                                [false; 3],
+                                true,
+                            );
+                            assert_eq!(pose_of(lp, boat).0, [yaw, 0.0]);
+                            assert_eq!(pose_of(lp, rider), ([yaw, 0.0], [yaw, 0.0]));
+                        }
+                    });
+                });
+            });
+        });
+    }
+}

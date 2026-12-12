@@ -38,9 +38,14 @@ given moment is a new handle, `PlayerBodyRef`, which you get from `PlayerRef::bo
 | 17 | `EntityTags::iter_utf16` order | saved list order | the tag set's own traversal order |
 | 18 | A retained `EntityRef` after a replacement | resolved to the new entity with the same id | stale |
 | 19 | A retained `PlayerRef` after a disconnect | resolved to a later login with the same UUID | stale (`None` from reads) |
+| 20 | `LevelWriteError::InvalidStack(StackWriteError)` | absent | variant, case 3; `From<StackWriteError> for LevelWriteError` builds it |
+| 21 | `LevelWriteError` traits | `Copy` | `Clone`, `Debug`, `PartialEq`, `Eq` only: it carries a `StackWriteError` |
+| 22 | `LevelWriteError` wire bytes | the earlier case list | `Stale` 0, `Unavailable` 1, `InvalidState` 2, `InvalidStack` 3, `InvalidDispenser` 4, `Unsettled` 5 |
+| 23 | Wire bytes of every public type that holds an `EntityRef`, `PlayerRef` or `PlayerBodyRef` | bytes of the old handles | bytes of the new handles; see [the list](#stored-and-in-flight-handle-bytes-rows-7-11-23-and-24) |
+| 24 | Wire bytes of `PickupError`, `PortalError`, `StructureTemplateError` and `LevelWriteError` | cases that include `InTransaction` | cases without it; later cases shift down |
 
-Rows 1 to 17 are compile or wire changes. Rows 18 and 19 compile unchanged and behave differently, so they are
-listed in [Behaviour that compiles unchanged](#behaviour-that-compiles-unchanged).
+Rows 1 to 17 and 20 to 24 are compile or wire changes. Rows 18 and 19 compile unchanged and behave differently, so
+they are listed in [Behaviour that compiles unchanged](#behaviour-that-compiles-unchanged).
 
 Added and not breaking: `EntityId`, `Incarnation`, `PlayerRecord`, `ReplicaSerial` and `ZeroId` (all at the root of
 `mod_api`), `PlayerBodyRef`, `EntityRef::wire_id` and `EntityRef::incarnation`, `wire_id` on the other four types of rows 2 to 5,
@@ -59,6 +64,9 @@ rg -n '\.id\(\)' src                           # rows 1 to 5, where the number i
 rg -n 'iter_utf16' src                         # row 17
 rg -n 'with_player\(' src                      # row 12
 rg -n 'EntityRef::new|PlayerRef \{' src tests # hand-built handles in tests
+rg -n 'LevelWriteError' src                    # rows 14, 20 to 22: moves of a Copy value, a new arm, stored bytes
+rg -n '\b(CollisionContext|DisplayRef|DragonRef|EntityRayHit|EntitySpawn|ExperienceOrbRef|FishingHookRef|GameEventContext|GuiEntity|ItemDamageSource|ItemEntityRef|LeashHolder|LivingRef|MenuRef|MenuSlotBacking|MenuSlotPlace|MerchantRef|MinecartRef|MobRef|PlayerAction|ProjectileRef|SceneEntity|ScoreHolder|SpawnGroup|Spawner|CommandArgument|CommandArgumentValue|CommandInvocation|CommandSource)\b' src
+                                               # rows 23, 24: only where a value is stored or sent as bytes
 ```
 
 `.entity()` is also the right call on a `LivingRef`, a `MobRef`, an item or orb handle and a `PlayerBodyRef`; only
@@ -209,11 +217,74 @@ if let Err(StructureTemplateError::Unsettled) = placed {
 }
 ```
 
-The same rename applies to `PickupError`, `LevelWriteError` and `PortalError`. `LevelWriteError` already had an
-`Unsettled` variant; its `InTransaction` is gone, and a match that listed both now lists one. These are
-`#[non_exhaustive]` enums, so a `_` arm keeps compiling, but check that it does not swallow the case you meant to
-retry. The wire tags of the later variants shift where a variant was removed, which matters only if you stored an
-encoded error.
+The same rename applies to `PickupError`, `LevelWriteError` and `PortalError`. On `LevelWriteError`, `Unsettled` takes
+the place of `InTransaction`: a match that listed both lists `Unsettled` once. These are `#[non_exhaustive]` enums, so
+a `_` arm keeps compiling, but check that it does not swallow the case you meant to retry. The wire tags of the later
+variants shift where a variant was removed (row 24), which matters only if you stored an encoded error.
+
+### `use of moved value` on a `LevelWriteError`, and a new `InvalidStack` case (rows 20 to 22)
+
+Playerless placement and dispenser calls report a detached item stack the game cannot convert as
+`LevelWriteError::InvalidStack(StackWriteError)`, and `From<StackWriteError> for LevelWriteError` builds it
+(`StackWriteError::Unavailable` becomes `LevelWriteError::Unavailable`). `StackWriteError` is not `Copy`, so
+`LevelWriteError` is not either: a value you used twice by copy now moves.
+
+Before:
+
+```rust,ignore
+let error: LevelWriteError = placed.unwrap_err();
+log_refusal(error);
+retry_with(error);
+```
+
+After, borrow it where a borrow is enough and clone where both callers keep ownership:
+
+```rust,ignore
+let error: LevelWriteError = placed.unwrap_err();
+log_refusal(&error);
+retry_with(error.clone());
+```
+
+Add the case where a rejected stack should be reported, next to the transaction case:
+
+```rust,ignore
+match placed {
+    Err(LevelWriteError::InvalidStack(why)) => report_stack(&why),
+    Err(LevelWriteError::Unsettled) => retry_after_the_transaction(),
+    Err(other) => log_refusal(&other),
+    Ok(_) => {}
+}
+```
+
+The cases are numbered in declaration order on the wire: `Stale` 0, `Unavailable` 1, `InvalidState` 2, `InvalidStack`
+3, `InvalidDispenser` 4, `Unsettled` 5. An encoded `LevelWriteError` from an older build does not decode into this
+layout (see [the next section](#stored-and-in-flight-handle-bytes-rows-7-11-23-and-24)).
+
+### Stored and in-flight handle bytes (rows 7, 11, 23 and 24)
+
+A handle's bytes changed (rows 7 and 11), so every public type that holds an `EntityRef`, `PlayerRef` or
+`PlayerBodyRef` changed its `Wire` layout with it. Bytes written by an older build do not decode. This matters only
+where your mod keeps such a value outside the running game or sends it between builds: in a file or attachment it
+writes, in a payload it sends to another build of itself, or in a value a hook parked across a restart.
+
+These types change their bytes:
+
+- Handles: `EntityRef`, `PlayerRef`, `LivingRef`, `MobRef`, `DragonRef`, `DisplayRef`, `ItemEntityRef`,
+  `ExperienceOrbRef`, `FishingHookRef`, `MerchantRef`, `MinecartRef`, `ProjectileRef`, `MenuRef`
+- World and entity values: `CollisionContext`, `EntityRayHit`, `EntitySpawn`, `GameEventContext`, `ItemDamageSource`,
+  `LeashHolder`, `PlayerAction`, `ScoreHolder`, `SpawnGroup`, `Spawner`
+- Menu and client values: `GuiEntity`, `MenuSlotBacking`, `MenuSlotPlace`, `SceneEntity`
+- Commands: `command::CommandArgument`, `command::CommandArgumentValue`, `command::CommandInvocation`,
+  `command::CommandSource`
+- Errors (row 24): `PickupError`, `PortalError`, `StructureTemplateError`, `LevelWriteError`
+
+`PlayerBodyRef` is new, so it has no older bytes to drop.
+
+The fix is the same for all of them. Rebuild the mod against this build, drop every stored or in-flight value of
+these types that an older build produced, and rebuild each one from data that does not depend on handle bytes: keep a
+UUID (`entity.uuid(host)`, `player.uuid()`) or a plain id and resolve it again with `host.entity(id)` or
+`host.player(uuid)`. Do not write a decoder for the old layout: a value that names an entity or a login from an earlier
+run names nothing now.
 
 ### `iter_utf16` yields tags in another order (row 17)
 
@@ -328,6 +399,42 @@ and on `/reload` (`WorldTables` in `crates/sunrise-gameplay-common/src/game.rs`)
 runs only after they prepare: if the server cannot prepare them, no listener applies its new state and the previous
 data stays. A mod that reads world data in `prepare` must not assume another listener's new state is visible.
 
+## Level handles and entity residency
+
+### `ConfigHost` has no `level` (nothing to migrate)
+
+There is no `ConfigHost::level`, and none was removed or renamed. `ConfigHost::dimension()` still returns the name of
+the level in place (`minecraft:overworld`) for a hook that is not told which level it runs in. A `LevelRef` comes from
+`host.level(dimension)` on `Host` (`crates/sunrise-mod-vocab/src/host/entities.rs`), which this change leaves as it
+was: it answers `None` with no world open or for a dimension the server has not loaded, and a handle from before a
+login, reconfiguration or respawn into another level stays stale, so ask `host.level(dimension)` again. From a handle
+you already hold, `entity.level(host)` gives the level it is in.
+
+Before and after are the same:
+
+```rust,ignore
+let Some(level) = host.level(host.dimension()) else { return };
+```
+
+### `EntityResidency` keeps its shape (row 18)
+
+`mod_api::EntityResidency` answers where the entity an `EntityRef` names is now. `entity.residency(host)` reads it; a
+host with no backend answers `Gone`. It is a process-local snapshot, not a `Wire` type, and it is `#[non_exhaustive]`
+and `Copy`, with `Gone` as its default. The cases and what a Part's state calls make of them:
+
+| Case | Meaning | `EntityPartState` call |
+|---|---|---|
+| `InPlace` | resident in the level this host is in, and reachable | proceeds |
+| `Busy` | resident in this host's level, but out of its lists for its own tick | `PartStateError::HolderBusy` |
+| `OtherLevel` | resident in another level of the open world | proceeds |
+| `Gone` | removed or its removal pending, unloaded, moved under a new id, or a handle of another world open | `PartStateError::Stale` |
+
+The type and its cases did not change. What changed is which handles land on `Gone`: a handle whose entity was
+replaced under a new incarnation (row 18) is `Gone`, where the same id used to resolve to the replacement. Keep a `_`
+arm when you match it. A mod that read `residency` to detect a removed entity needs no edit, and one that compared an id
+to find the same entity again should follow the entity's UUID instead (see [Behaviour that compiles
+unchanged](#a-retained-entityref-goes-stale-instead-of-resolving-to-a-replacement-row-18)).
+
 ## Replacement ABI fingerprint
 
 A replacement slot's signature now reaches the new handle types, so the build's replacement ABI changes with them. The
@@ -335,7 +442,8 @@ game exports that ABI as `replaceable_abi.json`, beside the surface document, fr
 --with-replaceable-abi` (`crates/sunrise-mod-api-gen/src/surface/abi.rs`). It lists each admitted slot's resolved
 signature and the canonical definition of every type the signature reaches, with a SHA-256 `fingerprint` of each
 definition. A slot is dirty when its signature changed or when any type it reaches has a new fingerprint, so changing
-the layout of `EntityRef`, `PlayerRef` or `EntityId` moves every slot whose signature reaches one.
+the layout of `EntityRef`, `PlayerRef` or `EntityId` moves every slot whose signature reaches one. The types whose
+layout moved are those of rows 7, 11, 23 and 24, plus the new `EntityId`, `Incarnation` and `PlayerRecord`.
 
 `tools/ci/surface_report.py` compares the base's export with the head's and prints the result in the surface report:
 
@@ -345,8 +453,8 @@ python3 tools/ci/surface_report.py --base <sha> --abi-only  # the replacement AB
 ```
 
 The report lists the changed types, then the slots that changed signature, reach a changed type, or were added or
-removed. `--abi-head-tool` exports both trees with the head's analyzer, for a base whose `sunrise-stage` cannot export
-the ABI.
+removed. `--abi-only` exports both trees with this checkout's analyzer, so it compares a base whose own `sunrise-stage`
+cannot export the ABI, such as the build before this change. `--abi-head-tool` makes the full report do the same.
 
 For a mod, this has one consequence: a native binary that replaces a slot was built against the old fingerprints, so
 it must rebuild and re-pin (self-check step 9). A fingerprint change with no signature change is a layout change, not a
@@ -450,6 +558,10 @@ Work through this list before shipping the rebuilt mod:
 10. Every `start_riding` match keeps a `_` arm (`StartRidingRefusal` is `#[non_exhaustive]`), and no code treats `false`
     from `stop_riding` as an error: it also means the rider rode nothing.
 11. Every `host.game_rule`, `world_dir` and `visit_game_rules` call has a path for the unavailable answer.
+12. No `LevelWriteError` is used after a move: borrow it or `clone()` it, and every match handles `InvalidStack` and
+    `Unsettled` or keeps a `_` arm that logs the case.
+13. No mod file, attachment or payload carries bytes of a type in [the list](#stored-and-in-flight-handle-bytes-rows-7-11-23-and-24)
+    from an older build: they are dropped or rebuilt from UUIDs and ids, and the mod resolves them again with the host.
 
 For the rules a changed signature follows, see [The manifest and the package](manifest.md) and
 [Wire types](../concepts/wire-types.md). For how the API reports a change between two builds, see

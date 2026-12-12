@@ -244,6 +244,7 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
         let source = self.item_resource_damage_source(lp, stack, attacker)?;
         let source = source.damage_type.to_string();
         let effective = self.item_combat_stack(stack);
+        let clocks = self.common().ui.clocks.loot_values();
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some(target.as_str()),
             attacker: Some(actor.as_str()),
@@ -252,6 +253,7 @@ pub trait NativeComponentsGameExt1<'__sg>: crate::game::SideGame<'__sg> {
             damage_type: Some(&source),
             items: Some(self.items()),
             direct_motion: Some((fall, flying)),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         let live = lp.common.lv.world.random.get();

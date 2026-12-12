@@ -1050,9 +1050,11 @@ impl GameLevel<'_> {
         if &*name == "minecraft:spawner" {
             return amount;
         }
+        let clocks = self.clocks.loot_values();
         let ctx = sunrise_items::enchant::EffectContext {
             tool: tool.map(|stack| stack.item.as_ref()),
             items: Some(self.items),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         let experience = self.items.enchantments.modify_value(

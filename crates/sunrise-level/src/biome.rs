@@ -72,8 +72,8 @@ pub struct SpawnCost {
     pub charge: f64,
 }
 /// The `spawn_costs` of a `natural_mob_spawns` value.
-// LOOKUP
 pub fn parse_costs(costs: &Value) -> FxHashMap<String, SpawnCost> {
+    // LOOKUP
     costs
         .as_object()
         .into_iter()
@@ -93,11 +93,9 @@ pub fn parse_costs(costs: &Value) -> FxHashMap<String, SpawnCost> {
 #[derive(Clone, Debug)]
 pub struct BiomeInfo {
     /// `natural_mob_spawns` by category (creature, monster, ...).
-    // LOOKUP
-    pub spawns: FxHashMap<String, Vec<SpawnEntry>>,
+    pub spawns: FxHashMap<String, Vec<SpawnEntry>>, // LOOKUP
     /// `natural_mob_spawns` spawn costs by entity type.
-    // LOOKUP
-    pub spawn_costs: FxHashMap<String, SpawnCost>,
+    pub spawn_costs: FxHashMap<String, SpawnCost>, // LOOKUP
     /// The `gameplay/creature_world_gen_spawn_probability` attribute.
     pub creature_probability: f32,
     /// The `gameplay/increased_fire_burnout` attribute (jungles, swamps, peaks,

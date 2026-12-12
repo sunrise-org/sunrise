@@ -1216,12 +1216,14 @@ impl crate::game::ServerGame<'_> {
             let plan = self.prepare_knockback_credit(lp, id as i32, paused.attacker(), &attack);
             let mut credit = plan.lend(&mut self.server.last_hurt_by_player);
             let kind = lp.common.lv.bodies.mobs.get(key)?.kind.id.clone();
+            let clocks = self.common.ui.clocks.loot_values();
             let mut breach = super::mace::breach_modifier(
                 weapon,
                 &kind,
                 paused.source_kind(),
                 server_world_items!(self),
                 &server_world_stations!(self).enchantments,
+                &clocks,
             );
             // The paused hit carries its setup's decision: an attacker id only if it was lent then.
             let lent_key = paused

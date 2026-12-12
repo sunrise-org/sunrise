@@ -619,7 +619,7 @@ fn a_resident_below_an_offlevel_passenger_round_trips_and_resumes_after_dismount
     });
 }
 
-/// `EntityMemory.off_level` is retired: duplicate-UUID subtrees are refused at admission, leaving no retained geometry or stray riders.
+/// The refused duplicate child keeps its riders as a retained branch of the root, saved unchanged while the root lives and gone once it is removed.
 #[test]
 #[ignore = "daily"]
 fn removed_root_retains_its_geometry_until_offlevel_passengers_dismount() {
@@ -633,20 +633,46 @@ fn removed_root_retains_its_geometry_until_offlevel_passengers_dismount() {
             game.options.execution_role =
                 sunrise_gameplay_common::game::execution_role::ExecutionRole::IntegratedServer;
             let mobs = lp.common.lv.bodies.mobs.iter().len();
-            let leaf = pig("raised_grandchild", 232, "");
-            let child = pig("raised_rejected", 230, &riders(&[leaf]));
-            let root = pig("raised_root", 230, &riders(&[child]));
+            let baby = |tag: &str, n: i32, passengers: &str| {
+                pig(tag, n, passengers).replace("NoAI:1b", "Age:-1000,NoAI:1b")
+            };
+            let leaf = baby("raised_grandchild", 232, "");
+            let child = baby("raised_rejected", 230, &riders(&[leaf]));
+            let root = baby("raised_root", 230, &riders(&[child]));
             assert!(game.run_command(lp, &format!("summon minecraft:pig 4.5 200 4.5 {root}")));
             for _ in 0..5 {
                 game.tick_world(lp, true).unwrap();
             }
-            let roots = mob_tagged(game, lp, "raised_root");
-            assert_eq!(roots.len(), 1);
-            assert_eq!(live(game, lp, 230), roots);
-            assert!(mob_tagged(game, lp, "raised_rejected").is_empty());
-            assert!(mob_tagged(game, lp, "raised_grandchild").is_empty());
-            assert!(live(game, lp, 232).is_empty());
-            assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs + 1);
+            for reload in [false, true] {
+                if reload {
+                    reload_chunk(game, lp);
+                }
+                let roots = mob_tagged(game, lp, "raised_root");
+                assert_eq!(roots.len(), 1, "reload {reload}");
+                assert_eq!(live(game, lp, 230), roots, "reload {reload}");
+                assert!(mob_tagged(game, lp, "raised_rejected").is_empty());
+                assert!(mob_tagged(game, lp, "raised_grandchild").is_empty());
+                assert!(live(game, lp, 232).is_empty());
+                assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs + 1);
+                assert!(game.mob_passenger_ids(lp, roots[0]).is_empty());
+                assert_eq!(age(game, lp, roots[0]), Some(Tag::Int(-995)));
+                assert_eq!(
+                    saved_riders(game, lp, roots[0]),
+                    vec![("raised_rejected".to_string(), uuid(230))],
+                    "reload {reload}"
+                );
+                let saved = game.command_target_nbt(lp, Target::Mob(roots[0])).unwrap();
+                let Some(Tag::List(children)) = saved.get("Passengers") else {
+                    panic!("the refused child was not retained")
+                };
+                assert_eq!(children[0].get("Age"), Some(&Tag::Int(-1000)));
+                let Some(Tag::List(grandchildren)) = children[0].get("Passengers") else {
+                    panic!("the grandchild left the retained branch")
+                };
+                assert_eq!(grandchildren.len(), 1);
+                assert_eq!(grandchildren[0].get("UUID"), uuid(232).as_ref());
+                assert_eq!(grandchildren[0].get("Age"), Some(&Tag::Int(-1000)));
+            }
             assert!(game.run_command(lp, "kill @e[tag=raised_root]"));
             for _ in 0..25 {
                 game.tick_world(lp, true).unwrap();
@@ -654,13 +680,11 @@ fn removed_root_retains_its_geometry_until_offlevel_passengers_dismount() {
             assert!(mob_tagged(game, lp, "raised_root").is_empty());
             assert!(live(game, lp, 230).is_empty());
             assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
-            let chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
-            for (key, tags) in chunks {
-                lp.common.lv.world.queue_entity_nbt(key, tags);
-            }
-            game.spawn_loaded_entities(lp);
+            reload_chunk(game, lp);
             assert!(mob_tagged(game, lp, "raised_rejected").is_empty());
             assert!(mob_tagged(game, lp, "raised_grandchild").is_empty());
+            assert!(live(game, lp, 230).is_empty());
+            assert!(live(game, lp, 232).is_empty());
             assert_eq!(lp.common.lv.bodies.mobs.iter().len(), mobs);
         });
     });

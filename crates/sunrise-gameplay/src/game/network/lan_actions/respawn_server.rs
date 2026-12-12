@@ -300,9 +300,11 @@ impl crate::game::ServerGame<'_> {
             let Some(victim) = lp.common.pl.player.as_ref() else {
                 return;
             };
+            let clocks = game.common.ui.clocks.loot_values();
             let ctx = sunrise_items::enchant::EffectContext {
                 this: Some("minecraft:player"),
                 this_motion: Some((victim.fall_distance, victim.fall_flying || victim.flying)),
+                clocks: Some(&clocks),
                 ..Default::default()
             };
             let mut random = victim.random.clone();

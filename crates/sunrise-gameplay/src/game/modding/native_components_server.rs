@@ -145,6 +145,7 @@ impl ServerGame<'_> {
             let id = i32::try_from(entity?.id().get()).ok()?;
             self.enchantment_actor(lp, id)?.motion
         };
+        let clocks = self.common.ui.clocks.loot_values();
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some(this.as_str()),
             attacker: causing_kind.as_deref(),
@@ -155,6 +156,7 @@ impl ServerGame<'_> {
             this_motion: motion(Some(victim)),
             attacker_motion: motion(causing),
             direct_motion: motion(direct),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         let effective = self.common.item_combat_stack(stack);
@@ -221,12 +223,14 @@ impl ServerGame<'_> {
         stack: &ItemStack,
         points: i32,
     ) -> u32 {
+        let clocks = self.common.ui.clocks.loot_values();
         super::enchant_effects::repair_from_xp(
             &server_world_stations!(self).enchantments,
             Some(server_world_items!(self)),
             stack,
             points,
             lp.common.lv.world.random.get_mut(),
+            &clocks,
         )
     }
 }

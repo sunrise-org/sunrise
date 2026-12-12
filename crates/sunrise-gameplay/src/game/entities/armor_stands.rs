@@ -1126,6 +1126,7 @@ impl crate::game::ServerGame<'_> {
                         damage_tags,
                         &sunrise_sim::mobs::EmptyRides,
                     )
+                    .with_clocks(self.common.ui.clocks.loot_values())
                     .no_push()
                     .invulnerability_check(
                         sunrise_sim::health::Hurting::ArmorStand(id as i32, source),
@@ -1726,7 +1727,9 @@ impl crate::game::ServerGame<'_> {
             .and_then(|target| self.network_entity_id(lp, target))
             .unwrap_or(0);
         let source = attack.player_source(damage_type, causing);
-        let ctx = attack.enchantment_context(source, "minecraft:armor_stand");
+        let clocks = self.common.ui.clocks.loot_values();
+        let mut ctx = attack.enchantment_context(source, "minecraft:armor_stand");
+        ctx.clocks = Some(&clocks);
         let ench = &self.common.res.stations().enchantments;
         let rng = lp.common.lv.world.random.get_mut();
         for (req, level) in checks {

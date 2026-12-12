@@ -374,11 +374,9 @@ impl BrewingRecipe {
 pub struct Brewing {
     pub recipes: Vec<BrewingRecipe>,
     /// `RecipePropertySet.BREWING_REAGENTS`.
-    // LOOKUP
-    pub reagents: FxHashSet<String>,
+    pub reagents: FxHashSet<String>, // LOOKUP
     /// Items accepted in the bottle slots (`PotionIngredient.isPotionInput`).
-    // LOOKUP
-    pub inputs: FxHashSet<String>,
+    pub inputs: FxHashSet<String>, // LOOKUP
 }
 impl Brewing {
     /// Build live brewing tables from already-decoded `minecraft:brewing` recipes.

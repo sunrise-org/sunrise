@@ -705,6 +705,7 @@ impl crate::game::ServerGame<'_> {
         let block_registries = &self.common.pack.block_registries;
         let hooks = &self.common.damage_hooks;
         let damage_tags = server_damage_tags!(self);
+        let clocks = self.common.ui.clocks.loot_values();
         let side = server_game_side!(lp; self);
         let pending_sounds = &mut self.server.pending_sounds;
         let capture_active = self.server.audio_capture_active;
@@ -768,6 +769,7 @@ impl crate::game::ServerGame<'_> {
                         damage_tags,
                         &sunrise_sim::mobs::EmptyRides,
                     )
+                    .with_clocks(clocks.clone())
                     .no_push()
                     .invulnerability_check(
                         sunrise_sim::health::Hurting::Entity(

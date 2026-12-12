@@ -802,6 +802,7 @@ impl crate::game::ServerGame<'_> {
                 server_damage_tags!(self),
                 &rides,
             )
+            .with_clocks(self.common.ui.clocks.loot_values())
             .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None));
             let contact = sunrise_sim::block_contact::Contact {
                 entity: id as i32,

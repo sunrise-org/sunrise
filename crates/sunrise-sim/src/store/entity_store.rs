@@ -3410,6 +3410,14 @@ impl<O: OccupantKey> EntityStore<O> {
         self.cold.get_mut(key)?.random.as_mut()
     }
 
+    /// The branches retained under a live entity (`Anchor::Live`), which its saves emit among its seats.
+    pub fn retained_mut(
+        &mut self,
+        key: EntityKey,
+    ) -> Option<&mut Vec<super::codec::RetainedBranch<EntityId>>> {
+        Some(&mut self.cold.get_mut(key)?.retained)
+    }
+
     /// Clears `occupant`'s synced dirty bits once the tracker has packed them; at rest nothing journals.
     pub fn clear_synced_dirty_at_rest(&mut self, occupant: O, _rest: &LevelAtRest) {
         if let Some(key) = occupant.entity_key() {

@@ -1343,6 +1343,7 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
                     game.options.dedicated = Some(Vec::new());
                     game.native_level_opened(lp, Dim::Overworld);
                     let before = lp.common.lv.store.live_count();
+                    let rows_before: HashSet<_> = lp.common.lv.store.directory().rows().collect();
                     assert!(
                         game.spawn_mob_spawned(
                             lp,
@@ -1356,6 +1357,14 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
                     );
                     assert_eq!(calls.lock().unwrap().len(), 1);
                     assert_eq!(lp.common.lv.store.live_count(), before);
+                    let Holder::Entity(constructed) = calls.lock().unwrap()[0].1 else {
+                        panic!("the constructor held an entity");
+                    };
+                    let constructed = mod_api::EntityId::new(constructed).unwrap();
+                    assert_eq!(lp.common.lv.store.by_id(constructed), None);
+                    assert_eq!(lp.common.lv.store.directory().by_id(constructed), None);
+                    let rows_after: HashSet<_> = lp.common.lv.store.directory().rows().collect();
+                    assert_eq!(rows_after, rows_before);
                     assert!(game.entity_attachments.is_empty());
                     assert!(game.entity_initialization.initialized.is_empty());
                 });

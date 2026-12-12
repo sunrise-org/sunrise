@@ -957,6 +957,21 @@ pub(crate) mod tests {
                         [None; 3],
                         "before the login installs them"
                     );
+                    // Only a driven mount builds the predicting host, so before login none can.
+                    assert!(
+                        game.client
+                            .remote
+                            .as_ref()
+                            .unwrap()
+                            .tag_generation()
+                            .is_none(),
+                        "no tag generation before the login"
+                    );
+                    assert!(!game.remote_riding(), "nothing ridden before the login");
+                    assert!(
+                        !game.remote_ride(lp, sunrise_sim::sprint::Keys::default()),
+                        "no mount ticks, so no predicting hit host, before the login"
+                    );
 
                     game.handle_packet(lp, login()).unwrap();
                     let joined = [Some(true), Some(false), None];

@@ -61,19 +61,28 @@ pub(crate) mod tests {
     use sunrise_gameplay_common::game::commands_common::Target;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
 
-    fn by_corners(boxes: &mut [Aabb]) {
-        let corners = |b: &Aabb| {
-            let (lo, hi) = (b.min_position(), b.max_position());
-            [lo.x, lo.y, lo.z, hi.x, hi.y, hi.z]
-        };
-        boxes.sort_by(|a, b| {
-            corners(a)
-                .iter()
-                .zip(corners(b))
-                .map(|(x, y)| x.total_cmp(&y))
-                .find(|order| order.is_ne())
-                .unwrap_or(std::cmp::Ordering::Equal)
-        });
+    fn section_walk(lp: &sunrise_gameplay::game::server_side::ServerTurn, area: Aabb) -> Vec<Aabb> {
+        let mut boxes = Vec::new();
+        for sx in 0..3 {
+            for sz in 0..3 {
+                for sy in 3..5 {
+                    let section = sunrise_core::position::SectionPos::new(sx, sy, sz);
+                    for occupant in lp.common.lv.store.sections().iter_section_pos(section) {
+                        let Some(key) = occupant.entity_key() else {
+                            continue;
+                        };
+                        let Some(mob) = lp.common.lv.bodies.mobs.get(key) else {
+                            continue;
+                        };
+                        let bounds = mob.bounds(lp.common.lv.store.base(key).unwrap());
+                        if bounds.intersects(area) {
+                            boxes.push(bounds);
+                        }
+                    }
+                }
+            }
+        }
+        boxes
     }
 
     /// A mob pushes the cart its box touches while a mob far from every cart pushes none and
@@ -199,22 +208,12 @@ pub(crate) mod tests {
                         .0;
                     crate::game::minecarts::set_position(game, lp, key, area.center());
                 }
-                let mut walked: Vec<Aabb> = lp
-                    .common
-                    .lv
-                    .bodies
-                    .mobs
-                    .iter()
-                    .map(|(key, mob)| mob.bounds(lp.common.lv.store.base(key).unwrap()))
-                    .filter(|b| b.intersects(area))
-                    .collect();
+                let walked = section_walk(lp, area);
                 met += walked.len();
-                let mut found = game.entity_collisions(
+                let found = game.entity_collisions(
                     lp,
                     crate::game::collision_source::Mover::Boat { id: u32::MAX, area },
                 );
-                by_corners(&mut found);
-                by_corners(&mut walked);
                 assert_eq!(found, walked, "round {round}");
                 if round % 100 == 99 {
                     game.vehicles_ticking(lp, false);

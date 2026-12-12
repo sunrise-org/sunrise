@@ -64,8 +64,7 @@ fn render_id(mob_id: u32, local: bool, own_id: i32) -> u32 {
     }
 }
 
-/// The render state of `m` at `partial` (`LivingEntityRenderer.extractRenderState`),
-/// told as entity `id`, riding `vehicle` and carrying a passenger when `ridden`.
+/// `LivingEntityRenderer.extractRenderState` of `m` at `partial`, told as entity `id`, riding `vehicle`, with a passenger when `ridden`.
 pub(in crate::game) fn mob_render<'a>(
     m: &'a Mob,
     synced: MobSyncedRef<'_>,

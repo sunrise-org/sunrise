@@ -266,6 +266,7 @@ impl ServerGame<'_> {
             server_damage_tags!(self),
             &sunrise_sim::mobs::EmptyRides,
         )
+        .with_clocks(self.common.ui.clocks.loot_values())
         .attacked_by(attack)
         .with_knockback_credit(&mut credit)
         .with_effects(HitEffects::new(

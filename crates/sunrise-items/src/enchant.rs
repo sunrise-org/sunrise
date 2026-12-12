@@ -1740,6 +1740,8 @@ pub struct EffectContext<'a> {
     pub riding: bool,
     /// Whether the location-based enchantment is currently active (`enchantment_active_check`).
     pub enchantment_active: Option<bool>,
+    /// The executing level's world-clock totals (`time_check`); `None` reads zero totals.
+    pub clocks: Option<&'a ClockValues>,
 }
 
 struct EnchantRegistries<'a> {
@@ -2141,7 +2143,7 @@ impl LootLevelReads for EnchantReads<'_> {
     }
 
     fn clocks(&self) -> &ClockValues {
-        &default_clocks().values
+        self.ctx.clocks.unwrap_or(&default_clocks().values)
     }
 
     fn weather(&self) -> WeatherFacts {
@@ -3409,6 +3411,57 @@ mod ignite_tests {
         assert!(
             e.condition(&legacy, 1, &hit, &mut random).is_err(),
             "non-26.3 sub-predicate key `type` must fail instead of silently matching"
+        );
+    }
+
+    #[test]
+    fn time_check_reads_the_level_clock_the_context_carries() {
+        fn held(clocks: &ClockValues) -> EffectContext<'_> {
+            EffectContext {
+                clocks: Some(clocks),
+                ..Default::default()
+            }
+        }
+        let e = super::tests::sample();
+        let mut random = LegacyRandom::new(0);
+        let layout = ClockLayout::builtin();
+        let at = |overworld: i64| {
+            let totals: Arc<[i64]> = layout
+                .ids()
+                .map(|id| {
+                    if id == sunrise_world::loot::access::ClockId::OVERWORLD {
+                        overworld
+                    } else {
+                        0
+                    }
+                })
+                .collect();
+            ClockValues::new(Arc::clone(&layout), totals).unwrap()
+        };
+        let daytime = json!({
+            "type": "minecraft:time_check", "clock": "minecraft:overworld",
+            "period": 24000, "value": {"min": 0, "max": 12000}
+        });
+        let at_zero = json!({
+            "type": "minecraft:time_check", "clock": "minecraft:overworld",
+            "value": {"min": 0, "max": 0}
+        });
+        let (noon, night, midnight_zero) = (at(30_000), at(18_000), at(0));
+        assert_eq!(
+            e.condition(&daytime, 1, &held(&noon), &mut random),
+            Ok(true)
+        );
+        assert_eq!(
+            e.condition(&daytime, 1, &held(&night), &mut random),
+            Ok(false)
+        );
+        assert_eq!(
+            e.condition(&at_zero, 1, &held(&midnight_zero), &mut random),
+            Ok(true)
+        );
+        assert_eq!(
+            e.condition(&at_zero, 1, &held(&noon), &mut random),
+            Ok(false)
         );
     }
 

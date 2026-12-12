@@ -156,6 +156,7 @@ impl ServerGame<'_> {
                     server_damage_tags!(game),
                     w.rides,
                 )
+                .with_clocks(game.common.ui.clocks.loot_values())
                 .with_variants(world_variants!(game))
                 .with_reads(crate::game::entity_server::hit_reads_of!(lp; game));
                 let answer = lifted.row_mut(key).map(|t| {

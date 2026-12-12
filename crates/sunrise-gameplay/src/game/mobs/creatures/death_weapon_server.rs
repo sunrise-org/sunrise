@@ -114,9 +114,11 @@ impl crate::game::ServerGame<'_> {
             .mob_key_by_id(lp, id)
             .and_then(|key| sunrise_sim::mobs::mob_synced_ref(&lp.common.lv.store, key))
             .is_some_and(|synced| synced.fall_flying());
+        let clocks = self.common.ui.clocks.loot_values();
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some(&killed.kind.id),
             this_motion: Some((killed.fall_distance, fall_flying)),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         self.kill_experience(lp, killer, ctx, &mut killed.random, amount)
@@ -691,9 +693,11 @@ impl sunrise_sim::mobs::drops::DeathEquipment for DeathEquipmentAt<'_, '_> {
         chance: f32,
         victim_random: &mut sunrise_core::random::LegacyRandom,
     ) -> f32 {
+        let clocks = self.game.common.ui.clocks.loot_values();
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some(self.victim),
             damage_type: self.damage_type,
+            clocks: Some(&clocks),
             ..Default::default()
         };
         self.game.killer_enchanted_value(

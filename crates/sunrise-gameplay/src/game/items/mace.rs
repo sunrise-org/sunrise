@@ -24,6 +24,7 @@ pub(in crate::game::server_side) fn breach_modifier<'a>(
     source: DamageKind,
     items: &'a Items,
     enchantments: &'a Enchantments,
+    clocks: &'a sunrise_world::loot::access::ClockValues,
 ) -> impl FnMut(f32, &mut sunrise_core::random::LevelRandom) -> f32 + use<'a> {
     let ctx = EffectContext {
         this: Some(target),
@@ -37,6 +38,7 @@ pub(in crate::game::server_side) fn breach_modifier<'a>(
             _ => "minecraft:player_attack",
         }),
         items: Some(items),
+        clocks: Some(clocks),
         ..Default::default()
     };
     move |fraction, random| {

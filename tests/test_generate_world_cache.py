@@ -78,6 +78,17 @@ class GenerateWorldCacheTests(unittest.TestCase):
         self.assertEqual(FakeServer.created, 2)
         self.replay.assert_not_called()
 
+    def test_classpath_order_changes_the_key(self):
+        first, second = self.root / 'a.jar', self.root / 'b.jar'
+        first.write_bytes(b'first')
+        second.write_bytes(b'second')
+
+        def key(*jars):
+            return locator._world_cache_key(['java', '-cp', os.pathsep.join(map(str, jars)), 'net.minecraft.server.Main'])
+
+        self.assertEqual(key(first, second), key(first, second))
+        self.assertNotEqual(key(first, second), key(second, first))
+
     def test_the_port_is_not_in_the_key(self):
         self.generate()
         locator.PROPERTIES['server-port'] = '1'

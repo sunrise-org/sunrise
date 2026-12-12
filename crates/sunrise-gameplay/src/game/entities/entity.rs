@@ -1164,6 +1164,7 @@ impl crate::game::ServerGame<'_> {
                 server_damage_tags!(self),
                 &rides,
             )
+            .with_clocks(self.common.ui.clocks.loot_values())
             .no_push(),
             sunrise_sim::block_contact::Contact {
                 entity: id as i32,
@@ -1222,7 +1223,8 @@ impl crate::game::ServerGame<'_> {
             &self.common.damage_hooks,
             server_damage_tags!(self),
             &rides,
-        );
+        )
+        .with_clocks(self.common.ui.clocks.loot_values());
         step_on(StepLevel::Server(&mut level), step, velocity)
     }
 
@@ -1635,6 +1637,7 @@ impl crate::game::ServerGame<'_> {
             server_damage_tags!(self),
             &rides,
         )
+        .with_clocks(self.common.ui.clocks.loot_values())
         .with_effects(crate::game::entity_server::hit_effects_of!(lp; self, None))
         .with_reads(crate::game::entity_server::hit_reads_of!(lp; self));
         if let Some(hooks) = sunrise_sim::block_contact::HOOKS.get() {
@@ -1958,6 +1961,7 @@ macro_rules! damage_level_at {
             .attacked_by($attack)
             .no_push()
             .with_variants(world_variants!($game))
+            .with_clocks($game.common.ui.clocks.loot_values())
             .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
         )
         .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))
@@ -1984,6 +1988,7 @@ macro_rules! damage_level_at {
             .attacked_by($attack)
             .with_knockback_credit($credit)
             .with_variants(world_variants!($game))
+            .with_clocks($game.common.ui.clocks.loot_values())
             .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
         )
         .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game));
@@ -2008,6 +2013,7 @@ macro_rules! damage_level_at {
             .attacked_by($attack)
             .no_push()
             .with_variants(world_variants!($game))
+            .with_clocks($game.common.ui.clocks.loot_values())
             .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
         )
         .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))
@@ -2033,6 +2039,7 @@ macro_rules! damage_level_at {
             .attacked_by($attack)
             .with_knockback_credit($credit)
             .with_variants(world_variants!($game))
+            .with_clocks($game.common.ui.clocks.loot_values())
             .with_mob_hurt_handoff(&mut $game.server.paused_mob_hurt.0),
         )
         .with_reads(crate::game::entity_server::hit_reads_of!($lp; $game))

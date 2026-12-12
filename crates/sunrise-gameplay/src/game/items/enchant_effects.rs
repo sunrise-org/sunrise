@@ -201,9 +201,11 @@ impl ServerGame<'_> {
         if !e.has_component(stack, "minecraft:item_damage") {
             return amount;
         }
+        let clocks = self.common.ui.clocks.loot_values();
         let ctx = EffectContext {
             tool: Some(&stack.item),
             items: Some(server_world_items!(self)),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         e.modify_value(
@@ -339,13 +341,18 @@ impl ServerGame<'_> {
         held: &ItemStack,
         component: &str,
         victim: Option<u32>,
-        mut ctx: EffectContext<'_>,
+        ctx: EffectContext<'_>,
         base: f32,
     ) -> f32 {
         let levels = held.all_enchantments();
         if levels.is_empty() {
             return base;
         }
+        let clocks = self.common.ui.clocks.loot_values();
+        let mut ctx = EffectContext {
+            clocks: Some(&clocks),
+            ..ctx
+        };
         let enchantments = self.stations().enchantments.clone();
         let mut level_random = lp.common.lv.world.random.get().clone();
         let mut fallback = EntityRandom::own(LegacyRandom::from((
@@ -691,9 +698,11 @@ impl ServerGame<'_> {
                 if entry["enchanted"] != enchanted {
                     continue;
                 }
+                let clocks = self.common.ui.clocks.loot_values();
                 let mut ctx = actors
                     .attack
                     .enchantment_context(actors.source, actors.kind);
+                ctx.clocks = Some(&clocks);
                 if entry.get("requirements").is_some() {
                     ctx.weather = Some(self.enchantment_weather(lp));
                     ctx.sees_sky = self
@@ -1129,9 +1138,11 @@ impl ServerGame<'_> {
                 let Some(bound) = table.entity_effect(id, COMPONENT, index) else {
                     continue;
                 };
+                let clocks = self.common.ui.clocks.loot_values();
                 let ctx = EffectContext {
                     this: Some(kind),
                     items: Some(server_world_items!(self)),
+                    clocks: Some(&clocks),
                     weather: Some(self.enchantment_weather(lp)),
                     sees_sky: Some(self.enchantment_sees_sky(lp, position)),
                     hit_block: hit_state.map(|state| state.name.as_str()),
@@ -1267,10 +1278,12 @@ impl ServerGame<'_> {
                         && !p.fluids.was_touching_water
                         && (lp.common.pl.creative || p.health.food.food >= 7)
                 } else {
+                    let clocks = self.common.ui.clocks.loot_values();
                     let ctx = EffectContext {
                         this: Some("minecraft:player"),
                         this_motion: Some((p.fall_distance, p.fall_flying || p.flying)),
                         items: Some(server_world_items!(self)),
+                        clocks: Some(&clocks),
                         ..Default::default()
                     };
                     entry.get("requirements").is_none_or(|r| {
@@ -1468,6 +1481,7 @@ impl ServerGame<'_> {
                 &stack,
                 amount,
                 lp.common.lv.world.random.get_mut(),
+                &self.common.ui.clocks.loot_values(),
             );
             let to_repair_xp =
                 self.xp_repair(lp, player, &stack, amount.max(0) as u32, vanilla_repair);
@@ -1605,9 +1619,11 @@ impl ServerGame<'_> {
         let wanted = if infinite || !self.common.is_logical_server() {
             0
         } else {
+            let clocks = self.common.ui.clocks.loot_values();
             let ctx = EffectContext {
                 tool: Some(&ammo.item),
                 items: Some(server_world_items!(self)),
+                clocks: Some(&clocks),
                 ..Default::default()
             };
             server_world_stations!(self).enchantments.modify_value(
@@ -1645,11 +1661,13 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() {
             return base;
         }
+        let clocks = self.common.ui.clocks.loot_values();
         let ctx = EffectContext {
             this: Some(kind),
             this_motion: self
                 .enchantment_actor(lp, shooter as i32)
                 .and_then(|actor| actor.motion),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         self.evaluate_weapon_value(lp, weapon, component, Some(shooter), ctx, base)
@@ -1665,9 +1683,11 @@ impl ServerGame<'_> {
         if !self.common.is_logical_server() {
             return 0;
         }
+        let clocks = self.common.ui.clocks.loot_values();
         let ctx = EffectContext {
             tool: Some(&ammo.item),
             items: Some(server_world_items!(self)),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         let value = server_world_stations!(self).enchantments.modify_value(
@@ -1788,10 +1808,12 @@ impl ServerGame<'_> {
                     );
                     let movement_block = self.block_name(lp, [support.x, support.y, support.z]);
                     let position = body.position.components();
+                    let clocks = self.common.ui.clocks.loot_values();
                     let ctx = EffectContext {
                         this: Some(kind.as_str()),
                         this_motion: Some(body.motion),
                         items: Some(server_world_items!(self)),
+                        clocks: Some(&clocks),
                         grounded: Some(body.grounded),
                         horizontal_speed: Some(body.movement.x.hypot(body.movement.z)),
                         movement_block: Some(&movement_block),
@@ -2018,6 +2040,7 @@ impl ServerGame<'_> {
         let riding = self.server_acting_vehicle_id(lp).is_some();
         let slots = ["head", "chest", "legs", "feet"];
         let mut disks = Vec::new();
+        let clocks = self.common.ui.clocks.loot_values();
         for i in 0..4 {
             if moved || changed[i] {
                 disks.extend(location_disks(
@@ -2028,6 +2051,7 @@ impl ServerGame<'_> {
                     on_ground,
                     riding,
                     lp.common.lv.world.random.get_mut(),
+                    &clocks,
                 ));
             }
         }
@@ -2177,6 +2201,7 @@ impl ServerGame<'_> {
             stand.ground.on_ground,
             stand.vehicle.is_some(),
             lp.common.lv.world.random.get_mut(),
+            &self.common.ui.clocks.loot_values(),
         );
         for (effect, level) in disks {
             self.replace_disk(lp, &effect, level, at, who);
@@ -2368,12 +2393,14 @@ pub(in crate::game::server_side) fn location_disks<'a>(
     on_ground: bool,
     riding: bool,
     random: &mut impl RandomSource,
+    clocks: &sunrise_world::loot::access::ClockValues,
 ) -> Vec<(Value, u32)> {
     let ctx = EffectContext {
         items: Some(items),
         this: Some(entity_type),
         grounded: Some(on_ground),
         riding,
+        clocks: Some(clocks),
         ..Default::default()
     };
     let mut disks = Vec::new();
@@ -2500,10 +2527,12 @@ pub(in crate::game::server_side) fn repair_from_xp(
     stack: &ItemStack,
     amount: i32,
     random: &mut LevelRandom,
+    clocks: &sunrise_world::loot::access::ClockValues,
 ) -> u32 {
     let ctx = EffectContext {
         tool: Some(&stack.item),
         items,
+        clocks: Some(clocks),
         ..Default::default()
     };
     let repair = enchantments.modify_value(
@@ -2945,14 +2974,19 @@ pub(in crate::game) mod tests {
         // it all up; 2 damage would eat 1 xp (2 * 5 / 10, vanilla's integer
         // order) and leave 4.
         let sword = gated("minecraft:diamond_sword");
-        let to_repair = repair_from_xp(&e, None, &sword, 5, &mut random);
+        let clocks = {
+            let layout = sunrise_world::loot::access::ClockLayout::builtin();
+            let totals: std::sync::Arc<[i64]> = vec![0; layout.len()].into();
+            sunrise_world::loot::access::ClockValues::new(layout, totals).unwrap()
+        };
+        let to_repair = repair_from_xp(&e, None, &sword, 5, &mut random, &clocks);
         assert_eq!(to_repair, 10);
         assert_eq!(repaired_and_left(5, sword.damage, to_repair), (10, 0));
         assert_eq!(repaired_and_left(5, 2, to_repair), (2, 4));
         // The axe matches no tool condition: 1 xp per damage point, so 5 xp
         // repairs 5 damage; 2 damage would eat 2 xp and leave 3.
         let axe = gated("minecraft:diamond_axe");
-        let to_repair = repair_from_xp(&e, None, &axe, 5, &mut random);
+        let to_repair = repair_from_xp(&e, None, &axe, 5, &mut random, &clocks);
         assert_eq!(to_repair, 5);
         assert_eq!(repaired_and_left(5, axe.damage, to_repair), (5, 0));
         assert_eq!(repaired_and_left(5, 2, to_repair), (2, 3));

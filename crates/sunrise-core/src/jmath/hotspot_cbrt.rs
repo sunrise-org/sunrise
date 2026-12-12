@@ -1,9 +1,4 @@
-//! Cube root as x86-64 HotSpot computes it (`StubRoutines::dcbrt`), translated from BSD-3-Clause Intel libm `s_cbrt.S` (`android-9.0.0_r1`); see `THIRD_PARTY_NOTICES.md`.
-//!
-//! `|x| = 2^(3k + j) * m` with `j` in 0..3 and `m` in [1, 2). With `mt = 1.b1..b5 1` (the first five fraction bits
-//! of `m`, then a one) and `r = (m - mt) / mt`, the result is `2^k T + (2^k T r) P(r) + 2^k D`. Here
-//! `T + D = cbrt(2^j mt)` is split across two tables, and `P` is a degree-7 polynomial. Each step is one rounded
-//! `f64` operation in the stub's order, with no fused multiply-add.
+//! Cube root matching x86-64 HotSpot `StubRoutines::dcbrt` (Intel libm `s_cbrt.S`, `android-9.0.0_r1`; see `THIRD_PARTY_NOTICES.md`): splits `|x| = 2^(3k+j)*m` with `T+D = cbrt(2^j*mt)` and a degree-7 polynomial in un-fused rounded `f64` order.
 
 // SPDX-License-Identifier: BSD-3-Clause -- Copyright (c) 2014, Intel Corporation.
 
@@ -307,9 +302,7 @@ fn core(y: f64, bias: u64) -> f64 {
 
 #[cfg(test)]
 mod tests {
-    /// `Math.cbrt` on HotSpot 25.0.5.1 (x86-64): input and result bits. The first six are arguments where both glibc's
-    /// `cbrt` and fdlibm's round to the other neighbour (four in the game's range, a negative and a subnormal); then
-    /// the zeros, the infinities, the smallest subnormal and the largest finite value.
+    /// `Math.cbrt` bit vectors on HotSpot 25.0.5.1 (x86-64), covering glibc/fdlibm rounding disagreements, zeros, infinities, min subnormal, and max finite.
     #[test]
     fn cbrt_is_hotspots() {
         for (x, expected) in [

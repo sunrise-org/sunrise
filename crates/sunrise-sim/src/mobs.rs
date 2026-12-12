@@ -2635,12 +2635,14 @@ impl sunrise_world::item_durability::DurabilityWorld for WornStack<'_, '_> {
         if !enchantments.has_component(self.stack, "minecraft:item_damage") {
             return Ok(amount);
         }
+        let clocks = self.level.clocks().cloned();
         let Ok(random) = self.level.random() else {
             return Ok(amount);
         };
         let ctx = sunrise_items::enchant::EffectContext {
             tool: Some(&self.stack.item),
             items: Some(items),
+            clocks: clocks.as_ref(),
             ..Default::default()
         };
         let value = enchantments.modify_value(
@@ -4381,11 +4383,13 @@ impl Mob {
                     local_magic = 0.0;
                 } else if !source.has(DamageTypeTag::BypassesEnchantments, tags) {
                     let epf = if let Some(items) = level.tags() {
+                        let clocks = level.clocks().cloned();
                         let attack = level.attack();
                         let mut ctx = attack.enchantment_context(
                             crate::health::mob_source(&source, attack),
                             &self.kind.id,
                         );
+                        ctx.clocks = clocks.as_ref();
                         ctx.this_motion = Some((self.fall_distance, synced.fall_flying()));
                         let mut value = 0.0;
                         let equipment =

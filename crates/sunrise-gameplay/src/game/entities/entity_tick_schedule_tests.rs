@@ -457,6 +457,7 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             (before_rockets, "marker_before_rockets"),
             (before_items, "marker_before_items"),
         ]);
+        let yields_before = BORROWED_MOB_YIELDS.get();
         let phases = level_phases(game, lp, true);
         let expected = [
             turns(&[
@@ -498,6 +499,11 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         assert_eq!(ordered(&lp.common.lv.bodies.rockets)[0].1.life, 1);
         assert_eq!(bobber_ticks(lp), 1);
         assert_eq!(ordered(&lp.common.lv.bodies.items)[0].1.age, 1);
+        assert_eq!(
+            BORROWED_MOB_YIELDS.get() - yields_before,
+            0,
+            "the walk yields between whole mob turns, never inside a lent stretch"
+        );
 
         let phase_order = [
             "mods_joins_flush",
@@ -559,6 +565,15 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
             .map(|(key, _)| row_id(lp, key))
             .find(|&id| id != arrow)
             .unwrap();
+        let ages = |lp: &Turn| {
+            [shulker, cow, joined_cow]
+                .map(|id| lp.common.lv.bodies.mobs.get(key_of(lp, id)).unwrap().age)
+        };
+        assert_eq!(
+            ages(lp),
+            [1, 1, 0],
+            "the mob pass pauses at the shulker's births and resumes at the cow"
+        );
         game.tick_world(lp, true).unwrap();
         let resumed: Vec<_> = events(witness).into_iter().filter(|event| {
             matches!(event, Event::Pre(id) | Event::Post(id) if [joined_cow, joined_arrow, before_projectiles, before_general].contains(id))
@@ -566,6 +581,11 @@ fn level_batches_keep_their_ordered_cuts_and_resume_interleaved_mobs() {
         assert_eq!(
             resumed,
             turns(&[before_projectiles, before_general, joined_cow, joined_arrow])
+        );
+        assert_eq!(
+            ages(lp),
+            [2, 2, 1],
+            "the joined cow ticks from the next pass"
         );
     });
 }
@@ -737,8 +757,27 @@ fn tnt_and_falling_blocks_wait_for_their_side_of_the_announcement_cut() {
             FALLING,
         ));
         let frozen = level_phases(game, lp, false);
-        assert!(frozen.contains(&"tick_entities"));
-        assert!(!frozen.contains(&"tick_end"));
+        assert_eq!(
+            frozen,
+            [
+                "mods_joins_flush",
+                "share_spawn_conditions",
+                "tick_effects",
+                "tick_using",
+                "postprocess_chunks",
+                "save_chunks_eagerly",
+                "tick_chunk_map",
+                "tick_entities",
+                "mods_joins_flush",
+                "mods_leaves_flush",
+                "tick_lan",
+                "tick_sleep",
+                "sleep_status",
+                "sleep_status",
+                "spawn_loaded_entities",
+                "publish_boss_bars",
+            ]
+        );
         assert_eq!(ordered(&lp.common.lv.bodies.tnts)[0].1.fuse, 80);
         assert_eq!(ordered(&lp.common.lv.bodies.falling)[0].1.age, 1);
         assert!(events(witness).is_empty());
@@ -2566,7 +2605,7 @@ fn assert_guest_resume_pair(
             game.lan_guest_views(lp);
             let before_residency = guest_table_state(game, lp);
             edit(game, lp);
-            guest_packet_bodies(&receivers[0]);
+            let edit_packets = guest_packet_bodies(&receivers[0]);
             let before = GUEST_VIEW_LOANS.get();
             let label = match (forced, case, expected_loans) {
                 (true, "armour part", _) => Some("first"),
@@ -2628,6 +2667,34 @@ fn assert_guest_resume_pair(
                         .is_some(),
                     "the real turn opens the queued ender menu"
                 ),
+                "rotation" => {
+                    use sunrise_protocol::{buf::Reader, packets::play::Clientbound as Packet};
+                    let rotations = |bodies: &[Vec<u8>]| {
+                        bodies
+                            .iter()
+                            .filter_map(|bytes| {
+                                let mut reader = Reader::new(bytes);
+                                let id = reader.varint().unwrap();
+                                match Packet::decode(id, reader.rest()).unwrap() {
+                                    Packet::PlayerRotation(rotation) => Some(rotation),
+                                    _ => None,
+                                }
+                            })
+                            .collect::<Vec<_>>()
+                    };
+                    let key = game.server.lan.as_ref().unwrap().hub.guests[0].player;
+                    let at = game.server.players.get(key).unwrap().body_view();
+                    let forced = rotations(edit_packets.as_slice());
+                    assert!(
+                        matches!(&forced[..], [r] if r.yaw == at.yaw && r.pitch == at.pitch && !r.relative_yaw && !r.relative_pitch),
+                        "the guest's own forced rotation reaches its wire once, not {}",
+                        forced.len()
+                    );
+                    assert!(
+                        rotations(packets.as_slice()).is_empty(),
+                        "the host's pending forced rotation stays out of the guest's lent turn"
+                    );
+                }
                 "stat objective" => assert_eq!(score, Some(1), "jump score increments"),
                 "landing contact" => assert_eq!(
                     block,
@@ -2931,8 +2998,11 @@ fn parked_guest_fallback_edits_match_full_turns() {
             }
             type GameEdit = fn(&mut ServerGame<'_>, &mut crate::game::server_side::ServerTurn);
             let edits: &[(&str, GameEdit)] = &[
-                ("rotation", |_, lp| {
-                    crate::game::server_side::lan_mobs::set_pending_guest_view_rotation(lp)
+                ("rotation", |g, lp| {
+                    use crate::game::server_side::lan_mobs::set_pending_guest_view_rotation;
+                    g.as_player(lp, 1, |_, lp| set_pending_guest_view_rotation(lp))
+                        .expect("the guest's own action runs");
+                    set_pending_guest_view_rotation(lp)
                 }),
                 ("menu publication", |g, lp| {
                     std::mem::forget(g.hold_menu_opens(lp, 1));
@@ -3318,8 +3388,9 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
             .default_state("minecraft:sand")
             .unwrap();
         let fall_at = [5.5, 100.0, 2.5];
-        let falling = game
-            .spawn_falling_block_entity(
+        const FALLING_UUID: [i32; 4] = [-67292236, -1226554377, -1557423164, 1502284904];
+        let falling = sunrise_sim::save::with_test_uuid_counter(0x5EED_5EED_5EED_5EED, || {
+            game.spawn_falling_block_entity(
                 lp,
                 sand,
                 Vec3::new(fall_at[0], fall_at[1], fall_at[2]),
@@ -3327,15 +3398,15 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
                 true,
                 Default::default(),
             )
-            .unwrap();
-        let falling_uuid = entity_uuid_of(&lp.common.lv.store, falling).unwrap();
+        })
+        .unwrap();
 
         game.tick_world(lp, false).unwrap();
         assert_eq!(ordered(&lp.common.lv.bodies.tnts)[0].1.fuse, 80);
         assert_eq!(ordered(&lp.common.lv.bodies.falling)[0].1.age, 0);
         assert_eq!(
             entity_uuid_of(&lp.common.lv.store, falling),
-            Some(falling_uuid)
+            Some(FALLING_UUID)
         );
 
         let rx = crate::game::server_side::lan::world_spawn_sync_tests::host_for(game, lp);
@@ -3389,9 +3460,11 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
             }
         }
 
-        let mut announced = pairs.iter().map(|a| a.id as u32).collect::<Vec<_>>();
-        announced.sort_unstable();
-        assert_eq!(announced, [old, falling, late]);
+        // ChunkMap.addEntity pairs late (103) on admission, then ChunkMap.tick pairs old (101, slot 14) and falling (102, slot 12) in fastutil order.
+        assert_eq!(
+            pairs.iter().map(|a| a.id as u32).collect::<Vec<_>>(),
+            [late, old, falling]
+        );
         assert!(
             packet_ids
                 .windows(4)
@@ -3404,10 +3477,10 @@ fn ordered_body_pairing_preserves_first_turn_clocks() {
             a
         };
         assert_eq!(find(old).uuid, ints_uuid(old_uuid));
-        assert_eq!(find(falling).uuid, ints_uuid(falling_uuid));
+        assert_eq!(find(falling).uuid, ints_uuid(FALLING_UUID));
         assert_eq!(
             entity_uuid_of(&lp.common.lv.store, falling),
-            Some(falling_uuid)
+            Some(FALLING_UUID)
         );
         assert_eq!(find(late).uuid, ints_uuid([51, 52, 53, 54]));
         assert_eq!(find(falling).data, sand.0 as i32);

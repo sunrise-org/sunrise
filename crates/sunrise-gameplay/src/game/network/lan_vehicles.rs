@@ -775,6 +775,7 @@ impl crate::game::ServerGame<'_> {
                     server_damage_tags!(self),
                     &rides,
                 )
+                .with_clocks(self.common.ui.clocks.loot_values())
                 .with_variants(self.world_variants())
                 .with_reads(crate::game::entity_server::hit_reads_of!(lp; self))
                 .with_mob_hurt_handoff(&mut paused_hurt);

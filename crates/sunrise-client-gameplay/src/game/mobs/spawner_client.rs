@@ -18,8 +18,7 @@ type Pos = sunrise_level::block_entities::Pos;
 #[derive(Default)]
 pub(in crate::game) struct SpawnerState {
     /// Each spawner's shown mob, its id, render base and synced slots (`getOrCreateDisplayEntity`).
-    // ORDER: BaseSpawner.displayEntity per spawner, drawn in insertion order
-    pub(in crate::game) displays: IndexMap<Pos, (String, Mob, EntityBase, MobSyncedWork)>,
+    pub(in crate::game) displays: IndexMap<Pos, (String, Mob, EntityBase, MobSyncedWork)>, // ORDER: BaseSpawner.displayEntity per spawner, drawn in insertion order
 }
 
 impl ClientGame<'_> {

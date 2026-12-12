@@ -215,9 +215,15 @@ def crate_root_without_modules(text, keep):
 
 def environment_key(hasher):
     """Everything outside the recorded dependencies that can change a result."""
+    path = java_first_path()
+    probe_environment = dict(os.environ, PATH=path)
+
     def version(command):
+        program = shutil.which(command[0], path=path)
+        if program is None:
+            return "missing"
         try:
-            result = subprocess.run(command, capture_output=True, text=True, cwd=ROOT)
+            result = subprocess.run([program, *command[1:]], capture_output=True, text=True, cwd=ROOT, env=probe_environment)
             return (result.stdout + result.stderr).strip()
         except FileNotFoundError:
             return "missing"

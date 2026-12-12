@@ -362,9 +362,11 @@ impl crate::game::ServerGame<'_> {
         if !self.common.is_logical_server() {
             return;
         }
+        let clocks = self.common.ui.clocks.loot_values();
         let ctx = sunrise_items::enchant::EffectContext {
             this: Some("minecraft:trident"),
             this_motion: Some((trident.fall_distance, false)),
+            clocks: Some(&clocks),
             ..Default::default()
         };
         let acceleration = world_stations!(self).enchantments.modify_entity_value(

@@ -1,7 +1,7 @@
 //! The writer thread: what a folder queues to be written, and waiting for it to be on disk.
 use super::*;
 use super::{
-    ownership::{PhysicalSaveFile, RegionFolder, SaveFile, WriteOutcome, WriterFailed},
+    ownership::{PhysicalSaveFile, RecordGen, RegionFolder, SaveFile, WriteOutcome, WriterFailed},
     ownership_log::{
         GroupInput, GroupPublication, PublicationCandidate, Published, RegionChange,
         SharedOwnership, WorldOwnership,
@@ -177,6 +177,38 @@ impl OwnershipBinding {
             };
             Ok(Snapshot::Saved(saved))
         })
+    }
+
+    /// One record's saved bytes and the generation last decided for it, captured in a single admission that never reads a queued write.
+    pub(super) fn admitted_durable(
+        &self,
+        storage: RegionStorage<'_>,
+        x: i32,
+        z: i32,
+    ) -> Result<(RecordGen, Option<ChunkRecord>)> {
+        let file = self.record(storage.folder, (x, z));
+        let physical = file.physical_file();
+        let mut seq = 0;
+        let stored = self.admitted(
+            storage,
+            (x >> 5, z >> 5),
+            false,
+            &physical,
+            |world| {
+                world.settle_readers(&file)?;
+                seq = world
+                    .authority()
+                    .publications()
+                    .last_decided_seq(&file)
+                    .unwrap_or(0);
+                Ok(())
+            },
+            |held| match held {
+                Some(region) => Ok(region.read(ChunkPos::new(x, z))?),
+                None => saved_fresh(storage, x, z),
+            },
+        )?;
+        Ok((RecordGen { file, seq }, stored))
     }
 
     /// The header of region `(rx, rz)`, captured in the admission that settles every record of it.
@@ -874,6 +906,29 @@ impl SaveDir {
 
     pub fn report_entity_record_failure(&self, key: (i32, i32), error: &std::io::Error) {
         self.save_reporting.report(Folder::Entities, key, error);
+    }
+
+    /// `load_entities` of the saved record alone: entity chunk `(x, z)`'s durable roots and the generation they belong to, from one admission that never reads a queued write.
+    pub fn durable_entities(&self, x: i32, z: i32) -> Result<(RecordGen, Vec<Tag>)> {
+        if self.is_entity_read_failed(x, z) {
+            return Err("an earlier entity chunk read failed".into());
+        }
+        let binding = self
+            .outstanding
+            .binding()
+            .ok_or("this folder publishes through no ownership log")?;
+        let (generation, stored) =
+            binding.admitted_durable(self.region_storage(Folder::Entities), x, z)?;
+        let Some(stored) = stored else {
+            return Ok((generation, Vec::new()));
+        };
+        let mut root = stored.nbt(Limits::saved())?;
+        self.upgrade_record(Folder::Entities, &mut root)?;
+        let roots = match root.tag.get("Entities") {
+            Some(Tag::List(list)) => list.clone(),
+            _ => Vec::new(),
+        };
+        Ok((generation, roots))
     }
 
     /// Queue `records` for the writer thread. With `wait`, wait for these and all earlier
@@ -1947,6 +2002,50 @@ mod tests {
         assert_eq!(decoded.tag.get("marker"), Some(&Tag::Int(99)));
         let storage = save.region_storage(Folder::Region);
         assert!(storage.open_cached((0, 0), false).unwrap().is_some());
+    }
+
+    #[test]
+    fn durable_entities_reads_the_decided_generation_past_a_queued_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        let ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let root = root::RootHandle::bound(dir.path().to_path_buf(), ownership.clone());
+        let level_storage = root
+            .level_storage(sunrise_core::level_key::LevelKey::OVERWORLD)
+            .unwrap();
+        let save = SaveDir::new_bound(&level_storage, LevelShape::OVERWORLD, None);
+        let entity = |n: i32| Tag::compound([("UUID", Tag::IntArray(vec![n, 0, 0, 0]))]);
+        save.save_entities(vec![((0, 0), vec![entity(1), entity(2)])])
+            .unwrap();
+        let file = save
+            .outstanding
+            .binding()
+            .unwrap()
+            .record(Folder::Entities, (0, 0));
+        let decided = ownership
+            .lock()
+            .unwrap()
+            .authority()
+            .publications()
+            .last_decided_seq(&file)
+            .expect("the first save was decided");
+        let (send, receive) = mpsc::channel();
+        drop(receive);
+        *save.writer.lock().unwrap() = Some(Writer {
+            send,
+            thread: std::thread::spawn(|| {}),
+        });
+        assert!(
+            save.save_entities_later(vec![((0, 0), vec![entity(2), entity(1)])])
+                .is_err()
+        );
+        assert_eq!(
+            save.load_entities(0, 0).unwrap(),
+            vec![entity(2), entity(1)]
+        );
+
+        let (generation, roots) = save.durable_entities(0, 0).unwrap();
+        assert_eq!(generation, RecordGen { file, seq: decided });
+        assert_eq!(roots, vec![entity(1), entity(2)]);
     }
 
     #[test]

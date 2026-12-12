@@ -119,9 +119,10 @@ impl TickWalkState {
         self.leash_boats_dirty = true;
     }
 
-    /// Marks the caches a non-mob family's body can change; mobs invalidate at their own writes.
-    fn invalidate_after_body(&mut self, family: Family) {
+    /// Marks the caches a non-mob family's body can change; mobs invalidate at their own writes, and an item's update listeners hold a `ServerHost`.
+    fn invalidate_after_body(&mut self, family: Family, item_update_heard: bool) {
         match family {
+            Family::Item if item_update_heard => self.invalidate_all(),
             Family::Mob
             | Family::Item
             | Family::ArmorStand
@@ -467,7 +468,11 @@ impl crate::game::ServerGame<'_> {
     /// Each of the 25 families' own tick, run inside a turn after `baseTick`.
     fn tick_entity_body(&mut self, lp: Lp<'_>, key: EntityKey, family: Family) -> Result<()> {
         let result = self.run_entity_body(lp, key, family);
-        self.server.ordered.invalidate_after_body(family);
+        let item_update_heard = family == Family::Item
+            && mod_api::__private::has_part_hook(mod_api::HookId::OnEntityItemUpdate);
+        self.server
+            .ordered
+            .invalidate_after_body(family, item_update_heard);
         result
     }
 
@@ -522,3 +527,38 @@ impl crate::game::ServerGame<'_> {
 
 use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt5 as _;
 use sunrise_gameplay_common::game::native_ticks::NativeTicksGameExt1 as _;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clean_walk() -> TickWalkState {
+        TickWalkState {
+            guests_dirty: false,
+            world_inputs_dirty: false,
+            leash_boats_dirty: false,
+            ..TickWalkState::default()
+        }
+    }
+
+    #[test]
+    fn a_heard_item_update_dirties_every_cache_the_listener_could_write() {
+        let mut walk = clean_walk();
+        walk.invalidate_after_body(Family::Item, true);
+        assert!(walk.guests_dirty && walk.world_inputs_dirty && walk.leash_boats_dirty);
+    }
+
+    #[test]
+    fn an_item_nobody_hears_keeps_the_guest_cache() {
+        let mut walk = clean_walk();
+        walk.invalidate_after_body(Family::Item, false);
+        assert!(!walk.guests_dirty && !walk.world_inputs_dirty && !walk.leash_boats_dirty);
+    }
+
+    #[test]
+    fn a_heard_update_leaves_other_quiet_families_quiet() {
+        let mut walk = clean_walk();
+        walk.invalidate_after_body(Family::ArmorStand, true);
+        assert!(!walk.guests_dirty);
+    }
+}

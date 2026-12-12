@@ -520,7 +520,7 @@ impl crate::game::ClientGame<'_> {
             return false;
         };
         // Settle an invisible seat riding a moving avatar before reading it.
-        self.client_position_riders(lp);
+        self.client_position_local_chain(lp);
         let jump = self.charge_jump(lp, keys);
         let drives = if lp.common.lv.bodies.mobs.contains(vehicle) {
             let drives = self.controls_vehicle(vehicle);

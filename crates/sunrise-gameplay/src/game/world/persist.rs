@@ -1142,14 +1142,18 @@ impl crate::game::ServerGame<'_> {
         riders: Vec<Tag>,
     ) {
         let mut unknown = Vec::new();
-        for rider in riders {
+        let mut after = None;
+        for (ordinal, rider) in riders.into_iter().enumerate() {
             if self.loads_as_mob_passenger(&rider) {
-                let _ = self.load_mob_tree(lp, rider, Some(vehicle));
+                after = self
+                    .load_mob_passenger(lp, vehicle, rider, ordinal, after)
+                    .or(after);
             } else if entity_nbt::kind(&rider).as_deref() == Some("minecraft:lightning_bolt") {
                 if let Some(key) = self.load_bolt(lp, rider, false)
                     && let Some(bolt) = lp.common.lv.store.base(key).map(|base| base.id)
                     && let Some(mount) = mod_api::EntityId::new(vehicle)
                 {
+                    after = Some(sunrise_sim::store::codec::SiblingMark::Live(bolt));
                     let _ = self.start_riding_actor(
                         lp,
                         super::actors::ActorRef::Entity(bolt),
@@ -1158,14 +1162,24 @@ impl crate::game::ServerGame<'_> {
                         super::ride_transitions::RideCause::Load,
                     );
                 }
-            } else if self
-                .load_general_passenger(lp, &rider, Some(vehicle))
-                .is_err()
-                && let Some(kind) = entity_nbt::kind(&rider)
-                && entity_nbt::position(&rider)
-                    .is_some_and(|at| self.general_quarantine_admits(lp, &rider, &kind, at))
-            {
-                unknown.push(rider);
+            } else {
+                match self.load_general_passenger(lp, &rider, Some(vehicle)) {
+                    Ok(id) => {
+                        after = id
+                            .and_then(mod_api::EntityId::new)
+                            .map(sunrise_sim::store::codec::SiblingMark::Live)
+                            .or(after);
+                    }
+                    Err(()) => {
+                        if let Some(kind) = entity_nbt::kind(&rider)
+                            && entity_nbt::position(&rider).is_some_and(|at| {
+                                self.general_quarantine_admits(lp, &rider, &kind, at)
+                            })
+                        {
+                            unknown.push(rider);
+                        }
+                    }
+                }
             }
         }
         if !unknown.is_empty()
@@ -1173,6 +1187,56 @@ impl crate::game::ServerGame<'_> {
         {
             add_passengers(raw, unknown);
         }
+    }
+
+    /// One mob passenger record onto `vehicle`; a record refused for a UUID the level holds stays unchanged, riders included, as a retained branch its vehicle saves in record order.
+    fn load_mob_passenger(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+        vehicle: u32,
+        rider: Tag,
+        ordinal: usize,
+        after: Option<sunrise_sim::store::codec::SiblingMark<mod_api::EntityId>>,
+    ) -> Option<sunrise_sim::store::codec::SiblingMark<mod_api::EntityId>> {
+        use sunrise_sim::store::codec::{
+            Anchor, BranchId, Provenance, RecordOrigin, RetainedBranch, SiblingMark,
+        };
+        let refused = entity_nbt::uuid(&rider).is_some_and(|uuid| {
+            lp.common
+                .lv
+                .store
+                .by_uuid(sunrise_sim::store::base::uuid_to_u128(uuid))
+                .is_some()
+        });
+        let kept = refused.then(|| rider.clone());
+        if let Some(id) = self.load_mob_tree(lp, rider, Some(vehicle)) {
+            return mod_api::EntityId::new(id).map(SiblingMark::Live);
+        }
+        let Some(Tag::Compound(tag)) = kept else {
+            return None;
+        };
+        let anchor = mod_api::EntityId::new(vehicle)?;
+        let key = object_memory::key_of_id(lp, vehicle)?;
+        let retained = lp.common.lv.store.retained_mut(key)?;
+        let id = BranchId(
+            retained
+                .iter()
+                .map(|b| b.id.0)
+                .max()
+                .map_or(1, |top| top + 1),
+        );
+        retained.push(RetainedBranch {
+            id,
+            anchor: Anchor::Live(anchor),
+            after,
+            ordinal: u16::try_from(ordinal).unwrap_or(u16::MAX),
+            tag,
+            intake: Provenance {
+                origin: RecordOrigin::Generated,
+                path: sunrise_sim::save::ownership::OccPath::new(),
+            },
+        });
+        Some(SiblingMark::Branch(id))
     }
     /// The UUIDs `spawn_entity_from_nbt` would add for `tag`, in
     /// `Entity.getSelfAndPassengers` order: the root's, then those of the

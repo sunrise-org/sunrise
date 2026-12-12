@@ -42,9 +42,7 @@ fn pack() -> ResourceSource {
     )
 }
 
-/// Joins a server whose Overworld's synchronized dimension type is the prepared resources' with
-/// its `minecraft:visual/cloud_height` set to `height`, beside the damage types every server
-/// syncs, through the `Login` packet a server sends.
+/// Joins a server through its `Login` packet with the prepared Overworld dimension type's `minecraft:visual/cloud_height` set to `height`.
 fn join_overworld(
     game: &mut crate::game::ClientGame<'_>,
     lp: &mut crate::game::ClientTurn,

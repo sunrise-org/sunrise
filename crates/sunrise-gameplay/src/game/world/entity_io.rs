@@ -353,14 +353,51 @@ fn newest_handoffs(trees: &TreeState, dimension: &str) -> FxHashMap<Uuid, Handof
         .collect()
 }
 
-/// The root's exact rank in its chunk's durable entity record; `None` when that record does not hold it.
-fn durable_rank(chunk_source: ChunkSource<'_>, root_uuid: Uuid) -> Option<u16> {
+/// How many times a new handoff re-reads its source record when a publication of it decides between the capture and the relock.
+const SOURCE_CAPTURES: usize = 4;
+
+/// The root's occurrence in the durable entity record of `chunk_source`: its rank in the saved bytes and the generation those bytes belong to, from one admission that never reads a queued write; `None` when that record does not hold the root.
+fn durable_occurrence(
+    chunk_source: ChunkSource<'_>,
+    dimension: &str,
+    root_uuid: Uuid,
+) -> Option<OccurrenceRef> {
     let (x, z) = chunk_source.chunk;
-    let stored = chunk_source.save.load_entities(x, z).ok()?;
+    let (generation, stored) = match chunk_source.save.durable_entities(x, z) {
+        Ok(captured) => captured,
+        Err(error) => {
+            log::warn!(
+                "Sunrise: entity chunk [{x}, {z}] of vehicle {root_uuid:?} was not read; it keeps its owner: {error}"
+            );
+            return None;
+        }
+    };
+    if generation.file != entity_chunk_file(dimension, chunk_source.chunk) {
+        log::warn!(
+            "Sunrise: entity chunk [{x}, {z}] of vehicle {root_uuid:?} is not a record of {dimension}; it keeps its owner"
+        );
+        return None;
+    }
     let rank = stored
         .iter()
         .position(|tag| entity_nbt::uuid(tag) == Some(root_uuid))?;
-    u16::try_from(rank).ok()
+    Some(OccurrenceRef {
+        r#gen: generation,
+        path: OccPath::from_slice(&[u16::try_from(rank).ok()?]),
+        root_uuid,
+    })
+}
+
+/// Whether `source`'s generation is still its record's decided one and no group commit holds that record.
+fn source_still_decided(world: &WorldOwnership, source: &OccurrenceRef) -> bool {
+    let file = &source.r#gen.file;
+    !world.publishing(file)
+        && world
+            .authority()
+            .publications()
+            .last_decided_seq(file)
+            .unwrap_or(0)
+            == source.r#gen.seq
 }
 
 /// Appends one owner change to the log; a refusal or a failed append keeps the current owner and warns.
@@ -393,58 +430,50 @@ pub(in crate::game) fn move_vehicle_owner(
     to: SaveFile,
     chunk_source: ChunkSource<'_>,
 ) -> Option<(HandoffGen, AssignmentToken)> {
-    let Ok(mut held) = world.lock() else {
-        log::warn!("Sunrise: ownership log poisoned; vehicle {root_uuid:?} keeps its owner");
-        return None;
-    };
-    let owner = newest_handoff(held.authority().trees(), dimension, root_uuid)
-        .map_or(TreeOwner::Chunk, |(handoff, record)| {
-            TreeOwner::of(handoff, record)
-        });
-    let source = match owner {
-        TreeOwner::Moving { dest, .. } if dest == to => return None,
-        TreeOwner::Moving { handoff, .. } => {
-            return log_owner_change(&mut held, root_uuid, |authority| {
-                authority
-                    .retarget(handoff, to)
-                    .map(|(assign, _)| (handoff, assign))
+    let mut captured: Option<OccurrenceRef> = None;
+    let mut captures = 0;
+    loop {
+        let Ok(mut held) = world.lock() else {
+            log::warn!("Sunrise: ownership log poisoned; vehicle {root_uuid:?} keeps its owner");
+            return None;
+        };
+        let owner = newest_handoff(held.authority().trees(), dimension, root_uuid)
+            .map_or(TreeOwner::Chunk, |(handoff, record)| {
+                TreeOwner::of(handoff, record)
             });
-        }
-        TreeOwner::PlayerFile(occurrence) if occurrence.r#gen.file == to => return None,
-        TreeOwner::PlayerFile(occurrence) => occurrence,
-        TreeOwner::Chunk if !is_player_file(&to) => return None,
-        TreeOwner::Chunk => {
-            drop(held);
-            let rank = durable_rank(chunk_source, root_uuid)?;
-            let file = entity_chunk_file(dimension, chunk_source.chunk);
-            let relocked = world.lock().ok().and_then(|relocked| {
-                let signal = relocked.published_signal();
-                signal
-                    .wait_while(relocked, |world| world.publishing(&file))
-                    .ok()
-            });
-            let Some(relocked) = relocked else {
-                log::warn!(
-                    "Sunrise: ownership log poisoned; vehicle {root_uuid:?} keeps its owner"
-                );
-                return None;
-            };
-            held = relocked;
-            let seq = held
-                .authority()
-                .publications()
-                .last_decided_seq(&file)
-                .unwrap_or(0);
-            OccurrenceRef {
-                r#gen: RecordGen { file, seq },
-                path: OccPath::from_slice(&[rank]),
-                root_uuid,
+        let source = match owner {
+            TreeOwner::Moving { dest, .. } if dest == to => return None,
+            TreeOwner::Moving { handoff, .. } => {
+                return log_owner_change(&mut held, root_uuid, |authority| {
+                    authority
+                        .retarget(handoff, to)
+                        .map(|(assign, _)| (handoff, assign))
+                });
             }
-        }
-    };
-    log_owner_change(&mut held, root_uuid, |authority| {
-        authority.begin(source, nodes, to)
-    })
+            TreeOwner::PlayerFile(occurrence) if occurrence.r#gen.file == to => return None,
+            TreeOwner::PlayerFile(occurrence) => occurrence,
+            TreeOwner::Chunk if !is_player_file(&to) => return None,
+            TreeOwner::Chunk => match captured.take() {
+                Some(source) if source_still_decided(&held, &source) => source,
+                _ if captures == SOURCE_CAPTURES => {
+                    log::warn!(
+                        "Sunrise: the entity chunk of vehicle {root_uuid:?} kept publishing; it keeps its owner"
+                    );
+                    return None;
+                }
+                _ => {
+                    // The admission locks the region before the world, so the world is released first.
+                    drop(held);
+                    captures += 1;
+                    captured = Some(durable_occurrence(chunk_source, dimension, root_uuid)?);
+                    continue;
+                }
+            },
+        };
+        return log_owner_change(&mut held, root_uuid, |authority| {
+            authority.begin(source, nodes, to)
+        });
+    }
 }
 
 /// The player file a body's record saves to: the guest's UUID, or the level's player UUID for the owner.
@@ -1463,5 +1492,63 @@ mod family_slot_tests {
             let item = view.get_identified(ThrowableItemProjectileC::DATA_ITEM_STACK);
             !item.value().is_empty() && item.identity() != item.initial()
         })
+    }
+}
+
+#[cfg(test)]
+mod vehicle_owner_tests {
+    use super::*;
+    use sunrise_core::level_key::LevelKey;
+    use sunrise_sim::save::{LevelShape, root::RootHandle};
+
+    fn root(uuid: Uuid) -> Tag {
+        Tag::compound([("UUID", Tag::IntArray(uuid.to_vec()))])
+    }
+
+    #[test]
+    fn a_new_handoff_names_the_decided_generation_and_the_rank_saved_in_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let session = RootHandle::bound(dir.path().to_path_buf(), ownership.clone());
+        let storage = session.level_storage(LevelKey::OVERWORLD).unwrap();
+        let save = SaveDir::new_bound(&storage, LevelShape::OVERWORLD, None);
+        let (boat, other) = ([1, 2, 3, 4], [5, 6, 7, 8]);
+        save.save_entities(vec![((0, 0), vec![root(other), root(boat)])])
+            .unwrap();
+        save.save_entities(vec![((0, 0), vec![root(boat), root(other)])])
+            .unwrap();
+        let dimension = LevelKey::OVERWORLD.id();
+        let file = entity_chunk_file(dimension, (0, 0));
+        let decided = ownership
+            .lock()
+            .unwrap()
+            .authority()
+            .publications()
+            .last_decided_seq(&file)
+            .expect("both saves were decided");
+
+        let (handoff, _) = move_vehicle_owner(
+            &ownership,
+            dimension,
+            boat,
+            SmallVec::from_slice(&[boat]),
+            SaveFile::Player([9, 9, 9, 9]),
+            ChunkSource {
+                save: &save,
+                chunk: (0, 0),
+            },
+        )
+        .expect("a handoff was begun");
+
+        let world = ownership.lock().unwrap();
+        let record = world.authority().trees().handoff(handoff).unwrap();
+        assert_eq!(
+            record.source,
+            OccurrenceRef {
+                r#gen: RecordGen { file, seq: decided },
+                path: OccPath::from_slice(&[0]),
+                root_uuid: boat,
+            }
+        );
     }
 }

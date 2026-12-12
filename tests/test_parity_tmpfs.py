@@ -7,6 +7,7 @@ import tempfile
 import unittest
 from unittest import mock
 
+from tests.git_fixture import isolated_git_env
 from tools import lab, server_pack_e2e
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -155,6 +156,21 @@ class ParityTmpfsScriptTests(unittest.TestCase):
         self.assertEqual(self.run_script("off").returncode, 0)
         self.assertTrue((self.repo / ".local").is_dir())
         self.assertFalse((self.repo / ".local").is_symlink())
+
+    @unittest.skipUnless(shutil.which("git"), "needs git")
+    def test_the_repository_ignores_the_local_symlink_and_the_disk_folder(self):
+        self.make_local()
+        shutil.copy(ROOT / ".gitignore", self.repo / ".gitignore")
+        self.assertEqual(self.run_script("on").returncode, 0)
+        self.assertTrue((self.repo / ".local").is_symlink())
+        env = isolated_git_env()
+        subprocess.run(["git", "init", "-q"], cwd=self.repo, env=env, check=True)
+        for path in (".local", ".local-disk/minecraft/jar", ".local-disk/parity-runner/state"):
+            ignored = subprocess.run(["git", "check-ignore", "-q", path], cwd=self.repo, env=env)
+            self.assertEqual(ignored.returncode, 0, path)
+        listed = subprocess.run(["git", "ls-files", "--others", "--exclude-standard"], cwd=self.repo, env=env,
+                                capture_output=True, text=True, check=True)
+        self.assertEqual(listed.stdout.split(), [".gitignore"])
 
     def test_clean_and_off_leave_a_disk_local_alone(self):
         local = self.make_local()

@@ -220,9 +220,11 @@ impl crate::game::ServerGame<'_> {
                         .map(|id| id as u32),
                     None => None,
                 };
+                let clocks = self.common.ui.clocks.loot_values();
                 let ctx = EffectContext {
                     this: Some(kind),
                     items: Some(server_world_items!(self)),
+                    clocks: Some(&clocks),
                     ..Default::default()
                 };
                 if conditional.get("requirements").is_none_or(|r| {

@@ -1490,7 +1490,7 @@ impl Autosaves {
         }
     }
 
-    /// `join_writer` reporting a gone or panicked writer, or a publication the close could not decide (Core B6).
+    /// `join_writer` reporting a gone or panicked writer (Core B6); the session closes the shared ownership log once every writer has joined.
     pub fn try_join_writer(&mut self) -> Result<(), WriterFailed> {
         let mut failed = None;
         if let Some(writer) = self.writer.take() {
@@ -1511,16 +1511,6 @@ impl Autosaves {
             if writer.thread.join().is_err() {
                 failed.get_or_insert(WriterFailed {
                     kind: std::io::ErrorKind::Other,
-                });
-            }
-        }
-        if let Some(ownership) = &self.ownership {
-            let settled = ownership
-                .lock()
-                .is_ok_and(|mut world| world.close().is_empty());
-            if !settled {
-                failed.get_or_insert(WriterFailed {
-                    kind: std::io::ErrorKind::Interrupted,
                 });
             }
         }
