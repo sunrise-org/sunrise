@@ -1116,9 +1116,7 @@ fn fix_profile_properties(v: Option<&Tag>) -> Option<Tag> {
     if map.is_empty() {
         return None;
     }
-    // asMap collects into a HashMap: keep the original UTF-16 property names
-    // for both Java key identity and the resulting profile's property list.
-    // ORDER-FREE: java_hash_order re-derives the Java iteration order from the keys
+    // ORDER-FREE: asMap's HashMap order is re-derived from the UTF-16 names by java_hash_order
     let entries = java_hash_order(map.iter().collect(), |(name, _)| (*name).clone());
     let out = entries
         .into_iter()

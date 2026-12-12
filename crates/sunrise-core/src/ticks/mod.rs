@@ -658,9 +658,7 @@ impl LevelTicks {
         self.collecting = true;
         let mut containers = std::mem::take(&mut self.containers_to_tick);
         let chunks = &mut self.chunks;
-        // Only chunks with parked ticks need rechecking. A still-held occurrence stays
-        // where it is rather than cycling through the heap and deadline index each phase.
-        // ORDER-FREE: each chunk is released on its own; the gate closures only read the level
+        // ORDER-FREE: only parked chunks recheck; each chunk releases on its own while gate closures only read the level.
         self.held_chunks.retain(|key| {
             if !can_tick(ChunkPos::unpack(*key)) {
                 return true;

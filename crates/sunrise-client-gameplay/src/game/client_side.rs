@@ -1384,6 +1384,8 @@ pub struct ClientState {
     /// moved by `Entity.turn` and a boat's `clampRotation` as the view is
     /// (`LocalPlayer.getRopeHoldPosition` eases the held lead from it).
     pub rope_rot_old: (f32, f32),
+    /// The riders `client_position_local_chain` seated this tick, which `client_position_riders` must not seat again.
+    pub(in crate::game) local_chain_seated: Vec<sunrise_sim::store::key::EntityKey>,
     pub(in crate::game::client_side) previous_eye: f32,
     /// A quick craft drag over inventory slots: (button, game slots so far).
     pub inv_drag: Option<(i32, Vec<usize>)>,
@@ -2257,6 +2259,7 @@ impl ClientState {
             view_arrival: Default::default(),
             drop_spam_throttler: Default::default(),
             rope_rot_old: (0.0, 10.0),
+            local_chain_seated: Vec::new(),
             previous_eye: 1.62,
             inv_drag: None,
             container_buttons: HashSet::new(),

@@ -135,7 +135,7 @@ impl SessionBundle {
         self.saves.push(save);
     }
 
-    /// Joins the writer, retires every save, settles the log and closes the root; collects every failure.
+    /// Joins the player writer and retires every save, then closes the shared ownership log once (no writer closes it) and the root; collects every failure.
     fn retire_parts(&mut self) -> Vec<String> {
         let mut failures = Vec::new();
         match catch_unwind(AssertUnwindSafe(|| self.writer.try_join_writer())) {

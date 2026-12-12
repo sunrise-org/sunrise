@@ -1312,7 +1312,7 @@ fn marker_constructor_store_reaches_its_real_owned_map() {
 #[test]
 #[ignore = "daily"]
 fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
-    struct Cancel;
+    struct Cancel(Arc<std::sync::atomic::AtomicBool>);
     #[mod_api::__subscriptions]
     impl Hooks for Cancel {
         fn finalize_spawn(
@@ -1323,8 +1323,20 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
             event.spawn_cancelled = true;
             mod_api::Flow::Continue
         }
+        fn entity_join_level(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::EntityJoinLevelEvent<'_>,
+        ) -> mod_api::Flow {
+            if self.0.load(std::sync::atomic::Ordering::SeqCst) {
+                mod_api::Flow::Cancel
+            } else {
+                mod_api::Flow::Continue
+            }
+        }
     }
     let calls = Calls::default();
+    let cancel_join = Arc::new(std::sync::atomic::AtomicBool::new(true));
     mod_platform::testing::with_mods(
         vec![
             mod_api::ModEntry::new(
@@ -1334,7 +1346,7 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
                     value: KeySlot::default(),
                 }),
             ),
-            mod_api::ModEntry::new("cancel", Box::new(Cancel)),
+            mod_api::ModEntry::new("cancel", Box::new(Cancel(cancel_join.clone()))),
         ]
         .into(),
         || {
@@ -1367,6 +1379,35 @@ fn cancelled_mob_creation_forgets_constructor_payload_and_identity() {
                     assert_eq!(rows_after, rows_before);
                     assert!(game.entity_attachments.is_empty());
                     assert!(game.entity_initialization.initialized.is_empty());
+                    let canceled_words = [77, 2, 3, 4];
+                    let canceled = sunrise_sim::store::base::uuid_to_u128(canceled_words);
+                    assert!(
+                        game.spawn_entity_from_nbt(lp, tag("minecraft:cow", 77))
+                            .is_none()
+                    );
+                    assert_eq!(calls.lock().unwrap().len(), 2);
+                    assert_eq!(lp.common.lv.store.live_count(), before);
+                    let Holder::Entity(joined_id) = calls.lock().unwrap()[1].1 else {
+                        panic!("the second constructor held an entity");
+                    };
+                    let joined_id = mod_api::EntityId::new(joined_id).unwrap();
+                    assert_eq!(lp.common.lv.store.by_id(joined_id), None);
+                    assert_eq!(lp.common.lv.store.directory().by_id(joined_id), None);
+                    assert_eq!(lp.common.lv.store.by_uuid(canceled), None);
+                    assert_eq!(lp.common.lv.store.directory().by_uuid(canceled), None);
+                    assert!(game.entity_attachments.is_empty());
+                    assert!(game.entity_initialization.initialized.is_empty());
+                    cancel_join.store(false, std::sync::atomic::Ordering::SeqCst);
+                    let Some(sunrise_gameplay_common::game::commands_common::Target::Mob(admitted)) =
+                        game.spawn_entity_from_nbt(lp, tag("minecraft:cow", 77))
+                    else {
+                        panic!("a canceled uuid can be admitted afterwards");
+                    };
+                    let admitted = mod_api::EntityId::new(admitted).unwrap();
+                    let readmitted = lp.common.lv.store.by_uuid(canceled);
+                    assert!(readmitted.is_some());
+                    assert_eq!(readmitted, lp.common.lv.store.by_id(admitted));
+                    assert_eq!(lp.common.lv.store.directory().by_uuid(canceled), readmitted);
                 });
             });
         },

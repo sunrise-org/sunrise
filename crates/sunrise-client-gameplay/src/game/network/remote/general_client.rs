@@ -212,7 +212,11 @@ impl crate::game::ClientGame<'_> {
         let mobs = &lp.common.lv.bodies.mobs;
         if let Some(remote) = client.remote.as_ref() {
             riders.extend(remote.general.rows.keys().filter_map(|&id| {
-                let key = ClientOccupant(client.replicas.key_by_wire_i32(id)?);
+                let entity = client.replicas.key_by_wire_i32(id)?;
+                if client.local_chain_seated.contains(&entity) {
+                    return None;
+                }
+                let key = ClientOccupant(entity);
                 let vehicle = graph.vehicle_of(key)?;
                 let vehicle_wire = client.replicas.wire_of_key(vehicle.key())?.get();
                 let seat = graph.seat_of(key)?;

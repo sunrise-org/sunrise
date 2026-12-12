@@ -1189,7 +1189,20 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// One mob passenger record onto `vehicle`; a record refused for a UUID the level holds stays unchanged, riders included, as a retained branch its vehicle saves in record order.
+    /// Whether admission would refuse `uuid` as held in this level, by a mob in its store or by a mob or player in the server directory.
+    fn level_holds_uuid(&self, lp: &crate::game::server_side::ServerTurn, uuid: [i32; 4]) -> bool {
+        let raw = sunrise_sim::store::base::uuid_to_u128(uuid);
+        lp.common.lv.store.by_uuid(raw).is_some()
+            || self
+                .server
+                .levels
+                .0
+                .directory()
+                .by_uuid(lp.common.lv.store.instance(), raw)
+                .is_some()
+    }
+
+    /// One mob passenger record onto `vehicle`; a record refused for a UUID the level holds, whether a mob or a player, stays unchanged, riders included, as a retained branch its vehicle saves in record order.
     fn load_mob_passenger(
         &mut self,
         lp: &mut crate::game::server_side::ServerTurn,
@@ -1201,13 +1214,7 @@ impl crate::game::ServerGame<'_> {
         use sunrise_sim::store::codec::{
             Anchor, BranchId, Provenance, RecordOrigin, RetainedBranch, SiblingMark,
         };
-        let refused = entity_nbt::uuid(&rider).is_some_and(|uuid| {
-            lp.common
-                .lv
-                .store
-                .by_uuid(sunrise_sim::store::base::uuid_to_u128(uuid))
-                .is_some()
-        });
+        let refused = entity_nbt::uuid(&rider).is_some_and(|uuid| self.level_holds_uuid(lp, uuid));
         let kept = refused.then(|| rider.clone());
         if let Some(id) = self.load_mob_tree(lp, rider, Some(vehicle)) {
             return mod_api::EntityId::new(id).map(SiblingMark::Live);

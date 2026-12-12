@@ -237,10 +237,78 @@ pub struct LegacyPortalArrival {
     entry: Tag,
     /// The chunk an earlier run landed it in: that landing may already be saved there.
     landed: Option<(i32, i32)>,
+    tree: LegacyTree,
 }
 
 /// The key a legacy file entry carries once its tree was landed, holding the landing chunk.
 const LEGACY_LANDED: &str = "sunrise:landed";
+
+/// The identity of a legacy entity tree: its root's UUID and the UUIDs of every member, root included.
+#[derive(Clone, Debug)]
+struct LegacyTree {
+    root: u128,
+    members: BTreeSet<u128>, // ORDER: ascending UUID; readers only group or test members
+}
+
+impl LegacyTree {
+    fn of(tag: &Tag) -> Option<Self> {
+        let root = sunrise_sim::store::base::uuid_to_u128(sunrise_sim::entity_nbt::uuid(tag)?);
+        let mut members = BTreeSet::new(); // ORDER: ascending UUID; readers only group or test members
+        tree_uuids(tag, &mut members);
+        Some(Self { root, members })
+    }
+
+    /// The one proof of a legacy landing's custody: `chunk`'s durable entity record holds a root that is this tree's root with every member in its tree.
+    fn durably_held(
+        &self,
+        save: &sunrise_sim::save::SaveDir,
+        chunk: (i32, i32),
+    ) -> sunrise_sim::Result<bool> {
+        let (_, roots) = save.durable_entities(chunk.0, chunk.1)?;
+        let is_root = |saved: &Tag| {
+            sunrise_sim::entity_nbt::uuid(saved).map(sunrise_sim::store::base::uuid_to_u128)
+                == Some(self.root)
+        };
+        Ok(roots.iter().filter(|saved| is_root(saved)).any(|saved| {
+            let mut held = BTreeSet::new(); // LOOKUP
+            tree_uuids(saved, &mut held);
+            self.members.is_subset(&held)
+        }))
+    }
+}
+
+/// A legacy arrival landed in a level whose flushed saves have not yet proven they hold it.
+#[derive(Debug)]
+struct LandedLegacy {
+    dim: Dim,
+    tree: LegacyTree,
+    entry: Tag,
+}
+
+impl LandedLegacy {
+    /// Whether `save` durably holds every member its level still holds, each in the record of the live root it rides; `live_root` gives that root's UUID and chunk.
+    fn held(
+        &self,
+        save: &sunrise_sim::save::SaveDir,
+        live_root: impl Fn(u128) -> Option<(u128, (i32, i32))>,
+    ) -> bool {
+        // ORDER: by chunk then root UUID; only `all` reads it
+        let mut by_root = std::collections::BTreeMap::<((i32, i32), u128), BTreeSet<u128>>::new();
+        for &member in &self.tree.members {
+            if let Some((root, chunk)) = live_root(member) {
+                by_root.entry((chunk, root)).or_default().insert(member);
+            }
+        }
+        by_root.into_iter().all(|((chunk, root), members)| {
+            LegacyTree { root, members }
+                .durably_held(save, chunk)
+                .unwrap_or_else(|e| {
+                    log::warn!("legacy portal arrival custody was not read: {e}");
+                    false
+                })
+        })
+    }
+}
 
 /// A raised crossing's portal facts, read back while the transfer boundary drains it.
 #[derive(Debug, Default)]
@@ -266,8 +334,8 @@ pub struct Portals {
     pub pending: Vec<PendingPortal>,
     pub legacy_arrivals: Vec<LegacyPortalArrival>,
     legacy_imported: bool,
-    /// The marked file entries of legacy arrivals landed in a level that has not flushed a save since.
-    legacy_unsaved: Vec<(Dim, Tag)>,
+    /// The legacy arrivals landed in a level whose flushed saves have not yet proven they hold them.
+    legacy_unsaved: Vec<LandedLegacy>,
     /// Whether this world's legacy file is on disk and rewritten from the two lists above.
     legacy_on_disk: bool,
     /// Whether the last rewrite of the legacy file failed and is due again.
@@ -424,13 +492,34 @@ impl Portals {
         false
     }
 
-    /// Takes marked legacy arrival `i` out to land; its entry stays in the file until its destination level flushes a save.
+    /// Takes marked legacy arrival `i` out to land; its entry stays in the file until its destination level's flushed save holds it.
     fn land_legacy(&mut self, i: usize) -> Tag {
         let LegacyPortalArrival {
-            plan, tag, entry, ..
+            plan,
+            tag,
+            entry,
+            tree,
+            ..
         } = self.legacy_arrivals.remove(i);
-        self.legacy_unsaved.push((plan.dim, entry));
+        self.legacy_unsaved.push(LandedLegacy {
+            dim: plan.dim,
+            tree,
+            entry,
+        });
         tag
+    }
+
+    /// Whether `save` durably holds legacy arrival `i`'s earlier landing, in the chunk it was marked with.
+    fn legacy_landing_held(
+        &self,
+        i: usize,
+        save: &sunrise_sim::save::SaveDir,
+    ) -> sunrise_sim::Result<bool> {
+        let arrival = &self.legacy_arrivals[i];
+        match arrival.landed {
+            Some(chunk) => arrival.tree.durably_held(save, chunk),
+            None => Ok(false),
+        }
     }
 
     /// Drops legacy arrival `i`, whose earlier landing its destination already holds from disk.
@@ -439,15 +528,17 @@ impl Portals {
         self.publish_legacy_file(root);
     }
 
-    /// `dim`'s save is flushed to disk: the legacy arrivals landed there leave the file.
+    /// `dim`'s save is flushed to disk: each legacy arrival landed there leaves the file once `save` durably holds what its level still holds of it.
     pub(in crate::game) fn legacy_level_saved(
         &mut self,
         root: &sunrise_sim::save::root::RootHandle,
+        save: &sunrise_sim::save::SaveDir,
         dim: Dim,
+        live_root: impl Fn(u128) -> Option<(u128, (i32, i32))>,
     ) {
         let before = self.legacy_unsaved.len();
         self.legacy_unsaved
-            .retain(|(landed_in, _)| *landed_in != dim);
+            .retain(|landed| landed.dim != dim || !landed.held(save, &live_root));
         if self.legacy_unsaved.len() != before || self.legacy_stale {
             self.publish_legacy_file(root);
         }
@@ -462,7 +553,11 @@ impl Portals {
             .legacy_arrivals
             .iter()
             .map(|arrival| arrival.entry.clone())
-            .chain(self.legacy_unsaved.iter().map(|(_, entry)| entry.clone()))
+            .chain(
+                self.legacy_unsaved
+                    .iter()
+                    .map(|landed| landed.entry.clone()),
+            )
             .collect();
         let rel = legacy_arrivals_rel();
         let left = !entries.is_empty();
@@ -496,24 +591,6 @@ fn tree_uuids(tag: &Tag, into: &mut BTreeSet<u128>) {
             tree_uuids(rider, into);
         }
     }
-}
-
-/// Whether a member of the legacy tree `tag` is already in its destination, `live` there or `queued` with its chunk loads: a save took its landing before the file was rewritten.
-fn legacy_tree_present(
-    tag: &Tag,
-    live: impl Fn(u128) -> bool,
-    queued: &[((i32, i32), Vec<sunrise_level::world::PendingEntity>)],
-) -> bool {
-    let mut members = BTreeSet::new(); // ORDER: ascending UUID; only `any` reads it
-    tree_uuids(tag, &mut members);
-    if members.iter().any(|&uuid| live(uuid)) {
-        return true;
-    }
-    let mut held = BTreeSet::new(); // LOOKUP
-    for pending in queued.iter().flat_map(|(_, batch)| batch) {
-        tree_uuids(&pending.clone().into_parts().0, &mut held);
-    }
-    !held.is_disjoint(&members)
 }
 
 pub(in crate::game::server_side) fn rotate_y(v: Vec3, degrees: f32) -> Vec3 {
@@ -632,7 +709,7 @@ fn legacy_arrival_from_tag(a: &Tag) -> Option<LegacyPortalArrival> {
         return None;
     };
     // The pre-Giga writer kept whole `Entity.saveWithoutId` trees, so a root without its UUID is malformed.
-    sunrise_sim::entity_nbt::uuid(tag)?;
+    let tree = LegacyTree::of(tag)?;
     let landed = match a.get(LEGACY_LANDED) {
         None => None,
         Some(Tag::IntArray(chunk)) if chunk.len() == 2 => Some((chunk[0], chunk[1])),
@@ -656,6 +733,7 @@ fn legacy_arrival_from_tag(a: &Tag) -> Option<LegacyPortalArrival> {
         tag: tag.clone(),
         entry: a.clone(),
         landed,
+        tree,
     })
 }
 
@@ -1934,12 +2012,28 @@ impl crate::game::ServerGame<'_> {
         self.server.portals.import_legacy_from_root(root);
     }
 
-    /// Called once `dim`'s save is flushed to disk: the legacy arrivals that landed there leave the legacy file.
-    pub(in crate::game) fn legacy_portal_arrivals_saved(&mut self, dim: Dim) {
+    /// Called once the level in place has flushed its save: the legacy arrivals that save durably holds leave the legacy file.
+    pub(in crate::game) fn legacy_portal_arrivals_saved(
+        &mut self,
+        lp: &crate::game::server_side::ServerTurn,
+    ) {
         let Ok(root) = self.server.session.0.root() else {
             return;
         };
-        self.server.portals.legacy_level_saved(root, dim);
+        let store = &lp.common.lv.store;
+        let transient = &lp.common.lv.persist.transient;
+        let saved = |base: &EntityBase| !base.is_removed() && !transient.contains(&base.id.get());
+        let live_root = |uuid: u128| {
+            let member = store.by_uuid(uuid)?;
+            if !store.base(member.entity_key()?).is_some_and(saved) {
+                return None;
+            }
+            let top = store.base(store.riding().root_of(member).entity_key()?)?;
+            saved(top).then(|| (top.uuid_u128(), Self::chunk_of(top.position())))
+        };
+        self.server
+            .portals
+            .legacy_level_saved(root, &lp.lv.save.0, lp.common.lv.dim(), live_root);
     }
 
     /// Whether a portal crossing still needs this level, without collecting its chunks.
@@ -2079,7 +2173,7 @@ impl crate::game::ServerGame<'_> {
         }
     }
 
-    /// The legacy arrivals into the level in place whose exit area is lit, landed as fresh adds; each is marked in the legacy file first, and one an earlier run's save already holds is dropped instead.
+    /// The legacy arrivals into the level in place whose exit area is lit, landed as fresh adds; each is marked in the legacy file first, and one an earlier run's save durably holds is dropped instead.
     fn resolve_legacy_arrivals(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
         let mut spawn_queue = Vec::new();
         let mut i = 0;
@@ -2097,17 +2191,21 @@ impl crate::game::ServerGame<'_> {
                     i += 1;
                     continue;
                 }
-                if legacy_tree_present(
-                    &self.server.portals.legacy_arrivals[i].tag,
-                    |uuid| lp.common.lv.store.by_uuid(uuid).is_some(),
-                    &lp.common.lv.world.loaded_entities,
-                ) {
-                    if let Ok(root) = self.server.session.0.root() {
-                        self.server.portals.drop_saved_legacy(root, i);
-                    } else {
-                        i += 1;
+                match self.server.portals.legacy_landing_held(i, &lp.lv.save.0) {
+                    Ok(false) => {}
+                    Ok(true) => {
+                        if let Ok(root) = self.server.session.0.root() {
+                            self.server.portals.drop_saved_legacy(root, i);
+                        } else {
+                            i += 1;
+                        }
+                        continue;
                     }
-                    continue;
+                    Err(e) => {
+                        log::warn!("legacy portal arrival waits: its landing was not read: {e}");
+                        i += 1;
+                        continue;
+                    }
                 }
             }
             if !lit((plan.approximate.x >> 4, plan.approximate.z >> 4)) {
@@ -2408,10 +2506,46 @@ pub mod tests {
     #[cfg(test)]
     fn legacy_world() -> (tempfile::TempDir, sunrise_sim::save::root::RootHandle) {
         let dir = tempfile::TempDir::new().unwrap();
-        let root = sunrise_sim::save::root::RootHandle::new(dir.path().to_path_buf());
+        let ownership = sunrise_sim::save::ownership_log::WorldOwnership::open(dir.path())
+            .unwrap()
+            .shared();
+        let root = sunrise_sim::save::root::RootHandle::bound(dir.path().to_path_buf(), ownership);
         root.write_dat(&legacy_arrivals_rel(), legacy_payload())
             .unwrap();
         (dir, root)
+    }
+
+    #[cfg(test)]
+    fn level_save(
+        root: &sunrise_sim::save::root::RootHandle,
+        dim: Dim,
+    ) -> sunrise_sim::save::SaveDir {
+        use sunrise_core::level_key::LevelKey;
+        use sunrise_sim::save::LevelShape;
+        let (key, shape) = match dim {
+            Dim::Nether => (LevelKey::NETHER, LevelShape::NETHER),
+            Dim::End => (LevelKey::END, LevelShape::END),
+            _ => (LevelKey::OVERWORLD, LevelShape::OVERWORLD),
+        };
+        sunrise_sim::save::SaveDir::new_bound(&root.level_storage(key).unwrap(), shape, None)
+    }
+
+    #[cfg(test)]
+    fn rider(tag: &Tag) -> Tag {
+        match tag.get("Passengers") {
+            Some(Tag::List(riders)) => riders[0].clone(),
+            _ => panic!("the tree lost its rider"),
+        }
+    }
+
+    #[cfg(test)]
+    fn boat_and_pig_at(chunk: (i32, i32)) -> impl Fn(u128) -> Option<(u128, (i32, i32))> {
+        move |uuid| {
+            [BOAT, PIG]
+                .map(uuid_of)
+                .contains(&uuid)
+                .then_some((uuid_of(BOAT), chunk))
+        }
     }
 
     #[cfg(test)]
@@ -2540,21 +2674,29 @@ pub mod tests {
     #[test]
     fn a_legacy_landing_not_yet_saved_lands_again_after_a_reopen() {
         let (_dir, root) = legacy_world();
+        let (overworld, nether) = (
+            level_save(&root, Dim::Overworld),
+            level_save(&root, Dim::Nether),
+        );
         let mut portals = reopen(&root);
         let i = arrival_into(&portals, Dim::Nether);
         assert!(portals.mark_legacy_landing(&root, i, (0, -1)));
         let landed = portals.land_legacy(i);
         assert_eq!(sunrise_sim::entity_nbt::uuid(&landed), Some(COW));
         // Another level's flushed save does not hold the Nether landing.
-        portals.legacy_level_saved(&root, Dim::Overworld);
+        overworld
+            .save_entities(vec![((0, -1), vec![landed])])
+            .unwrap();
+        portals.legacy_level_saved(&root, &overworld, Dim::Overworld, |_| None);
         assert_eq!(file_entries(&root), Some(2));
-        // The run stopped before the Nether saved: the cow is still in the file, marked.
+        // The run stopped before the Nether saved: the cow is still in the file, marked, and lands again.
         let reopened = reopen(&root);
         assert_eq!(reopened.legacy_arrivals.len(), 2);
-        let cow = &reopened.legacy_arrivals[arrival_into(&reopened, Dim::Nether)];
+        let i = arrival_into(&reopened, Dim::Nether);
+        let cow = &reopened.legacy_arrivals[i];
         assert_eq!(cow.landed, Some((0, -1)));
         assert_eq!(sunrise_sim::entity_nbt::uuid(&cow.tag), Some(COW));
-        assert!(!legacy_tree_present(&cow.tag, |_| false, &[]));
+        assert!(!reopened.legacy_landing_held(i, &nether).unwrap());
         let end = &reopened.legacy_arrivals[arrival_into(&reopened, Dim::End)];
         assert_eq!(end.landed, None);
     }
@@ -2563,37 +2705,96 @@ pub mod tests {
     #[test]
     fn a_saved_legacy_landing_is_not_replayed_and_the_file_retires() {
         let (_dir, root) = legacy_world();
+        let (nether, end) = (level_save(&root, Dim::Nether), level_save(&root, Dim::End));
         let mut portals = reopen(&root);
         let i = arrival_into(&portals, Dim::End);
         assert!(portals.mark_legacy_landing(&root, i, (6, 0)));
         let boat = portals.land_legacy(i);
         // The End's save held the boat and its pig, then the run stopped before the file was rewritten.
+        end.save_entities(vec![((6, 0), vec![boat])]).unwrap();
         let mut reopened = reopen(&root);
         let i = arrival_into(&reopened, Dim::End);
         assert_eq!(reopened.legacy_arrivals[i].landed, Some((6, 0)));
-        let tag = reopened.legacy_arrivals[i].tag.clone();
-        assert!(legacy_tree_present(&tag, |uuid| uuid == uuid_of(BOAT), &[]));
-        let pig_alone = match boat.get("Passengers") {
-            Some(Tag::List(riders)) => riders[0].clone(),
-            _ => panic!("the boat lost its pig"),
-        };
-        let queued = vec![(
-            (6, 0),
-            vec![sunrise_level::world::PendingEntity::from(pig_alone)],
-        )];
-        assert!(legacy_tree_present(&tag, |_| false, &queued));
-        assert!(!legacy_tree_present(&tag, |uuid| uuid == uuid_of(COW), &[]));
+        assert!(reopened.legacy_landing_held(i, &end).unwrap());
         reopened.drop_saved_legacy(&root, i);
         assert_eq!(reopened.legacy_arrivals.len(), 1);
         assert_eq!(file_entries(&root), Some(1));
 
-        // The cow lands now: the file goes only once the Nether's flushed save holds it.
+        // The cow lands now and walks into the next chunk: the file goes once the Nether's flushed save holds it there.
         assert!(reopened.mark_legacy_landing(&root, 0, (0, -1)));
-        reopened.land_legacy(0);
+        let cow = reopened.land_legacy(0);
+        let walked = |uuid| (uuid == uuid_of(COW)).then_some((uuid, (1, -1)));
+        reopened.legacy_level_saved(&root, &nether, Dim::Nether, walked);
         assert_eq!(file_entries(&root), Some(1));
-        reopened.legacy_level_saved(&root, Dim::Nether);
+        nether.save_entities(vec![((1, -1), vec![cow])]).unwrap();
+        reopened.legacy_level_saved(&root, &nether, Dim::Nether, walked);
         assert_eq!(file_entries(&root), None);
         assert!(reopen(&root).legacy_arrivals.is_empty());
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_legacy_landing_whose_record_was_refused_stays_in_the_file() {
+        let (_dir, root) = legacy_world();
+        let end = level_save(&root, Dim::End);
+        let mut portals = reopen(&root);
+        let i = arrival_into(&portals, Dim::End);
+        assert!(portals.mark_legacy_landing(&root, i, (6, 0)));
+        let boat = portals.land_legacy(i);
+        // The landing chunk's record cannot be encoded: the flush succeeds and reports the refused record.
+        let unencodable = (0..=sunrise_core::nbt::DISK_WRITE_NESTING_GUARD)
+            .fold(Tag::Int(0), |nested, _| Tag::List(vec![nested]));
+        end.save_entities_later(vec![((6, 0), vec![boat.clone(), unencodable])])
+            .unwrap();
+        end.flush().unwrap();
+        assert_eq!(end.record_save_failures(), 1);
+        portals.legacy_level_saved(&root, &end, Dim::End, boat_and_pig_at((6, 0)));
+        assert_eq!(file_entries(&root), Some(2));
+        let reopened = reopen(&root);
+        let i = arrival_into(&reopened, Dim::End);
+        assert_eq!(reopened.legacy_arrivals[i].landed, Some((6, 0)));
+        assert!(!reopened.legacy_landing_held(i, &end).unwrap());
+
+        // The next flushed save that holds the boat with its pig retires the entry.
+        end.save_entities(vec![((6, 0), vec![boat])]).unwrap();
+        portals.legacy_level_saved(&root, &end, Dim::End, boat_and_pig_at((6, 0)));
+        assert_eq!(file_entries(&root), Some(1));
+        assert_eq!(reopen(&root).legacy_arrivals[0].plan.dim, Dim::Nether);
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn a_lone_passenger_uuid_does_not_stand_for_an_unsaved_legacy_landing() {
+        let (_dir, root) = legacy_world();
+        let end = level_save(&root, Dim::End);
+        let mut portals = reopen(&root);
+        let i = arrival_into(&portals, Dim::End);
+        assert!(portals.mark_legacy_landing(&root, i, (6, 0)));
+        let boat = portals.land_legacy(i);
+        // The run stopped before the End saved; its record already held the pig's UUID, alone and on another vehicle.
+        let pig = rider(&boat);
+        let minecart = Tag::compound([
+            ("id", Tag::String("minecraft:minecart".into())),
+            ("UUID", Tag::IntArray(vec![13, 14, 15, 16])),
+            ("Passengers", Tag::List(vec![pig.clone()])),
+        ]);
+        end.save_entities(vec![((6, 0), vec![pig, minecart])])
+            .unwrap();
+        let reopened = reopen(&root);
+        let i = arrival_into(&reopened, Dim::End);
+        assert_eq!(reopened.legacy_arrivals[i].landed, Some((6, 0)));
+        assert!(!reopened.legacy_landing_held(i, &end).unwrap());
+        // Nor does the boat saved without its pig, so its retirement waits too.
+        let mut bare = boat.clone();
+        if let Tag::Compound(fields) = &mut bare {
+            fields.remove(&"Passengers".into());
+        }
+        end.save_entities(vec![((6, 0), vec![bare])]).unwrap();
+        assert!(!reopened.legacy_landing_held(i, &end).unwrap());
+        portals.legacy_level_saved(&root, &end, Dim::End, boat_and_pig_at((6, 0)));
+        assert_eq!(file_entries(&root), Some(2));
+        end.save_entities(vec![((6, 0), vec![boat])]).unwrap();
+        assert!(reopened.legacy_landing_held(i, &end).unwrap());
     }
 }
 

@@ -690,6 +690,76 @@ fn removed_root_retains_its_geometry_until_offlevel_passengers_dismount() {
     });
 }
 
+/// A child whose UUID a player holds in the server directory is refused on load, and stays with its riders as a retained branch of the root.
+#[test]
+#[ignore = "daily"]
+fn passenger_refused_for_a_player_held_uuid_stays_retained_across_reloads() {
+    with_game(|game, _| {
+        game.with_turn(|game, lp| {
+            sunrise_gameplay::game::native_entity_refs::tests::prepare_entity_ticking_neighborhood(
+                game,
+                lp,
+                ChunkPos::new(0, 0),
+            );
+            let baby = |tag: &str, n: i32, passengers: &str| {
+                pig(tag, n, passengers).replace("NoAI:1b", "Age:-1000,NoAI:1b")
+            };
+            let leaf = baby("player_held_grandchild", 262, "");
+            let child = baby("player_held_child", 261, &riders(&[leaf]));
+            let root = baby("player_held_root", 260, &riders(&[child]));
+            assert!(game.run_command(lp, &format!("summon minecraft:pig 4.5 200 4.5 {root}")));
+            for _ in 0..5 {
+                game.tick_world(lp, true).unwrap();
+            }
+            let chunks = game.entity_chunks(lp, &HashSet::from([(0, 0)]), true);
+            let held = sunrise_sim::store::base::uuid_to_u128([160, 0, 0, 261]);
+            assert!(lp.common.lv.store.by_uuid(held).is_none());
+            sunrise_gameplay::game::native_entity_refs::tests::bind_local_player(
+                game, lp, 900, held,
+            );
+            assert!(
+                lp.common.lv.store.by_uuid(held).is_none(),
+                "only the server directory holds the player's UUID"
+            );
+            for (key, tags) in chunks {
+                lp.common.lv.world.queue_entity_nbt(key, tags);
+            }
+            game.spawn_loaded_entities(lp);
+            for _ in 0..5 {
+                game.tick_world(lp, true).unwrap();
+            }
+            for reload in [false, true] {
+                if reload {
+                    reload_chunk(game, lp);
+                }
+                let roots = mob_tagged(game, lp, "player_held_root");
+                assert_eq!(roots.len(), 1, "reload {reload}");
+                assert_eq!(age(game, lp, roots[0]), Some(Tag::Int(-990)));
+                assert!(mob_tagged(game, lp, "player_held_child").is_empty());
+                assert!(mob_tagged(game, lp, "player_held_grandchild").is_empty());
+                assert!(live(game, lp, 261).is_empty());
+                assert!(live(game, lp, 262).is_empty());
+                assert_eq!(
+                    saved_riders(game, lp, roots[0]),
+                    vec![("player_held_child".to_string(), uuid(261))],
+                    "reload {reload}"
+                );
+                let saved = game.command_target_nbt(lp, Target::Mob(roots[0])).unwrap();
+                let Some(Tag::List(children)) = saved.get("Passengers") else {
+                    panic!("the refused child was lost, reload {reload}")
+                };
+                assert_eq!(children[0].get("Age"), Some(&Tag::Int(-995)));
+                let Some(Tag::List(grandchildren)) = children[0].get("Passengers") else {
+                    panic!("the grandchild was lost, reload {reload}")
+                };
+                assert_eq!(grandchildren.len(), 1);
+                assert_eq!(grandchildren[0].get("UUID"), uuid(262).as_ref());
+                assert_eq!(grandchildren[0].get("Age"), Some(&Tag::Int(-995)));
+            }
+        });
+    });
+}
+
 /// Official 26.3 teleports passengers before their copied vehicle. The
 /// previously rejected child takes the UUID, so the copied root is off-level.
 #[test]

@@ -1751,6 +1751,7 @@ struct EnchantRegistries<'a> {
     damage_id: Option<Identifier>,
     tool_id: Option<Identifier>,
     block_ids: Vec<Identifier>,
+    clocks: Option<&'a ClockValues>,
 }
 
 impl<'a> EnchantRegistries<'a> {
@@ -1787,6 +1788,7 @@ impl<'a> EnchantRegistries<'a> {
             damage_id,
             tool_id,
             block_ids,
+            clocks: ctx.clocks,
         }
     }
 
@@ -1882,7 +1884,11 @@ impl GenerationSources for EnchantRegistries<'_> {
     fn has_entry(&self, registry: RegistryKind, id: &Identifier) -> bool {
         match registry {
             RegistryKind::Enchantment => self.enchantments.get(id.as_str()).is_some(),
-            RegistryKind::WorldClock => default_clocks().layout_has(id.as_str()),
+            RegistryKind::WorldClock => self
+                .clocks
+                .unwrap_or(&default_clocks().values)
+                .total_by_name(id.as_str())
+                .is_some(),
             RegistryKind::EnvironmentAttribute => {
                 sunrise_world::environment_attributes::attribute(id.as_str()).is_some()
             }
@@ -3462,6 +3468,50 @@ mod ignite_tests {
         assert_eq!(
             e.condition(&at_zero, 1, &held(&noon), &mut random),
             Ok(false)
+        );
+    }
+
+    #[test]
+    fn time_check_binds_a_declared_clock_and_reads_its_live_total() {
+        fn held(clocks: &ClockValues) -> EffectContext<'_> {
+            EffectContext {
+                clocks: Some(clocks),
+                ..Default::default()
+            }
+        }
+        let e = super::tests::sample();
+        let mut random = LegacyRandom::new(0);
+        let layout = ClockLayout::new([Box::<str>::from("test:custom")]);
+        let at = |custom: i64| {
+            let totals: Arc<[i64]> = layout
+                .ids()
+                .map(|id| {
+                    if layout.name(id) == "test:custom" {
+                        custom
+                    } else {
+                        0
+                    }
+                })
+                .collect();
+            ClockValues::new(Arc::clone(&layout), totals).unwrap()
+        };
+        let window = json!({
+            "type": "minecraft:time_check", "clock": "test:custom",
+            "value": {"min": 100, "max": 200}
+        });
+        let (inside, outside) = (at(150), at(300));
+        assert_eq!(
+            e.condition(&window, 1, &held(&inside), &mut random),
+            Ok(true)
+        );
+        assert_eq!(
+            e.condition(&window, 1, &held(&outside), &mut random),
+            Ok(false)
+        );
+        assert!(
+            e.condition(&window, 1, &EffectContext::default(), &mut random)
+                .is_err(),
+            "a clock the level does not declare is refused at bind"
         );
     }
 

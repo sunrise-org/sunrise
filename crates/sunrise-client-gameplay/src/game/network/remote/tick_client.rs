@@ -344,6 +344,7 @@ impl crate::game::ClientGame<'_> {
         if riding && let Some(p) = lp.common.pl.player.as_mut() {
             p.shift_key_down = keys.shift;
         }
+        self.client.local_chain_seated.clear();
         if riding {
             self.remote_ride(lp, keys);
         } else {

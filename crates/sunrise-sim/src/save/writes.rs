@@ -1015,7 +1015,7 @@ impl SaveDir {
         Ok(())
     }
 
-    /// Binds this folder to level `storage`'s publication and reader fence; a folder that is not that level's, or one bound to another world or level, is refused.
+    /// Binds this folder to level `storage`'s publication and reader fence; a folder that is not that level's, or one bound to another world or level, is refused. The log is shared with sibling writers, so its owner closes it once every writer has joined, never this folder's writer.
     pub fn attach_ownership(&self, storage: &LevelStorage) -> Result<()> {
         if storage.dir() != self.root {
             return Err(format!(
@@ -1359,20 +1359,6 @@ impl SaveDir {
                             outstanding.write_result(true),
                         );
                         let _ = reply.send(result);
-                    }
-                }
-                if let Some(binding) = outstanding.binding() {
-                    match binding.world.lock() {
-                        Ok(mut world) => {
-                            let open = world.close();
-                            if !open.is_empty() {
-                                outstanding.fail(format!(
-                                    "{} ownership publications are undecided at close",
-                                    open.len()
-                                ));
-                            }
-                        }
-                        Err(_) => outstanding.fail("the ownership log is poisoned".into()),
                     }
                 }
             })
@@ -2046,6 +2032,72 @@ mod tests {
         let (generation, roots) = save.durable_entities(0, 0).unwrap();
         assert_eq!(generation, RecordGen { file, seq: decided });
         assert_eq!(roots, vec![entity(1), entity(2)]);
+    }
+
+    #[test]
+    fn a_sibling_save_retiring_leaves_an_in_flight_group_to_decide() {
+        let dir = tempfile::tempdir().unwrap();
+        let ownership = WorldOwnership::open(dir.path()).unwrap().shared();
+        let root = root::RootHandle::bound(dir.path().to_path_buf(), ownership.clone());
+        let bound = |key| {
+            SaveDir::new_bound(
+                &root.level_storage(key).unwrap(),
+                LevelShape::OVERWORLD,
+                None,
+            )
+        };
+        let a = bound(sunrise_core::level_key::LevelKey::OVERWORLD);
+        let b = bound(sunrise_core::level_key::LevelKey::NETHER);
+        let tag = |marker: i32| NamedTag {
+            name: "".into(),
+            tag: Tag::compound([("marker", Tag::Int(marker))]),
+        };
+        a.write_records("region", vec![((0, 0), Some(tag(1)))], true)
+            .unwrap();
+        let record = Record::Tag(Arc::new(tag(2)));
+        let prepared = compress_records(&[((0, 0), &record)], 1)
+            .into_iter()
+            .next()
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        let file = b
+            .outstanding
+            .binding()
+            .expect("bound save")
+            .record(Folder::Region, (0, 0));
+        let path = region::region_path(&b.root, Folder::Region.name(), 0, 0);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let mut region = RegionFile::open_writable(&path, true).unwrap();
+        let mut regions = [&mut region];
+        let inputs = vec![GroupInput {
+            file,
+            region: 0,
+            change: RegionChange::Put(&prepared.record),
+            candidate: None,
+        }];
+        let mut group = ownership.lock().unwrap().stage_group(inputs, &mut regions);
+        GroupPublication::force_staged(&mut group, &regions);
+        ownership
+            .lock()
+            .unwrap()
+            .submit_group(&mut group, &mut regions);
+
+        a.retire()
+            .expect("a sibling's in-flight group does not fail this save's retirement");
+
+        GroupPublication::install_and_force(&mut group, &mut regions);
+        ownership
+            .lock()
+            .unwrap()
+            .decide_group(&mut group, &mut regions);
+        let published = group.into_iter().next().unwrap().published();
+        assert!(matches!(published.outcome, WriteOutcome::Durable { .. }));
+        drop(region);
+        b.write_records("region", vec![((64, 0), Some(tag(3)))], true)
+            .unwrap();
+        b.retire().unwrap();
+        assert!(ownership.lock().unwrap().close().is_empty());
     }
 
     #[test]

@@ -85,6 +85,28 @@ pub(crate) mod tests {
         boxes
     }
 
+    fn every_mob_touching(
+        lp: &sunrise_gameplay::game::server_side::ServerTurn,
+        area: Aabb,
+    ) -> Vec<Aabb> {
+        let mut boxes: Vec<Aabb> = lp
+            .common
+            .lv
+            .bodies
+            .mobs
+            .iter()
+            .map(|(key, mob)| mob.bounds(lp.common.lv.store.base(key).unwrap()))
+            .filter(|bounds| bounds.intersects(area))
+            .collect();
+        boxes.sort_by_key(box_order);
+        boxes
+    }
+
+    fn box_order(bounds: &Aabb) -> [u64; 6] {
+        let (min, max) = (bounds.min_position(), bounds.max_position());
+        [min.x, min.y, min.z, max.x, max.y, max.z].map(f64::to_bits)
+    }
+
     /// A mob pushes the cart its box touches while a mob far from every cart pushes none and
     /// is not pushed, whichever grid finds them: the carts' (four carts in four of its columns,
     /// asked once per mob while the mobs are the fewer) or, in a crowd, the mobs' (asked once
@@ -215,6 +237,13 @@ pub(crate) mod tests {
                     crate::game::collision_source::Mover::Boat { id: u32::MAX, area },
                 );
                 assert_eq!(found, walked, "round {round}");
+                let mut found_set = found.clone();
+                found_set.sort_by_key(box_order);
+                assert_eq!(
+                    found_set,
+                    every_mob_touching(lp, area),
+                    "round {round}: a mob missing from the section index"
+                );
                 if round % 100 == 99 {
                     game.vehicles_ticking(lp, false);
                 }

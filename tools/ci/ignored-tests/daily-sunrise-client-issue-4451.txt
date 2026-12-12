@@ -1945,6 +1945,7 @@ sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_test
 sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_tests::dimension_travel_admits_the_duplicate_child_before_the_copied_root lib daily resources
 sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_tests::dismount_uses_the_retained_vehicle_and_repairs_both_object_lists lib daily resources
 sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_tests::minecart_root_refused_by_its_passenger_uuid_stays_off_level_through_travel lib daily resources
+sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_tests::passenger_refused_for_a_player_held_uuid_stays_retained_across_reloads lib daily resources
 sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_tests::removed_root_retains_its_geometry_until_offlevel_passengers_dismount lib daily resources
 sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_tests::summon_refuses_a_tree_holding_a_live_uuid lib daily resources
 sunrise-client cut_layout::game::server_side::persist::summon_uuid_conflict_tests::summon_skips_a_uuid_taken_earlier_in_the_same_tree lib daily resources

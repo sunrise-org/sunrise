@@ -350,6 +350,7 @@ pub fn build_with_conditions(
     // out of the root with a warning instead of failing the build: it stays in the mod's
     // own pack, so RegistryDataLoader still reports it when a world opens, where vanilla
     // and NeoForge report a broken registry entry, and startup isn't blocked by it.
+
     // ORDER-FREE: sorted keys
     for (file, (owner, layer)) in &damage_type_files {
         let left_out = "left out of the content root; the world's registry load reports it";

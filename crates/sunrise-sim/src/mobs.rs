@@ -8201,6 +8201,68 @@ mod hurt_cooldown_incoming_tests {
     }
 
     #[test]
+    fn a_time_gated_armor_effectiveness_weapon_reads_the_levels_live_clock() {
+        use sunrise_world::loot::access::{ClockId, ClockLayout, ClockValues};
+        let gate = serde_json::json!({
+            "description": "Gated breach",
+            "effects": {"minecraft:armor_effectiveness": [{
+                "effect": {"type": "minecraft:add", "value": {
+                    "type": "minecraft:linear", "base": -1.0, "per_level_above_first": 0.0
+                }},
+                "requirements": {
+                    "type": "minecraft:time_check", "clock": "minecraft:overworld",
+                    "value": {"min": 1000, "max": 20000}
+                }
+            }]}
+        });
+        let mut items = crate::enchant::tests::sample_items();
+        items.enchantments = Arc::new(
+            crate::enchant::tests::sample()
+                .with_entries([("test:gated_breach", &gate)])
+                .unwrap()
+                .unwrap(),
+        );
+        let mut weapon = crate::items::ItemStack::new("minecraft:diamond_sword", 1);
+        weapon.enchant("test:gated_breach", 1);
+        let attack = crate::health::Attack {
+            attacker: 7,
+            held: [Some(weapon), None],
+            ..Default::default()
+        };
+        let layout = ClockLayout::builtin();
+        let overworld_at = |total: i64| {
+            let totals: Arc<[i64]> = layout
+                .ids()
+                .map(|id| if id == ClockId::OVERWORLD { total } else { 0 })
+                .collect();
+            ClockValues::new(Arc::clone(&layout), totals).unwrap()
+        };
+        let health_after_hit = |clocks: Option<ClockValues>| {
+            let mut test_level = crate::health::TestLevel::new(0).with_items(items.clone());
+            let mut level = test_level.level().attacked_by(&attack);
+            if let Some(clocks) = clocks {
+                level = level.with_clocks(clocks);
+            }
+            let mut m = mob(Species::Pig);
+            Arc::make_mut(&mut m.kind).armor = 6.0;
+            assert!(m.damage(&mut level, 4.0, Damage::player([0.0; 3])));
+            m.synced.health()
+        };
+        let inside = health_after_hit(Some(overworld_at(6000)));
+        let outside = health_after_hit(Some(overworld_at(30_000)));
+        let undeclared = health_after_hit(None);
+        assert_eq!(
+            inside, 36.0,
+            "inside the window the weapon ignores all armor"
+        );
+        assert!(
+            outside > inside,
+            "outside the window the armor still absorbs"
+        );
+        assert_eq!(outside, undeclared, "no level clock reads zero totals");
+    }
+
+    #[test]
     fn absorption_soaks_the_accepted_difference() {
         let mut test_level = crate::health::TestLevel::new(0);
         let level = &mut test_level.level();

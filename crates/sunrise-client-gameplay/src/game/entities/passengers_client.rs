@@ -348,6 +348,9 @@ impl ClientGame<'_> {
                 continue;
             };
             for &key in keys {
+                if self.client.local_chain_seated.contains(&key) {
+                    continue;
+                }
                 let Some(rider) = self.client.replicas.wire_of_key(key) else {
                     continue;
                 };
@@ -787,6 +790,7 @@ impl ClientGame<'_> {
             self.client_seat_stand(lp, key, vehicle, (me, own_seat), &index);
         }
         self.sync_seated_pick_sections(lp);
+        self.client.local_chain_seated.clear();
     }
 
     /// Seats a display on its vehicle's passenger point and files it in its pick section.
@@ -851,11 +855,12 @@ impl ClientGame<'_> {
         chain
     }
 
-    /// `Entity.positionRider` for the vehicles the local player rides alone, root first; every other rider waits for `client_position_riders`.
+    /// `Entity.positionRider` for the vehicles the local player rides alone, root first; every other rider waits for `client_position_riders`, which skips the mobs and general rows seated here.
     pub(in crate::game) fn client_position_local_chain(
         &mut self,
         lp: &mut crate::game::ClientTurn,
     ) {
+        self.client.local_chain_seated.clear();
         let chain = self.local_vehicle_chain();
         // LOOKUP: a mob vehicle of the chain by wire id
         let index: FxHashMap<u32, EntityKey> = chain
@@ -890,12 +895,14 @@ impl ClientGame<'_> {
             self.client_seat_vehicle_mobs(lp, vehicle, &riding[&vehicle]);
             self.client_seat_static_mobs(lp, &riding);
             self.client_seat_mounted_mob(lp, (rider, vehicle, vehicle_wire), index);
+            self.client.local_chain_seated.push(rider);
         } else if self
             .client
             .remote
             .as_ref()
             .is_some_and(|r| r.general.rows.contains_key(&(rider_wire as i32)))
         {
+            self.client.local_chain_seated.push(rider);
             self.client_seat_general_row(lp, rider, rider_wire, vehicle_wire);
         } else if self.display_key(rider_wire as i32).is_some() {
             if let Some(at) =

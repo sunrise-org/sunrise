@@ -1114,6 +1114,7 @@ impl<'a> DamageLevel<'a> {
             return value;
         };
         let mut ctx = self.attack.enchantment_context(source, victim);
+        ctx.clocks = self.clocks.as_ref();
         ctx.this_motion = Some(motion);
         items.enchantments.modify_entity_value(
             &stack.all_enchantments(),

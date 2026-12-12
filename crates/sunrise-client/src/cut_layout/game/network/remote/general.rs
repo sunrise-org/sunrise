@@ -240,6 +240,128 @@ pub(crate) mod tests {
         });
     }
 
+    /// A mod vehicle carrying a general seat carrying the local player asks `rider_position` once per tick and keeps that pose.
+    #[test]
+    #[ignore = "daily"]
+    fn the_local_chain_asks_rider_position_once_per_tick() {
+        use std::sync::{Arc, Mutex};
+
+        type Call = (u32, u32, [f64; 3]);
+
+        #[derive(Default)]
+        struct Asked(Mutex<Vec<Call>>);
+        struct Lifts(Arc<Asked>);
+        #[mod_api::sunrise_part]
+        impl mod_api::EntityPart for Lifts {
+            fn rider_position(
+                &self,
+                host: &dyn mod_api::Host,
+                event: &mut mod_api::RiderPositionEvent,
+            ) -> Option<[f64; 3]> {
+                let at = event.passenger.position(host).unwrap();
+                self.0.0.lock().unwrap().push((
+                    event.vehicle.id().get(),
+                    event.passenger.id().get(),
+                    at,
+                ));
+                Some([at[0], at[1] + 1.0, at[2]])
+            }
+        }
+        struct Rides(Arc<Asked>);
+        #[mod_api::__subscriptions]
+        impl mod_api::Hooks for Rides {
+            fn register(&self, r: &mut dyn mod_api::Registrar, c: &mod_api::RegistrationContext) {
+                mod_api::Hooks::register(&Declare, r, c);
+                r.entity_part("mymod:missile", Lifts(self.0.clone()));
+            }
+        }
+        mod_platform::__private::initialize().unwrap();
+        let _phase = mod_platform::__private::RegistrationGuard::open();
+        let asked = Arc::new(Asked::default());
+        let declare = || {
+            vec![mod_api::ModEntry::new(
+                "mymod",
+                Box::new(Rides(asked.clone())),
+            )]
+        };
+        mod_platform::testing::with_mods(declare().into(), || {
+            mod_platform::__private::part_tests::install_parts_fixture(&declare()).unwrap();
+            crate::game::client_side::item_entities_client::thrown_items_tests::with_remote_game(
+                |game| {
+                    game.with_here(|game, lp| {
+                        game.handle_packet(
+                            lp,
+                            C::Login(play::Login {
+                                player_id: 7,
+                                hardcore: false,
+                                levels: vec!["minecraft:overworld".into()],
+                                max_players: 20,
+                                chunk_radius: 8,
+                                simulation_distance: 8,
+                                reduced_debug_info: false,
+                                show_death_screen: true,
+                                limited_crafting: false,
+                                spawn: play::SpawnInfo {
+                                    dimension_type: 0,
+                                    dimension: "minecraft:overworld".into(),
+                                    seed: 1,
+                                    game_type: 0,
+                                    previous_game_type: None,
+                                    debug: false,
+                                    flat: false,
+                                    last_death: None,
+                                    portal_cooldown: 0,
+                                    sea_level: 63,
+                                },
+                                online_mode: false,
+                                enforces_secure_chat: false,
+                            }),
+                        )
+                        .unwrap();
+                        game.handle_packet(lp, spawn(9, "mymod:missile", [2.5, 70.0, 0.5]))
+                            .unwrap();
+                        game.handle_packet(lp, spawn(12, "mymod:missile", [0.5, 70.0, 0.5]))
+                            .unwrap();
+                        for (vehicle, passengers) in [(9, vec![12]), (12, vec![7])] {
+                            game.handle_packet(
+                                lp,
+                                C::SetPassengers(play::SetPassengers {
+                                    vehicle,
+                                    passengers,
+                                }),
+                            )
+                            .unwrap();
+                        }
+                        let row = game.entity(lp, 12).unwrap();
+
+                        asked.0.lock().unwrap().clear();
+                        assert!(game.remote_ride(lp, sunrise_sim::sprint::Keys::default()));
+                        game.client_position_riders(lp);
+
+                        let seat_calls: Vec<Call> = asked
+                            .0
+                            .lock()
+                            .unwrap()
+                            .iter()
+                            .copied()
+                            .filter(|&(vehicle, passenger, _)| (vehicle, passenger) == (9, 12))
+                            .collect();
+                        assert_eq!(seat_calls, [(9, 12, [0.5, 70.0, 0.5])]);
+                        assert_eq!(
+                            row.position(
+                                &sunrise_client_gameplay::game::client_side::ClientAtRef {
+                                    g: game,
+                                    lp: &*lp
+                                }
+                            ),
+                            Some([0.5, 71.0, 0.5])
+                        );
+                    });
+                },
+            )
+        });
+    }
+
     #[test]
     #[ignore = "daily"]
     fn riding_reads_follow_the_server_passenger_lists() {
