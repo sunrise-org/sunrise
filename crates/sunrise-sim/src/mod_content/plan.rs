@@ -5,8 +5,8 @@ impl<'a> Plan<'a> {
         let vanilla_items = builtin_item_keys(base)?;
         // Class chains are most-derived first. Fluid-dependent overrides must
         // use the resolved state's fluid, not the template's cached dry answer.
-        let mut skylight_rules = BTreeMap::new();
-        let mut custom_dampening = BTreeSet::new();
+        let mut skylight_rules = BTreeMap::new(); // LOOKUP
+        let mut custom_dampening = BTreeSet::new(); // LOOKUP
         let needs_waterlogging = mods.iter().any(|m| {
             m.content
                 .blocks
@@ -14,8 +14,8 @@ impl<'a> Plan<'a> {
                 .any(|b| b.state_properties.contains_key("waterlogged"))
         });
         let mut water_states = Vec::new();
-        let mut liquid_templates = BTreeSet::new();
-        let mut speleothems = BTreeSet::new();
+        let mut liquid_templates = BTreeSet::new(); // LOOKUP
+        let mut speleothems = BTreeSet::new(); // LOOKUP
         if base.join("block-behaviours.json").exists() {
             let behaviors = read_json(&base.join("block-behaviours.json"))?;
             if needs_waterlogging {
@@ -78,7 +78,7 @@ impl<'a> Plan<'a> {
                 }
             }
         }
-        let mut force_solid = BTreeMap::new();
+        let mut force_solid = BTreeMap::new(); // LOOKUP
         if let Ok(bytes) = fs::read(base.join("worldgen/blocks/block-properties.nbt")) {
             let (named, _) = nbt::read_named(&bytes, Limits::tables())
                 .map_err(|e| format!("block-properties.nbt: {e}"))?;
@@ -112,6 +112,7 @@ impl<'a> Plan<'a> {
                 .collect::<std::result::Result<_, _>>()?,
             _ => return Err("facts.json: no states".into()),
         };
+        // LOOKUP
         let defaults: BTreeMap<String, u32> = match facts.at("defaults") {
             Some(J::Obj(o)) => o
                 .iter()
@@ -127,8 +128,8 @@ impl<'a> Plan<'a> {
                 .then_some(start as u32..(start + len) as u32)
         };
         // Native declarations can share a namespace with another package, not a registry key.
-        let mut declared_ids = BTreeSet::new();
-        let mut item_ids = BTreeSet::new();
+        let mut declared_ids = BTreeSet::new(); // LOOKUP
+        let mut item_ids = BTreeSet::new(); // LOOKUP
         for m in mods {
             for block in &m.content.blocks {
                 if defaults.contains_key(&block.id) || !declared_ids.insert(block.id.as_str()) {
@@ -151,7 +152,7 @@ impl<'a> Plan<'a> {
             })
             .collect();
         block_entity_types.sort_by(|(_, a), (_, b)| a.id.cmp(&b.id));
-        let mut block_entity_factories = BTreeMap::new();
+        let mut block_entity_factories = BTreeMap::new(); // LOOKUP
         if !block_entity_types.is_empty() {
             let registry = read_json(&base.join("registries.json"))?;
             let Some(J::Obj(entries)) = registry
@@ -160,7 +161,7 @@ impl<'a> Plan<'a> {
             else {
                 return Err("no minecraft:block_entity_type entries".into());
             };
-            let mut ids: BTreeSet<&str> = entries.iter().map(|(id, _)| id.as_str()).collect();
+            let mut ids: BTreeSet<&str> = entries.iter().map(|(id, _)| id.as_str()).collect(); // LOOKUP
             for (mod_id, kind) in &block_entity_types {
                 if !ids.insert(&kind.id) {
                     return Err(format!("block entity type {} is already declared", kind.id).into());
@@ -193,7 +194,7 @@ impl<'a> Plan<'a> {
             }
         }
         let effects = mob_effects(mods);
-        let mut stew_effect_ids = BTreeSet::new();
+        let mut stew_effect_ids = BTreeSet::new(); // LOOKUP
         if mods.iter().flat_map(|m| &m.content.blocks).any(|b| {
             b.suspicious_stew_effects
                 .as_ref()
@@ -348,6 +349,7 @@ impl<'a> Plan<'a> {
                 }
                 let combos = combinations(&decl.state_properties, &decl.default_state)
                     .map_err(|e| format!("{}: {e}", decl.id))?;
+                // LOOKUP
                 let mut known: BTreeMap<String, BTreeSet<String>> = decl
                     .state_properties
                     .iter()
@@ -514,7 +516,7 @@ impl<'a> Plan<'a> {
                         );
                     }
                 }
-                let mut context_shapes = BTreeMap::new();
+                let mut context_shapes = BTreeMap::new(); // LOOKUP
                 for (channel, specs) in [
                     ("outline", &decl.outline_context_shapes),
                     ("collision", &decl.collision_context_shapes),
@@ -592,13 +594,13 @@ impl<'a> Plan<'a> {
             }
         }
         if next > MAX_STATES {
-            let mut by_mod: BTreeMap<&str, u32> = BTreeMap::new();
+            let mut by_mod: BTreeMap<&str, u32> = BTreeMap::new(); // LOOKUP
             for b in &blocks {
                 *by_mod
                     .entry(&b.decl.id[..b.decl.id.find(':').unwrap_or(0)])
                     .or_default() += (b.rename.states.len() as u32).saturating_mul(b.rename.fanout);
             }
-            let list: Vec<String> = by_mod.iter().map(|(m, n)| format!("{m} {n}")).collect();
+            let list: Vec<String> = by_mod.iter().map(|(m, n)| format!("{m} {n}")).collect(); // ORDER-FREE: sorted keys
             return Err(format!(
                 "{next} block states, more than the {MAX_STATES} a world can hold ({} in the game; \
                  the mods: {})",
@@ -613,7 +615,7 @@ impl<'a> Plan<'a> {
             Some(J::Arr(rows)) if rows.len() == names.len() => rows,
             _ => return Err("gameplay-facts.json does not match facts.json".into()),
         };
-        let mut sounds = BTreeMap::new();
+        let mut sounds = BTreeMap::new(); // LOOKUP
         for s in wanted_sounds {
             let row = &rows[defaults[&s] as usize];
             sounds.insert(s, row.get("sound").cloned().unwrap_or(J::Null));
@@ -1559,7 +1561,7 @@ impl<'a> Plan<'a> {
                 block.shapes.as_ref()
             };
             if let Some(shapes) = shapes {
-                let mut encoded = BTreeMap::new();
+                let mut encoded = BTreeMap::new(); // LOOKUP
                 for (offset, shape) in shapes.iter().enumerate() {
                     let occlusion;
                     let shape = if collision {
@@ -1598,13 +1600,14 @@ impl<'a> Plan<'a> {
             if block.context_shapes.is_empty() {
                 continue;
             }
-            let mut encoded = BTreeMap::new();
+            let mut encoded = BTreeMap::new(); // LOOKUP
             for offset in 0..block.order.len() {
                 let mut row = Compound::new();
                 row.insert(
                     "state".into(),
                     Tag::Int((block.rename.first as usize + offset) as i32),
                 );
+                // ORDER-FREE: sorted keys
                 for (channel, variants) in &block.context_shapes {
                     let shape = &variants[offset];
                     let key: Vec<_> = shape

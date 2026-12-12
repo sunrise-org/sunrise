@@ -447,7 +447,7 @@ fn level_attachments_survive_save_and_load() {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |n: &i32, _| Ok(Some([("count".into(), Tag::Int(*n))].into())),
-            decode: |c: &Compound, _| match c.get(&"count".into()) {
+            decode: |c: &Compound, _| match c.get_str("count") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },
@@ -619,7 +619,7 @@ fn loaded_chunk_uses_saved_jigsaw_from_its_referenced_start_chunk() {
     let Tag::Compound(root) = &mut saved.tag else {
         panic!("chunk root")
     };
-    let Some(Tag::Compound(structures)) = root.get_mut(&"structures".into()) else {
+    let Some(Tag::Compound(structures)) = root.get_str_mut("structures") else {
         panic!("structures")
     };
     structures.insert("starts".into(), starts.clone());
@@ -686,7 +686,7 @@ fn chunk_attachments_survive_save_and_load() {
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |n: &i32, _| Ok(Some([("count".into(), Tag::Int(*n))].into())),
-            decode: |c: &Compound, _| match c.get(&"count".into()) {
+            decode: |c: &Compound, _| match c.get_str("count") {
                 Some(Tag::Int(n)) => Ok(*n),
                 _ => Err(AttachmentError::Decode),
             },
@@ -1791,7 +1791,7 @@ fn a_chest_loot_table_takes_precedence_over_saved_items() {
     let Tag::Compound(fields) = &mut saved else {
         panic!("compound");
     };
-    fields.remove(&"LootTable".into());
+    fields.remove_str("LootTable");
     let (_, chest) = decode_block_entity(&saved).expect("chest without table");
     let item = chest.slots()[3].as_ref().expect("saved item");
     assert_eq!(item.item.as_ref(), "minecraft:diamond");
@@ -1843,7 +1843,7 @@ fn every_randomizable_container_lets_its_loot_table_win_over_saved_items() {
         let Tag::Compound(fields) = &mut saved else {
             panic!("compound");
         };
-        fields.remove(&"LootTable".into());
+        fields.remove_str("LootTable");
         let (_, container) = decode_block_entity(&saved).expect(id);
         let item = container.slots()[3].as_ref().expect("saved item");
         assert_eq!(item.item.as_ref(), "minecraft:diamond", "{id}");
@@ -2084,7 +2084,7 @@ fn native_saved_ids_must_match_the_declared_block_membership() {
         let crate::containers::BlockEntity::Mod(m) = entity else {
             panic!("not native");
         };
-        assert_eq!(m.nbt.get(&"energy".into()), Some(&Tag::Long(900)));
+        assert_eq!(m.nbt.get_str("energy"), Some(&Tag::Long(900)));
         for id in [
             "test:press",
             "test:other",
@@ -2238,7 +2238,7 @@ fn mod_block_entity_items_claim_only_the_slots_written() {
     );
     data.nbt.insert("Items".into(), parse("{energy:5}"));
     assert_eq!(encode(&data).get("Items"), Some(&parse("{energy:5}")));
-    data.nbt.remove(&"Items".into());
+    data.nbt.remove_str("Items");
     assert_eq!(encode(&data).get("Items"), None);
 }
 
@@ -2310,7 +2310,7 @@ fn mod_block_entity_round_trips() {
     for key in ["id", "x", "y", "z"] {
         assert!(!m.nbt.contains_key(&key.into()), "{key}");
     }
-    assert_eq!(m.nbt.get(&"energy".into()), Some(&Tag::Long(1200)));
+    assert_eq!(m.nbt.get_str("energy"), Some(&Tag::Long(1200)));
     // `Items` are its slots, not the mod's compound.
     assert!(!m.nbt.contains_key(&"Items".into()));
     assert_eq!(m.items.len(), 1);
@@ -2454,7 +2454,7 @@ fn mod_block_entity_item_slots_round_trip_as_unsigned_bytes() {
     assert_eq!(reloaded.items.len(), 256);
     assert_eq!(reloaded.items[0].as_ref(), Some(&stone));
     assert_eq!(reloaded.items[255].as_ref(), Some(&iron));
-    assert!(reloaded.nbt.get(&"Items".into()).is_none());
+    assert!(reloaded.nbt.get_str("Items").is_none());
     assert_eq!(
         block_entity_encode::encode(
             pos,
@@ -2474,7 +2474,7 @@ fn mod_block_entity_item_slots_round_trip_as_unsigned_bytes() {
     assert_eq!(bounded.items[0].as_ref(), Some(&stone));
     assert!(bounded.items.iter().skip(1).all(Option::is_none));
     assert_eq!(
-        bounded.nbt.get(&"Items".into()),
+        bounded.nbt.get_str("Items"),
         Some(&parse(
             r#"[{Slot:256,id:"minecraft:dirt",count:7},{Slot:-1,id:"minecraft:coal",count:1},{Slot:1,id:"minecraft:sand",count:1},{Slot:5b,id:"minecraft:dirt",count:1},{Slot:5b,id:"minecraft:dirt",count:2},{Slot:9b,id:"minecraft:dirt",count:1},{raw:"no slot"}]"#
         ))
@@ -2483,7 +2483,7 @@ fn mod_block_entity_item_slots_round_trip_as_unsigned_bytes() {
     // Slotless declared shape keeps Items verbatim in nbt.
     let slotless = decode_mod_block_entity("test:vault".into(), &encoded, 0).expect("slotless");
     assert!(slotless.items.is_empty());
-    assert_eq!(slotless.nbt.get(&"Items".into()), encoded.get("Items"));
+    assert_eq!(slotless.nbt.get_str("Items"), encoded.get("Items"));
 
     // Opaque slot queries and claims: writing slot 0 takes over its opaque row.
     let opaque = parse(
@@ -2547,8 +2547,8 @@ fn a_new_brewing_stand_saves_zero_totals() {
     let Tag::Compound(mut old) = tag else {
         panic!("not a compound");
     };
-    old.remove(&"total_brew_time".into());
-    old.remove(&"total_fuel".into());
+    old.remove_str("total_brew_time");
+    old.remove_str("total_fuel");
     assert_eq!(totals(&Tag::Compound(old)), (400, 20));
 }
 
@@ -2598,7 +2598,7 @@ fn copper_golem_statue_keeps_the_golem_name() {
     // The statue item carries the name (`getItem`: collectComponents).
     let saved = crate::block_entity_nbt::canonical(&tag).expect("canonical statue");
     let patch = crate::block_entity_item::pick(&saved);
-    assert_eq!(patch.get(&"minecraft:custom_name".into()), Some(&name));
+    assert_eq!(patch.get_str("minecraft:custom_name"), Some(&name));
     // Placing that item gives the entity the name back.
     let fresh = crate::block_entity_nbt::canonical(&block_entity_encode::encode(
         (1, 2, 3),
@@ -3865,9 +3865,9 @@ fn level_save_rule_files_round_trip_without_byte_changes() {
         let mut after_level = super::read_dat(&dir.join("level.dat")).unwrap();
         for level in [&mut before_level, &mut after_level] {
             if let super::Tag::Compound(root) = level
-                && let Some(super::Tag::Compound(data)) = root.get_mut(&"Data".into())
+                && let Some(super::Tag::Compound(data)) = root.get_str_mut("Data")
             {
-                data.remove(&"LastPlayed".into());
+                data.remove_str("LastPlayed");
             }
         }
         assert_eq!(after_level, before_level);
@@ -3913,15 +3913,15 @@ fn level_saved_rules_have_vanilla_keys_types_and_defaults() {
             .all(|key| key.to_string().unwrap().starts_with("minecraft:"))
     );
     assert_eq!(
-        rules.get(&"minecraft:random_tick_speed".into()),
+        rules.get_str("minecraft:random_tick_speed"),
         Some(&super::Tag::Int(3))
     );
     assert_eq!(
-        rules.get(&"minecraft:keep_inventory".into()),
+        rules.get_str("minecraft:keep_inventory"),
         Some(&super::Tag::Byte(0))
     );
     assert_eq!(
-        rules.get(&"minecraft:max_snow_accumulation_height".into()),
+        rules.get_str("minecraft:max_snow_accumulation_height"),
         Some(&super::Tag::Int(1))
     );
     assert!(!rules.contains_key(&"minecraft:max_minecart_speed".into()));
@@ -4189,14 +4189,14 @@ fn world_stem_compatibility_flags_unstable_and_customized_worlds() {
     // A fourth dimension, and a missing builtin one.
     edit(&|tag| {
         if let Some(Tag::Compound(dimensions)) = tag.get_mut("dimensions") {
-            let end = dimensions.get(&"minecraft:the_end".into()).unwrap().clone();
+            let end = dimensions.get_str("minecraft:the_end").unwrap().clone();
             dimensions.insert("mypack:moon".into(), end);
         }
     });
     assert!(unstable(&dir));
     edit(&|tag| {
         if let Some(Tag::Compound(dimensions)) = tag.get_mut("dimensions") {
-            dimensions.remove(&"minecraft:the_end".into());
+            dimensions.remove_str("minecraft:the_end");
         }
     });
     assert!(unstable(&dir));
@@ -4401,7 +4401,7 @@ fn attachment_encode_failure_logs_skips_only_failing_key_and_encodes_on_server_t
         c: &Compound,
         _: sunrise_mod_runtime::attachments::CodecContext<'_>,
     ) -> std::result::Result<Fallible, AttachmentError> {
-        match c.get(&"value".into()) {
+        match c.get_str("value") {
             Some(Tag::Int(value)) => Ok(Fallible {
                 value: *value,
                 fail: Arc::new(AtomicBool::new(false)),
@@ -4431,7 +4431,7 @@ fn attachment_encode_failure_logs_skips_only_failing_key_and_encodes_on_server_t
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |v: &i32, _| Ok(Some([("value".into(), Tag::Int(*v))].into())),
-            decode: |c, _| match c.get(&"value".into()) {
+            decode: |c, _| match c.get_str("value") {
                 Some(Tag::Int(value)) => Ok(*value),
                 _ => Err(AttachmentError::Decode),
             },
@@ -4609,7 +4609,7 @@ fn a_block_entity_attachment_encode_failure_skips_only_that_key_and_saves_the_ch
                 }
                 Ok(Some([("value".into(), Tag::Int(v.value))].into()))
             },
-            decode: |c, _| match c.get(&"value".into()) {
+            decode: |c, _| match c.get_str("value") {
                 Some(Tag::Int(value)) => Ok(Fallible {
                     value: *value,
                     fail: Arc::new(AtomicBool::new(false)),
@@ -4626,7 +4626,7 @@ fn a_block_entity_attachment_encode_failure_skips_only_that_key_and_saves_the_ch
         default: || 0,
         codec: Some(AttachmentCodec {
             encode: |v: &i32, _| Ok(Some([("value".into(), Tag::Int(*v))].into())),
-            decode: |c, _| match c.get(&"value".into()) {
+            decode: |c, _| match c.get_str("value") {
                 Some(Tag::Int(value)) => Ok(*value),
                 _ => Err(AttachmentError::Decode),
             },

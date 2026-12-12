@@ -22,7 +22,7 @@ fn row(id: i32, kind: &str, x: f64) -> EntityState {
     EntityState {
         id,
         uuid: 0x1000 + id as u128,
-        kind: kind.into(),
+        custom_kind: Some(kind.to_owned()),
         position: [x, 64.0, 0.5],
         yaw: 45.0,
         pitch: -10.0,
@@ -159,10 +159,16 @@ fn pass(level: &mut Entities, clients: &mut [Client], at: &[[f64; 3]], states: &
             out,
         })
         .collect();
-    let refs: Vec<&EntityState> = states.iter().collect();
-    level.tick(&refs, &Riding::default(), &mut viewers, None, |kind| {
-        kind.starts_with("minecraft:").then_some(5)
-    });
+    level.tick_with_context(
+        &[],
+        states,
+        &Riding::default(),
+        &[],
+        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+        &mut viewers,
+        None,
+        |_, custom| custom.is_none().then_some(5),
+    );
     drop(viewers);
     for (c, out) in clients.iter_mut().zip(outs) {
         c.sent.push(out);
@@ -334,7 +340,7 @@ fn general_rows_take_no_start_under_a_viewed_levels_cap() {
     states.extend((0..room as i32).map(|i| EntityState {
         id: 100 + i,
         uuid: 0x10_0000 + i as u128,
-        kind: "minecraft:item".into(),
+        kind: entity_types::ITEM,
         position: [0.5, 64.0, 0.5],
         ..EntityState::default()
     }));

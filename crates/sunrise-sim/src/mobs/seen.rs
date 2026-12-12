@@ -106,7 +106,7 @@ pub struct Seen {
     pub silent: bool,
     /// `Cat.isLying` or `isRelaxStateOne`.
     pub lying: bool,
-    /// `Entity.isVehicle` or `isPassenger`.
+    /// Whether this mob carries a passenger or rides a vehicle.
     pub ridden: bool,
     pub is_vehicle: bool,
     /// `Attributes.KNOCKBACK_RESISTANCE`.
@@ -121,7 +121,7 @@ pub struct Seen {
     pub huntable: bool,
     /// A happy ghast's `isOnStillTimeout` (a player on its back holds it).
     pub still: bool,
-    /// `Entity.isVehicle`: something rides it.
+    /// Whether something rides this mob.
     pub carrying: bool,
 }
 impl Seen {

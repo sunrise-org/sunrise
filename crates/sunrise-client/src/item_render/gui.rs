@@ -748,18 +748,18 @@ pub(crate) struct GuiItemAtlasSlots {
     storage_size: u32,
     free: Vec<bool>,
     used_this_frame: Vec<bool>,
-    used: FxHashMap<SlotKey, SlotEntry>,
+    used: FxHashMap<SlotKey, SlotEntry>, // LOOKUP
     resolved_hdr_on: bool,
     frame_seq: u64,
     /// Fast-path memo for plain unit-count GUI stacks (`damage == 0, extra == None, count == 1,
     /// Gui, seed == 0`), avoiding `ResolvedKey` hashing while sharing the same atlas-capacity
     /// bound and invalidation lifecycle as `resolved`.
-    plain_resolved: FxHashMap<Arc<str>, ResolvedEntry>,
-    resolved: FxHashMap<ResolvedKey, ResolvedEntry>,
+    plain_resolved: FxHashMap<Arc<str>, ResolvedEntry>, // LOOKUP
+    resolved: FxHashMap<ResolvedKey, ResolvedEntry>, // LOOKUP
     /// Crossing-boundary memo of decoded & validated `StackData` keyed by
     /// `(Arc::as_ptr(&components) as usize, explicit_zero_damage)`, bounded by the same
     /// `GuiItemAtlas` slot capacity and cleared on reset, HDR flip, and resource reload.
-    decoded_patches: FxHashMap<(usize, bool), DecodedPatchEntry>,
+    decoded_patches: FxHashMap<(usize, bool), DecodedPatchEntry>, // LOOKUP
     #[cfg(any(test, feature = "test-support"))]
     resolved_hits: u64,
     #[cfg(any(test, feature = "test-support"))]
@@ -1073,6 +1073,7 @@ impl GuiItemAtlasSlots {
         self.frame_seq = self.frame_seq.wrapping_add(1);
         self.used_this_frame.fill(false);
         let free = &mut self.free;
+        // ORDER-FREE: each entry frees only its own slot
         self.used.retain(|_, entry| {
             if entry.discard_after_frame {
                 if let Some(slot) = free.get_mut(entry.index as usize) {

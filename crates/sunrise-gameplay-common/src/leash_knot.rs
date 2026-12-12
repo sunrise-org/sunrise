@@ -1,15 +1,18 @@
 //! Fence knot state and the pure leash decisions of leads.
 use sunrise_core::nbt::Tag;
 use sunrise_sim::mobs::leash::{self, Holder, Pending};
+use sunrise_sim::store::{
+    base::SHARED_FLAG_GLOWING, classes_generated::EntityC, entity_store::ServerEdit,
+    key::EntityKey, occupant::ServerOccupant,
+};
 
-/// Natural fence knot: the fence is its authoritative position, not a render cache.
-/// Its JoinList carries the common residency binding and journal.
+/// A leash knot: the fence is its authoritative position; its id and position live on the store's `EntityBase`.
 pub struct Knot {
     /// Entity-owned registration metadata; content clones are detached.
     pub attachment_lifetime: sunrise_mod_runtime::attachments::AttachmentLifetime,
-    pub id: u32,
-    pub join: sunrise_sim::join_seq::JoinSeq,
     pub fence: [i32; 3],
+    /// `BlockAttachedEntity.checkInterval`: ticks since the last survival check.
+    pub check_interval: u32,
     /// Runtime fire ticks use NBT's signed short only when persisted.
     pub fire_ticks: i32,
     pub invulnerable: bool,
@@ -17,8 +20,29 @@ pub struct Knot {
     pub silent: bool,
     pub glowing: bool,
 }
-sunrise_sim::impl_joined!(Knot);
 sunrise_mod_runtime::impl_attachment_lifetime!(Knot);
+
+impl Knot {
+    /// Writes the knot's `no_gravity`, `silent` and glowing flag into the base slots of the entity `key`.
+    pub fn write_base_slots(&self, edit: &mut ServerEdit<'_>, key: EntityKey) {
+        let Some(mut synced) = edit.synced(ServerOccupant::Entity(key)) else {
+            return;
+        };
+        let Some(mut view) = synced.view::<EntityC>() else {
+            return;
+        };
+        let _ = view.set(EntityC::DATA_NO_GRAVITY, self.no_gravity);
+        let _ = view.set(EntityC::DATA_SILENT, self.silent);
+        let glow = SHARED_FLAG_GLOWING as i8;
+        let shared = view.get(EntityC::DATA_SHARED_FLAGS_ID);
+        let shared = if self.glowing {
+            shared | glow
+        } else {
+            shared & !glow
+        };
+        let _ = view.set(EntityC::DATA_SHARED_FLAGS_ID, shared);
+    }
+}
 
 /// Whether a mob's lead is held by `acting` (`getLeashHolder() == player`).
 pub fn held_by_acting_player(

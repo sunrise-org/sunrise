@@ -3,11 +3,13 @@
 //! digging up a seed, the explored positions, laying eggs when bred, and
 //! `SnifferModel`'s keyframe animations.
 use super::{
-    Mob, MobEvent,
+    Mob, MobEvent, MobSyncedRef,
     anim::{Poses, State},
     keyframes::Animation,
 };
+use crate::store::base::EntityBase;
 use std::collections::HashMap;
+use sunrise_core::geometry::trig;
 
 // Sniffer state: `variant` the state (below), `scratch[0]` the state the
 // animations last saw, `positions` the explored positions (newest first),
@@ -50,16 +52,17 @@ pub fn set_state(m: &mut Mob, s: u8) {
     m.extra.variant = s;
 }
 /// `Sniffer.getOnPos`: the block under its feet.
-pub fn on_pos(m: &Mob) -> [i32; 3] {
+pub fn on_pos(_m: &Mob, base: &EntityBase) -> [i32; 3] {
+    let p = base.position();
     [
-        m.core.position.x.floor() as i32,
-        (m.core.position.y - f64::from(0.2_f32)).floor() as i32,
-        m.core.position.z.floor() as i32,
+        p.x.floor() as i32,
+        (p.y - f64::from(0.2_f32)).floor() as i32,
+        p.z.floor() as i32,
     ]
 }
 /// `Sniffer.getHeadBlock`: 2.25 blocks along `getForward()`, at its feet
 /// plus 0.2.
-pub fn head_block(m: &Mob) -> [i32; 3] {
+pub fn head_block(m: &Mob, base: &EntityBase) -> [i32; 3] {
     use sunrise_core::geometry::trig::Mth;
     // Vec3.directionFromRotation(xRot, yRot).
     let to_rad = std::f32::consts::PI / 180.0;
@@ -68,30 +71,37 @@ pub fn head_block(m: &Mob) -> [i32; 3] {
     let (y_cos, y_sin) = (y.mcos(), y.msin());
     let x_cos = -x.mcos();
     let forward = [f64::from(y_sin * x_cos), f64::from(y_cos * x_cos)];
+    let p = base.position();
     [
-        (m.core.position.x + forward[0] * 2.25).floor() as i32,
-        (m.core.position.y + f64::from(0.2_f32)).floor() as i32,
-        (m.core.position.z + forward[1] * 2.25).floor() as i32,
+        (p.x + forward[0] * 2.25).floor() as i32,
+        (p.y + f64::from(0.2_f32)).floor() as i32,
+        (p.z + forward[1] * 2.25).floor() as i32,
     ]
 }
 /// `Sniffer.tick` and `Sniffer.aiStep` additions: the animation states,
 /// the dropped seed and the water malus.
-pub fn ai_step(m: &mut Mob, events: &mut Vec<MobEvent>) {
+pub fn ai_step(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     use super::path::PathType;
     let current = state(m);
     animate(m);
     if current == DIGGING && now(m) == m.extra.ints[3] {
-        let h = head_block(m);
+        let h = head_block(m, base);
         events.push(MobEvent::GiftLoot {
-            mob: m.core.id,
+            mob: base.id.get(),
             table: "minecraft:gameplay/sniffer_digging",
             at: [f64::from(h[0]), f64::from(h[1]), f64::from(h[2])],
         });
         // Sniffer.dropSeed's this.playSound: silence mutes it.
-        if !m.silent {
+        if !synced.silent() {
+            let c = m.center(base);
             events.push(MobEvent::Sound(
                 "entity.sniffer.drop_seed",
-                m.center(),
+                [c.x, c.y, c.z],
                 1.0,
                 1.0,
             ));
@@ -179,8 +189,8 @@ pub fn ambient(m: &Mob) -> Option<&'static str> {
 /// `SnifferModel.setupAnim` (and `SniffletModel`'s baby transform).
 pub fn anim(m: &Mob, s: &State, p: &mut Poses, animations: &HashMap<String, Animation>) {
     let get = |n: &str| animations.get(&format!("SnifferAnimation.{n}"));
-    p.xrot("head", s.x_rot.to_radians());
-    p.yrot("head", s.y_rot.to_radians());
+    p.xrot("head", s.x_rot * trig::DEG_TO_RAD);
+    p.yrot("head", s.y_rot * trig::DEG_TO_RAD);
     let walk = if state(m) == SEARCHING {
         "SNIFFER_SNIFF_SEARCH"
     } else {

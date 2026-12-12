@@ -2,6 +2,8 @@
 //! `Ai`, its end in `baseTick`, and what a hit or a stop being angry does to it.
 use super::ai::Ai;
 use super::{Damage, Mob, MobWorld, Species, Who};
+use crate::store::base::EntityBase;
+use sunrise_game_data::tags::{DamageTypeTag, TagGeneration};
 
 // `LivingEntity.lastHurtByMob` is a lazy `EntityReference`: a record read back
 // from `last_hurt_by_mob` stays the bare UUID (`Ai::last_hurt_by_ref`) until the
@@ -37,9 +39,9 @@ impl Mob {
 /// its attacker, unless the type is in `#no_anger` (`DamageTypeTagsProvider`
 /// holds `mob_attack_no_aggro` alone, a goat's ram), which skips only the mob
 /// record: a player's hit still counts for the kill credit.
-pub(super) fn resolve(m: &mut Mob, source: &Damage) {
+pub(super) fn resolve(m: &mut Mob, source: &Damage, tags: &TagGeneration) {
     let Some(who) = source.attacker else { return };
-    if !source.kind.no_anger() {
+    if !source.has(DamageTypeTag::NoAnger, tags) {
         m.ai.hurt_by(who, m.age as i32);
     }
     if who == Who::Player {
@@ -49,9 +51,9 @@ pub(super) fn resolve(m: &mut Mob, source: &Damage) {
 /// The species' hooks that run before `LivingEntity.hurtServer`'s guards:
 /// `Guardian.hurtServer`'s spikes answer its attacker even for a blow the
 /// guardian then refuses.
-pub(super) fn before_hurt(m: &mut Mob, source: &Damage) {
+pub(super) fn before_hurt(m: &mut Mob, base: &EntityBase, source: &Damage) {
     if matches!(m.species(), Species::Guardian | Species::ElderGuardian) {
-        super::guardian::hurt_server(m, source);
+        super::guardian::hurt_server(m, base, source);
     }
 }
 /// `LivingEntity.baseTick`'s hurt timers: `hurtTime` and `invulnerableTime`

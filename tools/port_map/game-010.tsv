@@ -125,7 +125,7 @@ Dolphin.ItemGoal.dropItem	port	crates/sunrise-sim/src/mobs/dolphin.rs::drop_item
 Dolphin.MoveToItemGoal.canUse	port	crates/sunrise-sim/src/mobs/dolphin.rs::MoveToItem::can_use	an item at `set_item_at` within 8 blocks
 Dolphin.MoveToItemGoal.stop	port	crates/sunrise-sim/src/mobs/dolphin.rs::MoveToItem::stop	drops what it holds and rests for up to 100 ticks
 Dolphin.MoveToItemGoal.start	port	crates/sunrise-sim/src/mobs/dolphin.rs::MoveToItem::start	swims to it and plays the play sound
-AbstractChestedHorse.dropEquipment	port	crates/sunrise-sim/src/mobs/drops.rs::die	the stored items and then a chest drop, chested cleared
+AbstractChestedHorse.dropEquipment	port	crates/sunrise-sim/src/mobs/drops.rs::finish_death	the stored items and then a chest drop, chested cleared
 AbstractChestedHorse.addAdditionalSaveData	port	crates/sunrise-sim/src/entity_nbt/mob_write.rs::mob_to_nbt	ChestedHorse and Items for llamas, donkeys and mules
 AbstractChestedHorse.readAdditionalSaveData	port	crates/sunrise-sim/src/entity_nbt/mob_load.rs::mob_from_nbt	ChestedHorse and Items, 15 slots
 AbstractChestedHorse.getSlot	missing		slot 499 (horse.chest) is not mapped for mobs, so /item replace entity ... horse.chest does nothing; the mob slot names Sunrise resolves are the eight of loot::EQUIPMENT_SLOTS

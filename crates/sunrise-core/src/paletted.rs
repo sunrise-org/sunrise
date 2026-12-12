@@ -210,7 +210,7 @@ fn palette_ids(values: &[u32]) -> (Vec<u32>, Vec<u32>) {
             }
         });
     } else {
-        let mut lookup: std::collections::HashMap<u32, u32> = palette
+        let mut lookup: crate::fast_hash::FxHashMap<u32, u32> = palette // LOOKUP
             .iter()
             .enumerate()
             .map(|(i, &v)| (v, i as u32))

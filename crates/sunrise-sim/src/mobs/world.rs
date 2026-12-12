@@ -3,17 +3,151 @@
 //! values and the positions of other entities.
 use super::{MobWorld, Seen, Who, data};
 use crate::{
-    blocks::{BlockFacts, Fluid},
+    blocks::{BlockFacts, Fluid, VisualShape},
     collisions::SceneCollisions,
 };
+use std::sync::LazyLock;
 use sunrise_core::{
+    biome::BiomeZoom,
     geometry::{Aabb, ShapeOp, Vec3, VoxelShape, block_floor_height, traverse_blocks},
     position::BlockPos,
 };
+use sunrise_level::environment::{Environment, Sample};
 use sunrise_world::{
     block_collision::{BlockCollisionRegistry, DynamicCollisionWorld},
+    clock_layout::ClockValues,
+    dimension_type::DimensionFacts,
+    environment_attributes::{Attribute, AttributeMap, Value, attribute},
     registry::BlockStateId,
 };
+
+/// `EnvironmentAttributes.BEES_STAY_IN_HIVE`, resolved once.
+pub static BEES_STAY_IN_HIVE: LazyLock<&'static Attribute> = LazyLock::new(|| {
+    attribute("gameplay/bees_stay_in_hive").expect("bees_stay_in_hive is a registered attribute")
+});
+/// `EnvironmentAttributes.MONSTERS_BURN`, resolved once.
+pub static MONSTERS_BURN: LazyLock<&'static Attribute> = LazyLock::new(|| {
+    attribute("gameplay/monsters_burn").expect("monsters_burn is a registered attribute")
+});
+
+/// Live level inputs that evaluate environment attributes, weather, clocks and dimension lighting.
+#[derive(Clone)]
+pub struct EnvInputs<'a> {
+    pub environment: &'a Environment,
+    pub rain: f32,
+    pub thunder: f32,
+    pub clocks: ClockValues,
+    pub dim: &'a DimensionFacts,
+    pub biome_zoom: Option<BiomeZoom>,
+}
+
+impl std::fmt::Debug for EnvInputs<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EnvInputs")
+            .field("rain", &self.rain)
+            .field("thunder", &self.thunder)
+            .field("clocks", &self.clocks)
+            .field("dim", &self.dim.id)
+            .field("biome_zoom", &self.biome_zoom)
+            .finish_non_exhaustive()
+    }
+}
+
+impl EnvInputs<'_> {
+    /// Evaluates a dimension-level environment attribute using the live weather and clocks.
+    pub fn dimension_value(&self, attribute: &Attribute) -> Option<Value> {
+        let clock = |name: &str| self.clocks.total_by_name(name).unwrap_or(0);
+        let sample = Sample {
+            rain: self.rain,
+            thunder: self.thunder,
+            ..Sample::default()
+        };
+        self.environment.value_at(attribute, &sample, &clock)
+    }
+
+    /// Evaluates a dimension-level boolean attribute using the live weather and clocks.
+    pub fn dimension_bool(&self, attribute: &Attribute) -> bool {
+        matches!(self.dimension_value(attribute), Some(Value::Bool(true)))
+    }
+
+    /// Evaluates a positional environment attribute with the resolved biome maps at the sample point.
+    pub fn value_at(
+        &self,
+        attribute: &Attribute,
+        biome: Option<&AttributeMap>,
+        post_biome: Option<&AttributeMap>,
+    ) -> Option<Value> {
+        let clock = |name: &str| self.clocks.total_by_name(name).unwrap_or(0);
+        let sample = Sample {
+            rain: self.rain,
+            thunder: self.thunder,
+            biome,
+            post_biome,
+            ..Sample::default()
+        };
+        self.environment.value_at(attribute, &sample, &clock)
+    }
+
+    /// Computes `Level.getSkyDarken` from `gameplay/sky_light_level`, weather and clocks.
+    pub fn sky_darken(&self) -> i32 {
+        let clock = |name: &str| self.clocks.total_by_name(name).unwrap_or(0);
+        sunrise_level::environment::sky_darken_with_clock(
+            self.environment,
+            self.rain,
+            self.thunder,
+            &clock,
+        )
+    }
+}
+
+/// What the level's environment says to mobs, sampled once or evaluated live through `inputs`.
+#[derive(Clone, Debug)]
+pub struct MobEnv<'a> {
+    /// `Level.getSkyDarken`.
+    pub sky_darken: i32,
+    /// `EnvironmentAttributes.BEES_STAY_IN_HIVE` at the level.
+    pub bees_stay_in_hive: bool,
+    /// Live environment, weather, clocks and dimension inputs for positional and dimensional queries.
+    pub inputs: Option<EnvInputs<'a>>,
+}
+
+impl<'a> MobEnv<'a> {
+    /// Samples level-wide values from live `EnvInputs` and retains them for positional queries.
+    pub fn from_inputs(inputs: EnvInputs<'a>) -> Self {
+        Self {
+            sky_darken: inputs.sky_darken(),
+            bees_stay_in_hive: inputs.dimension_bool(&BEES_STAY_IN_HIVE),
+            inputs: Some(inputs),
+        }
+    }
+
+    /// Fixed-value environment for isolated fixtures without a loaded `Environment`.
+    pub const fn fixed(sky_darken: i32, bees_stay_in_hive: bool) -> Self {
+        Self {
+            sky_darken,
+            bees_stay_in_hive,
+            inputs: None,
+        }
+    }
+}
+
+/// `EnvironmentAttributeSystem.getDimensionValue` of a boolean attribute at the level's weather and clocks.
+pub fn dimension_bool(
+    environment: &Environment,
+    attribute: &Attribute,
+    (rain, thunder): (f32, f32),
+    clock: &dyn Fn(&str) -> i64,
+) -> bool {
+    let at = Sample {
+        rain,
+        thunder,
+        ..Sample::default()
+    };
+    matches!(
+        environment.value_at(attribute, &at, clock),
+        Some(Value::Bool(true))
+    )
+}
 
 /// Where a target entity is this tick.
 #[derive(Clone, Copy, Debug)]
@@ -36,7 +170,7 @@ thread_local! {
 
 /// The selected object and whether it was a passenger for the cramming count.
 /// A paused round also pins the mob's join so it cannot push a replacement.
-pub(super) type PushTarget = (Who, bool, Option<crate::join_seq::JoinSeq>);
+pub(super) type PushTarget = (Who, bool, Option<crate::store::key::EntityKey>);
 thread_local! {
     static PUSH_TARGETS: std::cell::RefCell<Vec<PushTarget>> = const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -324,10 +458,34 @@ impl MobWorld<'_> {
     pub fn has_tag(&self, tag: &str, block: &str) -> bool {
         self.block_tags.get(tag).is_some_and(|s| s.contains(block))
     }
-    /// `EntityType.is`: membership in the owning side's bound tags.
+    /// `EntityType.is`: membership in the level's bound tag generation, else the item tables' tags.
     pub fn entity_has(&self, tag: &str, id: &str) -> bool {
-        self.items
-            .is_some_and(|items| items.entity_type_tags.contains(tag, id))
+        let typed = self.tags.and_then(|tags| {
+            let tag = sunrise_game_data::tags::EntityTypeTag::from_id(tag)?;
+            let key = mod_api::__private::entity_types::vanilla_key(id)?;
+            Some(Self::generation_has(tags, tag, key))
+        });
+        typed.unwrap_or_else(|| {
+            self.items
+                .is_some_and(|items| items.entity_type_tags.contains(tag, id))
+        })
+    }
+    /// `EntityType.is` for a generated tag and a type key, over the level's bound generation.
+    pub fn entity_type_has(
+        &self,
+        tag: sunrise_game_data::tags::EntityTypeTag,
+        key: mod_api::EntityTypeKey,
+    ) -> bool {
+        self.tags
+            .is_some_and(|tags| Self::generation_has(tags, tag, key))
+    }
+    fn generation_has(
+        tags: &sunrise_game_data::tags::TagGeneration,
+        tag: sunrise_game_data::tags::EntityTypeTag,
+        key: mod_api::EntityTypeKey,
+    ) -> bool {
+        tags.entity_row(key)
+            .is_some_and(|row| tags.entity_has(tag, row))
     }
     /// Membership in a prebound gameplay tag, indexed by the mob type's registry slot.
     #[inline]
@@ -627,12 +785,73 @@ impl MobWorld<'_> {
         }
         self.clear_between_for(feet_y, from_eye, to, false)
     }
+    #[inline]
+    fn env_dim(&self) -> &DimensionFacts {
+        self.env
+            .inputs
+            .as_ref()
+            .map_or(self.dimension_type, |inputs| inputs.dim)
+    }
+    #[inline]
+    pub(crate) fn has_skylight(&self) -> bool {
+        self.env_dim().height.has_skylight
+    }
+    /// `Level.environmentAttributes().getValue(attr, at)`.
+    pub fn env(&self, attr: &Attribute, at: Vec3) -> Option<Value> {
+        let inputs = self.env.inputs.as_ref()?;
+        let (x, y, z) = (
+            at.x.floor() as i32,
+            at.y.floor() as i32,
+            at.z.floor() as i32,
+        );
+        let biome_id = if attr.full_resolution_biomes() {
+            inputs
+                .biome_zoom
+                .and_then(|zoom| self.world.biome_at(zoom, x, y, z))
+                .or_else(|| self.world.noise_biome(x, y, z))
+        } else {
+            self.world.noise_biome(x, y, z)
+        };
+        let (biome, post_biome) = match biome_id {
+            Some(id) => {
+                let info = self.biomes.get(id);
+                let map = inputs
+                    .environment
+                    .biome(&info.name)
+                    .unwrap_or(&info.attributes);
+                let post = inputs.environment.biome_post(&info.name);
+                (Some(map), post)
+            }
+            None => (None, None),
+        };
+        inputs.value_at(attr, biome, post_biome)
+    }
+    /// Evaluates a boolean environment attribute at `at` when live `EnvInputs` are present.
+    pub fn env_bool(&self, attr: &Attribute, at: Vec3) -> Option<bool> {
+        if let Some(Value::Bool(value)) = self.env(attr, at) {
+            Some(value)
+        } else {
+            None
+        }
+    }
+    /// `LevelReader.getBrightness(LightLayer.SKY, at)`: 0 in dimensions without sky light.
+    pub fn sky_light(&self, at: BlockPos) -> u8 {
+        if !self.has_skylight() {
+            return 0;
+        }
+        self.world.light(at.x, at.y, at.z) >> 4
+    }
+    /// `Level.isBrightOutside`: bright sky in a dimension without fixed time.
+    pub fn is_bright_outside(&self) -> bool {
+        !self.env_dim().has_fixed_time && self.sky_darken() < 4
+    }
+    /// Dark sky outside in a dimension without fixed time.
+    pub fn is_dark_outside(&self) -> bool {
+        !self.env_dim().has_fixed_time && !self.is_bright_outside()
+    }
     /// Level.canSeeSky: sky light 15 at the position (no roof above).
     pub fn can_see_sky(&self, x: i32, y: i32, z: i32) -> bool {
-        if !self.dimension_type.height.has_skylight {
-            return false;
-        }
-        self.world.light(x, y, z) >> 4 == 15
+        self.sky_light(BlockPos::new(x, y, z)) == 15
     }
     /// Level.precipitationAt (`sunrise_world::level::weather::precipitation_at`): raining, open
     /// to the sky, nothing motion blocking above, then the biome's precipitation at the
@@ -645,11 +864,9 @@ impl MobWorld<'_> {
             PrecipitationKind::None => None,
         }
     }
-    /// `Entity.isInClouds`: a dimension whose `visual/cloud_color` is
-    /// transparent has no clouds, else the cloud band is the four blocks from
-    /// `visual/cloud_height` up, and a box that reaches it is in the clouds.
+    /// `Entity.isInClouds`: a dimension whose `visual/cloud_color` is transparent has no clouds.
     pub(crate) fn in_clouds(&self, y: f64, height: f64) -> bool {
-        let dimension = self.dimension_type;
+        let dimension = self.env_dim();
         if dimension.cloud_color_alpha == 0.0 {
             return false;
         }
@@ -665,24 +882,23 @@ impl MobWorld<'_> {
     pub fn raining_at(&self, x: i32, y: i32, z: i32) -> bool {
         self.precipitation_at(x, y, z) == Some(true)
     }
-    /// Level.getLightLevelDependentMagicValue: the dimension's brightness curve
-    /// at the raw (sky darkened) light level.
+    /// `Level.getLightLevelDependentMagicValue`: dimension brightness curve at the raw light level.
     pub fn brightness(&self, x: i32, y: i32, z: i32) -> f32 {
         let light = self.world.light(x, y, z);
-        let sky = i32::from(light >> 4) - self.sky_darken();
-        let level = sky.max(i32::from(light & 15)).clamp(0, 15) as f32;
-        // DimensionType.getBrightness with ambient light 0 (overworld) / 0.1 (nether).
-        let f = level / 15.0;
-        let base = f / (4.0 - 3.0 * f);
-        // The End's ambient light (0.25) is not applied here, as before.
-        if self.level == sunrise_core::LevelKey::NETHER {
-            0.1 + base * 0.9
+        let sky = if self.has_skylight() {
+            i32::from(light >> 4) - self.sky_darken()
         } else {
-            base
-        }
+            0
+        };
+        let level = sky.max(i32::from(light & 15)).clamp(0, 15) as f32;
+        // `DimensionType.getBrightness`: the curve lerped to 1 by the dimension's ambient light.
+        let f = level / 15.0;
+        let curved = f / (4.0 - 3.0 * f);
+        curved + (1.0 - curved) * self.env_dim().ambient_light
     }
+    /// `Level.getSkyDarken`.
     pub fn sky_darken(&self) -> i32 {
-        if self.daylight { 0 } else { 11 }
+        self.env.sky_darken
     }
     pub(crate) fn target_info(&self, who: Who) -> Option<TargetInfo> {
         if let Some((id, target)) = self.dragon
@@ -724,32 +940,24 @@ impl MobWorld<'_> {
                     passenger: s.passenger,
                 })
                 .or_else(|| {
-                    self.armor_stands.iter().find(|s| s.core.id == id).map(|s| {
-                        let (width, height, eye) = s.probe_dimensions();
-                        let half = width / 2.0;
-                        let bounds = Aabb::new(
-                            Vec3::new(
-                                s.core.position.x - half,
-                                s.core.position.y,
-                                s.core.position.z - half,
-                            ),
-                            Vec3::new(
-                                s.core.position.x + half,
-                                s.core.position.y + height,
-                                s.core.position.z + half,
-                            ),
-                        );
-                        TargetInfo {
-                            position: s.core.position,
-                            eye_y: s.core.position.y + eye,
-                            bounds,
-                            hitbox: bounds,
-                            alive: s.health > 0.0,
-                            can_be_seen_as_enemy: false,
-                            is_player: false,
-                            creative: false,
-                            passenger: false,
-                        }
+                    let (s, base) = self.armor_stands?.armor_stand(id)?;
+                    let (width, height, eye) = s.probe_dimensions();
+                    let half = width / 2.0;
+                    let at = base.position();
+                    let bounds = Aabb::new(
+                        Vec3::new(at.x - half, at.y, at.z - half),
+                        Vec3::new(at.x + half, at.y + height, at.z + half),
+                    );
+                    Some(TargetInfo {
+                        position: at,
+                        eye_y: at.y + eye,
+                        bounds,
+                        hitbox: bounds,
+                        alive: s.health > 0.0,
+                        can_be_seen_as_enemy: false,
+                        is_player: false,
+                        creative: false,
+                        passenger: false,
                     })
                 }),
         }
@@ -854,30 +1062,17 @@ pub fn visual_clip<W: DynamicCollisionWorld>(
     to: Vec3,
 ) -> Option<Option<[i32; 3]>> {
     let full = Aabb::new(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0));
-    let result =
-        traverse_blocks(from, to, 512, |p: BlockPos| {
-            let id = state(p.x, p.y, p.z);
-            if facts.is_air(id) {
-                return None;
-            }
-            let name = facts.get(id).name.trim_start_matches("minecraft:");
-            if name.ends_with("glass")
-                || name.ends_with("glass_pane")
-                || name.ends_with("_bars")
-                || name.ends_with("copper_grate")
-                || name == "powder_snow"
-            {
-                return None;
-            }
-            // FenceBlock and SnowLayerBlock: their outline (a fence's collision shape is 24 px tall).
-            let vanilla_fence = facts
-                .get(id)
-                .name
-                .strip_prefix("minecraft:")
-                .is_some_and(|n| n.ends_with("_fence"));
-            if name == "snow" || vanilla_fence {
+    let result = traverse_blocks(from, to, 512, |p: BlockPos| {
+        let id = state(p.x, p.y, p.z);
+        if facts.is_air(id) {
+            return None;
+        }
+        let state_facts = facts.get(id);
+        match state_facts.visual_shape() {
+            VisualShape::Empty => return None,
+            VisualShape::Outline => {
                 return VoxelShape::clip_boxes(
-                    facts.get(id).outline.iter().map(|b| {
+                    state_facts.outline.iter().map(|b| {
                         Aabb::new(Vec3::new(b[0], b[1], b[2]), Vec3::new(b[3], b[4], b[5]))
                     }),
                     from,
@@ -886,18 +1081,20 @@ pub fn visual_clip<W: DynamicCollisionWorld>(
                 )
                 .map(|_| [p.x, p.y, p.z]);
             }
-            if matches!(name, "mud" | "soul_sand") {
+            VisualShape::Block => {
                 return full
                     .move_by(Vec3::new(f64::from(p.x), f64::from(p.y), f64::from(p.z)))
                     .clip(from, to)
                     .map(|_| [p.x, p.y, p.z]);
             }
-            if let Ok(Some(shape)) = collision.static_shape(id) {
-                return shape.clip(from, to, p).map(|_| [p.x, p.y, p.z]);
-            }
-            let shape = collision.collision_shape(scene, id, [p.x, p.y, p.z]).ok()?;
-            shape.clip(from, to, p).map(|_| [p.x, p.y, p.z])
-        });
+            VisualShape::Collision => {}
+        }
+        if let Ok(Some(shape)) = collision.static_shape(id) {
+            return shape.clip(from, to, p).map(|_| [p.x, p.y, p.z]);
+        }
+        let shape = collision.collision_shape(scene, id, [p.x, p.y, p.z]).ok()?;
+        shape.clip(from, to, p).map(|_| [p.x, p.y, p.z])
+    });
     result.ok()
 }
 
@@ -1083,12 +1280,13 @@ fn run_test_world(
     let mut world = crate::world::World::new(air, 0);
     build(&mut world, registry);
     let lid_openers = std::collections::HashMap::new();
+    let board = crate::scoreboard::Scoreboard::default();
     let w = MobWorld {
         side: &crate::block_contact::DrySide(&motion.health.damage),
         variant_tables: None,
         mob_maps: crate::neoforge_mob_maps::NeoForgeMobMaps::vanilla(),
         goal_host: None,
-        teams: Default::default(),
+        teams: super::TeamsView::new(&board, &super::teams::NoActors),
         professions: crate::mobs::villager::profession_table(),
         loop_context: crate::test_resources::server_loop_context(),
         world: &world,
@@ -1108,16 +1306,22 @@ fn run_test_world(
         others,
         live_mobs: None,
         dragon: None,
-        armor_stands: &[],
+        armor_stands: None,
         leash_boats: &[],
         who_lookup: None,
         others_grid: None,
         others_index: None,
         passenger_objects: &[],
+        rides: &super::EmptyRides,
         others_villagers: None,
         others_solid: None,
         daylight: true,
         monsters_burn: false,
+        env: MobEnv {
+            sky_darken: 0,
+            bees_stay_in_hive: true,
+            inputs: None,
+        },
         game_time: 1000,
         day_time: 18000,
         raining: false,
@@ -1137,6 +1341,7 @@ fn run_test_world(
         world_seed: 0,
         sea_level: 63,
         items: Some(items),
+        tags: None,
         lid_openers: &lid_openers,
         mod_effects: None,
         mob_hooks: None,
@@ -1372,5 +1577,240 @@ mod missing_data_report_tests {
         );
         assert!(stderr.contains("skipped tests=1"), "{stderr}");
         assert!(stderr.contains(test), "{stderr}");
+    }
+}
+
+#[cfg(test)]
+mod env_witness_tests {
+    use super::*;
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use sunrise_assets::resource_source::{Resource, ResourceSource};
+    use sunrise_world::clock_layout::ClockLayout;
+
+    fn overworld_env() -> &'static Environment {
+        static ENV: std::sync::OnceLock<Environment> = std::sync::OnceLock::new();
+        ENV.get_or_init(|| {
+            let files = ResourceSource::indexed(BTreeMap::from([
+                (
+                    "data/minecraft/dimension_type/overworld.json".into(),
+                    Resource::bytes(
+                        r#"{"has_skylight": true, "has_ceiling": false, "timelines": ["minecraft:day"], "attributes": {}}"#
+                            .as_bytes()
+                            .to_vec(),
+                    ),
+                ),
+                (
+                    "data/minecraft/timeline/day.json".into(),
+                    Resource::bytes(
+                        r#"{
+                            "clock": "minecraft:overworld",
+                            "period_ticks": 24000,
+                            "tracks": {
+                                "minecraft:gameplay/bees_stay_in_hive": {
+                                    "modifier": "or",
+                                    "keyframes": [
+                                        {"ticks": 12542, "value": true},
+                                        {"ticks": 23460, "value": false}
+                                    ]
+                                },
+                                "minecraft:gameplay/sky_light_level": {
+                                    "keyframes": [
+                                        {"ticks": 0, "value": 15.0},
+                                        {"ticks": 18000, "value": 4.0}
+                                    ]
+                                }
+                            }
+                        }"#
+                        .as_bytes()
+                        .to_vec(),
+                    ),
+                ),
+            ]));
+            Environment::load_dimension(&files, "overworld").unwrap()
+        })
+    }
+
+    fn clocks_at(overworld_ticks: i64) -> ClockValues {
+        ClockValues::new(ClockLayout::builtin(), Arc::from([overworld_ticks, 0_i64])).unwrap()
+    }
+
+    #[test]
+    fn env_inputs_evaluates_bees_stay_in_hive_at_rain_0_1_and_night() {
+        let environment = overworld_env();
+        let overworld = DimensionFacts::overworld();
+
+        let clear_day = MobEnv::from_inputs(EnvInputs {
+            environment,
+            rain: 0.0,
+            thunder: 0.0,
+            clocks: clocks_at(6000),
+            dim: overworld,
+            biome_zoom: None,
+        });
+        assert!(!clear_day.bees_stay_in_hive);
+        assert!(clear_day.sky_darken < 4);
+
+        let light_rain = MobEnv::from_inputs(EnvInputs {
+            environment,
+            rain: 0.1,
+            thunder: 0.0,
+            clocks: clocks_at(6000),
+            dim: overworld,
+            biome_zoom: None,
+        });
+        assert!(light_rain.bees_stay_in_hive);
+
+        let clear_night = MobEnv::from_inputs(EnvInputs {
+            environment,
+            rain: 0.0,
+            thunder: 0.0,
+            clocks: clocks_at(18000),
+            dim: overworld,
+            biome_zoom: None,
+        });
+        assert!(clear_night.bees_stay_in_hive);
+        assert_eq!(clear_night.sky_darken, 11);
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn mob_world_sky_light_honours_has_skylight_in_overworld_end_and_nether() {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        let ran = super::with_resource_test_world(
+            &root,
+            &[],
+            true,
+            true,
+            |world, _| {
+                let mut chunk = crate::chunk::Chunk::empty(0, 0);
+                let section = chunk.section_index(65).unwrap();
+                Arc::make_mut(&mut chunk.sections[section]).light =
+                    crate::chunk::Light::Uniform(0xA3);
+                world.chunks.insert((0, 0), Arc::new(chunk));
+            },
+            |w, _| {
+                let at = BlockPos::new(0, 65, 0);
+                let mut overworld = w.clone();
+                overworld.dimension_type = DimensionFacts::overworld();
+                assert_eq!(overworld.sky_light(at), 10);
+
+                let mut end = w.clone();
+                end.dimension_type = DimensionFacts::vanilla("minecraft:the_end").unwrap();
+                assert!(end.dimension_type.height.has_skylight);
+                assert_eq!(end.sky_light(at), 10);
+
+                let mut nether = w.clone();
+                nether.dimension_type = DimensionFacts::vanilla("minecraft:the_nether").unwrap();
+                assert!(!nether.dimension_type.height.has_skylight);
+                assert_eq!(nether.sky_light(at), 0);
+                assert!(!nether.can_see_sky(0, 65, 0));
+            },
+        );
+        assert!(ran, "vanilla data is missing");
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn mob_world_is_bright_outside_respects_sky_darken_and_fixed_time() {
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        let ran = super::with_resource_test_world(
+            &root,
+            &[],
+            true,
+            true,
+            |_, _| {},
+            |w, _| {
+                let mut day = w.clone();
+                day.dimension_type = DimensionFacts::overworld();
+                day.env = MobEnv::fixed(0, false);
+                assert!(day.is_bright_outside());
+                assert!(!day.is_dark_outside());
+
+                day.env.sky_darken = 3;
+                assert!(day.is_bright_outside());
+
+                day.env.sky_darken = 4;
+                assert!(!day.is_bright_outside());
+                assert!(day.is_dark_outside());
+
+                for fixed_dim in ["minecraft:the_end", "minecraft:the_nether"] {
+                    let mut fixed = w.clone();
+                    fixed.dimension_type = DimensionFacts::vanilla(fixed_dim).unwrap();
+                    fixed.env = MobEnv::fixed(0, false);
+                    assert!(!fixed.is_bright_outside(), "{fixed_dim} has fixed time");
+                    assert!(!fixed.is_dark_outside(), "{fixed_dim} has fixed time");
+                }
+            },
+        );
+        assert!(ran, "vanilla data is missing");
+    }
+
+    #[test]
+    #[ignore = "daily"]
+    fn mob_world_env_evaluates_bees_stay_in_hive_at_rain_0_1_and_night() {
+        let environment = overworld_env();
+        let pos = Vec3::new(0.5, 65.0, 0.5);
+        let root = crate::prepared_test_root::prepared_root(&[]);
+        let ran = super::with_resource_test_world(
+            &root,
+            &[],
+            true,
+            true,
+            |world, _| {
+                world
+                    .chunks
+                    .insert((0, 0), Arc::new(crate::chunk::Chunk::empty(0, 0)));
+            },
+            |w, _| {
+                let mut clear_day = w.clone();
+                clear_day.env = MobEnv::from_inputs(EnvInputs {
+                    environment,
+                    rain: 0.0,
+                    thunder: 0.0,
+                    clocks: clocks_at(6000),
+                    dim: DimensionFacts::overworld(),
+                    biome_zoom: None,
+                });
+                assert_eq!(
+                    clear_day.env(&BEES_STAY_IN_HIVE, pos),
+                    Some(Value::Bool(false))
+                );
+                assert!(!crate::mobs::bee::bees_stay_in_hive_at(&clear_day, pos));
+
+                let mut light_rain = w.clone();
+                light_rain.raining = false;
+                light_rain.env = MobEnv::from_inputs(EnvInputs {
+                    environment,
+                    rain: 0.1,
+                    thunder: 0.0,
+                    clocks: clocks_at(6000),
+                    dim: DimensionFacts::overworld(),
+                    biome_zoom: None,
+                });
+                assert_eq!(
+                    light_rain.env(&BEES_STAY_IN_HIVE, pos),
+                    Some(Value::Bool(true))
+                );
+                assert!(crate::mobs::bee::bees_stay_in_hive_at(&light_rain, pos));
+
+                let mut clear_night = w.clone();
+                clear_night.env = MobEnv::from_inputs(EnvInputs {
+                    environment,
+                    rain: 0.0,
+                    thunder: 0.0,
+                    clocks: clocks_at(18000),
+                    dim: DimensionFacts::overworld(),
+                    biome_zoom: None,
+                });
+                assert_eq!(
+                    clear_night.env(&BEES_STAY_IN_HIVE, pos),
+                    Some(Value::Bool(true))
+                );
+                assert!(crate::mobs::bee::bees_stay_in_hive_at(&clear_night, pos));
+                assert!(!clear_night.is_bright_outside());
+            },
+        );
+        assert!(ran, "vanilla data is missing");
     }
 }

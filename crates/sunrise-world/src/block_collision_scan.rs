@@ -2,7 +2,7 @@
 //! chunk availability, state metadata, suffocation predicates and context dispatch.
 use crate::{collision_context::CollisionContext, registry::BlockStateId};
 use sunrise_core::{
-    geometry::{Aabb, ShapeError, ShapeOp, Vec3, VoxelShape},
+    geometry::{Aabb, ShapeError, Vec3, VoxelShape},
     position::{BlockPos, ChunkPos},
 };
 
@@ -189,12 +189,7 @@ pub struct BlockCollisionScan<'w, 'c, W: BlockCollisionWorld> {
     world: &'w mut W,
     context: CollisionContext<'c>,
     bounds: Aabb,
-    /// `Shapes.create(box)`, built the first time a block's shape is not
-    /// the unit cube (finite bounds always make one).
-    entity_shape: Option<VoxelShape>,
     only_suffocating: bool,
-    /// Position and presence queries do not consume translated full-cube geometry.
-    skip_full_cube_translation: bool,
     start: BlockPos,
     sizes: [usize; 3],
     index: usize,
@@ -237,9 +232,7 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
             world,
             context,
             bounds,
-            entity_shape: None,
             only_suffocating,
-            skip_full_cube_translation: false,
             start,
             sizes: sizes.map(|s| s as usize),
             index: 0,
@@ -255,9 +248,26 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         })
     }
 
-    /// Boolean collision query with the same cursor, budget, and callback order
-    /// as the ordinary iterator. Avoid constructing translated geometry for a
-    /// full collision cube, since the caller only needs to know whether one exists.
+    /// Advance to the next hit with its untranslated local block shape.
+    pub fn next_at(&mut self) -> Result<Option<BlockCollisionHit>, CollisionScanError<W::Error>> {
+        if self.failed {
+            return Ok(None);
+        }
+        match self.find_next() {
+            Ok(hit) => Ok(hit),
+            Err(error) => {
+                self.failed = true;
+                Err(error)
+            }
+        }
+    }
+
+    /// Advance until the first matching block, without translating its shape.
+    pub fn any_hit(&mut self) -> Result<bool, CollisionScanError<W::Error>> {
+        Ok(self.next_at()?.is_some())
+    }
+
+    /// Boolean collision query in scan order without translating block geometry.
     pub fn any_collision(
         world: &'w mut W,
         context: CollisionContext<'c>,
@@ -265,12 +275,10 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         only_suffocating: bool,
         candidate_budget: usize,
     ) -> Result<bool, CollisionScanError<W::Error>> {
-        let mut scan = Self::new(world, context, bounds, only_suffocating, candidate_budget)?;
-        scan.skip_full_cube_translation = true;
-        Ok(scan.find_next()?.is_some())
+        Self::new(world, context, bounds, only_suffocating, candidate_budget)?.any_hit()
     }
 
-    /// Walk the same accepted cells in scan order, without moving full cubes.
+    /// Walk the same accepted cells in scan order, without translating shapes.
     pub(crate) fn matching_positions(
         world: &'w mut W,
         context: CollisionContext<'c>,
@@ -281,14 +289,14 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         CollisionScanError<W::Error>,
     > {
         let mut scan = Self::new(world, context, bounds, false, candidate_budget)?;
-        scan.skip_full_cube_translation = true;
-        Ok(scan.map(|hit| hit.map(|hit| hit.position)))
+        Ok(std::iter::from_fn(move || {
+            scan.next_at()
+                .map(|hit| hit.map(|h| h.position))
+                .transpose()
+        }))
     }
 
-    /// Collect every accepted block into `out`, representing full 1×1×1 solid
-    /// blocks as [`sunrise_core::geometry::MovementCollider::UnitCube`] so
-    /// movement resolution avoids translating, caching, cloning, and dropping
-    /// full-cube [`VoxelShape`]s.
+    /// Collect accepted blocks into `out` as untranslated `UnitCube` or `TranslatedVoxel` colliders.
     pub fn collect_colliders(
         world: &'w mut W,
         context: CollisionContext<'c>,
@@ -297,14 +305,16 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
         out: &mut Vec<sunrise_core::geometry::MovementCollider>,
     ) -> Result<(), CollisionScanError<W::Error>> {
         let mut scan = Self::new(world, context, bounds, false, candidate_budget)?;
-        scan.skip_full_cube_translation = true;
-        while let Some(hit) = scan.find_next()? {
+        while let Some(hit) = scan.next_at()? {
             if hit.shape.is_block() {
                 out.push(sunrise_core::geometry::MovementCollider::UnitCube(
                     hit.position,
                 ));
             } else {
-                out.push(sunrise_core::geometry::MovementCollider::Voxel(hit.shape));
+                out.push(sunrise_core::geometry::MovementCollider::TranslatedVoxel(
+                    hit.position,
+                    hit.shape,
+                ));
             }
         }
         Ok(())
@@ -511,46 +521,28 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
                 .context_shape(block, p, &self.context)
                 .map_err(CollisionScanError::World)?;
             let offset = Vec3::new(f64::from(p.x), f64::from(p.y), f64::from(p.z));
-            let moved = if shape.is_block() {
+            if shape.is_block() {
                 // Native adds one in floating point, including at i32::MAX.
                 let top = Vec3::new(offset.x + 1.0, offset.y + 1.0, offset.z + 1.0);
                 if !self.bounds.intersects_corners(offset, top) {
                     continue;
                 }
-                if self.skip_full_cube_translation {
-                    shape
-                } else {
-                    moved_block(p, offset, &shape)
-                }
             } else {
-                // Shapes whose bounds miss the box share no volume with it:
-                // joinIsNotEmpty(AND) is false without moving them.
+                // Shapes whose bounds miss the box share no volume with it.
                 if !shape
                     .bounds()
                     .is_some_and(|b| b.move_by(offset).intersects(self.bounds))
                 {
                     continue;
                 }
-                let moved = shape.moved(offset);
-                let entity_shape = match &self.entity_shape {
-                    Some(shape) => shape,
-                    None => self.entity_shape.insert(
-                        VoxelShape::from_box(self.bounds).map_err(CollisionScanError::Shape)?,
-                    ),
-                };
-                if moved.is_empty()
-                    || !moved
-                        .join_is_not_empty(entity_shape, ShapeOp::AND)
-                        .map_err(CollisionScanError::Shape)?
+                if !shape
+                    .intersects_aabb_at(offset, self.bounds)
+                    .map_err(CollisionScanError::Shape)?
                 {
                     continue;
                 }
-                moved
-            };
-            return Ok(Some(BlockCollisionHit {
-                position: p,
-                shape: moved,
-            }));
+            }
+            return Ok(Some(BlockCollisionHit { position: p, shape }));
         }
         Ok(None)
     }
@@ -558,16 +550,156 @@ impl<'w, 'c, W: BlockCollisionWorld> BlockCollisionScan<'w, 'c, W> {
 impl<W: BlockCollisionWorld> Iterator for BlockCollisionScan<'_, '_, W> {
     type Item = Result<BlockCollisionHit, CollisionScanError<W::Error>>;
     fn next(&mut self) -> Option<Self::Item> {
-        if self.failed {
-            return None;
-        }
-        match self.find_next() {
-            Ok(hit) => hit.map(Ok),
-            Err(error) => {
-                self.failed = true;
-                Some(Err(error))
+        match self.next_at() {
+            Ok(Some(mut hit)) => {
+                let offset = Vec3::from_block(hit.position);
+                hit.shape = if hit.shape.is_block() {
+                    moved_block(hit.position, offset, &hit.shape)
+                } else {
+                    hit.shape.moved(offset)
+                };
+                Some(Ok(hit))
             }
+            Ok(None) => None,
+            Err(error) => Some(Err(error)),
         }
     }
 }
 impl<W: BlockCollisionWorld> std::iter::FusedIterator for BlockCollisionScan<'_, '_, W> {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::convert::Infallible;
+    use sunrise_core::geometry::MovementCollider;
+
+    struct SingleBlockWorld {
+        pos: BlockPos,
+        shape: VoxelShape,
+    }
+
+    impl BlockCollisionWorld for SingleBlockWorld {
+        type Error = Infallible;
+        type Chunk = ();
+        fn collision_chunk(&mut self, _: ChunkPos) -> Result<Option<()>, Infallible> {
+            Ok(Some(()))
+        }
+        fn collision_block(
+            &mut self,
+            _: (),
+            position: BlockPos,
+        ) -> Result<CollisionBlock, Infallible> {
+            Ok(CollisionBlock {
+                state: BlockStateId(0),
+                large_collision_shape: false,
+                moving_piston: false,
+                empty_shape: position != self.pos,
+            })
+        }
+        fn is_suffocating(
+            &mut self,
+            _: (),
+            _: CollisionBlock,
+            _: BlockPos,
+        ) -> Result<bool, Infallible> {
+            Ok(false)
+        }
+        fn context_shape(
+            &mut self,
+            _: CollisionBlock,
+            _: BlockPos,
+            _: &CollisionContext<'_>,
+        ) -> Result<VoxelShape, Infallible> {
+            Ok(self.shape.clone())
+        }
+    }
+
+    #[test]
+    fn collect_colliders_and_any_hit_handle_non_cube_without_translating() {
+        let slab = VoxelShape::from_box(Aabb::new(Vec3::ZERO, Vec3::new(1.0, 0.5, 1.0))).unwrap();
+        let pos = BlockPos::new(3, 10, -2);
+        let mut world = SingleBlockWorld {
+            pos,
+            shape: slab.clone(),
+        };
+        let hitting = Aabb::new(Vec3::new(3.2, 10.1, -1.8), Vec3::new(3.8, 10.9, -1.2));
+        let missing = Aabb::new(Vec3::new(3.2, 10.6, -1.8), Vec3::new(3.8, 11.2, -1.2));
+        assert!(
+            BlockCollisionScan::any_collision(
+                &mut world,
+                CollisionContext::empty(false),
+                hitting,
+                false,
+                1000
+            )
+            .unwrap()
+        );
+        assert!(
+            !BlockCollisionScan::any_collision(
+                &mut world,
+                CollisionContext::empty(false),
+                missing,
+                false,
+                1000
+            )
+            .unwrap()
+        );
+        let mut colliders = Vec::new();
+        BlockCollisionScan::collect_colliders(
+            &mut world,
+            CollisionContext::empty(false),
+            hitting,
+            1000,
+            &mut colliders,
+        )
+        .unwrap();
+        assert_eq!(colliders.len(), 1);
+        match &colliders[0] {
+            MovementCollider::TranslatedVoxel(p, s) => {
+                assert_eq!(*p, pos);
+                assert!(s.same_identity(&slab));
+            }
+            other => panic!("expected TranslatedVoxel, got {other:?}"),
+        }
+        let hits: Vec<_> = BlockCollisionScan::new(
+            &mut world,
+            CollisionContext::empty(false),
+            hitting,
+            false,
+            1000,
+        )
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(
+            hits[0].shape.bounds(),
+            slab.moved(Vec3::from_block(pos)).bounds()
+        );
+        let mut scan = BlockCollisionScan::new(
+            &mut world,
+            CollisionContext::empty(false),
+            hitting,
+            false,
+            1000,
+        )
+        .unwrap();
+        let hit = scan.next_at().unwrap().unwrap();
+        assert_eq!(hit.position, pos);
+        assert!(hit.shape.same_identity(&slab));
+        assert!(scan.next_at().unwrap().is_none());
+        let mut limited = BlockCollisionScan::new(
+            &mut world,
+            CollisionContext::empty(false),
+            hitting,
+            false,
+            0,
+        )
+        .unwrap();
+        assert!(matches!(
+            limited.next_at(),
+            Err(CollisionScanError::VisitBudget)
+        ));
+        assert!(limited.next_at().unwrap().is_none());
+    }
+}

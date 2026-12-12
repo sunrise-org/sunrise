@@ -3,11 +3,12 @@ use mod_api::JigsawSpace;
 use serde_json::Value;
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, BTreeSet, HashMap, VecDeque},
+    collections::{BTreeMap, BTreeSet, VecDeque},
     rc::Rc,
     sync::{Arc, Mutex, OnceLock, RwLock},
 };
 use sunrise_core::{
+    fast_hash::FxHashMap,
     geometry::Direction,
     position::{BlockPos, ChunkPos},
     random::{LegacyRandom, RandomSource, position_seed},
@@ -164,7 +165,9 @@ impl PoolElement {
         bindings: &FeatureBlockBindings<'_>,
         inherited: Option<Projection>,
     ) -> Result<Self, DecodeError> {
-        let kind = value["element_type"].as_str().unwrap_or_default();
+        let kind = value["element_type"]
+            .as_str()
+            .ok_or(DecodeError::Field("element_type"))?;
         let projection = || match inherited {
             Some(p) => Ok(p),
             None => projection(value),
@@ -205,7 +208,10 @@ impl PoolElement {
                 }
             }
             "minecraft:feature_pool_element" => Self::Feature {
-                feature: value["feature"].as_str().unwrap_or_default().to_owned(),
+                feature: value["feature"]
+                    .as_str()
+                    .ok_or(DecodeError::Field("feature"))?
+                    .to_owned(),
                 projection: projection()?,
             },
             "minecraft:list_pool_element" => {
@@ -354,7 +360,7 @@ impl PoolElement {
         match self {
             Self::Empty => Vec::new(),
             Self::Mod { element, .. } => {
-                element.shuffled_jigsaws(resources, position, rotation, &mut *random)
+                element.shuffled_jigsaws(resources, position, rotation, random)
             }
             Self::Feature { .. } => vec![Jigsaw {
                 pos: position,
@@ -369,7 +375,7 @@ impl PoolElement {
             }],
             Self::List { elements, .. } => elements
                 .first()
-                .map(|e| e.shuffled_jigsaws(resources, position, rotation, &mut *random))
+                .map(|e| e.shuffled_jigsaws(resources, position, rotation, random))
                 .unwrap_or_default(),
             Self::Single { template, .. } => {
                 let mut jigsaws = template_jigsaws(resources, template, position, rotation);
@@ -534,14 +540,14 @@ impl Limit {
         })
     }
     /// Whether one more piece may go below a parent at `depth`.
-    fn allows(&self, counts: &HashMap<Arc<str>, i32>, depth: i32) -> bool {
+    fn allows(&self, counts: &FxHashMap<Arc<str>, i32>, depth: i32) -> bool {
         depth >= self.min_depth && counts.get(&self.key).copied().unwrap_or(0) < self.max
     }
 }
 /// Lazily decoded template pools.
 pub struct Pools {
-    raw: BTreeMap<String, String>,
-    decoded: RwLock<HashMap<String, Option<Arc<Pool>>>>,
+    raw: BTreeMap<String, String>,                         // LOOKUP
+    decoded: RwLock<FxHashMap<String, Option<Arc<Pool>>>>, // LOOKUP
 }
 impl std::fmt::Debug for Pools {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -552,7 +558,7 @@ impl Pools {
     pub fn new(raw: BTreeMap<String, String>) -> Self {
         Self {
             raw,
-            decoded: RwLock::new(HashMap::new()),
+            decoded: RwLock::new(FxHashMap::default()),
         }
     }
     pub fn get(
@@ -576,7 +582,7 @@ impl Pools {
                             // Vanilla refuses the data pack; here every structure using the
                             // pool stops generating, so the reason is the only clue a mod author gets.
                             // Once per pool: each worker decodes its own copy.
-                            static WARNED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+                            static WARNED: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new()); // LOOKUP
                             if WARNED.lock().unwrap().insert(name.to_owned()) {
                                 let file = match name.split_once(':') {
                                     Some((ns, path)) => {
@@ -593,7 +599,7 @@ impl Pools {
                             return None;
                         }
                     };
-                let weight = entry["weight"].as_i64().unwrap_or(1);
+                let weight = entry["weight"].as_i64()?;
                 for _ in 0..weight {
                     templates.push(element.clone());
                     entries.push(raw.len());
@@ -611,10 +617,7 @@ impl Pools {
                 raw,
                 limits,
                 guaranteed,
-                fallback: value["fallback"]
-                    .as_str()
-                    .unwrap_or("minecraft:empty")
-                    .to_owned(),
+                fallback: value["fallback"].as_str()?.to_owned(),
                 max_size: OnceLock::new(),
             }))
         });
@@ -1057,7 +1060,7 @@ impl Candidates {
         Self(listed.into_iter())
     }
     /// The next element to try for a jigsaw of a piece at `depth`.
-    fn next(&mut self, counts: &HashMap<Arc<str>, i32>, depth: i32) -> Option<Pick> {
+    fn next(&mut self, counts: &FxHashMap<Arc<str>, i32>, depth: i32) -> Option<Pick> {
         self.0.find_map(|(pool, entry)| {
             let limit = pool.limits[entry].as_ref();
             limit.is_none_or(|l| l.allows(counts, depth)).then(|| Pick {
@@ -1075,7 +1078,7 @@ pub struct JigsawConfig<'a> {
     pub use_expansion_hack: bool,
     pub project_to: Option<HeightmapType>,
     pub max_distance: [i32; 2],
-    pub aliases: &'a BTreeMap<String, String>,
+    pub aliases: &'a BTreeMap<String, String>, // LOOKUP
     pub padding: [i32; 2],
     pub waterlogging: bool,
 }
@@ -1159,7 +1162,7 @@ pub fn place_start(
     let anchored = match config.start_jigsaw {
         Some(name) => {
             element
-                .shuffled_jigsaws(resources, position, rotation, &mut *random)
+                .shuffled_jigsaws(resources, position, rotation, random)
                 .into_iter()
                 .find(|j| j.name.as_deref() == Some(name))?
                 .pos
@@ -1255,7 +1258,7 @@ pub fn lay_out_children(
         bindings,
         pieces: &mut pieces,
         queue: BTreeMap::new(),
-        counts: HashMap::new(),
+        counts: FxHashMap::default(),
     };
     placer.children(0, Rc::new(RefCell::new(space)), 0, context, random);
     while let Some(state) = placer.next() {
@@ -1304,7 +1307,7 @@ pub fn attach<C: JigsawContext>(
     let mut rotations = Rotation::ALL;
     shuffle(&mut rotations, random);
     for rotation in rotations {
-        let target_jigsaws = target.shuffled_jigsaws(resources, [0; 3], rotation, &mut *random);
+        let target_jigsaws = target.shuffled_jigsaws(resources, [0; 3], rotation, random);
         let hack_box = target.bounding_box(resources, [0; 3], rotation);
         let expand_to = if use_expansion_hack && hack_box.span()[1] <= 16 {
             target_jigsaws
@@ -1413,9 +1416,9 @@ struct Placer<'a, 'p> {
     bindings: &'a FeatureBlockBindings<'a>,
     pieces: &'p mut Vec<PoolPiece>,
     /// SequencedPriorityIterator: highest priority first, FIFO within one.
-    queue: BTreeMap<i32, VecDeque<PieceState>>,
+    queue: BTreeMap<i32, VecDeque<PieceState>>, // ORDER: JigsawPlacement.Placer.placing
     /// Pieces placed per limited element (`Limit::key`).
-    counts: HashMap<Arc<str>, i32>,
+    counts: FxHashMap<Arc<str>, i32>, // LOOKUP
 }
 impl Placer<'_, '_> {
     fn next(&mut self) -> Option<PieceState> {
@@ -1556,7 +1559,7 @@ mod tests {
     fn tried(
         target: &Arc<Pool>,
         fallback: &Arc<Pool>,
-        counts: &HashMap<Arc<str>, i32>,
+        counts: &FxHashMap<Arc<str>, i32>,
         depth: i32,
         below_max: bool,
     ) -> Vec<usize> {
@@ -1608,7 +1611,7 @@ mod tests {
             (1, guaranteed.clone()),
         ]);
         let empty = pool(&[]);
-        let mut counts = HashMap::new();
+        let mut counts = FxHashMap::default();
         // Too shallow for the guaranteed entry: the weight-expanded list without it.
         let mut shallow = tried(&p, &empty, &counts, 2, true);
         shallow.sort();
@@ -1634,7 +1637,7 @@ mod tests {
             "delegate": delegate()});
         let target = pool(&[(2, delegate())]);
         let fallback = pool(&[(1, delegate()), (1, guaranteed)]);
-        let counts = HashMap::new();
+        let counts = FxHashMap::default();
         let below = tried(&target, &fallback, &counts, 0, true);
         assert_eq!(below[..2], [0, 0]);
         assert_eq!(below[2..], [101, 100]);

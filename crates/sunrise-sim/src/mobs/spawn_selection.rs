@@ -20,12 +20,12 @@ use mod_api::{SpawnCheck, SpawnFlags, SpawnLimits};
 use serde_json::Value;
 use std::{
     borrow::{Borrow, Cow},
-    collections::HashMap,
     fs,
     path::Path,
 };
 use sunrise_core::{
     geometry::{Aabb, ShapeOp, Vec3, VoxelShape},
+    jmath,
     random::RandomSource,
 };
 
@@ -381,7 +381,12 @@ pub trait NaturalLevel: SpawnLevel {
     /// The registered living entity type.
     fn mob_type(&self, entity: &str) -> Option<&MobType>;
     /// The `natural_mob_spawns` lists by category at a position.
-    fn biome_spawns(&self, x: i32, y: i32, z: i32) -> Option<&HashMap<String, Vec<SpawnEntry>>>;
+    fn biome_spawns(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> Option<&crate::fast_hash::FxHashMap<String, Vec<SpawnEntry>>>;
     /// The `natural_mob_spawns` spawn cost of a type at a position.
     fn spawn_cost(&self, entity: &str, x: i32, y: i32, z: i32) -> Option<SpawnCost>;
     /// The `creature_world_gen_spawn_probability` attribute at a position.
@@ -719,17 +724,17 @@ pub struct Override {
 pub struct StructureSpawns {
     /// Fx-hashed: natural spawning asks for every structure reaching every
     /// position it tries.
-    pub overrides: FxHashMap<String, FxHashMap<String, Override>>,
+    pub overrides: FxHashMap<String, FxHashMap<String, Override>>, // LOOKUP
 }
 impl StructureSpawns {
     /// Read a fresh generation, including mod namespaces and nested structure ids.
     pub fn load(root: &Path) -> Self {
         fn insert(
-            overrides: &mut FxHashMap<String, FxHashMap<String, Override>>,
+            overrides: &mut FxHashMap<String, FxHashMap<String, Override>>, // LOOKUP
             id: String,
             v: &Value,
         ) {
-            let map: FxHashMap<String, Override> = v["spawn_overrides"]
+            let map: FxHashMap<String, Override> = v["spawn_overrides"] // LOOKUP
                 .as_object()
                 .into_iter()
                 .flatten()
@@ -745,7 +750,7 @@ impl StructureSpawns {
                 .collect();
             overrides.insert(id, map);
         }
-        let mut overrides = FxHashMap::default();
+        let mut overrides = FxHashMap::default(); // LOOKUP
         if let Some(Value::Object(entries)) = fs::read(root.join("worldgen/structures.json"))
             .ok()
             .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
@@ -942,12 +947,12 @@ pub struct Counted<'a> {
 /// counted mob looked at all of them.
 #[derive(Clone, Debug, Default)]
 pub struct PlayerCells {
-    cells: FxHashMap<(i32, i32), Vec<(u32, i32, i32)>>,
+    cells: FxHashMap<(i32, i32), Vec<(u32, i32, i32)>>, // LOOKUP
 }
 impl PlayerCells {
     /// From each player's block x and z, in the players' order.
     pub fn new(positions: impl IntoIterator<Item = (f64, f64)>) -> Self {
-        let mut cells: FxHashMap<(i32, i32), Vec<(u32, i32, i32)>> = FxHashMap::default();
+        let mut cells: FxHashMap<(i32, i32), Vec<(u32, i32, i32)>> = FxHashMap::default(); // LOOKUP
         for (i, (x, z)) in positions.into_iter().enumerate() {
             let (cx, cz) = ((x.floor() as i32) >> 4, (z.floor() as i32) >> 4);
             cells
@@ -997,7 +1002,7 @@ pub struct SpawnState {
     players: Vec<SpawnPlayer>,
     cells: PlayerCells,
     /// Each chunk asked about: its players' run in `near_list`.
-    players_near: FxHashMap<(i32, i32), (u32, u32)>,
+    players_near: FxHashMap<(i32, i32), (u32, u32)>, // LOOKUP
     near_list: Vec<usize>,
     /// The mobs counted near each player (`playerMobCounts`), by category.
     player_counts: Vec<[i32; 8]>,
@@ -1014,7 +1019,7 @@ pub struct SpawnState {
 #[derive(Debug, Default)]
 pub struct SpawnBuffers {
     charges: Vec<([i32; 3], f64)>,
-    players_near: FxHashMap<(i32, i32), (u32, u32)>,
+    players_near: FxHashMap<(i32, i32), (u32, u32)>, // LOOKUP
     near_list: Vec<usize>,
     player_counts: Vec<[i32; 8]>,
     nearby: Vec<[f64; 3]>,
@@ -1159,6 +1164,7 @@ impl SpawnState {
         start as usize..(start + len) as usize
     }
     fn add_local(&mut self, cx: i32, cz: i32, category: Category) {
+        // ORDER-FREE: integer sums
         for i in self.players_near(cx, cz) {
             self.player_counts[self.near_list[i]][category.index()] += 1;
         }
@@ -1694,7 +1700,7 @@ impl Nearest {
             self.nearby
                 .iter()
                 .map(distance)
-                .fold(f64::INFINITY, f64::min),
+                .fold(f64::INFINITY, jmath::min_f64),
         )
     }
 }
@@ -1702,7 +1708,7 @@ impl Nearest {
 /// [`NaturalLevel::player_positions_near`]: every spawn start asks for the
 /// players near it, and a server's players are spread over the map.
 pub struct PlayerSquares {
-    squares: FxHashMap<(i64, i64), Vec<[f64; 3]>>,
+    squares: FxHashMap<(i64, i64), Vec<[f64; 3]>>, // LOOKUP
     /// Positions too far out (or not numbers) for a square: always handed over.
     unsquared: Vec<[f64; 3]>,
 }
@@ -1711,7 +1717,7 @@ impl PlayerSquares {
     /// Further out than any world border.
     const FAR: f64 = 1.0e9;
     pub fn new(positions: &[[f64; 3]]) -> Self {
-        let mut squares = FxHashMap::<(i64, i64), Vec<[f64; 3]>>::default();
+        let mut squares = FxHashMap::<(i64, i64), Vec<[f64; 3]>>::default(); // LOOKUP
         let mut unsquared = Vec::new();
         for &p in positions {
             if p[0].abs() < Self::FAR && p[2].abs() < Self::FAR {
@@ -1733,7 +1739,7 @@ impl PlayerSquares {
     pub fn near(&self, x: f64, z: f64, extent: f64, out: &mut Vec<[f64; 3]>) {
         out.extend_from_slice(&self.unsquared);
         if !(x.abs() < Self::FAR && z.abs() < Self::FAR && extent <= Self::SIDE) {
-            out.extend(self.squares.values().flatten().copied());
+            out.extend(self.squares.values().flatten().copied()); // ORDER-FREE: callers take a min over the positions
             return;
         }
         let (sx, sz) = Self::square(x, z);

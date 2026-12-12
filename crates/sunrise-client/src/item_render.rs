@@ -505,6 +505,7 @@ impl ItemRenderState {
         for &pose in poses {
             for layer in &self.layers {
                 let transform = pose * layer.matrix;
+                // ORDER-FREE: min/max over finite points; any non-finite point returns None before folding
                 for &point in layer.extents.iter() {
                     let point = transform.transform_point3(point);
                     if !point.is_finite() {
@@ -1377,10 +1378,10 @@ fn submit_quads_with(
 struct FileSprites {
     root: ResourceSource,
     materials: crate::atlas_sources::Materials,
-    cache: Mutex<HashMap<String, Option<SpriteMask>>>,
+    cache: Mutex<sunrise_core::fast_hash::FxHashMap<String, Option<SpriteMask>>>, // LOOKUP
     /// Sprites with a pixel that is neither fully transparent nor opaque
     /// (`Transparency.hasTranslucent`), filled in as sprites load.
-    translucent: Mutex<HashMap<String, bool>>,
+    translucent: Mutex<sunrise_core::fast_hash::FxHashMap<String, bool>>, // LOOKUP
 }
 /// `Identifier.parse` default namespace without allocating when already qualified.
 fn qualified_sprite(sprite: &str) -> std::borrow::Cow<'_, str> {
@@ -1494,8 +1495,8 @@ pub struct ItemRenderer {
     pub models: Arc<ItemModels>,
     library: Arc<ModelLibrary>,
     sprites: FileSprites,
-    baked: Mutex<HashMap<String, Arc<BakedItemModel>>>,
-    extents: Mutex<HashMap<String, Arc<Vec<Vec3>>>>,
+    baked: Mutex<sunrise_core::fast_hash::FxHashMap<String, Arc<BakedItemModel>>>, // LOOKUP
+    extents: Mutex<sunrise_core::fast_hash::FxHashMap<String, Arc<Vec<Vec3>>>>,    // LOOKUP
     special_generation: Arc<()>,
     /// GUI items already drawn: the HUD vertices of a static item at a GUI position
     /// (`gui::draw`), which are the same every frame it stays there.
@@ -1527,7 +1528,7 @@ fn load_definitions(
     root: &ResourceSource,
     decode: impl Fn(&str) -> Result<ClientItem, sunrise_assets::DecodeError>,
 ) -> BTreeMap<String, ClientItem> {
-    let mut out = BTreeMap::new();
+    let mut out = BTreeMap::new(); // LOOKUP
     for namespace in root.namespaces("assets") {
         let prefix = format!("assets/{namespace}/items/");
         for name in root.list(&prefix) {

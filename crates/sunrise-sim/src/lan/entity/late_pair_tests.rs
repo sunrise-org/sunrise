@@ -1,11 +1,14 @@
 use super::*;
-use sunrise_protocol::buf::Reader;
+use sunrise_protocol::{
+    buf::Reader,
+    entity_data::{Value, serializer},
+};
 
 fn trident() -> EntityState {
     EntityState {
         id: 37,
         uuid: 37,
-        kind: "minecraft:trident".into(),
+        kind: entity_types::TRIDENT,
         position: [0.5, 65.5, 0.5],
         velocity: [0.25, 0.0, 0.0],
         ..EntityState::default()
@@ -41,18 +44,19 @@ fn late_pairing_does_not_duplicate_or_spend_the_next_arrow_update() {
         out: &mut out,
     }];
     let riding = Riding::default();
-    level.tick(&[], &riding, &mut viewers, None, |_| Some(0));
+    level.tick(&[], &riding, &mut viewers, None, |_, _| Some(0));
     assert_eq!(level.tick, 1);
     let mut e = trident();
     level.pair_after_tick(
         std::slice::from_ref(&e),
         &riding,
+        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
         &mut viewers,
         None,
-        |_| Some(0),
+        |_, _| Some(0),
     );
     assert_eq!(level.tick, 1);
-    assert_eq!(level.states.get(&37).unwrap().tick, 0);
+    assert_eq!(level.states.get(37).unwrap().seen, level.tick);
     assert!(viewers[0].tracker.is_tracking(37));
     assert_eq!(
         viewers[0]
@@ -67,20 +71,31 @@ fn late_pairing_does_not_duplicate_or_spend_the_next_arrow_update() {
     level.pair_after_tick(
         std::slice::from_ref(&e),
         &riding,
+        &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
         &mut viewers,
         None,
-        |_| Some(0),
+        |_, _| Some(0),
     );
     assert!(viewers[0].out.is_empty());
     assert!(viewers[0].tracker.take_events().is_empty());
-    assert_eq!(level.states.get(&37).unwrap().tick, 0);
+    assert_eq!(level.states.get(37).unwrap().seen, level.tick);
     // It hits a block between its introduction and the next tracking pass.
     e.position[0] += 0.25;
     e.velocity = [0.0; 3];
-    e.meta.push((10, serializer::BOOLEAN, Value::Bool(true)));
-    level.tick(&[&e], &riding, &mut viewers, None, |_| Some(0));
+    e.dirty_meta.push(DataEntry {
+        index: 10,
+        serializer: serializer::BOOLEAN,
+        value: Value::Bool(true),
+    });
+    level.tick(
+        std::slice::from_ref(&e),
+        &riding,
+        &mut viewers,
+        None,
+        |_, _| Some(0),
+    );
     assert_eq!(level.tick, 2);
-    assert_eq!(level.states.get(&37).unwrap().tick, 1);
+    assert_eq!(level.states.get(37).unwrap().seen, level.tick);
     assert!(
         !viewers[0]
             .out
@@ -133,10 +148,15 @@ fn late_pairing_keeps_chunk_range_and_own_entity_filters() {
             tracker: &mut tracker,
             out: &mut out,
         }];
-        level.tick(&[], &Riding::default(), &mut viewers, None, |_| Some(0));
-        level.pair_after_tick(&[trident()], &Riding::default(), &mut viewers, None, |_| {
-            Some(0)
-        });
+        level.tick(&[], &Riding::default(), &mut viewers, None, |_, _| Some(0));
+        level.pair_after_tick(
+            &[trident()],
+            &Riding::default(),
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+            &mut viewers,
+            None,
+            |_, _| Some(0),
+        );
         assert_eq!(
             viewers[0].tracker.is_tracking(37),
             expected,
@@ -155,11 +175,11 @@ fn late_pairing_keeps_chunk_range_and_own_entity_filters() {
 #[test]
 fn a_vehicle_uses_a_later_passengers_range_in_the_same_late_batch() {
     let mut boat = trident();
-    boat.kind = "minecraft:oak_boat".into();
+    boat.kind = entity_types::OAK_BOAT;
     let ghast = EntityState {
         id: 38,
         uuid: 38,
-        kind: "minecraft:ghast".into(),
+        kind: entity_types::GHAST,
         ..boat.clone()
     };
     for entities in [[boat.clone(), ghast.clone()], [ghast.clone(), boat.clone()]] {
@@ -185,8 +205,15 @@ fn a_vehicle_uses_a_later_passengers_range_in_the_same_late_batch() {
         }];
         let mut riding = Riding::default();
         riding.add(37, 38);
-        level.tick(&[], &riding, &mut viewers, None, |_| Some(0));
-        level.pair_after_tick(&entities, &riding, &mut viewers, None, |_| Some(0));
+        level.tick(&[], &riding, &mut viewers, None, |_, _| Some(0));
+        level.pair_after_tick(
+            &entities,
+            &riding,
+            &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
+            &mut viewers,
+            None,
+            |_, _| Some(0),
+        );
         // Outside the boat's 128 blocks, inside its ghast passenger's 160.
         assert!(viewers[0].tracker.is_tracking(37));
         assert!(viewers[0].tracker.is_tracking(38));

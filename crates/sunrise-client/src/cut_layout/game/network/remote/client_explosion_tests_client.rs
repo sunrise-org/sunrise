@@ -14,9 +14,10 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
     with_isolated_client(
         "cut_layout::game::client_side::remote_client::tests::client_explosion_tests::explosion_validates_impulse_and_result_without_suppressing_effects",
         |game| {
-            let _reader = logged_in(game);
+            game.with_here(|game, lp| {
+            let _reader = logged_in(game, lp);
             game.client.streaming.insert_remote(
-                &mut game.common.world,
+                &mut lp.common.lv.world,
                 sunrise_level::chunk::Chunk::empty(0, 0),
             );
             game.client.particles.0.particle_level = 0;
@@ -55,7 +56,7 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
             ] {
                 game.client.particles.0.clear();
                 game.client.audio.0.capture = Some(Vec::new());
-                let player = game.player.as_mut().unwrap();
+                let player = lp.common.pl.player.as_mut().unwrap();
                 let [x, y, z] = initial;
                 player.velocity = Vec3::new(x, y, z);
                 player.needs_sync = false;
@@ -70,8 +71,8 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
                     decoded.knockback.map(|v| v.map(f64::to_bits)),
                     impulse.map(|v| v.map(f64::to_bits))
                 );
-                game.handle_packet(packet).unwrap();
-                let player = game.player.as_ref().unwrap();
+                game.handle_packet(lp, packet).unwrap();
+                let player = lp.common.pl.player.as_ref().unwrap();
                 let Vec3 { x, y, z } = player.velocity;
                 assert_eq!(
                     [x, y, z].map(f64::to_bits),
@@ -84,7 +85,7 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
                     matches!(sound, [sound] if sound.event == "minecraft:entity.generic.explode" && sound.position == center)
                 );
                 assert!(game.client.particles.0.pending_len() > 0);
-                game.tick_particle_engine();
+                game.tick_particle_engine(lp);
                 assert!(
                     game.client
                         .particles
@@ -100,6 +101,7 @@ fn explosion_validates_impulse_and_result_without_suppressing_effects() {
                         .any(|p| p.ty == ParticleType::Smoke)
                 );
             }
+        })
         },
     );
 }

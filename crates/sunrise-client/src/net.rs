@@ -4277,7 +4277,7 @@ mod tests {
                         .register_consume_effect_type(
                             mod_api::Identifier::parse(key).unwrap(),
                             mod_api::ConsumeEffectType::new::<Charge>(
-                                |fields| match fields.get(&"points".into()) {
+                                |fields| match fields.get_str("points") {
                                     Some(Tag::Int(points)) => u16::try_from(*points)
                                         .map(|points| Charge { points })
                                         .map_err(|error| error.to_string()),

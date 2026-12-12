@@ -1,10 +1,12 @@
 //! Late trident pairing and subsequent updates through the production tracker.
+use mod_api::__private::entity_types;
 use std::io::Write;
 use sunrise_client::{
     Result,
     lan::{
         Body,
         entity::{Entities, EntityState, Riding, Tracker, Viewer},
+        track::DataEntry,
     },
 };
 use sunrise_protocol::{
@@ -64,11 +66,11 @@ pub fn main() -> Result<()> {
                     out: &mut packets,
                 }];
                 let riding = Riding::default();
-                level.tick(&[], &riding, &mut viewers, None, |_| Some(kind));
+                level.tick(&[], &riding, &mut viewers, None, |_, _| Some(kind));
                 let mut e = EntityState {
                     id: 37,
                     uuid: 37,
-                    kind: "minecraft:trident".into(),
+                    kind: entity_types::TRIDENT,
                     position,
                     velocity,
                     ..EntityState::default()
@@ -76,19 +78,36 @@ pub fn main() -> Result<()> {
                 level.pair_after_tick(
                     std::slice::from_ref(&e),
                     &riding,
+                    &sunrise_mod_runtime::attachments::SharedCodecContext::empty(),
                     &mut viewers,
                     None,
-                    |_| Some(kind),
+                    |_, _| Some(kind),
                 );
                 dump(&mut out, index, "pair", viewers[0].out)?;
                 e.position[0] += 0.25;
                 e.velocity = [0.0; 3];
                 if landed {
-                    e.meta.push((10, serializer::BOOLEAN, Value::Bool(true)));
+                    e.dirty_meta.push(DataEntry {
+                        index: 10,
+                        serializer: serializer::BOOLEAN,
+                        value: Value::Bool(true),
+                    });
                 }
-                level.tick(&[&e], &riding, &mut viewers, None, |_| Some(kind));
+                level.tick(
+                    std::slice::from_ref(&e),
+                    &riding,
+                    &mut viewers,
+                    None,
+                    |_, _| Some(kind),
+                );
                 dump(&mut out, index, "change", viewers[0].out)?;
-                level.tick(&[&e], &riding, &mut viewers, None, |_| Some(kind));
+                level.tick(
+                    std::slice::from_ref(&e),
+                    &riding,
+                    &mut viewers,
+                    None,
+                    |_, _| Some(kind),
+                );
                 dump(&mut out, index, "again", viewers[0].out)?;
                 index += 1;
             }

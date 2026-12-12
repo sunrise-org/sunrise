@@ -381,7 +381,7 @@ impl StructureTemplate {
         }
     }
 
-    /// `TemplateSource.readStructure`: upgrades a template compound (DataVersion 500 if missing) to current.
+    /// `TemplateSource::readStructure`: upgrades a template compound (DataVersion 500 if missing) to current.
     pub fn upgrade_nbt(tag: &mut Tag) -> Result<(), TemplateReadError> {
         let version = crate::datafix::dynamic::as_int(tag.get("DataVersion"), 500);
         crate::datafix::try_update(
@@ -393,7 +393,7 @@ impl StructureTemplate {
         .map_err(|_| TemplateReadError::LegacyTablesUnavailable)
     }
 
-    /// `TemplateSource.readStructure`: reads raw NBT bytes, running structure datafixers before palette build when older than current.
+    /// `TemplateSource::readStructure`: reads raw NBT bytes, running structure datafixers before palette build when older than current.
     pub fn from_bytes_upgraded(
         bytes: &[u8],
         limits: nbt::Limits,

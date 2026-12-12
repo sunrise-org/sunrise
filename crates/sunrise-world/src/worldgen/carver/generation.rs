@@ -51,12 +51,13 @@ impl WorldCarver {
 }
 /// Immutable carver holders and their bound tags.
 pub struct CarverCatalog {
-    definitions: BTreeMap<String, Arc<WorldCarver>>,
-    tags: BTreeMap<String, Vec<String>>,
+    definitions: BTreeMap<String, Arc<WorldCarver>>, // LOOKUP
+    tags: BTreeMap<String, Vec<String>>,             // LOOKUP
 }
 impl CarverCatalog {
     pub fn from_json(definitions: &BTreeMap<String, String>) -> Result<Self, DecodeError> {
-        let mut result = BTreeMap::new();
+        let mut result = BTreeMap::new(); // LOOKUP
+        // ORDER-FREE: sorted keys
         for (name, json) in definitions {
             let name = identifier(name)?;
             if result
@@ -86,14 +87,14 @@ impl CarverCatalog {
         self.definitions.contains_key(id)
     }
     pub(crate) fn names(&self) -> impl Iterator<Item = &str> {
-        self.definitions.keys().map(String::as_str)
+        self.definitions.keys().map(String::as_str) // ORDER-FREE: sorted keys
     }
     pub fn decode_set(&self, json: &str) -> Result<Vec<Arc<WorldCarver>>, DecodeError> {
         use crate::holder_set::{StringLookup, resolve_with_inline};
         let value = serde_json::from_str(json)?;
         let lookup = StringLookup {
             what: "carver",
-            ids: Some(&|| self.definitions.keys().cloned().collect()),
+            ids: Some(&|| self.definitions.keys().cloned().collect()), // ORDER-FREE: sorted keys
             entry: &|id| {
                 let id = identifier(id).map_err(|error| error.to_string())?;
                 self.contains(&id)
@@ -116,7 +117,7 @@ impl CarverCatalog {
                 self.tags.get(&tag).cloned().map(Ok)
             }),
         };
-        let direct = std::cell::RefCell::new(BTreeMap::new());
+        let direct = std::cell::RefCell::new(BTreeMap::new()); // LOOKUP
         let holders = resolve_with_inline(&value, &lookup, false, &|holder| {
             let json = holder.to_string();
             let mut direct = direct.borrow_mut();

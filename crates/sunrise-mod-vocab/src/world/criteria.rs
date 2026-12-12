@@ -55,7 +55,7 @@ pub enum TriggerCriterionError {
     BuiltinTrigger,
     /// This game is a remote client's copy, not the authoritative server.
     NotServer,
-    /// The player handle is stale, offline, displaced by a nested turn, or their level could not be entered.
+    /// The player handle is stale, offline, suspended by a nested turn, or their level could not be entered.
     PlayerUnavailable,
     /// The target level could not provide the event's block state for a block-use trigger.
     BlockUnavailable,
@@ -115,7 +115,7 @@ pub fn run_criterion_test(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{EntityRef, Host, Identifier, PlayerRef, ServerHost, WorldEpoch};
+    use crate::{Host, Identifier, PlayerRecord, PlayerRef, ServerHost, WorldEpoch};
 
     #[test]
     fn a_panicking_matcher_does_not_disable_the_next_matcher_for_the_same_trigger() {
@@ -188,10 +188,7 @@ mod tests {
                 panic!("a refused trigger must not call the mod's predicate")
             }
         }
-        let player = PlayerRef {
-            entity: EntityRef::new(WorldEpoch::new(1), 1),
-            uuid: 1,
-        };
+        let player = PlayerRef::new(WorldEpoch::new(1), PlayerRecord::new(1).unwrap(), 1);
         assert_eq!(
             player.trigger_criterion(
                 &mut TestHost,

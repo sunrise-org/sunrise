@@ -759,7 +759,7 @@ impl mod_api::LevelHost for super::GameLevel<'_> {
         self.api_level.map(mod_api::LevelRef::dimension)
     }
     fn game_time(&self) -> Option<i64> {
-        Some(self.world.game_time)
+        Some(self.game_time)
     }
     #[inline]
     fn enabled_features(&self) -> mod_api::FeatureFlags {
@@ -812,7 +812,7 @@ impl mod_api::AttachmentHost for super::GameLevel<'_> {
             return Err(mod_api::AttachmentError::MissingHolder);
         }
         self.transactions.journal_world_attachments(
-            self.side.dim,
+            self.level_key,
             self.world,
             self.positions.hoppers,
             holder,
@@ -839,7 +839,7 @@ impl mod_api::LevelRandomHost for super::GameLevel<'_> {
     #[inline]
     fn lend_random(&mut self, draw: mod_api::RandomDraw<'_>) {
         if self.native_authoritative {
-            super::api_values::with_live_level_random(&mut self.world.random, draw);
+            super::api_values::with_live_level_random(self.world.random.get_mut(), draw);
         }
     }
 }
@@ -986,7 +986,9 @@ impl mod_api::LevelRandomHost for super::native_hooks::HitLevel<'_> {
     }
     #[inline]
     fn lend_random(&mut self, draw: mod_api::RandomDraw<'_>) {
-        super::api_values::with_live_level_random(self.0.random(), draw);
+        if let Ok(random) = self.0.random() {
+            super::api_values::with_live_level_random(random, draw);
+        }
     }
 }
 
@@ -1015,10 +1017,10 @@ impl mod_api::HitHost for super::native_hooks::HitLevel<'_> {
         volume: f32,
         pitch: f32,
     ) -> bool {
-        let Some(hit) = self.0.hit_effects() else {
+        let Some((id, at, _)) = self.0.lent_entity(entity) else {
             return false;
         };
-        let Some((id, at, _)) = hit.entity(entity) else {
+        let Some(hit) = self.0.hit_effects() else {
             return false;
         };
         super::native_hooks::sound_id(sound)
@@ -1026,8 +1028,15 @@ impl mod_api::HitHost for super::native_hooks::HitLevel<'_> {
     }
     #[inline]
     fn lend_entity_random(&mut self, entity: mod_api::EntityRef, draw: mod_api::RandomDraw<'_>) {
-        if let Some((_, _, random)) = self.0.hit_effects().and_then(|hit| hit.entity(entity)) {
-            super::api_values::with_live_level_random(random, draw);
+        if let Some((_, _, random)) = self.0.lent_entity(entity) {
+            match random {
+                sunrise_sim::health::LentRandom::Mob(random) => {
+                    super::api_values::with_live_level_random(random, draw);
+                }
+                sunrise_sim::health::LentRandom::Player(random) => {
+                    super::api_values::with_live_level_random(random, draw);
+                }
+            }
         }
     }
     #[inline]
@@ -1706,6 +1715,13 @@ impl super::GameLevel<'_> {
             source: None,
         });
         true
+    }
+}
+
+impl crate::game::CommonGame<'_> {
+    /// `LevelBlockUpdatesBackend::transaction_abort_epoch`: how many aborts that restored anything have run.
+    pub fn transaction_abort_epoch(&self) -> u64 {
+        self.transactions.abort_epoch
     }
 }
 

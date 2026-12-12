@@ -190,10 +190,7 @@ pub trait BlockEntitiesBackendMut {
         entity: BlockEntityRef,
         data: Compound,
     ) -> Result<bool, BlockEntityError>;
-    /// Side: server.
-    /// `BlockEntity.setChanged`: mark the chunk and notify comparators immediately, even
-    /// inside a transaction and for equal contents. Aborting storage does not undo an issued
-    /// notification. Returns Stale for an invalidated handle or a level not writable here.
+    /// Side: server. `BlockEntity.setChanged`: notifies comparators and observers (deferred to root commit inside a transaction and dropped on abort); Stale if invalidated.
     fn block_entity_set_changed(
         &mut self,
         entity: BlockEntityRef,

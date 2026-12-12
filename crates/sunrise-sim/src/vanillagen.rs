@@ -150,7 +150,7 @@ pub struct VanillaTerrain {
     /// The start chunks an exploration map pointed at, by structure name: a
     /// skip check reads the set by name, without a String per candidate.
     referenced: std::sync::Mutex<
-        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashSet<(i32, i32)>>,
+        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashSet<(i32, i32)>>, // LOOKUP
     >,
     reference_file: std::sync::Mutex<Option<std::path::PathBuf>>,
     saved_references: std::sync::Mutex<Option<SavedReferences>>,
@@ -159,7 +159,7 @@ pub struct VanillaTerrain {
     /// is open, so the first map that searches past it is the last to read it
     /// (vanilla's `StructureCheck` keeps its answers for the session too).
     saved_checked: std::sync::Mutex<
-        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashMap<(i32, i32), i32>>,
+        crate::fast_hash::FxHashMap<String, crate::fast_hash::FxHashMap<(i32, i32), i32>>, // LOOKUP
     >,
     /// When the last proto chunk was generated, in milliseconds since
     /// `created`: the ring search waits for a pause in generation.
@@ -530,6 +530,10 @@ impl VanillaTerrain {
     pub fn set_spawn_conditions(&self, difficulty: u8, day_time: i64) {
         self.structure_mobs.set_conditions(difficulty, day_time);
     }
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn spawn_conditions(&self) -> (u8, i64) {
+        self.structure_mobs.conditions()
+    }
     /// Publish this world's builtin generation to future structure finalizations and
     /// monster-room spawner draws.
     pub fn set_mob_maps(&self, snapshot: &Arc<crate::neoforge_mob_maps::NeoForgeMobMaps>) {
@@ -556,13 +560,20 @@ impl VanillaTerrain {
     #[allow(clippy::too_many_arguments)]
     pub fn spawn_generated(
         &self,
-        mob: crate::mobs::Mob,
-        uuid: [i32; 4],
+        bodies: (
+            crate::store::base::EntityBase,
+            crate::store::cold::ColdBase,
+            crate::mobs::Mob,
+            crate::mobs::MobSyncedWork,
+        ),
         biome: &str,
         random: &mut dyn PieceRandom,
         group: &mut Option<crate::mobs::finalize::Group>,
         prepare: impl FnOnce(
+            &mut crate::store::base::EntityBase,
+            &mut crate::store::cold::ColdBase,
             &mut crate::mobs::Mob,
+            &mut crate::mobs::MobSyncedWork,
             crate::mobs::spawning::LocalDifficulty,
             &mut Option<crate::mobs::finalize::Group>,
         ) -> (
@@ -571,7 +582,7 @@ impl VanillaTerrain {
         ),
     ) -> Option<Vec<GeneratedMob>> {
         self.structure_mobs
-            .spawn_generated(mob, uuid, biome, random, group, prepare)
+            .spawn_generated(bodies, biome, random, group, prepare)
     }
     /// Only the generated range of a proto chunk (the Nether is 0..256)
     /// is copied into a column.
@@ -833,6 +844,7 @@ impl VanillaTerrain {
         let Some(path) = guard.as_ref() else { return };
         let mut list: Vec<(String, i32, i32)> = Vec::new();
         for (name, chunks) in referenced.iter() {
+            // ORDER-FREE: list is sorted below
             list.extend(chunks.iter().map(|&(x, z)| (name.clone(), x, z)));
         }
         list.sort();

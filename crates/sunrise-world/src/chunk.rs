@@ -1,8 +1,8 @@
 //! Saved section palettes and storage-level chunk access. Changes here do not
 //! run block behavior, lighting, heightmaps, neighbor updates or scheduled ticks.
 pub use crate::block_state_properties::BlockProperties;
-use std::collections::HashMap;
 use std::io;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::{
     position::{BlockPos, ChunkPos},
     storage::PackedStorage,
@@ -174,7 +174,9 @@ impl PalettedContainer {
     pub fn to_nbt(&self) -> Tag {
         let mut map = self.extra.clone();
         let mut palette: Vec<&Tag> = Vec::with_capacity(self.palette.len());
-        let mut seen: HashMap<&Tag, u32> = HashMap::with_capacity(self.palette.len());
+        // LOOKUP
+        let mut seen: FxHashMap<&Tag, u32> =
+            FxHashMap::with_capacity_and_hasher(self.palette.len(), Default::default());
         let mut ids = Vec::with_capacity(self.entries);
         for index in 0..self.entries {
             let id = self.storage.as_ref().map_or(0, |s| s.get(index).unwrap()) as usize;
@@ -307,7 +309,7 @@ impl ChunkData {
         let Tag::List(sections) = root.tag.get("sections").unwrap() else {
             unreachable!()
         };
-        let mut seen = std::collections::BTreeSet::new();
+        let mut seen = std::collections::BTreeSet::new(); // LOOKUP
         for section in sections {
             let Some(Tag::Byte(y)) = section.get("Y") else {
                 return Err(invalid("section is missing byte Y"));

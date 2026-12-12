@@ -8,10 +8,11 @@ use sunrise_items::items::ItemStack;
 use sunrise_items::items::Items;
 use sunrise_protocol::packets::play::{AttributeModifier, AttributeSnapshot};
 use sunrise_sim::{
-    lan::attributes::{add_modifier, instance, operation_named, syncable_snapshots},
+    lan::attributes::{add_modifier, instance, operation_id, operation_named, syncable_snapshots},
     mobs::{
-        GearKnockback, Mob, Species,
+        GearKnockback, Mob, MobSyncedRef, Species,
         finalize::{self, Attr, Op},
+        strider, witch,
     },
 };
 
@@ -20,12 +21,13 @@ use sunrise_sim::{
 /// instance (`synced_attribute`) and the type's default base, both looked up
 /// by name. The pointers are only compared while the snapshot holds the types.
 #[derive(Default)]
-pub struct SpeedByType(
-    sunrise_level::fast_hash::FxHashMap<
-        *const sunrise_sim::mobs::MobType,
-        (Option<i32>, Option<f64>),
-    >,
-);
+pub struct SpeedByType(sunrise_level::fast_hash::FxHashMap<usize, (Option<i32>, Option<f64>)>);
+
+impl SpeedByType {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
 
 fn slot_in_group(group: &str, slot: &str) -> bool {
     group == slot
@@ -74,9 +76,12 @@ impl ServerGame<'_> {
     /// mob's attribute at each push. A worn or held stack is read again only when it changed
     /// (`ItemStack.matches`, as `collectEquipmentChanges` asks), so a tick
     /// with the same gear reads no item data and allocates nothing.
-    pub fn refresh_gear_knockback_resistance(&mut self) {
+    pub fn refresh_gear_knockback_resistance(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let items = self.common.res.items();
-        for m in &mut self.common.entities.mobs {
+        for (_, m) in lp.common.lv.bodies.mobs.iter_mut() {
             let worn = GEAR.map(|(slot, _)| m.extra.slot_stack(slot));
             if worn.iter().all(Option::is_none) {
                 m.extra.gear_knockback = None;
@@ -127,6 +132,7 @@ impl ServerGame<'_> {
     pub fn mob_attributes(
         &self,
         m: &Mob,
+        mob_synced: MobSyncedRef<'_>,
         speeds: &mut SpeedByType,
         out: &mut Vec<AttributeSnapshot>,
     ) {
@@ -134,12 +140,15 @@ impl ServerGame<'_> {
         // Movement speed is synced for nearly every mob, and read up to three
         // times below: its instance and the type's default are looked up by
         // name once per type and snapshot, its base once per mob.
-        let (synced, default) = *speeds.0.entry(Arc::as_ptr(&m.kind)).or_insert_with(|| {
-            (
-                self.synced_attribute(kind, Attr::MovementSpeed.id()),
-                finalize::default_value(m, Attr::MovementSpeed),
-            )
-        });
+        let (synced, default) = *speeds
+            .0
+            .entry(Arc::as_ptr(&m.kind) as usize)
+            .or_insert_with(|| {
+                (
+                    self.synced_attribute(kind, Attr::MovementSpeed.id()),
+                    finalize::default_value(m, Attr::MovementSpeed),
+                )
+            });
         let speed = synced.map(|a| {
             (
                 a,
@@ -211,10 +220,31 @@ impl ServerGame<'_> {
                 },
             );
         }
+        // Witch.setUsingItem / Strider.setSuffocating: their speed modifiers, added while the state lasts.
+        if let Some((a, base)) = speed {
+            let states = [
+                ("minecraft:drinking", witch::drinking_modifier(m)),
+                ("minecraft:suffocating", strider::suffocating_modifier(m)),
+            ];
+            for (id, state) in states {
+                if let Some((amount, op)) = state {
+                    add_modifier(
+                        out,
+                        a,
+                        base,
+                        AttributeModifier {
+                            id: id.into(),
+                            amount,
+                            operation: operation_id(op.into()),
+                        },
+                    );
+                }
+            }
+        }
         // LivingEntity.setSprinting: SPEED_MODIFIER_SPRINTING (a dashing cat or
         // ocelot), removed and added again each time it starts, so it comes
         // after an effect given before the dash.
-        if let (true, Some((a, base))) = (m.extra.sprinting, speed) {
+        if let (true, Some((a, base))) = (mob_synced.sprinting(), speed) {
             add_modifier(
                 out,
                 a,
@@ -265,9 +295,9 @@ impl ServerGame<'_> {
     /// further to blocks and 2 to entities. Its client reads the reach from
     /// these synced modifiers. The crouch modifier belongs to the server's
     /// effective transmit range, like the item's equipment modifier.
-    pub fn update_player_attributes(&mut self) {
-        let creative = self.common.mode_id() == 1;
-        let Some(p) = self.common.player.as_mut() else {
+    pub fn update_player_attributes(&mut self, lp: &mut crate::game::server_side::ServerTurn) {
+        let creative = self.common.mode_id(&lp.common) == 1;
+        let Some(p) = lp.common.pl.player.as_mut() else {
             return;
         };
         // LivingEntity.aiStep's removeFrost reads the movement speed instance

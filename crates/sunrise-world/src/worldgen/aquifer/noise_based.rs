@@ -1,7 +1,7 @@
 //! Stateful 26.3 underground fluid and pressure selection.
 use super::{AquiferField, AquiferSamplers, FluidPicker, FluidStatus};
 use crate::registry::{BlockRegistry, BlockStateId};
-use std::collections::HashMap;
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_core::{
     density::{SampleError, SamplerContext},
     noise::{DensityError, DensityVolume},
@@ -155,9 +155,9 @@ pub struct NoiseBasedAquifer<P, F, B> {
     /// Each drawn location as `BlockPos.getX/Y/Z` read it back.
     points: Vec<[i32; 3]>,
     /// Bulk-prefilled (`sample_volume`) `[4, 1, 4]` preliminary surface levels.
-    surfaces: HashMap<i64, i32>,
+    surfaces: FxHashMap<i64, i32>, // LOOKUP
     /// Scalar-miss (`sample_value`) `[4, 1, 4]` preliminary surface levels kept separate from `surfaces`.
-    scalar_surfaces: HashMap<i64, i32>,
+    scalar_surfaces: FxHashMap<i64, i32>, // LOOKUP
     /// Inclusive `[low_q, high_q]` quart bounds prefilled for the active volume.
     prefill_bounds: [[i32; 2]; 2],
     /// Active inclusive `[low_q, high_q]` lookup bounds (`prefill_bounds` or the column's 7×7 box).
@@ -249,8 +249,8 @@ impl<P: FluidPicker, F: PositionalRandom, B: AquiferBlockStates> NoiseBasedAquif
             statuses,
             locations,
             points,
-            surfaces: HashMap::new(),
-            scalar_surfaces: HashMap::new(),
+            surfaces: FxHashMap::default(),
+            scalar_surfaces: FxHashMap::default(),
             prefill_bounds,
             active_prefill: prefill_bounds,
             status_scope: StatusScope::Unset,
@@ -372,7 +372,7 @@ impl<P: FluidPicker, F: PositionalRandom, B: AquiferBlockStates> NoiseBasedAquif
     pub fn cached_surfaces(&self) -> impl Iterator<Item = (i64, i32)> + '_ {
         self.surfaces
             .iter()
-            .chain(self.scalar_surfaces.iter())
+            .chain(self.scalar_surfaces.iter()) // ORDER-FREE: callers sort
             .map(|(key, value)| (*key, *value))
     }
     pub fn should_schedule_fluid_update(&self) -> bool {

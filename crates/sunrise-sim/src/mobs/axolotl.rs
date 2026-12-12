@@ -1,5 +1,8 @@
 //! Axolotl-specific damage, animation and prey rules; activities live in animal_brain.
-use super::{Mob, MobEvent, MobWorld, Species, Who, animal_brain, keyframes::AnimationState};
+use super::{
+    Mob, MobEvent, MobSyncedRef, MobWorld, Species, Who, animal_brain, keyframes::AnimationState,
+};
+use crate::store::base::EntityBase;
 use sunrise_core::random::RandomSource;
 pub const PLAY_DEAD_TICKS: i32 = 200;
 pub const HUNTING_COOLDOWN: i64 = 2400;
@@ -36,41 +39,55 @@ fn roll_play_dead(
         && entity_source
         && !already
 }
-pub fn before_damage(m: &mut Mob, damage: f32, source: &super::Damage) {
+pub fn before_damage(
+    m: &mut Mob,
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    damage: f32,
+    source: &super::Damage,
+    tags: &sunrise_game_data::tags::TagGeneration,
+) {
     if m.species() != Species::Axolotl {
         return;
     }
     let playing = m.extra.axolotl.playing_dead;
     if roll_play_dead(
         &mut m.random,
-        m.no_ai,
-        m.health,
+        synced.no_ai(),
+        synced.health(),
         m.attrs.max_health,
         damage,
         m.fluids.in_water,
-        source.attacker.is_some() || source.is_projectile(),
+        source.attacker.is_some()
+            || source.has(sunrise_game_data::tags::DamageTypeTag::IsProjectile, tags),
         playing,
     ) {
-        animal_brain::set_play_dead(m);
+        animal_brain::set_play_dead(m, base);
     }
 }
 pub fn is_playing_dead(m: &Mob) -> bool {
     m.species() == Species::Axolotl && m.extra.axolotl.playing_dead
 }
 /// Axolotl.onStopAttacking: help the player whose last damage killed the target.
-pub fn on_stop_attacking(m: &Mob, w: &MobWorld, target: Who, events: &mut Vec<MobEvent>) {
+pub fn on_stop_attacking(
+    m: &Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    target: Who,
+    events: &mut Vec<MobEvent>,
+) {
     if let Who::Mob(id) = target
         && let Some(s) = w.seen(id)
         && !s.alive
         && s.last_damage
             .is_some_and(|d| d.attacker == Some(Who::Player))
         && w.selected_player().is_some_and(|p| {
-            m.bounds()
+            m.bounds(base)
                 .inflate(sunrise_core::geometry::Vec3::new(20.0, 20.0, 20.0))
                 .intersects(p.bounds)
         })
     {
-        events.push(w.route_player_event(MobEvent::AxolotlSupportPlayer { mob: m.core.id }));
+        events.push(w.route_player_event(MobEvent::AxolotlSupportPlayer { mob: base.id.get() }));
     }
 }
 /// BinaryAnimator(10, IN_OUT_SINE), plus the seven exclusive baby animation states.
@@ -131,7 +148,7 @@ impl Animation {
         ((1.0 - sunrise_core::jmath::cos(f64::from(x) * std::f64::consts::PI)) / 2.0) as f32
     }
 }
-pub fn tick_animation(m: &mut Mob) {
+pub fn tick_animation(m: &mut Mob, _base: &EntityBase) {
     if m.species() != Species::Axolotl {
         return;
     }

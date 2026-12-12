@@ -43,15 +43,13 @@ fn player_level_and_dimension_reads() {
     host.join(2, 20).level = nether;
     let p1 = host.player(1).unwrap();
     let p2 = host.player(2).unwrap();
-    let unknown = crate::__private::game::player_ref(p1.entity(), 99);
+    let unknown = crate::__private::game::player_ref(p1.epoch(), p1.record(), 99);
     let stale = crate::__private::game::player_ref(
-        crate::EntityRef::new(
-            crate::WorldEpoch::new(p1.entity().epoch().get() + 1),
-            p1.entity().id(),
-        ),
+        crate::WorldEpoch::new(p1.epoch().get() + 1),
+        p1.record(),
         p1.uuid(),
     );
-    let replaced = crate::__private::game::player_ref(p2.entity(), p1.uuid());
+    let replaced = crate::__private::game::player_ref(p2.epoch(), p2.record(), p1.uuid());
     for invalid in [unknown, stale, replaced] {
         assert_eq!(invalid.level(&host), None);
         assert_eq!(invalid.dimension(&host), None);
@@ -81,7 +79,10 @@ fn fresh_fake_player_kind_has_player_id() {
     host.resolve_entity_types().unwrap();
     host.level.entity(20, "minecraft:player");
     let player = host.player(1).unwrap();
-    let kind = player.entity().kind(&host).unwrap();
+    let entity = crate::prelude::EntitiesBackend::player_body(&host, player)
+        .unwrap()
+        .entity();
+    let kind = entity.kind(&host).unwrap();
     assert_eq!(kind.id(&host).as_deref(), Some("minecraft:player"));
 }
 

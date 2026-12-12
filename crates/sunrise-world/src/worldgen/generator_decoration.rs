@@ -37,12 +37,12 @@ use crate::{
     registry::BlockStateId,
 };
 use serde_json::Value;
-use std::collections::HashMap;
 use std::{
     collections::{BTreeMap, BTreeSet},
     sync::Arc,
 };
-use sunrise_core::random::{WorldgenRandom, XoroshiroRandom};
+use sunrise_core::fast_hash::FxHashMap;
+use sunrise_core::random::{LevelRandom, WorldgenRandom, XoroshiroRandom};
 use sunrise_core::{
     biome::obfuscate_seed,
     geometry::{Axis, Direction, VoxelShape},
@@ -62,7 +62,7 @@ const FEATURES_WRITE_RADIUS: i32 = 1;
 /// out to eight chunks (`directDependencies().size() == 9`).
 const FEATURES_DEPENDENCY_RADIUS: i32 = 8;
 
-type PieceFeatures = HashMap<String, Option<Arc<PlacedFeatureDefinition>>>;
+type PieceFeatures = FxHashMap<String, Option<Arc<PlacedFeatureDefinition>>>; // LOOKUP
 
 pub(super) struct Decoration {
     plan: FeatureDecorationPlan,
@@ -92,7 +92,7 @@ fn resource(message: impl Into<String>) -> GeneratorError {
 }
 /// Biomes in vanilla's possible-biome encounter order for this source.
 fn possible_biomes(source: &ResolvedBiomeSource) -> Vec<String> {
-    let mut seen = BTreeSet::new();
+    let mut seen = BTreeSet::new(); // LOOKUP
     let ordered: Vec<String> = match source {
         ResolvedBiomeSource::MultiNoise(source) => source
             .parameters()
@@ -189,10 +189,10 @@ impl Decoration {
             &resources.placed_tags,
         )?;
         let bindings = data.geometry_feature_bindings(resources)?;
-        let mut ids = BTreeMap::<String, FeatureIdentity>::new();
+        let mut ids = BTreeMap::<String, FeatureIdentity>::new(); // LOOKUP
         let mut names = Vec::new();
         let mut features = Vec::new();
-        let mut named = HashMap::new();
+        let mut named = FxHashMap::default(); // LOOKUP
         let mut identity = |holder,
                             biome: &str,
                             decoded: Option<Arc<PlacedFeatureDefinition>>|
@@ -290,7 +290,7 @@ impl Decoration {
             blocks: FeatureBlocks::from_registry(registry)?,
             bindings,
             catalog,
-            named: std::sync::Mutex::new((named, HashMap::new())),
+            named: std::sync::Mutex::new((named, FxHashMap::default())),
             top_layers: Vec::new(),
         }))
     }
@@ -726,7 +726,7 @@ struct World<'a> {
     /// The tick capture `shape_update` passes to `updateShape`.
     shape_ticks: std::cell::RefCell<crate::level::Ticks>,
     /// `block_matches_tag`'s last tag and its states.
-    last_tag: Option<(Box<str>, Option<Arc<BTreeSet<BlockStateId>>>)>,
+    last_tag: Option<(Box<str>, Option<Arc<BTreeSet<BlockStateId>>>)>, // LOOKUP
     /// Per region chunk (X-major in Z rows, as `uniform_biomes`): a bound no
     /// OCEAN_FLOOR_WG first-available height in it exceeds, once asked.
     /// Heightmaps change only through this world's writes, which raise it.
@@ -738,7 +738,7 @@ struct World<'a> {
 /// `BlockState.updateShape` (writes go through `World::set_block`).
 struct ShapeLevel<'w, 'a> {
     world: &'w World<'a>,
-    random: sunrise_core::random::LegacyRandom,
+    random: LevelRandom,
 }
 impl crate::level::BlockEntityNeighbors for ShapeLevel<'_, '_> {}
 impl crate::level::LevelAccess for ShapeLevel<'_, '_> {
@@ -759,7 +759,7 @@ impl crate::level::LevelAccess for ShapeLevel<'_, '_> {
     fn max_y(&self) -> i32 {
         self.world.build.1
     }
-    fn random(&mut self) -> &mut sunrise_core::random::LegacyRandom {
+    fn random(&mut self) -> &mut LevelRandom {
         &mut self.random
     }
     fn game_time(&self) -> i64 {
@@ -784,7 +784,7 @@ impl World<'_> {
     ) -> (BlockStateId, Vec<crate::level::ticks::CapturedTick>) {
         let mut level = ShapeLevel {
             world: self,
-            random: sunrise_core::random::LegacyRandom::new(0),
+            random: LevelRandom::for_level(sunrise_core::random::LegacyRandom::new(0)),
         };
         // The ticks updateShape schedules (LeavesBlock re-measuring its
         // distance, waterlogged blocks' fluid) go to the proto chunks. While
@@ -1294,7 +1294,7 @@ impl PlacementContext for World<'_> {
         if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
             let mut level = ShapeLevel {
                 world: self,
-                random: sunrise_core::random::LegacyRandom::new(0),
+                random: LevelRandom::for_level(sunrise_core::random::LegacyRandom::new(0)),
             };
             let mut ticks = crate::level::Ticks::new(0);
             let pos = BlockPos::new(position[0], position[1], position[2]);
@@ -1322,11 +1322,6 @@ impl PlacementContext for World<'_> {
         position: [i32; 3],
         direction: Direction,
     ) -> Result<bool, PlacementQueryError> {
-        // Without the exported support tables, fall back to the gameplay
-        // behaviour's empty-level sturdiness cache.
-        if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
-            return Ok(behaviours.is_face_sturdy(state, direction));
-        }
         let support = self.blocks()?.support.clone();
         support
             .is_face_sturdy(self, state, position, direction, SupportType::Full)
@@ -1339,9 +1334,6 @@ impl PlacementContext for World<'_> {
         direction: Direction,
     ) -> Result<bool, PlacementQueryError> {
         let state = self.read_block(position)?;
-        if let (None, Some(behaviours)) = (self.blocks, self.behaviours) {
-            return Ok(behaviours.is_face_sturdy_center(state, direction));
-        }
         let support = self.blocks()?.support.clone();
         support
             .is_face_sturdy(self, state, position, direction, SupportType::Center)
@@ -1402,7 +1394,7 @@ impl PlacementContext for World<'_> {
                 .map(|s| s.name.clone())
                 .collect();
             if mobs.finalize(&mut nbt, &biome, &structures, self.level_random) {
-                nbt.remove(&"sunrise:finalize".into());
+                nbt.remove_str("sunrise:finalize");
             }
         }
         self.entities.push(nbt);
@@ -1894,7 +1886,7 @@ impl PlacementContext for World<'_> {
 
 /// The block an entity's `Pos` is in.
 fn block_of(nbt: &sunrise_core::nbt::Compound) -> Option<[i32; 3]> {
-    let Some(sunrise_core::nbt::Tag::List(p)) = nbt.get(&"Pos".into()) else {
+    let Some(sunrise_core::nbt::Tag::List(p)) = nbt.get_str("Pos") else {
         return None;
     };
     Some(std::array::from_fn(|i| match p.get(i) {
@@ -2317,18 +2309,18 @@ mod tests {
             )
             .unwrap_or_else(|| panic!("no loot table for {name}"));
             assert_eq!(
-                nbt.get(&"id".into()),
+                nbt.get_str("id"),
                 Some(&sunrise_core::nbt::Tag::String(name.into()))
             );
             assert_eq!(
-                nbt.get(&"LootTable".into()),
+                nbt.get_str("LootTable"),
                 Some(&sunrise_core::nbt::Tag::String(
                     "minecraft:chests/simple_dungeon".into()
                 ))
             );
             // The seed is the first long of the random: same seed, same draw.
             assert_eq!(
-                nbt.get(&"LootTableSeed".into()),
+                nbt.get_str("LootTableSeed"),
                 Some(&sunrise_core::nbt::Tag::Long(
                     LegacyRandom::new(4).next_long()
                 ))

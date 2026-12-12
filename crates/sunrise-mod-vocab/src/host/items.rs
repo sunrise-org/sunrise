@@ -52,7 +52,7 @@ pub trait ItemsHost {
     /// this side's language. An invalid stack is a [`TextFormError`].
     fn hover_name(&self, stack: &ItemStack) -> Result<Text, TextFormError>;
     /// Side: both.
-    /// `JukeboxSong.fromStack` for registered `minecraft:jukebox_song` entries on the current side (data packs included), returning `None` when absent, unknown, or unavailable.
+    /// `JukeboxSong::fromStack` for registered `minecraft:jukebox_song` entries on the current side (data packs included), returning `None` when absent, unknown, or unavailable.
     #[decline_unavailable]
     fn jukebox_song(&self, stack: &ItemStack) -> Option<JukeboxSongInfo>;
     /// Side: both.

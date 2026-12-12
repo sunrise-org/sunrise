@@ -198,14 +198,18 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         }
     }
 
-    fn menu_env<'s>(&'s self) -> Env<'s>
+    fn menu_env<'s>(
+        &'s self,
+        lp: &'s crate::game::Turn<Self::TurnSide>,
+        at: &'s Self::AtRef<'s>,
+    ) -> Env<'s>
     where
         '__sg: 's,
     {
         Env {
-            crafting_remainder: Some(self),
-            player: self.side_acting_player_uuid(),
-            player_entity_id: Some(self.own_entity_id()),
+            crafting_remainder: Some(at),
+            player: self.side_acting_player_uuid(lp),
+            player_entity_id: Some(self.own_entity_id(lp)),
             loop_context: &self.loop_context,
             items: self.items(),
             recipes: self.recipes(),
@@ -218,8 +222,8 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
             maps: None,
             limited_crafting: self.limited_crafting(),
             can_equip: None,
-            known_recipes: Some(&self.level.recipe_book),
-            slot_rules: Some(self),
+            known_recipes: Some(self.recipe_book(lp)),
+            slot_rules: Some(at),
             stacked: None,
         }
     }
@@ -453,23 +457,23 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         })
     }
 
-    fn resolve_parts(&self) -> Result<()> {
+    fn resolve_parts(&self, lp: &crate::game::Turn<Self::TurnSide>) -> Result<()> {
         let prepared = self.prepare_parts(self.items())?;
         if !self.is_logical_server() && self.side_state().side_remote_tags_present() {
-            self.bind_parts(prepared);
+            self.bind_parts(lp, prepared);
         } else {
-            self.install_parts(prepared);
+            self.install_parts(lp, prepared);
         }
-        self.side_resolve_enchant_particles();
+        self.side_resolve_enchant_particles(lp);
         Ok(())
     }
 
-    fn install_parts(&self, prepared: PreparedParts) {
-        self.bind_parts(prepared);
-        self.resolve_primary_items();
+    fn install_parts(&self, lp: &crate::game::Turn<Self::TurnSide>, prepared: PreparedParts) {
+        self.bind_parts(lp, prepared);
+        self.resolve_primary_items(lp);
     }
 
-    fn bind_parts(&self, prepared: PreparedParts) {
+    fn bind_parts(&self, lp: &crate::game::Turn<Self::TurnSide>, prepared: PreparedParts) {
         if self.is_logical_server() {
             self.side_state()
                 .side_publish_cauldron_registrations(&prepared.cauldrons);
@@ -486,11 +490,11 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         api_values::install_block_states(&self.tick, prepared.block_states);
         api_values::install_resolved_parts(&self.tick, prepared.parts);
         self.mark_collision_shape_states();
-        self.side_resolve_block_paths();
+        self.side_resolve_block_paths(lp);
         self.resolve_piston_reactions();
     }
 
-    fn resolve_primary_items(&self) {
+    fn resolve_primary_items(&self, lp: &crate::game::Turn<Self::TurnSide>) {
         let mut support = sunrise_world::enchantment_answers::Answers::new();
         let enchantments = self.item_enchantments();
         let items = self.items();
@@ -502,7 +506,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
                 let stack = ItemStack::new(item, 1);
                 for enchantment in &enchantments.list {
                     let mut answer = None;
-                    self.native_supports_enchantment(&stack, &enchantment.id, &mut answer);
+                    self.native_supports_enchantment(lp, &stack, &enchantment.id, &mut answer);
                     if let Some(supported) = answer {
                         support
                             .entry(item.clone())
@@ -515,7 +519,7 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         for table in self.enchantment_snapshots() {
             table.support_answers().install(support.clone());
         }
-        self.side_resolve_primary_items_server(support);
+        self.side_resolve_primary_items_server(lp, support);
     }
 
     fn clear_world_parts(&self) {
@@ -570,18 +574,22 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
         })
     }
 
-    fn block_name(&self, p: [i32; 3]) -> Arc<str> {
+    fn block_name(&self, lp: &crate::game::Turn<Self::TurnSide>, p: [i32; 3]) -> Arc<str> {
         self.res
             .facts()
-            .get(self.world.block(p[0], p[1], p[2]))
+            .get(lp.common.lv.world.block(p[0], p[1], p[2]))
             .name
             .clone()
     }
 
-    fn dispenser_block_name(&self, p: (i32, i32, i32)) -> Arc<str> {
+    fn dispenser_block_name(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        p: (i32, i32, i32),
+    ) -> Arc<str> {
         self.res
             .facts()
-            .get(self.world.block(p.0, p.1, p.2))
+            .get(lp.common.lv.world.block(p.0, p.1, p.2))
             .name
             .clone()
     }
@@ -607,11 +615,17 @@ pub trait WorldTablesExt<'__sg>: crate::game::SideGame<'__sg> {
             .is_some_and(|t| t.contains(item))
     }
 
-    fn biome_name_at(&self, p: sunrise_core::geometry::Vec3) -> Option<String> {
+    fn biome_name_at(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        p: sunrise_core::geometry::Vec3,
+    ) -> Option<String> {
         let (x, y, z) = (p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32);
-        self.world
+        lp.common
+            .lv
+            .world
             .biome_name_at_loaded_or(
-                self.side_state().streaming_state().biome_zoom,
+                self.side_state().streaming_state(lp).biome_zoom,
                 world_biomes!(self),
                 x,
                 y,

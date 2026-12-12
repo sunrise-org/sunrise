@@ -48,7 +48,7 @@ use crate::{
 use serde_json::Value;
 use std::{
     any::Any,
-    collections::{BTreeMap, BTreeSet, HashMap},
+    collections::{BTreeMap, BTreeSet},
     fs, io,
     path::Path,
     sync::{Arc, Mutex, OnceLock},
@@ -56,6 +56,7 @@ use std::{
 use sunrise_core::{
     biome::{BiomeZoom, obfuscate_seed},
     density::{DensitySampler, LatticeSamples, SamplerContext},
+    fast_hash::FxHashMap,
     noise::{DensityVolume, Noise},
     position::{BlockPos, ChunkPos},
     random::{LegacyRandom, PositionalRandom, RandomSource, XoroshiroRandom},
@@ -399,7 +400,7 @@ struct Pipeline<R: RandomSource> {
     preliminary: Arc<dyn DensitySampler>,
     source: Arc<ResolvedBiomeSource>,
     surface: MaterialSurface<R::Positional>,
-    noises: BTreeMap<String, Arc<dyn Noise>>,
+    noises: BTreeMap<String, Arc<dyn Noise>>, // LOOKUP
     extensions: MaterialExtensions<R::Positional>,
     picker: GlobalFluidPicker,
     zoom: BiomeZoom,
@@ -408,7 +409,7 @@ struct Pipeline<R: RandomSource> {
     /// sampled, for the noise fill of this chunk and its -X/-Z neighbours.
     lattice_cache: LatticeCache,
     biome_work: ChunkWork,
-    carver_cache: Mutex<HashMap<(i32, i32), BiomeId>>,
+    carver_cache: Mutex<FxHashMap<(i32, i32), BiomeId>>, // LOOKUP
     pub(super) decoration: Option<Arc<super::generator_decoration::Decoration>>,
     pub(super) structures: Option<super::generator_structures::StructureState>,
     /// Definitions for explicit placement when automatic structure starts are off.
@@ -443,7 +444,7 @@ pub struct CacheCensus {
 /// computed values across eviction or explicit invalidation. Only one work
 /// lock may be held at a time; finish shared prerequisites before acquiring it.
 /// Sharded by key: every worker asks for the locks of the same neighbourhoods.
-pub(super) struct ChunkWork(Box<[Mutex<HashMap<(i32, i32), std::sync::Weak<Mutex<()>>>>]>);
+pub(super) struct ChunkWork(Box<[Mutex<FxHashMap<(i32, i32), std::sync::Weak<Mutex<()>>>>]>); // LOOKUP
 const WORK_SHARDS: usize = 64;
 /// The shard of `key` among `shards` (a power of two).
 pub(super) fn shard_of(key: (i32, i32), shards: usize) -> usize {
@@ -471,7 +472,7 @@ impl ChunkWork {
 }
 
 type BiomeCache = Mutex<BiomeChunks>;
-type LatticeCache = Mutex<HashMap<(i32, i32), Arc<Vec<LatticeSamples>>>>;
+type LatticeCache = Mutex<FxHashMap<(i32, i32), Arc<Vec<LatticeSamples>>>>; // LOOKUP
 /// ~33 KB a chunk in To The Max; misses only resample.
 const LATTICE_CACHE_LIMIT: usize = 1024;
 
@@ -543,7 +544,9 @@ where
             }
         }
         let climate = router.climate_sampler();
+        // LOOKUP
         let mut noises = BTreeMap::new();
+        // ORDER-FREE: sorted keys
         for (name, json) in &data.noises {
             let noise: Arc<dyn Noise> = Arc::new(
                 decode_noise(json)?
@@ -611,9 +614,9 @@ where
             extensions,
             picker,
             biome_cache: Mutex::new(BiomeChunks::default()),
-            lattice_cache: Mutex::new(HashMap::new()),
+            lattice_cache: Mutex::new(FxHashMap::default()),
             biome_work: ChunkWork::new(),
-            carver_cache: Mutex::new(HashMap::new()),
+            carver_cache: Mutex::new(FxHashMap::default()),
             decoration: None,
             structures: None,
             manual_structures: std::sync::OnceLock::new(),
@@ -1522,7 +1525,7 @@ where
 pub(super) struct StructureQueries<'a, R: RandomSource> {
     pipeline: &'a Pipeline<R>,
     worker: &'a mut WorkerState,
-    valid: BTreeSet<BiomeId>,
+    valid: BTreeSet<BiomeId>, // LOOKUP
 }
 impl<R: RandomSource> super::structure::jigsaw::JigsawContext for StructureQueries<'_, R>
 where
@@ -1785,7 +1788,7 @@ struct SurfaceQueries<'a, 'b, R: RandomSource> {
     pipeline: &'a Pipeline<R>,
     temperatures: &'a mut [BiomeTemperature],
     biome: Biomes<'a, 'b>,
-    possible: Option<BTreeSet<String>>,
+    possible: Option<BTreeSet<String>>, // LOOKUP
     uniform_biomes: Option<UniformSurfaceBiomes>,
 }
 impl<R: RandomSource> SurfaceQueries<'_, '_, R> {
@@ -1903,13 +1906,13 @@ pub(super) struct WorkerState {
     carver_context: SamplerContext,
     /// Seed/dimension-bound lookups avoid the shared mutex for overlapping
     /// carver neighborhoods. Bounded independently of the shared cache.
-    carver_biomes: HashMap<(i32, i32), BiomeId>,
+    carver_biomes: FxHashMap<(i32, i32), BiomeId>, // LOOKUP
     /// Noise biomes asked one at a time by structure placement checks
     /// (`StartContext::noise_biome`): several structures test the same
     /// quarts, column checks whole columns, and each is a full climate sample.
-    structure_biomes: HashMap<[i32; 3], BiomeId>,
+    structure_biomes: FxHashMap<[i32; 3], BiomeId>, // LOOKUP
     timings: StageTimings,
-    heights: HashMap<(i32, i32, u8), i32>,
+    heights: FxHashMap<(i32, i32, u8), i32>, // LOOKUP
     /// Decorate with structure pieces only (for structure parity checks).
     pub(super) structures_only: bool,
     pub(super) structure_mobs: Option<Arc<dyn StructureMobs>>,
@@ -2269,7 +2272,7 @@ where
         search: &BiomeSearch<'_>,
     ) -> Option<(String, [i32; 3])> {
         // BiomeSource.findClosestBiome3d.
-        let candidates: BTreeSet<&str> = self
+        let candidates: BTreeSet<&str> = self // LOOKUP
             .source
             .possible_biomes()
             .into_iter()
@@ -2449,9 +2452,11 @@ where
             unique.push(columns[0]);
             slots.push(0);
         } else {
-            let mut seen: HashMap<(i32, i32), usize> = HashMap::with_capacity(columns.len());
+            // LOOKUP
+            let mut slot_of_column: FxHashMap<(i32, i32), usize> =
+                FxHashMap::with_capacity_and_hasher(columns.len(), Default::default());
             for &col in columns {
-                let slot = *seen.entry(col).or_insert_with(|| {
+                let slot = *slot_of_column.entry(col).or_insert_with(|| {
                     let index = unique.len();
                     unique.push(col);
                     index
@@ -2504,7 +2509,7 @@ where
         );
         let mut biome_context = SamplerContext::cached();
         let mut biome_uncached = SamplerContext::default();
-        let mut quart_biomes: HashMap<[i32; 3], Option<BiomeId>> = HashMap::new();
+        let mut quart_biomes: FxHashMap<[i32; 3], Option<BiomeId>> = FxHashMap::default(); // LOOKUP
 
         let mut shared = worker
             .surface_rule
@@ -3020,7 +3025,7 @@ where
         let structures = self.placement_structures()?;
         let mut random = sunrise_core::random::WorldgenRandom::new(LegacyRandom::new(0));
         random.set_large_feature_seed(self.seed, query.position[0] >> 4, query.position[2] >> 4);
-        let aliases = BTreeMap::new();
+        let aliases = BTreeMap::new(); // LOOKUP
         let config = super::structure::jigsaw::JigsawConfig {
             start_pool: query.pool,
             start_jigsaw: Some(query.target),
@@ -3233,10 +3238,10 @@ impl OverworldGenerator {
                 noise_clamped = Some((noise, clamped));
             }
         }
-        let pipeline: Arc<dyn SeededPipeline> = if settings_json["legacy_random_source"]
+        let legacy = settings_json["legacy_random_source"]
             .as_bool()
-            .unwrap_or(false)
-        {
+            .ok_or_else(|| resource("legacy_random_source"))?;
+        let pipeline: Arc<dyn SeededPipeline> = if legacy {
             Arc::new(
                 Pipeline::new(
                     data,
@@ -3336,15 +3341,15 @@ impl OverworldGenerator {
                 terrain_context: SamplerContext::cached(),
                 biome_context: SamplerContext::cached(),
                 carver_context: SamplerContext::default(),
-                carver_biomes: HashMap::new(),
-                structure_biomes: HashMap::new(),
+                carver_biomes: FxHashMap::default(),
+                structure_biomes: FxHashMap::default(),
                 timings: StageTimings::default(),
                 structures_only: false,
                 structure_mobs: None,
                 mod_biome_keys: self.mod_biome_keys.clone(),
                 monster_room_mobs: self.monster_room_mobs.clone(),
                 level_key: self.level_key,
-                heights: HashMap::new(),
+                heights: FxHashMap::default(),
                 surface_rule: None,
             },
         }
@@ -3530,9 +3535,9 @@ impl GeneratorWorker {
         ] {
             context.clear_scratch();
         }
-        state.carver_biomes = HashMap::new();
-        state.structure_biomes = HashMap::new();
-        state.heights = HashMap::new();
+        state.carver_biomes = FxHashMap::default();
+        state.structure_biomes = FxHashMap::default();
+        state.heights = FxHashMap::default();
     }
 }
 
@@ -5063,7 +5068,7 @@ mod tests {
                             .unwrap_or_else(|| panic!("{seed} {name}")),
                     );
                 }
-                let mut saved = HashMap::<(i32, i32), Compound>::new();
+                let mut saved = FxHashMap::<(i32, i32), Compound>::default();
                 worker.forget_structure_starts();
                 // A fortress start's first piece is built through the `BridgeCrossing`
                 // constructor, so vanilla saves it as `nebcr`, which the registry reads

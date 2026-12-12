@@ -509,7 +509,7 @@ fn block_aliases_keep_the_original_item_in_placement_context() {
     use sunrise_core::{
         geometry::{Direction, Vec3},
         position::BlockPos,
-        random::LegacyRandom,
+        random::{LegacyRandom, LevelRandom},
     };
     use sunrise_mod_package::content::{Block, Item};
     use sunrise_world::{
@@ -565,7 +565,7 @@ fn block_aliases_keep_the_original_item_in_placement_context() {
     struct Level {
         air: BlockStateId,
         blocks: HashMap<BlockPos, BlockStateId>,
-        random: LegacyRandom,
+        random: LevelRandom,
         asked: RefCell<Vec<String>>,
         client: bool,
     }
@@ -580,7 +580,7 @@ fn block_aliases_keep_the_original_item_in_placement_context() {
         fn is_loaded(&self, _: BlockPos) -> bool {
             true
         }
-        fn random(&mut self) -> &mut LegacyRandom {
+        fn random(&mut self) -> &mut LevelRandom {
             &mut self.random
         }
         fn game_time(&self) -> i64 {
@@ -606,7 +606,7 @@ fn block_aliases_keep_the_original_item_in_placement_context() {
         let mut level = Level {
             air: facts.air,
             blocks: HashMap::new(),
-            random: LegacyRandom::new(1),
+            random: LevelRandom::for_level(LegacyRandom::new(1)),
             asked: RefCell::default(),
             client,
         };
@@ -3078,7 +3078,7 @@ fn shapes_reject_unknown_or_missing_template_values() {
 fn connecting_blocks_and_vanilla_fences_use_content_tags() {
     use std::collections::HashMap;
     use sunrise_core::position::BlockPos;
-    use sunrise_core::random::LegacyRandom;
+    use sunrise_core::random::{LegacyRandom, LevelRandom};
     use sunrise_world::level::{Behaviours, LevelAccess, Ticks};
 
     let Some(base) = prepared() else {
@@ -3150,7 +3150,7 @@ fn connecting_blocks_and_vanilla_fences_use_content_tags() {
     struct Level {
         blocks: HashMap<BlockPos, BlockStateId>,
         air: BlockStateId,
-        random: LegacyRandom,
+        random: LevelRandom,
     }
     impl sunrise_world::level::BlockEntityNeighbors for Level {}
     impl LevelAccess for Level {
@@ -3163,7 +3163,7 @@ fn connecting_blocks_and_vanilla_fences_use_content_tags() {
         fn is_loaded(&self, _pos: BlockPos) -> bool {
             true
         }
-        fn random(&mut self) -> &mut LegacyRandom {
+        fn random(&mut self) -> &mut LevelRandom {
             &mut self.random
         }
         fn game_time(&self) -> i64 {
@@ -3174,7 +3174,7 @@ fn connecting_blocks_and_vanilla_fences_use_content_tags() {
     let mut level = Level {
         blocks: HashMap::new(),
         air,
-        random: LegacyRandom::new(1),
+        random: LevelRandom::for_level(LegacyRandom::new(1)),
     };
     let mut ticks = Ticks::new(0);
     ticks
@@ -3314,7 +3314,7 @@ fn an_old_chunks_saved_village_comes_back_with_its_pieces() {
     let Some(Tag::Compound(saved)) = original.save() else {
         panic!("the village saves");
     };
-    let Some(Tag::List(children)) = saved.get(&"Children".into()).cloned() else {
+    let Some(Tag::List(children)) = saved.get_str("Children").cloned() else {
         panic!("Children");
     };
     let bounds = original

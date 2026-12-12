@@ -156,7 +156,7 @@ pub trait Notes {
   is. `host.players().acting_player()` returns the acting player handle;
   `host.commands().run_command` runs a command as the server's console (level 4, no output), so `execute in <dimension> run tp
   <player> <x> <y> <z>` moves a player across levels; `PlayerRef::action_bar` tells a player why, even inside their own
-  hook; and the handles `host.players().server_players()` lists expose health through `player.entity().living(host)`.
+  hook; and the handles `host.players().server_players()` lists expose health through `player.body(host)?.entity().living(host)`.
 
 - What a server mod needs to keep the world itself out of guarded land. `block_spread` hears a
   fluid flow or fire spread into a block, `native_piston_pre` a piston's push or pull, `explosion_detonate` the

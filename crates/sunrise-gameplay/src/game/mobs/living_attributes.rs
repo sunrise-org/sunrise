@@ -3,13 +3,14 @@
 //! `sunrise_client::living_attributes`.
 use super::commands::Target;
 use crate::game::ServerGame;
+use crate::game::server_side::creatures_server::borrowed_tick::lend_mob_synced;
 use std::convert::Infallible;
 use std::sync::Arc;
 use sunrise_core::equipment_slot::EquipmentSlot;
 use sunrise_items::items::Items;
 use sunrise_sim::living_attributes::{ModifierChanges, ModifierSnapshot};
 use sunrise_sim::mobs::{
-    Mob,
+    Mob, MobSyncedWork,
     finalize::{self, Attr, Op, equipment_attribute_seed as equipment_seed},
 };
 use sunrise_world::attributes::{
@@ -34,7 +35,7 @@ pub(in crate::game::server_side) fn collect_equipment(
         |slot| finalize::equipment_slot(m, slot),
         || equipment_seed(m),
     );
-    warn_failed(m.core.id, &m.kind.id, result);
+    warn_failed(None, &m.kind.id, result);
     m.extra.live = live;
 }
 
@@ -49,7 +50,7 @@ pub(in crate::game::server_side) fn modifier_invalidation_undo(
     {
         Ok(undo) => undo,
         Err(error) => {
-            warn_failed(mob.core.id, &mob.kind.id, Err(error));
+            warn_failed(None, &mob.kind.id, Err(error));
             None
         }
     }
@@ -62,7 +63,7 @@ pub(in crate::game::server_side) fn undo_mob_modifiers(
 ) {
     let mut live = std::mem::take(&mut m.extra.live);
     let result = live.undo_modifier_changes(catalog, &m.kind.id, changes, || equipment_seed(m));
-    warn_failed(m.core.id, &m.kind.id, result);
+    warn_failed(None, &m.kind.id, result);
     m.extra.live = live;
 }
 
@@ -75,10 +76,15 @@ fn own_attribute(m: &Mob, name: &str) -> Option<Attr> {
 
 /// `write` on one of the mob's own attributes; a lower max health cuts its
 /// health (`LivingEntity.onAttributeUpdated`).
-fn write_own_attribute(m: &mut Mob, a: Attr, write: AttributeWrite) -> bool {
+fn write_own_attribute(
+    m: &mut Mob,
+    synced: &mut MobSyncedWork,
+    a: Attr,
+    write: AttributeWrite,
+) -> bool {
     let done = write.apply_to_mob(m, a);
-    if a == Attr::MaxHealth && m.health > m.attrs.max_health {
-        m.health = m.attrs.max_health;
+    if a == Attr::MaxHealth && synced.health() > m.attrs.max_health {
+        synced.set_health(m.attrs.max_health);
         m.needs_sync = true;
     }
     done
@@ -94,10 +100,11 @@ pub(in crate::game::server_side) fn write_unspawned_attribute(
     catalog: &Arc<Catalog>,
     items: &Items,
     m: &mut Mob,
+    synced: &mut MobSyncedWork,
     name: &str,
     write: AttributeWrite,
 ) -> Option<bool> {
-    let done = write_own_attribute(m, own_attribute(m, name)?, write);
+    let done = write_own_attribute(m, synced, own_attribute(m, name)?, write);
     collect_equipment(catalog, items, m);
     Some(done)
 }
@@ -108,69 +115,72 @@ impl ServerGame<'_> {
     /// an earlier listener's writes to a later slot are visible this tick.
     pub fn detect_mob_equipment_updates(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
-        join: sunrise_sim::join_seq::JoinSeq,
         first: EquipmentSlot,
     ) {
         let mut deltas = sunrise_sim::living_attributes::EquipmentDeltas::default();
         for &slot in &EquipmentSlot::ALL[first as usize..] {
-            let Some(i) = self
-                .common
-                .mob_index
-                .find(&self.common.entities.mobs, id)
-                .filter(|&i| {
-                    self.common.entities.mobs[i].core.join == join
-                        && !self.common.entities.mobs[i].removed
-                })
-            else {
+            let Some(m) = self.live_mob(lp, id) else {
                 return;
             };
-            let Some(change) =
-                finalize::changed_equipment_slot(&self.common.entities.mobs[i], slot)
-            else {
+            let Some(change) = finalize::changed_equipment_slot(m, slot) else {
                 continue;
             };
             let current = change.current.map(|read| read.project().into_owned());
             if let Some(epoch) = self.living_equipment_notify_epoch() {
                 let previous = change.previous.cloned();
-                let living = mod_api::LivingRef::new(mod_api::EntityRef::new(epoch, id));
-                self.dispatch_living_equipment_change(
-                    living,
-                    slot,
-                    previous.as_ref(),
-                    current.as_ref(),
-                );
+                if let Some(entity) = mod_api::EntityId::new(id) {
+                    let entity =
+                        mod_api::EntityRef::new(epoch, entity, mod_api::Incarnation::ENTITY);
+                    let living = mod_api::LivingRef::new(entity);
+                    self.dispatch_living_equipment_change(
+                        lp,
+                        living,
+                        slot,
+                        previous.as_ref(),
+                        current.as_ref(),
+                    );
+                }
             }
             deltas.set(slot, current);
         }
-        if let Some(i) = self
-            .common
-            .mob_index
-            .find(&self.common.entities.mobs, id)
-            .filter(|&i| {
-                self.common.entities.mobs[i].core.join == join
-                    && !self.common.entities.mobs[i].removed
-            })
-        {
+        if self.live_mob(lp, id).is_some() {
             let catalog = self.common.motion.attributes().clone();
             let items = server_world_items!(self);
-            finalize::finish_equipment_tick(
-                &mut self.common.entities.mobs[i],
-                &catalog,
-                items,
-                deltas,
-            );
+            let base = self.mob_and_base(lp, id).map(|(_, _, base)| *base);
+            let key = self.mob_key_by_id(lp, id);
+            if let (Some(base), Some(m)) =
+                (base, key.and_then(|k| lp.common.lv.bodies.mobs.get_mut(k)))
+            {
+                finalize::finish_equipment_tick(m, &base, &catalog, items, deltas);
+            }
         }
     }
 
+    /// The mob with wire id `id` unless it is removed.
+    fn live_mob<'l>(
+        &self,
+        lp: &'l crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> Option<&'l Mob> {
+        self.mob_and_base(lp, id)
+            .filter(|(_, m, base)| !m.removed && !base.is_removed())
+            .map(|(_, m, _)| m)
+    }
+
     /// Attribute upkeep for the separately simulated stands and dragon.
-    pub fn refresh_stand_and_dragon_equipment_attributes(&mut self) {
+    pub fn refresh_stand_and_dragon_equipment_attributes(
+        &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         if !self.common.is_logical_server() {
             return;
         }
         let catalog = self.common.motion.attributes().clone();
         let items = server_world_items!(self);
-        for a in self.common.entities.armor_stands.iter_mut() {
+        let lv = &mut lp.common.lv;
+        for (key, a) in lv.bodies.armor_stands.iter_mut() {
             if a.equipment.is_empty() && !a.live.has_worn() {
                 continue;
             }
@@ -181,11 +191,13 @@ impl ServerGame<'_> {
                 items,
                 Vec::new,
             );
-            warn_failed(a.core.id, "minecraft:armor_stand", changed);
+            let id = lv.store.base(key).map(|b| b.id.get());
+            warn_failed(id, "minecraft:armor_stand", changed);
         }
-        if let Some(d) = self.common.entities.dragon.as_mut()
-            && !(d.equipment.is_empty() && !d.live.has_worn())
-        {
+        for (key, d) in lv.bodies.dragons.iter_mut() {
+            if d.equipment.is_empty() && !d.live.has_worn() {
+                continue;
+            }
             let changed = d.live.collect_equipment_changes(
                 &catalog,
                 "minecraft:ender_dragon",
@@ -193,7 +205,8 @@ impl ServerGame<'_> {
                 items,
                 Vec::new,
             );
-            warn_failed(d.id, "minecraft:ender_dragon", changed);
+            let id = lv.store.base(key).map(|b| b.id.get());
+            warn_failed(id, "minecraft:ender_dragon", changed);
         }
     }
 
@@ -201,24 +214,21 @@ impl ServerGame<'_> {
     /// The non-transactional paths never read or allocate a modifier snapshot.
     pub(in crate::game::server_side) fn snapshot_mob_modifiers(
         &self,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
     ) -> Option<ModifierSnapshot> {
         if self.common.transactions.is_empty() {
             return None;
         }
-        let mob = self
-            .common
-            .entities
-            .mobs
-            .iter()
-            .find(|m| m.core.id == id && !m.removed)?;
-        snapshot(self.common.motion.attributes(), mob)
+        let mob = self.live_mob(lp, id)?;
+        snapshot(self.common.motion.attributes(), id, mob)
     }
 
     /// Refresh equipment immediately, keeping the live diff if the caller took
     /// a transaction snapshot. The ordinary tick remains the other writers' safety net.
     pub(in crate::game::server_side) fn collect_mob_equipment_attributes(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         id: u32,
         before: Option<ModifierSnapshot>,
     ) {
@@ -227,29 +237,29 @@ impl ServerGame<'_> {
         }
         let catalog = self.common.motion.attributes().clone();
         let items = server_world_items!(self);
+        if self.live_mob(lp, id).is_none() {
+            return;
+        }
         let Some(m) = self
-            .common
-            .entities
-            .mobs
-            .iter_mut()
-            .find(|m| m.core.id == id && !m.removed)
+            .mob_key_by_id(lp, id)
+            .and_then(|key| lp.common.lv.bodies.mobs.get_mut(key))
         else {
             return;
         };
         collect_equipment(&catalog, items, m);
         if let Some(before) = before
-            && let Some(after) = snapshot(&catalog, m)
+            && let Some(after) = snapshot(&catalog, id, m)
             && let Some(changes) = before.diff(&after)
         {
-            let dim = self.common.dim;
+            let level = sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
             self.common
                 .transactions
-                .journal_modifier_changes(dim, id, changes);
+                .journal_modifier_changes(level, id, changes);
         }
     }
 }
 
-fn snapshot(catalog: &Arc<Catalog>, mob: &Mob) -> Option<ModifierSnapshot> {
+fn snapshot(catalog: &Arc<Catalog>, id: u32, mob: &Mob) -> Option<ModifierSnapshot> {
     match mob
         .extra
         .live
@@ -257,17 +267,19 @@ fn snapshot(catalog: &Arc<Catalog>, mob: &Mob) -> Option<ModifierSnapshot> {
     {
         Ok(snapshot) => Some(snapshot),
         Err(error) => {
-            warn_failed(mob.core.id, &mob.kind.id, Err(error));
+            warn_failed(Some(id), &mob.kind.id, Err(error));
             None
         }
     }
 }
 
-/// An item modifier the map refused (a bad modifier id) is logged, naming the
-/// entity, instead of being lost.
-fn warn_failed(id: u32, kind: &str, result: sunrise_game_data::Result<()>) {
+/// An item modifier the map refused (a bad modifier id) is logged, not lost.
+fn warn_failed(id: Option<u32>, kind: &str, result: sunrise_game_data::Result<()>) {
     if let Err(error) = result {
-        log::warn!("equipment attributes of {kind} {id}: {error}");
+        match id {
+            Some(id) => log::warn!("equipment attributes of {kind} {id}: {error}"),
+            None => log::warn!("equipment attributes of {kind}: {error}"),
+        }
     }
 }
 
@@ -434,12 +446,13 @@ impl ServerGame<'_> {
     /// finds the id taken or a remove finds none.
     pub fn write_attribute(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
     ) -> Option<bool> {
         let before = match t {
-            Target::Mob(id) => self.snapshot_mob_modifiers(id),
+            Target::Mob(id) => self.snapshot_mob_modifiers(lp, id),
             _ => None,
         };
         let explicit = if self.common.transactions.is_empty() || !matches!(t, Target::Mob(_)) {
@@ -447,7 +460,7 @@ impl ServerGame<'_> {
         } else {
             write.transient_record().map(|(id, _)| id.to_owned())
         };
-        let done = self.apply_attribute_write(t, name, write)?;
+        let done = self.apply_attribute_write(lp, t, name, write)?;
         // A finalize write drops the mob's live map (its seed changed), which
         // takes the equipment's modifiers with it: collect them again at
         // once, so the next read — a hit's armor, the attribute sync — sees
@@ -458,31 +471,34 @@ impl ServerGame<'_> {
             // after it, even when both steps write the same modifier key.
             let after_write = before
                 .as_ref()
-                .and_then(|_| self.snapshot_mob_modifiers(id));
+                .and_then(|_| self.snapshot_mob_modifiers(lp, id));
             if let (Some(before), Some(after)) = (before.as_ref(), after_write.as_ref())
                 && let Some(changes) = before.diff(after)
             {
-                let dim = self.common.dim;
+                let level =
+                    sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
                 self.common
                     .transactions
-                    .journal_modifier_changes(dim, id, changes);
+                    .journal_modifier_changes(level, id, changes);
             }
             if done && let Some(modifier) = explicit {
                 // The explicit write persists through abort. Earlier entries
                 // for that row must not undo it; the subsequent refresh,
                 // however, is journaled against the newly written value.
-                let dim = self.common.dim;
+                let level =
+                    sunrise_gameplay_common::game::transactions::LevelKey::of(&lp.common.lv);
                 self.common
                     .transactions
-                    .keep_explicit_modifier_write(dim, id, name, &modifier);
+                    .keep_explicit_modifier_write(level, id, name, &modifier);
             }
-            self.collect_mob_equipment_attributes(id, after_write);
+            self.collect_mob_equipment_attributes(lp, id, after_write);
         }
         Some(done)
     }
 
     fn apply_attribute_write(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
@@ -490,13 +506,13 @@ impl ServerGame<'_> {
         let catalog = self.common.motion.attributes().clone();
         let id = catalog.id(name)?;
         let default = match write {
-            AttributeWrite::ResetBase => catalog.default_base(&self.target_type(t), id)?,
+            AttributeWrite::ResetBase => catalog.default_base(&self.target_type(lp, t), id)?,
             _ => 0.0,
         };
         match t {
             Target::Player | Target::Guest(_) => self
-                .for_player(t, |g| {
-                    let live = &mut g.player.as_mut()?.attributes;
+                .for_player(lp, t, |_g, lp| {
+                    let live = &mut lp.common.pl.player.as_mut()?.attributes;
                     let handle = live.get_instance(Some(live.key(name)?)).ok()??;
                     live.edit(&handle, |value, observer| {
                         write.apply(value, observer, default)
@@ -505,17 +521,16 @@ impl ServerGame<'_> {
                 })
                 .flatten(),
             Target::Mob(mob) => {
-                if self.sulfur_archetype_attribute(t, name) {
-                    let done = self.write_generic_attribute(t, name, id, write.clone(), default)?;
+                if self.sulfur_archetype_attribute(lp, t, name) {
+                    let done =
+                        self.write_generic_attribute(lp, t, name, id, write.clone(), default)?;
                     // The body's map owns the command value, while bodiless physics
                     // reads the base and permanent modifiers from finalize's cache.
                     if done && name == "minecraft:knockback_resistance" {
-                        let m = self
-                            .common
-                            .entities
-                            .mobs
-                            .iter_mut()
-                            .find(|m| m.core.id == mob && !m.removed)?;
+                        self.live_mob(lp, mob)?;
+                        let key = self.mob_key_by_id(lp, mob)?;
+                        let mut synced = lend_mob_synced(&lp.common.lv.store, key)?;
+                        let m = lp.common.lv.bodies.mobs.get_mut(key)?;
                         // Admission belongs to the body's map. Its archetype changes can
                         // remove an ID without touching finalize's mirror, so an accepted
                         // add replaces any stale copy there rather than being refused twice.
@@ -531,35 +546,37 @@ impl ServerGame<'_> {
                             },
                             other => other,
                         };
-                        write_own_attribute(m, Attr::KnockbackResistance, mirror);
+                        write_own_attribute(m, &mut synced, Attr::KnockbackResistance, mirror);
+                        self.write_back_mob(lp, key, Some(&synced));
                     }
                     return Some(done);
                 }
-                let m = self
-                    .common
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == mob && !m.removed)?;
+                self.live_mob(lp, mob)?;
+                let key = self.mob_key_by_id(lp, mob)?;
+                let m = lp.common.lv.bodies.mobs.get_mut(key)?;
                 if let Some(a) = own_attribute(m, name) {
-                    return Some(write_own_attribute(m, a, write));
+                    let mut synced = lend_mob_synced(&lp.common.lv.store, key)?;
+                    let done = write_own_attribute(m, &mut synced, a, write);
+                    self.write_back_mob(lp, key, Some(&synced));
+                    return Some(done);
                 }
-                self.write_generic_attribute(t, name, id, write, default)
+                self.write_generic_attribute(lp, t, name, id, write, default)
             }
-            Target::Stand(_) => self.write_generic_attribute(t, name, id, write, default),
+            Target::Stand(_) => self.write_generic_attribute(lp, t, name, id, write, default),
             _ => None,
         }
     }
 
     fn write_generic_attribute(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         id: AttributeId,
         write: AttributeWrite,
         default: f64,
     ) -> Option<bool> {
-        let map = self.generic_attributes(t)?;
+        let map = self.generic_attributes(lp, t)?;
         if !map.has(id) {
             return None;
         }
@@ -569,17 +586,26 @@ impl ServerGame<'_> {
             })?
             .ok()?;
         if done {
-            self.write_live_attributes(t, name, write, default);
+            self.write_live_attributes(lp, t, name, write, default);
             // `onAttributeUpdated(SCALE)`: the mob's dimensions follow.
             if name == "minecraft:scale"
                 && let Target::Mob(id) = t
-                && let Some(m) = self
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id && !m.removed)
+                && let Some((key, pos)) = self
+                    .mob_and_base(lp, id)
+                    .filter(|(_, m, base)| !m.removed && !base.is_removed())
+                    .map(|(key, _, base)| (key, base.position()))
+                && let Some(m) = lp.common.lv.bodies.mobs.get_mut(key)
             {
                 sunrise_sim::mobs::finalize::scale_changed(m);
+                let (width, height, eye) = m.dims();
+                let bounds = m.bounds_at(pos);
+                self.edit_server(lp).set_bounds(
+                    sunrise_sim::store::occupant::ServerOccupant::Entity(key),
+                    width as f32,
+                    height as f32,
+                    eye as f32,
+                    bounds,
+                );
             }
         }
         Some(done)
@@ -590,6 +616,7 @@ impl ServerGame<'_> {
     /// to its own list, so a rebuilt map has them again.
     fn write_live_attributes(
         &mut self,
+        lp: &mut crate::game::server_side::ServerTurn,
         t: Target,
         name: &str,
         write: AttributeWrite,
@@ -598,13 +625,10 @@ impl ServerGame<'_> {
         let catalog = self.common.motion.attributes().clone();
         let (live, entity, seed) = match t {
             Target::Mob(id) => {
-                let Some(m) = self
-                    .common
-                    .entities
-                    .mobs
-                    .iter_mut()
-                    .find(|m| m.core.id == id && !m.removed)
-                else {
+                if self.live_mob(lp, id).is_none() {
+                    return;
+                }
+                let Some(m) = self.mob_object_mut(lp, id) else {
                     return;
                 };
                 // The seed is only read when the map is not built yet.
@@ -619,12 +643,11 @@ impl ServerGame<'_> {
                 (&mut m.extra.live, m.kind.id.clone(), seed)
             }
             Target::Stand(id) => {
-                let Some(a) = self
-                    .common
-                    .entities
-                    .armor_stands
-                    .iter_mut()
-                    .find(|a| a.core.id == id)
+                let lv = &mut lp.common.lv;
+                let Some(a) = mod_api::EntityId::new(id)
+                    .and_then(|id| lv.store.by_id(id))
+                    .and_then(|occupant| occupant.entity_key())
+                    .and_then(|key| lv.bodies.armor_stands.get_mut(key))
                 else {
                     return;
                 };
@@ -651,44 +674,100 @@ impl ServerGame<'_> {
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod tests {
-    use sunrise_core::geometry::Vec3;
+    use sunrise_core::geometry::{Aabb, Vec3};
+    use sunrise_gameplay_common::game::SideGame as _;
     use sunrise_gameplay_common::game::native_entity_refs_common::NativeEntityRefsCommonGameExt1 as _;
+    use sunrise_sim::store::{
+        base::{DEFAULT_MAX_AIR, EntityBase},
+        cold::ColdBase,
+        entity_store::FamilyBody,
+        key::EntityKey,
+    };
     use sunrise_sim::{entities::ArmorStand, mobs::Mob};
 
     /// A zombie, an armor stand and the dragon, ids 12, 13 and 14.
-    pub fn spawn(game: &mut crate::game::ServerGame<'_>) {
+    pub fn spawn(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+    ) {
         let zombie = game
             .res
             .mob_types()
             .get("minecraft:zombie")
             .unwrap()
             .clone();
-        game.entities
-            .mobs
-            .push(Mob::new(12, zombie, Vec3::ZERO, 0.0));
-        game.entities
-            .armor_stands
-            .push(ArmorStand::new(13, Vec3::ZERO, 0.0));
-        let mut dragon =
-            sunrise_gameplay_common::game::dragon_common::Dragon::new(Vec3::ZERO, 0.0, 0);
-        dragon.id = 14;
-        game.entities.dragon.replace(dragon);
+        let new = crate::game::ServerGame::unadmitted_mob(
+            12,
+            [0, 0, 0, 12],
+            Vec3::ZERO,
+            Mob::new(zombie, 0.0),
+        )
+        .unwrap();
+        game.admit_new_mob(lp, new.base, new.cold, new.mob);
+        let stand = ArmorStand::new(Vec3::ZERO, 0.0);
+        admit(game, lp, 13, "minecraft:armor_stand", |bodies, key| {
+            bodies.armor_stands.insert(key, stand);
+        });
+        let dragon = sunrise_gameplay_common::game::dragon_common::Dragon::new(
+            Vec3::ZERO,
+            0.0,
+            sunrise_level::random_source::fresh_entity_random(),
+        );
+        admit(game, lp, 14, "minecraft:ender_dragon", |bodies, key| {
+            bodies.dragons.insert(key, dragon);
+        });
+    }
+
+    fn admit(
+        game: &mut crate::game::ServerGame<'_>,
+        lp: &mut crate::game::server_side::ServerTurn,
+        id: u32,
+        kind: &str,
+        insert: impl FnOnce(&mut sunrise_gameplay_common::game::resident_state::LevelBodies, EntityKey),
+    ) {
+        let kind = mod_api::__private::resolved_entity_type_key(kind).unwrap();
+        let base = EntityBase::new(
+            mod_api::EntityId::new(id).unwrap(),
+            kind,
+            [0, 0, 0, id as i32],
+            Vec3::ZERO,
+            DEFAULT_MAX_AIR,
+        );
+        let bounds = Aabb::new(Vec3::ZERO, Vec3::new(1.0, 1.0, 1.0));
+        crate::game::server_side::entity_io::admit_loaded_body(
+            game,
+            lp,
+            base,
+            ColdBase::new(),
+            bounds,
+            FamilyBody::for_kind(kind),
+            &[],
+            true,
+            insert,
+        )
+        .unwrap();
     }
 
     pub fn read(
         game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
         id: u32,
         name: &str,
     ) -> (Option<f64>, Option<f64>) {
-        let living = game.living(game.entity(id).unwrap()).unwrap();
+        let living = game.living(lp, game.entity(lp, id).unwrap()).unwrap();
+        let at = game.at_ref(lp);
         (
-            living.attribute_value(game, name),
-            living.attribute_base(game, name),
+            living.attribute_value(&at, name),
+            living.attribute_base(&at, name),
         )
     }
 
-    pub fn living(game: &crate::game::ServerGame<'_>, id: u32) -> mod_api::LivingRef {
-        game.living(game.entity(id).unwrap()).unwrap()
+    pub fn living(
+        game: &crate::game::ServerGame<'_>,
+        lp: &crate::game::server_side::ServerTurn,
+        id: u32,
+    ) -> mod_api::LivingRef {
+        game.living(lp, game.entity(lp, id).unwrap()).unwrap()
     }
 }
 

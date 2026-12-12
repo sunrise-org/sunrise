@@ -1,0 +1,19 @@
+# The daily tests of sunrise-gameplay: each is #[ignore = "daily"] in its source and runs once a day in the daily run,
+# where it must pass (README.md). Rows: PACKAGE TEST TARGET daily REASON, sorted; tools/ci/move_to_daily.py writes them.
+sunrise-gameplay game::server_side::block_entity_ticks::pr2_ticker_loan_proof::a_ticker_pass_parks_for_a_resident_callback_between_two_loaned_stretches lib daily resources
+sunrise-gameplay game::server_side::creatures_server::borrowed_tick::turn_tests::a_despawned_mob_is_gone_from_both_spatial_reads_in_the_same_walk lib daily resources
+sunrise-gameplay game::server_side::creatures_server::borrowed_tick::turn_tests::a_size_change_inside_a_turn_moves_the_box_when_the_turn_returns lib daily resources
+sunrise-gameplay game::server_side::creatures_server::borrowed_tick::turn_tests::a_synced_write_outside_a_turn_reaches_the_wire_without_a_tick lib daily resources
+sunrise-gameplay game::server_side::item_entity_spawn_server::tests::an_item_whose_uuid_a_player_holds_is_refused_without_a_panic lib daily resources
+sunrise-gameplay game::server_side::lan::sources_tests::a_sulfur_cube_sends_its_fuse_at_19_and_from_bucket_at_20 lib daily resources
+sunrise-gameplay game::server_side::natural_spawning::tests::natural_admission_refuses_a_uuid_a_player_holds_without_a_panic lib daily child-process
+sunrise-gameplay game::server_side::p1_p3_p9_server::tests::level_loan_scope_parks_resumes_and_finishes_on_its_level lib daily resources
+sunrise-gameplay game::server_side::scoreboard::team_tests::teams_view_borrows_without_allocating_and_answers_a_team_change_live lib daily resources
+sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::initial_shutdown_turn_entry_refusal_retains_server_until_recovery lib daily resources
+sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::initial_shutdown_turn_rest_fault_retains_server_until_recovery lib daily resources
+sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::integrated_handoff_catches_unwind_and_recovers_retained_shutdown lib daily resources
+sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::resume_shutdown_panic_retains_server_and_continuation_until_recovery lib daily resources
+sunrise-gameplay game::server_side::server_lifecycle::interrupted_turn_tests::stalled_shutdown_holds_world_session_until_pin_releases_and_resume_completes lib daily resources
+sunrise-gameplay game::server_side::spill::loot_context_tests::weather_check_through_the_game_roll_picks_the_vanilla_drop lib daily child-process
+sunrise-gameplay game::server_side::vehicle_teleport::tests::carried_general_rider_keeps_base_and_row_angles_across_two_rotated_teleports lib daily resources
+sunrise-gameplay game::server_side::zombie_villagers::tests::the_cure_moves_the_vehicle_and_the_first_passenger_to_the_villager lib daily resources

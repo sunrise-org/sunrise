@@ -1,8 +1,8 @@
 //! Server worldgen tables published atomically at world open and `/reload`: resolved Parts, block-state index, merged block tags, and worldgen context.
 use super::api_values::block_state::Index;
 use std::cell::{Cell, RefCell};
-use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, PoisonError, RwLock};
+use sunrise_core::fast_hash::{FxHashMap, FxHashSet};
 use sunrise_core::identifier::validate as validate_identifier;
 use sunrise_level::api_context::WorldgenReader;
 use sunrise_world::native_load_context::WorldgenContext;
@@ -10,17 +10,24 @@ use sunrise_world::registry::BlockRegistry;
 
 /// Pre-indexed block tags (`namespace:path` and default-namespace `path`) so lookups never allocate.
 pub struct BlockTagTables {
-    qualified: HashMap<Box<str>, Arc<HashSet<String>>>,
-    minecraft_paths: HashMap<Box<str>, Arc<HashSet<String>>>,
+    qualified: FxHashMap<Box<str>, Arc<FxHashSet<String>>>, // LOOKUP
+    minecraft_paths: FxHashMap<Box<str>, Arc<FxHashSet<String>>>, // LOOKUP
 }
 
 impl BlockTagTables {
     /// Build borrowed lookup maps for qualified and `minecraft:` default-namespace tag reads.
-    pub(crate) fn from_map(tags: &HashMap<String, HashSet<String>>) -> Self {
-        let mut qualified = HashMap::with_capacity(tags.len());
-        let mut minecraft_paths = HashMap::new();
+    pub(crate) fn from_map<'a, M, S>(tags: M) -> Self
+    where
+        M: IntoIterator<Item = (&'a String, S)>,
+        M::IntoIter: ExactSizeIterator,
+        S: IntoIterator<Item = &'a String>,
+    {
+        let tags = tags.into_iter();
+        let mut qualified = FxHashMap::with_capacity_and_hasher(tags.len(), Default::default()); // LOOKUP
+        let mut minecraft_paths = FxHashMap::default(); // LOOKUP
         for (tag, members) in tags {
-            let members = Arc::new(members.clone());
+            // LOOKUP
+            let members = Arc::new(members.into_iter().cloned().collect::<FxHashSet<_>>()); // ORDER-FREE: collected into a set
             if let Some(path) = tag.strip_prefix("minecraft:") {
                 minecraft_paths.insert(path.into(), Arc::clone(&members));
             }
@@ -195,7 +202,7 @@ mod tests {
     use super::*;
     use crate::game::api_values::block_state;
     use mod_api::{BlockKey, WorldgenHost};
-    use std::collections::BTreeMap;
+    use std::collections::{BTreeMap, HashMap, HashSet};
     use sunrise_items::items::{Items, TagRegistry};
     use sunrise_world::native_load_context::{DataLoadOrigin, LoadContext, LoadInputs};
 

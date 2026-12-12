@@ -109,6 +109,152 @@ pub(crate) struct HostRoute {
     pub(crate) kind: RouteKind,
     pub(crate) owner: String,
     pub(crate) borrow: Borrow,
+    /// The callee only decides whether the view is lent (`()` for the view); the forwarder lends `self`.
+    #[serde(default)]
+    pub(crate) view: bool,
+}
+
+thread_local! {
+    /// The repository root while forwarders are written: where the game's signatures are read from.
+    static FORWARD_ROOT: std::cell::RefCell<Option<std::path::PathBuf>> = const { std::cell::RefCell::new(None) };
+    static LP_METHODS: std::cell::RefCell<std::collections::BTreeMap<GameplayPackage, std::collections::HashMap<String, bool>>> = const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// The crates a package's methods can be defined in: its own and the common one below it.
+fn lp_source_crates(package: GameplayPackage) -> &'static [&'static str] {
+    match package {
+        GameplayPackage::Common => &["sunrise-gameplay-common"],
+        GameplayPackage::Server => &["sunrise-gameplay", "sunrise-gameplay-common"],
+        GameplayPackage::Client => &["sunrise-client-gameplay", "sunrise-gameplay-common"],
+    }
+}
+
+/// Whether a package's game method takes the turn as `lp`, and mutably, read from its own crates, not the other side's.
+pub(crate) fn takes_lp(package: GameplayPackage, method: &str) -> Option<bool> {
+    LP_METHODS.with(|cell| {
+        if !cell.borrow().contains_key(&package) {
+            let mut found = std::collections::HashMap::new();
+            if let Some(root) = FORWARD_ROOT.with(|r| r.borrow().clone()) {
+                for krate in lp_source_crates(package) {
+                    let mut stack = vec![root.join("crates").join(krate).join("src")];
+                    while let Some(dir) = stack.pop() {
+                        let Ok(entries) = std::fs::read_dir(&dir) else {
+                            continue;
+                        };
+                        for entry in entries.flatten() {
+                            let path = entry.path();
+                            if path.is_dir() {
+                                stack.push(path);
+                            } else if path.extension().is_some_and(|e| e == "rs")
+                                && let Ok(text) = std::fs::read_to_string(&path)
+                            {
+                                scan_lp(&text, &mut found);
+                            }
+                        }
+                    }
+                }
+            }
+            cell.borrow_mut().insert(package, found);
+        }
+        cell.borrow()
+            .get(&package)
+            .and_then(|map| map.get(method).copied())
+    })
+}
+
+fn scan_lp(text: &str, found: &mut std::collections::HashMap<String, bool>) {
+    let bytes = text.as_bytes();
+    let mut at = 0;
+    while let Some(i) = text[at..].find("fn ") {
+        let start = at + i + 3;
+        at = start;
+        if start > 3 && (bytes[start - 4].is_ascii_alphanumeric() || bytes[start - 4] == b'_') {
+            continue;
+        }
+        let name_end = text[start..]
+            .find(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .map_or(text.len(), |n| start + n);
+        let name = &text[start..name_end];
+        let Some(open) = text[name_end..].find('(').map(|n| name_end + n) else {
+            continue;
+        };
+        if text[name_end..open].contains(['{', ';']) {
+            continue;
+        }
+        let mut depth = 0;
+        let mut close = open;
+        for (n, c) in text[open..].char_indices() {
+            match c {
+                '(' => depth += 1,
+                ')' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        close = open + n;
+                        break;
+                    }
+                }
+                _ => {}
+            }
+        }
+        let params = &text[open..close];
+        let owner = enclosing_owner(text, start);
+        let lp_mutable = |after: &str| {
+            let ty = after.split(',').next().unwrap_or(after).trim();
+            ty.strip_prefix('&').map(|rest| {
+                let rest = rest.trim_start();
+                rest.starts_with("mut ") || (rest.starts_with('\'') && ty.contains("mut "))
+            })
+        };
+        if let Some(p) = params.find("lp:")
+            && !owner.is_empty()
+            && let Some(mutable) = lp_mutable(params[p + 3..].trim_start())
+        {
+            found.insert(format!("{owner}::{name}"), mutable);
+        }
+        let first_param = params[1..].split(',').next().unwrap_or("").trim();
+        if let Some(at_ty) = first_param.strip_prefix("at:")
+            && at_ty.contains("At")
+        {
+            found.insert(format!("at:{name}"), true);
+        }
+        if let Some(p) = params.find("lp:")
+            && let Some(mutable) = lp_mutable(params[p + 3..].trim_start())
+        {
+            let entry = found.entry(name.to_owned()).or_insert(false);
+            *entry |= mutable;
+        }
+    }
+}
+
+/// The name of the trait or type whose block holds the `fn` at `at`: its header is the last line before it that starts at column 0.
+fn enclosing_owner(text: &str, at: usize) -> String {
+    let head = &text[..at];
+    let mut pos = head.len();
+    while let Some(i) = head[..pos].rfind("\n") {
+        let line = &head[i + 1..pos];
+        let trimmed = line
+            .trim_start_matches("pub(crate) ")
+            .trim_start_matches("pub ");
+        if trimmed.starts_with("trait ") || trimmed.starts_with("impl") {
+            let words: Vec<&str> = trimmed
+                .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+                .filter(|w| !w.is_empty())
+                .collect();
+            let pick = if let Some(f) = words.iter().position(|w| *w == "for") {
+                words.get(f.wrapping_sub(1))
+            } else {
+                words.get(1)
+            };
+            return pick.map(|w| (*w).to_owned()).unwrap_or_default();
+        }
+        pos = i;
+    }
+    String::new()
+}
+
+pub(crate) fn set_forward_root(root: &Path) {
+    FORWARD_ROOT.with(|r| *r.borrow_mut() = Some(root.to_path_buf()));
+    LP_METHODS.with(|c| c.borrow_mut().clear());
 }
 
 impl HostRoute {
@@ -154,20 +300,48 @@ impl HostRoute {
                 "{method}: callee owner is outside the target's dependency graph"
             ));
         }
+        // The game's side answers through its view (`ServerAt`/`ClientAt`): `self.g` is the game and `self.lp` the turn.
+        let view = package != GameplayPackage::Common;
         let receiver = match (self.kind, self.borrow, package) {
             (_, Borrow::None, _) => None,
-            (RouteKind::Common, Borrow::Shared, p) if p != GameplayPackage::Common => {
-                Some("&self.common")
-            }
-            (RouteKind::Common, Borrow::Mutable, p) if p != GameplayPackage::Common => {
-                Some("&mut self.common")
-            }
+            (RouteKind::Common, Borrow::Shared, _) if view => Some("&self.g.common"),
+            (RouteKind::Common, Borrow::Mutable, _) if view => Some("&mut self.g.common"),
+            (_, Borrow::Shared, _) if view => Some("self.g"),
+            (_, Borrow::Mutable, _) if view => Some("&mut *self.g"),
             _ => Some("self"),
+        };
+        let by_view = view && takes_lp(package, &format!("at:{method}")).is_some();
+        let receiver = if by_view { Some("self") } else { receiver };
+        let owner_name = ty
+            .path
+            .segments
+            .last()
+            .map(|segment| segment.ident.to_string())
+            .unwrap_or_default();
+        let lp = match (
+            receiver,
+            view && !by_view,
+            takes_lp(package, &format!("{owner_name}::{method}"))
+                .or_else(|| takes_lp(package, method)),
+        ) {
+            (Some(_), true, Some(mutable)) => Some(match (self.kind, mutable) {
+                (RouteKind::Common, true) => "&mut self.lp.common",
+                (RouteKind::Common, false) => "&self.lp.common",
+                (_, true) => "&mut *self.lp",
+                (_, false) => "self.lp",
+            }),
+            _ => None,
         };
         let args = match (receiver, args.is_empty()) {
             (None, _) => args.to_owned(),
-            (Some(receiver), true) => receiver.to_owned(),
-            (Some(receiver), false) => format!("{receiver}, {args}"),
+            (Some(receiver), true) => match lp {
+                Some(lp) => format!("{receiver}, {lp}"),
+                None => receiver.to_owned(),
+            },
+            (Some(receiver), false) => match lp {
+                Some(lp) => format!("{receiver}, {lp}, {args}"),
+                None => format!("{receiver}, {args}"),
+            },
         };
         if trait_route {
             let game = package.game_type();
@@ -275,6 +449,7 @@ impl GameplayAudit {
 }
 
 pub fn audit_gameplay(root: &Path, out: &Path) -> Result<GameplayAudit, String> {
+    set_forward_root(root);
     let routing = Routing::load(root)?;
     let catalog = routing.catalog(root)?;
     let areas = crate::host::load(root)?;
@@ -298,6 +473,10 @@ pub(crate) fn generate_tracked(
     package: GameplayPackage,
     inputs: &mut crate::Inputs,
 ) -> Result<Vec<(&'static str, String)>, String> {
+    set_forward_root(root);
+    for krate in lp_source_crates(package) {
+        inputs.record_existing(root.join("crates").join(krate).join("src"));
+    }
     let routing = Routing::load_tracked(root, inputs)?;
     let catalog = routing.catalog_tracked(root, inputs)?;
     let areas = crate::host::load_tracked(root, inputs)?;
@@ -315,6 +494,7 @@ pub(crate) fn generate_tracked(
 }
 
 pub(crate) fn host_source(root: &Path, package: GameplayPackage) -> Result<String, String> {
+    set_forward_root(root);
     let routing = Routing::load(root)?;
     let areas = crate::host::load(root)?;
     let mut audit = GameplayAudit::default();

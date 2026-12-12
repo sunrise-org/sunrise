@@ -34,6 +34,7 @@ pub use sunrise_items::{
     blocks::Fluid,
     items::{ItemStack, Items},
 };
+use sunrise_level::fast_hash::{FxHashMap, FxHashSet};
 #[allow(unused_imports)]
 pub use sunrise_sim::{
     crafting::Recipes,
@@ -196,6 +197,81 @@ impl<T> Drop for RemainingActions<'_, T> {
     }
 }
 
+/// Cached raw registration predicates for server `MobWorld` construction.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct MobHookMask(u16);
+
+impl MobHookMask {
+    const MOB_HOOKS: u16 = 1 << 0;
+    const GOAL_HOST: u16 = 1 << 1;
+    const ANIMAL_TAME: u16 = 1 << 2;
+    const LIVING_DESTROY_BLOCK: u16 = 1 << 3;
+    const BABY_SPAWN: u16 = 1 << 4;
+
+    pub fn poll() -> Self {
+        let mut bits = 0u16;
+        if [
+            mod_api::HookId::EndermanAnger,
+            mod_api::HookId::GazeDisguise,
+            mod_api::HookId::EntityMobGriefing,
+            mod_api::HookId::LivingVisibility,
+            mod_api::HookId::LivingChangeTarget,
+        ]
+        .into_iter()
+        .any(mod_api::__private::listened)
+            || [
+                mod_api::HookId::CanEntityDestroy,
+                mod_api::HookId::BlockPathType,
+                mod_api::HookId::AdjacentBlockPathType,
+            ]
+            .into_iter()
+            .any(mod_api::__private::has_scoped_hook)
+        {
+            bits |= Self::MOB_HOOKS;
+        }
+        if [
+            mod_api::HookId::RegisterGoals,
+            mod_api::HookId::RegisterBehaviors,
+        ]
+        .into_iter()
+        .any(mod_api::__private::has_scoped_hook)
+            || mod_api::__private::listened(mod_api::HookId::LivingChangeTarget)
+        {
+            bits |= Self::GOAL_HOST;
+        }
+        if mod_api::__private::listened(mod_api::HookId::AnimalTame) {
+            bits |= Self::ANIMAL_TAME;
+        }
+        if mod_api::__private::listened(mod_api::HookId::LivingDestroyBlock) {
+            bits |= Self::LIVING_DESTROY_BLOCK;
+        }
+        if mod_api::__private::listened(mod_api::HookId::BabyEntitySpawn) {
+            bits |= Self::BABY_SPAWN;
+        }
+        Self(bits)
+    }
+
+    pub const fn mob_hooks(self) -> bool {
+        self.0 & Self::MOB_HOOKS != 0
+    }
+
+    pub const fn goal_host(self) -> bool {
+        self.0 & Self::GOAL_HOST != 0
+    }
+
+    pub const fn animal_tame(self) -> bool {
+        self.0 & Self::ANIMAL_TAME != 0
+    }
+
+    pub const fn living_destroy_block(self) -> bool {
+        self.0 & Self::LIVING_DESTROY_BLOCK != 0
+    }
+
+    pub const fn baby_spawn(self) -> bool {
+        self.0 & Self::BABY_SPAWN != 0
+    }
+}
+
 /// Mob-system state owned by the game.
 #[derive(Default)]
 pub struct Creatures {
@@ -209,35 +285,46 @@ pub struct Creatures {
     pub seen_buf: Vec<Seen>,
     /// Per-tick scratch retained between creature ticks.
     pub event_buf: Vec<MobEvent>,
-    pub keep_buf: Vec<bool>,
     pub seen_grid: sunrise_sim::mobs::seen_grid::SeenGrid,
-    pub seen_index: sunrise_level::fast_hash::FxHashMap<u32, u32>,
+    pub seen_index: FxHashMap<u32, u32>, // LOOKUP
     pub villager_slots_buf: Vec<u32>,
     pub solid_slots_buf: Vec<u32>,
-    pub pickable_projectile_targets: Vec<sunrise_sim::projectiles::TargetCandidate>,
     pub arrow_hit_scratch: sunrise_sim::entities::arrows::ArrowHitScratch,
-    /// For each arrow an entity hit in this projectile tick, the projectiles
-    /// that ticked after it and stayed, in order: a bounced one goes back
-    /// before the first still listed (`finish_arrow_hit`).
-    pub bounced_followers: Vec<(u32, Vec<u32>)>,
-    pub pending: std::collections::HashMap<&'static str, PendingMobBatch>,
+    pub pending: FxHashMap<&'static str, PendingMobBatch>, // LOOKUP
     /// The mobs whose own tick ran in the last `tick_creature_entities`:
     /// `ServerLevel.tick` ticks only the entities in entity-ticking range, so
     /// what the passes after the loop do for a mob's `aiStep`, goals or brain
     /// (pickups, item searches) is for these alone.
-    pub ticked: sunrise_level::fast_hash::FxHashSet<u32>,
+    pub ticked: FxHashSet<u32>, // LOOKUP
     pub deferred_hits: bool,
     /// The game time of the spear rows below, and for each attacker the latest contact
     /// whose `setLastHurtMob` was applied then. A player's row is delivered after the
     /// attacker's other rows, so an earlier contact never overwrites a later one.
-    pub(in crate::game) stab_memory: (i64, sunrise_level::fast_hash::FxHashMap<u32, usize>),
+    pub(in crate::game) stab_memory: (i64, FxHashMap<u32, usize>), // LOOKUP
     /// When each player last put a parrot on a shoulder (`timeEntitySatOnShoulder`).
-    pub shoulder_time: std::collections::HashMap<[i32; 4], i64>,
+    pub shoulder_time: FxHashMap<[i32; 4], i64>, // LOOKUP
     /// Each level's custom spawners, built when the level opens and dropped on unload.
-    pub custom_spawners: std::collections::HashMap<super::Dim, mod_api::__private::CustomSpawners>,
+    pub custom_spawners: FxHashMap<super::Dim, mod_api::__private::CustomSpawners>, // LOOKUP
     /// True while `ask_level_sound` is running `play_level_sound_at_*` listeners so sounds emitted
     /// from inside a listener are not re-dispatched to level-sound hooks.
     pub asking_level_sound: bool,
+    /// Cached raw mob-world hook subscription bits keyed by the active hook tables.
+    pub mob_hook_mask: std::cell::Cell<Option<(mod_api::__private::HookTableKey, MobHookMask)>>,
+}
+
+impl Creatures {
+    /// Returns the cached raw mob-world hook mask, recomputing when the active hook tables change.
+    pub fn mob_hook_mask(&self) -> MobHookMask {
+        let key = mod_api::__private::hook_table_key();
+        if let Some((cached_key, mask)) = self.mob_hook_mask.get()
+            && cached_key == key
+        {
+            return mask;
+        }
+        let mask = MobHookMask::poll();
+        self.mob_hook_mask.set(Some((key, mask)));
+        mask
+    }
 }
 /// `Projectile.isPickable`: a projectile in `#minecraft:redirectable_projectile`
 /// (a ghast's fireball and both wind charges) is pickable, so another
@@ -257,7 +344,7 @@ pub fn pickable_projectile_hit(id: u32) -> Option<usize> {
 
 #[cfg(test)]
 pub fn pickable_projectile_hitboxes_into(
-    projectiles: &[Projectile],
+    projectiles: &[(Vec3, Projectile)],
     alive: &[bool],
     skip: usize,
     tags: &sunrise_items::items::EntityTypeTags,
@@ -275,26 +362,19 @@ pub fn pickable_projectile_hitboxes_into(
         projectiles
             .iter()
             .enumerate()
-            .filter(|(j, q)| *j != skip && alive[*j] && redirectable(q))
-            .map(|(j, q)| (Who::Mob(PICKABLE_PROJECTILE_IDS + j as u32), q.aabb())),
+            .filter(|(j, (_, q))| *j != skip && alive[*j] && redirectable(q))
+            .map(|(j, (pos, q))| {
+                (
+                    Who::Mob(PICKABLE_PROJECTILE_IDS + j as u32),
+                    q.bounds_at(*pos),
+                )
+            }),
     );
-}
-
-/// Where an arrow an entity turned back goes back among `projectiles`: before
-/// the first of `followers` (the projectiles that ticked after it and stayed,
-/// in order) still listed, else last. Spawns restored ahead of the survivors
-/// and settled impacts can leave the list out of join order, so its place is
-/// taken from the tick, not from the join numbers.
-pub fn bounced_place(projectiles: &[Projectile], followers: &[u32]) -> usize {
-    followers
-        .iter()
-        .find_map(|id| projectiles.iter().position(|q| q.core.id == *id))
-        .unwrap_or(projectiles.len())
 }
 
 #[cfg(test)]
 pub fn pickable_projectile_hitboxes(
-    projectiles: &[Projectile],
+    projectiles: &[(Vec3, Projectile)],
     alive: &[bool],
     skip: usize,
     tags: &sunrise_items::items::EntityTypeTags,
@@ -305,8 +385,15 @@ pub fn pickable_projectile_hitboxes(
 }
 
 #[inline(always)]
-pub fn seen(m: &Mob, player: Option<[i32; 4]>, items: &Items) -> Seen {
-    m.seen(player, items)
+pub fn seen(
+    m: &Mob,
+    base: &sunrise_sim::store::base::EntityBase,
+    synced: sunrise_sim::mobs::MobSyncedRef<'_>,
+    rides: &dyn sunrise_sim::mobs::MobRides,
+    player: Option<[i32; 4]>,
+    items: &Items,
+) -> Seen {
+    m.seen(base, synced, rides, player, items)
 }
 
 /// Whether a mob a packet named may take the click: `mob_hit` skips a mob in
@@ -338,14 +425,47 @@ pub struct ProjectileHitter {
     pub position: Vec3,
 }
 impl ProjectileHitter {
-    pub fn of(p: &Projectile) -> Self {
+    /// What a block reads of projectile `p` standing at `position` (its base's).
+    pub fn of(p: &Projectile, position: Vec3) -> Self {
         Self {
             owner: p.owner,
             guest: p.guest,
             arrow: p.arrow.is_some(),
             kind: p.entity_type(),
-            position: p.core.position,
+            position,
         }
+    }
+}
+
+/// A spawn's setup on the mob turn `t`, whose base and synced slots the caller commits.
+pub fn apply_setup(t: &mut sunrise_sim::mobs::MobTurn<'_>, setup: &SpawnSetup) {
+    if setup.baby {
+        t.mob.extra.age = -24000;
+    }
+    if setup.nausea {
+        t.mob.add_effect(t.synced, "minecraft:nausea", 200, 0);
+    }
+    if setup.size > 0 {
+        t.mob.extra.size = setup.size;
+    }
+    t.mob.yaw = setup.yaw;
+    t.mob.body_yaw = setup.yaw;
+    t.mob.head_yaw = setup.yaw;
+    t.base.velocity = Vec3::new(setup.velocity[0], setup.velocity[1], setup.velocity[2]);
+    if let Some(h) = setup.health {
+        t.synced.set_health(h);
+    }
+    if let Some(v) = setup.variant {
+        t.mob.extra.variant = v;
+    }
+    if let Some(owner) = setup.owner_mob {
+        t.mob.extra.counter2 = owner as i32;
+    }
+    if let Some(home) = setup.home {
+        t.mob.extra.home = Some(home);
+    }
+    if let Some(life) = setup.life {
+        t.mob.extra.egg_time = life;
     }
 }
 
@@ -357,8 +477,8 @@ pub enum OrbOrder {
 
 impl crate::game::CommonGame<'_> {
     /// Initializes sulfur cubes' missing attribute maps from defaults and saved attributes before applying body modifiers.
-    pub fn init_sulfur_attribute_maps(&mut self) {
-        for m in &mut self.entities.mobs {
+    pub fn init_sulfur_attribute_maps(&mut self, lp: &mut crate::game::CommonTurn) {
+        for (_, m) in lp.lv.bodies.mobs.iter_mut() {
             if m.species() == sunrise_sim::mobs::Species::SulfurCube {
                 sunrise_sim::mobs::finalize::attribute_map(m, self.motion.attributes());
             }
@@ -367,13 +487,14 @@ impl crate::game::CommonGame<'_> {
     /// Biome facts at a position for finalizeSpawn and variant rules.
     pub fn biome_facts(
         &self,
+        lp: &crate::game::CommonTurn,
         biome_zoom: sunrise_core::biome::BiomeZoom,
         x: i32,
         y: i32,
         z: i32,
     ) -> BiomeFacts {
         biome_facts::biome_facts_in(
-            &self.world,
+            &lp.lv.world,
             world_biomes!(self),
             biome_zoom,
             self.res.mob_data(),
@@ -383,37 +504,61 @@ impl crate::game::CommonGame<'_> {
         )
     }
     /// Default position for a summon command (3 blocks in front of the player).
-    pub fn default_summon_position(&self) -> Result<[f64; 3]> {
-        let p = self.player.as_ref().ok_or("no player yet")?;
-        let d = view_vector(self.yaw, 0.0);
+    pub fn default_summon_position(&self, lp: &crate::game::CommonTurn) -> Result<[f64; 3]> {
+        let p = lp.pl.player.as_ref().ok_or("no player yet")?;
+        let d = view_vector(lp.pl.yaw, 0.0);
         Ok([
             p.position.x + d[0] * 3.0,
             p.position.y,
             p.position.z + d[2] * 3.0,
         ])
     }
+}
+
+pub trait CreaturesControlGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     /// The `mobs` command: nearby mobs with position, health and running goals.
-    pub fn control_mobs(&self, radius: f64) -> serde_json::Value {
-        let center = self.player.as_ref().map_or(Vec3::ZERO, |p| p.position);
-        self.control_mobs_at(radius, center)
+    fn control_mobs(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        radius: f64,
+    ) -> serde_json::Value {
+        let center = lp
+            .common
+            .pl
+            .player
+            .as_ref()
+            .map_or(Vec3::ZERO, |p| p.position);
+        self.control_mobs_at(lp, radius, center)
     }
-    pub fn control_mobs_at(&self, radius: f64, center: Vec3) -> serde_json::Value {
-        let list: Vec<serde_json::Value> = self
-            .entities.mobs
+    fn control_mobs_at(
+        &self,
+        lp: &crate::game::Turn<Self::TurnSide>,
+        radius: f64,
+        center: Vec3,
+    ) -> serde_json::Value {
+        let list: Vec<serde_json::Value> = lp.common.lv.bodies.mobs
             .iter()
-            .filter(|m| m.distance_sqr(center) <= radius * radius)
-            .map(|m| {
+            .filter_map(|(key, m)| {
+                Some((
+                    m,
+                    self.side_entity_base(lp, key)?,
+                    self.side_mob_synced(lp, key)?,
+                ))
+            })
+            .filter(|(m, base, _)| m.distance_sqr(base, center) <= radius * radius)
+            .map(|(m, base, synced)| {
+                let at = base.position();
                 let mut state = serde_json::json!({
-                    "id": m.core.id,
+                    "id": base.id.get(),
                     "kind": m.kind.id,
-                    "pos": [m.core.position.x, m.core.position.y, m.core.position.z],
-                    "health": m.health,
+                    "pos": [at.x, at.y, at.z],
+                    "health": synced.health(),
                     "baby": m.is_baby(),
                     "target": m.ai.target.map(|t| format!("{t:?}")),
                     "goals": m.ai.goals.running_names(),
                     "held": m.extra.main_hand_id(),
-                    "mount": m.extra.mount,
-                    "rider": m.extra.rider,
+                    "mount": self.side_entity_vehicle(lp, base.id.get()),
+                    "rider": self.side_first_passenger(lp, base.id.get()),
                     // A player's input this tick, and whether it steers.
                     "ridden": m.rider.map(|r| r.steer),
                     "controlled": sunrise_sim::mobs::equine::controlled(m),
@@ -427,7 +572,7 @@ impl crate::game::CommonGame<'_> {
                     "on_ground": m.ground.on_ground,
                     "variant": m.extra.variant,
                     "color": m.extra.color,
-                    "sheared": m.extra.sheared,
+                    "sheared": synced.species().and_then(|s| s.sheared()),
                     "burning": m.fire_ticks > 0,
                     "size": m.extra.size,
                     "leash": m.extra.leash.map(|h| format!("{h:?}")),
@@ -438,7 +583,7 @@ impl crate::game::CommonGame<'_> {
                     "temper": if sunrise_sim::mobs::equine::is_equine(m.species()) {
                         sunrise_sim::mobs::equine::temper(m)
                     } else { i32::from(m.extra.variant3) },
-                    "chested": m.extra.chested,
+                    "chested": synced.species().and_then(|s| s.chested()),
                 });
                 // Set apart: one json! with every key goes past the default macro recursion
                 // limit, and sunrise-client can't raise it (#8169).
@@ -458,7 +603,7 @@ impl crate::game::CommonGame<'_> {
                     "leader": s.patrol_leader,
                     "patrolling": s.patrolling,
                     "patrol_target": s.patrol_target,
-                    "vehicle": m.extra.mount,
+                    "vehicle": self.side_entity_vehicle(lp, base.id.get()),
                 })));
                 // Drawn seated (Entity.isPassenger).
                 state["passenger"] = m.extra.passenger.into();
@@ -466,11 +611,15 @@ impl crate::game::CommonGame<'_> {
                 state
             })
             .collect();
-        serde_json::json!({ "count": self.entities.mobs.len(), "near": list, "projectiles": self.entities.projectiles.len() })
+        serde_json::json!({ "count": lp.common.lv.bodies.mobs.len(), "near": list, "projectiles": lp.common.lv.bodies.projectiles.len() })
     }
+}
+impl<'__sg, G: crate::game::SideGame<'__sg>> CreaturesControlGameExt1<'__sg> for G {}
+
+impl crate::game::CommonGame<'_> {
     /// Highest motion-blocking (no leaves) block + 1 (Heightmap MOTION_BLOCKING_NO_LEAVES).
-    pub fn motion_top(&self, x: i32, z: i32) -> i32 {
-        self.motion_top_in(&self.world, self.dim, x, z)
+    pub fn motion_top(&self, lp: &crate::game::CommonTurn, x: i32, z: i32) -> i32 {
+        self.motion_top_in(&lp.lv.world, lp.lv.dim(), x, z)
     }
     /// [`Self::motion_top`] in the loaded level `world` of `dim`.
     pub fn motion_top_in(
@@ -490,73 +639,39 @@ impl crate::game::CommonGame<'_> {
         world.bottom_y()
     }
     /// `ServerLevel.getCurrentDifficultyAt` in the level in place.
-    pub fn local_difficulty(&self, at: [f64; 3]) -> spawning::LocalDifficulty {
-        local_difficulty_in(&self.world, at)
+    pub fn local_difficulty(
+        &self,
+        lp: &crate::game::CommonTurn,
+        at: [f64; 3],
+    ) -> spawning::LocalDifficulty {
+        local_difficulty_in(
+            &lp.lv.world,
+            self.day_time(&lp.lv),
+            self.level_data.health_rules,
+            at,
+        )
     }
 
-    /// `Entity.igniteForSeconds`: `seconds * 20` ticks of fire, scaled by the
-    /// target's burning-time attribute.
-    pub fn ignite_entity(&mut self, target: Who, seconds: i32) -> Result<()> {
-        match target {
-            Who::Player => {
-                if !self.creative
-                    && let Some(p) = self.player.as_mut()
-                {
-                    p.ignite_for_ticks(seconds * 20)?;
-                }
-            }
-            Who::Mob(id) => {
-                if let Some(m) = self.entities.mobs.iter_mut().find(|m| m.core.id == id) {
-                    m.ignite_for_ticks(seconds * 20);
-                }
-            }
+    /// `Entity.igniteForSeconds` on the player in place; a mob's needs its synced slots, so the server's `with_mob_turn` runs it.
+    pub fn ignite_player(&mut self, lp: &mut crate::game::CommonTurn, seconds: i32) -> Result<()> {
+        if !lp.pl.creative
+            && let Some(p) = lp.pl.player.as_mut()
+        {
+            p.ignite_for_ticks(seconds * 20)?;
         }
         Ok(())
-    }
-
-    pub fn apply_setup(&mut self, id: u32, setup: &SpawnSetup) {
-        let Some(m) = self.entities.mobs.iter_mut().find(|m| m.core.id == id) else {
-            return;
-        };
-        if setup.baby {
-            m.extra.age = -24000;
-        }
-        if setup.nausea {
-            m.add_effect("minecraft:nausea", 200, 0);
-        }
-        if setup.size > 0 {
-            m.extra.size = setup.size;
-        }
-        m.yaw = setup.yaw;
-        m.body_yaw = setup.yaw;
-        m.head_yaw = setup.yaw;
-        m.core.velocity = Vec3::new(setup.velocity[0], setup.velocity[1], setup.velocity[2]);
-        if let Some(h) = setup.health {
-            m.health = h;
-        }
-        if let Some(v) = setup.variant {
-            m.extra.variant = v;
-        }
-        if let Some(owner) = setup.owner_mob {
-            m.extra.counter2 = owner as i32;
-        }
-        if let Some(home) = setup.home {
-            m.extra.home = Some(home);
-        }
-        if let Some(life) = setup.life {
-            m.extra.egg_time = life;
-        }
     }
 
     /// The level as arrows see it, parameterized by side-owned hooks and owner table.
     pub fn arrow_scene_with<'s>(
         &'s self,
+        lp: &'s crate::game::CommonTurn,
         rain: &'s dyn Fn(BlockPos) -> bool,
         mob_hooks: Option<&'s dyn sunrise_sim::mobs::MobHooks>,
         owners: &'s dyn sunrise_sim::entities::arrows::OwnerLookup,
     ) -> sunrise_sim::entities::arrows::ArrowScene<'s, 's> {
         sunrise_sim::entities::arrows::ArrowScene {
-            world: &self.world,
+            world: &lp.lv.world,
             registry: self.pack.assets.registry,
             facts: self.res.facts(),
             collision: self.collision,
@@ -576,27 +691,26 @@ impl crate::game::CommonGame<'_> {
         }
     }
 
-    /// Re-insert a projectile that remains alive after entity hit dispatch, preserving tick order.
-    pub fn reinsert_continuing_projectile(&mut self, projectile: Projectile) {
-        let followers = self
-            .creatures
-            .bounced_followers
-            .iter()
-            .position(|(id, _)| *id == projectile.core.id)
-            .map(|k| self.creatures.bounced_followers.swap_remove(k).1)
-            .unwrap_or_default();
-        let projectiles = &mut self.entities.projectiles;
-        if let Some(existing) = projectiles.locate(projectile.core.join) {
-            projectiles.store_back(existing, projectile);
-            return;
+    /// Puts back the body of projectile `key` that stays alive after its entity hit: its key keeps its tick place.
+    pub fn reinsert_continuing_projectile(
+        &mut self,
+        lp: &mut crate::game::CommonTurn,
+        key: sunrise_sim::store::key::EntityKey,
+        projectile: Projectile,
+    ) {
+        if lp.lv.store.base(key).is_some() {
+            lp.lv.bodies.projectiles.insert(key, projectile);
         }
-        let index = bounced_place(projectiles, &followers);
-        projectiles.insert(index, projectile);
     }
 
     /// Whether `contact` is the attacker's latest affected spear contact applied this tick.
-    pub fn latest_stab_contact(&mut self, attacker: u32, contact: usize) -> bool {
-        let now = self.world.game_time;
+    pub fn latest_stab_contact(
+        &mut self,
+        _lp: &mut crate::game::CommonTurn,
+        attacker: u32,
+        contact: usize,
+    ) -> bool {
+        let now = self.level_data.game_time;
         let (at, latest) = &mut self.creatures.stab_memory;
         if *at != now {
             *at = now;
@@ -621,17 +735,28 @@ impl crate::game::CommonGame<'_> {
 }
 
 pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
-    fn handle_mob_events(&mut self, mut events: Vec<MobEvent>) -> Result<()> {
-        self.handle_mob_events_reusable(&mut events)
+    fn handle_mob_events(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        mut events: Vec<MobEvent>,
+    ) -> Result<()> {
+        self.handle_mob_events_reusable(lp, &mut events)
     }
 
-    fn handle_mob_events_reusable(&mut self, events: &mut Vec<MobEvent>) -> Result<()> {
-        self.side_handle_mob_events_reusable(events)
+    fn handle_mob_events_reusable(
+        &mut self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        events: &mut Vec<MobEvent>,
+    ) -> Result<()> {
+        self.side_handle_mob_events_reusable(lp, events)
     }
 
     /// `Level.isRainingAt` for arrows.
-    fn arrow_rain(&self) -> impl Fn(BlockPos) -> bool + '_ {
-        move |p: BlockPos| self.raining_at(p)
+    fn arrow_rain<'a>(
+        &'a self,
+        lp: &'a crate::game::Turn<Self::TurnSide>,
+    ) -> impl Fn(BlockPos) -> bool + 'a {
+        move |p: BlockPos| self.raining_at(lp, p)
     }
 
     /// `AgeableMob.mobInteract`: whether a click with `item` on `m` gets to
@@ -664,32 +789,39 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
     }
     /// The mob a normal interaction can reach: a packet's exact validated ID,
     /// or the crosshair's mob before its blocking shape.
-    fn mob_interaction_target(&self, target: Option<InteractTarget>) -> Option<usize> {
-        let (index, distance, _) = (match target {
+    fn mob_interaction_target(
+        &self,
+        lp: &mut crate::game::Turn<Self::TurnSide>,
+        target: Option<InteractTarget>,
+    ) -> Option<sunrise_sim::store::key::EntityKey> {
+        let vehicle = self.side_player_vehicle(lp);
+        let (key, distance, _) = (match target {
             // The id the packet named, under the filters the crosshair pick
             // applies (`mob_hit`): a mob in its death animation is not clicked
             // by either path, so naming one in a packet must not reach the
             // feed, shear, leash or name paths either.
-            Some(t) => {
-                crate::game::item_actions::named_entity(&self.entities.mobs, t.id, |m| m.core.id)
-                    .filter(|&i| {
-                        let m = &self.entities.mobs[i];
-                        named_mob_pickable(
-                            m.alive(),
-                            m.core.id,
-                            self.riding,
-                            self.side_live_remote_camera_id(),
-                        ) && !self.side_is_pick_camera(m.core.id)
-                    })
-                    .map(|i| (i, 0.0, [0.0; 3]))
-            }
-            None => self.mob_hit(),
+            Some(t) => self
+                .side_entity_key_of_wire(lp, t.id as u32)
+                .filter(|&key| {
+                    let Some(synced) = self.side_mob_synced(lp, key) else {
+                        return false;
+                    };
+                    let id = t.id as u32;
+                    named_mob_pickable(
+                        synced.alive(),
+                        id,
+                        vehicle,
+                        self.side_live_remote_camera_id(),
+                    ) && !self.side_is_pick_camera(lp, id)
+                })
+                .map(|key| (key, 0.0, [0.0; 3])),
+            None => self.mob_hit(lp),
         })?;
         // Only a client's own pick is stopped by a block: the range check passed.
         if target.is_none()
             && !self.side_uses_stored_pick()
-            && let Some(hit) = self.pick_unfiltered()
-            && let Some(eye) = self.eye_position()
+            && let Some(hit) = self.pick_unfiltered(lp)
+            && let Some(eye) = self.eye_position(&lp.common)
         {
             let d = ((hit.point[0] - eye[0]).powi(2)
                 + (hit.point[1] - eye[1]).powi(2)
@@ -699,7 +831,7 @@ pub trait ModGameExt1<'__sg>: crate::game::SideGame<'__sg> {
                 return None;
             }
         }
-        Some(index)
+        Some(key)
     }
 }
 impl<'__sg, G: crate::game::SideGame<'__sg>> ModGameExt1<'__sg> for G {}
@@ -765,68 +897,6 @@ pub fn bucketable(species: Species) -> Option<(&'static str, &'static str)> {
 }
 #[allow(unused_imports)]
 pub use sunrise_sim::health::{damage_type, melee, source_damage_type};
-/// A live item as a loot stack: ordinary enchantments and the complete saved
-/// component patch, including removals. The TOOL getter resolves its prototype.
-pub fn to_loot(stack: &ItemStack) -> sunrise_world::loot::LootStack {
-    let components = match sunrise_items::item_data::component_snapshot(stack) {
-        Some(sunrise_core::nbt::Tag::Compound(patch)) => patch
-            .into_iter()
-            .map(|(id, value)| {
-                let id = id.to_string_lossy();
-                if let Some(base) = id.strip_prefix('!') {
-                    (base.to_owned(), None)
-                } else {
-                    (id, Some(value))
-                }
-            })
-            .collect(),
-        _ => Vec::new(),
-    };
-    sunrise_world::loot::LootStack {
-        item: stack.item.to_string(),
-        count: stack.count as i32,
-        damage: stack.damage as i32,
-        enchantments: stack
-            .data()
-            .map(|data| data.enchantments.as_slice())
-            .unwrap_or_default()
-            .iter()
-            .map(|(e, l)| (e.to_string(), *l as i32))
-            .collect(),
-        potion: None,
-        map: false,
-        exploration: None,
-        ominous_amplifier: None,
-        stew_effects: Vec::new(),
-        names: Vec::new(),
-        components,
-    }
-}
-/// A generated loot stack as a Sunrise item stack.
-pub fn from_loot(stack: &sunrise_world::loot::LootStack) -> ItemStack {
-    let mut item = ItemStack {
-        item: Arc::from(stack.item.as_str()),
-        count: stack.count.max(1) as u32,
-        damage: stack.damage.max(0) as u32,
-        extra: None,
-    };
-    for (id, level) in &stack.enchantments {
-        item.enchant(id, (*level).max(0) as u32);
-    }
-    if let Some(potion) = &stack.potion {
-        item = item.with_potion(potion);
-    }
-    if let Some(amplifier) = stack.ominous_amplifier.filter(|a| *a > 0) {
-        item.data_mut().ominous_amplifier = Some(amplifier as u8);
-    }
-    for (id, text) in &stack.names {
-        item.data_mut().set_loot_name(id, text);
-    }
-    for (id, value) in &stack.components {
-        item.data_mut().set_loot_component(id, value);
-    }
-    item
-}
 /// The instance a mob effect gives the player; `None` for a creative or
 /// spectator player (`immune`) unless it is ambient (the nautilus's Breath).
 pub fn mob_effect_instance(
@@ -880,8 +950,23 @@ pub fn dye_mix(
     if random.next_boolean() { a } else { b }
 }
 
+/// `Entity.getSoundSource` is hostile for `Monster` and for `Hoglin`, `Ghast`, `Phantom`, `Shulker` and `AbstractCubeMob`.
+const HOSTILE_NON_MONSTERS: [sunrise_sim::mobs::Species; 6] = [
+    sunrise_sim::mobs::Species::Hoglin,
+    sunrise_sim::mobs::Species::Ghast,
+    sunrise_sim::mobs::Species::Phantom,
+    sunrise_sim::mobs::Species::Shulker,
+    sunrise_sim::mobs::Species::Slime,
+    sunrise_sim::mobs::Species::MagmaCube,
+];
+
+/// Whether a mob of `species` plays under the hostile sound source (a killer rabbit is hostile by variant).
+pub fn hostile_species(species: sunrise_sim::mobs::Species) -> bool {
+    sunrise_sim::mobs::ai::is_monster(species) || HOSTILE_NON_MONSTERS.contains(&species)
+}
+
 pub fn breeding_credit(
-    love_cause: &mut std::collections::HashMap<u32, Option<u32>>,
+    love_cause: &mut FxHashMap<u32, Option<u32>>, // LOOKUP
     parent: u32,
     partner: u32,
 ) -> Option<Option<u32>> {
@@ -919,10 +1004,12 @@ pub mod rabbit_colour_tests;
 /// the inhabited time and moon of the chunk at `at` (both 0 when it isn't loaded).
 pub fn local_difficulty_in(
     world: &sunrise_level::world::World,
+    day_time: i64,
+    rules: sunrise_level::world::HealthRules,
     at: [f64; 3],
 ) -> spawning::LocalDifficulty {
     use sunrise_world::food::Difficulty;
-    let base = match world.health_rules.difficulty {
+    let base = match rules.difficulty {
         Difficulty::Peaceful => 0,
         Difficulty::Easy => 1,
         Difficulty::Normal => 2,
@@ -930,7 +1017,7 @@ pub fn local_difficulty_in(
     };
     let key = ((at[0].floor() as i32) >> 4, (at[2].floor() as i32) >> 4);
     let (inhabited, moon) = if world.chunks.contains_key(&key) {
-        let phase = world.day_time.div_euclid(24000).rem_euclid(8) as usize;
+        let phase = day_time.div_euclid(24000).rem_euclid(8) as usize;
         (
             world.inhabited.get(&key).copied().unwrap_or(0),
             spawning::MOON_BRIGHTNESS[phase],
@@ -938,7 +1025,7 @@ pub fn local_difficulty_in(
     } else {
         (0, 0.0)
     };
-    spawning::LocalDifficulty::new(base, world.day_time, inhabited, moon)
+    spawning::LocalDifficulty::new(base, day_time, inhabited, moon)
 }
 #[cfg(test)]
 #[path = "../../entities/tests/leash_without_item_criterion_tests.rs"]
@@ -952,6 +1039,10 @@ pub mod knockback;
 
 use crate::game::side_ops::mobs_creatures::MobsCreaturesSideGameExt as _;
 
+use crate::game::side_ops::mobs_rest::MobsRestSideGameExt as _;
+
+use crate::game::side_ops::modapi_modding::ModapiModdingSideGameExt as _;
+
 use crate::game::side_ops::player::PlayerSideGameExt as _;
 
 use crate::game::side_ops::presentation::PresentationSideGameExt as _;
@@ -961,3 +1052,155 @@ use crate::game::tables::GameItems as _;
 use crate::game::weather::WeatherGameExt as _;
 
 use crate::game::pick_ray::PickRayGameExt1 as _;
+
+#[cfg(test)]
+mod mob_hook_mask_tests {
+    use super::*;
+
+    struct PathPart;
+    #[mod_api::sunrise_part]
+    impl mod_api::BlockPart for PathPart {
+        fn block_path_type(
+            &self,
+            _: &dyn mod_api::LevelHost,
+            _: &mut mod_api::BlockPathTypeEvent,
+        ) -> Option<mod_api::PathType> {
+            None
+        }
+    }
+
+    struct GoalPart;
+    #[mod_api::sunrise_part]
+    impl mod_api::EntityPart for GoalPart {
+        fn register_goals(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::RegisterGoalsEvent<'_, '_>,
+        ) {
+        }
+    }
+
+    struct FullHooksMod;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for FullHooksMod {
+        fn register(&self, r: &mut dyn mod_api::Registrar, _: &mod_api::RegistrationContext) {
+            let stone = r.block_key("minecraft:stone");
+            r.block_part(stone, PathPart);
+            r.entity_part("minecraft:zombie", GoalPart);
+        }
+        fn animal_tame(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::AnimalTameEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+        fn living_destroy_block(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::LivingDestroyBlockEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+        fn baby_entity_spawn(
+            &self,
+            _: &mut dyn mod_api::ServerHost,
+            _: &mut mod_api::BabyEntitySpawnEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+    }
+
+    struct TargetOnlyMod;
+    #[mod_api::__subscriptions]
+    impl mod_api::Hooks for TargetOnlyMod {
+        fn living_change_target(
+            &self,
+            _: &dyn mod_api::Host,
+            _: &mut mod_api::LivingChangeTargetEvent<'_>,
+        ) -> mod_api::Flow {
+            mod_api::Flow::Continue
+        }
+    }
+
+    #[test]
+    fn mob_hook_mask_cache_invalidates_on_table_and_switch_changes() {
+        let creatures = Creatures::default();
+        let empty: mod_api::Mods = Vec::new().into();
+        mod_platform::testing::with_mods(empty, || {
+            mod_platform::__private::part_tests::install_parts_fixture(&[]).unwrap();
+            let baseline = creatures.mob_hook_mask();
+            assert_eq!(baseline, MobHookMask::poll());
+            assert!(!baseline.mob_hooks());
+            assert!(!baseline.goal_host());
+            assert!(!baseline.animal_tame());
+            assert!(!baseline.living_destroy_block());
+            assert!(!baseline.baby_spawn());
+            let initial_key = creatures.mob_hook_mask.get().unwrap().0;
+            assert_eq!(creatures.mob_hook_mask(), baseline);
+
+            let full: mod_api::Mods = vec![mod_api::ModEntry::new(
+                "mob_mask_full",
+                Box::new(FullHooksMod),
+            )]
+            .into();
+            mod_platform::testing::with_mods(full.clone(), || {
+                // Mods table swapped before parts installation: direct hooks refresh immediately.
+                let before_parts = creatures.mob_hook_mask();
+                assert_eq!(before_parts, MobHookMask::poll());
+                assert!(!before_parts.mob_hooks());
+                assert!(!before_parts.goal_host());
+                assert!(before_parts.animal_tame());
+                assert!(before_parts.living_destroy_block());
+                assert!(before_parts.baby_spawn());
+                let mods_only_key = creatures.mob_hook_mask.get().unwrap().0;
+                assert_ne!(mods_only_key, initial_key);
+
+                // Parts table swap refreshes scoped hooks even with the same mods table.
+                mod_platform::__private::part_tests::install_parts_fixture(&full).unwrap();
+                let with_parts = creatures.mob_hook_mask();
+                assert_eq!(with_parts, MobHookMask::poll());
+                assert!(with_parts.mob_hooks());
+                assert!(with_parts.goal_host());
+                assert!(with_parts.animal_tame());
+                assert!(with_parts.living_destroy_block());
+                assert!(with_parts.baby_spawn());
+                let with_parts_key = creatures.mob_hook_mask.get().unwrap().0;
+                assert_ne!(with_parts_key, mods_only_key);
+
+                // Switching a mod bumps `mods_switched()` and invalidates the cached key.
+                assert!(mod_api::__private::set_mod_enabled("mob_mask_full", false));
+                let after_disable = creatures.mob_hook_mask();
+                assert_eq!(after_disable, MobHookMask::poll());
+                let disabled_key = creatures.mob_hook_mask.get().unwrap().0;
+                assert_ne!(disabled_key, with_parts_key);
+
+                assert!(mod_api::__private::set_mod_enabled("mob_mask_full", true));
+                let after_enable = creatures.mob_hook_mask();
+                assert_eq!(after_enable, MobHookMask::poll());
+                assert_ne!(creatures.mob_hook_mask.get().unwrap().0, disabled_key);
+            });
+
+            // Restoring an empty parts table and switching to a target-only mod updates both bits.
+            mod_platform::__private::part_tests::install_parts_fixture(&[]).unwrap();
+            let target_only: mod_api::Mods = vec![mod_api::ModEntry::new(
+                "mob_mask_target",
+                Box::new(TargetOnlyMod),
+            )]
+            .into();
+            mod_platform::testing::with_mods(target_only, || {
+                let target_mask = creatures.mob_hook_mask();
+                assert_eq!(target_mask, MobHookMask::poll());
+                assert!(target_mask.mob_hooks());
+                assert!(target_mask.goal_host());
+                assert!(!target_mask.animal_tame());
+                assert!(!target_mask.living_destroy_block());
+                assert!(!target_mask.baby_spawn());
+            });
+
+            let restored = creatures.mob_hook_mask();
+            assert_eq!(restored, MobHookMask::poll());
+            assert_eq!(restored, baseline);
+        });
+    }
+}

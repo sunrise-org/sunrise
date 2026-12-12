@@ -143,9 +143,8 @@ let done = self.edit_state(event.subject.host(), entity, |_, _tx, progress| {
   notifications (unlike `BlockEntity.setChanged`). Use it to store what the hook told the block —
   the signal a machine keeps in its tile — instead of settling the position later with a full host.
 - Every call checks the key and handle first. A stale key from a prior installation gives
-  `PartStateError::Attachment { error: AttachmentError::StaleKey, .. }`. A handle from another
-  level gives `PartStateError::OtherLevel`. A removed, replaced or unloaded block entity gives
-  `Stale`. After a reload the saved value is read under the new handle.
+  `PartStateError::Attachment { error: AttachmentError::StaleKey, .. }`. A removed, replaced or
+  unloaded block entity gives `Stale`, checked in the level the handle names. After a reload the saved value is read under the new handle.
 - An edit stores nothing, and its transaction aborts with everything the closure wrote, in these
   cases:
   - the closure panics and the panic unwinds. A panic that aborts

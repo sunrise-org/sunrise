@@ -14,6 +14,7 @@ use std::{
     path::Path,
     sync::{Arc, Mutex, OnceLock},
 };
+use sunrise_core::fast_hash::FxHashMap;
 use sunrise_hooks::items::engine::CreativeOrder;
 use sunrise_items::{
     creative_catalog::{Catalog, Kind, TabContents},
@@ -98,11 +99,11 @@ pub struct Creative {
     catalog: Arc<Catalog>,
     headers: Vec<Tab>,
     /// Prepared search presentation only, keyed by item and exact components.
-    metadata: HashMap<(Arc<str>, Option<sunrise_core::nbt::Tag>), SearchEntry>,
+    metadata: FxHashMap<(Arc<str>, Option<sunrise_core::nbt::Tag>), SearchEntry>, // LOOKUP
     /// Non-tabbed content items still live at the search UI's tail.
     ungrouped: Vec<ItemStack>,
     /// World item tags, inverted for search and Polytone presentation.
-    item_tags: Option<HashMap<String, Vec<(String, String)>>>,
+    item_tags: Option<FxHashMap<String, Vec<(String, String)>>>, // LOOKUP
     contents: Option<Arc<[Arc<TabContents>]>>,
     /// ItemPickerMenu.items: what the grid shows, filled when the tab or the
     /// search changes (selectTab, refreshSearchResults), not on every frame.
@@ -296,7 +297,7 @@ impl Creative {
     pub fn from_json(raw: &Value) -> Result<Self> {
         let catalog = Arc::new(Catalog::parse(raw)?);
         let mut headers = Vec::new();
-        let mut metadata = HashMap::new();
+        let mut metadata = FxHashMap::default(); // LOOKUP
         let mut ungrouped = Vec::new();
         for (tab, recipe) in raw["tabs"]
             .as_array()
@@ -484,7 +485,7 @@ impl Creative {
     /// Tag reload changes the search UI, not the cached catalog membership.
     pub fn set_item_tags(&mut self, tags: Option<&HashMap<String, Vec<String>>>) {
         self.item_tags = tags.map(|tags| {
-            let mut by_item = HashMap::<String, Vec<_>>::new();
+            let mut by_item = FxHashMap::<String, Vec<_>>::default(); // LOOKUP
             let mut tags: Vec<_> = tags.iter().collect();
             tags.sort_unstable_by_key(|(tag, _)| *tag);
             for (tag, items) in tags {
@@ -518,6 +519,7 @@ impl Creative {
                 };
                 match &self.item_tags {
                     Some(tags) => tags.get(item).is_some_and(|tags| in_tag(tags)),
+                    // ORDER-FREE: any() over every entry
                     None => self
                         .metadata
                         .iter()

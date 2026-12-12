@@ -912,7 +912,7 @@ impl GeoItemRenderer {
     ) -> BoneSnapshots {
         let instance_id = argument
             .0
-            .or_else(|| argument.1.map(|holder| i64::from(holder.id())))
+            .or_else(|| argument.1.map(|holder| i64::from(holder.id().get())))
             .unwrap_or(0);
         if let Some(factory) = &self.controller_factory {
             let mut geo_state = GeoRenderState::new(age, partial_tick, 0);

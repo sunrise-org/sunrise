@@ -1,0 +1,4 @@
+# The daily tests of sunrise-sim: each is #[ignore = "daily"] in its source and runs once a day in the daily run,
+# where it must pass (README.md). Rows: PACKAGE TEST TARGET daily REASON, sorted; tools/ci/move_to_daily.py writes them.
+sunrise-sim lan::hub::tests::desired_pose_tests::update_player_pose_takes_the_desired_pose lib daily resources
+sunrise-sim mobs::warden::warden_target_tests::empty_teams_view_matches_a_fresh_empty_view lib daily resources

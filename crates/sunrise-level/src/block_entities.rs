@@ -120,15 +120,15 @@ struct LiveTicker {
 
 #[derive(Default)]
 pub struct BlockEntities {
-    map: FxHashMap<Pos, BlockEntity>,
+    map: FxHashMap<Pos, BlockEntity>, // LOOKUP
     /// Runtime contents subscriptions, retired with their observer identity.
     pub contents_watches: ContentsWatches,
-    generations: FxHashMap<Pos, u64>,
+    generations: FxHashMap<Pos, u64>, // LOOKUP
     on_load: std::collections::VecDeque<(Pos, u64)>,
     data_load_enabled: bool,
     data_loads: std::collections::VecDeque<(Pos, u64)>,
     on_load_enabled: bool,
-    attachments: FxHashMap<Pos, Attachments>,
+    attachments: FxHashMap<Pos, Attachments>, // LOOKUP
     attachment_observer: Option<Arc<dyn AttachmentObserver<BlockEntityIdentity>>>,
     /// While a transaction is open (`defer_retirement`): the maps of block entities it
     /// removed or replaced, still bound to their index entries, by position and generation.
@@ -138,74 +138,76 @@ pub struct BlockEntities {
     /// `Level.blockEntityTickers`: positions and the slot each was given.
     tickers: Arc<Vec<(Pos, u32)>>,
     /// `LevelChunk.tickersInLevel`: the live slot of each ticking position.
-    live: FxHashMap<Pos, LiveTicker>,
+    live: FxHashMap<Pos, LiveTicker>, // LOOKUP
     /// Positions that may need a slot, in the order vanilla would have made
     /// it (`pendingBlockEntityTickers`), each with a token; decided at the
     /// next promotion from the block state then.
     added: Vec<(Pos, u32)>,
     /// The token of each position's pending entry: an entry whose token is
     /// not here any more was cancelled.
-    pending: FxHashMap<Pos, u32>,
+    pending: FxHashMap<Pos, u32>, // LOOKUP
     next_slot: u32,
     /// Whether a slot was freed since the list was last swept: otherwise
     /// every slot in it is still live, unless its block entity is `out`.
     freed: bool,
     /// Positions whose block entity `take` took and `put` has not brought
     /// back.
-    out: FxHashMap<Pos, Taken>,
+    out: FxHashMap<Pos, Taken>, // LOOKUP
     /// Positions a loaded chunk gave a new block entity over an old one: at
     /// the next tick their slot stays only if their block state ticks
     /// (`updateBlockEntityTicker`: rebind, or remove without a ticker).
-    replaced: FxHashSet<Pos>,
+    replaced: FxHashSet<Pos>, // LOOKUP
     /// `Ticking` by block state id; empty until the game builds it.
     states: Vec<Ticking>,
     mod_ticker_states: Option<Arc<ModTickerStates>>,
     /// The containers of mod blocks' block entities, by block state id;
     /// built with `states`.
-    mod_containers: FxHashMap<u32, Arc<ModContainer>>,
+    mod_containers: FxHashMap<u32, Arc<ModContainer>>, // LOOKUP
     /// The fluid tanks of mod blocks' block entities, by block state id;
     /// built with `states`, like the containers.
-    mod_fluids: FxHashMap<u32, Arc<ModFluidTanks>>,
+    mod_fluids: FxHashMap<u32, Arc<ModFluidTanks>>, // LOOKUP
     /// State-aware native factory ownership. Shared across level snapshots;
     /// an empty slice means the declarations have not yet been compiled.
     stateful_entities: Arc<[bool]>,
     /// The energy buffers of mod blocks' block entities, by block state id;
     /// built with `states`, like the containers. `None` until the game builds it: the
     /// declared-buffer table is built only by the server's block entity pass.
-    mod_energy: Option<FxHashMap<u32, Arc<ModEnergyBuffer>>>,
+    mod_energy: Option<FxHashMap<u32, Arc<ModEnergyBuffer>>>, // LOOKUP
     /// The positions of the mod block entities (`BlockEntity::Mod`) by chunk,
     /// for the renderer: the mesher lists block entities by their template,
     /// which leaves out a mod block whose template has none. One taken out
     /// (`take`) stays listed until `put` or `remove`.
-    mods: FxHashMap<(i32, i32), FxHashSet<Pos>>,
+    mods: FxHashMap<(i32, i32), FxHashSet<Pos>>, // LOOKUP
     /// Every block entity's position by chunk, taken-out ones (`take`) included until `put` or
     /// `remove`, so a column unloads without scanning the whole map.
-    columns: FxHashMap<(i32, i32), FxHashSet<Pos>>,
+    columns: FxHashMap<(i32, i32), FxHashSet<Pos>>, // LOOKUP
     /// The positions of the block entities that draw a bounding box (structure and test
     /// instance blocks, `shows_box`), so a frame looks at them without scanning the map.
     /// Like `mods`, one taken out stays listed until `put` or `remove`.
-    boxes: FxHashSet<Pos>,
+    boxes: FxHashSet<Pos>, // LOOKUP
     /// The signs a player's editor is on (`SignBlockEntity.playerWhoMayEdit`
     /// set), so the level's tick checks those alone instead of every sign.
-    sign_editors: FxHashSet<Pos>,
+    sign_editors: FxHashSet<Pos>, // LOOKUP
     /// Sculk block entities that may not be idle, so `tick_sculk_blocks` skips idle ones.
-    active_sculk: FxHashSet<Pos>,
+    active_sculk: FxHashSet<Pos>, // LOOKUP
     /// Positions where a sculk block entity left the map, drained by `sculk_sync_index`.
-    retired_sculk: FxHashSet<Pos>,
-    asleep: FxHashSet<Pos>,
+    retired_sculk: FxHashSet<Pos>, // LOOKUP
+    asleep: FxHashSet<Pos>, // LOOKUP
     /// The sleeping positions that are hoppers, a subset of `asleep`: the item and
     /// vehicle scans look at these alone, never at another kind's sleep.
-    sleeping_hoppers: FxHashSet<Pos>,
+    sleeping_hoppers: FxHashSet<Pos>, // LOOKUP
     /// The block entities moving pistons carry, by destination column and position:
     /// out of the live map until they land.
-    carried: FxHashMap<(i32, i32), FxHashMap<Pos, carry::Carried>>,
+    carried: FxHashMap<(i32, i32), FxHashMap<Pos, carry::Carried>>, // LOOKUP
     column_unload_entries: u64,
     /// The API snapshots a client's mod block entities are ticked with
     /// (`take_client_snapshots`), by position.
-    client_snapshots: FxHashMap<Pos, ClientSnapshot>,
+    client_snapshots: FxHashMap<Pos, ClientSnapshot>, // LOOKUP
     /// Push-invalidated capability listeners notified whenever a block entity at `pos` is
     /// inserted (with new identity), removed, replaced, or cleared.
     capability_listeners: sunrise_mod_runtime::capability_generations::CapabilityListeners,
+    container_count: usize,
+    container_count_dirty: bool,
 }
 
 /// Split borrows used by a resident editor and its lazy before-image.
@@ -241,9 +243,9 @@ fn identity(pos: Pos, generations: &FxHashMap<Pos, u64>) -> BlockEntityIdentity 
 }
 
 fn retire_attachments(
-    maps: &mut FxHashMap<Pos, Attachments>,
+    maps: &mut FxHashMap<Pos, Attachments>, // LOOKUP
     observer: Option<&Arc<dyn AttachmentObserver<BlockEntityIdentity>>>,
-    generations: &FxHashMap<Pos, u64>,
+    generations: &FxHashMap<Pos, u64>, // LOOKUP
     pos: &Pos,
 ) {
     if let Some(previous) = maps.remove(pos) {
@@ -300,7 +302,7 @@ impl<'a> IntoIterator for &'a BlockEntities {
     type Item = (&'a Pos, &'a BlockEntity);
     type IntoIter = std::collections::hash_map::Iter<'a, Pos, BlockEntity>;
     fn into_iter(self) -> Self::IntoIter {
-        self.map.iter()
+        self.map.iter() // ORDER-FREE: no caller found by rg; read-only
     }
 }
 
@@ -444,6 +446,7 @@ impl BlockEntities {
         observer: Arc<dyn AttachmentObserver<BlockEntityIdentity>>,
     ) {
         self.unload_attachments();
+        // ORDER-FREE: bind keyed by identity; Sunrise-only
         for (pos, map) in &mut self.attachments {
             if map.has_index_entries() || map.has_index_binding() {
                 let _ = observer.bind(identity(*pos, &self.generations), map);
@@ -454,6 +457,7 @@ impl BlockEntities {
 
     fn unload_attachments(&self) {
         if let Some(observer) = &self.attachment_observer {
+            // ORDER-FREE: unload keyed by identity
             for pos in self.attachments.keys() {
                 observer.unload(identity(*pos, &self.generations));
             }
@@ -798,7 +802,7 @@ impl BlockEntities {
     }
     /// The positions of the signs a player's editor is on, in no order.
     pub fn sign_editors(&self) -> impl Iterator<Item = &Pos> {
-        self.sign_editors.iter()
+        self.sign_editors.iter() // ORDER-FREE: documented as no order; no caller
     }
     /// Drops `pos` from the signs an editor is on, for a sign that is gone or
     /// no longer holds one. `set_sign_editor` keeps the list itself.
@@ -828,7 +832,7 @@ impl BlockEntities {
     }
     /// Drains positions where a sculk block entity was removed, unloaded, or replaced by non-sculk.
     pub fn drain_retired_sculk(&mut self) -> impl Iterator<Item = Pos> + '_ {
-        self.retired_sculk.drain()
+        self.retired_sculk.drain() // ORDER-FREE: the caller removes each by key
     }
     /// Whether no sculk block entity is currently marked active.
     pub fn active_sculk_empty(&self) -> bool {
@@ -836,7 +840,7 @@ impl BlockEntities {
     }
     /// The positions of sculk block entities that may not be idle, in no order.
     pub fn active_sculk(&self) -> impl Iterator<Item = &Pos> {
-        self.active_sculk.iter()
+        self.active_sculk.iter() // ORDER-FREE: the caller sorts by index rank
     }
     /// Recomputes whether `pos` belongs in `active_sculk` from its current state.
     pub fn refresh_sculk_active(&mut self, pos: Pos) {
@@ -847,6 +851,7 @@ impl BlockEntities {
         }
     }
     fn mark_all_sculk_active(&mut self) {
+        // ORDER-FREE: set inserts keyed by position
         for (&pos, entity) in &self.map {
             if matches!(entity, BlockEntity::Sculk(_)) {
                 self.active_sculk.insert(pos);
@@ -856,6 +861,18 @@ impl BlockEntities {
     /// `LevelChunk.getBlockEntity`: the block entity at `pos`, if any.
     pub fn get(&self, pos: &Pos) -> Option<&BlockEntity> {
         self.map.get(pos)
+    }
+    /// Whether any resident block entity is a container or mod block entity.
+    pub fn has_container_candidates(&mut self) -> bool {
+        if self.container_count_dirty {
+            self.container_count = self.map.values().filter(|e| is_container_entity(e)).count(); // ORDER-FREE: count
+            self.container_count_dirty = false;
+        }
+        debug_assert_eq!(
+            self.container_count,
+            self.map.values().filter(|e| is_container_entity(e)).count() // ORDER-FREE: count
+        );
+        self.container_count > 0
     }
     pub fn get_mut(&mut self, pos: &Pos) -> Option<&mut BlockEntity> {
         self.get_mut_if(pos, |_| true)
@@ -871,6 +888,7 @@ impl BlockEntities {
             return None;
         }
         let is_sculk = matches!(entity, BlockEntity::Sculk(_));
+        self.container_count_dirty = true;
         self.wake_at(pos);
         self.wake_below(pos);
         if is_sculk {
@@ -879,14 +897,16 @@ impl BlockEntities {
         self.map.get_mut(pos)
     }
     pub fn iter_mut(&mut self) -> impl Iterator<Item = (&Pos, &mut BlockEntity)> {
+        self.container_count_dirty = true;
         self.clear_asleep();
         self.mark_all_sculk_active();
-        self.map.iter_mut()
+        self.map.iter_mut() // ORDER-FREE: per-entry edits, no order-sensitive effect
     }
     pub fn values_mut(&mut self) -> impl Iterator<Item = &mut BlockEntity> {
+        self.container_count_dirty = true;
         self.clear_asleep();
         self.mark_all_sculk_active();
-        self.map.values_mut()
+        self.map.values_mut() // ORDER-FREE: per-entry edits, no order-sensitive effect
     }
     /// Lends the resident instance and the indexes needed for a journal before-image.
     /// Unlike a mutable simulation lookup, a read-only loan does not wake the row.
@@ -993,12 +1013,21 @@ impl BlockEntities {
         }
         self.replace_taken(pos);
         let new_box = shows_box(&entity);
+        let new_is_container = is_container_entity(&entity);
         self.note_sign_editor(pos, &entity);
         self.note_sculk(pos, &entity);
         self.wake_at(&pos);
         self.wake_below(&pos);
         let new_is_sculk = matches!(entity, BlockEntity::Sculk(_));
         let old = self.map.insert(pos, entity);
+        if !self.container_count_dirty {
+            if old.as_ref().is_some_and(is_container_entity) {
+                self.container_count -= 1;
+            }
+            if new_is_container {
+                self.container_count += 1;
+            }
+        }
         if new_is_sculk {
             self.retired_sculk.remove(&pos);
         } else if matches!(old, Some(BlockEntity::Sculk(_))) {
@@ -1034,6 +1063,7 @@ impl BlockEntities {
         pos: Pos,
         make: impl FnOnce() -> BlockEntity,
     ) -> &mut BlockEntity {
+        self.container_count_dirty = true;
         let absent = !self.map.contains_key(&pos);
         if absent {
             self.replace_taken(pos);
@@ -1069,6 +1099,9 @@ impl BlockEntities {
         self.wake_at(pos);
         self.cancel(pos);
         let removed = self.map.remove(pos);
+        if !self.container_count_dirty && removed.as_ref().is_some_and(is_container_entity) {
+            self.container_count -= 1;
+        }
         if matches!(removed, Some(BlockEntity::Sculk(_))) {
             self.retired_sculk.insert(*pos);
         }
@@ -1084,6 +1117,9 @@ impl BlockEntities {
     pub fn take(&mut self, pos: &Pos) -> Option<(BlockEntityLease, BlockEntity)> {
         self.wake_at(pos);
         let entity = self.map.remove(pos)?;
+        if !self.container_count_dirty && is_container_entity(&entity) {
+            self.container_count -= 1;
+        }
         self.active_sculk.remove(pos);
         let token = next_token();
         let kind = match &entity {
@@ -1165,16 +1201,24 @@ impl BlockEntities {
         self.note_box(pos, Some(&entity));
         self.note_sign_editor(pos, &entity);
         self.note_sculk(pos, &entity);
-        if self.map.insert(pos, entity).is_none()
-            && !self.live.contains_key(&pos)
-            && !self.pending.contains_key(&pos)
-        {
+        let new_is_container = is_container_entity(&entity);
+        let old = self.map.insert(pos, entity);
+        if !self.container_count_dirty {
+            if old.as_ref().is_some_and(is_container_entity) {
+                self.container_count -= 1;
+            }
+            if new_is_container {
+                self.container_count += 1;
+            }
+        }
+        if old.is_none() && !self.live.contains_key(&pos) && !self.pending.contains_key(&pos) {
             self.add(pos);
         }
         true
     }
     fn retire_taken(&mut self, mut gone: impl FnMut(&Pos) -> bool) {
         let mut out = std::mem::take(&mut self.out);
+        // ORDER-FREE: each gone entry is a keyed remove
         out.retain(|pos, _| {
             if gone(pos) {
                 self.remove(pos);
@@ -1190,6 +1234,7 @@ impl BlockEntities {
     /// sleep stay asleep (a moving player unloads chunks most ticks).
     pub fn unload(&mut self, mut gone: impl FnMut(&Pos) -> bool) {
         self.capability_listeners.invalidate_matching(&mut gone);
+        // ORDER-FREE: pure filter
         self.carried.retain(|_, payloads| {
             payloads.retain(|p, _| !gone(p));
             !payloads.is_empty()
@@ -1201,8 +1246,8 @@ impl BlockEntities {
         self.asleep = asleep;
         self.sleeping_hoppers = hoppers;
         let map = &self.map;
-        self.asleep.retain(|p| map.contains_key(p));
-        self.sleeping_hoppers.retain(|p| map.contains_key(p));
+        self.asleep.retain(|p| map.contains_key(p)); // ORDER-FREE: pure filter
+        self.sleeping_hoppers.retain(|p| map.contains_key(p)); // ORDER-FREE: pure filter
     }
     /// [`Self::unload`] of chunk `chunk`'s block entities: a column that goes, or comes again.
     pub fn unload_column(&mut self, chunk: (i32, i32)) {
@@ -1227,6 +1272,9 @@ impl BlockEntities {
         let doomed: Vec<Pos> = listed.iter().filter(|p| gone(p)).copied().collect();
         for pos in doomed {
             if let Some(removed) = self.map.remove(&pos) {
+                if !self.container_count_dirty && is_container_entity(&removed) {
+                    self.container_count -= 1;
+                }
                 if matches!(removed, BlockEntity::Sculk(_)) {
                     self.retired_sculk.insert(pos);
                 }
@@ -1246,10 +1294,14 @@ impl BlockEntities {
     /// Removes the block entities `keep` refuses, and their slots
     /// (`clearAllBlockEntities` of unloaded chunks).
     pub fn retain(&mut self, mut keep: impl FnMut(&Pos, &mut BlockEntity) -> bool) {
+        if !self.map.is_empty() {
+            self.container_count_dirty = true;
+        }
         self.clear_asleep();
         let mut gone = Vec::new();
         let active_sculk = &mut self.active_sculk;
         let retired_sculk = &mut self.retired_sculk;
+        // ORDER-FREE: each gone entry unloads keyed by position
         self.map.retain(|p, e| {
             let kept = keep(p, e);
             if !kept {
@@ -1314,6 +1366,12 @@ impl BlockEntities {
         self.client_snapshots.clear();
         self.capability_listeners.invalidate_all();
         self.freed = false;
+        self.container_count = 0;
+        self.container_count_dirty = false;
+    }
+    /// Invalidates every capability listener in this level (level close and world reset).
+    pub fn invalidate_capability_listeners(&mut self) {
+        self.capability_listeners.invalidate_all();
     }
     /// A loaded or generated chunk's block entities, in the order the chunk
     /// lists them; they tick in its block entity map's order
@@ -1340,10 +1398,19 @@ impl BlockEntities {
             self.new_generation(p);
             self.wake_at(&p);
             let new_is_mod = matches!(e, BlockEntity::Mod(_));
+            let new_is_container = is_container_entity(&e);
             self.note_box(p, Some(&e));
             self.note_sign_editor(p, &e);
             self.note_sculk(p, &e);
             let old = self.map.insert(p, e);
+            if !self.container_count_dirty {
+                if old.as_ref().is_some_and(is_container_entity) {
+                    self.container_count -= 1;
+                }
+                if new_is_container {
+                    self.container_count += 1;
+                }
+            }
             list(&mut self.columns, p);
             if old.is_some() {
                 self.replaced.insert(p);
@@ -1410,6 +1477,7 @@ impl BlockEntities {
             );
             Arc::make_mut(&mut self.tickers).push((pos, slot));
         }
+        // ORDER-FREE: per-position cancel
         for pos in std::mem::take(&mut self.replaced) {
             if self.live.contains_key(&pos) && self.ticker_at(&pos, state(pos)) != Ticking::Yes {
                 self.cancel(&pos);
@@ -2116,6 +2184,129 @@ mod tests {
     }
 
     #[test]
+    fn container_candidates_summary_matches_full_scan_across_all_mutations_and_loans() {
+        let sign = || BlockEntity::Sign(crate::signs_data::SignData::default());
+        let mod_be = || {
+            BlockEntity::Mod(Box::new(crate::chunk::block_entity::ModBlockEntity::new(
+                "test:container".into(),
+                Default::default(),
+            )))
+        };
+        let check = |b: &mut BlockEntities, label: &str| {
+            let expected = b.iter().any(|(_, e)| is_container_entity(e));
+            assert_eq!(b.has_container_candidates(), expected, "{label}");
+        };
+
+        let mut b = level();
+        let (p, q, r) = ((1, 64, 1), (2, 64, 1), (17, 64, 1));
+        check(&mut b, "empty");
+
+        b.insert(p, sign());
+        check(&mut b, "insert sign");
+        b.set_sign_editor(p, Some(7));
+        check(&mut b, "set_sign_editor subfield loan");
+        b.insert(q, BlockEntity::Chest(Vec::new()));
+        check(&mut b, "insert 0-slot chest");
+        b.replace(q, BlockEntity::Chest(vec![None; 1]));
+        check(&mut b, "replace with non-5-slot container");
+        b.replace(q, sign());
+        check(&mut b, "replace container with sign");
+
+        // get_mut_if rejected keeps summary clean and exact; accepted dirties before loan.
+        assert!(b.get_mut_if(&p, |_| false).is_none());
+        check(&mut b, "get_mut_if rejected");
+        if let Some(slot) = b.get_mut_if(&p, |e| matches!(e, BlockEntity::Sign(_))) {
+            *slot = BlockEntity::Chest(vec![None; 2]);
+        }
+        check(&mut b, "get_mut_if accepted sign->chest");
+
+        if let Some(BlockEntity::Chest(slots)) = b.get_mut(&p) {
+            slots.clear();
+        }
+        check(&mut b, "get_mut emptied chest slots");
+
+        for (_, entity) in b.iter_mut() {
+            if let BlockEntity::Chest(slots) = entity {
+                slots.push(None);
+            }
+        }
+        check(&mut b, "iter_mut refilled chest slots");
+
+        for entity in b.values_mut() {
+            *entity = sign();
+        }
+        check(&mut b, "values_mut turned all into signs");
+
+        *b.get_or_insert_with(r, sign) = hopper();
+        check(&mut b, "get_or_insert_with absent mutated into hopper");
+        *b.get_or_insert_with(r, sign) = sign();
+        check(&mut b, "get_or_insert_with present mutated into sign");
+
+        // retain: mutate a kept row into a container while dropping another row.
+        b.retain(|pos, entity| {
+            if *pos == p {
+                *entity = BlockEntity::Chest(vec![None; 1]);
+                true
+            } else {
+                *pos != q
+            }
+        });
+        check(&mut b, "retain kept sign->chest");
+
+        // retain: mutate a kept chest from 1 slot to 0 slots.
+        b.retain(|pos, entity| {
+            if *pos == p
+                && let BlockEntity::Chest(slots) = entity
+            {
+                slots.clear();
+            }
+            true
+        });
+        check(&mut b, "retain kept chest 1->0 slots");
+
+        // retain: panic after mutating a kept row still leaves summary dirty and exact.
+        let panicked = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            b.retain(|pos, entity| {
+                if *pos == p {
+                    *entity = hopper();
+                    panic!("retain unwind after mutation");
+                }
+                true
+            });
+        }));
+        assert!(panicked.is_err());
+        check(&mut b, "retain unwind after mutation");
+
+        let (lease, taken) = b.take(&p).unwrap();
+        check(&mut b, "take hopper");
+        assert!(b.put(lease, taken));
+        check(&mut b, "put hopper back");
+
+        b.insert(p, mod_be());
+        check(&mut b, "insert mod block entity");
+        let generation = b.generation(&p).unwrap();
+        assert!(b.loan_mod_entity(p, generation).is_some());
+        check(&mut b, "loan_mod_entity subfield loan");
+        let (mod_lease, mod_taken) = b.take(&p).unwrap();
+        check(&mut b, "take mod block entity");
+        assert!(b.put(mod_lease, mod_taken));
+        check(&mut b, "put mod block entity back");
+
+        b.remove(&p);
+        check(&mut b, "remove mod block entity");
+
+        b.load_chunk(vec![(r, hopper()), (q, sign())]);
+        check(&mut b, "load_chunk with hopper and sign");
+        b.unload_column_where((1, 0), |pos| *pos == r);
+        check(&mut b, "unload_column_where hopper");
+
+        b.insert(p, hopper());
+        check(&mut b, "insert hopper before clear");
+        b.clear();
+        check(&mut b, "clear");
+    }
+
+    #[test]
     fn active_sculk_tracks_non_idle_sculk_across_mutations_and_unloads() {
         use crate::chunk::block_entity::{Info, SculkEntity, SculkKind};
 
@@ -2200,6 +2391,10 @@ mod tests {
         b.clear();
         assert!(b.active_sculk_empty());
     }
+}
+
+fn is_container_entity(entity: &BlockEntity) -> bool {
+    matches!(entity, BlockEntity::Mod(_)) || !entity.slots().is_empty()
 }
 
 #[cfg(test)]

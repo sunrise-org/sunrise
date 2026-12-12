@@ -1,27 +1,28 @@
 //! `Game` as the `CustomSpawnerLevel` the custom spawners run on: each service forwards to the game's own method.
-use crate::game::ServerGame;
 use std::collections::HashSet;
 use sunrise_game_data::gamerules::RuleIndex;
 use sunrise_gameplay::custom_spawner::{CustomSpawnerLevel, SpawnerParts, SpawnerPlayer};
 use sunrise_gameplay_common::game::creatures::SpawnSite;
 use sunrise_sim::mobs::{Species, raider, spawn_rules};
 
-impl CustomSpawnerLevel for ServerGame<'_> {
+impl CustomSpawnerLevel for crate::game::server_side::ServerAt<'_, '_> {
     fn parts(&mut self) -> SpawnerParts<'_> {
         SpawnerParts {
-            world: &mut self.common.world,
-            mobs: &mut self.common.entities.mobs,
-            facts: self.common.res.facts(),
+            world: &mut self.lp.common.lv.world,
+            store: &self.lp.common.lv.store,
+            mobs: &mut self.lp.common.lv.bodies.mobs,
+            facts: self.g.common.res.facts(),
         }
     }
     fn overworld(&self) -> bool {
-        self.common.dim == super::Dim::Overworld
+        self.lp.common.lv.dim() == super::Dim::Overworld
     }
     fn rule(&self, rule: RuleIndex) -> bool {
-        self.common.ui.rules.bool_at(rule)
+        self.g.common.ui.rules.bool_at(rule)
     }
     fn players(&self) -> Vec<SpawnerPlayer> {
-        self.level_players_iter()
+        self.g
+            .level_players_iter(&*self.lp)
             .map(|p| SpawnerPlayer {
                 uuid: p.uuid,
                 position: p.position,
@@ -31,13 +32,17 @@ impl CustomSpawnerLevel for ServerGame<'_> {
             .collect()
     }
     fn village_centers(&self) -> HashSet<(i32, i32, i32)> {
-        crate::game::ServerGame::village_centers(self)
+        crate::game::ServerGame::village_centers(self.g, &*self.lp)
     }
     fn is_spawn_position_ok(&self, kind: &str, species: Species, pos: [i32; 3]) -> bool {
         spawn_rules::is_spawn_position_ok(
             kind,
             species,
-            &self.mob_world_base(&[]),
+            &crate::game::server_side::ServerAtRef {
+                g: &*self.g,
+                lp: &*self.lp,
+            }
+            .mob_world_base(&[]),
             pos[0],
             pos[1],
             pos[2],
@@ -53,8 +58,17 @@ impl CustomSpawnerLevel for ServerGame<'_> {
     ) -> Option<u32> {
         let site = SpawnSite::Finalizing(reason);
         match yaw {
-            Some(y) => self.spawn_mob_facing(kind, at, persistent, site, y),
-            None => crate::game::ServerGame::spawn_mob(self, kind, at, persistent, site),
+            Some(y) => self
+                .g
+                .spawn_mob_facing(&mut *self.lp, kind, at, persistent, site, y),
+            None => crate::game::ServerGame::spawn_mob(
+                self.g,
+                &mut *self.lp,
+                kind,
+                at,
+                persistent,
+                site,
+            ),
         }
     }
     fn spawn_event_mob(
@@ -64,12 +78,12 @@ impl CustomSpawnerLevel for ServerGame<'_> {
         leader: bool,
         reason: raider::Reason,
     ) -> Option<u32> {
-        crate::game::ServerGame::spawn_event_mob(self, kind, at, leader, reason)
+        crate::game::ServerGame::spawn_event_mob(self.g, &mut *self.lp, kind, at, leader, reason)
     }
     fn structure_tag(&self, tag: &str) -> Vec<String> {
-        crate::game::ServerGame::structure_tag(self, tag)
+        crate::game::ServerGame::structure_tag(self.g, tag)
     }
     fn structures_at(&self, pos: [i32; 3]) -> Vec<String> {
-        sunrise_gameplay_common::game::CommonGame::structures_at(self, pos)
+        sunrise_gameplay_common::game::CommonGame::structures_at(self.g, &self.lp.common, pos)
     }
 }

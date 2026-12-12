@@ -230,8 +230,8 @@ struct Context<S> {
     minimum_revision: i64,
     minimum: i32,
     noises: Vec<CachedNoise>,
-    noise_indices: BTreeMap<(String, bool), usize>,
-    possible_biomes: Option<BTreeSet<String>>,
+    noise_indices: BTreeMap<(String, bool), usize>, // LOOKUP
+    possible_biomes: Option<BTreeSet<String>>,      // LOOKUP
     biome: Option<Arc<str>>,
     biome_id: Option<u32>,
 }
@@ -392,7 +392,7 @@ where
 /// A chunk's possible biomes, by name and, where the surface numbers its
 /// biomes, as a bit per index (`Kind::BiomeIds`).
 struct PossibleBiomes<'a> {
-    names: &'a BTreeSet<String>,
+    names: &'a BTreeSet<String>, // LOOKUP
     ids: Vec<u64>,
 }
 impl<R: RandomSource> Compiled<R>
@@ -741,7 +741,7 @@ impl<R: RandomSource, S: MaterialSurfaceQueries> MaterialConditions<R, S> {
         generation: WorldGenerationContext,
         root: R::Positional,
         surface: S,
-        possible_biomes: Option<BTreeSet<String>>,
+        possible_biomes: Option<BTreeSet<String>>, // LOOKUP
     ) -> Self {
         Self {
             root,

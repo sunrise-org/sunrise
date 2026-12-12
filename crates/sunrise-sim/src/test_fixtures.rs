@@ -88,11 +88,12 @@ pub(crate) fn prepared_motion() -> MotionResources {
 /// Attribute missing prepared data to every calling test, including cached misses.
 pub(crate) fn report_missing() {
     use std::{
-        collections::HashSet,
         io::Write,
         sync::{LazyLock, Mutex},
     };
-    static SKIPPED: LazyLock<Mutex<HashSet<String>>> = LazyLock::new(|| Mutex::new(HashSet::new()));
+    // LOOKUP
+    static SKIPPED: LazyLock<Mutex<crate::fast_hash::FxHashSet<String>>> =
+        LazyLock::new(|| Mutex::new(crate::fast_hash::FxHashSet::default()));
     let thread = std::thread::current();
     let name = thread.name().unwrap_or("<unnamed test>");
     let mut skipped = SKIPPED.lock().unwrap();

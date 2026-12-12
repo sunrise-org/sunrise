@@ -13,7 +13,7 @@
 //! `RunOne` shuffles with a random of its own, seeded with the brain's
 //! shuffle seed.
 use super::{
-    Mob, MobEvent, MobWorld, TargetChange, Who,
+    Mob, MobEvent, MobSyncedRef, MobSyncedWork, MobWorld, TargetChange, Who,
     brain::Timed,
     goals::Cx,
     path::Path,
@@ -21,6 +21,7 @@ use super::{
     warden::{self, Pose},
 };
 use crate::health::DamageLevel;
+use crate::store::base::EntityBase;
 use sunrise_core::{
     geometry::Vec3,
     random::{LegacyRandom, RandomSource},
@@ -300,7 +301,7 @@ impl Brain {
         }
     }
     /// `Sensor.randomlyDelayStart` for both sensors, from the warden's random.
-    pub fn delay_sensors(&mut self, random: &mut LegacyRandom) {
+    pub fn delay_sensors(&mut self, random: &mut impl RandomSource) {
         for s in &mut self.sensors {
             *s = i64::from(random.next_int_bound(20).unwrap_or(0));
         }
@@ -380,10 +381,22 @@ fn activities(seed: i64) -> Vec<Entry> {
 
 /// What behaviours read and emit during a brain tick.
 pub struct Bx<'a, 'w, 'l> {
+    pub base: &'a mut EntityBase,
+    pub synced: &'a mut MobSyncedWork,
     pub w: &'a MobWorld<'w>,
     pub level: &'a mut DamageLevel<'l>,
     pub events: &'a mut Vec<MobEvent>,
     pub now: i64,
+}
+impl Bx<'_, '_, '_> {
+    /// `Behavior.tryStart`'s duration draw; a read-only level refuses and the behaviour does not start.
+    fn begin(&mut self, t: &mut Timed) -> bool {
+        let Ok(random) = self.level.random() else {
+            return false;
+        };
+        t.begin(random, self.now);
+        true
+    }
 }
 
 fn brain(m: &Mob) -> Option<&Brain> {
@@ -401,18 +414,27 @@ pub(super) fn mem_ref(m: &Mob) -> Option<&Memories> {
 }
 
 /// `Brain.tick` (from `Warden.customServerAiStep`).
-pub fn tick(m: &mut Mob, w: &MobWorld, level: &mut DamageLevel<'_>, events: &mut Vec<MobEvent>) {
+pub fn tick(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: &mut MobSyncedWork,
+    w: &MobWorld,
+    level: &mut DamageLevel<'_>,
+    events: &mut Vec<MobEvent>,
+) {
     if m.extra.warden.is_none() {
         return;
     }
     // forgetOutdatedMemories
     mem(m).tick();
-    tick_sensors(m, w);
+    tick_sensors(m, base, synced.read(), w);
     let Some(st) = m.extra.warden.as_mut() else {
         return;
     };
     let mut list = std::mem::take(&mut st.brain.list);
     let mut cx = Bx {
+        base,
+        synced,
         w,
         level,
         events,
@@ -440,7 +462,7 @@ pub fn tick(m: &mut Mob, w: &MobWorld, level: &mut DamageLevel<'_>, events: &mut
 
 // ---- Sensors ------------------------------------------------------------
 
-fn tick_sensors(m: &mut Mob, w: &MobWorld) {
+fn tick_sensors(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     for i in 0..2 {
         let fire = {
             let b = &mut m.extra.warden.as_mut().expect("a warden").brain;
@@ -454,41 +476,43 @@ fn tick_sensors(m: &mut Mob, w: &MobWorld) {
         };
         if fire {
             if i == 0 {
-                sense_players(m, w);
+                sense_players(m, base, synced, w);
             } else {
-                sense_entities(m, w);
+                sense_entities(m, base, w);
             }
         }
     }
 }
 /// `TargetingConditions.forNonCombat().range(followRange)` (sensors use the
 /// follow range of the mob that scanned last).
-fn targetable(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
+fn targetable(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     let range = m.attrs.follow_range;
     match who {
-        Who::Player => m.can_see_player(w, range),
+        Who::Player => m.can_see_player(base, w, range),
         Who::Mob(id) => {
             let Some(s) = w.seen(id) else { return false };
-            s.alive && m.distance_sqr(s.position) <= range.max(2.0).powi(2) && m.sees(w, who)
+            s.alive
+                && m.distance_sqr(base, s.position) <= range.max(2.0).powi(2)
+                && m.sees(base, w, who)
         }
     }
 }
 /// `PlayerSensor`.
-fn sense_players(m: &mut Mob, w: &MobWorld) {
+fn sense_players(m: &mut Mob, base: &EntityBase, synced: MobSyncedRef<'_>, w: &MobWorld) {
     let range = m.attrs.follow_range;
     let near = w
         .selected_player()
-        .is_some_and(|p| !p.spectator && m.distance_sqr(p.position) < range * range);
+        .is_some_and(|p| !p.spectator && m.distance_sqr(base, p.position) < range * range);
     let players: Vec<Who> = if near { vec![Who::Player] } else { vec![] };
     let visible: Vec<Who> = players
         .iter()
         .copied()
-        .filter(|&p| targetable(m, w, p))
+        .filter(|&p| targetable(m, base, w, p))
         .collect();
     let attackable: Vec<Who> = visible
         .iter()
         .copied()
-        .filter(|_| m.can_target_player(w, range, true))
+        .filter(|_| m.can_target_player(base, synced, w, range, true))
         .collect();
     let mm = mem(m);
     mm.nearest_players.set_list(players);
@@ -500,31 +524,32 @@ fn sense_players(m: &mut Mob, w: &MobWorld) {
 }
 /// `WardenEntitySensor`: `NearestLivingEntitySensor`, then the nearest
 /// targetable player, else the nearest other targetable entity.
-fn sense_entities(m: &mut Mob, w: &MobWorld) {
+fn sense_entities(m: &mut Mob, base: &EntityBase, w: &MobWorld) {
     let r = m.attrs.follow_range;
-    let area = m.bounds().inflate(Vec3::new(r, r, r));
+    let area = m.bounds(base).inflate(Vec3::new(r, r, r));
+    let id = base.id.get();
     let mut found: Vec<(Who, f64)> = Vec::new();
     for o in w.others_near(area) {
-        if o.id != m.core.id && o.alive && o.bounds.intersects(area) {
-            found.push((Who::Mob(o.id), m.distance_sqr(o.position)));
+        if o.id != id && o.alive && o.bounds.intersects(area) {
+            found.push((Who::Mob(o.id), m.distance_sqr(base, o.position)));
         }
     }
     if let Some(p) = w.selected_player()
         && p.alive
         && p.bounds.intersects(area)
     {
-        found.push((Who::Player, m.distance_sqr(p.position)));
+        found.push((Who::Player, m.distance_sqr(base, p.position)));
     }
     found.sort_by(|a, b| a.1.total_cmp(&b.1));
     let list: Vec<Who> = found.into_iter().map(|(w, _)| w).collect();
     let attackable = list
         .iter()
         .copied()
-        .find(|&e| e == Who::Player && warden::can_target(w, m.core.id, e))
+        .find(|&e| e == Who::Player && warden::can_target(w, id, e))
         .or_else(|| {
             list.iter()
                 .copied()
-                .find(|&e| e != Who::Player && warden::can_target(w, m.core.id, e))
+                .find(|&e| e != Who::Player && warden::can_target(w, id, e))
         });
     let mm = mem(m);
     mm.mobs.set_list(list.clone());
@@ -535,7 +560,7 @@ fn sense_entities(m: &mut Mob, w: &MobWorld) {
     mm.nearest_attackable.set_opt(attackable);
 }
 /// The visible-entities memory's line-of-sight test, cached per memory.
-fn visible_test(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
+fn visible_test(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     match mem_ref(m).and_then(|mm| mm.visible_mobs.get()) {
         Some(v) => {
             if let Some(&(_, r)) = v.cache.iter().find(|(k, _)| *k == who) {
@@ -545,24 +570,29 @@ fn visible_test(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
         None => return false,
     }
     // Sensor.isEntityTargetable: the attack target ignores invisibility.
-    let r = targetable(m, w, who);
+    let r = targetable(m, base, w, who);
     if let Some(v) = mem(m).visible_mobs.get_mut() {
         v.cache.push((who, r));
     }
     r
 }
 /// `NearestVisibleLivingEntities.contains(entity)`.
-fn visible_contains(m: &mut Mob, w: &MobWorld, who: Who) -> bool {
+fn visible_contains(m: &mut Mob, base: &EntityBase, w: &MobWorld, who: Who) -> bool {
     let listed = mem_ref(m)
         .and_then(|mm| mm.visible_mobs.get())
         .is_some_and(|v| v.list.contains(&who));
-    listed && visible_test(m, w, who)
+    listed && visible_test(m, base, w, who)
 }
 /// `NearestVisibleLivingEntities.findClosest`.
-fn find_closest(m: &mut Mob, w: &MobWorld, filter: impl Fn(&Mob, Who) -> bool) -> Option<Who> {
+fn find_closest(
+    m: &mut Mob,
+    base: &EntityBase,
+    w: &MobWorld,
+    filter: impl Fn(&Mob, Who) -> bool,
+) -> Option<Who> {
     let list = mem_ref(m)?.visible_mobs.get()?.list.clone();
     list.into_iter()
-        .find(|&who| filter(m, who) && visible_test(m, w, who))
+        .find(|&who| filter(m, who) && visible_test(m, base, w, who))
 }
 
 // ---- Shared warden actions ------------------------------------------------
@@ -581,8 +611,8 @@ pub(super) fn set_dig_cooldown(m: &mut Mob) {
     }
 }
 /// `WardenAi.setDisturbanceLocation`.
-pub(super) fn set_disturbance(m: &mut Mob, w: &MobWorld, position: [i32; 3]) {
-    if warden::entity_angry_at(m, w).is_some() || mem(m).attack_target.present() {
+pub(super) fn set_disturbance(m: &mut Mob, base: &EntityBase, w: &MobWorld, position: [i32; 3]) {
+    if warden::entity_angry_at(m, base, w).is_some() || mem(m).attack_target.present() {
         return;
     }
     set_dig_cooldown(m);
@@ -595,9 +625,15 @@ pub(super) fn set_disturbance(m: &mut Mob, w: &MobWorld, position: [i32; 3]) {
     mm.walk_target.clear();
 }
 /// `Warden.setAttackTarget`.
-pub(super) fn set_attack_target(m: &mut Mob, w: &MobWorld, target: warden::AttackTarget) {
+pub(super) fn set_attack_target(
+    m: &mut Mob,
+    base: &mut EntityBase,
+    synced: MobSyncedRef<'_>,
+    w: &MobWorld,
+    target: warden::AttackTarget,
+) {
     let before = w.selected_player_identity();
-    let TargetChange::Set(chosen) = w.change_target(m, true, Some(target.who)) else {
+    let TargetChange::Set(chosen) = w.change_target(m, base, synced, true, Some(target.who)) else {
         return;
     };
     let after = w.selected_player_identity();
@@ -614,19 +650,16 @@ pub(super) fn set_attack_target(m: &mut Mob, w: &MobWorld, target: warden::Attac
     mm.sonic_boom_cooldown.set_ttl((), 200);
 }
 /// `Entity.closerThan(target, horizontal, vertical)`.
-fn closer_than(m: &Mob, p: Vec3, horizontal: f64, vertical: f64) -> bool {
-    let (dx, dy, dz) = (
-        p.x - m.core.position.x,
-        p.y - m.core.position.y,
-        p.z - m.core.position.z,
-    );
+fn closer_than(base: &EntityBase, p: Vec3, horizontal: f64, vertical: f64) -> bool {
+    let position = base.position();
+    let (dx, dy, dz) = (p.x - position.x, p.y - position.y, p.z - position.z);
     dx * dx + dz * dz < horizontal * horizontal && dy * dy < vertical * vertical
 }
 /// `PositionTracker.isVisibleBy`.
-fn tracker_visible(m: &mut Mob, w: &MobWorld, t: Tracker) -> bool {
+fn tracker_visible(m: &mut Mob, base: &EntityBase, w: &MobWorld, t: Tracker) -> bool {
     match t {
         Tracker::Entity(who, _) => {
-            w.target_info(who).is_some_and(|i| i.alive) && visible_contains(m, w, who)
+            w.target_info(who).is_some_and(|i| i.alive) && visible_contains(m, base, w, who)
         }
         _ => true,
     }
@@ -639,11 +672,18 @@ fn same_path(a: Option<&Path>, b: Option<&Path>) -> bool {
     }
 }
 /// `Entity.playSound`: nothing from a silent warden.
-fn sound(m: &Mob, name: &'static str, volume: f32, pitch: f32, events: &mut Vec<MobEvent>) {
-    if !m.silent {
+fn sound(
+    base: &EntityBase,
+    synced: MobSyncedRef<'_>,
+    name: &'static str,
+    volume: f32,
+    pitch: f32,
+    events: &mut Vec<MobEvent>,
+) {
+    if !synced.silent() {
         events.push(MobEvent::Sound(
             name,
-            [m.core.position.x, m.core.position.y, m.core.position.z],
+            base.position().components(),
             volume,
             pitch,
         ));
@@ -751,13 +791,17 @@ impl B {
     /// `BehaviorControl.tryStart`.
     fn try_start(&mut self, m: &mut Mob, cx: &mut Bx) -> bool {
         match self {
-            B::Mod(e) => e.try_start(m, cx.w, cx.level.random(), cx.now),
+            B::Mod(e) => {
+                let Ok(random) = cx.level.random() else {
+                    return false;
+                };
+                e.try_start(m, cx.base, cx.synced.read(), cx.w, random, cx.now)
+            }
             B::Swim(t) => {
                 if !swim_condition(m) {
                     return false;
                 }
-                t.begin(cx.level.random(), cx.now);
-                true
+                cx.begin(t)
             }
             B::SetWardenLookTarget(r) => one(r, || {
                 let mm = mem(m);
@@ -778,8 +822,7 @@ impl B {
                 if !mem(m).look_target.present() {
                     return false;
                 }
-                t.begin(cx.level.random(), cx.now);
-                true
+                cx.begin(t)
             }
             B::MoveToTargetSink {
                 t,
@@ -800,13 +843,27 @@ impl B {
                 let Some(walk) = mm.walk_target.value() else {
                     return false;
                 };
-                let reached = reached(m, cx.w, &walk);
-                if !reached && compute_path(m, cx.w, cx.now, &walk, path, speed, cant_reach) {
+                let reached = reached(m, cx.base, cx.w, &walk);
+                if !reached
+                    && compute_path(
+                        m,
+                        cx.base,
+                        cx.synced.read(),
+                        cx.w,
+                        cx.now,
+                        &walk,
+                        path,
+                        speed,
+                        cant_reach,
+                    )
+                {
                     *last_target = walk.target.block(cx.w);
-                    t.begin(cx.level.random(), cx.now);
+                    if !cx.begin(t) {
+                        return false;
+                    }
                     // start
                     mem(m).path.set_opt(path.clone());
-                    m.nav_move_to_path(cx.w, path.clone(), f64::from(*speed));
+                    m.nav_move_to_path(cx.base, cx.w, path.clone(), f64::from(*speed));
                     return true;
                 }
                 let mm = mem(m);
@@ -821,28 +878,38 @@ impl B {
                 if !mm.is_emerging.present() || mm.walk_target.present() {
                     return false;
                 }
-                t.begin(cx.level.random(), cx.now);
+                if !cx.begin(t) {
+                    return false;
+                }
                 warden::set_pose(m, Pose::Emerging);
-                sound(m, "entity.warden.emerge", 5.0, 1.0, cx.events);
+                sound(
+                    cx.base,
+                    cx.synced.read(),
+                    "entity.warden.emerge",
+                    5.0,
+                    1.0,
+                    cx.events,
+                );
                 true
             }
             // ForceUnmount: `Warden.canRide` is false, but `/ride` and a
             // summon's `Passengers` force it aboard; `unRide` gets it off.
             B::ForceUnmount(t) => {
-                if m.extra.mount.is_none() {
+                let id = cx.base.id.get();
+                let Some(vehicle) = cx.w.rides.vehicle(id) else {
+                    return false;
+                };
+                if !cx.begin(t) {
                     return false;
                 }
-                t.begin(cx.level.random(), cx.now);
                 cx.events.push(MobEvent::EjectPassengers {
-                    mob: m.core.id,
-                    from: m.core.position,
+                    mob: id,
+                    from: cx.base.position(),
                 });
-                let at = m
-                    .extra
-                    .mount
-                    .and_then(|v| cx.w.seen(v))
-                    .map(|v| super::riders::dismount_location(cx.w, v, m.width(), m.height()));
-                super::riders::stop_riding(m, at);
+                let at =
+                    cx.w.seen(vehicle)
+                        .map(|v| super::riders::dismount_location(cx.w, v, m.width(), m.height()));
+                cx.events.push(MobEvent::StopRiding { mob: id, at });
                 true
             }
             B::Digging(t) => {
@@ -854,12 +921,28 @@ impl B {
                 if !(m.ground.on_ground || liquid) {
                     return false;
                 }
-                t.begin(cx.level.random(), cx.now);
+                if !cx.begin(t) {
+                    return false;
+                }
                 if m.ground.on_ground {
                     warden::set_pose(m, Pose::Digging);
-                    sound(m, "entity.warden.dig", 5.0, 1.0, cx.events);
+                    sound(
+                        cx.base,
+                        cx.synced.read(),
+                        "entity.warden.dig",
+                        5.0,
+                        1.0,
+                        cx.events,
+                    );
                 } else {
-                    sound(m, "entity.warden.agitated", 5.0, 1.0, cx.events);
+                    sound(
+                        cx.base,
+                        cx.synced.read(),
+                        "entity.warden.agitated",
+                        5.0,
+                        1.0,
+                        cx.events,
+                    );
                     // `stop` without `doStop`: discarded, still running.
                     m.removed = true;
                 }
@@ -870,10 +953,10 @@ impl B {
                 if mm.roar_target.present() || mm.attack_target.present() {
                     return false;
                 }
-                let Some(target) = warden::entity_angry_at(m, cx.w) else {
+                let Some(target) = warden::entity_angry_at(m, cx.base, cx.w) else {
                     return false;
                 };
-                if !warden::can_target(cx.w, m.core.id, target) {
+                if !warden::can_target(cx.w, cx.base.id.get(), target) {
                     return false;
                 }
                 let mm = mem(m);
@@ -889,9 +972,12 @@ impl B {
                 {
                     return false;
                 }
+                let Ok(random) = cx.level.random() else {
+                    return false;
+                };
                 mm.is_sniffing.set(());
                 // UniformInt.of(100, 200).sample(level.getRandom())
-                let cooldown = 100 + cx.level.random().next_int_bound(101).unwrap_or(0);
+                let cooldown = 100 + random.next_int_bound(101).unwrap_or(0);
                 let mm = mem(m);
                 mm.sniff_cooldown.set_ttl((), i64::from(cooldown));
                 mm.walk_target.clear();
@@ -922,7 +1008,7 @@ impl B {
                     return false;
                 }
                 // RandomStroll.stroll(0.5): LandRandomPos.getPos(body, 10, 7).
-                let target = m.land_random_pos(cx.w, 10, 7);
+                let target = m.land_random_pos(cx.base, cx.w, 10, 7);
                 mem(m).walk_target.set_opt(target.map(|p| WalkTarget {
                     target: Tracker::Block([
                         p[0].floor() as i32,
@@ -934,10 +1020,7 @@ impl B {
                 }));
                 true
             }),
-            B::DoNothing(t) => {
-                t.begin(cx.level.random(), cx.now);
-                true
-            }
+            B::DoNothing(t) => cx.begin(t),
             B::GoToDisturbance(r) => one(r, || {
                 let mm = mem(m);
                 if mm.attack_target.present() || mm.walk_target.present() {
@@ -947,10 +1030,13 @@ impl B {
                     return false;
                 };
                 // Vec3i.closerThan(body.blockPosition(), 2)
-                if dist_sqr(p, block_of(m.core.position)) >= 4 {
+                if dist_sqr(p, block_of(cx.base.position())) >= 4 {
                     // GoToTargetLocation.getNearbyPos: the level random.
-                    let dx = cx.level.random().next_int_bound(3).unwrap_or(0) - 1;
-                    let dz = cx.level.random().next_int_bound(3).unwrap_or(0) - 1;
+                    let Ok(random) = cx.level.random() else {
+                        return false;
+                    };
+                    let dx = random.next_int_bound(3).unwrap_or(0) - 1;
+                    let dz = random.next_int_bound(3).unwrap_or(0) - 1;
                     let near = [p[0] + dx, p[1], p[2] + dz];
                     let mm = mem(m);
                     mm.look_target.set(Tracker::Block(near));
@@ -970,8 +1056,17 @@ impl B {
                 {
                     return false;
                 }
-                t.begin(cx.level.random(), cx.now);
-                sound(m, "entity.warden.sniff", 5.0, 1.0, cx.events);
+                if !cx.begin(t) {
+                    return false;
+                }
+                sound(
+                    cx.base,
+                    cx.synced.read(),
+                    "entity.warden.sniff",
+                    5.0,
+                    1.0,
+                    cx.events,
+                );
                 true
             }
             B::Roar(t) => {
@@ -982,14 +1077,25 @@ impl B {
                 let Some(target) = mm.roar_target.value() else {
                     return false;
                 };
-                t.begin(cx.level.random(), cx.now);
+                if !cx.begin(t) {
+                    return false;
+                }
                 let mm = mem(m);
                 mm.roar_sound_delay.set_ttl((), ROAR_SOUND_DELAY);
                 mm.walk_target.clear();
                 // BehaviorUtils.lookAtEntity
                 mm.look_target.set(Tracker::Entity(target, true));
                 warden::set_pose(m, Pose::Roaring);
-                warden::increase_anger(m, cx.w, Some(target), 20, false, cx.events);
+                warden::increase_anger(
+                    m,
+                    cx.base,
+                    cx.synced.read(),
+                    cx.w,
+                    Some(target),
+                    20,
+                    false,
+                    cx.events,
+                );
                 true
             }
             B::DigCooldownSetter(r) => one(r, || {
@@ -1001,12 +1107,14 @@ impl B {
                     return false;
                 };
                 let alive = cx.w.target_info(target).is_some_and(|t| t.alive);
-                let can = warden::can_target(cx.w, m.core.id, target);
+                let can = warden::can_target(cx.w, cx.base.id.get(), target);
                 let angry = warden::anger_level(m).is_angry();
                 if can && alive && angry {
                     return true;
                 }
-                if let TargetChange::Set(replacement) = cx.w.change_target(m, true, None) {
+                if let TargetChange::Set(replacement) =
+                    cx.w.change_target(m, cx.base, cx.synced.read(), true, None)
+                {
                     // WardenAi.onTargetInvalid
                     if !can && let Some(st) = m.extra.warden.as_mut() {
                         st.anger.clear(target);
@@ -1027,10 +1135,11 @@ impl B {
                 let target = mm.target();
                 let max = (FOLLOW_RANGE as f32 * FOLLOW_RANGE as f32) as f64;
                 let w = cx.w;
-                let found = find_closest(m, w, |m, who| {
+                let base = &*cx.base;
+                let found = find_closest(m, base, w, |m, who| {
                     Some(who) == target
                         && w.target_info(who)
-                            .is_some_and(|t| m.distance_sqr(t.position) <= max)
+                            .is_some_and(|t| m.distance_sqr(base, t.position) <= max)
                 });
                 let Some(found) = found else { return false };
                 mem(m).look_target.set(Tracker::Entity(found, true));
@@ -1041,10 +1150,11 @@ impl B {
                     return false;
                 };
                 let w = cx.w;
+                let base = &*cx.base;
                 let in_reach = mem(m).visible_mobs.present()
-                    && visible_contains(m, w, target)
+                    && visible_contains(m, base, w, target)
                     && w.target_info(target)
-                        .is_some_and(|t| m.within_melee_range(w, &t));
+                        .is_some_and(|t| m.within_melee_range(base, cx.synced.read(), w, &t));
                 let mm = mem(m);
                 if in_reach {
                     mm.walk_target.clear();
@@ -1068,11 +1178,13 @@ impl B {
                 };
                 let close =
                     cx.w.target_info(target)
-                        .is_some_and(|i| closer_than(m, i.position, 15.0, 20.0));
+                        .is_some_and(|i| closer_than(cx.base, i.position, 15.0, 20.0));
                 if !close {
                     return false;
                 }
-                t.begin(cx.level.random(), cx.now);
+                if !cx.begin(t) {
+                    return false;
+                }
                 let mm = mem(m);
                 mm.attack_cooling_down
                     .set_ttl(true, i64::from(SONIC_DURATION));
@@ -1080,11 +1192,18 @@ impl B {
                 // Entity event 62: the sonic boom keyframes start.
                 m.anim.states[warden::SONIC_BOOM].start(m.age as f32);
                 cx.events.push(MobEvent::EntityEvent {
-                    mob: m.core.id,
+                    mob: cx.base.id.get(),
                     event: 62,
-                    at: [m.core.position.x, m.core.position.y, m.core.position.z],
+                    at: cx.base.position().components(),
                 });
-                sound(m, "entity.warden.sonic_charge", 3.0, 1.0, cx.events);
+                sound(
+                    cx.base,
+                    cx.synced.read(),
+                    "entity.warden.sonic_charge",
+                    3.0,
+                    1.0,
+                    cx.events,
+                );
                 true
             }
             B::MeleeAttack(r) => one(r, || {
@@ -1099,12 +1218,14 @@ impl B {
                 let Some(info) = w.target_info(target) else {
                     return false;
                 };
-                if !(m.within_melee_range(w, &info) && visible_contains(m, w, target)) {
+                if !(m.within_melee_range(cx.base, cx.synced.read(), w, &info)
+                    && visible_contains(m, cx.base, w, target))
+                {
                     return false;
                 }
                 mem(m).look_target.set(Tracker::Entity(target, true));
                 m.swing();
-                warden::do_hurt_target(m, target, w, cx.level, cx.events);
+                warden::do_hurt_target(m, cx.base, cx.synced, target, w, cx.level, cx.events);
                 mem(m)
                     .attack_cooling_down
                     .set_ttl(true, MELEE_ATTACK_COOLDOWN);
@@ -1117,7 +1238,7 @@ impl B {
     fn tick_or_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
         let now = cx.now;
         match self {
-            B::Mod(e) => e.tick_or_stop(m, cx.w, cx.now),
+            B::Mod(e) => e.tick_or_stop(m, cx.base, cx.synced.read(), cx.w, cx.now),
             B::Swim(t) => {
                 if now > t.end || !swim_condition(m) {
                     self.do_stop(m, cx);
@@ -1128,7 +1249,7 @@ impl B {
             B::LookAtTargetSink(t) => {
                 let target = mem(m).look_target.value();
                 let visible = match target {
-                    Some(tr) => tracker_visible(m, cx.w, tr),
+                    Some(tr) => tracker_visible(m, cx.base, cx.w, tr),
                     None => false,
                 };
                 if now > t.end || !visible {
@@ -1148,7 +1269,7 @@ impl B {
                     && last_target.is_some()
                     && mem(m).walk_target.value().is_some_and(|walk| {
                         !m.ai.nav.is_done()
-                            && !reached(m, cx.w, &walk)
+                            && !reached(m, cx.base, cx.w, &walk)
                             && !matches!(walk.target, Tracker::Entity(Who::Player, _)
                                 if cx.w.selected_player().is_some_and(|p| p.spectator))
                     });
@@ -1166,11 +1287,21 @@ impl B {
                     && let Some(walk) = mem(m).walk_target.value()
                     && let Some(now_target) = walk.target.block(cx.w)
                     && dist_sqr(now_target, last) > 4
-                    && compute_path(m, cx.w, cx.now, &walk, path, speed, cant_reach)
+                    && compute_path(
+                        m,
+                        cx.base,
+                        cx.synced.read(),
+                        cx.w,
+                        cx.now,
+                        &walk,
+                        path,
+                        speed,
+                        cant_reach,
+                    )
                 {
                     *last_target = Some(now_target);
                     mem(m).path.set_opt(path.clone());
-                    m.nav_move_to_path(cx.w, path.clone(), f64::from(*speed));
+                    m.nav_move_to_path(cx.base, cx.w, path.clone(), f64::from(*speed));
                 }
             }
             // canStillUse is true: they run their duration.
@@ -1210,7 +1341,14 @@ impl B {
                 if !mm.roar_sound_delay.present() && !mm.roar_sound_cooldown.present() {
                     mm.roar_sound_cooldown
                         .set_ttl((), i64::from(ROAR_DURATION) - ROAR_SOUND_DELAY);
-                    sound(m, "entity.warden.roar", 3.0, 1.0, cx.events);
+                    sound(
+                        cx.base,
+                        cx.synced.read(),
+                        "entity.warden.roar",
+                        3.0,
+                        1.0,
+                        cx.events,
+                    );
                 }
             }
             B::SonicBoom(t) => {
@@ -1218,7 +1356,7 @@ impl B {
                     self.do_stop(m, cx);
                     return;
                 }
-                warden::tick_sonic_boom(m, cx.w, cx.events);
+                warden::tick_sonic_boom(m, cx.base, cx.synced.read(), cx.w, cx.events);
             }
             // OneShot.tickOrStop: they stop the tick they ran.
             _ => self.do_stop(m, cx),
@@ -1228,7 +1366,7 @@ impl B {
     /// `BehaviorControl.doStop`.
     fn do_stop(&mut self, m: &mut Mob, cx: &mut Bx) {
         match self {
-            B::Mod(e) => e.do_stop(m, cx.w),
+            B::Mod(e) => e.do_stop(m, cx.base, cx.synced.read(), cx.w),
             B::Swim(t) | B::ForceUnmount(t) | B::DoNothing(t) => t.running = false,
             B::LookAtTargetSink(t) => {
                 t.running = false;
@@ -1239,10 +1377,11 @@ impl B {
             } => {
                 t.running = false;
                 if let Some(walk) = mem(m).walk_target.value()
-                    && !reached(m, cx.w, &walk)
+                    && !reached(m, cx.base, cx.w, &walk)
                     && m.ai.nav.stuck
+                    && let Ok(random) = cx.level.random()
                 {
-                    *cooldown = cx.level.random().next_int_bound(40).unwrap_or(0);
+                    *cooldown = random.next_int_bound(40).unwrap_or(0);
                 }
                 m.nav_stop();
                 let mm = mem(m);
@@ -1276,14 +1415,23 @@ impl B {
                 mem(m).is_sniffing.clear();
                 let w = cx.w;
                 if let Some(entity) = mem(m).nearest_attackable.value()
-                    && warden::can_target(w, m.core.id, entity)
+                    && warden::can_target(w, cx.base.id.get(), entity)
                     && let Some(info) = w.target_info(entity)
                 {
-                    if closer_than(m, info.position, 6.0, 20.0) {
-                        warden::increase_anger(m, w, Some(entity), 35, true, cx.events);
+                    if closer_than(cx.base, info.position, 6.0, 20.0) {
+                        warden::increase_anger(
+                            m,
+                            cx.base,
+                            cx.synced.read(),
+                            w,
+                            Some(entity),
+                            35,
+                            true,
+                            cx.events,
+                        );
                     }
                     if !mem(m).disturbance_location.present() {
-                        set_disturbance(m, w, block_of(info.position));
+                        set_disturbance(m, cx.base, w, block_of(info.position));
                     }
                 }
             }
@@ -1294,7 +1442,13 @@ impl B {
                 }
                 if let Some(target) = mem(m).roar_target.value() {
                     let player_id = cx.w.selected_player_identity().map(|(_, id)| id);
-                    set_attack_target(m, cx.w, warden::AttackTarget::new(target, player_id));
+                    set_attack_target(
+                        m,
+                        cx.base,
+                        cx.synced.read(),
+                        cx.w,
+                        warden::AttackTarget::new(target, player_id),
+                    );
                 }
                 mem(m).roar_target.clear();
             }
@@ -1331,11 +1485,19 @@ fn swim_condition(m: &Mob) -> bool {
 }
 /// The `Cx` the mob library's attacks take.
 pub(super) fn cx<'a, 'w, 'l>(
+    base: &'a mut EntityBase,
+    synced: &'a mut MobSyncedWork,
     w: &'a MobWorld<'w>,
     level: &'a mut DamageLevel<'l>,
     events: &'a mut Vec<MobEvent>,
 ) -> Cx<'a, 'w, 'l> {
-    Cx { w, level, events }
+    Cx {
+        base,
+        synced,
+        w,
+        level,
+        events,
+    }
 }
 
 // ---- Printing ---------------------------------------------------------------
@@ -1557,8 +1719,8 @@ mod warden_owned_memory_tests {
                 (3, [Some(i64::MAX), Some(i64::MAX)]),
             ] {
                 let raw = input(no_ai, form);
-                let m = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
-                assert_eq!(m.no_ai, no_ai);
+                let (base, m, synced) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
+                assert_eq!(synced.no_ai(), no_ai);
                 assert_eq!(slot_state(&m), expected, "form={form}");
                 let mut stale = raw.clone();
                 put(
@@ -1579,7 +1741,8 @@ mod warden_owned_memory_tests {
                 for source in [None, Some(&raw), Some(&stale)] {
                     let saved = mob_to_nbt(
                         &m,
-                        [29, 0, 0, 1],
+                        &base,
+                        synced.read(),
                         source,
                         None,
                         |_| None,
@@ -1615,11 +1778,12 @@ mod warden_owned_memory_tests {
                 "Brain",
                 Tag::compound([("memories", Tag::compound([(key, unit)]))]),
             );
-            let mut mob = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
-            let saved = |mob: &Mob| {
+            let (base, mut mob, synced) = mob_from_nbt(&raw, &kinds, 91, None).unwrap();
+            let saved = |mob: &Mob, base: &EntityBase| {
                 mob_to_nbt(
                     mob,
-                    [29, 0, 0, 1],
+                    base,
+                    synced.read(),
                     Some(&raw),
                     None,
                     |_| None,
@@ -1630,14 +1794,14 @@ mod warden_owned_memory_tests {
                 .and_then(|b| b.get(key))
                 .cloned()
             };
-            assert_eq!(saved(&mob), Some(entry(loaded)));
+            assert_eq!(saved(&mob, &base), Some(entry(loaded)));
             for expected in if loaded.is_some() {
                 [Some(entry(Some(1))), Some(entry(Some(0))), None]
             } else {
                 [Some(entry(None)), Some(entry(None)), Some(entry(None))]
             } {
                 mob.extra.warden.as_mut().unwrap().brain.mem.tick();
-                assert_eq!(saved(&mob), expected);
+                assert_eq!(saved(&mob, &base), expected);
             }
         }
     }
@@ -1645,7 +1809,7 @@ mod warden_owned_memory_tests {
     #[test]
     fn owned_memory_mutations_remove_stale_raw_without_replacing_the_brain() {
         let raw = input(true, 2);
-        let mut m = mob_from_nbt(&raw, &types(), 92, None).unwrap();
+        let (base, mut m, synced) = mob_from_nbt(&raw, &types(), 92, None).unwrap();
         let listener = m.extra.warden.as_ref().unwrap().vibration.to_nbt();
         let mem = &mut m.extra.warden.as_mut().unwrap().brain.mem;
         mem.is_emerging.clear();
@@ -1653,7 +1817,8 @@ mod warden_owned_memory_tests {
         mem.sniff_cooldown.set_ttl((), 17);
         let saved = mob_to_nbt(
             &m,
-            [29, 0, 0, 1],
+            &base,
+            synced.read(),
             Some(&raw),
             None,
             |_| None,
@@ -1692,7 +1857,8 @@ mod warden_owned_memory_tests {
         assert_saved(
             &mob_to_nbt(
                 &m,
-                [29, 0, 0, 1],
+                &base,
+                synced.read(),
                 Some(&raw),
                 None,
                 |_| None,
@@ -1723,12 +1889,19 @@ mod warden_owned_memory_tests {
             for no_ai in [false, true] {
                 let mut raw = input(no_ai, 4);
                 put(&mut raw, "Health", Tag::Float(500f32.to_bits()));
-                let mut m = mob_from_nbt(&raw, &types, 93, None).unwrap();
+                let (_, mut m, mut synced) = mob_from_nbt(&raw, &types, 93, None).unwrap();
+                let mut base = EntityBase::new(
+                    mod_api::EntityId::new(93).unwrap(),
+                    m.kind.type_key,
+                    [29, 0, 0, 1],
+                    Vec3::new(2.5, 3.0, 2.5),
+                    crate::store::base::DEFAULT_MAX_AIR,
+                );
                 let loaded = slot_state(&m);
                 let mut fixture = crate::health::TestLevel::new(0);
                 let mut events = Vec::new();
                 for tick in 1..=5 {
-                    assert!(m.tick(w, &mut fixture.level(), &mut events));
+                    assert!(m.tick(&mut base, &mut synced, w, &mut fixture.level(), &mut events));
                     assert_eq!(m.age, tick as u32);
                     let expected = if no_ai {
                         [Some(2), Some(17)]
@@ -1737,10 +1910,18 @@ mod warden_owned_memory_tests {
                     };
                     assert_eq!(slot_state(&m), expected, "actual tick={tick},NoAI={no_ai}");
                     assert_saved(
-                        &mob_to_nbt(&m, [29, 0, 0, 1], None, None, |_| None, &Default::default()),
+                        &mob_to_nbt(
+                            &m,
+                            &base,
+                            synced.read(),
+                            None,
+                            None,
+                            |_| None,
+                            &Default::default(),
+                        ),
                         expected,
                     );
-                    assert_eq!(m.health, 500.0);
+                    assert_eq!(synced.health(), 500.0);
                 }
                 assert_eq!(loaded, [Some(2), Some(17)]);
             }
@@ -1761,27 +1942,40 @@ mod tests {
     fn a_warden_forced_aboard_gets_off_to_dig() {
         let ran = crate::mobs::world::with_test_world(&[], |w, _| {
             let at = sunrise_core::geometry::Vec3::new(0.5, 64.0, 0.5);
-            let mut m = Mob::new(1, crate::mobs::sensor_scan_tests::kind(), at, 0.0);
-            warden::register(&mut m);
+            let mut t =
+                crate::mobs::TestMob::new(1, crate::mobs::sensor_scan_tests::kind(), at, 0.0);
+            let crate::mobs::TestMob {
+                mob: m,
+                base,
+                synced,
+            } = &mut t;
+            warden::register(m);
             let (mut fixture, mut events) = (crate::health::TestLevel::new(0), Vec::new());
             let mut b = B::ForceUnmount(Timed::new(60, 60));
+            let rides = crate::mobs::WireRides(vec![(1, 7)]);
+            let riding = MobWorld {
+                rides: &rides,
+                ..w.clone()
+            };
             {
                 let mut cx = Bx {
+                    base,
+                    synced,
                     w,
                     level: &mut fixture.level(),
                     events: &mut events,
                     now: 100,
                 };
-                assert!(!b.try_start(&mut m, &mut cx), "nothing to get off");
-                m.extra.mount = Some(7);
-                m.extra.passenger = true;
-                assert!(b.try_start(&mut m, &mut cx));
+                assert!(!b.try_start(m, &mut cx), "nothing to get off");
+                cx.w = &riding;
+                assert!(b.try_start(m, &mut cx));
             }
-            assert_eq!(m.extra.mount, None);
-            assert!(!m.extra.passenger);
             assert!(matches!(
                 events[..],
-                [MobEvent::EjectPassengers { mob: 1, .. }]
+                [
+                    MobEvent::EjectPassengers { mob: 1, .. },
+                    MobEvent::StopRiding { mob: 1, at: None }
+                ]
             ));
         });
         assert!(ran, "vanilla data is missing");
